@@ -321,7 +321,8 @@ theorem retained_local_replay
     (active : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat) :
     tail.balanceEvents ((getCurrentEpoch y.state).toNat - 1) = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m y),
-        (∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze) →
+        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible m.state
+          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch y.state).toNat - 1 + 1 < v.exitEpoch.toNat := by
   constructor
@@ -338,7 +339,8 @@ private theorem Stop.selected_local_replay
     (replayed : stop.pre.balanceEvents high = .ok events) :
     stop.pre.balanceEvents (getCurrentEpoch stop.state.state).toNat = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m stop.state),
-        (∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze) →
+        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible m.state
+          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch stop.state.state).toNat + 1 < v.exitEpoch.toNat := by
   constructor
@@ -820,9 +822,10 @@ private theorem FloorTrace.run_of_le_cap_with_potential
     obtain ⟨before, trace, balance, debt, effective, u, middle, capped, flagged, earlier,
       priorHigh, priorNone, priorPot⟩ := ih middleEarly middleEpoch (route.imp_right (Nat.le_trans
           step.chainStep.fork_le)) priorGuards priorOk
-    -- The registry keeps the keys of `m` as a prefix, so the index is still there at `y`.
-    obtain ⟨w, final, _⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps (Run.nil.snoc step).chainSteps).1 middle
+    -- The registry never shrinks, so the index is still there at `n`.
+    obtain ⟨w, final⟩ : ∃ w, n.state.validators.data[i.toNat]? = some w :=
+      ⟨_, Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp middle).1
+        (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps))⟩
     obtain ⟨retained, window, quotient_le, noCrossing⟩ := guards pre step .nil rfl w final
     obtain ⟨old, located, life⟩ :=
       (pre.registryLifecycle (Nat.lt_trans middleEarly (by decide))).validators i.toNat v initial
@@ -1261,7 +1264,8 @@ theorem FloorTrace.run_potential_floor_once
         exact ⟨retained, ⟨fun _ => short, fun h => absurd h (by simp [unslashed])⟩,
           quotient_le, noCrossing⟩) replayed
   obtain ⟨w, found, -⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 initial
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps
+      (.inl (Nat.lt_trans early (by decide)))).1 initial
   obtain ⟨-, closed⟩ := (potential ρn ρd slack route bands unslashed start pass w found).1
     (clean w found)
   refine ⟨nonPassDebt i events, ?_, ?_⟩
@@ -2047,8 +2051,10 @@ theorem Stop.clean_read_of_endpoint
     (v w : Validator) (initial : x.state.validators.data[i]? = some v)
     (final : y.state.validators.data[i]? = some w) (clean : w.slashed = false) :
     ∃ u, stop.state.state.validators.data[i]? = some u ∧ u.slashed = false := by
-  obtain ⟨u, found, _⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps stop.pre.chainSteps).1 initial
+  -- The registry never shrinks, so the index is still there at the stop.
+  obtain ⟨u, found⟩ : ∃ u, stop.state.state.validators.data[i]? = some u :=
+    ⟨_, Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp initial).1
+      (registryGrows_of_chainSteps stop.pre.chainSteps))⟩
   refine ⟨u, found, ?_⟩
   cases flag : u.slashed with
   | false => rfl

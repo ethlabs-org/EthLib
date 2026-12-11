@@ -49,11 +49,13 @@ private theorem setOrAppendList_exists_ok {switch : Base.Fork} {α : Type} {limi
 
 /-- A new validator succeeds in a registry with room, with one entry per validator in each list. -/
 theorem addValidatorToRegistry_exists_ok {state : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (matched : BalancesMatch state) (sized : ParticipationMatches state)
     (scored : InactivityScoresMatch state)
     (room : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (pubkey : Cryptography.Bls.BLSPubkey) (credentials : Bytes32) (amount : Gwei) :
-    ∃ after, addValidatorToRegistry state pubkey credentials amount = .ok after := by
+    ∃ after, addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
+      = .ok after := by
   have small : state.validators.data.size < 2 ^ 64 :=
     Nat.lt_trans room preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
   unfold addValidatorToRegistry
@@ -65,7 +67,8 @@ theorem addValidatorToRegistry_exists_ok {state : BeaconState preset fork}
       simpa using small
     obtain ⟨validators, validatorsOk⟩ : ∃ validators, setOrAppendRooted state.validators
         state.validators.data.size.toUInt64
-        (getValidatorFromDeposit preset fork pubkey credentials amount) = .ok validators := by
+        (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) =
+          .ok validators := by
       simp [setOrAppendRooted, atEnd, Nat.succ_le_of_lt room]
     obtain ⟨balances, balancesOk⟩ := setOrAppendList_exists_ok state.balances amount
       (atEnd.trans matched.symm) (by unfold BalancesMatch at matched; omega)
@@ -110,32 +113,18 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
   · split
     · exact ⟨_, rfl⟩
     split
-    · -- PQ `apply_pending_deposit` at 2f7a0fe35 checks only the withdrawal prefix here.
+    · -- PQ `apply_pending_deposit` at 1747ff569 adds the validator with the keys it names.
       rename_i pq
-      obtain ⟨created, createdOk⟩ : ∃ created,
-          PqDepositIdentity.createsValidator config checks deposit = .ok created := ⟨_, rfl⟩
       have index : liftAccessor (getIndexForNewValidator state) =
           .ok state.validators.data.size.toUInt64 := by
         simp [getIndexForNewValidator, ofNatChecked_of_lt small, liftArith, liftAccessor,
           Except.mapError]
-      obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok matched sized scored room
-        deposit.pubkey deposit.withdrawalCredentials deposit.amount
-      have read : liftAccessor (getValidator added state.validators.data.size.toUInt64) =
-          .ok (getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-            deposit.amount) := by
-        have pushed := addValidatorToRegistry_validators_eq_push addedOk
-        have found : getValidator added state.validators.data.size.toUInt64 =
-            .ok (getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-              deposit.amount) := by
-          rw [getValidator_eq_ok_iff, pushed, toNat_toUInt64 small]
-          simp
-        simp [found, liftAccessor, Except.mapError]
-      simp only [createdOk, bind, Except.bind]
-      cases created
-      · exact ⟨_, rfl⟩
-      -- A validator that the deposit does not register exits at once.
-      --
-      -- That reads its withdrawable epoch.
+      obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok
+        (xmssPubkey := computeDepositPubkey deposit.pubkey.bytes)
+        (vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
+        matched sized scored room (depositRecordPubkey fork deposit.pubkey)
+        deposit.withdrawalCredentials deposit.amount
+      -- A legacy deposit exits its validator at once, which reads its withdrawable epoch.
       have withdrawableOk := addChecked_of_lt (a := computeEpochAtSlot preset added.slot)
         (b := config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY) (by
           rw [addValidatorToRegistry_slot addedOk]
@@ -147,12 +136,12 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
         rw [addValidatorToRegistry_validators_eq_push addedOk, Array.size_push]
         omega
       have foundNew : getValidator added (UInt64.ofNat state.validators.data.size) =
-          .ok (getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-            deposit.amount) := by
+          .ok (getValidatorFromDeposit preset fork (depositRecordPubkey fork deposit.pubkey)
+            deposit.withdrawalCredentials deposit.amount (computeDepositPubkey deposit.pubkey.bytes)
+            (computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)) := by
         rw [getValidator_eq_ok_iff, addValidatorToRegistry_validators_eq_push addedOk]
         simp [modSize]
-      -- A validator that may enter registers; any other exits at once.
-      simp only [↓reduceIte, index, addedOk]
+      simp only [index, addedOk, bind, Except.bind]
       split
       · exact ⟨_, rfl⟩
       · simp [getCurrentEpoch, withdrawableOk, liftArith, liftAccessor, Except.mapError, foundNew,
@@ -164,6 +153,7 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
     · exact ⟨_, rfl⟩
     · exact addValidatorToRegistry_exists_ok matched sized scored room _ _ _
   · rename_i position found
+    unfold depositTargetPosition at found
     obtain ⟨inside, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
     have converted := ofNatChecked_of_lt (Nat.lt_trans inside small)
     have toNat : position.toUInt64.toNat = position := by
@@ -180,8 +170,10 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
 
 From Altair, it appends one entry to each list, and before Altair there are no such lists. -/
 theorem addValidatorToRegistry_matches {state after : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey credentials amount = .ok after)
+    (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
+      = .ok after)
     (sized : ParticipationMatches state) (scored : InactivityScoresMatch state) :
     ParticipationMatches after ∧ InactivityScoresMatch after := by
   unfold addValidatorToRegistry at computed
@@ -215,14 +207,10 @@ theorem applyPendingDeposit_matches {config : Config} {checks : SignatureChecks}
     (sized : ParticipationMatches state) (scored : InactivityScoresMatch state) :
     ParticipationMatches after ∧ InactivityScoresMatch after := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, -, -, set⟩⟩
+    ⟨_, added, addedOk, same | ⟨_, _, _, -, -, -, -, set⟩⟩
   · exact ⟨sized, scored⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨sized, scored⟩
-  -- A registration writes only the registrations, so it keeps the lists of the validator added.
-  · subst same
-    have kept := addValidatorToRegistry_matches addedOk sized scored
-    exact kept
   · subst same
     have kept := addValidatorToRegistry_matches addedOk sized scored
     exact kept
@@ -238,14 +226,12 @@ private theorem applyPendingDeposit_slot {config : Config} {checks : SignatureCh
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after.slot = state.slot := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, -, -, set⟩⟩
+    ⟨_, added, addedOk, same | ⟨_, _, _, -, -, -, -, set⟩⟩
   · rfl
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     rfl
   · rw [same]
     exact addValidatorToRegistry_slot addedOk
-  · rw [same]
-    exact (addValidatorToRegistry_slot addedOk :)
   · obtain ⟨_, rfl⟩ := setValidator_ok set
     exact (addValidatorToRegistry_slot addedOk :)
 
@@ -297,14 +283,16 @@ private theorem passPendingDeposits_exists_ok (config : Config) (checks : Signat
     rename_i continues
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at continues
     have status : liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey) =
-        .ok (match state.validators.data.find? (·.pubkey == deposit.pubkey) with
+        .ok (match state.validators.data.find?
+            (·.pubkey == depositRecordPubkey fork deposit.pubkey) with
           | some validator => (decide (validator.exitEpoch.toNat < 2 ^ 64 - 1),
               decide (validator.withdrawableEpoch.toNat < nextEpoch.toNat))
           | none => (false, false)) := by
       rw [depositTargetStatus_eq small]
       rfl
     rw [status]
-    generalize (match state.validators.data.find? (·.pubkey == deposit.pubkey) with
+    generalize (match state.validators.data.find?
+          (·.pubkey == depositRecordPubkey fork deposit.pubkey) with
           | some validator => (decide (validator.exitEpoch.toNat < 2 ^ 64 - 1),
               decide (validator.withdrawableEpoch.toNat < nextEpoch.toNat))
           | none => (false, false)) = tests
@@ -522,18 +510,22 @@ theorem processPendingConsolidations_fields {electra : .pectra ≤ fork}
 
 Its largest one reads only its credentials, which it shares with the record it starts from. -/
 private theorem getValidatorFromDeposit_capped (pubkey : Cryptography.Bls.BLSPubkey)
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (credentials : Bytes32) (amount : Gwei) :
-    (getValidatorFromDeposit preset fork pubkey credentials amount).effectiveBalance ≤
+    (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
+      vrfRoot).effectiveBalance ≤
       withdrawalMaxEffectiveBalance preset fork
-        (getValidatorFromDeposit preset fork pubkey credentials amount) := by
+        (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) := by
   simp only [getValidatorFromDeposit, withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
     hasCompoundingWithdrawalCredential]
   exact Std.min_le_right
 
 /-- A validator from a deposit has an effective balance at most the amount of the deposit. -/
 theorem getValidatorFromDeposit_effectiveBalance_le (pubkey : Cryptography.Bls.BLSPubkey)
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (credentials : Bytes32) (amount : Gwei) :
-    (getValidatorFromDeposit preset fork pubkey credentials amount).effectiveBalance ≤ amount := by
+    (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
+      vrfRoot).effectiveBalance ≤ amount := by
   have mod : amount % preset.EFFECTIVE_BALANCE_INCREMENT ≤ amount := Base.Uint64.mod_le _ _
   exact UInt64.le_trans Std.min_le_left (UInt64.sub_le mod)
 
@@ -558,10 +550,7 @@ private theorem applyPendingDeposit_capped {config : Config} {checks : Signature
     · exact capped validator old
     · exact UInt64.le_trans (getValidatorFromDeposit_capped _ _ _)
         (withdrawalMaxEffectiveBalance_le_capBoundAt _)
-  rcases cases with same | ⟨_, _, -, same⟩ | ⟨_, current, _, -, -, read, -, set⟩
-  -- A registration writes only the registrations, so it keeps the validators added.
-  · rw [same]
-    exact cappedAdded
+  rcases cases with same | ⟨_, current, _, -, -, read, -, set⟩
   · rw [same]
     exact cappedAdded
   -- An exit at once writes only the epochs of one validator, which the cap law does not read.

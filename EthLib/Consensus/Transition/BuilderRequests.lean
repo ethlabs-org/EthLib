@@ -85,14 +85,17 @@ def getIndexForNewBuilder (state : BeaconState preset fork) (gloas : .glamsterda
 
 /-- The state with a new builder at the index for a new builder.
 
-A chosen position of `2^64` or more is an overflow. -/
+A chosen position of `2^64` or more is an overflow.
+
+From PQ the builder also holds its XMSS key, which the PQ layout stores; before PQ the zero key. -/
 def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (pubkey : BLSPubkey) (version : UInt8) (executionAddress : ExecutionAddress) (amount : Gwei)
-    (slot : Slot) : Except TransitionError (BeaconState preset fork) := do
+    (slot : Slot) (xmssPubkey : Vector UInt8 36 := Validator.zeroKey) :
+    Except TransitionError (BeaconState preset fork) := do
   -- Its deposit epoch is the epoch of the slot, and its withdrawable epoch `FAR_FUTURE_EPOCH`.
   let builder : Builder :=
     ⟨pubkey, version, executionAddress, amount, computeEpochAtSlot preset slot,
-      FAR_FUTURE_EPOCH⟩
+      FAR_FUTURE_EPOCH, xmssPubkey⟩
   let builders := (state.builders gloas).data
   let index := getIndexForNewBuilder state gloas
   let _ ← liftAccessor (liftArith (ofNatChecked index))
@@ -100,7 +103,8 @@ def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam
   if inside : index < builders.size then return state.putBuilder gloas index inside builder
   -- Else the builder is appended.
   else
-    let builders : Builders := ⟨builders.push builder⟩
+    let builders : Builders fork :=
+      (⟨builders.push builder⟩ : Serialization.Ssz.ProgressiveList Builder)
     return { state with builders := fun _ => builders }
 
 /-- The position of the first builder with a key in the registry, if any. -/
@@ -114,55 +118,51 @@ def credentialAddress (credentials : Bytes32) : ExecutionAddress :=
   -- Byte `i` of the address is byte `i + 12` of the credentials.
   Vector.ofFn fun i => credentials[i.val + 12]
 
-/-- PQ spec `cfb86f3eb`, `is_builder_xmss_pubkey`: only a name in the registry holds a key. -/
-def isBuilderXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
-    (key : Vector UInt8 36) : Bool :=
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
-  (state.builderPqRegistrations heze).data.any fun r =>
-    r.pqData == key && (findBuilderByPubkey state gloas r.builderPubkey).isSome
+/-- From PQ, the preregistration of the key that a builder deposit names.
 
-/-- PQ `process_builder_deposit_request` at `bda788d40` consumes a matching XMSS binding.
+The key is `compute_deposit_pubkey` of the request's key, legacy or not.
 
-A binding with different credentials rejects the deposit. -/
-def consumeBuilderDepositBinding (state : BeaconState preset fork) (request : BuilderDepositRequest)
-    (xmss : Bool) (key : Vector UInt8 36) : Option (BeaconState preset fork) := do
+A preregistration with other credentials rejects the deposit, and a matching one is used up.
+
+That is `process_builder_deposit_request` at 3d396fa7a (beacon-chain.md:2789–2795). -/
+def useBuilderPreregistration (state : BeaconState preset fork) (request : BuilderDepositRequest) :
+    Option (BeaconState preset fork) :=
   if pq : .pq ≤ fork then
-    if xmss then
-      let entries := (state.builderPreregistrations pq).data
-      if let some binding := entries.find? (·.pubkey == key) then
-        if binding.withdrawalCredentials != request.withdrawalCredentials then none
-        else some { state with builderPreregistrations := fun _ =>
-          ⟨entries.filter (·.pubkey != key)⟩ }
-      else some state
-    else some state
+    let key := computeDepositPubkey request.pubkey.bytes
+    let entries := (state.builderPreregistrations pq).data
+    match entries.find? (·.pubkey == key) with
+    | some entry =>
+      if entry.withdrawalCredentials != request.withdrawalCredentials then none
+      -- `remove_builder_preregistration` keeps the other entries in order.
+      else some { state with builderPreregistrations := fun _ =>
+        ⟨entries.filter (·.pubkey != key)⟩ }
+    | none => some state
   else some state
 
-/-- Register or top up a builder once the prefix and any binding have been checked. -/
+/-- Register or top up a builder once the prefix and the preregistration have been checked.
+
+The builder is the one with the key `depositRecordPubkey` of the request.
+
+From PQ a new key needs no signature; a new builder holds the XMSS key that the deposit names.
+
+A legacy deposit then starts the exit of that builder at once (beacon-chain.md:2797–2813). -/
 def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
-    (request : BuilderDepositRequest) (xmss : Bool) (key : Vector UInt8 36) :
-    Except TransitionError (BeaconState preset fork) := do
-  match findBuilderByPubkey state gloas request.pubkey with
+    (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
+  match findBuilderByPubkey state gloas (depositRecordPubkey fork request.pubkey) with
   | none =>
-    if pq : .pq ≤ fork then do
-      have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+    if .pq ≤ fork then do
       let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
-      let added ← addBuilderToRegistry state gloas request.pubkey PAYLOAD_BUILDER_VERSION
-        (credentialAddress request.withdrawalCredentials) request.amount state.slot
-      if xmss then
-        let regs := (added.builderPqRegistrations heze).data
-        let registration : BuilderPQRegistration := ⟨request.pubkey, key⟩
-        -- A missing registration cannot match the zero key.
-        if regs.contains registration then return added
-        else if !isBuilderXmssPubkey added heze key then
-          return { added with builderPqRegistrations := fun _ =>
-            ⟨regs.push registration⟩ }
-        else return ← liftAccessor (initiateBuilderExit config added gloas index)
-      else return ← liftAccessor (initiateBuilderExit config added gloas index)
-    -- A new key registers a payload builder if the signature is valid, and else changes nothing.
+      let added ← addBuilderToRegistry state gloas (depositRecordPubkey fork request.pubkey)
+        PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials) request.amount
+        state.slot (computeDepositPubkey request.pubkey.bytes)
+      if isLegacyPubkey request.pubkey.bytes then
+        liftAccessor (initiateBuilderExit config added gloas index)
+      else return added
+    -- Before PQ a new key registers a payload builder if the signature is valid.
     --
-    -- The signature is under the builder deposit domain.
-    if ← isValidBuilderDepositSignature config checks request then
+    -- The signature is under the builder deposit domain, and otherwise nothing changes.
+    else if ← isValidBuilderDepositSignature config checks request then
       addBuilderToRegistry state gloas request.pubkey PAYLOAD_BUILDER_VERSION
         (credentialAddress request.withdrawalCredentials) request.amount state.slot
     else return state
@@ -187,31 +187,32 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
 
 [EIP-8282] states the registration and the top-up.
 
-PQ spec `bda788d40`, `process_builder_deposit_request`, admits builders by XMSS name.
+From PQ the key goes through `compute_deposit_pubkey` (beacon-chain.md:2784–2823 at 3d396fa7a).
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
 def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
-  -- The prefix and binding checks apply to top-ups as well as new builders.
+  -- The prefix and preregistration checks apply to top-ups as well as new builders.
   if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
-  let xmss := (Vector.ofFn fun i : Fin 12 => request.pubkey.bytes[i.val]) == Vector.replicate 12 0
-  let key : Vector UInt8 36 := Vector.ofFn fun i => request.pubkey.bytes[i.val + 12]
-  let some state := consumeBuilderDepositBinding state request xmss key | return state
-  applyBuilderDepositRequest config checks state gloas request xmss key
+  let some state := useBuilderPreregistration state request | return state
+  applyBuilderDepositRequest config checks state gloas request
 
 /-- The state after a builder exit request, as [EIP-8282] specifies.
 
 A request that fails one of its conditions changes nothing.
+
+From PQ the request names its builder by `builderExitRecordPubkey` (beacon-chain.md:2833–2852).
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
 def processBuilderExitRequest (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (request : BuilderExitRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  -- The key is that of a builder.
-  let some index := findBuilderByPubkey state gloas request.pubkey | return state
+  -- The key is that of a builder; from PQ its first 12 bytes are not read, legacy or not.
+  let some index := findBuilderByPubkey state gloas (builderExitRecordPubkey fork request.pubkey)
+    | return state
   let builderIndex ← liftAccessor (liftArith (ofNatChecked index.val))
   let builder := (state.builders gloas).data[index]
   -- The builder is active.

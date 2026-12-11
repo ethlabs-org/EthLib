@@ -1,6 +1,0 @@
-preset: minimal
-fork: pq
-runner: fork
-handler: fork
-suite: pyspec_tests
-case: fork_restarts_exit_queue_carries_consolidation_queue

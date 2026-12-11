@@ -30,7 +30,7 @@ open Base Uint64 Serialization.Ssz
 /-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
 def validatorWith (key : UInt8) (b : Gwei) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where

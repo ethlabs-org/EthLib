@@ -261,12 +261,11 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
         pre.nextWithdrawalValidatorIndex (by decide) ∧
       after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
       (after.builders (by decide)).data.size = (pre.builders (by decide)).data.size ∧
-      (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
       ∃ merged, mergeConsolidationRegistrations pre = .ok merged ∧
         (after.pendingPartialWithdrawals (by decide)).data =
           (merged.pendingPartialWithdrawals (by decide)).data := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged computed
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
+  subst midPost
   have shape := mergeConsolidationRegistrations_shape merge
   obtain ⟨_, _, _, _, _, rfl⟩ := shape
   unfold upgradeToPqMerged at upgraded
@@ -288,7 +287,7 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   rw [upgradeAttestingSets_frame setsOk]
   -- From PQ an unregistered builder becomes withdrawable at the upgrade epoch at the latest.
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [computeBuilders],
-    rfl, _, merge, rfl⟩
+    _, merge, rfl⟩
 
 /-- The upgrade to PQ keeps the registry's size, and upgrades the validator the merge left there.
 
@@ -296,15 +295,17 @@ The merge keeps the public key, the slashed flag and the first credential byte (
 
 It keeps the exit and withdrawable epochs, or sets both to the current epoch.
 
-The upgrade then keeps the public key, the effective balance and the slashed flag. -/
+The upgrade then assigns the epochs, and keeps the effective balance and the slashed flag.
+
+It rewrites the key fields. -/
 private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     after.validators.data.size = pre.validators.data.size ∧
       ∀ (i : Nat) (inPre : i < pre.validators.data.size) (inAfter : i < after.validators.data.size),
         ∃ w, MergeKeep (preset := preset) (getCurrentEpoch pre) pre.validators.data[i] w ∧
-          (∃ epoch delay registered,
-            upgradePqValidator epoch delay registered w = .ok after.validators.data[i]) ∧
-          after.validators.data[i].pubkey = w.pubkey ∧
+          (∃ epoch delay registered u, upgradePqValidator epoch delay registered w = .ok u ∧
+            after.validators.data[i].exitEpoch = u.exitEpoch ∧
+            after.validators.data[i].withdrawableEpoch = u.withdrawableEpoch) ∧
           after.validators.data[i].effectiveBalance = w.effectiveBalance ∧
           after.validators.data[i].slashed = w.slashed := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
@@ -316,23 +317,9 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
   have inMerged : i < merged.validators.data.size := positions.1 ▸ inPre
   obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
   obtain rfl := Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)
-  obtain ⟨key, -, effective, slashed⟩ := kept i inMerged inAfter
-  exact ⟨_, keep, ⟨_, _, _, each i inMerged inAfter⟩, key, effective, slashed⟩
-
-/-- The upgrade from Heze to PQ keeps the public keys at their positions and the deposit queue.
-
-Neither the merge nor the assignment of epochs adds, removes or moves a key. -/
-theorem upgradeToPq_validatorKeys {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
-    validatorKeys after = validatorKeys pre ∧
-      (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-  obtain ⟨size, each⟩ := upgradeToPq_at computed
-  refine ⟨List.ext_getElem (by simp [validatorKeys, size]) fun position inNew inOld => ?_,
-    (upgradeToPq_kept computed).2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
-  simp only [validatorKeys, List.getElem_map, Array.getElem_toList]
-  obtain ⟨w, keep, -, key, -⟩ := each position (by simpa [validatorKeys] using inOld)
-    (by simpa [validatorKeys] using inNew)
-  exact key.trans keep.1
+  obtain ⟨-, effective, slashed⟩ := kept i inMerged inAfter
+  obtain ⟨u, role, eq⟩ := each i inMerged inAfter
+  exact ⟨_, keep, ⟨_, _, _, u, role, by rw [eq]; simp, by rw [eq]; simp⟩, effective, slashed⟩
 
 /-- The upgrade from Heze to PQ is an upgrade frame.
 
@@ -346,11 +333,9 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     UpgradeFrame config pre after := by
   obtain ⟨size, each⟩ := upgradeToPq_at computed
   obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
-    previousFlags, currentFlags, sweep, builderSweep, builders, -, merged, merge, partials⟩ :=
+    previousFlags, currentFlags, sweep, builderSweep, builders, merged, merge, partials⟩ :=
     upgradeToPq_kept computed
   have positions := mergeConsolidationRegistrations_positions merge
-  -- The public keys stay at their positions.
-  have keys := (upgradeToPq_validatorKeys computed).1
   exact {
     forward := by decide
     slot := slot
@@ -363,17 +348,18 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     previousVersion := by rw [versions]
     currentVersion := by rw [versions]; rfl
     registryGrows := Nat.le_of_eq size.symm
-    pubkeysPrefix := keys ▸ List.prefix_refl _
-    pubkeysDistinct := by
-      unfold PubkeysDistinct
-      exact fun distinct => keys ▸ distinct
+    -- The upgrade to PQ rewrites every key field, so it keeps no prefix of the keys.
+    pubkeysPrefix := fun early => absurd early (by decide)
+    pubkeysDistinct := fun early => absurd early (by decide)
     balancesMatch := by
       unfold BalancesMatch
       rw [upgradeToPq_balances computed merge, size, positions.2.1]
       exact id
     exitsOrdered := fun holds validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
-      obtain ⟨w, keep, ⟨_, _, _, upgraded⟩, -⟩ := each position (size ▸ inNew) inNew
+      obtain ⟨w, keep, ⟨_, _, _, u, upgraded, exit, withdrawable⟩, -⟩ :=
+        each position (size ▸ inNew) inNew
+      rw [exit, withdrawable]
       refine upgradePqValidator_exitsOrdered upgraded ?_
       -- A source exits at the current epoch and is withdrawable then.
       rcases keep.2.2.2.2.2.1 with ⟨exit, withdrawable⟩ | ⟨exit, withdrawable⟩
@@ -384,7 +370,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     -- A target's effective balance is its balance in whole increments, up to the PQ cap.
     aligned := fun maxAligned holds validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
-      obtain ⟨w, keep, -, -, effective, -⟩ := each position (size ▸ inNew) inNew
+      obtain ⟨w, keep, -, effective, -⟩ := each position (size ▸ inNew) inNew
       rw [effective]
       rcases keep.2.2.2.2.2.2 with same | zero | ⟨b, target⟩
       · rw [same]
@@ -404,7 +390,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
       by_cases inOld : position < pre.validators.data.size
       · have inNew : position < after.validators.data.size := size ▸ inOld
         rw [Array.getElem?_eq_getElem inNew, Array.getElem?_eq_getElem inOld]
-        obtain ⟨w, keep, -, -, -, slashed⟩ := each position inOld inNew
+        obtain ⟨w, keep, -, -, slashed⟩ := each position inOld inNew
         simp [slashed, keep.2.1]
       · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
     sweepStartInside := fun holds _ => by
@@ -524,6 +510,78 @@ theorem processUpgrades_induction {property : ForkedBeaconState preset → Prop}
     {forked after : ForkedBeaconState preset} (holds : property forked)
     (computed : processUpgrades config checks forked = .ok after) : property after :=
   processUpgrades_induction_due (fun _ => step) holds computed
+
+/-- No upgrade starts at PQ, the last fork. -/
+theorem fork_lt_pq_of_upgradeNext {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (_ok : upgradeNext config checks s = .ok t) : s.fork < .pq := by
+  have bound := t.property
+  generalize t.val.fork = later at bound
+  obtain ⟨fork, _⟩ := s
+  dsimp only at bound ⊢
+  cases fork <;> cases later <;> first | decide | exact absurd bound (by decide)
+
+/-- A span from fork `first` to fork `last` does not cross into PQ.
+
+It ends before PQ, or it starts at PQ.
+
+For forks in order, both ends are then on the same side of PQ. -/
+abbrev PqUncrossed (first last : Fork) : Prop := last < .pq ∨ .pq ≤ first
+
+/-- A span that ends before PQ does not cross into PQ. -/
+theorem PqUncrossed.of_lt_pq {first last : Fork} (early : last < .pq) : PqUncrossed first last :=
+  .inl early
+
+/-- A span that starts at PQ does not cross into PQ. -/
+theorem PqUncrossed.of_pq_le {first last : Fork} (late : .pq ≤ first) : PqUncrossed first last :=
+  .inr late
+
+/-- A span inside one fork does not cross into PQ. -/
+theorem PqUncrossed.refl (fork : Fork) : PqUncrossed fork fork :=
+  Nat.lt_or_ge _ _
+
+/-- The end of a span that does not cross into PQ does not cross into PQ. -/
+theorem PqUncrossed.suffix {first middle last : Fork} (within : PqUncrossed first last)
+    (one : first ≤ middle) : PqUncrossed middle last := by
+  rcases within with early | late
+  · exact .inl early
+  · exact .inr (Nat.le_trans late one)
+
+/-- The start of a span that does not cross into PQ does not cross into PQ. -/
+theorem PqUncrossed.prefix {first middle last : Fork} (within : PqUncrossed first last)
+    (two : middle ≤ last) : PqUncrossed first middle := by
+  rcases within with early | late
+  · exact .inl (Nat.lt_of_le_of_lt two early)
+  · exact .inr late
+
+/-- Two forks in order split a span that does not cross into PQ into two such spans. -/
+theorem within_pq_split {first middle last : Fork} (one : first ≤ middle) (two : middle ≤ last)
+    (within : PqUncrossed first last) : PqUncrossed first middle ∧ PqUncrossed middle last :=
+  ⟨within.prefix two, within.suffix one⟩
+
+/-- A property that each upgrade to a fork before PQ keeps holds after the upgrades of a slot.
+
+The upgrades must not cross into PQ: they end before PQ, or start at PQ and so do nothing. -/
+theorem processUpgrades_induction_within {property : ForkedBeaconState preset → Prop}
+    (step : ∀ {pre : ForkedBeaconState preset}
+      {post : {post : ForkedBeaconState preset // pre.fork < post.fork}},
+      property pre → upgradeNext config checks pre = .ok post → post.val.fork < .pq →
+        property post.val)
+    {forked after : ForkedBeaconState preset} (holds : property forked)
+    (computed : processUpgrades config checks forked = .ok after)
+    (within : PqUncrossed forked.fork after.fork) : property after := by
+  -- Each upgrade starts before PQ, so none runs from a state at PQ.
+  obtain ⟨-, carried⟩ := processUpgrades_induction
+    (property := fun upgraded => forked.fork ≤ upgraded.fork ∧
+      (PqUncrossed forked.fork upgraded.fork → property upgraded))
+    (fun {pre post} ⟨forward, held⟩ (stepOk : upgradeNext config checks pre = .ok post) => by
+      have start := fork_lt_pq_of_upgradeNext stepOk
+      refine ⟨Nat.le_trans forward (Nat.le_of_lt post.property), fun early => ?_⟩
+      rcases early with early | late
+      · exact step (held (.inl (Nat.lt_trans post.property early))) stepOk early
+      · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans late forward) start) (Nat.lt_irrefl _))
+    ⟨Nat.le_refl _, fun _ => holds⟩ computed
+  exact carried within
 
 /-- The upgrades due at a slot keep the slot. -/
 theorem processUpgrades_slot {forked after : ForkedBeaconState preset}

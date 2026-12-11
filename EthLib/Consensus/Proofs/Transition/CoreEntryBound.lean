@@ -80,7 +80,7 @@ theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
     (computed : processAttestingSetUpdate config state pq = .ok after)
     (capped : EffectiveBalancesCapped state) :
     (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -88,9 +88,8 @@ theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
   obtain ⟨ring, -, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  have bound := updateCore_coreEntry_le coreOk fun _ _ read =>
-    effectiveBalanceAt_le_pq caps pq capped read
-  exact bound
+  obtain ⟨-, -, -, -, -, bound⟩ := computeCoreIndicesFrom_bounds coreOk
+  exact bound fun _ _ read => effectiveBalanceAt_le_pq caps pq capped read
 
 /-- The two stages after the update, the PTC window and the expiry of preregistrations, keep the
 budget. -/
@@ -171,8 +170,8 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
     CoreEntryWithin post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨merged, -, mid, upgraded, restarted⟩ := ok
-  have held : CoreEntryWithin mid := by
+  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  have held : CoreEntryWithin post := by
     unfold upgradeToPqMerged at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -190,7 +189,7 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
     subst upgraded
     rw [liftAccessor, mapError_ok_iff] at setsOk
     -- The writes of the sets keep the budget that the upgrade set to zero.
-    unfold upgradeAttestingSets at setsOk
+    rw [upgradeAttestingSets_eq (upgradeAttestingSets_next setsOk)] at setsOk
     obtain ⟨middle, middleOk, setsOk⟩ := bind_ok_iff.mp setsOk
     obtain ⟨next, -, folded⟩ := bind_ok_iff.mp setsOk
     have start : middle.coreEntryBalance = fun _ => 0 := by
@@ -214,9 +213,6 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
     show (sets.coreEntryBalance pq).toNat ≤ _
     rw [kept]
     exact Nat.zero_le _
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
   exact held
 
 
@@ -277,7 +273,6 @@ theorem coreKeptFrameCoreLaws : EpochFrameCoreLaws (@CoreKept preset fork) where
       rfl
     · split at added <;> cases added
       rfl
-  registerDepositIdentity _ _ _ _ _ _ _ := rfl
   pendingDeposits _ _ _ := rfl
 
 /-- Every epoch stage other than the attesting set update keeps the budget. -/

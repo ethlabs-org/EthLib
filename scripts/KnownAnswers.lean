@@ -10,6 +10,7 @@ import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
+import EthLib.Consensus.Transition.UpgradeMerge
 import EthLib.Consensus.Transition.Withdrawals
 import EthLib.Consensus.Exports.Transition
 import EthLib.Networking.Snappy.Block
@@ -139,9 +140,7 @@ def sha256 (root : System.FilePath) : IO Tally := do
 
 /-- The PQ `xmss_verify` vectors: each case gives a key, a message, a signature and the verdict.
 
-A valid signature below `XMSS_RESERVED_LEAVES` is rejected.
-
-At or above that boundary, the verifier checks the signature.
+The verifier checks the signature at any leaf.
 
 `tests/consensus/pq/README.md` describes the files and how they were written.
 -/
@@ -245,6 +244,29 @@ def pqWithdrawals (root : System.FilePath) : IO Tally := do
         -- From Gloas the step takes no payload.
         match Consensus.processWithdrawals state (by decide) fun before =>
             absurd before (by decide) with
+        | .error _ => false
+        | .ok after => match Serialization.Ssz.SszType.serialize after with
+          | .ok bytes => bytes == post
+          | .error _ => false
+      | none => false
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The PQ consolidation merge vectors of the minimal preset (pq-orbit 3d396fa7a).
+
+Each case holds the Heze state before and after `merge_consolidation_registrations`.
+
+The merge must give the bytes of the state after it, from the bytes of the state before it. -/
+def pqMerge (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/fork/merge_consolidation_registrations"
+  for case in ← caseDirs dir do
+    let pre ← IO.FS.readBinFile (case / "pre.ssz")
+    let post ← IO.FS.readBinFile (case / "post.ssz")
+    let ok := match (Serialization.Ssz.SszType.deserialize
+        (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption with
+      | some state =>
+        match Consensus.mergeConsolidationRegistrations state with
         | .error _ => false
         | .ok after => match Serialization.Ssz.SszType.serialize after with
           | .ok bytes => bytes == post
@@ -423,4 +445,5 @@ public def main (args : List String) : IO UInt32 := do
     (KnownAnswers.pqProposerPreferencesSignature root)
   let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
   let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
-  return if a && b && c && d && e && f && g && h && i && j then 0 else 1
+  let k ← KnownAnswers.report "pq-merge" (KnownAnswers.pqMerge root)
+  return if a && b && c && d && e && f && g && h && i && j && k then 0 else 1

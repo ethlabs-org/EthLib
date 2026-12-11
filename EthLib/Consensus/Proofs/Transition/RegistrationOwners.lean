@@ -28,10 +28,10 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
 
 /-- From Heze, each validator holds at most one PQ registration. -/
-def OwnersDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork) : Prop :=
+def OwnersDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
 
 /-- No registration is inherited from Gloas. -/
@@ -63,15 +63,8 @@ theorem queueConsolidation_ownersDistinct {electra : .pectra ≤ fork}
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
   obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
-  unfold OwnersDistinct
-  change ((if .pq ≤ fork then run.written.validatorPqRegistrations heze else
-    ⟨(run.written.validatorPqRegistrations heze).data.filter
-      (·.validatorIndex != sourceIndex)⟩).data.toList.map (·.validatorIndex)).Nodup
   have base : OwnersDistinct run.written heze := by rw [written]; exact held
-  split
-  · exact base
-  · simp only [Array.toList_filter]
-    exact base.sublist (List.filter_sublist.map _)
+  exact removeValidatorPqRegistration_nodup (index := sourceIndex) base
 
 /-- A setter of one validator keeps the registrations. -/
 private theorem owners_setValidatorAt {i : Nat} {w : Validator}
@@ -107,9 +100,9 @@ private theorem owners_operations {checks : SignatureChecks} {body : BeaconBlock
     {parent : Slot} (ok : processOperations config checks state body parent = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   let R := fun s t : BeaconState preset fork => OwnersDistinct s heze → OwnersDistinct t heze
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
   obtain ⟨p, s, a, prop, slash, attest, rest⟩ := processOperations_folds_of R (fun _ => id)
-    (fun h k => k ∘ h) (fun {_ _} {early} => (Nat.not_lt_of_ge heze early).elim)
+    (fun h k => k ∘ h) (fun {_ _} {early} => (Nat.not_lt_of_ge heze.1 early).elim)
     (fun step => initiateValidatorExit_ownersDistinct (processVoluntaryExit_initiates step))
     (fun step => by
       obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok step
@@ -129,7 +122,7 @@ private theorem owners_operations {checks : SignatureChecks} {body : BeaconBlock
   apply rest
   apply foldlM_ok_invariant (OwnersDistinct · heze) _ hs attest
   intro s att t h step
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
   rw [processAttestation, dite_eq_left altair] at step
   obtain ⟨updated, _, _, raised, inc, written⟩ := processAttestationAltair_writes step
   obtain ⟨_, set⟩ := increaseBalance_ok inc
@@ -175,8 +168,8 @@ private theorem owners_parentPqRegistrations {requests : ExecutionRequests prese
     (computed : processParentPqRegistrations state requests = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   unfold processParentPqRegistrations at computed
-  simp only [heze, ↓reduceDIte, bind_ok_iff] at computed
-  obtain ⟨mid, validators, builders⟩ := computed
+  simp only [heze] at computed
+  obtain ⟨mid, validators, builders⟩ := bind_ok_iff.mp computed
   rw [← Array.foldlM_toList] at validators builders
   have first : OwnersDistinct mid heze := foldlM_ok_invariant (OwnersDistinct · heze)
     (fun _ _ _ old ok => processValidatorPqRegistrationRequest_indices_nodup ok old) held
@@ -231,8 +224,8 @@ theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork} (befo
           (fun _ _ => id) (fun _ _ => id) (fun _ _ => id) (fun _ _ => id) applied) withdrew)
       (fun _ _ => id) exec)
     (fun revealed => by obtain ⟨_, rfl⟩ := processRandao_eq revealed; exact id)
-    (fun early _ => (Nat.not_lt_of_ge heze early).elim)
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
+    (fun early _ => (Nat.not_lt_of_ge heze.1 early).elim)
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
   rw [dite_eq_left ⟨altair, before⟩] at synced
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
   have preserved := owners_operations operated (input held)
@@ -242,7 +235,7 @@ theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork} (befo
 theorem processRegistryUpdates_ownersDistinct (_before : fork < .pq)
     (ok : processRegistryUpdates config state = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze)
+  refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze.1)
     (OwnersDistinct · heze) ?_ held ok
   intro epoch _ current i next prior step
   simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
@@ -265,13 +258,12 @@ private theorem owners_pendingDeposit {checks : SignatureChecks} {d : PendingDep
     (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
   rotate_left
   · exact absurd pq (Nat.not_le_of_lt before)
-  · exact absurd pq (Nat.not_le_of_lt before)
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
@@ -298,12 +290,12 @@ private theorem owners_epoch {checks : SignatureChecks} (before : fork < .pq)
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
   intro stage _ s t action h
   have edge := EpochStage.action_cases.mp action
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
-  have capella : .shapella ≤ fork := Nat.le_trans (by decide) heze
-  have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze
-  have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) heze
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
-  have late : ¬ fork < .hegota := Nat.not_lt_of_ge heze
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
+  have capella : .shapella ≤ fork := Nat.le_trans (by decide) heze.1
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze.1
+  have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) heze.1
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
+  have late : ¬ fork < .hegota := Nat.not_lt_of_ge heze.1
   cases stage <;> simp only [EpochStage.Edge, altair, capella, electra, fulu, gloas,
     late, ↓reduceDIte] at edge
   case justification => rw [processJustificationAndFinalization_eq edge]; exact h
@@ -376,7 +368,7 @@ theorem advanceSlot_ownersDistinct {checks : SignatureChecks} (before : fork < .
 theorem upgradeNext_ownersDistinct {checks : SignatureChecks} {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
     (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
-    (before : y.val.fork < .pq) : OwnersDistinct y.val.state late := by
+    (before : y.val.fork < .pq) : OwnersDistinct y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -390,7 +382,8 @@ theorem upgradeNext_ownersDistinct {checks : SignatureChecks} {x : ForkedBeaconS
 /-- From Heze until PQ, each validator of a run from genesis holds at most one registration. -/
 theorem Run.validatorPqOwnersDistinct {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
-    ∀ heze : .hegota ≤ x.fork, x.fork < .pq → OwnersDistinct x.state heze := by
+    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      OwnersDistinct x.state ⟨heze, before⟩ := by
   induction run with
   | nil =>
     intro late
@@ -403,7 +396,7 @@ theorem Run.validatorPqOwnersDistinct {g x : ForkedBeaconState preset} {checks :
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ h : .hegota ≤ z.fork, z.fork < .pq → OwnersDistinct z.state h)
+        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq), OwnersDistinct z.state ⟨h, early⟩)
         (fun {_ post} _ step h early => upgradeNext_ownersDistinct step h early)
         (fun h early => advanceSlot_ownersDistinct early slot (ih h middle)) upgrades
         late before

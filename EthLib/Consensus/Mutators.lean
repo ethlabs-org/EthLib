@@ -158,7 +158,16 @@ def exitQueue (config : Config) (state : BeaconState preset fork) (exitBalance :
   -- Before Electra the queue counts validators, and the state stays the same.
   else return (state, ← exitQueueEpoch config state)
 
-/-- From Heze: the state without the PQ registration of a validator, if it has one.
+/-- The entries without the first entry that matches: the last entry moves into its place.
+
+If no entry matches, the entries stay the same. Heze `remove_validator_pq_registration` and
+`remove_builder_pq_registration` remove a registration this way (`consensus-specs` #5978). -/
+def swapRemoveRegistration {α : Type} (entries : Array α) (target : α → Bool) : Array α :=
+  match entries.findFinIdx? target with
+  | none => entries
+  | some i => (entries.swap i.val (entries.size - 1) i.isLt (by have := i.isLt; omega)).pop
+
+/-- From Heze: the state without the first PQ registration of a validator, if it has one.
 
 Before Heze the state has no registrations, and nothing changes. -/
 abbrev removeValidatorPqRegistration (state : BeaconState preset fork)
@@ -167,7 +176,8 @@ abbrev removeValidatorPqRegistration (state : BeaconState preset fork)
   { state with
     validatorPqRegistrations := fun heze =>
       if .pq ≤ fork then state.validatorPqRegistrations heze
-      else ⟨(state.validatorPqRegistrations heze).data.filter (·.validatorIndex != index)⟩ }
+      else ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
+        (·.validatorIndex == index)⟩ }
 
 /-- The state in which a validator starts to exit, unless it has already started. -/
 def initiateValidatorExit (config : Config) (state : BeaconState preset fork)

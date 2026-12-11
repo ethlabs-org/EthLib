@@ -1225,7 +1225,8 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     (departs : RunCoreDepartedWithin config checks source departed)
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
-      fall) :
+      fall)
+    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     RunFallWithin (config := config) (checks := checks) (J := J) source
       (nonExitOmittedFour source opening churn departed updateFall +
         (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall)) + fall) := by
@@ -1277,7 +1278,7 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
   have window : stake (fun v => balanceAt source v.toNat) O ≤
       nonExitOmittedFour source opening churn departed updateFall :=
     Run.windowOmitted_le_nonExitOmittedFour lookahead three pq run.some nextHeld rfl low
-      (by omega) room openings churns departs updateFalls
+      (by omega) room openings churns departs updateFalls sized nodup
   -- Group 1's core bound pays for the omitted core voters, when both cores read.
   have core : stake (fun v => balanceAt source v.toNat) C ≤
       coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) := by
@@ -1286,7 +1287,7 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     · rename_i now final nowOk finalOk
       obtain ⟨next, nextOk⟩ := nextHeld
       exact Run.coreOmitted_le_four lookahead three pq run.some nowOk nextOk finalOk low
-        (by omega) room openings churns departs updateFalls
+        (by omega) room openings churns departs updateFalls sized nodup
     · simp [stake]
   have effective := falls state run gap clean p honest
   omega
@@ -1542,6 +1543,7 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
+    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
     (stales : RunStaleWithin (config := config) (checks := checks) (J := J) source stale)
     (rises : RunVoterRiseWithin (config := config) (checks := checks) (J := J) source rise)
@@ -1553,7 +1555,7 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
         (arrive + stale + rise) + scoreRiseBound preset config scoreRise) :=
   runDriftReserve_of_within
     (runFallWithin_of_pq pq lookahead three sourceWithin nextHeld room openings churns departs
-      updateFalls falls)
+      updateFalls falls sized nodup)
     (runRiseWithin_of_pq pq arrivals stales rises) scoreRises
 
 end EthLib.Consensus.Models.Network

@@ -147,6 +147,12 @@ theorem Run.chainSteps {x y : ForkedBeaconState preset} (run : Run config checks
   | nil => exact .refl
   | snoc _ step ih => exact ih.tail step.chainStep
 
+/-- A span that does not cross into PQ does not cross it up to any state of a run to its end. -/
+theorem Run.pqUncrossed_prefix {x middle y : ForkedBeaconState preset}
+    (tail : Run config checks middle y) (within : PqUncrossed x.fork y.fork) :
+    PqUncrossed x.fork middle.fork :=
+  within.prefix (fork_le_of_chainSteps tail.chainSteps)
+
 /-- A step from a state at a consensus fork reaches a state at a consensus fork. -/
 theorem Step.consensus {x y : ForkedBeaconState preset} (step : Step config checks x y)
     (holds : x.fork.consensus = x.fork) : y.fork.consensus = y.fork := by

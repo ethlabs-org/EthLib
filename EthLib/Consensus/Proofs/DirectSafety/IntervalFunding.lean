@@ -1215,7 +1215,7 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
 
 /-- The positions that the consolidation entries of a Heze state name as their sources. -/
 def mergeSources (s : ForkedBeaconState preset) : Finset Nat :=
-  if heze : .hegota ≤ s.fork then
+  if heze : .hegota ≤ s.fork ∧ s.fork < .pq then
     (((s.state.validatorPqRegistrations heze).data.toList.filter
       (isPqConsolidation ·.pqData)).map (·.validatorIndex.toNat)).toFinset
   else ∅
@@ -2573,45 +2573,25 @@ private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hego
 /-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises. -/
 private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeDrop pre merged := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
+  obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
   have start : MergeDrop pre pre := ⟨rfl, fun _ less => absurd less (lt_irrefl _), le_rfl⟩
   have one : MergeDrop pre first := by
-    refine foldlM_ok_invariant_of_mem
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        MergeDrop pre bt.1) ?_ (b := (pre, [])) start firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
-    -- A registration that holds a key moves nothing.
-    by_cases consolidation : isPqConsolidation registration.pqData = true
-    swap
-    · simp only [mergeConsolidationEntry, consolidation, Bool.not_false, ↓reduceIte, pure,
-        Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
-      obtain ⟨rfl, -⟩ := step
-      exact held
-    have sourced : registration.validatorIndex.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
-      simp only [mergeSources, show Fork.hegota ≤ Fork.hegota from Nat.le_refl _, ↓reduceDIte,
-        List.mem_toFinset, List.mem_map, List.mem_filter]
-      exact ⟨registration, ⟨member, consolidation⟩, rfl⟩
-    unfold mergeConsolidationEntry at step
-    dsimp only at held step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact held
-      | exact held.source_step sourced (by assumption) (by assumption) (by assumption)
-          (by assumption)
+    refine (applyUpgradeConsolidations_invariant (MergeDrop pre) ?_ start firstFold).1
+    intro b source target d b1 b2 sv b' member _ held balance inc zero _ set
+    -- The source's consolidation entry names it.
+    obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
+    have sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
+      rw [mergeSources, dite_eq_left (show Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq from
+        ⟨Nat.le_refl _, by decide⟩)]
+      simp only [List.mem_toFinset, List.mem_map]
+      exact ⟨r, rIn, by rw [named]⟩
+    exact held.source_step sourced balance inc zero set
   -- The effective balances of the targets write no balance.
   have kept := foldlM_ok_invariant (fun b : BeaconState preset .hegota =>
       b.balances = first.balances)
     (fun _ _ _ held step => by
-      unfold setTargetEffectiveBalance at step
+      unfold settleConsolidationTarget at step
       simp only [bind_ok_iff] at step
       obtain ⟨_, -, _, -, step⟩ := step
       repeat' split at step
@@ -4291,15 +4271,16 @@ private theorem funding_append {fork : Fork} {s t : BeaconState preset fork}
 
 /-- Adding a validator raises the potential by at most its amount. -/
 theorem funding_registration {fork : Fork} {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (queue : List PendingConsolidation) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (matched : BalancesMatch s)
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     fundingPotential t queue ≤ fundingPotential s queue + amount.toNat := by
   obtain ⟨registry, balances⟩ := addValidatorToRegistry_push ok matched
   have cap := UInt64.le_iff_toNat_le.mp
-    (getValidatorFromDeposit_effectiveBalance_le (preset := preset) (fork := fork) key credentials
-      amount)
+    (getValidatorFromDeposit_effectiveBalance_le (preset := preset) (fork := fork)
+      (xmssPubkey := xmssPubkey) (vrfRoot := vrfRoot) key credentials amount)
   simpa only [Nat.max_eq_right cap] using
     funding_append queue _ amount registry balances matched (addValidatorToRegistry_slot ok)
 
@@ -4694,20 +4675,20 @@ private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState prese
     have := nextEpoch.toNat_lt
     change ¬ (2 ^ 64 - 1 < nextEpoch.toNat)
     omega
-  have older {added : BeaconState preset fork}
-      (computed : addValidatorToRegistry s deposit.pubkey deposit.withdrawalCredentials
-        deposit.amount = .ok added) {v : Validator} (read : added.validators.data[i]? = some v) :
+  have older {added : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
+      {xmssPubkey vrfRoot : Vector UInt8 36}
+      (computed : addValidatorToRegistry s key deposit.withdrawalCredentials
+        deposit.amount xmssPubkey vrfRoot = .ok added) {v : Validator}
+      (read : added.validators.data[i]? = some v) :
       ¬ v.withdrawableEpoch < nextEpoch := by
     rcases addValidatorToRegistry_validator computed read with old | rfl
     · exact selected v old
     · exact fresh _ rfl
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨_, mid, added, rfl | ⟨_, _, -, rfl⟩ | ⟨index, validator, withdrawable, pq, -, -, sum, set⟩⟩
+    ⟨_, mid, added, rfl | ⟨index, validator, withdrawable, pq, -, -, sum, set⟩⟩
   · exact selected v found
   · rw [increaseBalance_validators raised] at found
     exact selected v found
-  · exact older added found
-  -- A registration writes only the registrations, so it reads the validators added.
   · exact older added found
   -- From PQ an entrant that exits at once withdraws a positive delay after the current epoch.
   · obtain ⟨inside, rfl⟩ := setValidator_ok set
@@ -4868,16 +4849,13 @@ private theorem funding_pending_deposit {fork : Fork} {s t : BeaconState preset 
     fundingPotential t queue ≤ fundingPotential s queue + deposit.amount.toNat := by
   have credit := (deposit_credit_bound s t matched deposit ok).2
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ |
-    ⟨_, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, read, -, set⟩⟩
+    ⟨_, _, added, rfl | ⟨_, _, _, -, -, read, -, set⟩⟩
   · omega
   · have bound := funding_balance_change queue (increaseBalance_validators ok)
       (frame_increaseBalance ok).slot
     have selected := funding_selected_credit s t (Finset.range s.validators.data.size)
     omega
   · exact funding_registration queue matched added
-  -- A registration writes only the registrations, so the potential is that of the push.
-  · have pushed := funding_registration queue matched added
-    exact pushed
   -- An entrant that exits at once is pushed, then loses its support.
   · exact (funding_exit_at_once queue read set).trans (funding_registration queue matched added)
 
@@ -4925,7 +4903,7 @@ private structure FundingStep {fork : Fork} (nextEpoch : Epoch) (s : BeaconState
 private theorem depositTargetStatus_withdrawn {fork : Fork} {s : BeaconState preset fork}
     {nextEpoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey} {exited : Bool}
     (status : depositTargetStatus s nextEpoch pubkey = .ok (exited, true)) :
-    ∃ position v, s.validators.data.findIdx? (·.pubkey == pubkey) = some position ∧
+    ∃ position v, depositTargetPosition s pubkey = some position ∧
       s.validators.data[position]? = some v ∧ v.withdrawableEpoch < nextEpoch := by
   unfold depositTargetStatus at status
   split at status

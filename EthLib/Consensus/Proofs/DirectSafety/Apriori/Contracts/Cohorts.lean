@@ -122,8 +122,8 @@ structure NewCohortAllocation {x y : ForkedBeaconState preset}
         roundingBudget (config := config) x high
 theorem NewCohortCuts.exists {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (ledger : LedgerCuts tail) (high : Nat)
     (unique : PubkeysDistinct y.state) (early : y.fork < .glamsterdam)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -969,7 +969,8 @@ private theorem source_resource_budgets
         (.of_lt (Nat.lt_trans startEarly (by decide)) _) active
         (absurd · startPq) (fun i => floorPenaltyDebit i e)) ih
   refine ⟨?_, ?_, initial_active_carrier_card_le carrier
-    (shared.pubkeysDistinct supported.1) startEarly activeOnly⟩
+    (shared.pubkeysDistinct supported.1 (Nat.lt_trans startEarly (by decide))) startEarly
+    activeOnly⟩
   · calc
       (∑ i ∈ carrier, a i) = ∑ i ∈ carrier,
           ((effectiveAt x i - actualBalanceAt x i) + ((parts i).map (floorPenaltyDebit i)).sum) :=

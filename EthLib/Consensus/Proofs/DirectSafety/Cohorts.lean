@@ -194,7 +194,9 @@ private theorem CohortsKept.append {v : Validator}
   exact ⟨counts _ activation⟩
 
 private theorem cohorts_admit {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (ok : addValidatorToRegistry state key credentials amount = .ok after) :
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {amount : Gwei} (ok : addValidatorToRegistry state key credentials amount xmssPubkey vrfRoot =
+      .ok after) :
     CohortsKept state after := by
   exact CohortsKept.append (addValidatorToRegistry_validators_eq_push ok) rfl
 
@@ -1210,7 +1212,7 @@ private theorem new_recent_key_activation {x y : ForkedBeaconState preset}
   obtain ⟨recent, unslashed⟩ := Finset.mem_filter.mp recent
   -- A key slashed at the reference would still be slashed now, so it is unslashed there too.
   have unslashedX : ¬ SlashedAt x.state key := fun slashed =>
-    unslashed (slashedAt_forward tail slashed)
+    unslashed (slashedAt_forward tail (.inl (Nat.lt_trans early (by decide))) slashed)
   have witness : ∃ (i : Nat) (w : Validator), y.state.validators.data[i]? = some w ∧
       w.pubkey = key ∧ (isActiveValidator w (getCurrentEpoch y.state) = true ∨
         isActiveValidator w (getPreviousEpoch y.state) = true) := by
@@ -1234,7 +1236,8 @@ private theorem new_recent_key_activation {x y : ForkedBeaconState preset}
       simp [isActiveAt, found, h]
     obtain ⟨old, oldFound, oldActive⟩ := isActiveAt_eq_true_iff.mp oldActive
     obtain ⟨later, laterFound, same⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 oldFound
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans early
+          (by decide)))).1 oldFound
     have equal : later = v := Option.some.inj (laterFound.symm.trans found)
     have member := (mem_keysAt_epoch (Nat.lt_trans xEarly (by decide)) e key).mpr
       ⟨i, old, oldFound, same.symm.trans (equal ▸ keyEq), oldActive⟩
@@ -1270,7 +1273,8 @@ theorem recent_inactive_same_epoch {g x y : ForkedBeaconState preset}
   obtain ⟨⟨i, old, found, keyEq, activation, exit⟩, _⟩ :=
     (mem_boundary_iff x.state xEarly
       ((validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-      shared.chainSteps).2) key).mp
+      shared.chainSteps (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans
+          early (by decide)))).2) key).mp
       (Finset.mem_sdiff.mpr ⟨(Finset.mem_inter.mp both).2, absent⟩)
   obtain ⟨v, current, kept⟩ :=
     (tail.registryLifecycle (Nat.lt_trans early (by decide))).validators i old found
@@ -1280,14 +1284,15 @@ theorem recent_inactive_same_epoch {g x y : ForkedBeaconState preset}
       ((UInt64.toNat_inj.mp exit).symm.trans h)
   have exitSame := kept.exitEpoch assigned
   obtain ⟨w, wFound, wKey⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 found
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans early
+          (by decide)))).1 found
   have equal : w = v := Option.some.inj (wFound.symm.trans current)
   have vKey : v.pubkey = key := equal ▸ wKey.trans keyEq
   have active : isActiveValidator v (getCurrentEpoch y.state) = true ∨
       isActiveValidator v (getPreviousEpoch y.state) = true := by
     have recent := (Finset.mem_filter.mp (Finset.mem_inter.mp both).1).1
     have unique := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-      (shared.append tail).chainSteps).2
+      (shared.append tail).chainSteps (Nat.lt_trans early (by decide))).2
     have identify {j : Nat} {z : Validator} (zFound : y.state.validators.data[j]? = some z)
         (zKey : z.pubkey = key) : z = v := by
       obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp current
@@ -1403,9 +1408,10 @@ theorem joining_before_electra_split {g x y : ForkedBeaconState preset}
   classical
   refine ⟨new_recent_before_electra shared tail genesis twoSlots caps early, ?_⟩
   have uniqueX := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-      shared.chainSteps).2
+      shared.chainSteps (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans
+          early (by decide)))).2
   have uniqueY := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-      (shared.append tail).chainSteps).2
+      (shared.append tail).chainSteps (Nat.lt_trans early (by decide))).2
   have xEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have pointwise (key : Cryptography.Bls.BLSPubkey)
       (member : key ∈ (recentKeys y.state ∩ recentKeys x.state) \ activeKeys x.state) :
@@ -1416,7 +1422,8 @@ theorem joining_before_electra_split {g x y : ForkedBeaconState preset}
       (mem_boundary_iff x.state (Nat.lt_trans xEarly (by decide)) uniqueX key).mp
         (Finset.mem_sdiff.mpr ⟨(Finset.mem_inter.mp both).2, absent⟩)
     obtain ⟨v, current, vKey⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 found
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans early
+          (by decide)))).1 found
     have bound := tail.effectiveAt_le_of_same_epoch same i
       (Array.getElem?_eq_some_iff.mp found).1
     have oldWeight := effectiveWeight_of_member uniqueX

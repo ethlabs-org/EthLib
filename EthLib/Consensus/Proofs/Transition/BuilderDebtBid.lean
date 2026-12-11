@@ -469,16 +469,17 @@ private theorem BuilderDebtSettled.pushBuilder {gloas : .glamsterdam ≤ fork} {
 
 It raises a balance, or registers a builder at an index that owes nothing. -/
 private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
-    {request : BuilderDepositRequest} {xmss : Bool} {key : Vector UInt8 36}
+    {request : BuilderDepositRequest}
     (holds : BuilderDebtSettled state gloas)
-    (computed : Consensus.applyBuilderDepositRequest config checks state gloas request xmss key =
+    (computed : Consensus.applyBuilderDepositRequest config checks state gloas request =
       .ok after) :
     BuilderDebtSettled after gloas := by
   unfold Consensus.applyBuilderDepositRequest at computed
   split at computed
-  · have register {added} (ok : addBuilderToRegistry state gloas request.pubkey
-          PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials)
-          request.amount state.slot = .ok added) : BuilderDebtSettled added gloas ∧
+  · have register {added} {key : Cryptography.Bls.BLSPubkey} {xmssPubkey : Vector UInt8 36}
+        (ok : addBuilderToRegistry state gloas key PAYLOAD_BUILDER_VERSION
+          (credentialAddress request.withdrawalCredentials) request.amount state.slot xmssPubkey =
+          .ok added) : BuilderDebtSettled added gloas ∧
         added.builderPendingPayments = state.builderPendingPayments ∧
         added.builderPendingWithdrawals = state.builderPendingWithdrawals := by
       simp only [addBuilderToRegistry, bind_ok_iff] at ok
@@ -522,14 +523,11 @@ private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamster
           simp only [builders_putBuilder, ne, ↓reduceIte, before] at now
           cases now
           exact ⟨Nat.le_refl _, id⟩
-      -- A registration keeps the balances and debts; an exit uses the empty slot above.
-      dsimp only at exited
-      repeat' split at exited
-      all_goals first
-        | exact exitKeep (liftAccessor_ok.mp exited)
-        | cases exited; first
-          | exact settled
-          | exact BuilderDebtSettled.of_eq (state := added) rfl rfl rfl rfl settled
+      -- A legacy deposit's exit uses the empty slot above.
+      split at exited
+      · exact exitKeep (liftAccessor_ok.mp exited)
+      · cases exited
+        exact settled
     · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
       split at computed
       · exact (register computed).1
@@ -554,12 +552,11 @@ private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamst
   split at computed
   · cases computed
     exact holds
-  dsimp only at computed
   split at computed
   · rename_i checked matched
     refine BuilderDebtSettled.applyBuilderDepositRequest ?_ computed
-    -- Consuming a binding changes neither the builders nor their debt.
-    unfold consumeBuilderDepositBinding at matched
+    -- Using a preregistration changes neither the builders nor their debt.
+    unfold useBuilderPreregistration at matched
     dsimp only at matched
     repeat' split at matched
     all_goals cases matched <;>

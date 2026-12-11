@@ -677,8 +677,9 @@ private theorem rise_slashValidator {a b : BeaconState preset fork} {i : Validat
 
 It raises the sum of the balances by at most its amount. -/
 private theorem add_facts {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     t.slashings = s.slashings ∧ t.pendingDeposits = s.pendingDeposits ∧
       balanceSum t ≤ balanceSum s + amount.toNat := by
   unfold addValidatorToRegistry at ok
@@ -1040,8 +1041,9 @@ private theorem Tail.of_flags {a b : BeaconState preset fork}
 
 /-- A new validator takes the position at the end of the registry, and keeps the earlier flags. -/
 theorem flagsBelow_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     ParticipationKeptBelow s t := by
   intro altair j inside
   unfold addValidatorToRegistry at ok

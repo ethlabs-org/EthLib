@@ -1,4 +1,5 @@
 import PqRing.Keys
+import PqRing.Upgrade
 import PqRing.OrbitNodup
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
@@ -89,17 +90,21 @@ No orbit member is assumed honest.
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
 
+  Both start from one legacy set `L₀` at `X`.
+
   `X` is a common PQ state, not a finalized checkpoint.
 
   The caller supplies that each common signer existed at `X` (`inX`, r1019a).
 
-  A registration appended after `X` names a newer index, so such a signer keeps its key of `X`.
+  Every step keeps the key of each validator of its registry, so such a signer keeps its key of `X`.
 
   The certificate no longer derives `inX` from a finalized checkpoint.
 
   The ring model has no finality step, and its candidates carry no eligibility stamp.
 
-  That `X` holds a key for it is K0 (`KChain.registered_of_active`), from `Exited F` at `X`.
+  It is active at `e₁ ≥ F`, so K0 makes it legacy on neither branch (r1113).
+
+  That is `KChain.legacy_not_active`, from `LegacyExited L₀ F` at `X`.
 - **Across the upgrade.** The first PQ core is the upgrade's core filtered by the candidates.
 
   That is pq-orbit 0067c1d0b; the upgrade has no entry budget, so A2′ does not read it.
@@ -124,7 +129,9 @@ Deriving certificates from FFG finality is a separate open row.
 
 Take a Heze-era validator whose key was registered after the last pre-fork finalized checkpoint.
 
-It cannot re-register under PQ, because the PQ rule refuses an already-registered validator.
+It cannot register again under PQ: from 1747ff569 the PQ state holds no registration list.
+
+And no PQ step writes the key fields of an existing validator.
 
 Its stake is excluded from accountable safety for every conflict whose last shared finalized
 checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
@@ -600,25 +607,12 @@ theorem double_vote {s₁ s₂ : RingState preset} {e₁ e₂ : Epoch} {w : Vali
 
 /-- On a PQ segment from `X`, a validator that existed at `X` has its key of `X`.
 
-A registration appended on the segment names an index past the registry of `X` (`KStep.fresh`).
+Each step keeps the key of every validator of the registry before it (`KStep.kept`).
 -/
-theorem keyOf_eq_of_lt_size {x s : BeaconState preset .pq} (segment : KChain x s)
-    {i : ValidatorIndex} (inX : i.toNat < x.validators.data.size) : keyOf s i = keyOf x i := by
-  have keeps := segment.keeps
-  obtain ⟨rest, whole⟩ := keeps.kept
-  unfold keyOf
-  rw [← whole, List.find?_append]
-  cases found : (regsOf x).find? (·.validatorIndex == i) with
-  | some r => simp
-  | none =>
-    -- No appended registration names `i`.
-    have later : rest.find? (·.validatorIndex == i) = none := by
-      rw [List.find?_eq_none]
-      intro r member same
-      have past := keeps.fresh rest whole.symm r member
-      rw [beq_iff_eq.mp same] at past
-      omega
-    simp [later]
+theorem keyOf_eq_of_lt_size {x s : BeaconState preset .pq} {L L' : ValidatorIndex → Prop}
+    (segment : KChain x s L L') {i : ValidatorIndex} (inX : i.toNat < x.validators.data.size) :
+    keyOf s i = keyOf x i :=
+  segment.keeps.kept i inX
 
 /-- The quorum bound of two certificates, from the certificates alone.
 
@@ -647,7 +641,9 @@ Both branches' PQ segments run from one common PQ state `X`, not a finalized che
 
 Each common signer existed at `X` (`inX`), so it has one key on both branches, its key in `X`.
 
-K0 gives that key from `Exited F` at `X`, since the signer is active at `e₁ ≥ F`.
+It is legacy on neither branch: it is active at `e₁ ≥ F`, so K0 holds it off the first.
+
+The two branches agree on the legacy indices of the registry of `X`.
 
 Its two votes are a slashable pair.
 
@@ -656,16 +652,16 @@ Three times their weight bounds the first core's weight, less the stake the core
 That stake counts twice where only the first core holds it, and once where only the second does.
 -/
 theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState preset}
-    {e₁ e₂ F : Epoch} {w : ValidatorIndex → ℕ}
+    {e₁ e₂ F : Epoch} {w : ValidatorIndex → ℕ} {L₀ L₁ L₂ : ValidatorIndex → Prop}
     (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
-    (branch₁ : KChain x s₁.beacon) (branch₂ : KChain x s₂.beacon)
-    (exited : Exited F x) (late : F.toNat ≤ e₁.toNat)
+    (branch₁ : KChain x s₁.beacon L₀ L₁) (branch₂ : KChain x s₂.beacon L₀ L₂)
+    (exited : LegacyExited L₀ F x) (late : F.toNat ≤ e₁.toNat)
     -- The caller supplies that each common signer existed at `X` (r1019a).
     (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
     -- Every overlapping pair is slashable; the model has no FFG composition (r611 (a), r627).
     (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
     (∀ i ∈ f₁.signers ∩ f₂.signers, keyOf s₁.beacon i = keyOf s₂.beacon i ∧
-      keyOf s₁.beacon i = keyOf x i ∧ (keyOf x i).isSome ∧
+      keyOf s₁.beacon i = keyOf x i ∧ ((keyOf x i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i) ∧
       SlashablePair (f₁.vote i) (f₂.vote i)) ∧
     (∑ i ∈ f₁.stake, w i) ≤ 3 * (∑ i ∈ f₁.signers ∩ f₂.signers, w i) +
       2 * (∑ i ∈ f₁.stake \ f₂.stake, w i) + (∑ i ∈ f₂.stake \ f₁.stake, w i) := by
@@ -673,10 +669,43 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
   · have one := keyOf_eq_of_lt_size branch₁ (inX i member)
     have two := keyOf_eq_of_lt_size branch₂ (inX i member)
     obtain ⟨v, found, active, -⟩ := f₁.candidate i (Finset.mem_inter.mp member).1
-    have some := KChain.registered_of_active branch₁ exited found active late
-    rw [one] at some
-    exact ⟨one.trans two.symm, one, some, conflict i member⟩
+    have some := keyOf_isSome_iff.mpr (inX i member)
+    -- K0: the signer is active from `F` on, so it is not legacy on the first branch.
+    have notL₁ : ¬ L₁ i := fun legacy =>
+      branch₁.legacy_not_active exited legacy found active late
+    -- Both branches read the legacy indices of the registry of `X` as `L₀` does.
+    have notL₂ : ¬ L₂ i := fun legacy =>
+      notL₁ ((branch₁.legacy_lt_size_iff (inX i member)).mpr
+        ((branch₂.legacy_lt_size_iff (inX i member)).mp legacy))
+    exact ⟨one.trans two.symm, one, ⟨some, notL₁, notL₂⟩, conflict i member⟩
   · exact quorum_bound f₁ f₂
+
+/-- **A3 from the upgrade**, the form readers take: both branches run from the upgrade output.
+
+The legacy set at `X = r.beacon` is `L₀ = upgradeLegacy merged`.
+
+`upgradeToPqRing_exited` discharges `LegacyExited` at the upgrade epoch `F = getCurrentEpoch pre`.
+
+The premise `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies its unique `merged`.
+
+`late` and `inX` are A3's, read at `X = r.beacon`. -/
+theorem accountable_safety_from_upgrade {config : Config} {rc : RingConfig}
+    {pre merged : BeaconState preset .hegota} {r s₁ s₂ : RingState preset}
+    {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ} {L₁ L₂ : ValidatorIndex → Prop}
+    (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
+    (ok : upgradeToPqRing config rc pre = .ok r)
+    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (branch₁ : KChain r.beacon s₁.beacon (upgradeLegacy merged) L₁)
+    (branch₂ : KChain r.beacon s₂.beacon (upgradeLegacy merged) L₂)
+    (late : (getCurrentEpoch pre).toNat ≤ e₁.toNat)
+    (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < r.beacon.validators.data.size)
+    (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
+    (∀ i ∈ f₁.signers ∩ f₂.signers, keyOf s₁.beacon i = keyOf s₂.beacon i ∧
+      keyOf s₁.beacon i = keyOf r.beacon i ∧ ((keyOf r.beacon i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i) ∧
+      SlashablePair (f₁.vote i) (f₂.vote i)) ∧
+    (∑ i ∈ f₁.stake, w i) ≤ 3 * (∑ i ∈ f₁.signers ∩ f₂.signers, w i) +
+      2 * (∑ i ∈ f₁.stake \ f₂.stake, w i) + (∑ i ∈ f₂.stake \ f₁.stake, w i) :=
+  accountable_safety f₁ f₂ branch₁ branch₂ (upgradeToPqRing_exited ok merge) late inX conflict
 
 /-- A sum over a union is at most the sum of the two sums. -/
 private theorem sum_union_le (w : ValidatorIndex → ℕ) (a b : Finset ValidatorIndex) :

@@ -46,6 +46,451 @@ At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectiv
 Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
 These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
 
+## Validators and builders hold their XMSS keys from PQ
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+Ring `pq-orbit` [`d42ababda`](https://github.com/ethlabs-org/consensus-specs/commit/d42ababda50e8a054778f65c9714fd32e3cf49ea) follows upstream PQ's EIP-8530 key model; the mirror reads it at `1747ff569`.
+From PQ, `Validator.pubkey` and `Builder.pubkey` are XMSS public keys, and `Validator` gains `vrf_root`.
+The upgrade puts each key registered in Heze in place of the BLS key and gives every other validator and builder a key derived from its BLS key.
+Every signature and VRF check reads the record, not the registration lists.
+
+### One record at every fork, with the layout of the fork
+
+`Validator` and `Builder` stay one Lean type at every fork, as in upstream EthLib `b7dcce8e9` and `fc8459a0`.
+`Validator` gains `xmssPubkey` and `vrfRoot`, and `Builder` gains `xmssPubkey`.
+The registry names its element codec: before PQ the Phase 0 (or Gloas) layout with the BLS key, from PQ the PQ layout with the XMSS key under the name `pubkey`, and `vrf_root` second for a validator.
+From PQ the 48-byte `pubkey` field holds the request form, `XMSS_DEPOSIT_PREFIX` followed by the XMSS key; `Validator.KeysAt` and `Builder.KeysAt` say that the fields a layout omits are the ones its decoding gives back.
+A record may hold fields that its layout omits, so the record and the state are lawful projections (`LawfulSszProjection`, upstream `eeb388d3a`), not lawful types.
+`BeaconState.ofValue_toValue_of_keys` reads a state back when every validator and builder meets `KeysAt`.
+
+The readers `getValidatorXmssPubkey`, `getValidatorVrfRoot` and `getBuilderXmssPubkey` keep their names and arguments and now read the record.
+So the statements that name them keep their text, including the envelope backfill theorems.
+Under the new model an unregistered original builder signs with a key derived from its BLS key, not with the zero key.
+`DepositPubkey.lean` mirrors `XMSS_DEPOSIT_PREFIX`, the two legacy domains, `shake256`, `is_legacy_pubkey`, `compute_legacy_xmss_pubkey`, `compute_legacy_vrf_root`, `compute_deposit_pubkey` and `compute_deposit_vrf_root`.
+
+### Statements that change with the representation
+
+- `LawfulSszType Validator`, `LawfulSszType Builder` and `LawfulSszType (BeaconState preset fork)` no longer hold.
+  Hypotheses of the form `[LawfulSszType (BeaconState preset fork)]` become `[LawfulSszProjection (BeaconState preset fork)]`; the theorems that took them read only the root and admissibility laws.
+  The Serialization statements that change with the projections are listed in [Serialization statements that change with the projections](#serialization-statements-that-change-with-the-projections).
+- `computeValidators_spec`: before, the output at each index was the result of `upgradePqValidator`.
+  Now each index gives some `w` with `upgradePqValidator … = .ok w` and `out[i] = upgradePqKeys (upgradePqData pre i) w`: the epochs are assigned as before, then the keys.
+- `computeValidators_kept`: before, the BLS key, credentials, effective balance and slashing flag were kept.
+  Now only the last three are kept; the key fields take the assigned XMSS key and VRF root.
+- `isValidIndexedAttestation_validators_of_pq`: before, a PQ attestation's validity did not read the registry, which is false once keys live in the records.
+  Now it takes `keys`, the same XMSS key at every index, and concludes the same validity.
+
+### Serialization statements that change with the projections
+
+**Status: cross-family (GPT) review pending.**
+
+Commits `e2864e459` and `a1f55239c` add `LawfulSszProjection` and `LawfulSszFieldsProjection`, which drop the read-back law of `LawfulSszType` and `LawfulSszFields`.
+Every `LawfulSszType` gives a `LawfulSszProjection` (a low-priority instance), so a premise that becomes a projection is weaker, and its callers keep working.
+A caller of the two renamed theorems below must change the name it cites.
+Every `LawfulSszType` and `LawfulSszFields` instance keeps its statement, except the rooted fork list instance below; each projection instance is new.
+The lists below compare the elaborated statements at `e2864e459^` and `a1f55239c`, including the binders that come from `variable` lines.
+
+Ten declarations change their own text:
+
+- `LawfulSszFields.roots_total {β} [SszFields β] [LawfulSszFields β] (b : β) …` → `LawfulSszFieldsProjection.roots_total {β} [SszFields β] [LawfulSszFieldsProjection β] (b : β) …`, with the same conclusion.
+- `LawfulSszType.decode_cases {α} [SszType α] [LawfulSszType α] (data) …` → `LawfulSszProjection.decode_cases {α} [SszType α] [LawfulSszProjection α] (data) …`, with the same conclusion.
+- `structure RootedForkList (switch fork) (α) [SszType α] (limit)` → `abbrev RootedForkList (switch fork) (α) [codec : SszType α] (limit) := RootedForkListWith switch fork α codec limit`.
+  The structure is now `RootedForkListWith (switch fork) (α) (codec : SszType α) (limit)`, with the same fields, so a list can name a codec other than the instance.
+- The `SszType (RootedForkList switch fork α limit)` instance: `[SszType α]` → `{codec : SszType α}`.
+- The `LawfulSszType (RootedForkList switch fork α limit)` instance: `[SszType α] [LawfulSszType α] [AlwaysSized α]` → `{codec : SszType α} [LawfulSszType α] [AlwaysSized α]`.
+  A `LawfulSszProjection` instance with `[LawfulSszProjection α]` is new beside it.
+- `encodeElementsOnto_eq` and `encodeFixedElements_eq`: `[LawfulSszType α]` → `[LawfulSszProjection α]`.
+- `RootedForkList.data_ofData`, `RootedForkList.data_ofForkList` and `RootedForkList.toForkList_ofForkList`: `[SszType α]` → `{codec : SszType α}`.
+
+Forty declarations change only a binder that a `variable` line gives:
+
+- `[LawfulSszType α]` → `[LawfulSszProjection α]` (30): `SszType.deserialize_eq`, `SszType.hashTreeRoot_eq`, `SszType.serialize_deserialize`, `SszType.serialize_eq`, `SszType.serialize_ok_iff`, `SszType.serialize_ok_or_overflow`, `SszType.serialize_size` (`Class.lean`); `SszType.forall_fits_map`, `SszType.map_toValue_of_ofElements`, `SszType.ofElements_ok` (`Collections.lean`); `SszType.buildProof_isValidMerkleBranch` (`Gindex.lean`); `SszType.AlwaysSized.of_countsBounded`, `SszType.hashTreeRoot_ok_iff`, `SszType.hashTreeRoot_total`, `SszType.sized_of_countsBounded`, `SszType.sized_of_hashTreeRoot` (`Root.lean`); `RootedVector.root_eq`, `hashTreeRoot_vector_leafRoots`, `hashTreeRoot_vector_packed`, `itemLength_mul_perChunk`, `mapM_hashTreeRoot_toValue`, `packElements_elementBytes`, `root_eq_leafRoot`, `serializeEach_elementBytes`, `serialize_elementBytes` (`Rooted.lean`); `hashTreeRoot_list_leafRoots`, `hashTreeRoot_list_packed`, `hashTreeRoot_progressiveList_leaves`, `size_packedChunks_le`, `size_sequenceLeaves_le` (`RootedList.lean`).
+- `[SszType α]` → `{codec : SszType α}` (9), all in `RootedList.lean`: `RootedForkList.data_push`, `.data_set`, `.ext`, `.ofData`, `.ofForkList`, `.push`, `.set`, `.toForkList` and the `DecidableEq (RootedForkList …)` instance.
+- Both changes (1): `RootedForkList.root_eq` takes `{codec : SszType α} [LawfulSszProjection α]` in place of `[SszType α] [LawfulSszType α]`.
+
+The r1091 report counted 10 direct and 53 binder changes.
+Its 53 counted the three simp lemmas and the rooted fork list instance of the first list again, and nine declarations whose elaborated statements do not change.
+Three of them are `SszType.ofElements_map`, which now writes its `[LawfulSszType α]` binder itself, `SszType.ofElements_map_of`, which binds its own `α`, and `SszType.hashTreeRoot_binding`, which still takes `[LawfulSszType α]`.
+The other six never took the binder, as `#check` shows: `SszType.AlwaysSized`, `SszType.hashTreeRoot_bytes32`, `extract_concatParts_run`, `spineRoot_cons`, `spineRoot_nil` and `spineRoot_spineLevels`.
+
+### What the upgrade assigns
+
+`compute_validators` at `1747ff569` reads `get_validator_pq_registrations`, which drops a registration whose key is derived from the BLS key of any validator, and `get_builder_pq_registrations` likewise for builders.
+`upgradeValidatorRegistrations`, `upgradeBuilderRegistrations` and `pqRegisteredIndices` read the filtered lists.
+For an index with several registrations the dictionary of `compute_validators` keeps the last one (`upgradePqData`, `upgradeBuilderPqData`); unit 1 proves owners distinct along Heze runs, but the mirror does not rely on it.
+
+### Deposits reach validators by `compute_deposit_pubkey` (cut 3c)
+
+**Status: cross-family (GPT) review pending.**
+
+At `1747ff569` `apply_pending_deposit` and `process_pending_deposits` (`beacon-chain.md:2146–2233`) find a deposit's validator by `compute_deposit_pubkey(deposit.pubkey)`, among the XMSS keys of the records.
+A deposit to a new key needs no signature: without BLS credentials it adds a validator with the XMSS key of `compute_deposit_pubkey` and the VRF root of `compute_deposit_vrf_root`, and a legacy deposit then exits that validator at once.
+`process_deposit_request` (`:2706–2726`) consumes the preregistration of `compute_deposit_pubkey` of the request's key, legacy or not.
+No deposit writes a registration any more.
+
+- `depositRecordPubkey fork key` (`Transition/Operations.lean`) is the 48-byte key by which a deposit names its validator: the key itself before PQ, and `requestPubkey (computeDepositPubkey key)` from PQ.
+  `depositTargetPosition` is the first validator with that 48-byte key.
+  EthLib compares the 48-byte request form, not the 36-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
+  The new validator's own key is `depositRecordPubkey`, so a deposit that reaches no validator adds a key that no validator has (`depositRecordPubkey_not_mem`), which the frame laws read.
+- `getValidatorFromDeposit`, `addValidatorToRegistryAltair` and `addValidatorToRegistry` take the XMSS key and VRF root of the new validator, by default `Validator.zeroKey`, which no layout before PQ reads.
+  Every lemma about `addValidatorToRegistry` is stated for any keys (`{xmssPubkey vrfRoot}`); its other premises and conclusions are unchanged.
+- `applyPendingDeposit` at PQ is the branch above, and `processDepositRequest` at PQ drops its XMSS-prefix guard.
+  `PqDepositIdentity.createsValidator`, `mayEnter`, `registerDepositIdentity`, `isRegisteredXmssPubkey`, `isXmssDeposit`, `depositPqData`, `isXmssPubkey` and `xmssPubkeyOf` are removed, and with them the file `Transition/PqDepositIdentity.lean`; `xmssPubkeyOf` duplicated `requestXmssPubkey`, and `XMSS_DEPOSIT_PREFIX` stays in `DepositPubkey`. Also removed: `createsValidator_true`, `createsValidator_false`, and the `registerDepositIdentity` field of `EpochFrameCoreLaws` and of every law structure that extends it.
+- Statements that change:
+  - `applyPendingDeposit_known_increase`, `applyPendingDeposit_known`, `applyPendingDeposit_known_balances`, `applyPendingDeposit_of_blsCredentials`, `applyPendingDeposit_new_arms`, `applyPendingDeposit_new_valid` and `applyPendingDeposit_new_cases` take `depositTargetPosition state deposit.pubkey` in place of `state.validators.data.findIdx? (·.pubkey == deposit.pubkey)`; before PQ the two are equal (`depositTargetPosition_of_lt_pq`).
+  - `applyPendingDeposit_new_pq`: before, the new validator registered when it could enter and otherwise exited at once, under `createsValidator`; now it holds the keys of its deposit, and exits at once exactly when the deposit is legacy.
+  - `applyPendingDeposit_new_arms`, `applyPendingDeposit_new_cases`, `applyPendingDeposit_new_valid` and `applyPendingDeposit_cases` add the validator with `addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey) … (depositRecordKeys fork deposit).1 (depositRecordKeys fork deposit).2`, and lose the arm that registers.
+    In `applyPendingDeposit_cases` the fresh key is `depositRecordPubkey fork deposit.pubkey ∉ validatorKeys state`.
+    The `_of_lt_pq` forms keep their statements.
+  - `applyPendingDeposit_of` loses its `register` premise, and its `add` and `exitAtOnce` premises are for any keys.
+  - `DepositDroppable` reads `depositTargetPosition`.
+  - `applyPendingDeposit_absent_balances` (DirectSafety `Apriori/Reserved/Operations.lean`) takes `depositTargetPosition u deposit.pubkey = none` in place of `u.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none`; before PQ the two are equal.
+  - `depositTargetStatus_applyPendingDeposit`: the exception is `.pq ≤ fork ∧ depositTargetPosition state pubkey = none ∧ depositRecordPubkey fork pubkey = depositRecordPubkey fork deposit.pubkey` in place of `.pq ≤ fork ∧ pubkey = deposit.pubkey ∧ pubkey ∉ validatorKeys state`.
+    The key is compared in its normalized form, the 48-byte record key, since from PQ two deposit keys can name one validator.
+    So only a key whose record key is that of the new validator, a key that reached no validator before, can change its tests when that validator exits at once.
+    The earlier cut-3c form dropped the record-key equality, so it let every key that reached no validator change its tests; the equality makes it stronger (r1178).
+    `processPendingDeposits_postponed` and `depositTargetStatus_applyPendingDeposit_of_lt_pq` drop the equality and keep their statements.
+    `depositTargetStatus_of_not_mem` takes `depositTargetPosition state pubkey = none`, and `depositTargetStatus_eq` and `depositTargetStatus_of_ok` read `find? (·.pubkey == depositRecordPubkey fork pubkey)`.
+    New: `depositTargetPosition_applyPendingDeposit`.
+  - `processPendingDeposits_postponed`: its status exception is `.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none` in place of `.pq ≤ fork ∧ p.1.pubkey ∉ validatorKeys state`.
+    `processPendingDeposits_postponed_epochs` reads `find? (·.pubkey == depositRecordPubkey fork deposit.pubkey)` in place of `find? (·.pubkey == deposit.pubkey)`.
+  - `processDepositRequest_success_iff`: at PQ the preregistration key is `computeDepositPubkey request.pubkey.bytes`, with no XMSS-prefix case.
+  - `balanceNotRaised_processPendingDeposits`, `balanceNotRaised_processEpochAltair`, `leakEpoch_processEpoch`, `leakEpoch_advanceSlot`, `effectiveBalance_le_of_leakRun`, `twoThirds_of_leakRun` and `twoThirds_of_leakRun_start`: "no pending deposit carries the key" is `depositRecordPubkey fork deposit.pubkey ≠ key` in place of `deposit.pubkey ≠ key`.
+    From PQ a legacy deposit tops up the validator whose request form is `requestPubkey (computeLegacyXmssPubkey deposit.pubkey)`, a key other than its own.
+  - Ring `applyPendingDeposit_newKey` (D1), `applyPendingDeposit_knownKey` (D2) and `applyPendingDeposit_newKey_not_candidate` (D3) take `depositTargetPosition`; D1's new validator is `depositValidatorPq preset d`, exited at once when `depositIsLegacy d`.
+    `depositRegisters`, `registrationIndices` and `applyPendingDeposit_registered_nodup` (D1′) are removed.
+    `processDepositRequest_drops_unbound` drops its `isXmssPubkey` premise and reads the binding of `computeDepositPubkey request.pubkey.bytes`.
+- `upgradeToPq_pendingDeposit_topUp` keeps its statement: the upgrade writes the request form of the XMSS key, and `computeDepositPubkey_requestPubkey` reads it back.
+
+### Builder, preregistration and exit requests follow 3d396fa7a (cut 3c)
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+At `3d396fa7a` the request rules of PQ read keys through `compute_deposit_pubkey` or `pubkey[12:]`, and no request writes a PQ registration.
+Every request function at that pin matches upstream spec head `ba67f6b` byte for byte; this entry cites the pin's `beacon-chain.md`.
+A PQ record holds the request form of its XMSS key in its 48-byte key (`Validator.KeysAt`, `Builder.KeysAt`), so EthLib compares request forms where the pin compares XMSS keys.
+
+- **Builder deposits** (`process_builder_deposit_request`, `:2784–2823`).
+  The key is `compute_deposit_pubkey(request.pubkey)`, legacy or not.
+  A preregistration of that key with other credentials rejects the deposit, and a matching one is used up (`useBuilderPreregistration`, which replaces `consumeBuilderDepositBinding`).
+  A new builder needs no signature, holds the XMSS key, and a legacy deposit starts its exit at once.
+  Before, an XMSS-prefixed deposit pushed a `BuilderPQRegistration` and other new builders exited by the `bda788d40` rule.
+  `addBuilderToRegistry` takes the XMSS key of the new builder, by default `Validator.zeroKey`; the PQ layout stores it, so a new PQ builder with the zero key gave a wrong state root.
+- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[12:]`, legacy or not.
+- **Validator preregistrations** (`:3043–3068`) refuse the key of a validator and a key that a pending deposit names through `compute_deposit_pubkey` (`is_pending_validator`, `:1285`).
+  Before, EthLib compared the raw 48-byte key of each pending deposit, so a pending legacy deposit of the derived key did not block the request, and it also refused keys that Heze registrations named.
+- **Builder preregistrations** (`:3078–3099`) refuse only a preregistered key and the key of a builder.
+  The extra registration check goes, with `isBuilderXmssPubkey`.
+- **Voluntary exit requests** (`:3109–3128`) find the validator among `state.validators` by the request form of the key.
+  Before, EthLib found it through `validatorPqRegistrations`, so a validator that a deposit created at PQ could never exit by request.
+- **Consolidations** (`initiate_validator_consolidation`, `:1797`) do not touch registrations from PQ.
+  `queueConsolidation` already calls `removeValidatorPqRegistration`, which changes nothing from PQ, so no code changes.
+- **Withdrawal and consolidation requests** (`:2862`, `:2971`) return at once on a legacy key, as the pin's first lines do (`:2864–2865`, `:2976–2979`).
+  The guards come before the switch check and the consolidation churn, so EthLib no longer fails where the pin returns.
+  Past the guards, EthLib keeps the Electra lookup, which compares the whole 48-byte key.
+  `LegacyRequests` proves that it agrees with the pin's `pubkey[12:]` lookup on a registry in request form:
+  - `processWithdrawalRequest_legacy` and `processConsolidationRequest_legacy`: a request with a legacy key returns `.ok state`, with no premise on the registry;
+  - `findValidatorByPubkey_legacy`: a legacy key names no validator in request form;
+  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 36 bytes.
+  `ConsolidationAccepted` gains the field `current`: from PQ neither key is legacy.
+- Statements that change:
+  - `builderBalanceSum_processBuilderDepositRequest_pq` takes `useBuilderPreregistration state request = some checked`.
+  - `processBuilderDepositRequest_of_binding_mismatch` drops its prefix and key premises and reads the preregistration of `computeDepositPubkey request.pubkey.bytes`.
+  - `processBuilderExitRequest_cases` and `processBuilderExitRequest_error_of_le` look the builder up by `builderExitRecordPubkey fork request.pubkey`.
+  - `builderBalanceSum_addBuilderToRegistry` and `addBuilderToRegistry_error_of_le` hold for any XMSS key.
+  - `applyBuilderDepositRequest` loses its `xmss` and `key` arguments; `isBuilderXmssPubkey` and `consumeBuilderDepositBinding` are removed.
+  - `depositRecordPubkey` moves to `DepositPubkey`, unchanged; `builderExitRecordPubkey` and the `LegacyRequests` theorems are new.
+  - `processVoluntaryExitRequest_cases`, `processValidatorPreregistrationRequest_eq` and `processBuilderPreregistrationRequest_eq` keep their statements.
+  - `processVoluntaryExitRequest_exits` is new: an exit request keeps the state or exits a validator that `canRequest` admits.
+  - `ConsolidationAccepted` gains the field `current`: from PQ neither key of the request is legacy. `processConsolidationRequest_eq_queueConsolidation` reads it, and `eq_or_queueConsolidation_of_processConsolidationRequest` supplies it.
+- **The request form holds along a run** (`RegistryKeysAt.lean`, `RunKeysAt.lean`): `RegistryKeysAt state` says that each validator and each builder holds the request form of its XMSS key (`Validator.KeysAt`, `Builder.KeysAt`), and the new theorems `upgradeToPqMerged_registryKeysAt`, `upgradeToPq_registryKeysAt`, `upgradeNext_registryKeysAt_of_pq`, `advanceSlot_registryKeysAt`, `processBlock_registryKeysAt`, `Step.forkedKeysAt`, `Run.forkedKeysAt`, `Genesis.forkedKeysAt`, `Run.registryKeysAt`, `Run.validators_keysAt` and `Run.builders_keysAt` show that the upgrade to PQ establishes it and each slot and block keeps it; `Run.findValidatorByPubkey_legacy` and `Run.pubkey_beq_of_keysAt` discharge the `KeysAt` premise of the `LegacyRequests` lookup lemmas on the states of a run; the two request lemmas need no premise since the legacy guards.
+
+### The PQ state holds no registration lists (cut 3c)
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+At `3d396fa7a` the PQ `BeaconState` removes `validator_pq_registrations` and `builder_pq_registrations` (`beacon-chain.md:706–709`), and `ACTIVE_FIELDS` leaves positions 46 and 47 empty (`:659`, gaps `8, 9, 10, 22, 23, 28, 46, 47, 50`).
+EthLib's two fields become `During .hegota .pq`, `names` uses `duringNames`, and the PQ `activeFields` leaves 46 and 47 empty, so the PQ state root changes.
+PQ still carries the two request lists in `ExecutionRequests` (`:639–640`) and ignores them.
+
+- `processValidatorPqRegistrationRequest` and `processBuilderPqRegistrationRequest` take `heze : .hegota ≤ fork ∧ fork < .pq`, the proof that reads the lists.
+  `processParentPqRegistrations` keeps its signature: it tests `.hegota ≤ fork ∧ fork < .pq` itself (`ParentPayload.lean:150–160`) and returns `.ok state` outside that interval, so from PQ it ignores the requests.
+- The typed operation dispatch (`Exports/Transition.lean:160–169`) runs `validator_pq_registration_request` and `builder_pq_registration_request` only under the same test, so from PQ `runOperation` rejects both operation names, as before Heze.
+- Every predicate and lemma that reads a list takes that proof in place of `.hegota ≤ fork`: `validatorPqKeys`, `PqRegistrationsDistinct`, `RegisteredValidatorsEligible`, `OwnersDistinct`, `PqKeysDistinct`, `regsNaming`, `mergeSources`, the request and removal lemmas of `PqRegistrations`, and their callers.
+  Among them are `processParentPqRegistrations_eligible` (`PqRegistrations.lean`) and the ring's `processValidatorPqRegistrationRequest_regsNaming` and `processBuilderPqRegistrationRequest_keeps` (`PqRing/HezeKeys.lean`).
+  Run statements of the form `∀ heze : .hegota ≤ x.fork, x.fork < .pq → P x.state heze` become `∀ heze before, P x.state ⟨heze, before⟩`, with the same content.
+  They are `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct`, `ChainStep.registeredEligible`, `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.reachedExitsKept`, `Run.reachedExitsKept`, `upgradeNext_reachedExitsKept`, `Run.retired_validator`, `Run.slashedActivated_of`, the `Run.newly_slashed_withdrawableEpoch*`, `Run.slashed_withdrawableEpoch_mono_epoch*` and `Run.slashed_withdrawable_eq*` theorems, `RegisteredUnslashed.of_eligible`, `UpgradeReady.of_run`, `CapStep.processUpgrades`, `CapStep.run`, `CapStep.upgrade`, the field `ChainHolds.registrations`, and their private helpers.
+  `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct` and `upgradeNext_pqKeysDistinct` conclude for `⟨late, before⟩`; `Hysteresis.upgrade` and `upgradeNext_pubkeysDistinct_of_pq` take their premise for the pair.
+- The premise "the upgraded state keeps the registrations" goes from `upgradeToPqMerged_exists_ok`, `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `UpgradeReady`, `UpgradeDraws`, `UpgradeDrawsEnd`, `PqUpgradeDrawsEnd`, `PqUpgradeObligations` and `mergedDraws`: a PQ state has no list to keep.
+- Removed, because they state facts about the lists from PQ:
+  - `RegistrationsAppend` and its module, which said that from PQ the registrations only grow, with `registrationsAppend_advanceSlot`, `registrationsAppend_processBlock`, `registrationsAppend_processEpoch` and the `validatorPqRegistrations_*` frame lemmas there;
+  - ring U4.1 `upgradeToPqRing_registrations` and U4.6 `upgradeToPqRing_distinct`;
+  - the registration conjunct of `upgradeToPqMerged_carries`, `upgradeToPqRing_cases` and `upgradeToPq_carries`.
+- The ring's `regsOf` and `registrationsOf` of a PQ state are empty, so the ring facts that read them hold with no registration.
+- `OrbitV2Control` moves out of the built ring to `review/pq-ring-orbit-v2/`: it registers PQ data in a PQ state, which no longer has the list. It predates cut 3c and is not built.
+
+### More statements that change with the key model
+
+- `UpgradeFrame.pubkeysPrefix` and `UpgradeFrame.pubkeysDistinct` take `post < .pq`.
+  The upgrade to PQ rewrites every key field, so it keeps no prefix, and two keys after it meet only on a collision of derived keys.
+- `Run.pubkeysDistinct_or_legacyKeyCollision` (new) gives `PubkeysDistinct a.state ∨ LegacyKeyCollision run.legacyKeys` for a run from genesis, and `Run.pubkeysDistinct_of_noLegacyKeyCollision` (new) gives `PubkeysDistinct a.state` under `NoLegacyKeyCollision run`.
+- `computeValidators_registered`: before, `out[i]? = some (computeRegisteredValidator pre v)`; now `out[i]? = some (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v))`.
+- `pqRegisteredIndices_contains` and `PqUpgradeReady.of_keyOnly` read `upgradeValidatorRegistrations pre`, the registrations that `get_validator_pq_registrations` keeps, in place of all of `pre.validatorPqRegistrations`.
+- `frame_setBuilders` takes `Since .glamsterdam fork (Builders fork)`: the builder list names its fork.
+- `setOrAppendRooted`, `setOrAppendRooted_getElem?`, `setOrAppendRooted_size` and `setOrAppendRooted_toForkList` take the element codec `codec` of the rooted list.
+- Ring `keyOf_isSome_iff`: before, `(keyOf s i).isSome ↔ ∃ r ∈ regsOf s, r.validatorIndex = i`; now `(keyOf s i).isSome ↔ i.toNat < s.validators.data.size`, since the record holds the key.
+- Ring `KStep.of_processRegistryUpdates` drops `twoSlots`.
+- Ring `processParentPqRegistrations_regsNaming` adds the conjunct `after.validators = state.validators`.
+- Ring `addValidatorPq_cases` describes the 1747ff569 deposit: the pushed validator holds `requestPubkey (computeDepositPubkey deposit.pubkey.bytes)`, the registrations stay, and the validator is `depositValidatorPq preset deposit`, exited at once when `depositIsLegacy deposit = true`.
+  Before, it described the ff6b25d3e deposit, which could append a registration and exited an unregistered validator.
+- `upgradeToPq_exists_ok_of_run` and `PqUpgradeTotal.obligations` read `PqUpgradeObligations pre`, which no longer takes `config` (cut 3b).
+- Until the deposit port of cut 3c, EthLib's `applyPendingDeposit` at PQ creates a validator with the zero XMSS key and VRF root (`getValidatorFromDeposit`).
+  Such a validator cannot sign; the ring model's `addValidatorPq` already gives it the keys of its deposit.
+
+### Distinct keys from PQ assume no collision of legacy keys
+
+The upgrade gives every validator that did not register a key derived from its BLS key, by SHAKE256.
+Two different BLS keys of the run could derive one XMSS key, so from PQ the registry keys are distinct only if no such collision occurs.
+`NoLegacyKeyCollision run` (`ValidatorKeysPq.lean`) says that no two different keys of `run.legacyKeys` derive one legacy key, and `NoLegacyKeyCollision.of_lt_pq` proves it for a run that ends before PQ.
+
+- `Run.pubkeysDistinct` and `EpochCall.pubkeysDistinct` take `early : a.fork < .pq`.
+  `Run.pubkeysDistinct_of_keys` and `EpochCall.pubkeysDistinct_of_keys` take `keys : NoLegacyKeyCollision run` at every fork.
+- `validatorKeys_prefix_and_distinct_of_chainSteps` takes `within : PqUncrossed x.fork a.fork`: the run does not cross into PQ, whose upgrade rewrites every key.
+  `validatorKeys_prefix_and_distinct_of_genesis_chainSteps` takes `early`.
+- These lemmas take `within` or `uncrossed`: `Run.slashed_evidence`, `slashedAt_forward`, `ScheduledAllocation.ofReads`, `HeaderCheck.proposerIndex_eq`, `fresh_unslashed`, `stake_le_add_referenceLoss`.
+- These take `keys`: `quorum_count`, `view_quorum_count`, `quorum_voters_recent`, `view_voters_recent`, `activeCount_le_refCount` with its `_of_lookahead`, `_mainnet` and `_minimal` forms, `reservedFrame_initial`, `cachedAbsence_of_lookahead`, `initialOwnership_exists`, `initialOwnership_endpointCover`, `increment_le_reference`, `ceiling_unit_of_guard_of_lookahead`, `floor_le_ceiling_of_lookahead`, `first_floor_of_guard_of_lookahead`, `slashed_waits`, `stake_le_add_referenceLoss`.
+- `ReducedTransferProducer` takes `a.fork < .pq` and `b.fork < .pq`, as upstream does; its only producer reads the reference keys before PQ.
+- `quorum_attestations` and `view_quorum_attestations` take `settled` and `late`, and `view_same_epoch`, `view_conflicting_fields_quorums` and `conflicting_fields_quorums` take `settledA` and `settledB`: a vote cast after the upgrade is read under the key of the record (`PqSettledFrom`, `Settled.lean`).
+- `Run.depositsWitnessed`'s upgrade step takes `early : next.val.fork < .pq`.
+  The upgrade to PQ rewrites every key, so no key after it is the key of a deposit.
+- `selected_vote_key` is removed; `vote_key_of_uncrossed` gives it under `within`.
+
+### Direct accountable safety when the upgrade lies in the shared prefix
+
+**Ruling r1098: accepted.** fradamt chose option (a), the shared-prefix premise: "This is fine, we are accepting this at the upgrade."
+The narrowing of the six direct-safety theorems below is accepted, not pending, as the ring's design notes record (ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`).
+A stake-form companion, option (b), may follow in a separate lane; it would add a theorem, not change these.
+
+`accountable_safety`, `accountable_safety_third`, `accountable_safety_signed` and `accountable_safety_signed_third` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` in place of the bounds before PQ.
+They add the alternative `LegacyKeyCollision shared.legacyKeys`.
+`PqInSharedPrefix x` (`Settled.lean`) says that the shared prefix already reached PQ, so both tails read the keys that the shared upgrade wrote.
+The forms `accountable_safety_of_lt_pq`, `accountable_safety_third_of_lt_pq` and the `_of_beforePq` signed forms keep the old statements with no new premise.
+
+The premise is needed, and is not a gap of the proof.
+Heze authorizes a registration only by the withdrawal address of the validator ([heze/beacon-chain.md:623–678 at `bd3d40b82`](https://github.com/ethlabs-org/consensus-specs/blob/bd3d40b82/specs/heze/beacon-chain.md)).
+So two branches that split before PQ can register keys `kA` and `kB` for one index, with no slashable message.
+After their upgrades the index signs under `kA` on one branch and `kB` on the other, so its double votes name no single key, and no two keys collide.
+`HezeKeyControl.heze_keys_split` builds this case in the kernel.
+The PQ upgrade reads the registrations of each branch with no finality check: [`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md` at `1747ff569`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators).
+The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
+
+**Ruling r1098, accepted for all six theorems (r1171).** Cross-family (GPT) review of the theorem changes: clean (8a4e, r1176).
+`accountable_safety_justified` and `accountable_justified_unique` take `upgraded` in place of `uncrossedA`, `uncrossedB` and `keys`, and add the alternative `LegacyKeyCollision shared.legacyKeys` after a case split on it.
+The old alternatives remain, and the collision alternative is added after them; the grouping of the disjunction follows each statement.
+`accountable_safety_justified` concludes `AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`, and `accountable_justified_unique` concludes `j = k ∨ AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`, which Lean reads as `j = k ∨ (AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys)`.
+They carry `upgraded` for the reason above, which makes six theorems with that premise in place of four.
+They had a bound on the tails before (`uncrossedA`, `uncrossedB`), and the argument cannot drop it: a tail that crosses into PQ on its own reads keys from its own registrations.
+No other direct-safety headline has a narrowing.
+They share the r1098 entry above and its ruling: fradamt accepted option (a), the premise, over (b) a stake-form disjunct and (c) a protocol fix, and r1171 records that the acceptance covers `upgraded` on all six theorems.
+
+The building blocks move to `DirectSafety.Internal`, where they keep `uncrossedA`, `uncrossedB` (or `withinA`, `withinB`) and `keys`.
+They are internal-grade, and no public theorem states a safety result under `keys` or `PqUncrossed`.
+- `Internal.accountable_safety_justified_terminal` is consumed by `accountable_safety_justified` and by the store headlines `Store.Reachable.finalized_prefix_or_accountable` (through its private lemmas) and `Store.Reachable.finalized_ancestor_or_accountable`, which pass `PqUncrossed.refl` because every state of a store is in its fork.
+- `Internal.accountable_justified_unique_terminal` is consumed by `accountable_justified_unique` and `Store.Reachable.justified_eq_or_accountable` in the same way.
+- `Internal.accountable_safety_at_calls` is consumed by `accountable_safety`, which its `_third`, `_signed` and `_signed_third` forms use.
+  `Internal.accountable_safety_at_calls_reference` is consumed by `Internal.accountable_safety_at_calls` and by `reducedTransfer_proved` (`Apriori/Common.lean`).
+- `accountableKeys_subset_signedConflictKeys` and `signedConflict_of_accountable` stay public with `uncrossedA`, `uncrossedB` and `keys`.
+  They conclude a set inclusion and a conflict of signed keys, not an accountability or safety statement about the runs.
+  They are internal-grade, and `accountable_safety_signed` and `accountable_safety_signed_third` consume them.
+
+### Checkpoint ancestry and fast confirmation end in the collision alternative
+
+Every state of a store is in the fork of the store, so no run from the anchor to a held state crosses into PQ.
+Only a collision of legacy keys in the run to the anchor can then break distinct keys.
+
+- The headlines take no new premise and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Store.Reachable.finalized_ancestor_or_accountable` (checkpoint ancestry), and `Execution.rootViable_of_checked_call`, `Execution.observedRestart_covers_or_evidence`, `Execution.finalized_ancestor_of_heads_or_evidence`, `Execution.rootInFilteredTree_of_checked_or_evidence`, `Execution.honestTargetVotes_signed_of_checked_or_evidence` and `Execution.mem_supportersOf_of_duty_epoch_or_accountable` (fast confirmation).
+- **Cross-family (GPT) review: clean (8a4e, r1176).**
+  `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.finalized_read_or_accountable` and `Execution.held_finalized_read_or_accountable` drop `keys` and add the alternative `LegacyKeyCollision pre.legacyKeys`.
+  The old alternatives remain, and the collision alternative is added after them; the grouping of the disjunction follows each statement, so a caller does not remove the collision with one top-level `.resolve_right`.
+  They keep `early`, the premise of each headline above, that no upgrade is due at a held slot: it says the store stays in its fork, and the headlines keep it too.
+  The private lemmas under them keep `keys`.
+  Their callers below, which had kept `keys`, are converted in the same way (next bullet).
+  The headline `Execution.mem_supportersOf_of_duty_epoch_or_accountable` passes the alternative on.
+- **Cross-family (GPT) review: clean (8a4e, r1176).**
+  These 23 lemmas, which took `keys : NoLegacyKeyCollision pre`, drop it and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Execution.finalizedFamily_or_historical_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.heldFinality_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`, `segmentMembers_cover`, `walkMembers_cover` and `walk_holds`.
+  The old alternatives remain and the collision alternative is added, as above, and no other premise changes.
+  A caller that still holds `keys`, or a bound before Gloas or PQ (`NoLegacyKeyCollision.of_lt_pq …`), discards the collision alternative where it sits, so the theorems with a bound before Gloas or PQ keep their statements.
+- `Store.ForwardReachableWith.pubkeysDistinct_of_blockState` and `Store.ForwardReachableWith.countedRun_enoughStake` move to `Store.ForwardReachableWith.Internal` and keep `keys`.
+  Their conclusions are the distinct keys of a held state and a stake floor on its counted run, not accountability statements.
+  `Execution.justifiedSigned_at` is their one consumer, through `counted_stake_large`, and `Execution.justifiedHonestlySigned` consumes that.
+- The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`, as upstream `8c63b62c4` and `9da3be19` do.
+  Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.callInvariant_of_run`, `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
+
+### Frames keep all three key fields
+
+From PQ the record holds the XMSS key and the VRF root as well as the 48-byte key, so a frame keeps all three.
+`Frame.keyFieldsPrefix` is new: the key fields of the validators before a step are a prefix of those after it.
+The premise of `EpochCoreLaws.setValidatorAt`, and of `frame_setValidator`, `frame_setValidatorAt_of_whole`, `frame_setValidator_of_whole`, `setValidatorAt_of_sameBalance` and `setValidator_of_sameBalance`, is now `validator.keyFields = old.keyFields` in place of `validator.pubkey = old.pubkey`.
+Every write of the form `{v with …}` that leaves the keys alone discharges it by `rfl`.
+`PqRegistrationsKept` is replaced by `XmssKeysKept`, the equality of the key fields; `AttesterReadsKept.of_frames` takes `keys`.
+`RegistrationsAppend.xmssPubkey_eq` and `upgradeToPq_validatorKeys` are removed: no PQ reader reads the registration lists any more.
+
+### The ring model
+
+- `computeValidators` places the keys as EthLib does, and `computeBuilders` is EthLib's.
+  `computeValidators_ring_spec` adds that the key fields are those of `upgradePqKeys`, and reads `pqRegisteredIndices` of the filtered registrations.
+- U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` gives from the Heze state, its registered key or the key derived from its BLS key.
+- The K2 range facts are retired: `InRange`, `InRange.unnamed`, `KeyEntriesInRange`, `HezeInRange` with its lemmas, `upgradeToPqRing_inRange`, `upgradeToPqRing_inRange_iff`, `KChain.depositKey_kept`, `KChain.unregistered_kept`, `upgrade_depositKey_of_keyEntries`, `upgrade_depositKey_of_hezeInRange` and `upgrade_depositKey_of_run`.
+  InRange is trivial once every index has a record key.
+- `upgrade_depositKey` now says that a created validator keeps the key of its record; it no longer takes `unnamed`.
+- `addValidatorPq` mirrors `apply_pending_deposit` at `1747ff569` (`beacon-chain.md:2142–2177`).
+  The new validator holds the XMSS key of `compute_deposit_pubkey` and the VRF root of `compute_deposit_vrf_root`, and a legacy deposit exits it at once.
+  `addValidatorPq_summary` reads `depositIsLegacy`, and `addValidatorPq_notLegacy` gives a non-legacy validator the key its deposit names.
+  With Pari's legacy set (r1120) it also concludes `legacyNext s t L = L` and takes `twoSlots : 2 ≤ SLOTS_PER_EPOCH`, which `addValidatorPq_legacyCreated` needs.
+  `registerDepositKey`, `addValidatorPq_new` and the registration lemmas of the old deposit are removed.
+- `upgradeLegacy merged` is the legacy set `L₀` at the upgrade, the validators that no registration kept by `get_validator_pq_registrations` names; `upgradeLegacy_computeValidators` reads their keys and exits from `computeValidators`.
+- `HezeKeyControl`: `computeValidators_eq`, `upgrade_ok` and `candidate_after_upgrade` take `data`, the registrations the upgrade reads, and the registry after the upgrade is `registryWith key`.
+  `heze_keys_split` keeps its statement.
+- `upgradeToPqRing_exited` states `LegacyExited` over the legacy set at the upgrade ([Ring: K0 reads a ghost legacy set](#ring-k0-reads-a-ghost-legacy-set)).
+
+### The upgrade carries the departure queues and rewrites the keys of pending deposits
+
+`upgrade_to_pq` at `1747ff569` (`fork.md`) no longer restarts the exit and consolidation queues: the PQ state keeps the four queue fields of the Heze state.
+It also rewrites the pending deposits with `compute_pending_deposits`.
+A deposit whose key is the BLS key of a validator (the first one, as `validator_pubkeys.index` finds it) takes the request form of that validator's new XMSS key; any other deposit keeps its key, and every deposit keeps its amount.
+
+- `restartDepartureQueues` is removed, and `upgradeToPq` is `mergeConsolidationRegistrations`, then `upgradeToPqMerged`.
+  `computePendingDeposits` (`Transition/UpgradePq.lean`) mirrors `compute_pending_deposits`, and `upgradeToPqMerged` writes the pending deposits with it.
+- **`computePendingDeposits pre validators` → `computePendingDeposits pre` (r1177; cross-family (GPT) review pending).**
+  The specification indexes the output of `compute_validators` at the first old index with the deposit's key (`fork.md:369–372` at `1747ff569`), and raises if that index is out of range.
+  The old helper took that output as an argument and kept the deposit unchanged when the array was too short: with one old validator, its pending top-up and `validators := #[]`, it returned the deposit with its BLS key, where the specification raises.
+  `upgradeToPqMerged` never passed a short array, since `computeValidators` keeps the size of the registry, but the public helper diverged.
+  The helper now reads the key from `pre`: the validator at that index after the upgrade holds the key of `upgradePqKeys (upgradePqData pre index)`, and `findFinIdx?` gives an index in range, so no short-array case remains.
+  `upgradeToPqMerged` keeps its statement.
+  `upgradeToPqMerged_pendingDeposits` concludes `… = computePendingDeposits pre` in place of `… = computePendingDeposits pre post.validators.data`, and `computePendingDeposits_size` loses its `validators` argument.
+  New: `upgradeToPqMerged_pendingKey`, the key read from `pre` is the 48-byte key of the upgraded validator at that index, as the specification reads it.
+  It takes the bound `i < pre.validators.data.size` only, and the bound after the upgrade follows from `computeValidators_spec`; the earlier form of r1177 also took `i < post.validators.data.size` (r1181).
+- **Cost: the dictionary of registrations is built once (r1181; cross-family (GPT) review pending).**
+  `upgradePqData pre index` filters the registrations, which derives the legacy key of every validator, on each call.
+  `computeValidators` called it for each validator, and the r1177 form of `computePendingDeposits` for each deposit that names a validator, so both passes were quadratic in the registry.
+  `upgradePqDataMap pre` folds the filtered registrations once into a `Std.TreeMap` by index.
+  `upgradeToPqMerged` binds it once and passes it to the two workers `computeValidatorsWith` and `computePendingDepositsWith`, so one upgrade filters the registrations once.
+  The registered test of `compute_validators` reads the map too (`data.contains i`), in place of the separate set `pqRegisteredIndices`, which filtered the registrations a third time.
+  So the upgrade derives one legacy key per validator to filter, plus one per unregistered validator and at most one per deposit for the new keys.
+  `upgradePqDataMap_getElem?` proves that the map holds `upgradePqData pre index` at each index, the last registration of the index, as the dictionary of `compute_validators` keeps it; `upgradePqDataMap_contains` proves that it holds an index exactly when `pqRegisteredIndices pre` does.
+  The wrappers `computeValidators delay pre` and `computePendingDeposits pre` build the map themselves and keep their signatures and statements, and so does `upgradeToPqMerged`; `computeValidators_spec` and `upgradeToPqMerged_pendingKey` still read `upgradePqData` and `pqRegisteredIndices`.
+  Each deposit still scans the registry for the first validator with its key, as `validator_pubkeys.index` does in the specification.
+  The scan compares 48-byte keys and derives none, so it stays; an index of keys would cost a second map and a proof that it finds the first position, for a pass that runs once.
+  `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPqMerged_pendingAmounts` keep their statements.
+- `upgradeToPq_merged`: before, the merged upgrade gave `mid` and `restartDepartureQueues config mid = .ok post`.
+  Now its last conjunct is `mid = post`.
+- `upgradeToPq_departureQueues` moves to `UpgradeMergeFacts`.
+  Before, the earliest exit epoch of `post` was `compute_activation_exit_epoch` of the upgrade epoch, its exit balance to consume was the exit churn of `post`, and its consolidation queue was that of the merged state.
+  Now each of the four queue fields of `post` equals the field of the Heze state `pre`.
+- `Run.departureCallTraces_seats`: in the case that crosses the upgrade, the conjuncts `computeActivationExitEpoch preset (getCurrentEpoch pre) = .ok post.earliestExitEpoch` and `getExitChurnLimit config post = .ok post.exitBalanceToConsume` become `post.earliestExitEpoch = pre.earliestExitEpoch` and `post.exitBalanceToConsume = pre.exitBalanceToConsume`.
+  `Run.exitReserveWithin_le` keeps its statement.
+  Its calls after the cut now start from the churn that the calls before it leave, which `DepartureQueueTrace.left_le` (now public) bounds by the exit cap.
+  Its PQ term is now all slack; [the next entry](#the-near-exit-reserve-bound-drops-its-pq-term) removes it.
+- Premises dropped: `restart` from `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`, the restart conjunct from `PqUpgradeTotal`, the restart clause and the `config` argument from `PqUpgradeObligations`, and `ended` from `PqUpgradeObligations.of_run`.
+- Removed with the restart: `restartDepartureQueues_frame`, `restartDepartureQueues_exists_ok_of_merged` and the ring control `HezeKeyControl.restart_ok`.
+  `PqRing.ExitRestartControl` (`no_trace_across_restart`, `earliest_le_of_trace`) is deleted: once the queue carries, the trace from the Heze exit queue continues into PQ, so its obstruction no longer holds.
+- `upgradeToPqRing` (ring model) no longer resets the queues or writes the churn of the attesting set into them.
+- New facts: `upgradeToPqMerged_queues`, `upgradeToPqMerged_pendingDeposits`, `upgradeToPqMerged_pendingAmounts`, `computePendingDeposits_size`, `upgradeToPqMerged_pubkey`, `upgradeToPq_epoch_lt` (the upgrade epoch plus one fits in 64 bits, which replaces the restart as the reason the upgrade epoch is not `FAR`) and `upgradeAttestingSets_next`.
+- **A pending top-up stays a top-up** (`upgradeToPqMerged_pendingDeposit_topUp`, `ValidatorKeysPq.lean`).
+  Take a pending deposit of the merged state whose key is that of a validator, the first such at `position`.
+  After the upgrade the deposit at the same place keeps its amount, and if the keys of `post` are distinct, `position` is the first validator with its new key.
+  So `applyPendingDeposit` tops up `position` and does not create a validator.
+  Without the rewrite the deposit would keep a BLS key that no PQ record holds, and would create a new legacy validator.
+  `upgradeToPq_pendingDeposit_topUp` reads it through the whole upgrade: the merge keeps the pending deposits and the keys, and `applyPendingDeposit` on the deposit after the upgrade is `increaseBalance` at `position` by the amount (Operations.lean, the known-key branch).
+- `pqRegisteredIndices_named` (`PendingConsolidations.lean`, formerly private) is public, the converse of `pqRegisteredIndices_contains`: an index the upgrade registers is named by a registration of `upgradeValidatorRegistrations pre`.
+  Before, the private form named a registration of `pre.validatorPqRegistrations`, which drops the filter of `get_validator_pq_registrations`.
+
+### The near exit reserve bound drops its PQ term
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+`Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` (`FastConfirmation/ExitReserveBound.lean`) state the near exit reserve bound without the PQ term.
+`Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` keep their statements and are now corollaries of them, so no caller changes.
+
+```text
+exitReserveWithin source epochs ≤
+  exitReserveBoundWithin config preset fork T epochs +
+  epochs * max 1 (cohortCap config source.validators.data.size) * MAX_EFFECTIVE_BALANCE +
+  R * exitCountWithin source epochs
+```
+
+The old bound added `if .pq ≤ fork then capMaxAt preset fork + epochs * exitCapAt config preset T else 0` to the right-hand side.
+The upgrade carries `earliest_exit_epoch` and `exit_balance_to_consume` (consensus-specs pq-orbit `3d396fa7a`, `fork.md`), so the exit calls before and after the cut are one queue.
+The proof joins the two traces of `Run.departureCallTraces_seats` with `DepartureQueueTrace.append`, at the carried state, into one trace from the first Electra state.
+That trace costs one overshoot and one churn per epoch, which `exitReserveBoundWithin` already holds.
+Neither the premises nor `Run.departureCallTraces_seats` change.
+
+On mainnet, `exitCapAt T = max(128 ETH, T / 2^15)` rounded down to 1 ETH, and `MAX_EFFECTIVE_BALANCE_PQ` is 8,192 ETH.
+At `T` = 34,000,000 ETH the exit churn is 1,037 ETH an epoch and the consolidation churn is 518 ETH, so `exitReserveBoundWithin` is 1,555 · `epochs` + 16,384 ETH.
+The removed term is 8,192 + 1,037 · `epochs` ETH.
+The removed term is 51% of `exitReserveBoundWithin` at 1 epoch, 54% at 3 epochs and 57% at 8 epochs, before the cohort and `R` terms:
+
+| `epochs` | new `exitReserveBoundWithin` | removed term | old `exitReserveBoundWithin` + term |
+| --- | --- | --- | --- |
+| 1 | 17,939 ETH | 9,229 ETH | 27,168 ETH |
+| 3 | 21,049 ETH | 11,303 ETH | 32,352 ETH |
+| 8 | 28,824 ETH | 16,488 ETH | 45,312 ETH |
+
+### Public theorems that still take `keys`, `PqUncrossed`, `early` or `upgraded`
+
+- `upgraded`: `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed`, `accountable_safety_signed_third`, `accountable_safety_justified`, `accountable_justified_unique`.
+- `keys` and `PqUncrossed`: the lemmas of the two sections above (`DirectSafety.Internal.*`, `accountableKeys_subset_signedConflictKeys` and `signedConflict_of_accountable` among them), and `NoLegacyKeyCollision.append`, `PqSettledFrom.of_append`, `PqSettledFrom.uncrossed_of_vote`, `PqInSharedPrefix.pqUncrossed`, `Run.legacyKeys_eq_nil_of_uncrossed`, `Run.pqUncrossed_prefix`, `keys_chainStep`, `within_pq_split`, `processUpgrades_induction_within`.
+- `keys` in fast confirmation and checkpoint ancestry: `Store.ForwardReachableWith.Internal.pubkeysDistinct_of_blockState` and `Store.ForwardReachableWith.Internal.countedRun_enoughStake`.
+  No public accountability or evidence conclusion there takes `keys`.
+  The private lemmas of `CheckpointAncestry.lean`, `HistoricalCoverage.lean` and `HonestHeads.lean` keep it.
+  Outside this list, `Internal.*`, `accountableKeys_subset_signedConflictKeys`, `signedConflict_of_accountable` and the key-distinctness, count and stake lemmas of the sections above still take `keys`, and none concludes a safety or accountability statement about two runs.
+- `early : _ < .pq`: `Run.pubkeysDistinct`, `EpochCall.pubkeysDistinct`, `validatorKeys_prefix_and_distinct_of_genesis_chainSteps`, `Run.depositsWitnessed`, and the `_of_lt_pq` forms.
+
+## Heze registration removal moves the last entry into the slot
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+[consensus-specs#5978](https://github.com/ethereum/consensus-specs/pull/5978) changes Heze `remove_validator_pq_registration` and `remove_builder_pq_registration` (`pq-orbit` `bd3d40b82`, `specs/heze/beacon-chain.md:308–326`).
+Each removes only the first registration of its owner: the last registration moves into that slot, and the list drops its last element.
+Before, Lean removed every registration of the owner and kept the order of the others.
+`swapRemoveRegistration` (`Mutators.lean`) mirrors the new rule, and `removeValidatorPqRegistration` and `removeBuilderPqRegistration` call it.
+
+The old preservation theorem for exits fails without a uniqueness invariant.
+Take two registrations for the same eligible validator.
+An exit removes only the first, so the second registration names a validator whose exit epoch is now finite.
+Kernel controls in `review/pq-ring-heze-swap-remove/Controls.lean` evaluate the rule on lists of owners: `#[1, 2, 3, 2, 4]` without owner 2 becomes `#[1, 4, 3, 2]`, and `#[7, 7]` without owner 7 becomes `#[7]`.
+These are constructed lists, not states of a run.
+[Ruling r1076](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7605536162) therefore adds owner uniqueness to the predicate itself.
+
+- `RegisteredValidatorsEligible` (`PqRegistrations.lean`) is now a conjunction of two parts.
+  The first is the old clause: each registration names a validator with execution credentials and exit epoch `FAR_FUTURE_EPOCH`.
+  The second is new: no two registrations name the same validator index.
+  The first part is named `RegisteredValidatorsEligible.Eligible`, and the projections `RegisteredValidatorsEligible.eligible` and `.ownersDistinct` give the two parts.
+- Run invariance and input premises differ (r1180).
+  Along a run from the upgrade to Heze, the stronger predicate costs no premise: every run theorem discharges it, as the next bullet shows.
+  A theorem that takes the predicate for an arbitrary input state, such as a preservation step `processBlock_registeredEligible` or a field of `ChainHolds` given by a caller, now asks that caller for owner uniqueness as well.
+  A theorem that reads only the first part takes `RegisteredValidatorsEligible.Eligible`, the premise it took before this change, and its callers pass `.eligible`.
+  They are the public `mergeConsolidationRegistrations_exits`, `registryLifecycleTo_upgradeToPq`, `upgradeToPq_reachedExitsKept`, `upgradeNext_reachedExitsKept` and `CapStep.upgrade`, and the private `mergeCap_merge`, `CapStepR.upgradeToPq`, `CapStepR.upgrade` (`ValidatorStep.lean`), `departs_merge` and `departedSince_merge` (`Totality/ChainHolds.lean`).
+  `CapStep.upgrade` (r1182): `registered : t.val.fork = .pq → ∀ heze before, RegisteredValidatorsEligible s.state ⟨heze, before⟩` → `… RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩`, a weaker premise; its callers outside PQ pass an absurd case and need no change.
+  So their statements match the ones before the swap-remove.
+- For the results of a run from genesis the new part is an invariant, not a premise.
+  A preservation theorem for an arbitrary input state, as in the bullet above, still takes it as a premise.
+  The upgrade to Heze starts with no registrations (`upgradeToHeze_registeredEligible`).
+  A registration request overwrites the registration of an owner that has one and appends only for an owner without one (`processValidatorPqRegistrationRequest_eligible`, through `processValidatorPqRegistrationRequest_indices_nodup`).
+  An exit and a consolidation remove a registration, which keeps the owners distinct (`initiateValidatorExit_registeredEligible`, `queueConsolidation_registeredEligible`).
+  Blocks, slots, upgrades and runs carry the predicate as before: `processBlock_registeredEligible`, `advanceSlot_registeredEligible`, `upgradeNext_registeredEligible` and `Run.registeredEligible` keep their statements and take no new premise.
+  `ChainHolds.registrations` and the matching `RunHolds` field keep their shape and now also carry uniqueness.
+- With distinct owners, an exit of validator `i` removes the only registration of `i`, and every other registration stays.
+  `mem_swapRemoveRegistration` gives one direction: an entry after the removal was an entry before, with another owner.
+  The new `mem_swapRemoveRegistration_of_ne` gives the converse, from the permutation of `swapRemoveRegistration_cases`: every entry with another owner stays, with no uniqueness premise.
+- `removeValidatorPqRegistration_nodup` and `removeBuilderPqRegistration_nodup` keep their statements.
+  Their proofs now read that the swap-remove result, followed by the removed entry, is a permutation of the old list (`swapRemoveRegistration_nodup`).
+  `processBlock_ownersDistinct` and `Run.validatorPqOwnersDistinct` keep their statements and proofs.
+- No theorem stated the order of the registrations or the removal of every registration of an owner, so no statement is restated.
+- The builder registrations need no new invariant.
+  No proof reads which builder registrations survive a builder exit; the existing `PqRegistrationsDistinct` facts hold through the swap-remove for any key.
+
 ## PQ builder entry binds the name to an XMSS key
 
 The contract may preregister a builder key with withdrawal credentials.
@@ -279,6 +724,119 @@ The illustration does not construct an accepted, reachable sequence of such bloc
 (a) No theorem builds `ReachedWithinDepositBudget` for the honest checkpoint states of a store, so the ceiling is not derived for arbitrary pre-PQ checkpoint reads: the missing bridge is a run to the checkpoint state, and `ForkChoice/StoreRuns.lean` gives only the outgoing lookahead runs.
 (b) The run starts where `ChainHolds … 0` holds, at a consensus fork and at the slot of its latest block header; no theorem builds `ChainHolds` at a deposit genesis.
 
+## The core update ranks and cuts, and the core is stored in rank order
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+The mirror follows ring `pq-orbit` at [`fcf6be687`](https://github.com/ethlabs-org/consensus-specs/tree/fcf6be687/specs/_features/pq) for the attesting-set code.
+The commits it follows: [`8dc82d0e2`](https://github.com/ethlabs-org/consensus-specs/commit/8dc82d0e2) and `79afbba74` write `update_core` as a ranked cut and an entry walk; [`a92addfb4`](https://github.com/ethlabs-org/consensus-specs/commit/a92addfb4) renames it `compute_core_indices_and_update_churn`, has it read its candidates, renames `compute_orbit` to `compute_orbit_indices` and removes `compute_attesting_set`; [`98f9ffe58`](https://github.com/ethlabs-org/consensus-specs/commit/98f9ffe58) ranks the upgrade core once in `initialize_attesting_sets`; [`1ed9f6d20`](https://github.com/ethlabs-org/consensus-specs/commit/1ed9f6d20) writes `sort_by_core_rank` in place; [`6a19d9df1`](https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1) stores the core in rank order; [`fcf6be687`](https://github.com/ethlabs-org/consensus-specs/commit/fcf6be687) stores the upgrade core for both upgrade epochs without filtering it by candidates, and tests core membership through a set.
+The other commits after `4f23e3e64` change notes, tests or the block attestation budget (`d26e203ce`), which this lane does not port.
+
+### What the library mirrors
+
+- `computeCoreIndicesAndUpdateChurn` is `compute_core_indices_and_update_churn`; `computeCoreIndicesFrom` is its body after the read of the candidates.
+  The departed balance sums over the list `[index for index in previous_core if index not in core]`, as the spec writes it, repeats included (r1186).
+  During a leak with a nonempty surviving core, no one enters and nothing is cut: the core is the previous core's list, filtered, in its existing order.
+  Otherwise, including a refill of an empty surviving core during a leak, the target is the top `CORE_SIZE` by rank of the surviving core and the candidates that are not exiting.
+  Its validators outside the core enter in rank order while the budget lasts (`fundCoreEntrants`), and the budget is kept only while an entrant waits.
+  In this branch the core is the top `CORE_SIZE` of the surviving core and the entrants admitted, in rank order for the epoch it is written for, best first.
+  So the stored order can differ from the current epoch's rank order, even on a run: a leak keeps an earlier epoch's order, and ranks move with balances and seeds.
+- `sortByCoreRank` is the `sorted(..., key=get_core_rank)` that the spec writes in place since `1ed9f6d20`.
+- `computeOrbitIndices` is `compute_orbit_indices`. The orbit stays sorted by index.
+- `computeAttestingSet` is no longer a spec function: it builds the `AttestingSet` that `process_attesting_set_update` and `initialize_attesting_sets` build in place, with the same code at both.
+- `processAttestingSetUpdate` computes the core, then reads the candidates again for the orbit, as the spec does. `processAttestingSetUpdate_eq` restates it with one read, since the core update writes only `core_entry_balance`.
+- `upgradeAttestingSets` is `initialize_attesting_sets`: `computeUpgradeCore` ranks the upgrade epoch's non-exiting candidates once, and both epochs store that core as it is, in the upgrade epoch's rank order (`computeUpgradeAttestingSetWith`).
+  `computeUpgradeAttestingSet` and `writeUpgradeAttestingSet` keep the per-epoch form of `1a11b371e`, which ranked the upgrade core again for each epoch and filtered it by the epoch's candidates.
+- `updateCore`, `admitEntrants`, `enterCore`, `canEnterCore` and `getCoreEntrants` stay as the entry loop of the earlier spec, the reference that the equivalence below compares with. The transition no longer calls them. The loop sums the departed balance once per index.
+
+### The new update is the entry loop for a core within `CORE_SIZE`
+
+`computeCoreIndicesFrom_eq_updateCore` (`Proofs/CoreUpdateEquivalence.lean`):
+
+```text
+theorem computeCoreIndicesFrom_eq_updateCore (distinct : candidates.Nodup)
+    (seats : 0 < config.CORE_SIZE.toNat)
+    (small : ∀ previousEpoch previous, liftArith (subChecked epoch 1) = .ok previousEpoch →
+      getAttestingSet state pq previousEpoch = .ok previous →
+        previous.core.data.size ≤ config.CORE_SIZE.toNat)
+    (stored : AttestingSetsNodup state)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    ∃ loopCore, updateCore config state pq epoch candidates = .ok (after, loopCore) ∧
+      ∀ index, index ∈ loopCore ↔ index ∈ core
+```
+
+It proves equal state, so equal `core_entry_balance`, and equal core membership, when the new update succeeds.
+It does not prove that the two order the core alike, nor that they fail together: the new core is in rank order (in the leak branch, the previous core's order) and the loop's in index order.
+`stored` is needed: the spec sums the departed balance over a list and the loop once per index. With a previous core `[0, 1, 1]`, candidates `[0]`, validator 1 at 32 ETH, no carry and a leak, the spec banks 64 ETH where the loop banks 32 ETH.
+`seats` is needed: with `CORE_SIZE = 0` and an entrant, the loop raises `emptyCore` where the walk admits no one. `computeCoreIndicesFrom_no_seats` covers that case where it is used.
+A previous core of more than `CORE_SIZE` is cut by the new update outside a leak and kept by the loop.
+The next two invariants show that no run from before PQ reaches a core larger than `CORE_SIZE` or one with a repeat.
+The proof reads each core as the top `CORE_SIZE` of a set (`topSeats`): the walk's entrants are a prefix of the loop's, and after each admission the loop's core is the top of the core and the entrants admitted.
+
+### The core never exceeds `CORE_SIZE`, and no set repeats a member, on a run from before PQ
+
+`AttestingSetsSized config state` says that each set `getAttestingSet` returns has a core of at most `CORE_SIZE` and an orbit of at most `ORBIT_SIZE`.
+It starts at the upgrade's core: `computeUpgradeCore_spec` gives `upgradeCore.length ≤ CORE_SIZE`, and `upgradeToPq_sized` gives the property after `upgrade_to_pq`.
+The update keeps it: `computeCoreIndicesFrom_bounds` gives `core.length ≤ max CORE_SIZE (size of the core before)`.
+`Run.attestingSetsSized_of_lt` (existing statement) then gives it at the end of every run that starts before PQ, and `AttestingSetsSized.of_stagesBefore` up to the input of an update.
+The new `Run.attestingSetsNodup_of_lt` gives `AttestingSetsNodup` the same way, with no premise on the seed lookahead, and `AttestingSetsNodup.of_stagesBefore` up to the input of an update.
+
+### The upgrade's attesting sets are unchanged by `98f9ffe58` and `fcf6be687`
+
+`upgradeAttestingSets_eq` (`Proofs/UpgradeAttestingSets.lean`), when `(getCurrentEpoch post).toNat + 1 < 2 ^ 64`:
+
+```text
+upgradeAttestingSets config post = (do
+  let epoch := getCurrentEpoch post
+  let post ← writeUpgradePreviousSet post
+  [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post)
+```
+
+The right side ranks the upgrade core again for each epoch, as before `98f9ffe58`; each write changes only the ring, which the ranking does not read.
+The right side also filters the core by each epoch's candidates, as before `fcf6be687`.
+That filter keeps every member, which the library proves rather than assumes (`computeUpgradeAttestingSet_eq`):
+
+```text
+theorem computeUpgradeAttestingSet_eq
+    (core : computeUpgradeCore config post = .ok upgradeCore)
+    (late : getCurrentEpoch post ≤ epoch) :
+    computeUpgradeAttestingSet config post epoch =
+      computeUpgradeAttestingSetWith config post upgradeCore epoch
+```
+
+A member of the upgrade core is a candidate of the upgrade epoch, so active then and unslashed, and its exit epoch is `FAR_FUTURE_EPOCH`.
+So it is a candidate of every later epoch before `FAR_FUTURE_EPOCH` (`computeUpgradeCore_mem_candidates`).
+At `FAR_FUTURE_EPOCH` both sides fail at the same read of the orbit seed, since a seed exists only for an earlier epoch (`getSeed_lt_farFuture`).
+`upgradeAttestingSets_eq` discharges the epoch-order premises for the two writes and keeps its statement.
+
+### No consumer requires index order
+
+Since `6a19d9df1` the stored core is in rank order. The order is observable: SSZ keeps it, so it changes the state root, and `getForkChoiceIndices` (`ForkChoice/Head.lean`) returns the core list as stored.
+No consumer in the library requires index order:
+`AttestingSet.members` merge-sorts the core and the orbit, and committees, proposers and sync committees read `members`;
+`getForkChoiceIndices` feeds `unslashedBalancesOf`, which marks the registry and walks it in index order;
+`getTotalCoreBalance`, `getCurrentTargetScore` and the FFG support sum over the core or filter by it;
+justification tests membership with `contains`.
+No public statement of the library describes the stored core as sorted by index, so no such statement changes.
+
+### `PqRing/Model.lean` is a stale model
+
+The R1 review model `review/pq-ring/PqRing/Model.lean` still models the entry loop, a core sorted by index and the deduplicated departed sum.
+It no longer describes the ring at `4f23e3e64` or later, and it is not ported (r1186). Its theorems hold of that model only.
+
+### Statements that change
+
+- `computeOrbit_spec` and `computeOrbit_exists_ok` are `computeOrbitIndices_spec` and `computeOrbitIndices_exists_ok`, for the renamed function.
+- `processAttestingSetUpdate_spec`: before, the written set repeated no member unconditionally; now `AttestingSetsNodup state → written.members.Nodup`, since during a leak the core is the previous core filtered as a list. `AttestingSetsNodup.of_processAttestingSetUpdate` keeps its statement.
+- `processAttestingSetUpdate_exists_ok` drops its premise `coreSize : config.CORE_SIZE ≠ 0`, which the walk does not need, and takes `nodup : AttestingSetsNodup state`: the departed list of a stored core without repeats sums to at most the registry's effective balance. Its caller in `Totality/EpochElectra` already holds that fact.
+- Premises dropped: the fields `coreSize : config.CORE_SIZE ≠ 0` of `PqEpochInputs` (`Totality/EpochElectra`) and `RunConditions` (`Totality/RunStep`) are gone, since no proof reads them.
+- `processAttestingSetUpdate_removed` (`CoreWindow`) takes `sized : AttestingSetsSized config update` and `nodup : AttestingSetsNodup update`: the removal bound fails for a larger core, which the update cuts without charging the budget, and needs the equivalence, which needs `stored`.
+- These take `sized : AttestingSetsSized config source` and `nodup : AttestingSetsNodup source`: `UpdateInputWithin.removed_le`, `Run.omitted_le_nonExitOmitted`, `Run.windowOmittedAt_le_nonExitOmitted`, `Run.windowOmitted_le_nonExitOmitted`, `Run.coreOmitted_le`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four` (`CoreWindow`), `runFallWithin_of_pq`, `runDriftReserve_of_pq` (`MarginDrift`) and `UpdateInputUpTo.removed_carry_le` (`CoreDrift`).
+- `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` takes `sourceSized` and `sourceNodup`. Its caller in `ConfirmedCalls` discharges both from the run from genesis (the new `Execution.run_to_checkpointState`, then `Run.attestingSetsSized_of_lt` and `Run.attestingSetsNodup_of_lt`), so the fast-confirmation theorems above it keep their statements, and no headline gains a premise.
+- `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` (`Proofs/UpgradeAttestingSets.lean`) take `getCurrentEpoch p ≤ epoch` for each epoch written, since the per-epoch form filters the core and the upgrade at `fcf6be687` does not. `writeUpgradeAttestingSet_eq` takes the epoch implicitly. `upgradeAttestingSets_eq` discharges both and keeps its statement.
+- `mem_getAttestingCandidates` moves from `Proofs/CoreDisplacement.lean` to `Proofs/AttestingSetUpdate.lean`, with the same statement.
+- The review control `review/pq-ring/PqRing/HezeKeyControl.lean` re-reads the upgrade set: `hezeUpgradeSet` now ranks the upgrade core once and keeps its order; `heze_entrants` becomes `heze_ranked` and `heze_core`.
+
 ## WIP mirror of the core and orbit ring
 
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.
@@ -391,7 +949,7 @@ A registry index alone guarantees neither read succeeds.
   - The vote premise of the main line comes by cherry-pick too: `mem_supportersOf_of_duty_interval_core` carries the upgrade-epoch condition in its duty witness, for the selected duty slot alone (r831), and the epoch-aligned wrappers keep the condition on the first slot of the epoch.
   - The anchor epoch of the main line comes by cherry-pick too (r840): fast confirmation derives `PQ_FORK_EPOCH ≤` the anchor's epoch from genesis reachability (`Run.pqForkEpoch_le`), as the main-line entry says; no public statement changes.
   - 976e55186 changes only tests.
-  - 8044f5612: **the upgrade carries the consolidation queue** (r808), as EIP-8530 does; only the exit queue restarts. `restartDepartureQueues` writes `earliestExitEpoch` and `exitBalanceToConsume` alone, and `consolidationBalanceToConsume` and `earliestConsolidationEpoch` keep the values of the merged Heze state. A reset queue would let a later consolidation's source become withdrawable first, so the sweep would withdraw its balance while it waits behind the carried source.
+  - 8044f5612, **superseded at 1747ff569**, where the exit queue carries as well ([key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits)): **the upgrade carries the consolidation queue** (r808), as EIP-8530 does; only the exit queue restarts. `restartDepartureQueues` writes `earliestExitEpoch` and `exitBalanceToConsume` alone, and `consolidationBalanceToConsume` and `earliestConsolidationEpoch` keep the values of the merged Heze state. A reset queue would let a later consolidation's source become withdrawable first, so the sweep would withdraw its balance while it waits behind the carried source.
   - **Statements that change.** `upgradeToPq_departureQueues` (`Proofs.Transition.UpgradePq`) gives the restarted exit queue and, for the merged state of `mergeConsolidationRegistrations`, the carried consolidation queue; it no longer says the earliest consolidation epoch is the restarted one. New: `upgradeToPqMerged_consolidationQueue`. `restartDepartureQueues_frame` keeps its statement.
   - Known answers: the family `pq-reftests` runs six of the specification's own reference tests at 8044f5612, among them `fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`. The fork-choice tests of 11946ee99 cross the upgrade, and the two fork-choice unit tests produce no vectors, so neither runs.
 - 41b45ffff (r719, r738), five commits on b46f3d41e:
@@ -707,7 +1265,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
 - `Totality.EpochElectra` (form [#13/7570037435](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7570037435), r794): `processEpoch_total_of_electra` keeps its statement.
   Its private core runs the ring's epoch before PQ only, with the interim premise `before : fork < .pq`, and drops `pqInputs`, `seatsReady`, `holds`, `raiseRoom`, `ptcUnique` and the reserve term (r628); `SeatsReady` is retired.
   **PQ epoch totality (R1, r905, r915, r918; cross-family review pending):** `processEpoch_total_of_pq` is restated on the ring epoch, and `processEpoch_total_of_pq_records` stays retired. The private core drops `before : fork < .pq` and takes `PqEpochInputs` gated `.pq ≤ fork →`, so `processEpoch_total_of_electra` keeps its statement. Each stage reads the ring facts that the stages before it keep (`SetsKept`), the rewards read the proved PQ arm of `supply_le_of_head` under `OrbitHeadFit`, and the attesting-set update reads `processAttestingSetUpdate_exists_ok` (`Transition.AttestingSetUpdateTotal`). `PqEpochInputs` holds:
-  - the ring window, the members in range and without repeats, `AttestingSetFits` and `CORE_SIZE ≠ 0`;
+  - the ring window, the members in range and without repeats, and `AttestingSetFits` (`CORE_SIZE ≠ 0` until r1186);
   - at the state after the scores, `OrbitHeadFit`, `OrbitScaleFit` and `BaseRewardRoom`, and the PQ rewards fit. `head` no longer carries `PrevSetStakeWithin` (r977): the rewards totality reads `MeasuredParticipationLeActive`, which the core derives from `active`, `weighed` and `kept` after carrying the reads across justification and the scores (`rewardReads_congr`).
   - the core entry budget within `MAX_EFFECTIVE_BALANCE_PQ` (`coreEntry`, which a run proves, below), and two bounds on states inside the epoch, as `keys` and `syncEnds` already read: that maximum, one consolidation churn and the effective balances fit before the update (`movedRoom`, **open**, route below), and the payload-committee draws end on the state after the update (`ptcEnd`).
   The pending consolidations move balances only (`decreaseBalance`, `increaseBalance`), so they keep the registry and its effective-balance sum at every fork (`processPendingConsolidations_validators`, private). The PQ arm of `processPendingConsolidations_effectiveSupply_eq`, `≤ sum + passMoved`, is weaker than the truth since the freeze left (297e4786); no bound on the sum after the consolidations is assumed.
@@ -728,7 +1286,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   **The run (item 4, r937, r987):** `processEpoch_exists_ok_of_run` takes `scale count bound` and `PqRunInputs` when `.pq ≤ fork`.
   Its `fit` field reads `RewardsFitRoot` with zero slack; `rewardsFitRoot_pqChainMainnet` proves it for the mainnet chain start.
   The run still takes the horizon and ceiling at the fork cap, the supply room with the orbit charge, and the epoch inputs it cannot supply (the sets, `head`, `rewardsFit`, `movedRoom`).
-  `PqRunInputs.epochInputs` builds `PqEpochInputs` from them: the window, `setFits` and `coreSize` from `RunConditions`, `coreEntry` from `RunBounded`, and `ptcEnd` from `EpochDrawsEnd.ptcPq`, so neither is asked twice. The core covers PQ, and the chain readers build these inputs from `ChainHolds` (phase 2, below). The core's `capped` and `capFits` now read `capBoundAt`, which is the old bound before PQ, so `processEpoch_total_of_electra` keeps its statement.
+  `PqRunInputs.epochInputs` builds `PqEpochInputs` from them: the window and `setFits` from `RunConditions` (and `coreSize` until r1186), `coreEntry` from `RunBounded`, and `ptcEnd` from `EpochDrawsEnd.ptcPq`, so neither is asked twice. The core covers PQ, and the chain readers build these inputs from `ChainHolds` (phase 2, below). The core's `capped` and `capFits` now read `capBoundAt`, which is the old bound before PQ, so `processEpoch_total_of_electra` keeps its statement.
   **`EpochDrawsEnd.ptc` is vacuous at PQ (r918):** it states the window's draws on the state before the update. From PQ the window draws the epoch that the update writes, which that state does not hold, so the draw fails there and the premise says nothing. The PQ draw premise is `PqEpochInputs.ptcEnd`, on the state after the update. `EpochDrawsEnd` gains `ptcPq` of the same shape, and its `ptc` narrows to Gloas before PQ; `EpochDraws.ptcPq` reads the state after the update too (R1, r931).
 - `Transition.ConsolidationMono` (forms [#13/7570947872](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7570947872) and [7571012306](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571012306), WIP accepted by T-ad0a20d1): `RecordsKept` drops out of `EpochCharged`, `EpochCharged.of_bound`, `EpochChargedCapped`, `runCharged_advanceSlotAcross` and `runChargedCapped_advanceSlotAcross`, since L7's `processEpoch_consolidation_charged` takes no records premise.
   `upgradeToPq_earliestConsolidationEpoch` and `runCharged_crossing` keep their statements: since the r808 mirror the upgrade carries the consolidation queue end.
@@ -736,7 +1294,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   `epochConsolidationChargeCapped_mainnet` is 1,576,960 on the ring, not 4,198,400.
 - `Totality.RunUpgrades` (R1, r846, r856, r858): the PQ upgrade keeps `RunBounded` with no charge. `RunBounded.of_upgradeNext` and `of_processUpgrades` take `covered` (the budget covers either `effective` arm, from `RunConditions.effective_le_budget`), `slots` and `ratio : MergeRatio`. `MergeRatio` asks, only of a Heze state with a consolidation entry, that each effective balance is within the hysteresis multiple of its balance (`EffectiveWithinBalances`, new in `Supply`) and that the balances match. `upgradeNext_mergeRatio` gives it after every upgrade, and `ChainHolds` proves it at the first slot of an epoch from `EffectiveWithinBalances.of_processEpoch` (`EpochBounds`), so no caller takes it. `processUpgrades_effectiveBalanceSum_le` is retired: the merge can raise the sum. The separating arithmetic, 2120 against 2112 and 6360 against 288, refutes both `effective` arms without the premise on constructed values only. It is not a checked reachable witness.
 - **Chains reach PQ epochs (R1, r958; form [#14/7581217165](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581217165); cross-family review pending).** `ChainHolds.advanceSlotAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain` and `ChainHolds.processSlotsAcross_exists_ok` replace `EpochsBeforePq`/`early` with `PqEpochsOpen`. At each PQ epoch end, that premise asks `PqEpochOpenAt`, the open inputs, and `PqEpochSupplyOpenAt`. `PqRunInputs.of_chain` builds the rest of `PqRunInputs` from the chain.
-  - **Proved by the chain:** the ring window (`RunConditions.ring`); `inRange`, `nodup` and `ring` (`ChainHolds.sets`, `.ring`); `AttestingSetFits` and `CORE_SIZE ≠ 0` (new `RunConditions` fields `setFits` and `coreSize`, decided on mainnet); `ptcEnd` (`EpochDrawsEnd.ptcPq`, a run hypothesis as before PQ); and the core entry budget (`RunBounded.coreEntry`).
+  - **Proved by the chain:** the ring window (`RunConditions.ring`); `inRange`, `nodup` and `ring` (`ChainHolds.sets`, `.ring`); `AttestingSetFits` (the `RunConditions` field `setFits`, decided on mainnet; the field `coreSize` was dropped at r1186); `ptcEnd` (`EpochDrawsEnd.ptcPq`, a run hypothesis as before PQ); and the core entry budget (`RunBounded.coreEntry`).
   - **The core entry budget is a run invariant, proved at every step.** `RunBounded.coreEntry : CoreEntryWithin` gives `coreEntryBalance ≤ MAX_EFFECTIVE_BALANCE_PQ` (new module `Transition/CoreEntryBound`). A block keeps it (`processBlock_coreEntryBalance`). An epoch writes it only in the update, from capped effective balances: a leak caps it at the maximum, and the entry loop keeps 0 or less than one entrant's effective balance. The other stages keep it (`coreKept_epochStage`). The upgrade writes 0 (`upgradeToPq_coreEntryWithin`). `PqEpochInputs.setRoom` splits into `coreEntry` (proved) and `movedRoom` (open, below).
   - **The fields of `PqEpochOpen` and how to supply them:**
     - `signers` (`SignersWithinActive` at the epoch end): it is false in general, since a validator exiting at the boundary still signed. Route: R4c's `ParticipatingWithin X` (r944), with `processEpoch_total_of_pq` restated to `P ≤ T + X`.
@@ -986,7 +1544,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `processRewardsAndPenalties_of_leak` keeps its hypotheses, and its balance equation applies `orbitScaleAt` to the source and target weights; the inactivity penalty stays unscaled. It adds no Nodup or run premise: a repeated orbit index is scaled once per occurrence.
   New: `orbitScaleAt_of_lt` (identity before PQ), `orbitScaleAt_of_not_mem` (identity outside the orbit), `orbitScaleAt_zero`, and `le_orbitScaleAt`, which gives `x ≤ orbitScaleAt state j x` only under `K ≤ C`, since `C` is unconstrained (r720: `C = 0` takes a raw 1 to 0).
   `processRewardsAndPenalties_of_leak_voter` keeps its statement.
-- **`Transition.PendingConsolidations`: the withdraw order across the PQ upgrade, fixed in the spec at 8044f5612** (r808, [#13/7571235347](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571235347); before it, r754 recorded the defect, form [#13/7566210292](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7566210292)). The restart of `earliest_consolidation_epoch` at the upgrade let a source queued behind a carried one withdraw first and voided its consolidation (L2's trace, [#13/7563199738](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563199738); pyspec repro r757). Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch`, and only the exit queue restarts.
+- **`Transition.PendingConsolidations`: the withdraw order across the PQ upgrade, fixed in the spec at 8044f5612** (r808, [#13/7571235347](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571235347); before it, r754 recorded the defect, form [#13/7566210292](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7566210292)). The restart of `earliest_consolidation_epoch` at the upgrade let a source queued behind a carried one withdraw first and voided its consolidation (L2's trace, [#13/7563199738](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563199738); pyspec repro r757). Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch`, and only the exit queue restarts; since 1747ff569 neither queue restarts.
   So `PendingConsolidationsOrdered` keeps its pre-r754 statement at every fork: `bound < v.withdrawableEpoch` and `PendingWithdrawOrdered` hold with no fork guard. At the upgrade, every unslashed carried source's withdrawable epoch moves to `min(old, e + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, and a slashed source keeps its withdrawable epoch. That keeps the queue order and the cap against the carried earliest epoch, and an unslashed source stays past `bound` since that delay is positive.
   The merge moves a consolidation into a merged source to that source's target (`mergeConsolidationRegistrations_retarget`, new in UpgradeMergeFacts: sources stay, a new target is in the registry and holds a registration). A run keeps the pair apart because a registered validator has no exit (`RegisteredValidatorsEligible`) and a pending source has one; an arbitrary state can merge `(0, 1)` into `(0, 0)` (`review/pq-ring-pending-consolidations/MergeSelfControl.lean`, arbitrary-state control).
   Retired with the ring upgrade: the private `upgradeToPq_pendingConsolidations` and `upgradeToPq_copied`, which the merge and the restart falsify, and `pqSignerIndices_registered`. `Transition.PqRanking` retires `pqSignerIndices_eligible`, `Run.pqSigner_afterSlot`, `pqSignerIndices_size` and `pqSignerIndices_priority` (R1, r814): they describe `pqSignerIndices`, which the ring removed, and nothing reads them. Their ring analogues are lane E's U1–U5 on `computeUpgradeAttestingSet`. `computeValidators_candidate_iff` and `computeValidators_rankedPrefix` stay.
@@ -1049,7 +1607,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - **`ExitReserveBound` on the ring (L7, r830, r832, r837, r847; form #13/7572713774; cross-family review pending, r890):** `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read R3's cut trace and hold from PQ again. **Unbuilt on pq-ring f0ec28a7e** (r940): blocked by `DirectSafety.IntervalBounds` and `Transition.RegistryKept`; it also reads the undeclared `isAttestingValidator_eq_true_iff` (r936). Still **unbuilt on pq-ring 273d555cd** (r952) after L7's e7aef964c, blocked by `DirectSafety.IntervalBounds`; PinJustified (L7, 00787d5bb) is unbuilt too, blocked by IntervalBounds and HistoricalCoverage.
   - The near exit reserve counts exits only, on every fork (group 1's `exitReserveWithin`, r832). It counts the voters with an assigned exit `c < exit ≤ c + n`, with the same voters and effective balance weights. So it bounds a smaller quantity than all voter departures: from PQ an orbit redraw or a core displacement leaves the voter set without an exit, and the reserve does not count it.
   - **Why every window member is charged:** the attesting set update pays core entry from `coreEntryBalance` and writes no validator. The only exits PQ writes outside the queues are at most the current epoch: the upgrade's merge and lowered exits, and a new validator that may not enter. So every exit in the window comes from a queue call.
-  - **The restart, once:** the exit trace splits at the run's Heze→PQ upgrade (`Run.PqUpgrade`). The calls after the cut start from the restarted queue, whose carry is the exit churn of the PQ state, a state of the run. So from PQ the right-hand side adds `capMaxAt preset fork + epochs * exitCapAt T`: one more window of exit churn and one overshoot. Before PQ it is unchanged.
+  - **The restart, once:** the exit trace splits at the run's Heze→PQ upgrade (`Run.PqUpgrade`). The calls after the cut start from the restarted queue, whose carry is the exit churn of the PQ state, a state of the run. So from PQ the right-hand side adds `capMaxAt preset fork + epochs * exitCapAt T`: one more window of exit churn and one overshoot. Before PQ it is unchanged. **Since 1747ff569** the upgrade carries the exit queue, and the calls after the cut start from the churn the earlier calls leave; the statement and its PQ term stay ([key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits)), but the tight forms `Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` state the bound without it, and the PQ term survives only in the corollaries `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` ([The near exit reserve bound drops its PQ term](#the-near-exit-reserve-bound-drops-its-pq-term)).
   - `risesHandover` is dropped, a strengthening; no reader is outside the file. `booked` is dropped too (r936), since no ring epoch books a consolidation and the proof never read it.
   - **r936 (aea8 rejected 50d0f279c):** `active_of_attestingAtFork` is dropped. It was false from PQ, where attesting means membership of an attesting set (`review/pq-ring-exit-reserve-bound`), and it cited a lemma the ring no longer has. `mem_exitWindow` drops `indexable` and its activation conjunct: it reads the lookup, `exit ≠ FAR` and `c < exit ≤ c + epochs` from the window filter at every fork. The new `mem_exitWindow_activated` gives `activation ≤ c` only from `AttestingSetsInRange` and `AttestingSetsActive`. The bound never read activity, and the restart term is unchanged. Unbuilt on pq-ring 313853719: blocked upstream by RegistryKept (L8, 5db21bf62), IntervalBounds (L6) and the Apriori cone that `PinDriftBound.Keys` imports.
 - `DirectSafety.CountPath`: `activeCount_le_refCount` takes `sets : AttestingSetsNodup x.state` in place of the retired `Invariant.records` (form #14/7574456721, accepted provisionally at r897; **cross-family review pending**, r890). From PQ `activeCount` is the length of the attesting set, so the bound needs the set to repeat no member. New: `activeCount_le_refCount_of_lookahead` discharges `sets` on a run from genesis through `Run.attestingSetsWellFormed`. It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal; `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` discharge it, so a caller on a shipped preset carries nothing. Both readers, `Ceiling.windowAssignments_le_budget` and `Penalties.pre_cohort_cap`, are before PQ and pass `(AttestingSetsWellFormed.of_lt _ _).nodup` (R2).
@@ -1073,7 +1631,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 ## An exit before entry is a named PQ exception
 
 - **Declarations:** `PqUnqueuedExit` and the new `ExitBeforeEntry` (`Proofs/Transition/PqUnqueuedExit`); `EpochStage.Edge.activationExitOrder` and `EpochStage.Edge.exit_withdrawable_delay` (`Proofs/Transition/ActivationExitOrder`).
-- **Why:** from PQ a new validator that may not enter exits at once on deposit (spec e181c0d1e), and the registry pass may still queue and activate it after that exit. Control: `review/pq-ring-activation-exit-order/ExitAtOnceControl.lean` (queued at epoch 10, activated at 25). Ruling r779 option 1, form #13/7570426813, accepted in r784. A spec fix that lets such a validator skip the queue (option 3, fradamt) removes the case.
+- **Why:** from PQ a new validator that may not enter exits at once on deposit (spec e181c0d1e), and the registry pass may still queue and activate it after that exit. Control: `review/pq-ring-activation-exit-order/ExitAtOnceControl.lean` (queued at epoch 10, activated at 25; it predates cut 3c, cites the removed `mayEnter` branch, and is not built). Ruling r779 option 1, form #13/7570426813, accepted in r784. A spec fix that lets such a validator skip the queue (option 3, fradamt) removes the case.
 - **Change:** `PqUnqueuedExit` gains a third disjunct, `ExitBeforeEntry`: the exit comes before the activation and the eligibility; unless slashed the withdrawable epoch is exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after the exit, and at least that if slashed. The `Run.*` order, gap, delay and reached laws keep their text; their exception is wider by this case.
 - **Proof:** a private pin joins the run invariant: from PQ an assigned exit before the activation is at most the current epoch, and is the PQ fork epoch or an exit before entry. The deposit's exit-at-once arm sets it, the queue and the PQ activation keep it, slashing only raises the withdrawable epoch, and the upgrade pins a lowered exit at the fork epoch and keeps an earlier one through the pre-PQ order.
 - **Narrowing:** the two one-stage `EpochStage.Edge` lemmas take `fork < .pq`. From PQ one stage alone does not bound such an exit; only the pin of a run does. Their readers (`Apriori/Reserved/Epoch`, `ValidatorStep`) are before PQ.
@@ -1170,7 +1728,7 @@ This summary repeats, in short, what the entries below record; each item links t
 |---|---|---|---|
 | `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | forced by the spec: the upgrade gives attester records only to its signers, so an unregistered active validator splits the two reads of that epoch ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)) | open by design; lifting it would change the model | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE (#13/7544134527), docs fixed in `de6d6aab6` |
 | `separated : ForkEpochsSeparated` | excludes one slot that upgrades to both Electra and PQ; no planned network does ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | none needed on mainnet; minimal never starts Electra | aea8 ACCEPT on F2's receiver bound (#13/7544104925) |
-| `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_honestSigner` under Model A, given the registered key, an unreserved leaf and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE (#13/7543395608), docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142` (#13/7544164513), re-checked at `c701bc5b8` (#13/7545557858) |
+| `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_honestSigner` under Model A, given the registered key and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE (#13/7543395608), docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142` (#13/7544164513), re-checked at `c701bc5b8` (#13/7545557858) |
 | `xmssVotes` (PQ GathersVotes arm) | the attester analogue of Model B (#13/7545829829) | open; pending row (Q-mono's PQ GathersVotes arm, #13/7545829829) | pending |
 | `distinctRoots`, restated as a collision disjunct (r415) | the collector groups votes by data root; the restated form concludes the gathering or two different `AttestationData` of one epoch with one root | pending row (Q-mono's PQ GathersVotes arm, restated per r415, #13/7546013105) | pending |
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (T-6de4662d, discharge (a1) by `Run.leaverStake_le`, #13/7545925474) | pending |
@@ -1356,13 +1914,13 @@ These revisions are not a single passing build.
 ### The upgrade merges consolidation entries first and restarts the departure queues
 
 `upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues`.
-- **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs fa80959a1 fork.md:145–206): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
+- **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs 3d396fa7a fork.md:79–212; [ported from fa80959a1](#the-consolidation-merge-finds-its-targets-before-any-move)): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
   - The target takes the source's balance, its effective balance is set from that balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and above `MAX_EFFECTIVE_BALANCE_ELECTRA` it stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum.
   - The source exits at the upgrade epoch with no balance and no effective balance.
   - Pending consolidations into a source and partial withdrawals of a source move to its target.
   - Every consolidation entry is removed, so each registration left holds a key.
-  - It fails where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read at entry), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
-- **The restart** (b002504af fork.md:341–347 and :384–385): both earliest epochs become `compute_activation_exit_epoch` of the upgrade epoch, and the two balances to consume become the exit and consolidation churn limits of the PQ state. Before, the Heze values were copied.
+  - It fails where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read when a source moves), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
+- **The restart** (b002504af fork.md:341–347 and :384–385): both earliest epochs become `compute_activation_exit_epoch` of the upgrade epoch, and the two balances to consume become the exit and consolidation churn limits of the PQ state. Before, the Heze values were copied. **Superseded at 1747ff569:** the Heze values are copied again, and `restartDepartureQueues` is removed ([key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits)).
 - **Changed statements** (Proofs/Transition/UpgradePq; each now takes `merged` with `mergeConsolidationRegistrations pre = .ok merged`, which `upgradeToPq_merged` provides):
   - `upgradeToPq_validators`: `computeValidators … pre = .ok post.validators.data` becomes `computeValidators … merged = .ok post.validators.data`.
   - `upgradeToPq_balances`: `post.balances.data = pre.balances.data` becomes `= merged.balances.data`.
@@ -1374,7 +1932,7 @@ These revisions are not a single passing build.
     - the restart of the departure queues is a premise. On mainnet it cannot fail: the epoch would need to reach `2^64 − 5`, the churn quotients are `2^15` and `2^16`, and the attesting total is at most `2^14` records of 8,192 ETH, about `1.34 · 10^17` Gwei, below `2^64`.
   - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
   - `upgradeNext_supplyPotential_le` and `processUpgrades_supplyPotential_le` (Totality/PotentialUpgrades, #13 r814/r815) take `registered : RegisteredUnslashed pre`: the validator that each consolidation entry of a Heze state names as its source is unslashed. A key registration moves nothing, and a target may be slashed: its share gains at most the moved balance whatever its flag.
-    - **Without it the bound is false.** `mergeConsolidationEntry` has no slashed check. Take a slashed source S with balance `b` and a consolidation entry naming an unslashed key holder T. Before the upgrade, S's share of the supply potential is 0, since the slashings counted it. The merge moves `b` to T. T's share rises by at most `b`, and by exactly `b` when T's balance is at least its effective balance, as for L6's chosen target; so the potential can rise by up to `b`. L6 checked this in the kernel on a constructed Heze state: 32 ETH before the merge, 64 ETH after (#13/7571687151). That control separates the merge only; it does not show the state `Shaped`, the full upgrade succeeding, or the state reachable from genesis.
+    - **Without it the bound is false.** `getConsolidationTargets` has no slashed check. Take a slashed source S with balance `b` and a consolidation entry naming an unslashed key holder T. Before the upgrade, S's share of the supply potential is 0, since the slashings counted it. The merge moves `b` to T. T's share rises by at most `b`, and by exactly `b` when T's balance is at least its effective balance, as for L6's chosen target; so the potential can rise by up to `b`. L6 checked this in the kernel on a constructed Heze state: 32 ETH before the merge, 64 ETH after (#13/7571687151). That control separates the merge only; it does not show the state `Shaped`, the full upgrade succeeding, or the state reachable from genesis.
     - With the premise, the merge only moves balance from unslashed sources: a target gains at most the source's balance, the source loses at least it, and each target's effective balance is cut to at most its balance.
     - Callers carry nothing new. `RegisteredUnslashed.of_eligible` gives it from `RegisteredValidatorsEligible` and `SlashedExitAssigned` (a registered validator has no exit, a slashed one has an exit), which ChainHolds already holds. `RegisteredUnslashed.of_run` gives it after a slot of a run, from `Run.registeredValidator_afterSlot`. `upgradeNext_registeredUnslashed` keeps it across each upgrade, since the upgrade to Heze starts with no registration.
   - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
@@ -1383,6 +1941,40 @@ These revisions are not a single passing build.
   - Transition: ActivationExitOrder, ActiveKept, AttesterRecords †, BuilderDebtBlock, ConsolidationMono †, DepartureQueue/Charges, DepartureQueue/SeatRecords, DepartureQueue/Seats †, DepositCarryCore †, EffectiveKept, EligibilityAppended, EligibilityAssigned, ForkBoundary †, ForkVersions †, PaymentFactsRun, PaymentReleaseInvariants, PaymentReleaseRun, PendingConsolidations †, ProposerLookahead, ReachedExitKept, RegistryLifecycle, RootLinks †, Upgrade, ValidatorStep.
   - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext †.
   - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_copied` (:2466) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
+
+### The consolidation merge finds its targets before any move
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+Cut 3d ports `merge_consolidation_registrations` from fa80959a1 to 3d396fa7a (`fork.md`:79–212).
+The pin splits it into helpers: `get_consolidation_targets` (:84–115), `apply_upgrade_consolidation` (:123–136), `settle_consolidation_target` (:144–155) and `retarget_pending_operations` (:163–175).
+`upgrade_to_pq` (:498–501) still runs it first, on the Heze state, before `compute_validators`.
+EthLib mirrors each helper (`getConsolidationTargets`, `applyUpgradeConsolidation`, `settleConsolidationTarget`, `retargetPendingOperations`) and drops `mergeConsolidationEntry` and `setTargetEffectiveBalance`.
+
+The targets are now read on the Heze state before any balance moves.
+A move writes no credentials and no public key, so the checks read the same values as before.
+The result changes in four cases:
+
+- A source with several qualifying entries moves its balance once, to the target of its last entry, at the position of its first entry in `target_of`. Before, each entry moved the balance the source had then.
+- A validator that holds a key and also registers an entry can be both a target and a source, and the moves follow `target_of`, so its balance can stay on it after it exits.
+- A public key names the last validator with it (the dictionary of :93–95). Before, the first.
+- The merge reads the epoch only when a source moves, so with no qualifying entry it succeeds even at `SLOTS_PER_EPOCH = 0`. `upgradeToPq` and the ring model's `upgradeToPqRing` now read the epoch before the merge, as `upgrade_to_pq` does (:499), so the upgrade still fails there.
+
+The first two need two registrations of one validator, which `RegisteredValidatorsEligible` excludes; the third needs two validators with one public key; the fourth needs a generic preset.
+
+The known answer `minimal/pq/fork/merge_consolidation_registrations/merge_retargets_pending_operations` (`pq-merge` in `lake exe known-answers`) exercises the first three and the retargeting; its pre and post states come from the pyspec at 3d396fa7a (`tests/consensus/pq/README.md`).
+
+No public theorem statement changes. Every merge fact, including `mergeConsolidationRegistrations_shape`, `_pubkeys`, `_positions`, `_queues`, `_registrations_eq`, `_exits`, `_retarget`, `_keeps`, `_exists_ok` and `upgradeToPq_effectiveBalance_cases`, keeps its statement, with new proofs through `mergeConsolidationRegistrations_ok`.
+One public definition changes (cross-family (GPT) review pending):
+
+- `MergeKept` (`Proofs/Transition/UpgradeMergeTotal`) reads one state, `MergeKept pre b`, instead of a pair of a state and a target list. The targets now come from `getConsolidationTargets` before the moves, so the moves no longer carry them; `getConsolidationTargets_mem` gives that each target is in the registry. Only `mergeConsolidationRegistrations_exists_ok` reads it.
+
+The new public helpers `findLastValidatorByPubkey`, `consolidationTargetStep`, `setConsolidationTarget`, `lookupConsolidationTarget`, `mergeKeyHolders` and `mergeConsolidationEntries` (`Transition/UpgradeMerge.lean`) are additions only: no statement before this cut names them.
+
+Two hypotheses are no longer used, and stay so that no statement changes:
+
+- `mergeConsolidationRegistrations_eq_self` keeps `SLOTS_PER_EPOCH ≠ 0`, which the pin no longer needs when no entry qualifies.
+- The private `mergedAt_merge` (`Proofs/Transition/Upgrade`) keeps distinct owners: the targets are fixed before the moves, so the proof no longer needs them.
 
 ### Epoch and deposit transitions
 
@@ -2207,7 +2799,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   `leanXmssVerify` accepts the padded root under the proposer's registered key.
 - **Use:** `verifyBlockSignature_of_honestXmss` turns it into the PQ check of `verifyBlockSignature`.
   `applySignedBlock_of_processBlock_pq` takes it, guarded by `.pq ≤ fork`.
-  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the honest-signer model `honestSignerBlockSignature` ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544153488)): the registered key is the encoding of the signer's key, the leaf is unreserved, and the signer finds a signature.
+  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the honest-signer model `honestSignerBlockSignature` ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544153488)): the registered key is the encoding of the signer's key, and the signer finds a signature.
   It derives the premise from them with `honestXmssBlockSignature_of_honestSigner`.
   Before PQ nothing changes: the BLS signer still signs.
 - **Against the spec:** `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)) computes `get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))`, then `compute_signing_root(block, domain)`, then `xmss_sign(privkey, leaf_index, signing_root)`.
@@ -2223,12 +2815,11 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The `HezeKeyControl` review fixture ranks both cores at upgrade epoch 10 with balances of 8192 and 32 ETH; the same validator carries different keys on its two branches.
   With no matching registration the lookup returns zero.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
-- **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
-  The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
-- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
+- **Leaf:** `leanXmssVerify` checks the signature at the leaf it carries, whatever the leaf ([entry](#pq-accepts-a-signature-at-any-xmss-leaf)).
+- **Cryptography:** that `xmss_sign` at a leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
   The proofs-side model discharges this premise with `SingleTree.verify_sign`.
   `honestXmssBlockSignature_of_honestSigner` in `Proofs/HonestXmssSigner` discharges the premise for a block that `honestSignerBlockSignature` signs.
-  That theorem still takes the registered key, the unreserved leaf and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
+  That theorem still takes the registered key and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
 - **Not translated: the PQ `get_block_signature`.**
   The specification layer has no PQ `get_block_signature`.
   `honestSignerBlockSignature` takes a seed and derives the full-range key in the proof model.
@@ -2243,12 +2834,12 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 ### An honest PQ block cannot gather every vote of a long gap
 
 - **Obstruction:** `GathersVotes` says that after one honest block every honest member of every committee of the gap holds the timely target flag.
-  From PQ each vote is a single XMSS signature, and a block carries at most `MAX_ATTESTATIONS_ELECTRA` attestations, one per data, and `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
+  From PQ each vote is a single XMSS signature, and a block carries at most `MAX_ATTESTATIONS_PQ` attestations, one per data, and `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
   The PQ validator guide says so ([validator.md:345–347](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)): "After missed slots, the single attestations of several slots wait for one block and can exceed these limits."
 - **Evidence (kernel-checked):** `computeBlockAttestations_caps` in `Proofs/HonestBlockAttestationCap`.
-  The attestations that `computeBlockAttestations` builds are at most `MAX_ATTESTATIONS_ELECTRA`, and their signers sum to at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
+  The attestations that `computeBlockAttestations` builds are at most `MAX_ATTESTATIONS_PQ`, and their signers sum to at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
   With `MAX_ACTIVE_VALIDATORS = 2^14` and 32 slots, a mainnet slot's committees hold up to 512 attesters, so a gap of 3 slots holds up to 1536 > 1024 = `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` honest votes.
-  Honest votes of one slot share one data, so a gap of more than 8 slots also exceeds `MAX_ATTESTATIONS_ELECTRA`.
+  Honest votes of one slot share one data, so a gap of more than 16 slots also exceeds `MAX_ATTESTATIONS_PQ`.
 - **No state-level control:** a counterexample on a concrete `BeaconState` would need committees from `get_beacon_committee`, whose shuffle does not reduce in the kernel.
   So the evidence is the cap lemma and the arithmetic, not a state.
 - **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
@@ -2259,8 +2850,8 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The other disjunct gives two slots of the current epoch before the state, with honest vote data (`IsVoteData`) that differ but have one `hash_tree_root`.
   The collector groups singles by data root (validator.md:281–347), so such a collision would merge two slots under one data.
   The library assumes no injectivity of `hash_tree_root`, so the theorem returns the collision instead of excluding it.
-- **Not covered: a gap of more than `MAX_ATTESTATIONS_ELECTRA` slots.**
-  The arm holds only when the gap is at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, which `ProposalConditions.capacity` states at PQ.
+- **Not covered: a gap of more than `MAX_ATTESTATIONS_PQ` slots.**
+  The arm holds only when the gap is at most `MAX_ATTESTATIONS_PQ` (16) slots, which `ProposalConditions.capacity` states at PQ.
   Then every data group fits, and any order of the singles admits them up to the signature cap.
   Over a longer gap the guide's own sentence applies, "the single attestations of several slots wait for one block and can exceed these limits" (validator.md:345–347).
   Which votes a block keeps then depends on its priority order (validator.md:348–361), which lane E's arm encodes.
@@ -2271,7 +2862,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   - `pqRoom`: `BaseRewardRoom.of_deficit`, from a bound on the sum of the effective balances.
 - **Premises assumed:**
   - `inTree`: the slot is below `2^VRF_TREE_DEPTH`, the bound that `processBlock_honestBlock` also takes, since the honest reveal of a later slot opens no leaf.
-  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at an unreserved leaf.
+  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at a leaf of its own.
     The honest-signer model finds its signature of each honest block.
     `honestXmssBlockSignature_of_honestSigner` proves that the found signature verifies.
   - `xmssVotes`: the leanXMSS signature of each honest voter of the gap on its vote root verifies under its registered key, the attester analogue of Model B.
@@ -2336,7 +2927,7 @@ They are not translated, because the store is single-fork.
 
 ### A long gap is covered only in its source-timely slots
 
-- **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, the bound that `ProposalConditions.capacity` states at PQ.
+- **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_PQ` (16) slots, the bound that `ProposalConditions.capacity` states at PQ.
   A longer gap is covered only at block level, by `processBlock_honestBlock_gathersTimely` in `Proofs/HonestBlockAttestationOrder`, and only in its source-timely slots ([#13 r428](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7548493335)).
 - **The block-level theorem:** `processBlock_honestBlock_gathersTimely` holds for a gap of any length, and concerns `processBlock` only, not a signed liveness step.
   Under the block-processing premises, for collector output on class-ordered singles with one data per slot and the stated epoch, delay, source and index conditions, the covered timely prefix contains at least min(signature cap, distinct collector-eligible timely (data root, attester) pairs).
@@ -2350,8 +2941,8 @@ They are not translated, because the store is single-fork.
   The theorem does not check the former; the latter is vacuous under one data per slot.
 - **Timely segment and covered prefix:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
   `computeBlockAttestations_covers_timely` covers a prefix of that segment, which may be shorter: ordering does not put every timely single in the covered prefix.
-  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_ELECTRA`.
-- **The unordered remainder:** the other `MAX_ATTESTATIONS_ELECTRA − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
+  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_PQ`.
+- **The unordered remainder:** the other `MAX_ATTESTATIONS_PQ − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
   So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered ([#13 r409](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545550127)).
 - **No hash injectivity:** the collector groups singles by data root, so `computeBlockAttestations_covers_timely_or_collision` concludes the cover or two singles of the input with different data and the same `hash_tree_root`.
   The collision is a disjunct of the conclusion, not an assumption ([#13 r415](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546013105)).
@@ -2576,6 +3167,51 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
 - Ruled at r475 ([#13/7551487155](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551487155)), in the form [#13/7551433038](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7551433038).
 
+## Ring: K0 reads a ghost legacy set
+
+`PqRing.Keys` restates K0 over a ghost set of legacy validators (r1097, r1105, r1107, r1108, r1111, r1113; #14/7608496611 option (b), #14/7610743055).
+Cross-family review pending.
+
+- **Why.** The key-model lane moved `keyOf` to the record keys (r1095, r1096), so every validator of the registry has a key.
+  The old K0 quantified over the validators without one, so it said nothing.
+  The spec exits every validator that did not register at the upgrade, and gives it a key derived from its BLS key ([pq/fork.md introduction at 1747ff569](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569/specs/_features/pq/fork.md#introduction)), and from PQ it exits the validator of a legacy deposit at once (beacon-chain.md `apply_pending_deposit`).
+  The record holds the derived key in place of the BLS key, so the state does not tell those validators apart, and the steps carry them as a ghost set.
+- **K0, before:** `Exited F s := ∀ i v, s.validators[i]? = some v → keyOf s i = none → v.exitEpoch ≤ cur ∧ (v.activationEpoch = FAR ∨ v.exitEpoch < v.activationEpoch ∨ v.exitEpoch ≤ F)`.
+  `registered_of_active` and `KChain.registered_of_active`: under `Exited F`, a validator active at `e ≥ F` has a key.
+- **K0, after:** `LegacyExited L F s := ∀ i, L i → i < |s.validators| ∧ ∀ v, s.validators[i]? = some v → v.exitEpoch ≤ cur ∧ (v.activationEpoch = FAR ∨ v.exitEpoch < v.activationEpoch ∨ v.exitEpoch ≤ F)`.
+  `legacy_not_active` and `KChain.legacy_not_active (segment : KChain r s L₀ L) (exited : LegacyExited L₀ F r) (legacy : L i) (found) (active : isActiveValidator v e) (late : F ≤ e) : False`: every legacy validator has exited.
+  A legacy index is in the registry, so a later deposit never creates a validator at one; a legacy top-up only raises an existing validator's balance.
+- **The legacy set is fixed, not chosen (r1108).** Each step of a `KChain` sets the set after it by the exact law `legacyNext`:
+  `L' i ↔ L i ∨ (i = n ∧ LegacyCreated before after)`, with `n = |before.validators|` and `LegacyCreated before after := n < |after.validators| ∧ ∃ v, after.validators[n]? = some v ∧ v.exitEpoch = get_current_epoch(before)`, the validator the step creates at `n` exiting at once.
+  Frames and registry updates keep the size, so `L' = L` (`legacyNext_of_size`).
+  At a deposit (1747ff569), `addValidatorPq_legacyCreated` proves `LegacyCreated s t ↔ depositIsLegacy deposit = true`, that is `is_legacy_pubkey(deposit.pubkey)`, on a preset with two slots an epoch (r1111).
+  Each step of a `KChain` also adds at most one validator, `|b.validators| ≤ |a.validators| + 1` (r1113), so `legacyNext` sees every validator a step creates; the frames and registry updates add none and a deposit adds one (`addValidatorPq_size`).
+  So the set at the end of a segment is determined by the set at its start and the states, and an index of the start's registry is legacy at the end exactly when at the start (`KChain.legacy_lt_size_iff`).
+  Once `upgrade_legacy_not_active` fixes `L₀`, and readers such as A3 take that headline rather than the generic `KChain.legacy_not_active`, no caller can weaken K0, for example with `L₀ = ∅`.
+- **Stamped steps (public statement change).** `KStep before after` becomes `KStep before after L L'` and `KChain x s` becomes `KChain x s L L'`.
+  `KStep` replaces `exited : ∀ F, Exited F before → Exited F after` with `exited : ∀ F, LegacyExited L F before → LegacyExited L' F after`.
+  A `KStep` of a whole segment composes (`KStep.trans`, `KChain.keeps`), so the exact law and the one-validator bound are on each `KChain.step`: `KStep a b L₁ (legacyNext a b L₁) → |b.validators| ≤ |a.validators| + 1 → KChain b c (legacyNext a b L₁) L₃ → KChain a c L₁ L₃`.
+  `KChain.refl s : KChain s s` → `KChain.refl s L : KChain s s L L`.
+  `KStep.refl`, `.trans`, `KChain.keeps`, `.append` and `.registrationsKept` take the sets; `KStep.of_frame`, `.of_processRegistryUpdates` and `.of_addValidatorPq` conclude `KStep before after L (legacyNext before after L)`.
+  New: `LegacyCreated`, `legacyNext`, `legacyNext_of_size`, `KChain.legacy_lt_size_iff`, `addValidatorPq_size`, `addValidatorPq_legacyCreated` and `EpochsMoved.exited`, an exit or an activation keeps the K0 clause of one validator.
+- **The base at the upgrade (`PqRing.Upgrade`).** `L₀ = upgradeLegacy merged := {i | i < |merged.validators| ∧ (pqRegisteredIndices merged).contains i = false}`, read from the registrations that `get_validator_pq_registrations` keeps on the merged Heze state.
+  Completeness, `upgradeLegacy_complete`: `∀ i < |merged.validators|, ¬ L₀ i → (pqRegisteredIndices merged).contains i = true`.
+  `upgradeToPqRing_exited (ok) (merge : mergeConsolidationRegistrations pre = .ok merged) : LegacyExited (upgradeLegacy merged) (get_current_epoch(pre)) r.beacon`, from `compute_validators`' exit `min(v.exit_epoch, epoch)`.
+  The headline `upgrade_legacy_not_active (ok) (merge) (segment : KChain r.beacon s (upgradeLegacy merged) L) (legacy : L i) (found) (active) (late : epoch(pre) ≤ e) : False` takes no other premise; `merge` names the merge's result, which is a function of `pre`.
+  `upgrade_registered_of_active` → `upgrade_legacy_not_active`: the old form took `segment : KChain r.beacon s` and concluded `(keyOf s i).isSome` for a validator active at `e ≥ epoch(pre)`.
+  `upgradeToPqRing_exited`: the old form was `(ok) : Exited (getCurrentEpoch pre) r.beacon`, with no `merge`.
+  `cohortKey_kept`, `carried_keys_agree_ring` and `upgrade_depositKey`: each `segment : KChain r.beacon s` becomes `segment : KChain r.beacon s L L'`, with `{L L' : ValidatorIndex → Prop}` implicit; their conclusions are unchanged.
+  `upgradeLegacy_registeredKey` (reader corollary of `upgradeLegacy_complete`, r1124, r1125): `(ok) (merge) (inside : i < |r.beacon.validators|) (notLegacy : ¬ upgradeLegacy merged i) : ∃ reg ∈ upgradeValidatorRegistrations merged, reg.validatorIndex = i ∧ keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72)`: outside `L₀` the key is that of a registration `get_validator_pq_registrations` keeps on the merged Heze state, the last one naming `i`, from the public `pqRegisteredIndices_named`.
+  It supersedes `upgradeLegacy_keyOf`, which gave only U4.2's `keyOf r.beacon i = hezeKeyOf pre i` and is removed.
+- **A3 (`PqRing.AccountableSafety`, the form of #14/7610743055).** `branch₁ : KChain x s₁.beacon L₀ L₁`, `branch₂ : KChain x s₂.beacon L₀ L₂` and `exited : LegacyExited L₀ F x` replace `Exited F x`; the key conjunct `(keyOf x i).isSome` becomes `(keyOf x i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i`.
+  A common signer is active at `e₁ ≥ F`, so K0 holds it off `L₁`, and `KChain.legacy_lt_size_iff` gives the same on the second branch, since it is in the registry of `X`.
+  `keyOf_eq_of_lt_size` takes the sets; `accountable_safety_next` and `no_conflict_of_byzantine` take no `KChain` since r1023.
+- **The reader-facing headline is `accountable_safety_from_upgrade` (r1116).** Readers take it, not the generic A3.
+  It takes `ok : upgradeToPqRing config rc pre = .ok r`, `merge : mergeConsolidationRegistrations pre = .ok merged` and branches `KChain r.beacon sᵢ.beacon (upgradeLegacy merged) Lᵢ`, discharges `LegacyExited` with `upgradeToPqRing_exited`, and concludes A3's conclusion at `X = r.beacon`, `L₀ = upgradeLegacy merged` and `F = get_current_epoch(pre)`.
+  `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies such a `merged`, and the merge is a function, so it is unique; the same holds for `upgrade_legacy_not_active`.
+  A3's other premises, `late`, `inX` and `conflict`, are unchanged, read at `X = r.beacon`.
+- **Builders.** The upgrade also gives every unregistered builder a derived key and exits it (pq/fork.md `compute_builders`); K0 has no analogue for legacy builders.
+
 ## Ring: accountable safety counts the core only
 
 `PqRing.AccountableSafety` restates its vote certificate over the core of a ring epoch (r1008, r1019, r1019a; spec [613c2731b]).
@@ -2595,7 +3231,7 @@ Cross-family review pending (a5f9).
   The certificate no longer derives "the common signers existed at `X`" from a finalized checkpoint, so the caller supplies it.
   The ring model has no finality step, and its candidates carry no eligibility stamp, since `get_attesting_candidates` reads activity only.
   Key equality follows from `KStep.fresh`: a registration appended after `X` names a newer index.
-  The key's existence is K0 (`KChain.registered_of_active`), from `Exited F` at `X` and `F ≤ e₁`.
+  With record keys the key exists for every validator of `X`; K0 (`KChain.legacy_not_active`, from `LegacyExited L₀ F` at `X` and `F ≤ e₁`) makes a common signer legacy on neither branch (r1113, see the K0 entry).
   The checkpoint form would need an eligibility stamp in `KStep` and the monotone finalized epoch; it is an optional Keys row, open and unowned.
 - **A2′ (`core_turnover`).** The core's turnover reads core-specific churn.
   - Before: one `updateCore` adds at most `core_entry_balance + rate/2`, with `rate` the consolidation churn.
@@ -2811,7 +3447,7 @@ From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat,
 At PQ, a fresh deposit with non-BLS withdrawal credentials creates a validator without a signature check (`2f7a0fe35`).
 `DepositsWitnessed.keys` retains the signed-deposit alternative for keys inherited from before PQ.
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
-The invalid-BLS successful-insertion kernel control that [#2/7507948904](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904) requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` on `work/caspar/pq-unit3-f-controls` at `d5e3e857a`, by T-bdd057f0 ([#13/7544242085](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544242085)); 9762 accepted it ([#13/7544275844](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544275844)).
+The invalid-BLS successful-insertion kernel control that [#2/7507948904](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507948904) requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` on `work/caspar/pq-unit3-f-controls` at `d5e3e857a` (it predates cut 3c, reads the removed `createsValidator` and `isXmssDeposit`, and is not built), by T-bdd057f0 ([#13/7544242085](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544242085)); 9762 accepted it ([#13/7544275844](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544275844)).
 Both changes need operation-level controls before they land.
 `PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because from PQ `exitUnseatedEntrants` (`EpochUpdates.lean:173–182`) moves an existing validator from exit `FAR` to a finite exit while its activation is still `FAR`.
 An unregistered pending validator can likewise get a finite exit at the upgrade.
@@ -2847,13 +3483,12 @@ It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` an
 
 - **Unqueued exits:** A departure is matched to a call, or its exit is at most the current epoch at the end.
   The upgrade and the created-exited deposits write such exits.
-- **Exit queue, broken by the spec:** the PQ upgrade restarts the exit queue at `compute_activation_exit_epoch` of the upgrade epoch with the exit churn of the PQ state (`upgradeToPq_departureQueues`), so no single exit trace spans it.
-  The private `upgradeToPq_queues`, which carried the exit queue through the upgrade, is retired.
+- **Exit queue:** since `1747ff569` the PQ upgrade carries the exit queue (`upgradeToPq_departureQueues`).
   A run that stays on one side of the upgrade has one exit trace from `x` to `y`.
   A run that crosses it names the Heze state `pre` that one of its slots upgrades to the PQ state `post` (`Run.PqUpgrade`, through the slot's `UpgradeLinks`).
-  The exit calls before the upgrade, those of the crossing slot's epoch included, trace the exit queue from `x` to `pre`; the calls after it trace the restarted queue from `post` to `y`.
-  `PqRing.ExitRestartControl` shows the cut is needed, as a conditional obstruction on states, not a run: with a backlog past the restart epoch, no trace from the Heze exit queue reaches a call at the restarted queue.
-- **Consolidation queue:** one trace from `x` to `y`. The merge keeps both queue fields (private `mergeConsolidationRegistrations_consolidationQueue`), and the upgrade carries the merged ones.
+  The exit calls before the upgrade, those of the crossing slot's epoch included, trace the exit queue from `x` to `pre`; the calls after it trace the queue from `post` to `y`, and `post` holds the exit queue of `pre`.
+  At `8044f5612` the upgrade restarted the exit queue, and this cut was needed; the [key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits) records the change.
+- **Consolidation queue:** one trace from `x` to `y`, which the upgrade carries.
 - **Retired:** the seat bookings (`Run.handoverCharges` and the handover clause), the `RecordsWellFormed` premise, and the `caps : CapOrder` argument, which only the seat pass read. The PQ epoch case comes from `epoch_departures`, with no consolidation call.
 - **Callers:** `ExitReserveBound` (L7) reads the cut; see its entry above.
 
@@ -4101,6 +4736,40 @@ Subscriptions produce one zero per subscription index, so two indices give `[0, 
 `validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` no longer assume a successful subnet calculation.
 The PQ validator compares the message's topic with subnet zero directly.
 
+### PQ caps a block at 16 attestations and subscribes to one subnet
+
+Ring spec `a76ac920d` adds `MAX_ATTESTATIONS_PQ` (16, in both presets) and uses it from PQ in place of `MAX_ATTESTATIONS_ELECTRA` (8).
+`parameters` gives `MAX_ATTESTATIONS_PQ` as `MAX_ATTESTATIONS` from PQ, so the progressive list `body.attestations` is bounded by 16, and `computeBlockAttestations` stops opening groups at 16 (`maxAttestations_of_pq`, `maxAttestations_presets`).
+`Attestations` is a progressive list, so the root of a block with at most 8 attestations does not change.
+The preset and the Beacon API config name `MAX_ATTESTATIONS_PQ`.
+
+Ring spec `2536cc1d6` adds `SUBNETS_PER_NODE_PQ` (1) to the config.
+From PQ `computeSubscribedSubnets` takes it in place of `SUBNETS_PER_NODE`, so mainnet PQ returns `[0]`, not `[0, 0]` (`computeSubscribedSubnets_mainnet_pq`).
+`Attnets` keeps its `ATTESTATION_SUBNET_COUNT` bits, so the ENR and `MetaData` readers do not change.
+
+Statement changes (**cross-family (GPT) review pending**):
+
+- `OperationsGloasRun.attestationsBounded` reads `≤ (parameters preset fork).MAX_ATTESTATIONS` in place of `≤ MAX_ATTESTATIONS_ELECTRA`.
+  The old bound is false at PQ: by `maxAttestations_presets` the type of `body.attestations` admits 16 attestations, and a block with 9 passes the type and breaks the bound.
+  Before PQ the two bounds are equal.
+- The `counted` premises of the honest-block theorems in `Proofs/HonestBlock` read the same parameter.
+  They are premises, so at PQ they now ask for 16, not 8.
+- `CollectedGroups`, `computeBlockAttestations_caps` and the other collector theorems of `HonestBlockAttestations`, `HonestBlockAttestationCap` and `HonestBlockAttestationOrder` read `MAX_ATTESTATIONS_PQ`.
+  The collector of validator.md opens a group only below that cap, so the old conclusion `≤ MAX_ATTESTATIONS_ELECTRA` does not follow from the new spec.
+  `timelyFit` now asks `integer_squareroot(SLOTS_PER_EPOCH) ≤ MAX_ATTESTATIONS_PQ`.
+  It reads the fork's own attestation cap.
+  On mainnet and minimal that cap grows from 8 to 16, so the premise is weaker there.
+  For a preset whose PQ cap is below its Electra cap, it is stronger.
+- `exists_honestBlock_gathersVotesPq` keeps its statement, and `ProposalConditions.capacity` already reads `parameters`, so its gap bound is now 16 slots at PQ, not 8.
+- `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_PQ` at PQ, in its length and in the `2^63` premise.
+  The old length `SUBNETS_PER_NODE` is wrong at PQ with the mainnet value 2.
+- `parameters_of_fusaka` (`ExitCharges.lean:307`) gains the premise `early : fork < .pq`.
+  The old statement is false at PQ: by `maxAttestations_presets`, `MAX_ATTESTATIONS` is 16 at PQ and 8 at Fusaka.
+  Nothing reads it.
+
+`ATTESTATION_SUBNET_COUNT_PQ` (1) is in the configs of the spec at `7122a2a9d`, and Lean does not read it: `computeSubscribedSubnets` and `computeSubnetForAttestation` hard-code 1 for it (`Gossip/Topics.lean:189`, `:238`).
+It stays implicit as 1, and this change adds no `Config` field for it.
+
 ### PQ sizes the mainnet payload committee at 32
 
 Ring spec `50b6e6f2f` sets `PTC_SIZE_PQ` to 32 on mainnet (it was 128), and keeps 8 on minimal.
@@ -4113,12 +4782,78 @@ The live payload thresholds read the length of the stored vote list, as Gloas do
 The only readers of `ptcThreshold`, a fixed half of `PTC_SIZE`, are `payloadTimeliness_of_verified_of_size` and `payloadDataAvailability_of_verified_of_size`.
 Both require `votes.size = PTC_SIZE`, so they apply before PQ and nowhere else, and `ptcMajority_not_both` keeps its statement.
 
+### PQ accepts a signature at any XMSS leaf
+
+Ring spec `f7f5bf997` drops `XMSS_RESERVED_LEAVES`, so `xmss_verify` accepts a signature at any leaf that its key verifies.
+`leanXmssVerify` decodes the key and the signature and returns `SingleTree.verify`, with no test of the leaf.
+The `XMSSLeafCounter` example in validator.md is guidance for a signer, so it is not an apply-time rule and Lean does not model it.
+The guide's leaf 0 for the proof of possession of EIP-8483 stays a signer convention, not a check.
+
+Statement changes (**cross-family (GPT) review pending**):
+
+- `honestXmssBlockSignature_of_honestSigner` drops its premise `XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
+  The premise was needed while the verifier rejected leaves below `2^15`: a block signed at leaf 0 did not verify.
+  The theorem now holds at every leaf, as `verify_sign` gives, and the proof reads no leaf.
+- The `xmssSigns` premises of `exists_signed_of_processBlock`'s PQ arm and of `exists_honestBlock_gathersVotesPq` drop the same conjunct.
+  Both premises are weaker, so the theorems cover more signers.
+- The known-answer cases `general/pq/xmss/verify/verify_leaf_32256` and `verify_leaf_32767` now expect `true`.
+  So do the three signature cases at leaf 32,767, renamed `self_build_high_leaf`, `high_leaf` (PTC message) and `high_leaf` (proposer preferences).
+  The generator writes them from `bda788d40` with the lines of `f7f5bf997` that drop the leaf test, pinned as consensus-specs `2a84dcf61`.
+  The state layout of the fixtures is that of `bda788d40`, which `f7f5bf997` does not descend from, so the cases are not generated at `f7f5bf997` itself.
+  The four `xmss_verify` cases have the same bytes at `f7f5bf997`, and no other file of the fixtures changes.
+  `2a84dcf61` is an interim pin, kept on consensus-specs branch `work/fradamt/ring-any-leaf-bda788d40`.
+  The key-model landing regenerates these cases at the final ring pin and removes it.
+  The test key starts at leaf 32,256, so no fixture signs below that leaf.
+
 ### PQ checks attester slashing ranges before signatures
 
 Ring spec `eff870613` checks both index ranges and finds a slashable validator before validating either indexed attestation.
 `validateAttesterSlashing_eq` gives that order at PQ and keeps the pre-PQ order.
 Its `_eq_accept` and `_ignored` readers keep their statements.
 See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7589327603).
+
+### The payload window refuses a drawn epoch that ends at slot 2^64 - 1
+
+Spec `3d396fa7a` `process_ptc_window` (gloas/beacon-chain.md, which PQ inherits) draws `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
+Its end is a 64-bit sum, so the epoch two after the current one (with `MIN_SEED_LOOKAHEAD = 1`) is refused when its last slot is 2^64 - 1.
+`processPtcWindow` checked each slot alone and accepted it; it now fails with an overflow, and `processPtcWindow_eq_error_of_end` states this.
+`processPtcWindow_minimal_last_slot` (minimal, current epoch `2^61 - 3`) and `processPtcWindow_mainnet_last_slot` (mainnet, 32 slots, current epoch `2^59 - 3`) are new theorems for the two edges.
+`initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot and has no such end, so `initializePtcWindow` keeps its check.
+At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 - 4` runs; the Python test `test_ptc_window_needs_the_end_of_the_drawn_epoch` runs both.
+`processPtcWindow_ok` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64.
+`processEpoch_total_of_electra` keeps `slotRoom` at most 2^64 and adds `gloasRoom`, which asks the strict bound from Gloas on, so Electra and Fulu keep their earlier hypothesis.
+The run conditions (`RunConditions.slotRoom`) already were strict.
+Cross-family (GPT) review clean at `77e741673` (r1172).
+
+### PQ checks attester slashing structure before the slashable validator
+
+Ring spec `536d5326b` adds a loop to `validate_attester_slashing_gossip`, between the index ranges and the slashable validator.
+For each indexed attestation, first one and then two, it rejects an attestation with no indices, with indices that are not sorted and unique, and with a signature whose length is not one `XMSS_SIGNATURE_SIZE` for each index.
+`indexedAttestationStructure` states the three checks, and `validateAttesterSlashing` runs it from PQ.
+No signature is verified before it, and none changes.
+
+Statement changes (cross-family (GPT) review by 9762; its findings are fixed, and its recheck of `2e1abaf3e` is clean, r1185):
+
+- `validateAttesterSlashing_eq` has the two structure checks in its PQ chain, after the second range and before the slashable validator.
+  The old chain is false at PQ: for a first attestation with unsorted indices and no slashable validator in the intersection, the old chain rejects with "no slashable validators in intersection", and the new rule rejects for the order of the indices (`validateAttesterSlashing_structure_first`).
+- `validateAttesterSlashingCheapFirst` takes its shape checks from `attestationShapes`: the structure checks from PQ, `indicesWellShaped` before.
+  `validateAttesterSlashingCheapFirst_eq` states that chain.
+  At PQ the cheapest order is now the topic itself, reasons included (`validateAttesterSlashingCheapFirst_eq_of_pq`).
+  Before PQ the old reasons stay, so `validateAttesterSlashingCheapFirst_withoutReason` is the comparison there, and it keeps its statement for every fork.
+  `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements: an attestation that checks as valid passes the structure checks (`structure_of_valid`).
+
+Competing failures (kernel-checked, `Proofs/Gossip/AttesterSlashingFailures`):
+
+- Within one attestation the first failing check names the reason: no indices, then order, then signature length.
+- An index out of range in the second attestation beats a structure failure of the first, since both ranges are checked before any structure (`validateAttesterSlashing_range2_before_structure`).
+- A structure failure of the first attestation beats one of the second, and either beats a missing slashable validator and an invalid signature.
+- An attestation with no indices is never rejected for it: the slashing names no common validator.
+  So the topic ignores it first when the combined signature count fits (`validateAttesterSlashing_of_empty`).
+  When the count does not fit, the topic rejects for too many signatures before it ignores.
+  The reject for no indices is unreachable in the topic.
+- The four lemmas that stop at a failure before any signature is verified take no validity premise.
+  `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` no longer assume `isValidIndexedAttestation … = .ok valid1` and `… = .ok valid2`: the topic returns before it calls either one.
+  Each holds for more slashings than a statement with those two premises.
 
 ## The orbit v2 control reads the 144-bit wire
 

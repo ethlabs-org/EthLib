@@ -1568,7 +1568,6 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   initiateValidatorExit := partialsSame_initiateValidatorExit
   addValidatorToRegistry := fun computed _ =>
     .of_frame fun e => addValidator_departureQueues e computed
-  registerDepositIdentity _ _ _ _ _ _ _ := fun _ => rfl
   bookConsolidation _ _ _ _ _ _ _ _ _ := fun _ => rfl
   -- From PQ, the core entry balance and the attesting sets are writes of their own.
   coreEntryBalance _ _ := fun _ => rfl
@@ -2920,7 +2919,8 @@ theorem effectiveFall_le
       ∀ i, isActiveAt w.state (getCurrentEpoch R.state) i =
         isActiveAt R.state (getCurrentEpoch R.state) i :=
     fun run same => ⟨⟨Run.fork_eq_of_same_epoch run same,
-        (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps).1,
+        (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps
+          (by rw [Run.fork_eq_of_same_epoch run same]; exact .refl _)).1,
         fun altair altair' => Run.currentSyncCommittee_eq_of_same_epoch run same altair
           altair'⟩,
       run.effectiveKept_of_same_epoch same, (registryGrows_of_chainSteps run.chainSteps),

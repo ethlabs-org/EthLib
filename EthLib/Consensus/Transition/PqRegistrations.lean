@@ -55,7 +55,7 @@ Commit 5efe1da49 adds consolidation PQ data, as [b002504af] specifies.
 
 [b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork) (request : ValidatorPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   -- The key is that of a validator.
   let some position := findValidatorByPubkey state request.validatorPubkey | return state
@@ -93,9 +93,9 @@ The builder must not have started to exit.
 The request comes from the execution address of the builder, and its data is not yet registered.
 -/
 def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork) (request : BuilderPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : BuilderPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
   -- The key is that of a builder.
   let some position := findBuilderByPubkey state gloas request.builderPubkey | return state
   -- The position fits a builder index, as for the other requests of builders.
@@ -116,34 +116,42 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     | none => registrations.push registration
   return { state with builderPqRegistrations := fun _ => ⟨registrations⟩ }
 
-/-- Store a binding only for a new XMSS key not already named by the pending deposits. -/
+/-- PQ `process_validator_preregistration_request` at 3d396fa7a (beacon-chain.md:3043–3068).
+
+It stores a preregistration unless the list is full, or the key is already preregistered.
+
+It also refuses the key of a validator, and a key that a pending deposit names.
+
+A pending deposit names `compute_deposit_pubkey` of its key, legacy or not (`is_pending_validator`).
+
+From PQ a validator holds the request form of its XMSS key, which the key test compares. -/
 def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
-    (request : ValidatorPreregistrationRequest) : Except TransitionError (BeaconState preset fork) := do
+    (request : ValidatorPreregistrationRequest) :
+    Except TransitionError (BeaconState preset fork) := do
   let entries := (state.validatorPreregistrations pq).data
   if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
-  let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
-  if regs.any (pqKey ·.pqData == request.pubkey) then return state
-  let key : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 12 (0 : UInt8) ++ request.pubkey⟩
-  if state.validators.data.any (·.pubkey == key) ||
-      (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any (·.pubkey == key) then
+  if state.validators.data.any (·.pubkey == requestPubkey request.pubkey) ||
+      (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any
+        (computeDepositPubkey ·.pubkey.bytes == request.pubkey) then
     return state
-  let expiry ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
+  let expiry ← liftAccessor (liftArith
+    (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
   return { state with validatorPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
 
-/-- PQ spec `bda788d40`, `process_builder_preregistration_request`.
+/-- PQ `process_builder_preregistration_request` at 3d396fa7a (beacon-chain.md:3078–3099).
 
-A builder binding checks only names and held keys in the builder set. -/
+It stores a preregistration unless the list is full, or the key is already preregistered.
+
+It also refuses the key of a builder, which from PQ holds the request form of its XMSS key. -/
 def processBuilderPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (request : BuilderPreregistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   let entries := (state.builderPreregistrations pq).data
   if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
-  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-  if isBuilderXmssPubkey state heze request.pubkey then return state
-  let name : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 12 (0 : UInt8) ++ request.pubkey⟩
-  if (findBuilderByPubkey state (Nat.le_trans (by decide) heze) name).isSome then return state
+  if (findBuilderByPubkey state (Nat.le_trans (by decide) pq) (requestPubkey request.pubkey)).isSome
+  then return state
   let expiry ← liftAccessor (liftArith
     (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
   return { state with builderPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
@@ -159,15 +167,24 @@ def processPreregistrationExpiry (state : BeaconState preset fork) (pq : .pq ≤
     builderPreregistrations := fun _ =>
       ⟨(state.builderPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩ }
 
-/-- From PQ: request an exit by the registered XMSS key, without changing an unknown key. -/
+/-- PQ `process_voluntary_exit_request` at 3d396fa7a (beacon-chain.md:3109–3128).
+
+It starts the exit of the first validator with the XMSS key of the request.
+
+From PQ a validator holds the request form of that key, which the lookup compares.
+
+An unknown key, or a validator that may not exit, changes nothing. -/
 def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
-    (pq : .pq ≤ fork) (request : VoluntaryExitRequest) : Except TransitionError (BeaconState preset fork) := do
-  let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
-  let some reg := regs.find? (fun r => pqKey r.pqData == request.pubkey) | return state
-  let v ← liftAccessor (getValidator state reg.validatorIndex)
-  unless ← canRequest config state v do return state
-  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) pq) reg.validatorIndex)
+    (pq : .pq ≤ fork) (request : VoluntaryExitRequest) :
+    Except TransitionError (BeaconState preset fork) := do
+  let some position := findValidatorByPubkey state (requestPubkey request.pubkey) | return state
+  let index ← liftAccessor (liftArith (ofNatChecked position.val))
+  let validator := state.validators.data[position]
+  -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
+  unless ← canRequest config state validator do return state
+  -- It owes no pending partial withdrawal.
+  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) pq) index)
   if owed != 0 then return state
-  liftAccessor (initiateValidatorExit config state reg.validatorIndex)
+  liftAccessor (initiateValidatorExit config state index)
 
 end EthLib.Consensus

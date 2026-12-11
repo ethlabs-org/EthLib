@@ -290,8 +290,10 @@ private theorem setsSame_processAttestation {attestation : Attestation preset fo
     rw [← rest]
 
 private theorem setsSame_addValidatorToRegistry {pubkey : BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     SetsSame state after := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -307,13 +309,11 @@ private theorem setsSame_addValidatorToRegistry {pubkey : BLSPubkey}
 private theorem setsSame_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     SetsSame state after := by
-  -- A registration of a new XMSS validator writes only the registrations.
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨-, added, addedOk, rfl | ⟨_, _, _, rfl⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
+    ⟨-, added, addedOk, rfl | ⟨_, _, _, -, -, -, -, written⟩⟩
   · rfl
   · exact setsSame_increaseBalance raised
   · exact setsSame_addValidatorToRegistry addedOk
-  · exact (setsSame_addValidatorToRegistry addedOk :)
   -- An exit at once writes only the new validator.
   · exact (setsSame_setValidator written).trans (setsSame_addValidatorToRegistry addedOk)
 

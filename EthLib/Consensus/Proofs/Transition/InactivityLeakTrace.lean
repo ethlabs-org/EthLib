@@ -60,7 +60,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)
     -- No pending deposit carries the key of the validator.
     (unnamed : ∀ electra : .pectra ≤ fork, ∀ deposit ∈ (state.pendingDeposits electra).data,
-      deposit.pubkey ≠ validator.pubkey)
+      depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey)
     -- No pending consolidation targets it.
     (untargeted : ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ (state.pendingConsolidations electra).data,
@@ -257,7 +257,7 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
     (stalled : after.finalizedCheckpoint.epoch ≤ state.finalizedCheckpoint.epoch)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)
     (unnamed : ∀ electra : .pectra ≤ fork, ∀ deposit ∈ (state.pendingDeposits electra).data,
-      deposit.pubkey ≠ validator.pubkey)
+      depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey)
     (untargeted : ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ (state.pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ≠ index) :

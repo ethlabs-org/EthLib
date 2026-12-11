@@ -27,7 +27,11 @@ The caller's window reserve and the receiver's exit bound read one reserve value
 
 The alternatives are a block collision of honest stores and historical direct-safety evidence.
 
-From Gloas, honest registries must stay within the limit through `time`. -/
+From Gloas, honest registries must stay within the limit through `time`.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+
+That would be a collision of SHAKE256. -/
 public theorem Execution.isAncestor_getHead_of_historical_anchor_with [DecidablePred (· ∈ J)]
     {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
@@ -152,9 +156,14 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     -- in its window (`voterLossIn_le_voterLossBound` gives one such `B`).
     (lossBound : voterLossIn ((e.world n).state u) ((e.world k).state w) config source window ≤
       B) :
-    (((e.world k).state w).isAncestor receiverHead ⟨root, .pending⟩ = .ok true ∨
-      HonestCollision (e := e) time) ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
-  have sourceResult := e.source_surplus_or_historical_evidence_with sync slots positive
+    ((((e.world k).state w).isAncestor receiverHead ⟨root, .pending⟩ = .ok true ∨
+      HonestCollision (e := e) time) ∨ HistoricalDirectSafetyEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
+  have sourceResult := (e.source_surplus_or_historical_evidence_with sync slots positive
     minLookahead maxLookahead ring admitted half votes fits prompt windows anchored sound
     anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
     parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
@@ -164,6 +173,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk
     participantsOk exit absent registries ringWindow voterTotals pqWindows callerAdvances
+    ).resolve_right keys
   have applyHead (headRoute) := ancestor_head_of_window_margin anchored start membership
     receiver (by rw [atTime]) (UInt64.le_of_eq anchorSlot) absent receiverHeadOk stateOk
     tree known caller callerTime (by rw [atTime]; exact callerTime) drift reads upToDate
@@ -309,13 +319,14 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
   -- Before Gloas no PQ premise applies.
   have noPq : ¬ Fork.pq ≤ fork := fun pq =>
     Nat.not_le_of_lt preGloas (Nat.le_trans (by decide : Fork.glamsterdam ≤ Fork.pq) pq)
-  exact e.isAncestor_getHead_of_historical_anchor_with sync slots positive minLookahead
+  exact (e.isAncestor_getHead_of_historical_anchor_with sync slots positive minLookahead
     maxLookahead ring admitted half votes fits prompt windows membership anchored sound
     anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
     parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
     aligned increment supportOk discountOk adversaryOk (by omega) callerTime sourceReads drift
     reads
-    reserve bounded roots unslashed ceiling parameters genesis pre heldEarly enough terminal
+    reserve bounded roots unslashed ceiling parameters genesis pre
+    heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk scoreOk
@@ -324,5 +335,6 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (fun pq => absurd pq noPq) (fun pq => absurd pq noPq) (fun pq => absurd pq noPq)
     (fun pq => absurd pq noPq)
     (B := 0) (Nat.le_of_eq (voterLossIn_of_lt (Nat.lt_of_not_le noPq) _ _ _ _))
+    ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 
 end EthLib.Consensus.Models.Network

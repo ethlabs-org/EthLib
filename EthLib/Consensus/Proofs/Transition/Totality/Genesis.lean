@@ -27,10 +27,8 @@ private theorem applyPendingDeposit_slashings {state after : BeaconState preset 
   · obtain ⟨_, set⟩ := increaseBalance_ok raised
     obtain ⟨_, rfl⟩ := setBalance_ok set
     rfl
-  · -- From PQ a registration or an exit at once may follow, which keep the slashed balances.
-    rcases rest with same | ⟨_, _, _, same⟩ | ⟨_, _, _, -, -, -, -, written⟩
-    · subst same
-      exact (addValidatorToRegistry_history added).1
+  · -- From PQ an exit at once may follow, which keeps the slashed balances.
+    rcases rest with same | ⟨_, _, _, -, -, -, -, written⟩
     · subst same
       exact (addValidatorToRegistry_history added).1
     · obtain ⟨_, rfl⟩ := setValidator_ok written
@@ -81,10 +79,8 @@ private theorem balanceSum_genesisDeposit_le {state after : BeaconState preset f
     rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added', added, rest⟩
     · exact pending
     · simpa only [increaseBalance_validators raised] using pending
-    · -- From PQ a registration may follow, which keeps the registry.
-      have registry : after.validators = added'.validators := by
-        rcases rest with same | ⟨_, _, _, same⟩ | ⟨_, _, _, pq, -⟩
-        · subst same; rfl
+    · have registry : after.validators = added'.validators := by
+        rcases rest with same | ⟨_, _, _, pq, -⟩
         · subst same; rfl
         -- Genesis is before Altair, so no validator exits at once there.
         · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))

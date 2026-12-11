@@ -1881,7 +1881,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
       refine ⟨part, 0, c.amount, vs.slashed, fun _ =>
         ⟨included, by unfold base; rw [amount]; omega, .inl rfl, .inr ⟨c, chosen, rfl, cutoff⟩⟩⟩
   choose part kept charged flag facts using key
-  have unique := shared.pubkeysDistinct genesis
+  have unique := shared.pubkeysDistinct genesis xPq
   have inCohort : ∀ i ∈ R, i ∈ penaltyCohort x := fun i member => (Finset.mem_filter.mp member).1
   have indices : ∀ i ∈ penaltyCohort x, i < x.state.validators.data.size :=
     fun i member => penaltyCohort_inside member
@@ -2805,9 +2805,10 @@ private theorem pre_cohort_cap (shared : Run config checks g x)
       unfold penaltyCohort activeCount
       exact Finset.card_image_le.trans ((Finset.card_filter_le _ _).trans
         (List.toFinset_card_le _))
+    have xEarly : x.fork < .pq := Nat.lt_trans (Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
     exact indices.trans (activeCount_le_refCount shared genesis
-      (AttestingSetsWellFormed.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
-        (fork_le_of_chainSteps tail.chainSteps) early) (by decide)) _).nodup)
+      (AttestingSetsWellFormed.of_lt xEarly _).nodup (.of_lt_pq shared xEarly))
   have path := pre_refCount_le_path config x t
   calc _ ≤ (penaltyCohort x).card * preset.MAX_EFFECTIVE_BALANCE.toNat := by
           simpa using Finset.sum_le_sum each
@@ -2974,8 +2975,9 @@ private theorem pre_increment_le_ceiling (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat) (supported : Supported shared tail high)
     (early : y.fork < .pectra) {t : Nat} (within : t ≤ driftHorizon x high + 1) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high t := by
-  exact (increment_le_reference shared supported.1 supported.2.2.2.1
-    supported.2.2.2.2.2.2).trans
+  exact (increment_le_reference shared supported.1
+    (.of_lt_pq shared (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+      early) (by decide))) supported.2.2.2.1 supported.2.2.2.2.2.2).trans
     (pre_reference_le_ceiling shared tail high supported early within)
 
 end

@@ -248,17 +248,13 @@ private theorem pendingDeposit_coverage {fork : Fork} {s t : BeaconState preset 
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     DepartureCoverage (config := config) s t [] := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, added, addedOk, rfl | ⟨heze, index, -, rfl⟩ | ⟨index, _, _, -, position, -, -, written⟩⟩
+    ⟨-, added, addedOk, rfl | ⟨index, _, _, -, position, -, -, written⟩⟩
   · exact DepartureCoverage.of_data rfl
   · exact DepartureCoverage.of_data (congrArg (·.data) (increaseBalance_validators raised))
   · apply DepartureCoverage.of_append
     simpa only [Array.push_eq_append] using addValidatorToRegistry_validators_eq_push addedOk
-  · -- Registering the PQ data of the new validator writes only the PQ registrations.
-    apply DepartureCoverage.of_append (t := PqDepositIdentity.registerDepositIdentity added heze
-      index deposit)
-    simpa only [Array.push_eq_append, PqDepositIdentity.registerDepositIdentity] using
-      addValidatorToRegistry_validators_eq_push addedOk
-  · -- From PQ a new validator that may not enter exits at once. The old validators stay.
+  · -- From PQ the new validator of a legacy deposit exits at once.
+    -- The old validators stay.
     apply DepartureCoverage.of_exit_epochs
     intro i old next before after
     have inside := (Array.getElem?_eq_some_iff.mp before).1
@@ -460,11 +456,11 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
   -- From PQ the attesting set update writes only the core entry balance and the sets.
   case attestingSetUpdate =>
     split at edge
-    · unfold processAttestingSetUpdate at edge
+    · rw [processAttestingSetUpdate_eq] at edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨⟨_, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
-      obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+      obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, _, _, _, rfl⟩ := edge

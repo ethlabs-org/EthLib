@@ -32,16 +32,17 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The validator that the exit branch writes: the created one, exited at the current epoch. -/
 theorem createdExited_written {state added after : BeaconState preset fork} {index : ValidatorIndex}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei} {v : Validator}
     {withdrawable : Epoch}
     (indexOk : getIndexForNewValidator state = .ok index)
-    (add : addValidatorToRegistry state pubkey credentials amount = .ok added)
+    (add : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok added)
     (found : getValidator added index = .ok v)
     (set : added.setValidator index
       { v with exitEpoch := getCurrentEpoch state, withdrawableEpoch := withdrawable } =
         .ok after) :
     after.validators.data[index.toNat]? = some
-      { getValidatorFromDeposit preset fork pubkey credentials amount with
+      { getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot with
         exitEpoch := getCurrentEpoch state, withdrawableEpoch := withdrawable } := by
   have read := getValidator_eq_ok_iff.mp found
   rw [addValidatorToRegistry_validators_eq_push add,

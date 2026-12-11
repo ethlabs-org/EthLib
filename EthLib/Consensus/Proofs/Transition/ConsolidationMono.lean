@@ -454,8 +454,10 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
 /-! ## A block from Electra -/
 
 private theorem cursorKept_addValidatorToRegistry {electra : .pectra ≤ fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey
+      vrfRoot = .ok t) :
     CursorKept electra s t := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -823,7 +825,8 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
       post.slot = pre.slot := by
-  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
+  subst midPost
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
   have midSame : mid.earliestConsolidationEpoch (by decide) =
       pre.earliestConsolidationEpoch (by decide) ∧ mid.slot = pre.slot := by
@@ -836,9 +839,6 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
       rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
       exact ⟨rfl, rfl⟩
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, rfl⟩ := restarted
   exact midSame
 
 /-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
