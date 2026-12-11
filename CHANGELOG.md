@@ -2201,7 +2201,7 @@ Not yet released.
   Spec `process_ptc_window` fills the new epoch with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`, and computes that end in 64 bits.
   Before, each slot was checked alone, so a drawn epoch whose last slot is 2^64 - 1 was accepted.
   `processPtcWindow_eq` restates the new check, and `processPtcWindow_eq_error_of_end` (new) states the overflow when the slot after the drawn epoch is 2^64 or more.
-  `processPtcWindow_minimal_last_slot` and `processPtcWindow_mainnet_last_slot` (new) are the known answers for the epoch that ends at slot 2^64 - 1.
+  `processPtcWindow_minimal_last_slot` (current epoch 2^61 - 3) and `processPtcWindow_mainnet_last_slot` (current epoch 2^59 - 3) (new) state the overflow for the epoch that ends at slot 2^64 - 1.
   `initializePtcWindow` keeps its check: spec `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot, so a last slot of 2^64 - 1 is accepted there.
   The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_electra`, `processEpoch_total_of_pq_records` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
   Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
