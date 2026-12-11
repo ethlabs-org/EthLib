@@ -61,13 +61,17 @@ theorem forkTag_branch (t : Tagged) (n : Nat) :
     (if _h : t.fork = .pq then forkTag .glamsterdam n else n) = n := by
   split <;> rfl
 
-/-- A negated bound on a fork variable, conjoined with a number, is unread. -/
-theorem shieldedNeg_unread {fork : Fork} {n : Nat} (_h : ¬ fork < .altair ∧ 0 < n) :
-    shieldedNeg n = n := rfl
+/-- A negated bound on a fork variable is the complementary bound: Altair to PQ. -/
+theorem negatedVar_bounded {fork : Fork} {n : Nat} (_h : ¬ fork < .altair ∧ 0 < n) :
+    negatedVar n = n := rfl
 
-/-- A negated bound on the fork of a value, conjoined with a number, is unread too. -/
-theorem shieldedNegValue_unread {t : Tagged} {n : Nat} (_h : ¬ t.fork < .altair ∧ 0 < n) :
-    shieldedNegValue n = n := rfl
+/-- The same on the fork of a value. -/
+theorem negated_bounded {t : Tagged} {n : Nat} (_h : ¬ t.fork < .altair ∧ 0 < n) :
+    negated n = n := rfl
+
+/-- A negated equality is a disequality, so the theorem is unread. -/
+theorem negatedEq_unread {t : Tagged} {n : Nat} (_h : ¬ t.fork = .altair ∧ 0 < n) :
+    negatedEq n = n := rfl
 
 /-- A trivial conjunct does not hide the bound: Phase 0 to Heze. -/
 theorem conjoinedTrue_bounded {fork : Fork} (_h : fork < .pq ∧ True) : conjoinedTrue 0 = 0 := rfl
