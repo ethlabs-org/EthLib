@@ -633,18 +633,19 @@ The commits it follows: [`8dc82d0e2`](https://github.com/ethlabs-org/consensus-s
 ### What the library mirrors
 
 - `computeCoreIndicesAndUpdateChurn` is `compute_core_indices_and_update_churn`; `computeCoreIndicesFrom` is its body after the read of the candidates.
-  The target is the top `CORE_SIZE` by rank of the core and the candidates that are not exiting.
+  The departed balance sums over the list `[index for index in previous_core if index not in core]`, as the spec writes it, repeats included (r1186).
+  During a leak with a nonempty surviving core, no one enters and nothing is cut: the core is the previous core's list, filtered, in its existing order.
+  Otherwise, including a refill of an empty surviving core during a leak, the target is the top `CORE_SIZE` by rank of the surviving core and the candidates that are not exiting.
   Its validators outside the core enter in rank order while the budget lasts (`fundCoreEntrants`), and the budget is kept only while an entrant waits.
-  The core it returns is the top `CORE_SIZE` of the core and the entrants admitted, in rank order, best first.
-  During a leak a nonempty core admits no one and keeps the previous core's order.
+  In this branch the core is the top `CORE_SIZE` of the surviving core and the entrants admitted, in rank order for the epoch it is written for, best first.
+  So the stored order can differ from the current epoch's rank order, even on a run: a leak keeps an earlier epoch's order, and ranks move with balances and seeds.
 - `sortByCoreRank` is the `sorted(..., key=get_core_rank)` that the spec writes in place since `1ed9f6d20`.
 - `computeOrbitIndices` is `compute_orbit_indices`. The orbit stays sorted by index.
 - `computeAttestingSet` is no longer a spec function: it builds the `AttestingSet` that `process_attesting_set_update` and `initialize_attesting_sets` build in place, with the same code at both.
 - `processAttestingSetUpdate` computes the core, then reads the candidates again for the orbit, as the spec does. `processAttestingSetUpdate_eq` restates it with one read, since the core update writes only `core_entry_balance`.
-- `upgradeAttestingSets` is `initialize_attesting_sets`: `computeUpgradeCore` ranks the upgrade epoch's non-exiting candidates once, and both epochs keep that core, filtered to their candidates, in rank order.
+- `upgradeAttestingSets` is `initialize_attesting_sets`: `computeUpgradeCore` ranks the upgrade epoch's non-exiting candidates once, and both epochs keep that core, filtered to their candidates, in the upgrade epoch's rank order.
   `computeUpgradeAttestingSet` and `writeUpgradeAttestingSet` keep the per-epoch form of `1a11b371e`, which ranked the upgrade core again for each epoch.
-- One choice: the spec sums `departed` over the list `previous_core`; the mirror sums over that list without repeats, as the previous mirror did. A stored core repeats no index (`AttestingSetsNodup`), so the two agree on every reachable state. The leak branch keeps the spec's list `[index for index in previous_core if index in core]` as written.
-- `updateCore`, `admitEntrants`, `enterCore`, `canEnterCore` and `getCoreEntrants` stay as the entry loop of the earlier spec, the reference that the equivalence below compares with. The transition no longer calls them.
+- `updateCore`, `admitEntrants`, `enterCore`, `canEnterCore` and `getCoreEntrants` stay as the entry loop of the earlier spec, the reference that the equivalence below compares with. The transition no longer calls them. The loop sums the departed balance once per index.
 
 ### The new update is the entry loop for a core within `CORE_SIZE`
 
@@ -656,22 +657,27 @@ theorem computeCoreIndicesFrom_eq_updateCore (distinct : candidates.Nodup)
     (small : ∀ previousEpoch previous, liftArith (subChecked epoch 1) = .ok previousEpoch →
       getAttestingSet state pq previousEpoch = .ok previous →
         previous.core.data.size ≤ config.CORE_SIZE.toNat)
+    (stored : AttestingSetsNodup state)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
     ∃ loopCore, updateCore config state pq epoch candidates = .ok (after, loopCore) ∧
       ∀ index, index ∈ loopCore ↔ index ∈ core
 ```
 
-The state, so `core_entry_balance`, is equal; the cores have the same members, in rank order for the new update and in index order for the loop.
-The proof reads each core as the top `CORE_SIZE` of a set (`topSeats`): the walk's entrants are a prefix of the loop's, and after each admission the loop's core is the top of the core and the entrants admitted.
+It proves equal state, so equal `core_entry_balance`, and equal core membership, when the new update succeeds.
+It does not prove that the two order the core alike, nor that they fail together: the new core is in rank order (in the leak branch, the previous core's order) and the loop's in index order.
+`stored` is needed: the spec sums the departed balance over a list and the loop once per index. With a previous core `[0, 1, 1]`, candidates `[0]`, validator 1 at 32 ETH, no carry and a leak, the spec banks 64 ETH where the loop banks 32 ETH.
 `seats` is needed: with `CORE_SIZE = 0` and an entrant, the loop raises `emptyCore` where the walk admits no one. `computeCoreIndicesFrom_no_seats` covers that case where it is used.
-A previous core of more than `CORE_SIZE` is cut by the new update and kept by the loop; the next invariant shows that no run from before PQ reaches one.
+A previous core of more than `CORE_SIZE` is cut by the new update outside a leak and kept by the loop.
+The next two invariants show that no run from before PQ reaches a core larger than `CORE_SIZE` or one with a repeat.
+The proof reads each core as the top `CORE_SIZE` of a set (`topSeats`): the walk's entrants are a prefix of the loop's, and after each admission the loop's core is the top of the core and the entrants admitted.
 
-### The core never exceeds `CORE_SIZE` on a run from before PQ
+### The core never exceeds `CORE_SIZE`, and no set repeats a member, on a run from before PQ
 
 `AttestingSetsSized config state` says that each set `getAttestingSet` returns has a core of at most `CORE_SIZE` and an orbit of at most `ORBIT_SIZE`.
 It starts at the upgrade's core: `computeUpgradeCore_spec` gives `upgradeCore.length ≤ CORE_SIZE`, and `upgradeToPq_sized` gives the property after `upgrade_to_pq`.
 The update keeps it: `computeCoreIndicesFrom_bounds` gives `core.length ≤ max CORE_SIZE (size of the core before)`.
 `Run.attestingSetsSized_of_lt` (existing statement) then gives it at the end of every run that starts before PQ, and `AttestingSetsSized.of_stagesBefore` up to the input of an update.
+The new `Run.attestingSetsNodup_of_lt` gives `AttestingSetsNodup` the same way, with no premise on the seed lookahead, and `AttestingSetsNodup.of_stagesBefore` up to the input of an update.
 
 ### The upgrade's attesting sets are unchanged by `98f9ffe58`
 
@@ -687,24 +693,30 @@ upgradeAttestingSets config post = (do
 The right side ranks the upgrade core again for each epoch, as before `98f9ffe58`; each write changes only the ring, which the ranking does not read.
 `upgradeAttestingSets_next` gives the premise from any successful upgrade, so every existing upgrade theorem keeps its statement.
 
-### Every reader uses the core as a set or re-sorts it
+### No consumer requires index order
 
-Since `6a19d9df1` the stored core is in rank order. The readers of the core in the library:
+Since `6a19d9df1` the stored core is in rank order. The order is observable: SSZ keeps it, so it changes the state root, and `getForkChoiceIndices` (`ForkChoice/Head.lean`) returns the core list as stored.
+No consumer in the library requires index order:
 `AttestingSet.members` merge-sorts the core and the orbit, and committees, proposers and sync committees read `members`;
 `getForkChoiceIndices` feeds `unslashedBalancesOf`, which marks the registry and walks it in index order;
 `getTotalCoreBalance`, `getCurrentTargetScore` and the FFG support sum over the core or filter by it;
 justification tests membership with `contains`.
 No public statement of the library describes the stored core as sorted by index, so no such statement changes.
-The R1 review model `review/pq-ring/PqRing/Model.lean` still models the loop and a sorted core; it is a separate model, unchanged.
+
+### `PqRing/Model.lean` is a stale model
+
+The R1 review model `review/pq-ring/PqRing/Model.lean` still models the entry loop, a core sorted by index and the deduplicated departed sum.
+It no longer describes the ring at `4f23e3e64`, and it is not ported (r1186). Its theorems hold of that model only.
 
 ### Statements that change
 
 - `computeOrbit_spec` and `computeOrbit_exists_ok` are `computeOrbitIndices_spec` and `computeOrbitIndices_exists_ok`, for the renamed function.
 - `processAttestingSetUpdate_spec`: before, the written set repeated no member unconditionally; now `AttestingSetsNodup state → written.members.Nodup`, since during a leak the core is the previous core filtered as a list. `AttestingSetsNodup.of_processAttestingSetUpdate` keeps its statement.
-- `processAttestingSetUpdate_exists_ok` drops its premise `coreSize : config.CORE_SIZE ≠ 0`, which the walk does not need.
-- `processAttestingSetUpdate_removed` (`CoreWindow`) takes `sized : AttestingSetsSized config update`: the removal bound fails for a larger core, which the update cuts without charging the budget.
-- These take `sized : AttestingSetsSized config source`: `UpdateInputWithin.removed_le`, `Run.omitted_le_nonExitOmitted`, `Run.windowOmittedAt_le_nonExitOmitted`, `Run.windowOmitted_le_nonExitOmitted`, `Run.coreOmitted_le`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four` (`CoreWindow`), `runFallWithin_of_pq`, `runDriftReserve_of_pq` (`MarginDrift`) and `UpdateInputUpTo.removed_carry_le` (`CoreDrift`).
-- `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` takes `sourceSized : AttestingSetsSized config source`. Its caller in `ConfirmedCalls` discharges it with the new `Execution.attestingSetsSized_of_checkpointState`, from the run from genesis, so the fast-confirmation theorems above it keep their statements.
+- `processAttestingSetUpdate_exists_ok` drops its premise `coreSize : config.CORE_SIZE ≠ 0`, which the walk does not need, and takes `nodup : AttestingSetsNodup state`: the departed list of a stored core without repeats sums to at most the registry's effective balance. Its caller in `Totality/EpochElectra` already holds that fact.
+- Premises dropped: the fields `coreSize : config.CORE_SIZE ≠ 0` of `PqEpochInputs` (`Totality/EpochElectra`) and `RunConditions` (`Totality/RunStep`) are gone, since no proof reads them.
+- `processAttestingSetUpdate_removed` (`CoreWindow`) takes `sized : AttestingSetsSized config update` and `nodup : AttestingSetsNodup update`: the removal bound fails for a larger core, which the update cuts without charging the budget, and needs the equivalence, which needs `stored`.
+- These take `sized : AttestingSetsSized config source` and `nodup : AttestingSetsNodup source`: `UpdateInputWithin.removed_le`, `Run.omitted_le_nonExitOmitted`, `Run.windowOmittedAt_le_nonExitOmitted`, `Run.windowOmitted_le_nonExitOmitted`, `Run.coreOmitted_le`, `Run.omitted_le_nonExitOmittedFour`, `Run.windowOmitted_le_nonExitOmittedFour`, `Run.coreOmitted_le_four` (`CoreWindow`), `runFallWithin_of_pq`, `runDriftReserve_of_pq` (`MarginDrift`) and `UpdateInputUpTo.removed_carry_le` (`CoreDrift`).
+- `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` takes `sourceSized` and `sourceNodup`. Its caller in `ConfirmedCalls` discharges both from the run from genesis (the new `Execution.run_to_checkpointState`, then `Run.attestingSetsSized_of_lt` and `Run.attestingSetsNodup_of_lt`), so the fast-confirmation theorems above it keep their statements, and no headline gains a premise.
 - The review control `review/pq-ring/PqRing/HezeKeyControl.lean` re-reads the upgrade set: `hezeUpgradeSet` now ranks the upgrade core once and keeps its order; `heze_entrants` becomes `heze_ranked` and `heze_core`.
 
 ## WIP mirror of the core and orbit ring
@@ -1135,7 +1147,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
 - `Totality.EpochElectra` (form [#13/7570037435](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7570037435), r794): `processEpoch_total_of_electra` keeps its statement.
   Its private core runs the ring's epoch before PQ only, with the interim premise `before : fork < .pq`, and drops `pqInputs`, `seatsReady`, `holds`, `raiseRoom`, `ptcUnique` and the reserve term (r628); `SeatsReady` is retired.
   **PQ epoch totality (R1, r905, r915, r918; cross-family review pending):** `processEpoch_total_of_pq` is restated on the ring epoch, and `processEpoch_total_of_pq_records` stays retired. The private core drops `before : fork < .pq` and takes `PqEpochInputs` gated `.pq ≤ fork →`, so `processEpoch_total_of_electra` keeps its statement. Each stage reads the ring facts that the stages before it keep (`SetsKept`), the rewards read the proved PQ arm of `supply_le_of_head` under `OrbitHeadFit`, and the attesting-set update reads `processAttestingSetUpdate_exists_ok` (`Transition.AttestingSetUpdateTotal`). `PqEpochInputs` holds:
-  - the ring window, the members in range and without repeats, `AttestingSetFits` and `CORE_SIZE ≠ 0`;
+  - the ring window, the members in range and without repeats, and `AttestingSetFits` (`CORE_SIZE ≠ 0` until r1186);
   - at the state after the scores, `OrbitHeadFit`, `OrbitScaleFit` and `BaseRewardRoom`, and the PQ rewards fit. `head` no longer carries `PrevSetStakeWithin` (r977): the rewards totality reads `MeasuredParticipationLeActive`, which the core derives from `active`, `weighed` and `kept` after carrying the reads across justification and the scores (`rewardReads_congr`).
   - the core entry budget within `MAX_EFFECTIVE_BALANCE_PQ` (`coreEntry`, which a run proves, below), and two bounds on states inside the epoch, as `keys` and `syncEnds` already read: that maximum, one consolidation churn and the effective balances fit before the update (`movedRoom`, **open**, route below), and the payload-committee draws end on the state after the update (`ptcEnd`).
   The pending consolidations move balances only (`decreaseBalance`, `increaseBalance`), so they keep the registry and its effective-balance sum at every fork (`processPendingConsolidations_validators`, private). The PQ arm of `processPendingConsolidations_effectiveSupply_eq`, `≤ sum + passMoved`, is weaker than the truth since the freeze left (297e4786); no bound on the sum after the consolidations is assumed.
@@ -1156,7 +1168,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   **The run (item 4, r937, r987):** `processEpoch_exists_ok_of_run` takes `scale count bound` and `PqRunInputs` when `.pq ≤ fork`.
   Its `fit` field reads `RewardsFitRoot` with zero slack; `rewardsFitRoot_pqChainMainnet` proves it for the mainnet chain start.
   The run still takes the horizon and ceiling at the fork cap, the supply room with the orbit charge, and the epoch inputs it cannot supply (the sets, `head`, `rewardsFit`, `movedRoom`).
-  `PqRunInputs.epochInputs` builds `PqEpochInputs` from them: the window, `setFits` and `coreSize` from `RunConditions`, `coreEntry` from `RunBounded`, and `ptcEnd` from `EpochDrawsEnd.ptcPq`, so neither is asked twice. The core covers PQ, and the chain readers build these inputs from `ChainHolds` (phase 2, below). The core's `capped` and `capFits` now read `capBoundAt`, which is the old bound before PQ, so `processEpoch_total_of_electra` keeps its statement.
+  `PqRunInputs.epochInputs` builds `PqEpochInputs` from them: the window and `setFits` from `RunConditions` (and `coreSize` until r1186), `coreEntry` from `RunBounded`, and `ptcEnd` from `EpochDrawsEnd.ptcPq`, so neither is asked twice. The core covers PQ, and the chain readers build these inputs from `ChainHolds` (phase 2, below). The core's `capped` and `capFits` now read `capBoundAt`, which is the old bound before PQ, so `processEpoch_total_of_electra` keeps its statement.
   **`EpochDrawsEnd.ptc` is vacuous at PQ (r918):** it states the window's draws on the state before the update. From PQ the window draws the epoch that the update writes, which that state does not hold, so the draw fails there and the premise says nothing. The PQ draw premise is `PqEpochInputs.ptcEnd`, on the state after the update. `EpochDrawsEnd` gains `ptcPq` of the same shape, and its `ptc` narrows to Gloas before PQ; `EpochDraws.ptcPq` reads the state after the update too (R1, r931).
 - `Transition.ConsolidationMono` (forms [#13/7570947872](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7570947872) and [7571012306](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7571012306), WIP accepted by T-ad0a20d1): `RecordsKept` drops out of `EpochCharged`, `EpochCharged.of_bound`, `EpochChargedCapped`, `runCharged_advanceSlotAcross` and `runChargedCapped_advanceSlotAcross`, since L7's `processEpoch_consolidation_charged` takes no records premise.
   `upgradeToPq_earliestConsolidationEpoch` and `runCharged_crossing` keep their statements: since the r808 mirror the upgrade carries the consolidation queue end.
@@ -1164,7 +1176,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   `epochConsolidationChargeCapped_mainnet` is 1,576,960 on the ring, not 4,198,400.
 - `Totality.RunUpgrades` (R1, r846, r856, r858): the PQ upgrade keeps `RunBounded` with no charge. `RunBounded.of_upgradeNext` and `of_processUpgrades` take `covered` (the budget covers either `effective` arm, from `RunConditions.effective_le_budget`), `slots` and `ratio : MergeRatio`. `MergeRatio` asks, only of a Heze state with a consolidation entry, that each effective balance is within the hysteresis multiple of its balance (`EffectiveWithinBalances`, new in `Supply`) and that the balances match. `upgradeNext_mergeRatio` gives it after every upgrade, and `ChainHolds` proves it at the first slot of an epoch from `EffectiveWithinBalances.of_processEpoch` (`EpochBounds`), so no caller takes it. `processUpgrades_effectiveBalanceSum_le` is retired: the merge can raise the sum. The separating arithmetic, 2120 against 2112 and 6360 against 288, refutes both `effective` arms without the premise on constructed values only. It is not a checked reachable witness.
 - **Chains reach PQ epochs (R1, r958; form [#14/7581217165](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581217165); cross-family review pending).** `ChainHolds.advanceSlotAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain` and `ChainHolds.processSlotsAcross_exists_ok` replace `EpochsBeforePq`/`early` with `PqEpochsOpen`. At each PQ epoch end, that premise asks `PqEpochOpenAt`, the open inputs, and `PqEpochSupplyOpenAt`. `PqRunInputs.of_chain` builds the rest of `PqRunInputs` from the chain.
-  - **Proved by the chain:** the ring window (`RunConditions.ring`); `inRange`, `nodup` and `ring` (`ChainHolds.sets`, `.ring`); `AttestingSetFits` and `CORE_SIZE ≠ 0` (new `RunConditions` fields `setFits` and `coreSize`, decided on mainnet); `ptcEnd` (`EpochDrawsEnd.ptcPq`, a run hypothesis as before PQ); and the core entry budget (`RunBounded.coreEntry`).
+  - **Proved by the chain:** the ring window (`RunConditions.ring`); `inRange`, `nodup` and `ring` (`ChainHolds.sets`, `.ring`); `AttestingSetFits` (the `RunConditions` field `setFits`, decided on mainnet; the field `coreSize` was dropped at r1186); `ptcEnd` (`EpochDrawsEnd.ptcPq`, a run hypothesis as before PQ); and the core entry budget (`RunBounded.coreEntry`).
   - **The core entry budget is a run invariant, proved at every step.** `RunBounded.coreEntry : CoreEntryWithin` gives `coreEntryBalance ≤ MAX_EFFECTIVE_BALANCE_PQ` (new module `Transition/CoreEntryBound`). A block keeps it (`processBlock_coreEntryBalance`). An epoch writes it only in the update, from capped effective balances: a leak caps it at the maximum, and the entry loop keeps 0 or less than one entrant's effective balance. The other stages keep it (`coreKept_epochStage`). The upgrade writes 0 (`upgradeToPq_coreEntryWithin`). `PqEpochInputs.setRoom` splits into `coreEntry` (proved) and `movedRoom` (open, below).
   - **The fields of `PqEpochOpen` and how to supply them:**
     - `signers` (`SignersWithinActive` at the epoch end): it is false in general, since a validator exiting at the boundary still signed. Route: R4c's `ParticipatingWithin X` (r944), with `processEpoch_total_of_pq` restated to `P ≤ T + X`.

@@ -337,7 +337,8 @@ theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fo
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (small : previousSet.core.data.size ≤ config.CORE_SIZE.toNat)
-    (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
+    (stored : AttestingSetsNodup state) (S : Finset ValidatorIndex)
+    (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
     {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
       limit.toNat ≤ churn) :
     stake (effectiveBalanceNat state) (S.filter (· ∉ core)) + (after.coreEntryBalance pq).toNat ≤
@@ -356,7 +357,7 @@ theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fo
     exact small
   by_cases seats : 0 < config.CORE_SIZE.toNat
   · obtain ⟨loopCore, loopOk, same⟩ := computeCoreIndicesFrom_eq_updateCore
-      (getAttestingCandidates_spec candidatesOk).1 seats within computed
+      (getAttestingCandidates_spec candidatesOk).1 seats within stored computed
     have bound := updateCore_removed_left candidatesOk loopOk previousEpochOk previousOk S inside
       churnLe
     rwa [show S.filter (· ∉ loopCore) = S.filter (· ∉ core) from

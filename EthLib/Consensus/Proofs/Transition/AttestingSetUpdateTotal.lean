@@ -21,13 +21,13 @@ are still candidates, admits entrants within the entry budget, and draws the orb
 `processAttestingSetUpdate_exists_ok` shows that each read succeeds and no sum overflows:
 
 * the ring window holds the set of `w - 1 = c + 1` (`RingWindow`, `RingHolds`);
-* the members of that set are in the registry (`AttestingSetsInRange`), so each read of an
-  effective balance succeeds, and the departed balance is at most the effective balance sum;
+* that set's members are registered and distinct (`AttestingSetsInRange`, `AttestingSetsNodup`).
+  So each read of an effective balance succeeds, and the departed balance is at most their sum.
 * the finalized epoch is at most the previous one, so the leak test succeeds;
 * the entry budget, the old `coreEntryBalance` plus the core entry churn plus the departed
   balance, fits 64 bits (`coreRoom`);
-* a full core has a validator (`CORE_SIZE ≠ 0`), and a full core and a full orbit fit the bound
-  of their lists (`AttestingSetFits`);
+* a full core and a full orbit fit the bound of their lists (`AttestingSetFits`).
+  The earlier entry loop `updateCore` also needs `CORE_SIZE ≠ 0`.
 * the seed of `w` exists and the registry fits the shuffle, as at the upgrade.
 -/
 
@@ -395,6 +395,7 @@ theorem computeCoreIndicesFrom_exists_ok {state : BeaconState preset .pq} (pq : 
     (previousIs : subChecked epoch 1 = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (membersIn : ∀ index ∈ previousSet.members, index.toNat < state.validators.data.size)
+    (membersNodup : previousSet.members.Nodup)
     (candidatesIn : ∀ index ∈ candidates, index.toNat < state.validators.data.size)
     (finalized : FinalizedSettled state)
     (churnOk : getCoreEntryChurnLimit config state = .ok churn)
@@ -406,20 +407,22 @@ theorem computeCoreIndicesFrom_exists_ok {state : BeaconState preset .pq} (pq : 
       index.toNat < state.validators.data.size := fun index member =>
     membersIn index ((List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ member))
   let kept := (previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups
-  let left := (previousSet.core.data.toList.filter (!kept.contains ·)).eraseDups
+  let left := previousSet.core.data.toList.filter (!kept.contains ·)
+  have coreNodup : previousSet.core.data.toList.Nodup :=
+    ((List.mergeSort_perm _ _).nodup_iff.mp membersNodup).sublist (List.sublist_append_left _ _)
   have keptIn : ∀ index ∈ kept, index.toNat < state.validators.data.size := fun index member =>
     coreIn index (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
   have leftIn : ∀ index ∈ left, index.toNat < state.validators.data.size := fun index member =>
-    coreIn index (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
+    coreIn index (List.mem_filter.mp member).1
   have leftSum : (left.map fun index => (effectiveBalanceOf state index).toNat).sum ≤
-      effectiveBalanceSum state := sum_effectiveBalanceOf_le (nodup_eraseDups _) leftIn
+      effectiveBalanceSum state := sum_effectiveBalanceOf_le (coreNodup.filter _) leftIn
   obtain ⟨departed, departedOk, departedValue⟩ :=
     foldlM_effectiveBalance_exists_ok (start := 0) leftIn
       (by simp only [show (0 : Gwei).toNat = 0 from rfl]; omega)
   simp only [show (0 : Gwei).toNat = 0 from rfl, Nat.zero_add] at departedValue
   have departedOk' : ((previousSet.core.data.toList.filter
       (!((previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups).contains ·)
-      ).eraseDups.foldlM (fun sum index => do
+      ).foldlM (fun sum index => do
         liftArith (addChecked sum (← effectiveBalanceAt state index))) 0) = .ok departed :=
     departedOk
   obtain ⟨delay, delayOk⟩ : ∃ delay,
@@ -499,7 +502,8 @@ The ring window holds that set, and its members are in the registry. The seed of
 registry fits the shuffle, and the entry budget fits 64 bits. -/
 theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState preset fork}
     (pq : .pq ≤ fork) (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (inRange : AttestingSetsInRange state) (few : state.validators.data.size ≤ 2 ^ 40)
+    (inRange : AttestingSetsInRange state) (nodup : AttestingSetsNodup state)
+    (few : state.validators.data.size ≤ 2 ^ 40)
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -538,7 +542,8 @@ theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState p
     getAttestingCandidates_exists_ok (state := state) (epoch := w) (few.trans (by decide))
   obtain ⟨_, seedOk⟩ := getSeed_ok (state := state) (epoch := w) DOMAIN_ORBIT (by omega) lookahead
   obtain ⟨updated, core, coreOk, coreLength⟩ := computeCoreIndicesFrom_exists_ok (config := config)
-    pq seedOk cap previousIs previousOk membersIn candidatesIn finalized churnOk coreRoom
+    pq seedOk cap previousIs previousOk membersIn (nodup pq previousEpoch previousSet previousOk)
+    candidatesIn finalized churnOk coreRoom
   obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   -- The core fits the bound of its list: at most `CORE_SIZE`, or as long as a stored core.
   have coreFits : core.length ≤ preset.ATTESTING_SET_LIMIT.toNat := by

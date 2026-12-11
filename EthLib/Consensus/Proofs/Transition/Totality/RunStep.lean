@@ -150,8 +150,6 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
     2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
   /-- The core and the orbit fit in an attesting set. -/
   setFits : AttestingSetFits preset config
-  /-- The core has a seat. -/
-  coreSize : config.CORE_SIZE ≠ 0
 
 /-! ## The facts that the conditions and the bounds give on a state of the run -/
 
@@ -404,7 +402,6 @@ theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elap
     nodup := inputs.nodup
     ring := inputs.ring
     fits := conditions.setFits
-    coreSize := conditions.coreSize
     head := inputs.head
     numerator := by
       intro scored trace
@@ -1022,7 +1019,6 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     slots := by decide
     ring := RingWindow.mainnet
     setFits := attestingSetFits_mainnet
-    coreSize := by decide
     effectiveStart := by dsimp only [RunStart.mainnet]; decide
     supplyRatio := by
       simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]
