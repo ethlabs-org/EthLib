@@ -80,8 +80,9 @@ def getEligibleValidatorIndices (state : BeaconState preset fork) :
     let previous := getPreviousEpoch state
     let attesting :=
       markIndices state.validators.data.size (getActiveValidatorIndices state previous)
-    state.validators.data.toList.zipIdx.filterMapM fun (validator, position) => do
-      let eligible ← if attesting.getD position false then pure true
+    (state.validators.data.zip attesting).toList.zipIdx.filterMapM
+        fun ((validator, marked), position) => do
+      let eligible ← if marked then pure true
         else if validator.slashed then do
           pure ((← liftAccessor (liftArith (addChecked previous 1))) < validator.withdrawableEpoch)
         else pure false
