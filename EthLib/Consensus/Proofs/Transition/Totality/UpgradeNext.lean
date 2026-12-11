@@ -131,8 +131,11 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) delayRoom
   obtain ⟨payments, paymentsOk⟩ := computeBuilderPendingPayments_exists_ok named
   obtain ⟨withdrawals, withdrawalsOk⟩ := computeBuilderPendingWithdrawals_exists_ok named quorum
+  -- The merged upgrade runs the worker of `computeValidators` on the one dictionary it builds.
+  have workerOk : computeValidatorsWith (upgradePqDataMap pre)
+      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre = .ok out := outOk
   unfold upgradeToPqMerged
-  simp only [outOk, paymentsOk, withdrawalsOk, bind, Except.bind, ptc, ↓reduceDIte, pure,
+  simp only [workerOk, paymentsOk, withdrawalsOk, bind, Except.bind, ptc, ↓reduceDIte, pure,
     Except.pure]
   -- The sets, then the lookahead, are computed on the upgraded state.
   --
