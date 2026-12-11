@@ -1383,6 +1383,7 @@ Both peers end with the same symmetric state, and each stores the static public 
 The send cipher of each peer is then the receive cipher of the other.
 The proof uses `x25519_agree` for the three tokens `ee`, `es` and `se`, so it needs no assumption on X25519.
 It says nothing about a peer that deviates from the specification, nor about secrecy.
+Secrecy needs a model of the adversary and assumptions on X25519 and HKDF, and no theorem here states them.
 `libp2p_complete` (`Networking/Proofs/Noise/Libp2pHandshake.lean`) lifts it to the libp2p suite.
 It assumes that making each identity payload succeeds and that each payload fits in its message.
 Making a payload fails on the zero secret or when signing fails, so its success is a hypothesis.
@@ -1395,7 +1396,23 @@ For each message of XX, one theorem for writing it and one for reading it name t
 After message 3, each chaining key starts from the one that the protocol name sets, then mixes `ee`, `es` and `se` in that order.
 Each token takes the local key that Noise §5.3 assigns to its role, and each remote key is the one that the final state stores.
 If both peers computed `es` or `se` from their two ephemeral keys, they would still agree and `handshake_complete` would still hold, but these theorems would not.
-No theorem ties a stored remote ephemeral key to the bytes of the message that carried it, and none states the cipher key that each mix sets.
+`chainingKey_initializeSymmetric` (`Networking/Proofs/Noise.lean`) states that the first chaining key is the protocol name.
+That name has exactly 32 bytes, so `InitializeSymmetric` of Noise revision 34, §5.2 neither pads nor hashes it.
+`remoteEphemeral_readMessage` (same file) ties each stored remote ephemeral key to the first 32 bytes of the message that carried it, by the token `e` of §5.3.
+That is message 1 for the responder and message 2 for the initiator.
+`chainingKey_mixKey` and `mixKey_cipher` (same file) state what each `MixKey` of §5.2 sets.
+The chaining key is the first HKDF output of the chaining key and the mixed key, and the cipher key is the second, with nonce 0.
+`transport_eq_ok_iff` (same file) states that the transport succeeds exactly at step 3, which an XX run reaches after message 3.
+Its ciphers hold the two HKDF outputs of the chaining key and empty input, by `Split` of §5.2, both at nonce 0.
+By §5, the initiator sends with the first and the responder with the second.
+`transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` compose these with the chaining-key theorems above.
+After message 3, each peer's transport succeeds, and its keys are the HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
+In them the remote ephemeral key `re` is the first 32 bytes of message 2 for the initiator, and of message 1 for the responder.
+The remote static key `rs` is the one that the final state stores, and no theorem ties it to the ciphertext that carried it.
+For two honest peers, `handshake_complete` gives it as the other peer's static public key.
+Each theorem takes the other peer's messages as any bytes that reading accepts, so its key equation holds whoever sent them.
+It states the keys, not their secrecy.
+No theorem lifts these keys to `libp2p_complete`.
 Only the libp2p read verifies an identity, and completion checks that the stored remote has the remote static key of the handshake.
 The raw transport split of an XX state checks neither.
 The Python tests compare the raw XX handshake with a published test vector.
@@ -6001,7 +6018,17 @@ Gossip may accept each network aggregate at its own time, against its own store,
 When their committees differ, the on-chain aggregate of them then passes `checkAttestationCommittees` and `isValidIndexedAttestation` with the BLS checks at that state.
 From Gloas, the theorem also takes the registry bound of `nodup_flatten_of_distinct_committees` at that state, which gossip does not check; before Gloas the type of the state gives it.
 It takes the 64-bit bound of that theorem from the shuffle that gossip runs, which has at most `2^40` active validators, when the preset allows fewer than `2^24` committees in an epoch, as the mainnet and minimal presets do.
-No theorem relates that state to the state of the block that includes the aggregate.
+From Electra and within one fork, `onChainAggregate_checks_of_gossip_of_runKept` carries both checks to a later state, when that state and the vote state follow one common state by runs.
+Each run is a `RunKept`, which keeps the committees of nearby epochs, and a `SigningContextKept` (`Consensus/Proofs/Transition/SigningContextKept.lean`), which keeps the registry keys as a prefix, the fork versions and the genesis validators root.
+Slots and whole blocks are such runs, and so is the part of a block up to the state at which it runs an attestation (`runKept_attestationsPrefix`, same file): the block runs both checks at that state.
+The epoch of the slot must be at most the current epoch of the common state plus `MIN_SEED_LOOKAHEAD`, and each run must end before the mix that the seed of that epoch reads is written again, as `RunKept.committees_agree` asks.
+The first bound is not only a limit of the proof: two branches that split earlier can read different mixes for the seed of that epoch, and so different committees.
+The theorem also asks that `MIN_SEED_LOOKAHEAD` be at most `MAX_SEED_LOOKAHEAD`, as in the mainnet and minimal presets, so that the activity of that epoch is fixed in the common state.
+`RunKept.attestationChecks` (same file) states this transfer for any attestation whose target is the epoch of its slot and that passes both checks after one of the runs.
+Each signer is active at the epoch of the slot in the common state, so it is in that registry and has one key in both states.
+No theorem derives the common state from a store for this pair of states: a caller supplies the two runs.
+`Store.ForwardReachableWith.relation_of_checkpointState` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) derives such a run from a store, from the state of a checkpoint to the state of a block above it, for any relation that slots and blocks keep.
+The theorem takes the states at one fork, so it says nothing of an aggregate whose vote and inclusion fall on two sides of an upgrade: an upgrade changes the fork versions that the domain reads.
 Nothing in gossip makes aggregates share one data; the proposer, not gossip, groups the aggregates by their data.
 Their committees differ, and no validator attests in two of them.
 A proposer that joins two aggregates of one committee breaks the condition that the committees differ, and the theorem then says nothing.
