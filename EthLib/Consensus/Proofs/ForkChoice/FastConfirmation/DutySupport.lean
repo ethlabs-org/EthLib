@@ -685,8 +685,9 @@ private theorem justified_registry_within_limit {anchor : Store preset fork} {ti
     {state : BeaconState preset fork}
     (stateOk : ((e.world j).state u).getCheckpointState config
       ((e.world j).state u).justifiedCheckpoint = .ok state)
-    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
-    -- registry no state of the run bounds.
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No state of the run bounds the registry of the state that read gives.
     (preAnchor : .pq ≤ fork →
       ((e.world j).state u).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
       state.RegistryWithinLimit) :
@@ -1217,8 +1218,9 @@ theorem Execution.isAncestor_getHead_of_duty_epoch {Δ : ℕ} (sync : e.Synchron
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     (stateOk : ((e.world k).state w).getCheckpointState config
       ((e.world k).state w).justifiedCheckpoint = .ok state)
-    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
-    -- registry no state of the run bounds.
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No state of the run bounds the registry of the state that read gives.
     (preAnchor : .pq ≤ fork →
       ((e.world k).state w).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
       state.RegistryWithinLimit)
@@ -1470,8 +1472,9 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     (stateOk : ((e.world k).state w).getCheckpointState config
       ((e.world k).state w).justifiedCheckpoint = .ok state)
-    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
-    -- registry no state of the run bounds.
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No state of the run bounds the registry of the state that read gives.
     (preAnchor : .pq ≤ fork →
       ((e.world k).state w).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
       state.RegistryWithinLimit)

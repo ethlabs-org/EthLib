@@ -62,7 +62,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (blockOk : ((e.world n).state u).block root = .ok block)
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
     {checkpoint : Checkpoint}
-    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
+    (sourceOk : ((e.world n).state u).getCheckpointState config checkpoint = .ok source)
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
@@ -126,8 +126,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (receiverHeadOk : ((e.world k).state w).getHead config = .ok receiverHead)
     (receiverParent : ((e.world k).state w).isAncestor receiverHead
       ⟨block.parentRoot, .pending⟩ = .ok true)
-    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
-      .ok state)
+    (stateOk : ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state)
     (currentOk : ((e.world k).state w).getCurrentSlot config = .ok current)
     (receiverEpochOk : ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch)
     (receiverNear : receiverEpoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
@@ -225,7 +225,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (blockOk : ((e.world n).state u).block root = .ok block)
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
     {checkpoint : Checkpoint}
-    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
+    (sourceOk : ((e.world n).state u).getCheckpointState config checkpoint = .ok source)
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
@@ -288,8 +288,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (receiverHeadOk : ((e.world k).state w).getHead config = .ok receiverHead)
     (receiverParent : ((e.world k).state w).isAncestor receiverHead
       ⟨block.parentRoot, .pending⟩ = .ok true)
-    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
-      .ok state)
+    (stateOk : ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state)
     (currentOk : ((e.world k).state w).getCurrentSlot config = .ok current)
     (receiverEpochOk : ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch)
     (receiverNear : receiverEpoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)

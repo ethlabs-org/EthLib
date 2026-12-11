@@ -116,8 +116,9 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
     (registered : ActiveEquivocatorsRegistered store state)
-    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch, whose voters
-    -- the ring of the anchor does not describe.
+    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- The ring of the anchor does not describe the voters of the state that read gives.
     (preAnchor : .pq ≤ fork → store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
       ∃ balances, Store.forkChoiceBalances state = .ok balances)
     -- The optimistic store holds the blocks of the store, as the exports build it.
@@ -128,8 +129,10 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     by_cases pq : Fork.pq ≤ fork
     · exact anchorHeld_of_window anchor anchorSlot (recent pq)
     · exact .of_lt (Nat.lt_of_not_le pq) _ _
-  -- The voters of the justified state are read, through the plain read before PQ and from the
-  -- upgrade epoch on, and by the caller's premise at a checkpoint before the upgrade.
+  -- The voters of the justified state are read, through the plain read before PQ and from
+  -- the upgrade epoch on.
+  --
+  -- At a checkpoint before the upgrade the caller's premise reads them.
   have balancesOk : ∃ balances, Store.forkChoiceBalances state = .ok balances := by
     by_cases remap : Fork.pq ≤ fork ∧ store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
     · exact preAnchor remap.1 remap.2

@@ -931,8 +931,9 @@ theorem Store.ForwardReachable.registriesWithinLimit_of_room {config : Config}
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     {horizon epoch : Epoch} (epochOk : store.getCurrentStoreEpoch config = .ok epoch)
     (inHorizon : epoch ≤ horizon) (room : AnchorRegistryRoom preset anchorState horizon)
-    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
-    -- registry no state of the run bounds.
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No state of the run bounds the registry of the state that read gives.
     (preAnchor : .pq ≤ fork → store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
       ∀ state : BeaconState preset fork,
         store.getCheckpointState config store.justifiedCheckpoint = .ok state →

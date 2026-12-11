@@ -355,8 +355,9 @@ theorem Execution.honestRegistries_of_room (slots : 0 < config.SLOT_DURATION_MS)
     (sound : Invariant anchorState) {horizon : Epoch} {last : ℕ}
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (room : AnchorRegistryRoom preset anchorState horizon)
-    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
-    -- registry no state of the run bounds.
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No state of the run bounds the registry of the state that read gives.
     (preAnchor : .pq ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
       ((e.world k).state w).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
       ∀ state : BeaconState preset fork,

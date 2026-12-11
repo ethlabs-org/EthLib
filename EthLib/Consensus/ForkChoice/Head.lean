@@ -199,16 +199,19 @@ def storeTargetCheckpointState (checks : SignatureChecks) (target : Checkpoint) 
 
 /-- The state that phase0 `get_checkpoint_state` at spec [f7dcb5cba] reads for a checkpoint.
 
-From PQ a checkpoint from before the upgrade is read at the upgrade epoch: the state of its block
-is advanced to the start of the upgrade epoch, which crosses the upgrade inside `process_slots`,
-and read there, as PQ `get_checkpoint_state` does.
+From PQ a checkpoint from before the upgrade is read at the upgrade epoch.
 
-The remap goes through `storeTargetCheckpointState`, whose state the model does not keep: a read
-that needs it again computes it again, and the two give the same state.
+The state of its block is advanced to the start of the upgrade epoch and read there.
 
-The slots it processes run with the real verifiers (`SignatureChecks.bls`, which also holds
-`xmss_verify`), as `getPulledUpHeadState` does; the one check that epoch processing makes is the
-deposit signature of a new BLS key in `apply_pending_deposit`.
+The advance crosses the upgrade inside `process_slots`.
+
+The remap goes through `storeTargetCheckpointState`, whose state the model does not keep.
+
+A read that needs it again computes it again, and the two give the same state.
+
+The slots it processes run with the real verifiers, as `getPulledUpHeadState` does.
+
+Epoch processing checks one signature: a new BLS key's deposit in `apply_pending_deposit`.
 
 [f7dcb5cba]: https://github.com/ethlabs-org/consensus-specs/blob/f7dcb5cbaa6ceaa4bd306b9b7a73e9f1e05b18ef/specs/_features/pq/fork-choice.md#modified-get_checkpoint_state
 -/

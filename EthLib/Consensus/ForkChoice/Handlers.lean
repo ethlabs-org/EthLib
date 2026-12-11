@@ -337,8 +337,9 @@ def computePulledUpTip (blockRoot : Root) (checks : SignatureChecks := .bls) :
 
 A store of one fork holds no state of an earlier fork.
 
-A new slot drops the proposer boost, and a new epoch makes the unrealized checkpoints those of
-the store, as phase0 `on_tick_per_slot` does. -/
+A new slot drops the proposer boost.
+
+A new epoch makes the unrealized checkpoints those of the store, as `on_tick_per_slot` does. -/
 def onTickPerSlot (timeMs : UInt64) (checks : SignatureChecks := .bls) :
     Except ForkChoiceError (Store preset fork) := do
   -- The slot before the tick is read, then the time of the store moves.
@@ -502,8 +503,9 @@ def validateOnAttesterSlashing (checks : SignatureChecks)
   -- The data of the two attestations break a slashing condition of Casper FFG.
   unless isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data do
     throw (.notSlashable slashing.attestation1.data slashing.attestation2.data)
-  -- Both attestations are valid in the state of the justified checkpoint, which
-  -- phase0 `on_attester_slashing` at spec f7dcb5cba reads through `get_checkpoint_state`.
+  -- Both attestations are valid in the state of the justified checkpoint.
+  --
+  -- phase0 `on_attester_slashing` at spec f7dcb5cba reads it through `get_checkpoint_state`.
   let state ← store.getCheckpointState config store.justifiedCheckpoint
   unless ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
       .transition do

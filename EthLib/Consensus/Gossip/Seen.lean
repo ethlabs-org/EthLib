@@ -182,7 +182,9 @@ def headState : Except ForkChoiceError (BeaconState preset fork) := do
 `get_head_state` at spec [a5e2fd145] reads it.
 
 Before the first PQ block is the head, the head state is read at the upgrade epoch through
-`getCheckpointState`, so the PQ signatures and the fork domains verify against an upgraded state.
+`getCheckpointState`.
+
+The PQ signatures and fork domains then verify against an upgraded state.
 
 [a5e2fd145]: https://github.com/ethlabs-org/consensus-specs/blob/a5e2fd145/specs/_features/pq/p2p-interface.md#new-get_head_state
 -/

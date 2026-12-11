@@ -2340,14 +2340,19 @@ private theorem honest_unslashedActive_of_checkpointState {time : ℕ}
     (start : ∀ w ∈ J, e.start w = anchor) {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (callerTime : (e.world n).time ≤ time) {checkpoint : Checkpoint}
     {source : BeaconState preset fork}
-    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
+    (sourceOk : ((e.world n).state u).getCheckpointState config checkpoint = .ok source)
+    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No held state of the run bounds the slashed flags of the state that read gives.
+    (preAnchor : .pq ≤ fork → checkpoint.epoch < config.PQ_FORK_EPOCH →
+      ∀ v ∈ J, (slashedFlagAt source (UInt64.toNat v)).getD false = false)
     {participants : Std.TreeSet ValidatorIndex} {v : ValidatorIndex} (honest : v ∈ J)
     (member : v ∈ Store.countedMembers source participants) :
     ∃ balances, Store.forkChoiceBalances source = .ok balances ∧
       v ∈ (balances.map (·.1)).toFinset := by
   have unslashed := Execution.notSlashed_checkpointState anchored start caller
     (fun root base found => counted u caller n base callerTime ⟨root, base, found, .inl rfl⟩)
-    sourceOk v honest
+    sourceOk preAnchor v honest
   obtain ⟨-, ⟨validator, found, active⟩, voter⟩ := Store.mem_countedMembers.mp member
   have flag : validator.slashed = false := by
     simpa [slashedFlagAt, found] using unslashed
@@ -3175,7 +3180,14 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (blockOk : ((e.world n).state u).block root = .ok block)
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
     {checkpoint : Checkpoint}
-    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
+    (sourceOk : ((e.world n).state u).getCheckpointState config checkpoint = .ok source)
+    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No held state of the run bounds the slashed flags or the registry of the state that
+    -- read gives.
+    (preAnchor : .pq ≤ fork → checkpoint.epoch < config.PQ_FORK_EPOCH →
+      source.RegistryWithinLimit ∧
+      (∀ v ∈ J, (slashedFlagAt source (UInt64.toNat v)).getD false = false))
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
@@ -3232,8 +3244,8 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (receiverHeadOk : ((e.world k).state w).getHead config = .ok receiverHead)
     (receiverParent : ((e.world k).state w).isAncestor receiverHead
       ⟨block.parentRoot, .pending⟩ = .ok true)
-    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
-      .ok state)
+    (stateOk : ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state)
     (currentOk : ((e.world k).state w).getCurrentSlot config = .ok current)
     (receiverEpochOk : ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch)
     (receiverNear : receiverEpoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
@@ -3559,7 +3571,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       voter | lostV
     · obtain ⟨receiverBalances, receiverRead, receiverListed⟩ :=
         honest_unslashedActive_of_checkpointState unslashed anchored start caller callerTime
-          sourceOk honest (supIn supporter)
+          sourceOk (fun pq lt => (preAnchor pq lt).2) honest (supIn supporter)
       exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨main (caller_supporter_reaches sync
         slots admitted votes fits prompt anchored sound anchorSlot anchorBoundary start family roots
         absent caller receiver honest callerTime callerUpToDate slotOk beginOk timeEq headOk found
@@ -3674,13 +3686,13 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     obtain ⟨inX, honest⟩ := Finset.mem_filter.mp member
     have inXm := (Finset.mem_sdiff.mp inX).1
     have callerVoter := honest_unslashedActive_of_checkpointState unslashed anchored start caller
-      callerTime sourceOk honest inXm
+      callerTime sourceOk (fun pq lt => (preAnchor pq lt).2) honest inXm
     rcases receiverOrLost v callerVoter (xInWindow v (Store.mem_countedMembers.mp inXm).1) with
       voter | lostV
     swap
     · exact Finset.mem_union_right _ lostV
     obtain ⟨balances, read, listed⟩ := honest_unslashedActive_of_checkpointState unslashed
-      anchored start caller callerTime sourceOk honest inXm
+      anchored start caller callerTime sourceOk (fun pq lt => (preAnchor pq lt).2) honest inXm
     have receiverRing : ∀ headState,
         receiverStore.blockState receiverHead.root = .ok headState →
         (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
@@ -3754,7 +3766,7 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     (blockOk : ((e.world n).state u).block root = .ok block)
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
     {checkpoint : Checkpoint}
-    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
+    (sourceOk : ((e.world n).state u).getCheckpointState config checkpoint = .ok source)
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
@@ -3813,8 +3825,8 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     (receiverHeadOk : ((e.world k).state w).getHead config = .ok receiverHead)
     (receiverParent : ((e.world k).state w).isAncestor receiverHead
       ⟨block.parentRoot, .pending⟩ = .ok true)
-    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
-      .ok state)
+    (stateOk : ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state)
     (currentOk : ((e.world k).state w).getCurrentSlot config = .ok current)
     (receiverEpochOk : ((e.world k).state w).getCurrentStoreEpoch config = .ok receiverEpoch)
     (receiverNear : receiverEpoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2)
@@ -3859,7 +3871,8 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
   have result := (e.source_surplus_or_historical_evidence_with sync slots positive minLookahead
     maxLookahead ring admitted half votes fits prompt windows anchored sound anchorSlot
     anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk
-    sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned
+    sourceOk (fun pq lt => (notPq pq).elim) boostOk firstOk lastOk beforeOk maximumOk
+    parentParticipantsOk registry aligned
     increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve bounded roots
     unslashed ceiling parameters genesis pre heldEarly enough terminal rootCovers headDescends
     historicalBelow callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers

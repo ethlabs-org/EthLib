@@ -2695,11 +2695,24 @@ public theorem Execution.notSlashed_checkpointState {anchor : Store preset fork}
       ((e.world n).state u).blockStates[root]? = some base →
       ∀ v ∈ J, (slashedFlagAt base v.toNat).getD false = false)
     {checkpoint : Checkpoint} {state : BeaconState preset fork}
-    (read : ((e.world n).state u).checkpointState checkpoint = .ok state) :
+    (read : ((e.world n).state u).getCheckpointState config checkpoint = .ok state)
+    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No held state of the run bounds the slashed flags of the state that read gives.
+    (preAnchor : .pq ≤ fork → checkpoint.epoch < config.PQ_FORK_EPOCH →
+      ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) :
     ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false := by
+  by_cases remap : Fork.pq ≤ fork ∧ checkpoint.epoch < config.PQ_FORK_EPOCH
+  · exact preAnchor remap.1 remap.2
+  have plain : ((e.world n).state u).checkpointState checkpoint = .ok state := by
+    by_cases pq : Fork.pq ≤ fork
+    · rw [← Store.getCheckpointState_of_ge (fun lt => remap ⟨pq, lt⟩)]
+      exact read
+    · rw [← Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)]
+      exact read
   obtain ⟨base, slot, stored, _, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp read)
+      (Store.checkpointState_ok_iff.mp plain)
   intro v member
   exact (notSlashed_lookahead advanced v).mpr (flags checkpoint.root base stored v member)
 
