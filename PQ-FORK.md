@@ -7,20 +7,124 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
+## Effective-balance hysteresis at every fork
 
-`quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.
-A retained PQ validator can have an 8,192 ETH cap.
-At an effective balance of 2,048 ETH its calculated headroom is zero.
-On mainnet, an actual balance of 2,049.25 ETH leaves its effective balance unchanged.
-One more Gwei raises its effective balance to 2,049 ETH.
-If all 6,144 seats make this step and voter stake stays fixed, the drift inequality needs 12,288 ETH of reserve: twice the 6,144 ETH core gain.
-This is a threshold calculation, not a reachable-chain failure of the whole reserve.
+**Status: non-GPT Lean review CLEAN; maintainer gating pending.**
+The [integrator's review report](https://github.com/ethlabs-org/pq-orbit-swarm/issues/146#issuecomment-7622741068) records the Claude review of `c023ce642` and requests the historical-documentation corrections below.
+This entry addresses [pq-orbit-swarm#146](https://github.com/ethlabs-org/pq-orbit-swarm/issues/146) and supersedes the six pre-PQ restrictions recorded under effective-balance statements.
+The ring's update cap is the withdrawal cap at every fork; it does not freeze at an exit epoch.
+The epoch transition establishes the bands, and the later stages and slot increment keep the validators and balances.
+No transition rule changes.
 
-PQ fast confirmation still requires the caller to supply `QuorumDriftWithin`.
-It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
-Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
-Ruling r1056a keeps the reserve and the caller hypothesis unchanged.
+Each declaration below is in `Consensus/Proofs/Transition/EffectiveKept.lean`.
+The remaining hypotheses and conclusions are unchanged unless stated otherwise.
+
+| Declaration | Old premise → new premise | Proof |
+| --- | --- | --- |
+| `updateHysteresisAt_of_advanceSlot` | `fork < .pq` → none | `updateHysteresisAt_of_epochTransition` establishes the bands at every fork; `updateHysteresisAt_of_validators` carries them through the slot increment. |
+| `hysteresis_of_advanceSlot` | `fork < .pq` → none | `hysteresis_of_updateHysteresisAt` converts the all-fork update bands to full hysteresis. |
+| `updateHysteresisAt_of_processSlots` | `fork < .pq` → none | Induction on the positive slot count applies the all-fork one-slot result to the last step. |
+| `hysteresis_of_processSlots` | `fork < .pq` → none | `hysteresis_of_updateHysteresisAt` converts the all-fork last-slot result. |
+| `hysteresis_of_crossing_slot` | `m.fork < .pq` → none | The retained `stable` premise makes `processUpgrades_eq_of_window` identify the result with the slot update, whose bands hold at every fork. |
+| `hysteresis_of_run_slot` | `middle.fork < .pq` and `unraised : .pq ≤ last.fork → ...` → only `unraised : middle.fork < .pq → .pq ≤ last.fork → ...` | Split on the starting fork. Before PQ, `hysteresisUnraised_of_run_slot` and the guarded premise give full hysteresis. From PQ, `processUpgrades_eq_of_pq` removes the upgrade and the one-slot theorem gives full hysteresis. |
+
+A PQ start therefore needs no evidence that caps stayed unraised: the antecedent `middle.fork < .pq` is false.
+A step that starts before PQ and ends at PQ still needs the unraised-cap condition, because the upgrade can raise a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+The `stable` premise of the crossing theorem is retained; the theorem does not assert that an arbitrary upgrade keeps the bands.
+The direct callers remove only the discarded arguments or add the unused antecedent of the guarded condition.
+
+## The PQ quorum reserve reads the PQ cap, the next core and the orbit scale
+
+**Status: statement step of leaf L11; cross-family review pending.**
+`quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ in five terms, by the integrator's rulings on L11.
+Before PQ every term is unchanged, so `quorumDrift_le_quorumReserve`, the pin proofs and the theorem before Gloas keep their statements.
+`QuorumDriftWithin` still has [no producer from PQ](#open-quorumdriftwithin-has-no-producer-from-pq).
+
+```text
+old: capMax := if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+new: capMax := if .pq ≤ fork then MAX_EFFECTIVE_BALANCE_PQ
+               else if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+
+old: gain := joining + min headroom (crossing + …)
+new: gain := joining + (coreJoining state + min headroom (crossing + …))
+
+old: flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+     credit i := (if .altair ≤ fork then base i * flagWeight * num / (WEIGHT_DENOMINATOR * den) else …) + …
+new: flagWeight := if .pq ≤ fork then Σ over the flags of (participationFlagWeight fork flag).toNat
+                   else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+     credit i := (if .altair ≤ fork then
+                    (if .pq ≤ fork then base i * orbitScaleAt state i * flagWeight / WEIGHT_DENOMINATOR
+                     else base i * flagWeight * num / (WEIGHT_DENOMINATOR * den))
+                  else …) + …
+
+old: penalty i := (if .altair ≤ fork then base i else 3 * base i) + …
+new: penalty i := (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + …
+
+old: proposerCredit := (∑ i ∈ positions with recent i, base i) + syncProposer
+new: proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) + syncProposer
+
+old: maskBudget := min (proposerCredit + whistleblowerP) (MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP * (capMax - MIN_ACTIVATION_BALANCE))
+new: the same expression, which reads the new proposerCredit and, from PQ, the PQ capMax
+```
+
+- **The cap.** A retained PQ validator can have an 8,192 ETH cap, and the old headroom was zero at an effective balance of 2,048 ETH.
+  On mainnet, an actual balance of 2,049.25 ETH and one Gwei raises such an effective balance by 1 ETH.
+  If all 6,144 seats take this step with voter stake fixed, the drift inequality needs 12,288 ETH of reserve.
+  At the old cap the reserve of that state is 166 ETH; at the PQ cap it is 23,770 ETH.
+- **`coreJoining`.** The epoch transition fixes each core two epochs ahead (`processAttestingSetUpdate`), so the call's state at epoch E already holds core(E+1).
+  A counting state at E+1 sums core(E+1), and the call sums core(E).
+  An active validator that `updateCore` admits raises the counting total by its effective balance, and `joiningStake` counts only activations.
+  `coreJoining` is the core(E+1) balance less the core(E) balance, both read at the call's state, and `0` before PQ.
+  Threshold: 6,143 core seats of 160 ETH with a banked `coreEntryBalance` of 8,192 ETH leave the reserve at 2,471 ETH without it.
+  If an 8,192 ETH validator takes the free seat, the inequality needs 16,384 ETH; with `coreJoining` the reserve is 18,855 ETH.
+- **The flag credit.** From PQ the three flags weigh 15, 27 and 14, so 56 of 64, where Altair's weigh 54 (`participationFlagWeight`).
+  A flag pays `floor(b * w * P / (N * 64))`, and from PQ `N` is the balance of the previous attesting set (`flagRewardBalance`), which holds every participant.
+  So `P / N` is at most one on a successful read, and the credit is `base i * scale * flagWeight / 64`.
+  The old credit fell short: with 6,144 × 2,048 ETH, full participation and scale 1, the base reward is 1,167,360 Gwei, the flags pay 1,021,440 Gwei and the old credit was 984,960 Gwei.
+- **`orbitScaleAt`.** The reserve sums `credit` over every validator active in the next epoch and `penalty` over every validator active now, orbit members included.
+  At the E→E+1 transition `scaleOrbitDeltas` scales the flag rewards and penalties of orbit(E−1) by `C / K`, rounded down.
+  The quorum reads only core(E), the voters, and core(E+1), the next total.
+  The pool of orbit(E−1) is the candidates outside core(E−1), and core(E) admits its entrants from the same candidates.
+  So an orbit(E−1) member can sit in core(E) or core(E+1).
+  `orbitScaleAt state i` is `max 1 ⌈C / K⌉` for a member of orbit(E−1) in core(E) or core(E+1), read at the call's state, and `1` for every other validator and before PQ.
+- **`attesterScaleAt`.** From PQ a block's proposer reward reads `getAttesterBaseReward`, which scales an orbit attester's base reward by `C / K` of the attestation's target epoch.
+  Any validator, a core(E+1) member included, can collect it as proposer.
+  `attesterScaleAt state i` is the larger of `max 1 ⌈C_e / K_e⌉` over the epochs `e` of E−1 and E whose orbit holds `i`, read at the call's state, and `1` otherwise and before PQ.
+  The target epoch E+1 cannot enter.
+  A block accepts an attestation only for the previous or the current epoch of its state (`processAttestationAltair`), so the blocks of epoch E carry targets E−1 and E only.
+  A block of E+1 runs after the E→E+1 transition, and an effective balance stays fixed from that transition to the counting state, which is in E+1 at the latest (`Run.effectiveKept_of_same_epoch`).
+  So the rewards for E+1 targets reach no effective balance that the counting state reads.
+
+These are threshold calculations on the definition, not reachable-chain witnesses.
+Inputs, every row: mainnet preset, the call's state at the last slot of its epoch, a full epoch of blocks, no queued deposits or consolidations, no carry of deposit balance, inactivity scores 0, no slashed validator, every validator active in E−1, E and E+1.
+Actual equals effective balance except in the threshold row.
+The deposit churn reads the current attesting balance: 256 ETH in the threshold and 8,192 ETH orbit rows, 128 ETH in the others.
+In the three rows of 1,062,500 validators the orbit factor is `⌈1,056,356 / 2,048⌉ = 516`.
+In the free-seat row the orbit is the entrant alone, so its factor is 1.
+Every reserve stays below the vote margin `(3p − 2) · C0`:
+
+| State | Reserve | Margin at 80% | Margin at 90% |
+|---|---:|---:|---:|
+| Threshold: 6,144 core seats at 2,048 ETH effective, 2,049.25 ETH + 1 Gwei actual, cap 8,192 ETH, no other validators (C0 12,582,912 ETH) | 23,770 ETH | 5,033,165 ETH | 8,808,038 ETH |
+| Quiet: 1,062,500 validators at 32 ETH, cap 32 ETH; a core of 6,144 and two disjoint orbits of 2,048 for E−1 and E (C0 196,608 ETH) | 20,567 ETH | 78,643 ETH | 137,626 ETH |
+| The same, with 512 orbit(E−1) members compounding (cap 2,048 ETH) and in core(E) or core(E+1) | 20,633 ETH | 78,643 ETH | 137,626 ETH |
+| The quiet row, with both orbits made of 8,192 ETH validators, none of them in core(E) or core(E+1), `coreJoining` 0 | 77,731 ETH | 78,643 ETH | 137,626 ETH |
+| One free seat: 6,143 core seats of 160 ETH, an 8,192 ETH entrant in core(E+1) and orbit(E), `coreJoining` 8,192 ETH (C0 982,880 ETH) | 18,855 ETH | 393,152 ETH | 688,016 ETH |
+
+**The both-orbits-of-8,192-ETH row leaves 912 ETH of margin at 80% participation (77,731 ETH against 78,643 ETH), and 59,895 ETH at 90%.**
+In such a state, confirmations at 80% participation may vanish: the reserve takes all but 912 ETH of the vote margin.
+The state is transient.
+The core ranks higher effective balances first, so an 8,192 ETH validator outside a core of 32 ETH validators outranks its last member.
+The row's attesting balance is 16,973,824 ETH, so the fresh entry allowance is `floor(16,973,824 / 65,536) / 2 = 129.5` ETH per epoch.
+With zero carry and no departures, 64 such accruals fund the first entrant.
+The table does not establish how fast later entrants follow.
+An entrant that displaces a 32 ETH member raises `C0` by 8,160 ETH, and the margin at 80% by 3,264 ETH.
+The row also takes both orbits to be drawn only from the 4,096 validators of 8,192 ETH.
+`computeOrbitIndices` draws each orbit uniformly from the 1,056,356 candidates outside the core, so that draw is a worst case, not a likely one.
+The bound is sound; the integrator ruled not to tighten it unless a reviewer finds a term that is loose.
+The scaled proposer credit adds 1,334 ETH to the quiet row and 42,424 ETH to the 8,192 ETH orbit row: it enters the gain twice and `maskBudget` three times.
+
+The reserve, `QuorumDriftWithin` and `CallObligations` (through `pinReserve`) read the new terms from PQ only.
 
 **Historical illustration (r1056).**
 Ruling r1056 adopts none of the illustrative caller caps as premises or hypotheses.
@@ -186,10 +290,15 @@ Their other preset and configuration facts stay premises, as in the theorem befo
 
 The PQ headline takes `QuorumDriftWithin (e := e) horizon limit` as a premise, and so do `callInvariant_of_run` and `confirmedRoot_covers` from PQ (`pqDrift`).
 Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.lean`), takes `fork < .pq`.
-A producer from PQ needs `quorumReserve`'s headroom restated at the fork's own cap: `MAX_EFFECTIVE_BALANCE_PQ` from PQ, Electra's 2,048 ETH before.
-[The entry above](#open-the-pq-quorum-reserve-clips-retained-gains-above-2048-eth) gives the threshold calculation at the present cap.
-This is leaf L11 of the plan, which reports the mainnet reserve before it lands.
-If the wider headroom leaves the reserve no useful margin, the bound stays an open premise.
+[The reserve now reads the PQ cap, `coreJoining` and the orbit scale](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), and its mainnet values stay below the vote margin.
+A producer from PQ (the rest of leaf L11) still needs these:
+- a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
+- a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`) and of the run builders in `QuorumDrift.lean`, which take `fork < .pq`;
+- a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
+Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them, from Electra to before Gloas only.
 
 ### OPEN: `JustifiedPinned` has no producer from PQ
 
@@ -861,7 +970,14 @@ The `EthLib.Consensus.Proofs` import root is **unbuilt on pq-ring ed90bb356** be
 It is `turnoverNext + orbitStakeAt c + orbitStakeAt (c + 1) + 2 · (opening + churn + 2 · departed + fall)`, and 0 before PQ.
 `turnoverNext` and `orbitStakeAt` are read exactly at the source.
 The rest are four named run reserves, read at the update inputs (`UpdateInputWithin`): `RunCoreOpeningWithin`, `RunCoreChurnWithin`, `RunCoreDepartedWithin` and `RunUpdateFallWithin`.
-They are assumptions, not proved bounds; whether the drift `fall` may stay one is open.
+For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lean` produces three of them (FCR leaf L9), with `CapOrder` as the only other premise:
+- `runCoreOpeningWithin_of_run` gives `RunCoreOpeningWithin` at `MAX_EFFECTIVE_BALANCE_PQ` (8,192 ETH on mainnet), through `Run.coreEntryWithin`: the update keeps less than a waiting entrant's effective balance, or at most the cap in a leak, and the upgrade writes 0;
+- `runCoreChurnWithin_of_run` gives `RunCoreChurnWithin` at `coreEntryChurnCap`, from PQ: the churn reads the current attesting set of at most `CORE_SIZE + ORBIT_SIZE` members at the cap, so on mainnet 8,192 · 8,192 ETH / 65,536 / 2 = 512 ETH;
+- `runCoreDepartedWithin_of_run` gives `RunCoreDepartedWithin` at `CORE_SIZE · MAX_EFFECTIVE_BALANCE_PQ`, a full core (50,331,648 ETH on mainnet).
+
+No churn limits the core stake that leaves the candidates in one update, since one block can slash many core validators, so a tighter departed bound needs a premise on the run.
+Each is a proof, not a changed statement.
+`RunUpdateFallWithin` stays an assumption; whether the drift `fall` may stay one is open.
 The only proved balance-fall bound, `runFallWithin_of_drift`, needs a fork before Glamsterdam, and no PQ counterpart exists.
 `UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms assume their reserves at the end of `c + 2`, although only the `c .. c + 4` forms read that update.
 `MemberObligations` in `ConfirmedCalls` supplies the four bounds to the PQ receiver-exit proof in `ReceiverExits`.
@@ -2225,8 +2341,9 @@ Two hypotheses are no longer used, and stay so that no statement changes:
   For example, take `P` to say the attester records equal the input records: the per-entry writes never edit records, but PQ prunes an expired one (a5f9).
   Readers of the two registry lemmas include `PartialFunding` (already pre-PQ), `ActiveKept`, `ActivationExitOrder`, `BalanceNotRaised`, `Invariants`, `PendingConsolidations`, `PendingTail`, `RegistryLifecycle`, `SyncCommitteeProvenance`, `ValidatorStep`, `DepartureQueue.Frames`, `DepartureQueue.Sites` and `RegisteredValidators`.
   The latter twelve require analysis of what each reads, not a common pre-PQ premise.
-- `processEffectiveBalanceUpdates_hysteresis`: success under `IncrementWithinUpwardBand` implies the same `Hysteresis after` only with the added `fork < .pq` premise.
-  An active, seatless compounding validator at 32 ETH effective and 40 ETH actual stays at 32 ETH, since its update cap is its effective balance; with a withdrawal maximum of 2048 ETH the old upper bound would require `40 <= 33.25` ETH (`Reserve.lean:135–140`, `Transition/EpochUpdates.lean:357–384`; a5f9).
+- **Historical, before `0272625d3`:** `processEffectiveBalanceUpdates_hysteresis` required `fork < .pq` because a seatless validator's update cap was its effective balance.
+  The ring uses the withdrawal cap at every fork, so success under `IncrementWithinUpwardBand` implies `Hysteresis after` without that restriction.
+  Superseded: see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
   `processEffectiveBalanceUpdates_updateHysteresisAt` uses the actual update cap for every fork.
   `UpdateHysteresisAt.epochTail`, `.setSlot` and `.upgradeToPq` preserve those bounds given them at input.
   In `EffectiveKept`, `hysteresis_of_epochTransition` feeds `hysteresis_of_advanceSlot`, `hysteresis_of_run_slot`, `hysteresis_of_crossing_slot` and `hysteresis_of_processSlots`; the transport check does not verify these callers.
@@ -3670,9 +3787,8 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
   `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name takes `fork < .pq`.
   From PQ it also takes the equal attesting-set reads of the epoch and `AttestingSetsInRange` on both states.
   `ForkActiveKept` alone does not carry it across the upgrade boundary.
-- The hysteresis theorems fail at PQ under a frozen cap.
-  `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
-  `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` also take `fork < .pq`, as the next section explains.
+- **Superseded:** see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
+  The frozen-cap failure and the six `fork < .pq` restrictions described here belong to the earlier seat-based model.
 - Branch `work/caspar/pq-effective-kept` `57500f4da`; independent GPT review pending.
 
 ### Fork-aware totals in reward and churn readers
@@ -4141,11 +4257,19 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - `PqEpochSupplyInputs.head` asks only what the supply proof reads: `OrbitHeadFit` and, for the previous set, `C ≤ scale · K` (9762).
   - One source per input: `PqEpochOpen` keeps its full `signers` and `head` and gains `fits : min … ≤ step.epochOrbit`; `PqEpochOpen.supplyInputs` projects the supply inputs from them. `PqEpochsOpen` and `ChainHolds.advanceSlotAcross_exists_ok` ask `PqEpochOpenAt` alone, and `PqEpochOpenAt.supplyOpen` builds `PqEpochSupplyOpenAt` from it. `ChainReaches` blocks still ask `PqEpochSupplyOpen`, since no `PqEpochOpen` is at hand there.
   - `ChainReaches` gains the `epochOrbit` parameter, and `of_chainReaches` takes `epochOrbitLe : epochOrbit ≤ step.epochOrbit`.
-- **Still open:** the inputs of `PqEpochSupplyInputs` (signers, head fits, `fits`); `RunBounded.of_processEpoch` and `processEpoch_supplyPotential_le` keep `pqSupply`/`pqRewards` as premises, which chains discharge. Retiring the reserve does not prove that the orbit adds nothing; the epoch orbit term now carries it.
+- **A checked arithmetic obstruction for the open PQ run supply bound (task [#124](https://github.com/ethlabs-org/pq-orbit-swarm/issues/124); cross-family review pending).**
+  `PqEpochSupplyOpenAt.counterexample_mainnet` (new, ChainHolds) takes three numerical bounds — a previous set of 20,971,520 candidates at the registry load of `RunStart.mainnet` with the `pqMainnet` step's load allowance, a base reward of `64 · 10^6` Gwei for a validator that holds the whole active stake of 10^12 Gwei, and 10,240 seats over the `min 2048` orbit — leaves `slack` unbounded, and checks that every witness with at least those bounds fails the arithmetic of `PqIssuanceFits`: the count form reaches 1,174,405,120,000,000 Gwei and the root form 217,692,196,700,160 Gwei, both past the epoch's allowance of `24,296,004,096 + 10,891,518,894,144` Gwei, and both only grow with each witness.
+  The check runs on the numbers alone: it shows neither a state that satisfies the facts of a chain, nor that the bounds are attained or reachable from genesis.
+  Derivability of `PqEpochSupplyOpenAt` from all chain-shape facts, and reachability, stay open; the scenario floors (r981, r1025a) remain the route that supplies the input.
+- **Still open:** the head fits and the `fits` input of `PqEpochSupplyInputs`; `RunBounded.of_processEpoch` and `processEpoch_supplyPotential_le` keep `pqSupply`/`pqRewards` as premises, which chains discharge. Retiring the reserve does not prove that the orbit adds nothing; the epoch orbit term now carries it.
+  The arithmetic obstruction of task [#124](https://github.com/ethlabs-org/pq-orbit-swarm/issues/124) above closes the `fits` input neither way.
   No reached counterexample is claimed.
 - **Readers:** RunStep, ChainHolds, Run, ChainRun, ChainBlock and DirectSafety/Includable, where `ReserveFree` becomes `PqEpochSupplyOpen` (R1, r839). Run and ChainRun read neither, since their advances end each epoch before PQ.
 
 ## The upward band of hysteresis fails at PQ, and a per-validator band replaces it
+
+**Superseded:** see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
+This section records the earlier seat-based frozen cap and its controls, not the ring's current update cap or theorem statements.
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`:
   - new `updateHysteresisAt_of_advanceSlot_of_exit`, `updateHysteresisAt_of_processSlots_of_exit` and `updateHysteresisAt_of_advanceSlotAcross_of_pq`;
@@ -4201,7 +4325,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   A validator outside the reserve at the input of the pending consolidations keeps its value.
   Each run-level theorem takes `Invariant` of its first state and gains the disjunct `Run.ReserveOn`: the validator is in the reserve at some state of the run.
   Each has an `_of_lt` corollary with the old statement and no `Invariant`, for runs that end before PQ.
-  The two `updateHysteresisAt` theorems take `fork < .pq`.
+  The two `updateHysteresisAt` theorems took `fork < .pq` in this historical version.
+  Superseded: see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
 - **Reason:** from PQ, `increase_frozen_effective_balance` (spec dd4341ea7) raises a reserve target of a consolidation.
 - **Evidence:**
   - Stage control `FrozenDriftControl`, kernel-checked on a constructed minimal PQ state that is not a run from genesis.
@@ -4591,7 +4716,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Before:** `Hysteresis.upgrade` concluded `Hysteresis after.state`, and `hysteresis_of_run_slot` concluded `Hysteresis last.state` for every slot from before PQ.
   `updateHysteresisAt_of_run_slot` concluded `UpdateHysteresisAt last.state i` at every position.
 - **After:** `Hysteresis.upgrade` concludes `HysteresisUnraised after.state`, whose upward band skips, from PQ, a validator with `capRaised`.
-  `hysteresis_of_run_slot` takes `unraised : .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, ¬ capRaised preset v` and still concludes `Hysteresis last.state`.
+  `hysteresis_of_run_slot` took `unraised : .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, ¬ capRaised preset v` and concluded `Hysteresis last.state`.
+  Superseded: `unraised` is now guarded by `middle.fork < .pq →`; see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
   `updateHysteresisAt_of_run_slot` gives the band at each position whose validator has not had its cap raised, and the downward band at every position.
   Before PQ nothing changes, and the two readers (QuorumDrift, PreviousEpochRise) discharge `unraised` from their own `fork < .pq`.
 - **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance) reads the cap from bytes 1 and 2 of compounding credentials from PQ.
