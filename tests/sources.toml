@@ -55,9 +55,19 @@ directories = ["tests/consensus/pq"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
-[repositories."ethlabs-org/consensus-specs (builder entry and current PQ SSZ layout)"]
+# The PQ presets that a Python test reads as values.
+# No vector directory comes from these commits.
+[repositories."ethlabs-org/consensus-specs (current PQ presets)"]
 commit = "bda788d4083c74cf06d86acf4c46eed105f319e9"
-directories = ["tests/consensus/pq"]
+directories = []
+
+[repositories."ethlabs-org/consensus-specs (PQ subnets per node)"]
+commit = "2536cc1d6fef7ca4184b03874f0fb2e52011af11"
+directories = []
+
+[repositories."ethlabs-org/consensus-specs (PQ attestation limit)"]
+commit = "a76ac920db5d38bef7c8088e4d90e5e00ff9544f"
+directories = []
 
 # The PQ mainnet preset with the payload committee at 32, which a Python test reads as a value.
 # No vector directory comes from this commit.
