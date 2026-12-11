@@ -100,8 +100,7 @@ private theorem hasCodes_entered {message : Message fork} {state entry : Transac
     (HasCodes state → HasCodes entry) ∧ (HasPreCodes state → HasPreCodes entry) := by
   have start : (HasCodes state → HasCodes (startState fork message state)) ∧
       (HasPreCodes state → HasPreCodes (startState fork message state)) := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact ⟨hasCodes_touchAccount _, hasPreCodes_touchAccount _⟩
     · exact ⟨fun h => h, fun h => h⟩
   rcases h with ⟨-, rfl, -⟩ | ⟨-, moved, -⟩
@@ -121,13 +120,10 @@ private theorem hasCodes_prepareCreation {state prepared : TransactionState} {ad
         HasPreCodes ((state.destroyStorage address).markAccountCreated address)) :=
     ⟨hasCodes_of_getCode (fun _ => rfl) fun _ => .inl rfl,
       hasPreCodes_of_getCode (fun _ => rfl) rfl⟩
-  unfold prepareCreation at h
-  split at h
-  · have hn := Base.mapError_ok_iff.mp h
-    exact ⟨fun h => hasCodes_incrementNonce hn (marked.1 h),
+  rcases prepareCreation_eq_ok h with ⟨-, hn⟩ | ⟨-, rfl⟩
+  · exact ⟨fun h => hasCodes_incrementNonce hn (marked.1 h),
       fun h => hasPreCodes_modifyState hn (marked.2 h)⟩
-  · cases h
-    exact marked
+  · exact marked
 
 omit [GasMeter Meter] in
 /-- A rollback to a snapshot of the same block keeps the block and the codes of the snapshot.
@@ -167,15 +163,14 @@ theorem processMessage_hasCodes [LawfulGasMeter Meter] (n : Nat) :
   have keeps := (stepRules_hasCodes (fork := fork) (Meter := Meter)).processMessage
     (M := fun _ state _ _ ended => ended.state.parent = state.parent ∧
       (HasCodes state → HasCodes ended.state) ∧ (HasPreCodes state → HasPreCodes ended.state))
-    (fun {message state _ _ _ _ _} hentry hrun => by
+    (fun {message state _ _ _ _ ended} hentry hrun => by
       obtain ⟨codes, preCodes⟩ := hasCodes_entered hentry
       have parent := hrun.1.trans (parent_entered hentry)
-      unfold rollbackOnError
-      split
-      · exact hasCodes_rollback parent (.inl rfl) (fun h => hrun.2.1 (codes h))
-          (fun h => hrun.2.2 (preCodes h))
-      · exact hasCodes_rollback parent (.inr rfl) (fun h => hrun.2.1 (codes h))
-          (fun h => hrun.2.2 (preCodes h)))
+      refine hasCodes_rollback parent ?_ (fun h => hrun.2.1 (codes h))
+        (fun h => hrun.2.2 (preCodes h))
+      rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
+      · exact .inl rfl
+      · exact .inr rfl)
     (fun {message state _ _ _ _ _} hp hm hd => by
       obtain ⟨codes, preCodes⟩ := hasCodes_prepareCreation hp
       have parent := hm.1.trans (parent_prepareCreation hp)

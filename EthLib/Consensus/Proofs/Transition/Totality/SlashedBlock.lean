@@ -194,7 +194,7 @@ private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount = .ok t) :
     t.slashings = s.slashings := by
-  obtain ⟨_, _, _, _, _, rfl, -⟩ := addValidatorToRegistry_ok ok
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok ok
   rfl
 
 private theorem same_deposit {s t : BeaconState preset fork} {before : fork < .hegota}
@@ -223,8 +223,7 @@ private theorem same_attestation {s t : BeaconState preset fork}
     have flagged : (setEpochParticipation s
         (attestation.data.target.epoch == getCurrentEpoch s) run.updated).slashings =
           s.slashings := by
-      unfold setEpochParticipation
-      split <;> rfl
+      rw [setEpochParticipation_eq]
     have raised := (same_increase run.raisedOk).trans flagged
     rw [run.result_writes]
     exact raised

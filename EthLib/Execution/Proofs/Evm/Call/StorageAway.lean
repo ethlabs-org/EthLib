@@ -86,11 +86,9 @@ theorem sameOutside_prepareCreation {target : Address} {tx tx' : TransactionStat
   have wipe : SameOutside [target] tx ((tx.destroyStorage target).markAccountCreated target) :=
     ((sameOutside_destroyStorage tx target).trans (sameOutside_markAccountCreated _ target)).mono
       (by simp)
-  unfold prepareCreation at h
-  split at h
-  · exact (wipe.trans (sameOutside_incrementNonce (Base.mapError_ok_iff.mp h))).mono (by simp)
-  · cases h
-    exact wipe
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · exact (wipe.trans (sameOutside_incrementNonce h)).mono (by simp)
+  · exact wipe
 
 /-- The state that a message enters keeps the storage of `address`, or wipes an empty account.
 
@@ -101,16 +99,13 @@ theorem keptOrWipedEmpty_entered {message : Message fork} {state entry : Transac
     (funded : SenderHasNonce address message state) : KeptOrWipedEmpty address state entry := by
   -- Before Paris, the message gives its target the empty account, which reads as no account.
   have hacc : (startState fork message state).getAccount address = state.getAccount address := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · by_cases ht : address = message.currentTarget
       · rw [ht]
         exact getAccount_touchAccount_self state _
       · exact getAccount_touchAccount ht
-    · rfl
   have start : KeptOrWipedEmpty address state (startState fork message state) := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact keptOrWipedEmpty_touchAccount _
     · exact .refl _ _
   rcases h with ⟨-, rfl, -⟩ | ⟨⟨ht, hv⟩, moved, -⟩
@@ -244,8 +239,7 @@ theorem RunBurns.keptOrWipedEmpty {start : BurnStart fork Meter} {ended : Evm fo
     rw [hsub] at hrun
     rw [(createdAccounts_rollbackOnError state ended).2]
     refine ⟨?_, hrun.2⟩
-    unfold rollbackOnError
-    split
+    rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
     · -- A call that fails gives back the state it was sent from.
       exact .of_sameOutside (sameOutside_restoreTxState parent) List.not_mem_nil
     · exact hentry.trans hrun.1

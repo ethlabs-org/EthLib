@@ -585,7 +585,7 @@ private theorem add_facts {s t : BeaconState preset fork} {key : Cryptography.Bl
     t.slashings = s.slashings ∧ t.pendingDeposits = s.pendingDeposits ∧
       balanceSum t ≤ balanceSum s + amount.toNat := by
   have sum := balanceSum_addValidatorToRegistry_le ok
-  obtain ⟨_, _, _, _, _, rfl, -⟩ := addValidatorToRegistry_ok ok
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok ok
   exact ⟨rfl, rfl, sum⟩
 
 /-- A deposit of a block raises the supply by at most its amount. -/
@@ -838,10 +838,10 @@ theorem flagsBelow_add {s t : BeaconState preset fork} {key : Cryptography.Bls.B
     (ok : addValidatorToRegistry s key credentials amount = .ok t) :
     ParticipationKeptBelow s t := by
   intro altair j inside
-  obtain ⟨_, _, _, _, _, rfl, -, -, written⟩ := addValidatorToRegistry_ok ok
+  obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok ok
   have apart : j ≠ s.validators.data.size := by omega
-  exact ⟨by simpa [apart] using (written altair j).2.1,
-    by simpa [apart] using (written altair j).2.2.1⟩
+  exact ⟨by simpa [apart] using run.previousOk altair j,
+    by simpa [apart] using run.currentOk altair j⟩
 
 /-- A deposit of a block keeps the flags below the size of the registry. -/
 theorem flagsBelow_deposit {s t : BeaconState preset fork} {before : fork < .hegota}
@@ -1241,8 +1241,8 @@ private theorem rise_attestation (altair : .altair ≤ fork) {first s t : Beacon
       (attestation.data.target.epoch == getCurrentEpoch s) run.updated) = supply s ∧
       (setEpochParticipation s (attestation.data.target.epoch == getCurrentEpoch s)
         run.updated).slashings = s.slashings := by
-    unfold setEpochParticipation
-    split <;> exact ⟨rfl, rfl⟩
+    rw [setEpochParticipation_eq]
+    exact ⟨rfl, rfl⟩
   have moved : run.numerator.toNat + potential altair first perIncrement.toNat s ≤
       potential altair first perIncrement.toNat run.result := by
     simp only [potential_eq]
@@ -1790,8 +1790,7 @@ private theorem attestation_slashings {s t : BeaconState preset fork} {parentSlo
       rw [run.result_writes]
     rw [last, (increase_facts run.raisedOk).1]
     -- Writing the flags keeps the slashings.
-    unfold setEpochParticipation
-    split <;> rfl
+    rw [setEpochParticipation_eq]
   · obtain ⟨_, _, _, _, _, recorded, _⟩ := processAttestation_records (Nat.lt_of_not_le altair) ok
     have kept := recordPendingAttestation_ok recorded
     split at kept

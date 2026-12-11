@@ -212,13 +212,11 @@ theorem stepRules_createsFresh :
 private theorem noNewCode_startState (message : Message fork) (state : TransactionState) :
     NoNewCode state (startState fork message state) := by
   refine .of_getAccount (createdAccounts_startState message state) fun address => ?_
-  unfold startState
-  split
+  rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
   · by_cases hne : address = message.currentTarget
     · subst hne
       exact TransactionState.getAccount_touchAccount_self _ _
     · exact TransactionState.getAccount_touchAccount hne
-  · rfl
 
 /-- The state that a message enters creates nothing from the state it is sent from.
 
@@ -248,14 +246,12 @@ theorem createsFresh_rollbackOnError {message : Message fork} {state entry : Tra
   refine ⟨hn, hp, fun x hx => hc ▸ h.created x hx, fun x hx hnot => h.fresh x (hc ▸ hx) hnot,
     fun x hx hcode => ?_, fun x hx hcode => ?_⟩
   · rw [hc] at hx
-    unfold rollbackOnError
-    split
+    rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
     · unfold TransactionState.getAccount
       rw [TransactionState.getAccountOptional_restoreTxState h.parent]
       exact hcode
     · exact h.code x hx hcode
-  · unfold rollbackOnError at hcode
-    split at hcode
+  · rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr] at hcode
     · unfold TransactionState.getAccount at hcode
       rw [TransactionState.getAccountOptional_restoreTxState h.parent] at hcode
       exact hcode
@@ -268,14 +264,11 @@ private theorem prepareCreation_eq {state prepared : TransactionState} {address 
     (hp : prepareCreation fork state address = .ok prepared) :
     prepared.createdAccounts = state.createdAccounts.insert address ∧
       ∀ other, other ≠ address → prepared.getAccount other = state.getAccount other := by
-  unfold prepareCreation at hp
-  split at hp
-  · have h := Base.mapError_ok_iff.mp hp
-    obtain ⟨_, -, -, hother⟩ := TransactionState.modifyState_eq_ok h
+  rcases prepareCreation_eq_ok hp with ⟨-, h⟩ | ⟨-, rfl⟩
+  · obtain ⟨_, -, -, hother⟩ := TransactionState.modifyState_eq_ok h
     exact ⟨TransactionState.createdAccounts_modifyState h,
       fun other hne => (hother other hne).trans rfl⟩
-  · cases hp
-    exact ⟨rfl, fun _ _ => rfl⟩
+  · exact ⟨rfl, fun _ _ => rfl⟩
 
 /-- A preparation of a creation creates only its own address.
 

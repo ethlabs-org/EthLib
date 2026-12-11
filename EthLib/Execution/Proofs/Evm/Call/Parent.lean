@@ -33,11 +33,9 @@ theorem parent_selfdestructTransfer {tx tx' : TransactionState} {originator bene
 /-- A successful preparation of a creation keeps the block of the state. -/
 theorem parent_prepareCreation {tx tx' : TransactionState} {address : Address}
     (h : prepareCreation fork tx address = .ok tx') : tx'.parent = tx.parent := by
-  unfold prepareCreation at h
-  split at h
-  · exact (TransactionState.parent_incrementNonce (Base.mapError_ok_iff.mp h) :)
-  · cases h
-    rfl
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · exact (TransactionState.parent_incrementNonce h :)
+  · rfl
 
 omit [GasMeter Meter] in
 /-- The end of a successful SELFDESTRUCT keeps the block of the state. -/
@@ -112,10 +110,8 @@ theorem parent_depositCode {snapshot : TransactionState} {evm after : Evm fork M
 /-- The state that a message starts its frame from has the block of the state it is sent from. -/
 theorem parent_startState (message : Message fork) (state : TransactionState) :
     (startState fork message state).parent = state.parent := by
-  unfold startState
-  split
+  rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
   · exact TransactionState.parent_touchAccount _ _
-  · rfl
 
 /-- The state that a message enters has the block of the state it is sent from. -/
 theorem parent_entered {message : Message fork} {state entry : TransactionState}
@@ -200,12 +196,10 @@ theorem processMessage_reads_of_error [LawfulGasMeter Meter] {message : Message 
   have hp := parent_processMessage h
   obtain ⟨last, hl⟩ := exists_rollbackOnError_processMessage h
   rw [hl] at herr hp ⊢
-  unfold rollbackOnError at herr hp ⊢
-  split at herr
-  · simp only [‹last.error.isSome = true›, ↓reduceIte] at hp ⊢
-    -- A rollback to a snapshot of the same block gives back the snapshot, code included.
-    exact TransactionState.readsAs_restoreTxState hp
-  · exact absurd herr ‹_›
+  rcases rollbackOnError_cases state last with ⟨-, hr⟩ | ⟨hn, hr⟩ <;> rw [hr] at herr hp ⊢
+  -- A rollback to a snapshot of the same block gives back the snapshot, code included.
+  · exact TransactionState.readsAs_restoreTxState hp
+  · simp [hn] at herr
 
 /-- A call that ends with an error reads as the state it is sent from, at every address.
 

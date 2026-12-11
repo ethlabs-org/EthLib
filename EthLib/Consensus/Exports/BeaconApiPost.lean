@@ -199,6 +199,7 @@ def emptySources {preset : Preset} {fork : Fork} (setup : Cryptography.Kzg.Trust
   powBlock _ := none
   blobsAndProofs _ := some (#[], #[])
   columns _ := some #[]
+  sampled _ := []
   setup
   inclusionListSatisfied _ _ := true
 
@@ -225,8 +226,9 @@ def apiPostOf (blockHashOf : {preset : Preset} → {fork : Fork} → BlockHashOf
     anchorState anchorBlock blocks finalized
   let setup ← toResult "fork choice" ((embeddedSetup ()).mapError ForkChoiceError.kzg)
   let sources := emptySources setup
-  -- The execution layer accepts every payload, so no block is optimistic.
-  let optimistic : Root → Bool := fun _ => false
+  -- The execution layer accepts every payload, so the store holds no optimistic root.
+  let optimistic : OptimisticStore preset fork :=
+    { optimisticRoots := [], head := default, blocks := ∅ }
   let mut store := store
   let mut statuses := statuses
   let mut seen : Seen := {}

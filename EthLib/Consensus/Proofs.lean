@@ -55,6 +55,7 @@ public import EthLib.Consensus.Proofs.Builders
 public import EthLib.Consensus.Proofs.Churn
 public import EthLib.Consensus.Proofs.ChurnReservations
 public import EthLib.Consensus.Proofs.DirectSafety.ActiveSetChange
+public import EthLib.Consensus.Proofs.DirectSafety.ActiveSetPeriod
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.BoundMono
 public import EthLib.Consensus.Proofs.DirectSafety.AprioriFork
@@ -80,6 +81,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
 public import EthLib.Consensus.Proofs.DirectSafety.LeakBudget
 public import EthLib.Consensus.Proofs.DirectSafety.LossBudgetFork
 public import EthLib.Consensus.Proofs.DirectSafety.LeakFloor
+public import EthLib.Consensus.Proofs.DirectSafety.PayloadAttestationCalls
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 public import EthLib.Consensus.Proofs.DirectSafety.DepositProofOfPossession
 public import EthLib.Consensus.Proofs.DirectSafety.RiseBudget
@@ -93,9 +95,11 @@ public import EthLib.Consensus.Proofs.DirectSafety.SignedForgeryStep
 public import EthLib.Consensus.Proofs.DirectSafety.Signatures
 public import EthLib.Consensus.Proofs.DirectSafety.SourceSafety
 public import EthLib.Consensus.Proofs.DirectSafety.SourceWindows
+public import EthLib.Consensus.Proofs.DirectSafety.SyncAggregateCalls
 public import EthLib.Consensus.Proofs.DirectSafety.WeakSubjectivity
 public import EthLib.Consensus.Proofs.KeymanagerApi.BuilderConfig
 public import EthLib.Consensus.Proofs.KeymanagerApi.DeleteKeys
+public import EthLib.Consensus.Proofs.KeymanagerApi.Disjoint
 public import EthLib.Consensus.Proofs.KeymanagerApi.Keyed
 public import EthLib.Consensus.Proofs.KeymanagerApi.LocalKeys
 public import EthLib.Consensus.Proofs.KeymanagerApi.Move

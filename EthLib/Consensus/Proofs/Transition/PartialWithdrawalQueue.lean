@@ -168,7 +168,7 @@ theorem addValidator_departureQueues {fork : Fork} {s t : BeaconState preset for
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  obtain ⟨_, _, _, _, _, rfl, -⟩ := addValidatorToRegistry_ok ok
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok ok
   rfl
 
 /-- Applying a deposit keeps both departure queues. -/
@@ -214,8 +214,8 @@ theorem attestation_departureQueues {fork : Fork} {s t : BeaconState preset fork
     rw [run.result_writes]
     rfl
   rw [last, departureQueues_increase electra run.raisedOk]
-  unfold setEpochParticipation
-  split <;> rfl
+  rw [setEpochParticipation_eq]
+  rfl
 
 /-- Changing withdrawal credentials leaves both departure queues unchanged. -/
 theorem credentials_departureQueues {fork : Fork} {s t : BeaconState preset fork}

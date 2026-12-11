@@ -182,23 +182,17 @@ theorem settledLe_selfdestructTransfer {tx tx' : TransactionState}
 /-- A successful preparation of a creation keeps every settled account. -/
 theorem settledLe_prepareCreation {tx tx' : TransactionState} {address : Address}
     (h : prepareCreation fork tx address = .ok tx') : SettledLe fork tx tx' := by
-  unfold prepareCreation at h
   have h0 : SettledLe fork tx ((tx.destroyStorage address).markAccountCreated address) :=
     SettledLe.of_getAccountOptional fun _ => rfl
-  split at h
-  · exact h0.trans (settledLe_incrementNonce (Base.mapError_ok_iff.mp h))
-  · cases h
-    exact h0
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · exact h0.trans (settledLe_incrementNonce h)
+  · exact h0
 
 /-- From Spurious Dragon, a successful preparation of a creation gives the new address a nonce. -/
 theorem nonce_ne_zero_prepareCreation {tx tx' : TransactionState} {address : Address}
     (h : prepareCreation fork tx address = .ok tx') (hfork : .spuriousDragon ≤ fork) :
-    (tx'.getAccount address).nonce ≠ 0 := by
-  unfold prepareCreation at h
-  split at h
-  · rw [(TransactionState.getAccount_incrementNonce (Base.mapError_ok_iff.mp h)).1]
-    exact Nat.succ_ne_zero _
-  · contradiction
+    (tx'.getAccount address).nonce ≠ 0 :=
+  Nat.pos_iff_ne_zero.mp (nonce_prepareCreation hfork h)
 
 omit [GasMeter Meter] in
 /-- The end of a successful SELFDESTRUCT keeps every settled account. -/
@@ -248,8 +242,7 @@ private def CallSettled (message : Message fork) (state : TransactionState) (sub
 /-- The state that a message starts its frame from keeps every settled account. -/
 theorem settledLe_startState (message : Message fork) (state : TransactionState) :
     SettledLe fork state (startState fork message state) := by
-  unfold startState
-  split
+  rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
   · exact settledLe_touchAccount _ _
   · exact SettledLe.refl _
 
@@ -318,12 +311,10 @@ private theorem processMessage_settled_induction [LawfulGasMeter Meter] (n : Nat
     -- A frame that fails rolls back to its snapshot.
     --
     -- There, every settled account of its start is settled.
-    · unfold rollbackOnError
-      split
+    · rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
       · exact settledLe_restoreTxState hpar
       · exact hs0.trans hs
-    · unfold rollbackOnError
-      split
+    · rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
       · exact nonceLe_restoreTxState hpar
       · exact hn0.trans hn
   · intro message state prepared substate meter evm after hprep hmcall hdep

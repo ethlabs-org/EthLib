@@ -264,8 +264,7 @@ theorem keepsCodeOrigin_entered {message : Message fork}
     (hentry : Entered fork message state substate entry entrySubstate) :
     KeepsCodeOrigin state entry := by
   have hstart : KeepsCodeOrigin state (startState fork message state) := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact .touchAccount state message.currentTarget
     · exact .refl state
   rcases hentry with ⟨-, rfl, -⟩ | ⟨-, hm, -⟩
@@ -276,8 +275,7 @@ theorem keepsCodeOrigin_entered {message : Message fork}
 private theorem keepsCodeOrigin_rollbackOnError {snapshot : TransactionState}
     {ended : Evm fork Meter} (hk : KeepsCodeOrigin snapshot ended.state) :
     KeepsCodeOrigin snapshot (rollbackOnError snapshot ended).state := by
-  unfold rollbackOnError
-  split
+  rcases rollbackOnError_cases snapshot ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
   -- A rollback restores a snapshot with the same block.
   · exact .restoreTxState hk.1
   · exact hk
@@ -289,11 +287,9 @@ theorem keepsCodeOrigin_prepareCreation {state prepared : TransactionState}
   have hwipe :
       KeepsCodeOrigin state ((state.destroyStorage address).markAccountCreated address) :=
     ⟨rfl, fun _ hc => hc, fun _ => .inr (.inr rfl)⟩
-  unfold prepareCreation at hp
-  split at hp
-  · exact hwipe.trans (.incrementNonce (Base.mapError_ok_iff.mp hp))
-  · cases hp
-    exact hwipe
+  rcases prepareCreation_eq_ok hp with ⟨-, hp⟩ | ⟨-, rfl⟩
+  · exact hwipe.trans (.incrementNonce hp)
+  · exact hwipe
 
 /-- A deposit of code keeps the origin of the code hashes of the state before the creation. -/
 private theorem keepsCodeOrigin_depositCode {state prepared : TransactionState}

@@ -51,11 +51,9 @@ theorem keptOrWiped_prepareCreation {address target : Address} {tx tx' : Transac
     (h : prepareCreation fork tx target = .ok tx') : KeptOrWiped address tx tx' := by
   have wipe : KeptOrWiped address tx ((tx.destroyStorage target).markAccountCreated target) :=
     (keptOrWiped_destroyStorage target).trans (.of_eq fun _ => rfl)
-  unfold prepareCreation at h
-  split at h
-  · exact wipe.trans (keptOrWiped_incrementNonce (Base.mapError_ok_iff.mp h))
-  · cases h
-    exact wipe
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
+  · exact wipe.trans (keptOrWiped_incrementNonce h)
+  · exact wipe
 
 /-- The state that a message enters keeps or wipes every storage of the state it is sent from. -/
 theorem keptOrWiped_entered {address : Address} {message : Message fork}
@@ -63,8 +61,7 @@ theorem keptOrWiped_entered {address : Address} {message : Message fork}
     (h : Entered fork message state substate entry entrySubstate) :
     KeptOrWiped address state entry := by
   have start : KeptOrWiped address state (startState fork message state) := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact keptOrWiped_touchAccount _
     · exact .refl _ _
   rcases h with ⟨-, rfl, -⟩ | ⟨-, moved, -⟩
@@ -204,8 +201,7 @@ theorem readRel_processMessage_induction (address : Address) (n : Nat) :
     have hparent : ended.state.parent = state.parent := hp.trans (parent_entered hentry)
     refine ⟨(parent_rollbackOnError state ended).trans hparent,
       (hle.trans hrl).trans (readsLe_rollbackOnError _ _), ?_⟩
-    unfold rollbackOnError
-    split
+    rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
     · exact .inl (.of_eq fun key => getStorage_restoreTxState hparent address key)
     · exact .of_keptOrWiped (keptOrWiped_entered hentry) hkr
   · -- A creation wipes the storage of its account, runs its init code, then deposits the code.

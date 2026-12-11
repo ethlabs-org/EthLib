@@ -778,7 +778,7 @@ private theorem Plain.add {a b : BeaconState preset fork} {key : Cryptography.Bl
   have shape : b.slot = a.slot ∧ b.earliestExitEpoch = a.earliestExitEpoch ∧
       b.earliestConsolidationEpoch = a.earliestConsolidationEpoch ∧
       b.exitBalanceToConsume = a.exitBalanceToConsume := by
-    obtain ⟨_, _, _, _, _, rfl, -⟩ := addValidatorToRegistry_ok ok
+    obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok ok
     exact ⟨rfl, rfl, rfl, rfl⟩
   refine ⟨shape.1, ⟨[((getValidatorFromDeposit preset fork key credentials amount).exitEpoch,
     (getValidatorFromDeposit preset fork key credentials amount).effectiveBalance)],
@@ -831,8 +831,8 @@ private theorem Plain.attestation {a b : BeaconState preset fork}
     obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
     have flagged : Plain a (setEpochParticipation a
         (attestation.data.target.epoch == getCurrentEpoch a) run.updated) := by
-      unfold setEpochParticipation
-      split <;> exact Plain.of_validators
+      rw [setEpochParticipation_eq]
+      exact Plain.of_validators
     have raised := flagged.trans (Plain.increase run.raisedOk)
     rw [run.result_writes]
     exact raised.trans Plain.of_validators

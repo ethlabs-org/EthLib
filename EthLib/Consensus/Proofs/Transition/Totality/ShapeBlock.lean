@@ -496,8 +496,8 @@ private theorem kept_attestation {attestation : Attestation preset fork} {parent
     obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
     have flagged : BlockKept s (setEpochParticipation s
         (attestation.data.target.epoch == getCurrentEpoch s) run.updated) := by
-      unfold setEpochParticipation
-      split <;> exact BlockKept.of_eq
+      rw [setEpochParticipation_eq]
+      exact BlockKept.of_eq
     have raised := flagged.trans (Kept.increase run.raisedOk).kept
     rw [run.result_writes]
     exact raised.trans BlockKept.of_eq
@@ -513,10 +513,10 @@ private theorem kept_attestation {attestation : Attestation preset fork} {parent
 private theorem kept_addValidator {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
     {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount = .ok t) :
     BlockKept s t := by
-  obtain ⟨_, _, _, _, _, rfl, -, -, written⟩ := addValidatorToRegistry_ok ok
+  obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok ok
   refine ⟨rfl, rfl, rfl, fun altair i => ?_⟩
   simp only
-  rw [(written altair i).2.2.2]
+  rw [run.scoresOk altair i]
   split
   · exact .inr rfl
   · exact .inl rfl
