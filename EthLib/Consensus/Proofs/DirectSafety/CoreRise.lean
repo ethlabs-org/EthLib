@@ -14,16 +14,19 @@ Its gain charges every effective-balance rise of a voter that stays in the core,
 Over a window it is a total, as `fall` is.
 
 Four sources raise a voter's effective balance at PQ:
-1. rewards: the flag rewards of each epoch pass (`replayRewards_credits_le_pq`, weight 56 over
-   the previous attesting set, r1021) and the proposer's share of included attestations;
-2. hysteresis rounding: an effective balance lags its balance by less than the upward band,
-   `INC * HYSTERESIS_UPWARD_MULTIPLIER / HYSTERESIS_QUOTIENT`, once per key;
-3. top-up deposits, which the deposit churn bounds;
-4. consolidation inflow, which the consolidation queue books at most one epoch of capacity plus
-   one validator into each epoch (r1025a).
+1. rewards: the flag rewards of each epoch pass and the proposer's share of attestations.
+   `replayRewards_credits_le_pq` weighs them 56 over the previous attesting set (r1021).
+2. hysteresis rounding, once per key.
+   An effective balance lags its balance by less than the upward band.
+   The band is `INC * HYSTERESIS_UPWARD_MULTIPLIER / HYSTERESIS_QUOTIENT`.
+3. top-up deposits, which the deposit churn bounds.
+4. consolidation inflow.
+   The consolidation queue books at most one epoch of capacity and one validator per epoch.
+   This is r1025a.
 
-The source of a consolidation loses what its target gains, but the loss side charges that loss
-separately, so nothing cancels.
+The source of a consolidation loses what its target gains.
+
+The loss side charges that loss separately, so nothing cancels.
 
 This file states the reserve and carries a bound charged at an update to the source's weights.
 -/
@@ -36,8 +39,9 @@ open Base Uint64 Models
 
 variable {preset : Preset} {fork : Fork}
 
-/-- An assumption on the runs from a source: its window voters gain at most `rise` of effective
-balance by each update up to `high`.
+/-- An assumption on the runs from a source: its window voters gain little effective balance.
+
+They gain at most `rise` by each update up to `high`.
 
 It is the mirror of `RunUpdateFallUpTo`, a total over the window. -/
 def RunUpdateRiseUpTo (config : Config) (checks : SignatureChecks)
@@ -58,13 +62,17 @@ theorem UpdateInputUpTo.stake_le_add_rise {config : Config} {checks : SignatureC
 
 /-! ## The rise per key
 
-Gain charges entrants, and the boundary charges the voters that leave the core. Both read the
-weights of a later reached state, while their bounds hold at the weights of the update that adds
-or removes the voter.
+Gain charges entrants, and the boundary charges the voters that leave the core.
 
-So the charge is each key's rise from that update, or from a reached state, to a later reached
-state. Every key it charges at a reached state lies in a core that the state reads, so the cap
-reads only those keys, and their caps sum once over a window. -/
+Both read the weights of a later reached state.
+
+Their bounds hold at the weights of the update that adds or removes the voter.
+
+So the charge is each key's rise from that update, or a reached state, to a later reached state.
+
+Every key it charges at a reached state lies in a core that the state reads.
+
+So the cap reads only those keys, and their caps sum once over a window. -/
 
 /-- A state that a run from the source reaches by the epoch `high + 1`. -/
 def ReachedUpTo (config : Config) (checks : SignatureChecks)
@@ -72,8 +80,9 @@ def ReachedUpTo (config : Config) (checks : SignatureChecks)
   Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) ∧
     (getCurrentEpoch state).toNat ≤ high + 1
 
-/-- An update input by `high`, as in `UpdateInputUpTo`, and a state `later` that a run reaches
-from the end of the update's slot, by the epoch `high + 1`. -/
+/-- An update input by `high`, as in `UpdateInputUpTo`, and a later state.
+
+A run reaches `later` from the end of the update's slot, by the epoch `high + 1`. -/
 def UpdateInputBeforeUpTo (config : Config) (checks : SignatureChecks)
     (source update later : BeaconState preset fork) (high : ℕ) : Prop :=
   ∃ (state : BeaconState preset fork) (slotRun : AdvanceSlotRun config checks state) (next : _),
@@ -105,8 +114,11 @@ def CoreKeyAt (y : BeaconState preset fork) (v : ValidatorIndex) : Prop :=
 
 /-- An assumption on the runs from a source: no core key gains more than its `riseOf`.
 
-It caps each key of a core that the later state reads. The rise runs from an update input by
-`high`, or from a reached state, to a state reached later by the epoch `high + 1`. -/
+It caps each key of a core that the later state reads.
+
+The rise runs from an update input by `high`, or from a reached state.
+
+It runs to a state reached later by the epoch `high + 1`. -/
 def RunKeyRiseUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (riseOf : ValidatorIndex → ℕ) : Prop :=
   (∀ start later, ReachedUpTo config checks source start high →
@@ -116,8 +128,9 @@ def RunKeyRiseUpTo (config : Config) (checks : SignatureChecks)
   (∀ update later, UpdateInputBeforeUpTo config checks source update later high →
     ∀ v, CoreKeyAt later v → effectiveBalanceNat later v - effectiveBalanceNat update v ≤ riseOf v)
 
-/-- A cap per key of total mass `m` on the keys that satisfy `P`: every set of such keys sums
-to at most `m`. -/
+/-- A cap per key of total mass `m` on the keys that satisfy `P`.
+
+Every set of such keys sums to at most `m`. -/
 def KeyMassOn (P : ValidatorIndex → Prop) (f : ValidatorIndex → ℕ) (m : ℕ) : Prop :=
   ∀ T : Finset ValidatorIndex, (∀ v ∈ T, P v) → ∑ v ∈ T, f v ≤ m
 
@@ -128,8 +141,9 @@ private theorem stake_le_add_caps {w w' f : ValidatorIndex → ℕ} {S : Finset 
   rw [← Finset.sum_add_distrib]
   exact Finset.sum_le_sum fun v member => by have := cap v member; omega
 
-/-- A set of core keys of a later reached state weighs there at most its weight at a reached
-state plus its caps. -/
+/-- A set of core keys of a later reached state weighs there little more than earlier.
+
+It weighs at most its weight at a reached state plus its caps. -/
 theorem RunKeyRiseUpTo.stake_le {config : Config} {checks : SignatureChecks}
     {source start later : BeaconState preset fork} {high : ℕ} {riseOf : ValidatorIndex → ℕ}
     (rises : RunKeyRiseUpTo config checks source high riseOf)
@@ -141,8 +155,9 @@ theorem RunKeyRiseUpTo.stake_le {config : Config} {checks : SignatureChecks}
       stake (effectiveBalanceNat start) S + ∑ v ∈ S, riseOf v :=
   stake_le_add_caps fun v member => rises.1 start later reached run within v (cored v member)
 
-/-- A set of core keys of a later reached state weighs there at most its weight at an update
-input plus its caps. -/
+/-- A set of core keys of a later reached state weighs there little more than at an update.
+
+It weighs at most its weight at an update input plus its caps. -/
 theorem RunKeyRiseUpTo.stake_le_update {config : Config} {checks : SignatureChecks}
     {source update later : BeaconState preset fork} {high : ℕ} {riseOf : ValidatorIndex → ℕ}
     (rises : RunKeyRiseUpTo config checks source high riseOf)
