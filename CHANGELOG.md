@@ -12,6 +12,9 @@ Not yet released.
 - In Lean, `Run.headerCallList` (new, `Consensus/Proofs/DirectSafety/HeaderCalls.lean`) lists the header calls of a run by replaying each of its blocks up to its operations (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Run.mem_headerCallList` (new, same file) shows that each header call of the run is in the list, so the header calls of a run are finite.
   `Run.length_headerCallList_le` (new, same file) bounds the list by `2 * MAX_PROPOSER_SLASHINGS` calls for each block of the run.
+  `Run.stepList` (new, `Consensus/Proofs/Transition/Trace.lean`) lists the values that a function of the steps gives at each step of a run.
+  Its lemmas cover two runs in sequence, membership and length.
+  `Run.headerCallList` and `Run.aggregateCallList` are both instances of it, and the lemmas of each follow from those of `Run.stepList`.
   `DirectSafety.twoRunsFailProbability_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedForgeryStep.lean`) discharges the list premise of the header-call bound with that list.
   It assumes a bound `B` on the blocks of the shared, left and right runs of the forger's output, each block counted once.
   No existing statement changes.
