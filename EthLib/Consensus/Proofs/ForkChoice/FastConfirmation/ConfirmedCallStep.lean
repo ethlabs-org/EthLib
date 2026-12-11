@@ -758,7 +758,8 @@ theorem Execution.observedRestart_covers_or_evidence
       genesis pre heldEarly enough terminal).resolve_right keys)
     ((e.crossStoreFinality_or_evidence anchored start anchorSlot anchorBoundary slots
         bounded roots
-      absent parameters genesis pre heldEarly enough terminal).resolve_right keys) calls nBound slotOk replaces
+      absent parameters genesis pre heldEarly enough terminal
+      ).resolve_right keys) calls nBound slotOk replaces
 
 /-- At a call that replaces its base, the observed justified checkpoint covers honest heads.
 
@@ -963,7 +964,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   -- Each store's finalized checkpoint is on the chain of each justified one, or evidence holds.
   rcases (e.crossStoreFinality_or_evidence anchored start anchorSlot anchorBoundary
       slots bounded
-      roots absent parameters genesis pre heldEarly enough terminal).resolve_right keys with finality | evidence
+      roots absent parameters genesis pre heldEarly enough terminal
+      ).resolve_right keys with finality | evidence
   swap
   · exact .inr (.inr (.inr (.inl evidence)))
   -- Honest stores agree on blocks, or two collide.
@@ -1043,7 +1045,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   -- Each walked member is covered from the call to the horizon, from the coverage of its parent.
   rcases (walkMembers_cover ctx good forkWindow calls nBound headOk slotOk selects
       checked sourceOk
-      walked confirmedAll obligations startInv startCovers inputs holds onChainAll).resolve_right keys with covers | bad
+      walked confirmedAll obligations startInv startCovers inputs holds onChainAll
+      ).resolve_right keys with covers | bad
   swap
   · exact .inr bad
   exact .inl (walk_invariant ctx calls headOk slotOk checked walked confirmedAll startInv inputs

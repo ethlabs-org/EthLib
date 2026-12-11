@@ -636,7 +636,8 @@ public theorem Execution.finalized_ancestor_of_heads_or_evidence
   swap
   · exact .inr (.inl collision)
   rcases (e.crossStoreFinality_or_evidence anchored start anchorSlot boundary slots bounded roots
-      absent parameters genesis pre early enough terminal).resolve_right keys with crossFinal | direct
+      absent parameters genesis pre early enough terminal
+      ).resolve_right keys with crossFinal | direct
   swap
   · exact .inr (.inr direct)
   exact .inl (e.finalized_ancestor_of_heads sync slots positive window admitted fits anchored sound

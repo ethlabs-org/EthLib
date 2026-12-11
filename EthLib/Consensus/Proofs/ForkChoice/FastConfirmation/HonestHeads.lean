@@ -1151,7 +1151,8 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
         window windowsRead ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
         inHorizon room roots anchorParent pinned signed drift unslashed floor anchorGenesis params
         genesis upgrade enough included caller upToDate atSlot headOk rollover inputs walk realized
-        realizedHead low high startCovers covers receiver atTime ready tree descends strict).resolve_right keys with
+        realizedHead low high startCovers covers receiver atTime ready tree descends strict
+        ).resolve_right keys with
       member | collision | held | cross
     · exact .inl member
     · exact .inr (.inl collision)

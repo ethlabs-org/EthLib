@@ -2210,7 +2210,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       historyCovers
       (fun a ha i le => ctx.absent a ha i (le.trans hT)) parentCovers
       ctx.fit viableAt reads exits (fun w hw k ep st lo hi => late w hw k ep st lo (hi.trans hT))
-   ).resolve_right keys with covered | collision | historicalEvidence
+    ).resolve_right keys with covered | collision | historicalEvidence
   · exact .inl covered
   · exact .inr (.inl (collisionAt collision))
   · obtain ⟨w, hw, i, k, ik, hk, rest⟩ := historicalEvidence

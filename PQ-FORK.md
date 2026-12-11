@@ -214,7 +214,7 @@ Only a collision of legacy keys in the run to the anchor can then break distinct
   A caller that still holds `keys` reads the old conclusion with `.resolve_right keys`; a caller with a bound before Gloas or PQ reads it with `.resolve_right (NoLegacyKeyCollision.of_lt_pq …)`, so the theorems with a bound before Gloas or PQ keep their statements.
 - `Store.ForwardReachableWith.pubkeysDistinct_of_blockState` and `Store.ForwardReachableWith.countedRun_enoughStake` move to `Store.ForwardReachableWith.Internal` and keep `keys`.
   Their conclusions are the distinct keys of a held state and a stake floor on its counted run, not accountability statements.
-  `Execution.justifiedSigned_at` is their one consumer, and `Execution.justifiedHonestlySigned` consumes that.
+  `Execution.justifiedSigned_at` is their one consumer, through `counted_stake_large`, and `Execution.justifiedHonestlySigned` consumes that.
 - The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`, as upstream `8c63b62c4` and `9da3be19` do.
   Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.callInvariant_of_run`, `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
 

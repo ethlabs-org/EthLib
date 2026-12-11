@@ -74,7 +74,8 @@ theorem Execution.rootHeld_of_honest_vote {Δ : ℕ} {anchor : Store preset fork
     omega
   -- Every held state reads every honest finality at or below its justification.
   rcases (Execution.heldFinality_or_evidence pre anchorStore anchored sound anchorSlot
-      anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor).resolve_right keys with
+      anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor
+      ).resolve_right keys with
     reads | evidence
   swap
   · exact .inr (.inr evidence)

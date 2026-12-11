@@ -71,7 +71,8 @@ private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeac
   -- Distinct keys make the stake of the keys that of the indices.
   · -- A pull-up: the terminal floor, with distinct keys.
     have floor := terminal w honest k bound root counted held upper later
-    rw [stake_justificationKeys_eq (Store.ForwardReachableWith.Internal.pubkeysDistinct_of_blockState reached
+    rw [stake_justificationKeys_eq
+      (Store.ForwardReachableWith.Internal.pubkeysDistinct_of_blockState reached
       (UInt64.le_of_eq anchorSlot)
       (absent w honest k bound) early pre genesis keys held)] at floor
     exact floor
@@ -392,6 +393,7 @@ theorem Execution.justifiedHonestlySigned [DecidablePred (· ∈ J)] {anchor : S
     fun root base state total held shape _ epochLt _ _ _ totalOk =>
       byzantine w honest k state total low high upToDate
         ⟨root, base, held, shape.imp id fun ⟨slot, childRoot, child, found, parent, le, ok⟩ =>
-          ⟨checks, slot, childRoot, child, found, parent, le, ok⟩⟩ epochLt totalOk).resolve_right keys
+          ⟨checks, slot, childRoot, child, found, parent, le, ok⟩⟩ epochLt totalOk
+          ).resolve_right keys
 
 end EthLib.Consensus.Models.Network
