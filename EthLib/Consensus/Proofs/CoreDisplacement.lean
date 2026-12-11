@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
-public import EthLib.Consensus.Proofs.Models.Stake
+public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
 
