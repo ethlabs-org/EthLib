@@ -1,11 +1,37 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [a04235c40](https://github.com/ethlabs-org/consensus-specs/tree/a04235c400846a5032011160afabd641892332a3/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [55b1cd6c3](https://github.com/ethlabs-org/consensus-specs/tree/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## Separate limits for attester slashings
+
+The port of [pq-orbit-swarm#207](https://github.com/ethlabs-org/pq-orbit-swarm/issues/207) follows consensus-specs `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`.
+At PQ, the attester-slashing list limit changes from 1 to 64 on mainnet and 32 on minimal.
+`parameters.MAX_ATTESTER_SLASHINGS` supplies that limit to `AttesterSlashings`, including its SSZ decoder; earlier forks keep their limits.
+The new preset field `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` limits the sum of both indexed attestations of every slashing to 128 on mainnet and 64 on minimal.
+The total signature limit still includes those signatures and the set aggregation bits, at 1,024 and 128 respectively.
+
+`getAttesterSlashingSignatureCount` extracts the slashing part of `getAttestationSignatureCount`, without changing the total.
+`hasValidSignatureCounts` checks both limits, and both `processOperationsGloas` and block gossip use it.
+Block gossip's rejection reason changes from `too many attestation signatures` to `too many signatures`.
+`attesterSlashingSignaturesFit` now uses the slashing limit instead of the total limit.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `OperationsGloasRun.attesterSlashingsBounded` | Electra's limit at every Gloas-or-later fork → the fork's limit from `parameters` | `processOperationsGloas_steps` reads the list's bound; `processOperationsGloas_eq_result` replays the run |
+| `OperationsGloasRun.signaturesBounded` | total signature count within its limit → `hasValidSignatureCounts body = true` | The same two run theorems read and discharge the shared check |
+| `validateGloasBeaconBlock_eq` | one signature-count check and its old rejection reason → both limits and `too many signatures` | Unfolds the validation with its computed inputs |
+| `validateGloasBeaconBlock_eq_accept` | PQ total count within its limit → both counts within their limits | Re-proved from the validation equation |
+| `attestationSignatureCount_le_of_onBlock` → `hasValidSignatureCounts_of_onBlock` | accepted new block has a bounded total → accepted new block passes both limits | Reads the operations run of the accepted block; its reader `validateGloasBeaconBlock_reject_of_onBlock` uses the stronger result |
+
+The honest-block readers keep their statements: their attester-slashing lists are empty, so the additional count is zero.
+The slashing-gossip proofs keep their statements through `attesterSlashingSignaturesFit`, whose bound changes as above.
+The new known answers compare a block with 32 one-validator slashings to the pyspec post-state and reject a block with 66 slashing signatures below the total limit of 128.
+The cap, the 896-signature floor and the two-slot fit proofs belong to #132 and are not added here.
 
 ## The shared next core at a split
 

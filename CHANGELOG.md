@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ slashing limits
+
+- The PQ attester-slashing SSZ list limit is 64 on mainnet and 32 on minimal, replacing 1.
+  Block processing and block gossip enforce a separate slashing-signature limit of 128 and 64 respectively, inside the unchanged total signature limit.
+  Block gossip rejects either excess with `too many signatures`; slashing gossip uses the separate limit too.
+  Presets and the configuration API expose `MAX_ATTESTER_SLASHINGS_PQ` and `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`.
+- In Lean, `OperationsGloasRun` records the fork's slashing-list limit and both signature limits.
+  `validateGloasBeaconBlock_eq` and `validateGloasBeaconBlock_eq_accept` reflect the shared check.
+  `hasValidSignatureCounts_of_onBlock` replaces `attestationSignatureCount_le_of_onBlock` with the stronger conclusion that both limits hold; callers use the shared predicate.
+  `PQ-FORK.md` records each statement change and its proof.
+
 ### Proof additions
 
 - In Lean, `Run.sharedNextCore_eq` proves that two PQ branches read the same attesting set for the epoch after their split.

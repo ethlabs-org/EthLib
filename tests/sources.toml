@@ -69,6 +69,10 @@ directories = []
 commit = "a76ac920db5d38bef7c8088e4d90e5e00ff9544f"
 directories = []
 
+[repositories."ethlabs-org/consensus-specs (PQ slashing limits)"]
+commit = "55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495"
+directories = ["tests/consensus/pq"]
+
 # The PQ mainnet preset with the payload committee at 32, which a Python test reads as a value.
 # No vector directory comes from this commit.
 [repositories."ethlabs-org/consensus-specs (PQ mainnet payload committee size)"]

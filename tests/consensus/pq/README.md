@@ -8,6 +8,15 @@ The fixture sources below record the commits used to generate the bytes.
 
 ## The cases
 
+`minimal/pq/sanity/blocks/pyspec_tests/` holds two slashing-limit cases generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`.
+The family `pq-slashing-blocks` runs their signed blocks through the full state transition, with signatures accepted as their `bls_setting: 2` requires.
+`attester_slashings_of_one_validator_at_count_limit` carries 32 slashings and 64 signatures and checks the exact post-state.
+`invalid_attester_slashing_signatures_over_limit` carries 32 slashings and 66 signatures, below the total limit of 128, and must fail with the 66-over-64 operations error.
+The same block must be rejected on gossip with `too many signatures`, as the source's `test_block_over_slashing_signature_limit_rejected_on_gossip` requires.
+Both come from `test/pq/sanity/test_blocks.py`, generated with the reference-test command below and those two case names.
+The third source test, `invalid_attester_slashings_over_count_limit`, checks Python list construction and emits no pre-state or block, so it is not a transition known answer.
+The other cases retain their generation pins and bytes: this port changes no state layout or rule that they exercise.
+
 `general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
 The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
 

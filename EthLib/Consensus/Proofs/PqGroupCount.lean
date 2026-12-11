@@ -41,7 +41,8 @@ theorem signatureCount_of_pqGroups {body : BeaconBlockBody preset .pq}
       body.attestations.data.toList groups) :
     getAttestationSignatureCount body =
       (groups.map (fun ms => (ms.map SingleAttestationPq.attesterIndex).toFinset.card)).sum := by
-  simp only [getAttestationSignatureCount, empty, ← Array.foldl_toList]
+  simp only [getAttestationSignatureCount, getAttesterSlashingSignatureCount, empty,
+    ← Array.foldl_toList]
   generalize h : body.attestations.data.toList = attestations at emitted ⊢
   suffices ∀ k, attestations.foldl (fun acc a => acc +
       a.aggregationBits.bits.count true) k = k +

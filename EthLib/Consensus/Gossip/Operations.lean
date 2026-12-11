@@ -89,15 +89,10 @@ def isSlashableIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
 
 /-- PQ: whether the two attestations of a slashing carry at most the signatures a block carries.
 
-Each attesting index has its own XMSS signature, so the count is the sum of the two index lists.
-
-This is the new REJECT of PQ `validate_attester_slashing_gossip` at spec [7375a227c].
-
-[7375a227c]: https://github.com/ethlabs-org/consensus-specs/blob/7375a227c76fa2525539797b29e61cf09c8181b7/specs/_features/pq/p2p-interface.md#modified-attester_slashing
--/
+Each attesting index has its own XMSS signature, so the count is the sum of the two index lists. -/
 def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bool :=
   slashing.attestation1.attestingIndices.data.size + slashing.attestation2.attestingIndices.data.size
-    ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+    ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
 
 /-- PQ: the structure checks of one indexed attestation of a slashing, before any signature.
 

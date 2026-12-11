@@ -148,12 +148,11 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
     (computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch).mapError .arith
   (ignoreUnless (finalizedSlot < block.slot)
     "block is not from a slot greater than the latest finalized slot").andThenM fun _ =>
-  -- From PQ, REJECT past `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures.
+  -- From PQ, REJECT if either the total signature count or its slashing part exceeds its limit.
   --
   -- The types of the operation lists bound their counts, so no other count check remains.
-  (rejectUnless (fork < .pq ∨
-      getAttestationSignatureCount block.body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
-    "too many attestation signatures").andThenM fun _ =>
+  (rejectUnless (fork < .pq ∨ hasValidSignatureCounts block.body = true)
+    "too many signatures").andThenM fun _ =>
   -- IGNORE unless the parent block is known.
   match store.blocks[block.parentRoot]? with
   | none => return .ignore "block's parent has not been seen"

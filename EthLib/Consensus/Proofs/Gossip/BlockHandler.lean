@@ -52,15 +52,14 @@ theorem processBlock_of_onBlock {after : Store preset fork}
 
 /-- From PQ, a new block that the block handler accepts passes the signature check of the topic.
 
-The operations step checks the same count.
+The operations step checks the same counts.
 
-So the topic rejects a new block for too many attestation signatures only if the handler fails. -/
-theorem attestationSignatureCount_le_of_onBlock (gloas : .glamsterdam ≤ fork)
+So the topic rejects a new block for too many signatures only if the handler fails. -/
+theorem hasValidSignatureCounts_of_onBlock (gloas : .glamsterdam ≤ fork)
     {after : Store preset fork} (root : SszType.hashTreeRoot signed.message = .ok blockRoot)
     (new : ¬ store.blocks.contains blockRoot)
     (added : store.onBlock config checks sources signed = .ok after) :
-    .pq ≤ fork → getAttestationSignatureCount signed.message.body ≤
-      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+    .pq ≤ fork → hasValidSignatureCounts signed.message.body = true := by
   obtain ⟨_, _, _, -, -, -, computed⟩ := processBlock_of_onBlock root new added
   obtain ⟨_, _, operatedOk⟩ := processBlock_operations gloas computed
   obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operatedOk
@@ -435,10 +434,10 @@ theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ for
     cases found : getBeaconProposerIndex advanced <;>
       simp only [found, Except.ok.injEq, reduceCtorEq] at proposerOf ⊢
     exact proposerOf
-  have signatures : decide (fork < .pq ∨ getAttestationSignatureCount signed.message.body ≤
-      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) = true := by
+  have signatures : decide (fork < .pq ∨
+      hasValidSignatureCounts signed.message.body = true) = true := by
     by_cases pq : .pq ≤ fork
-    · exact decide_eq_true (.inr (attestationSignatureCount_le_of_onBlock gloas root new added pq))
+    · exact decide_eq_true (.inr (hasValidSignatureCounts_of_onBlock gloas root new added pq))
     · exact decide_eq_true (.inl (Nat.lt_of_not_le pq))
   have blobs := blobKzgCommitments_size_le_of_onBlock gloas root new added
   have bidParent := bidParentRoot_of_onBlock gloas root new added
