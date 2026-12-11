@@ -20,9 +20,17 @@ This is leaf L8(i′) of the PQ pin: the bank is charged once, not once per upda
 
 The same budget pays for what the entry loop displaces from the core it starts with.
 
+The admitted and the displaced stake are each bounded by it, separately, not jointly.
+
 Each displaced member also weighs at most an entrant of the same update (the rank cut).
 
-Every stake is read at the effective balances of the update that admits, displaces or loses it.
+Every stake is read at the effective balances of the input of its own attesting-set update.
+
+That input comes after the epoch's effective-balance update.
+
+It is not the split state, nor the state that counts the votes.
+
+`Run.CoreLedger` ties the list of updates to the run: one per epoch boundary, in order.
 -/
 
 @[expose] public section
@@ -627,6 +635,121 @@ abbrev coreDepartedUnslashedSum (pq : .pq ≤ fork) (updates : List (BeaconState
     ℕ :=
   (updates.map (coreDepartedUnslashedAt pq)).sum
 
+/-- An update of a run, at the run's state `mid` at an epoch boundary.
+
+The run contains the slot step from `mid` that runs the epoch.
+
+`update` is the input of that slot's attesting-set update, and `next` its output. -/
+def Run.UpdateAt {config : Config} {checks : SignatureChecks}
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    (mid update : BeaconState preset fork) : Prop :=
+  ∃ (slotRun : AdvanceSlotRun config checks mid) (next : BeaconState preset fork)
+    (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, slotRun.result⟩),
+    run.Contains (Step.slot computed) ∧
+    processEpoch config checks slotRun.cached = .ok slotRun.epoched ∧
+    EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .attestingSetUpdate) slotRun.cached update ∧
+    EpochStage.action config checks .attestingSetUpdate update = .ok next
+
+/-- The core that the `i`-th update of a run from the source reads.
+
+The first update reads the source's own next core.
+
+Each later update reads the core that the update before it wrote. -/
+def chainRead (config : Config) (pq : .pq ≤ fork) (source : BeaconState preset fork)
+    (updates : List (BeaconState preset fork)) (i : ℕ) : Finset ValidatorIndex :=
+  if i = 0 then heldCore pq source (getCurrentEpoch source + 1)
+  else match updates[i - 1]? with
+    | some u => updateWritten config pq u
+    | none => ∅
+
+/-- An update appended after the `i`-th keeps what the `i`-th reads. -/
+theorem chainRead_append {config : Config} {pq : .pq ≤ fork} {source : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} {i : ℕ} (u : BeaconState preset fork)
+    (within : i ≤ updates.length) :
+    chainRead config pq source (updates ++ [u]) i = chainRead config pq source updates i := by
+  unfold chainRead
+  split
+  · rfl
+  · rw [List.getElem?_append_left (by omega)]
+
+/-- The update after the last reads the core that the last one wrote. -/
+theorem chainRead_append_length {config : Config} {pq : .pq ≤ fork}
+    {source : BeaconState preset fork} (updates : List (BeaconState preset fork))
+    (u : BeaconState preset fork) :
+    chainRead config pq source (updates ++ [u]) (updates.length + 1) =
+      updateWritten config pq u := by
+  unfold chainRead
+  simp
+
+/-- **The ledger of the core updates of a run from a source to a state, from PQ.**
+
+`updates` lists the attesting-set updates of the run's epoch-boundary slots, in the run's order.
+
+The departures are the slashed and unslashed core stake that left the cores they read.
+
+Every stake of an update is read at the effective balances of its input.
+
+That input comes after the epoch's effective-balance update, before its attesting-set update.
+
+The admitted and the displaced stake are each bounded by the budget, separately, not jointly. -/
+structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq ≤ fork)
+    {source : BeaconState preset fork} {last : ForkedBeaconState preset}
+    (run : Run config checks ⟨fork, source⟩ last) (state : BeaconState preset fork) (churn : ℕ)
+    (updates : List (BeaconState preset fork)) : Prop where
+  /-- One update for each epoch that the run crosses. -/
+  length : (getCurrentEpoch source).toNat + updates.length = (getCurrentEpoch state).toNat
+  /-- The `i`-th update runs at the epoch `c + i`, so the epochs are distinct and increasing. -/
+  epochAt : ∀ i (h : i < updates.length),
+    (getCurrentEpoch updates[i]).toNat = (getCurrentEpoch source).toNat + i
+  /-- The `i`-th update is that of the run's step from its state `mid` at that boundary. -/
+  onRun : ∀ i (h : i < updates.length), ∃ mid, Run.UpdateAt run mid updates[i] ∧
+    getCurrentEpoch mid = getCurrentEpoch updates[i] ∧
+    Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, mid⟩)
+  /-- The first update reads the source's next core, and each later one the core written before.
+  -/
+  readAt : ∀ i (h : i < updates.length),
+    updateRead pq updates[i] = chainRead config pq source updates i
+  /-- The state's next core is the last core written, or the source's next core. -/
+  lastNext : heldCore pq state (getCurrentEpoch state + 1) =
+    chainRead config pq source updates updates.length
+  /-- Each displaced member weighs at most an entrant that its update admits and keeps. -/
+  cut : ∀ u ∈ updates, ∀ v ∈ updateDisplaced config pq u,
+    ∃ e ∈ updateWritten config pq u \ updateRead pq u,
+      effectiveBalanceNat u v ≤ effectiveBalanceNat u e
+  /-- The admitted stake and the bank left fit the source's bank, the churn and the departures. -/
+  admitted : coreAdmittedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
+    (source.coreEntryBalance pq).toNat + updates.length * churn +
+      coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
+  /-- The displaced stake and the bank left fit the same budget. -/
+  displaced : coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
+    (source.coreEntryBalance pq).toNat + updates.length * churn +
+      coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
+  /-- A member of a core that the state holds was in one the source holds, or an update admitted it.
+  -/
+  covered : ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
+    ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u
+
+/-- A step that keeps the epoch, the sets and the bank keeps the ledger. -/
+private theorem Run.CoreLedger.keep {config : Config} {checks : SignatureChecks}
+    {pq : .pq ≤ fork} {source m result : BeaconState preset fork}
+    {after : ForkedBeaconState preset} {pre : Run config checks ⟨fork, source⟩ ⟨fork, m⟩}
+    {churn : ℕ} {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq pre m churn updates) (step : Step config checks ⟨fork, m⟩ after)
+    (epochEq : getCurrentEpoch result = getCurrentEpoch m)
+    (sets : ∀ e, getAttestingSet result pq e = getAttestingSet m pq e)
+    (bank : result.coreEntryBalance = m.coreEntryBalance) :
+    Run.CoreLedger pq (.snoc pre step) result churn updates := by
+  have cores : heldCores pq result = heldCores pq m := by
+    unfold heldCores
+    rw [epochEq, heldCore_congr (sets _), heldCore_congr (sets _), heldCore_congr (sets _)]
+  refine ⟨by rw [epochEq]; exact ledger.length, ledger.epochAt, fun i h => ?_, ledger.readAt,
+    by rw [epochEq, heldCore_congr (sets _)]; exact ledger.lastNext, ledger.cut,
+    by rw [bank]; exact ledger.admitted, by rw [bank]; exact ledger.displaced,
+    by rw [cores]; exact ledger.covered⟩
+  obtain ⟨mid, ⟨slotRun, next, computed, contains, rest⟩, epochMid, reach⟩ := ledger.onRun i h
+  exact ⟨mid, ⟨slotRun, next, computed, .earlier contains step, rest⟩, epochMid, reach⟩
+
 /-- The ledger of a run from a source, by induction on its steps. -/
 private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
@@ -636,67 +759,30 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
     {churn : ℕ} (churns : ∀ update, UpdateInputOn config checks source update →
       ∀ limit, getCoreEntryChurnLimit config update = .ok limit → limit.toNat ≤ churn) :
     ∀ state : BeaconState preset fork, last = ⟨fork, state⟩ →
-    ∃ updates : List (BeaconState preset fork),
-      (getCurrentEpoch source).toNat + updates.length = (getCurrentEpoch state).toNat ∧
-      (∀ u ∈ updates, UpdateInputOn config checks source u ∧
-        ∀ v ∈ updateDisplaced config pq u, ∃ e ∈ updateWritten config pq u \ updateRead pq u,
-          effectiveBalanceNat u v ≤ effectiveBalanceNat u e) ∧
-      coreAdmittedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
-        (source.coreEntryBalance pq).toNat + updates.length * churn +
-          coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
-      coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
-        (source.coreEntryBalance pq).toNat + updates.length * churn +
-          coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
-      ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
-        ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u := by
+      ∃ updates, Run.CoreLedger pq run state churn updates := by
   induction run with
   | nil =>
     intro state same
     cases same
-    exact ⟨[], by simp, by simp,
+    refine ⟨[], ⟨by simp, fun i h => absurd h (by simp), fun i h => absurd h (by simp),
+      fun i h => absurd h (by simp), by simp [chainRead], by simp,
       by simp [coreAdmittedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum],
       by simp [coreDisplacedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum],
-      fun v member => .inl member⟩
+      fun v member => .inl member⟩⟩
   | @snoc middle last pre step ih =>
     intro state same
     obtain ⟨f, m⟩ := middle
     have forkEq : fork = f := (Run.fork_eq_of_pq pre pq).symm
     subst forkEq
-    obtain ⟨updates, epochs, each, admittedLe, displacedLe, covered⟩ := ih m rfl
-    -- A step that keeps the epoch, the sets and the bank keeps the ledger.
-    have keep : ∀ result : BeaconState preset fork,
-        getCurrentEpoch result = getCurrentEpoch m →
-        (∀ e, getAttestingSet result pq e = getAttestingSet m pq e) →
-        result.coreEntryBalance = m.coreEntryBalance →
-        ∃ updates : List (BeaconState preset fork),
-          (getCurrentEpoch source).toNat + updates.length = (getCurrentEpoch result).toNat ∧
-          (∀ u ∈ updates, UpdateInputOn config checks source u ∧
-            ∀ v ∈ updateDisplaced config pq u, ∃ e ∈ updateWritten config pq u \
-              updateRead pq u, effectiveBalanceNat u v ≤ effectiveBalanceNat u e) ∧
-          coreAdmittedSum config pq updates + (result.coreEntryBalance pq).toNat ≤
-            (source.coreEntryBalance pq).toNat + updates.length * churn +
-              coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
-          coreDisplacedSum config pq updates + (result.coreEntryBalance pq).toNat ≤
-            (source.coreEntryBalance pq).toNat + updates.length * churn +
-              coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
-          ∀ v ∈ heldCores pq result, v ∈ heldCores pq source ∨
-            ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u := by
-      intro result epochEq sets bank
-      have cores : heldCores pq result = heldCores pq m := by
-        unfold heldCores
-        rw [epochEq, heldCore_congr (sets _), heldCore_congr (sets _), heldCore_congr (sets _)]
-      refine ⟨updates, by rw [epochEq]; exact epochs, each, by rw [bank]; exact admittedLe,
-        by rw [bank]; exact displacedLe, ?_⟩
-      rw [cores]
-      exact covered
+    obtain ⟨updates, ledger⟩ := ih m rfl
     cases step with
     | block engine signed due computed =>
       cases same
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
       have frame := frame_processBlock blockRun.processedOk
       have sets : SetsKept m blockRun.processed := setsKept_processBlock blockRun.processedOk
-      exact keep _ (by simp only [getCurrentEpoch, frame.slot]) (sets.getAttestingSet_eq pq)
-        (processBlock_coreEntryBalance blockRun.processedOk)
+      exact ⟨updates, ledger.keep _ (by simp only [getCurrentEpoch, frame.slot])
+        (sets.getAttestingSet_eq pq) (processBlock_coreEntryBalance blockRun.processedOk)⟩
     | slot computed =>
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
       obtain rfl := processUpgrades_eq_of_pq (forked := ⟨fork, advanced⟩) pq upgraded
@@ -774,9 +860,10 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
                 subst same; exact absurd member (by decide)) ok
           rw [(SetsKept.of_eq (state := slotRun.epoched) (after := slotRun.result)
             ).getAttestingSet_eq, tailSets.getAttestingSet_eq]
-        have readEq : updateRead pq update = heldCore pq m (E + 1) := by
+        -- The update reads `m`'s next core, which the ledger names.
+        have readEq : updateRead pq update = chainRead config pq source updates updates.length := by
           unfold updateRead
-          rw [updateEpoch]
+          rw [updateEpoch, ← ledger.lastNext]
           apply heldCore_congr
           rw [headSets.getAttestingSet_eq, cached.getAttestingSet_eq]
         have mCores : ∀ v, v ∈ heldCore pq m E ∨ v ∈ heldCore pq m (E + 1) →
@@ -786,9 +873,12 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
           rcases member with member | member
           · exact Finset.mem_union_left _ (Finset.mem_union_right _ member)
           · exact Finset.mem_union_right _ member
-        have bank : slotRun.result.coreEntryBalance = next.coreEntryBalance := tailBank
-        have bankBefore : update.coreEntryBalance = m.coreEntryBalance :=
-          headBank.trans cachedBank
+        have bankNat : (slotRun.result.coreEntryBalance pq).toNat =
+            (next.coreEntryBalance pq).toNat := by
+          show (slotRun.epoched.coreEntryBalance pq).toNat = _
+          rw [tailBank]
+        have bankNat' : (update.coreEntryBalance pq).toNat = (m.coreEntryBalance pq).toNat := by
+          rw [headBank, cachedBank]
         have lift : ∀ v, (v ∈ heldCores pq source ∨
             ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u) →
             (v ∈ heldCores pq source ∨
@@ -797,10 +887,6 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
           rcases member with old | ⟨u, inUpdates, inU⟩
           · exact .inl old
           · exact .inr ⟨u, List.mem_append_left _ inUpdates, inU⟩
-        have bankNat : (slotRun.result.coreEntryBalance pq).toNat =
-            (next.coreEntryBalance pq).toNat := by rw [bank]
-        have bankNat' : (update.coreEntryBalance pq).toNat = (m.coreEntryBalance pq).toNat := by
-          rw [bankBefore]
         have mul : (updates.length + 1) * churn = updates.length * churn + churn :=
           Nat.succ_mul _ _
         have length : (updates ++ [update]).length = updates.length + 1 := by simp
@@ -816,26 +902,65 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         have sumU : coreDepartedUnslashedSum pq (updates ++ [update]) =
             coreDepartedUnslashedSum pq updates + coreDepartedUnslashedAt pq update := by
           simp [coreDepartedUnslashedSum]
-        refine ⟨updates ++ [update], ?_, ?_, ?_, ?_, ?_⟩
-        · simp only [List.length_append, List.length_singleton]
+        -- An index of the longer list is an old index, or the new update's.
+        have index : ∀ i (h : i < (updates ++ [update]).length),
+            (∃ old : i < updates.length, (updates ++ [update])[i] = updates[i]) ∨
+              (i = updates.length ∧ (updates ++ [update])[i] = update) := by
+          intro i h
+          by_cases old : i < updates.length
+          · exact .inl ⟨old, List.getElem_append_left old⟩
+          · have : i = updates.length := by simp at h; omega
+            subst this
+            exact .inr ⟨rfl, by simp⟩
+        have epochs := ledger.length
+        rw [← hE] at epochs
+        refine ⟨updates ++ [update], ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+        · rw [length]
           omega
+        · intro i h
+          rcases index i h with ⟨old, eq⟩ | ⟨rfl, eq⟩
+          · rw [eq]
+            exact ledger.epochAt i old
+          · rw [eq, updateEpoch]
+            omega
+        · intro i h
+          rcases index i h with ⟨old, eq⟩ | ⟨rfl, eq⟩
+          · rw [eq]
+            obtain ⟨mid, ⟨slotRun', next', computed', contains, rest⟩, epochMid, reach⟩ :=
+              ledger.onRun i old
+            exact ⟨mid, ⟨slotRun', next', computed', .earlier contains _, rest⟩, epochMid, reach⟩
+          · rw [eq]
+            exact ⟨m, ⟨slotRun, next, computed, .last pre _, epochedOk, head, updated⟩,
+              updateEpoch.symm, ⟨pre⟩⟩
+        · intro i h
+          rcases index i h with ⟨old, eq⟩ | ⟨rfl, eq⟩
+          · rw [eq, chainRead_append update old.le]
+            exact ledger.readAt i old
+          · rw [eq, chainRead_append update le_rfl]
+            exact readEq
+        · rw [R2, atE2, length]
+          exact (chainRead_append_length updates update).symm
         · intro u member
           rcases List.mem_append.mp member with old | new
-          · exact each u old
+          · exact ledger.cut u old
           · rw [List.mem_singleton.mp new]
-            exact ⟨input, cut⟩
-        · rw [sumA, sumS, sumU, length, mul]
+            exact cut
+        · rw [sumA, sumS, sumU, length, mul, bankNat]
+          have := ledger.admitted
           omega
-        · rw [sumD, sumS, sumU, length, mul]
+        · rw [sumD, sumS, sumU, length, mul, bankNat]
+          have := ledger.displaced
           omega
         · intro v member
           unfold heldCores at member
           rw [R0, R2, R1, atE, atE1, atE2] at member
           rcases Finset.mem_union.mp member with member | written
-          · exact lift v (covered v (mCores v (Finset.mem_union.mp member)))
+          · exact lift v (ledger.covered v (mCores v (Finset.mem_union.mp member)))
           · by_cases read : v ∈ updateRead pq update
-            · rw [readEq] at read
-              exact lift v (covered v (mCores v (.inr read)))
+            · have inNext : v ∈ heldCore pq m (E + 1) := by
+                rw [ledger.lastNext, ← readEq]
+                exact read
+              exact lift v (ledger.covered v (mCores v (.inr inNext)))
             · exact .inr ⟨update, List.mem_append_right _ (List.mem_singleton_self _),
                 Finset.mem_sdiff.mpr ⟨written, read⟩⟩
       · -- Without the epoch, the slot keeps the epoch, the sets and the bank.
@@ -847,7 +972,7 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
           exact Nat.mod_eq_zero_of_dvd divides
         rw [resultSlot, nextSlot, Nat.succ_div] at resultEpoch
         simp only [nextSlot ▸ notDivides, ↓reduceIte, Nat.add_zero] at resultEpoch
-        refine keep _ (UInt64.toNat_inj.mp (by omega)) (fun e => ?_) ?_
+        refine ⟨updates, ledger.keep _ (UInt64.toNat_inj.mp (by omega)) (fun e => ?_) ?_⟩
         · rw [(SetsKept.of_eq (state := slotRun.cached) (after := slotRun.result)
             (by show slotRun.epoched.forkVersions = _; rw [kept])
             (by show slotRun.epoched.attestingSets = _; rw [kept])).getAttestingSet_eq,
@@ -857,23 +982,17 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
 
 /-- **The core chain of a run from a split state (L8(i′) and the displacement law).**
 
-Take a run from a source `S` to a state at `d` epochs later, from PQ.
+Take a run from PQ from a source `S` to a state `d` epochs later.
 
-It runs `d` attesting-set updates, `updates` in order, each an update input of the run.
+The run's `d` attesting-set updates, in its order, form a `Run.CoreLedger` with any churn bound.
 
-The departures are the slashed and unslashed core stake that left the cores they read.
+So the stake they admit is at most `S`'s bank, `d · churn` and the departures.
 
-With `churn` a bound on each update's churn:
-- the stake they admit, plus the bank left, is at most `S`'s bank, `d · churn` and the departures;
-- the same holds for the stake they displace from the cores they read;
-- each displaced member weighs at most an entrant that its update admits and keeps;
-- a member of a core that the state holds was in a core that `S` holds, or an update admitted it.
+The bank is charged once, and the stake they displace has the same bound.
 
-Each stake is read at the effective balances of its update.
+The ledger ties each update to the run's own step at its epoch boundary.
 
-The bank is charged once over the run, not once per update.
-
-The depth is any `d`, so the bound covers the PQ pin at every depth. -/
+The depth is any `d`. -/
 theorem Run.coreLedger {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (pq : .pq ≤ fork) {source state : BeaconState preset fork}
@@ -881,26 +1000,14 @@ theorem Run.coreLedger {config : Config} {checks : SignatureChecks}
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
     {churn : ℕ} (churns : ∀ update, UpdateInputOn config checks source update →
       ∀ limit, getCoreEntryChurnLimit config update = .ok limit → limit.toNat ≤ churn) :
-    ∃ updates : List (BeaconState preset fork),
-      (getCurrentEpoch source).toNat + updates.length = (getCurrentEpoch state).toNat ∧
-      (∀ u ∈ updates, UpdateInputOn config checks source u ∧
-        ∀ v ∈ updateDisplaced config pq u, ∃ e ∈ updateWritten config pq u \ updateRead pq u,
-          effectiveBalanceNat u v ≤ effectiveBalanceNat u e) ∧
-      coreAdmittedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
-        (source.coreEntryBalance pq).toNat + updates.length * churn +
-          coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
-      coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
-        (source.coreEntryBalance pq).toNat + updates.length * churn +
-          coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
-      ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
-        ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u :=
+    ∃ updates, Run.CoreLedger pq run state churn updates :=
   Run.coreLedgerAux lookahead three pq run sized nodup churns state rfl
 
 /-- **The core chain from genesis (L8(i′) at `o + d · c`).**
 
-For a split state that a run from genesis reaches, the bank is at most `MAX_EFFECTIVE_BALANCE_PQ`.
+For a split state that a run from genesis reaches, the ledger holds at `coreEntryChurnCap`.
 
-Each update's churn is at most `coreEntryChurnCap`.
+The bank at the source is at most `MAX_EFFECTIVE_BALANCE_PQ`.
 
 So over `d` updates the stake admitted is at most `o + d · c` plus the core stake that left.
 
@@ -913,19 +1020,13 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
     (genesis : Genesis config checks g) {source state : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) :
-    ∃ updates : List (BeaconState preset fork),
-      (getCurrentEpoch source).toNat + updates.length = (getCurrentEpoch state).toNat ∧
-      (∀ u ∈ updates, UpdateInputOn config checks source u ∧
-        ∀ v ∈ updateDisplaced config pq u, ∃ e ∈ updateWritten config pq u \ updateRead pq u,
-          effectiveBalanceNat u v ≤ effectiveBalanceNat u e) ∧
+    ∃ updates, Run.CoreLedger pq run state (coreEntryChurnCap config preset) updates ∧
       coreAdmittedSum config pq updates ≤
         preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + updates.length * coreEntryChurnCap config preset +
           coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
       coreDisplacedSum config pq updates ≤
         preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + updates.length * coreEntryChurnCap config preset +
-          coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
-      ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
-        ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u := by
+          coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have churns : ∀ update, UpdateInputOn config checks source update →
       ∀ limit, getCoreEntryChurnLimit config update = .ok limit →
@@ -934,11 +1035,13 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
     obtain ⟨mid, slotRun, next, ⟨toMid⟩, epochOk, head, updated⟩ := input
     exact runCoreChurnWithin_of_run caps pq genesis (pre.append toMid) update
       ⟨mid, slotRun, next, ⟨.nil⟩, Nat.le_add_right _ _, epochOk, head, updated⟩ limit computed
-  obtain ⟨updates, epochs, each, admitted, displaced, covered⟩ :=
+  obtain ⟨updates, ledger⟩ :=
     Run.coreLedger lookahead three pq run (pre.attestingSetsSized_of_lt early)
       (pre.attestingSetsNodup_of_lt early) churns
   have opening : (source.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
     pre.coreEntryWithin caps genesis pq
-  exact ⟨updates, epochs, each, by omega, by omega, covered⟩
+  have := ledger.admitted
+  have := ledger.displaced
+  exact ⟨updates, ledger, by omega, by omega⟩
 
 end EthLib.Consensus.Models.Network

@@ -339,17 +339,23 @@ This is leaf L8 of the plan, and it is optional: the headline can keep the premi
 
 ### The core chain from a split state bounds admissions and displacements at every depth
 
+**Status: new statements, cross-family review pending. No existing statement changes.**
+
 `Run.coreLedger` (`FastConfirmation/CoreChain.lean`) is new: leaf L8(i′) and the displacement law.
-For a run from PQ that crosses `d` epochs from a source `S`, it names the `d` attesting-set updates the run makes, in order.
-It bounds the stake they admit and the stake they displace, each plus the bank left, by `S`'s `core_entry_balance`, `d` times the churn bound, and the slashed and unslashed core stake that left the cores they read (`coreDepartedSlashedSum`, `coreDepartedUnslashedSum`).
+For a run from PQ that crosses `d` epochs from a source `S`, it gives a list `updates` with a `Run.CoreLedger` for that run.
+The ledger ties the list to the run: the `i`-th update runs at epoch `epoch(S) + i`, so there is one per epoch boundary, in increasing order.
+It is the input of the attesting-set update of the run's own slot step from its state at that boundary (`Run.UpdateAt`, through `Run.Contains`), and a run from `S` reaches that state.
+The first update reads `S`'s own next core, each later one reads the core the update before it wrote (`chainRead`), and the last state's next core is the last core written.
+Over the list, the stake admitted and the stake displaced, each plus the bank left, are at most `S`'s `core_entry_balance`, `d` times the churn bound, and the slashed and unslashed core stake that left the cores read (`coreDepartedSlashedSum`, `coreDepartedUnslashedSum`).
+The two are bounded separately, not jointly.
 The bank is charged once over the run, not once per update, because each update keeps only what its budget did not spend.
 Each member that an update displaces while still a candidate weighs at most an entrant that the same update admits and keeps; the entry loop replaces only a lowest-ranked member, and rank orders by effective balance first.
 Every member of a core that the last state holds (previous, current or next epoch) was in a core that `S` holds, or one of the updates admitted it.
-So entrants displaced again but still in a later state's previous core are counted in the admitted sum.
-Each stake is read at the effective balances of its own update; carrying it to another state's weights is the balance side of the pin.
-`Run.coreLedger_of_genesis` fixes the bank at `MAX_EFFECTIVE_BALANCE_PQ` and the churn at `coreEntryChurnCap` for a source reached from genesis: on mainnet, 8,192 ETH + 512 ETH per epoch, so 10,752 ETH plus departures at `d = 5`.
-The law holds at every depth with no balance premise, so the depth extension of the pin needs no further core-chain law.
-`UpdateInputOn` is `UpdateInputWithin` without the near window's epoch bound.
+All four sums price an index at the effective balance of its own update's input, which comes after that epoch's effective-balance update.
+That is neither the split state nor the counted state, so the pin's assembly converts these sums to counted weights through its balance side.
+`Run.coreLedger_of_genesis` fixes the bank at `MAX_EFFECTIVE_BALANCE_PQ` and the churn at `coreEntryChurnCap` for a source reached from genesis: on mainnet, 8,192 ETH + 512 ETH per epoch, so 10,752 ETH plus departures at `d = 5`, for each of the two sums.
+The law holds at every depth with no balance premise.
+`UpdateInputOn` is `UpdateInputWithin` without the near window's epoch bound; the churn premise reads it.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
