@@ -807,7 +807,7 @@ theorem computeUpgradeAttestingSet_eq
 A member of the upgrade core is a candidate of the upgrade epoch, so active then and unslashed, and its exit epoch is `FAR_FUTURE_EPOCH`.
 So it is a candidate of every later epoch before `FAR_FUTURE_EPOCH` (`computeUpgradeCore_mem_candidates`).
 At `FAR_FUTURE_EPOCH` both sides fail at the same read of the orbit seed, since a seed exists only for an earlier epoch (`getSeed_lt_farFuture`).
-`upgradeAttestingSets_next` gives the premise from any successful upgrade, so every existing upgrade theorem keeps its statement.
+`upgradeAttestingSets_eq` discharges the epoch-order premises for the two writes and keeps its statement.
 
 ### No consumer requires index order
 
