@@ -613,7 +613,8 @@ A fork that only bounds a comparison, such as the `.pq` of `if .pq ≤ config.fo
 So is a fork in an equality that guards a conditional, such as `if t.fork = .pq then a else b`.
 An equality in a premise, such as `t.fork = .pq`, still names its fork.
 Any other hypothesis on the fork alone, such as `fork ≠ .altair`, leaves the forks unread.
-So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq`.
+So does a disequality or a negated bound on a fork that a value holds, such as `t.fork ≠ .pq` or `¬ t.fork < .altair`.
+A conditional with a proof, `if h : t.fork = .pq then a else b`, has the same guard as one without.
 Such a declaration counts at no fork, and `lake exe proof-coverage` lists it.
 
 Add a claim, a line with the rule and then the theorem, when the theorem states the whole result of the rule.

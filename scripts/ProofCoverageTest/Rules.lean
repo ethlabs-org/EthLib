@@ -43,6 +43,24 @@ def conjoined (n : Nat) : Nat := n
 /-- No fork binder. Its theorem bounds a fork variable, conjoined with a bound on a number. -/
 def conjoinedVar (n : Nat) : Nat := n
 
+/-- A rule with a fork argument and no bound, so every beacon fork. -/
+def forkTag (_fork : Fork) (n : Nat) : Nat := n
+
+/-- The value of the then-branch of a guard on the fork of a value, which takes its proof. -/
+def whenPq (_t : Tagged) (_h : _t.fork = .pq) (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem has a proof-dependent conditional on the fork of a value. -/
+def guardedDep (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem negates a bound on a fork variable, with a number. -/
+def shieldedNeg (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem negates a bound on the fork of a value. -/
+def shieldedNegValue (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem bounds a fork variable, conjoined with a trivial proposition. -/
+def conjoinedTrue (n : Nat) : Nat := n
+
 /-- From PQ on, the last column. -/
 def late (fork : Fork) (_pq : .pq ≤ fork) : Nat := 0
 
