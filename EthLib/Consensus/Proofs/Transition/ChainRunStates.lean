@@ -11,8 +11,6 @@ public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 A run from `x` reaches each state of a chain from `x` to its end, if no two of them share a root.
 
 A slot step records the root of the state before it, and a block keeps that record.
-
-The source is `process_slot` and `process_block_header` of the consensus specifications.
 -/
 
 @[expose] public section
