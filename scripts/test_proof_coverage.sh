@@ -37,6 +37,18 @@ touched pectra ProofCoverageTest.eligible
 touched fusaka ProofCoverageTest.eligible
 touched glamsterdam ProofCoverageTest.eligible
 touched hegota ProofCoverageTest.eligible
+touched pq ProofCoverageTest.eligible
+touched phase0 ProofCoverageTest.gated
+touched altair ProofCoverageTest.gated
+touched bellatrix ProofCoverageTest.gated
+touched shapella ProofCoverageTest.gated
+touched dencun ProofCoverageTest.gated
+touched pectra ProofCoverageTest.gated
+touched fusaka ProofCoverageTest.gated
+touched glamsterdam ProofCoverageTest.gated
+touched hegota ProofCoverageTest.gated
+touched pq ProofCoverageTest.gated
+touched pq ProofCoverageTest.late
 touched glamsterdam ProofCoverageTest.payload
 characterized altair ProofCoverageTest.sync
 characterized bellatrix ProofCoverageTest.sync
@@ -46,6 +58,7 @@ touched pectra ProofCoverageTest.sync
 touched fusaka ProofCoverageTest.sync
 touched glamsterdam ProofCoverageTest.sync
 touched hegota ProofCoverageTest.sync
+touched pq ProofCoverageTest.sync
 END
 
 if coverage --update >"$WORK/out" && diff -u "$WORK/expected" "$WORK/baseline"; then
@@ -57,11 +70,12 @@ fi
 # The counts at each fork, and the rule and the theorem whose fork hypothesis is unread.
 coverage >"$WORK/report"
 for line in \
-  "proof-coverage: 6 rules, 5 property theorems" \
-  "phase0: 2 rules, 2 touched, 0 characterized" \
-  "altair: 3 rules, 2 touched, 1 characterized" \
-  "fusaka: 3 rules, 2 touched, 0 characterized" \
-  "glamsterdam: 4 rules, 3 touched, 0 characterized" \
+  "proof-coverage: 8 rules, 7 property theorems" \
+  "phase0: 3 rules, 3 touched, 0 characterized" \
+  "altair: 4 rules, 3 touched, 1 characterized" \
+  "fusaka: 4 rules, 3 touched, 0 characterized" \
+  "glamsterdam: 5 rules, 4 touched, 0 characterized" \
+  "pq: 5 rules, 4 touched, 0 characterized" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.odd" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.sync_odd"; do
   if grep -qxF -- "$line" "$WORK/report"; then

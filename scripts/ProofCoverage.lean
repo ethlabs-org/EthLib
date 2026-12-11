@@ -35,7 +35,7 @@ def forkType : Name := `EthLib.Base.Fork
 /-- The forks at which the beacon chain changes, one column of the report each. -/
 def columns : List String :=
   ["phase0", "altair", "bellatrix", "shapella", "dencun", "pectra", "fusaka", "glamsterdam",
-    "hegota"]
+    "hegota", "pq"]
 
 /-- What the report reads, and the files it reads or writes.
 
@@ -145,11 +145,40 @@ partial def bounds? (env : Environment) (t : Expr) : Option (List (FVarId × (Na
   | (``And, #[a, b]) => do return (← bounds? env a) ++ (← bounds? env b)
   | _ => (bound? env t).map ([·])
 
+/-- The forks that a statement names, as positions in the fork type.
+
+A fork that bounds a comparison is a threshold, as the `.pq` of `if .pq ≤ f x then a else b` is.
+
+The statement holds on both sides of it, so it names no fork there.
+
+An instance that takes such a fork, as the decision of the comparison does, names none either. -/
+partial def namedForks (env : Environment) (e : Expr) : List Nat :=
+  let operand (x : Expr) : List Nat := if (forkIndex? env x).isSome then [] else namedForks env x
+  match e.getAppFnArgs with
+  | (``LE.le, #[ty, _, a, b]) | (``LT.lt, #[ty, _, a, b])
+  | (``GE.ge, #[ty, _, a, b]) | (``GT.gt, #[ty, _, a, b]) =>
+    if ty.isConstOf forkType then operand a ++ operand b
+    else namedForks env ty ++ namedForks env a ++ namedForks env b
+  | _ =>
+    if let some i := forkIndex? env e then [i] else
+    match e with
+    | .app .. =>
+      let fn := e.getAppFn
+      let isInstance := fn.isConst && isInstanceCore env fn.constName!
+      namedForks env fn ++ e.getAppArgs.toList.flatMap fun a =>
+        if isInstance then operand a else namedForks env a
+    | .lam _ t b _ | .forallE _ t b _ => namedForks env t ++ namedForks env b
+    | .letE _ t v b _ => namedForks env t ++ namedForks env v ++ namedForks env b
+    | .mdata _ b | .proj _ _ b => namedForks env b
+    | _ => []
+
 /-- The beacon forks at which a statement holds, as positions in the fork type.
 
 A statement with fork variables holds where some variable may be, as its bounds allow.
 
 A statement with no fork variable holds at the forks it names, or at every fork if it names none.
+
+A fork that only bounds a comparison is no fork that the statement names.
 
 A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`. -/
 def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (List Nat)) :=
@@ -158,7 +187,7 @@ def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (
     for x in xs do
       if (← inferType x).isConstOf forkType then vars := vars.push x.fvarId!
     if vars.isEmpty then
-      let named := type.getUsedConstants.filterMap (forkIndex? env <| mkConst ·)
+      let named := namedForks env type
       return some (if named.isEmpty then cols else cols.filter named.contains)
     let mut bounds := #[]
     for x in xs do

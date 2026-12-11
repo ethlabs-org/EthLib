@@ -15,6 +15,12 @@ open EthLib.Base
 /-- No fork binder, so every beacon fork. -/
 def eligible (n : Nat) : Bool := n == 0
 
+/-- No fork binder, so every beacon fork. A conditional on a fork is its only theorem. -/
+def gated (n : Nat) : Nat := n
+
+/-- From PQ on, the last column. -/
+def late (fork : Fork) (_pq : .pq ≤ fork) : Nat := 0
+
 /-- From Altair on. -/
 def sync (fork : Fork) (_altair : .altair ≤ fork) (n : Nat) : Nat := n
 

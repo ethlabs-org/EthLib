@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` (`Consensus/Proofs/Transition/Withdrawals.lean`) states when a validator is partially withdrawable from Electra.
+  Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
+  `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
+
 - In Lean, `verifyBackfilledExecutionPayloadEnvelope` and `verifyBackfilledExecutionPayloadEnvelopeSignature` (`Consensus/ReqResp/Serving.lean`) check a backfilled envelope as in consensus-specs #5771.
   `verifyBackfilledExecutionPayloadEnvelope_ok_iff` states the canonical-child commitment, the match with the block and its bid, and the block hash check of the execution layer.
   The signature check applies only when the signer is known: `..._of_unknown`, `..._of_signer_error`, `..._ok_iff_of_not_pq`, and, for the PQ override, `..._of_before_pq` and `..._ok_iff_of_pq`.

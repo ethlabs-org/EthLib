@@ -16,6 +16,15 @@ open EthLib.Base
 theorem eligible_iff (n : Nat) : eligible n = true ↔ n = 0 := by
   simp [eligible]
 
+/-- Altair bounds a comparison and no fork is named, so every fork: `.altair` is no pinned fork. -/
+theorem gated_split (fork : Nat → Fork) (n : Nat) :
+    gated (if .altair ≤ fork n then n else 0) ≤ n := by
+  unfold gated
+  split <;> omega
+
+/-- A bound from PQ, so PQ only. -/
+theorem late_zero {fork : Fork} (pq : .pq ≤ fork) : late fork pq = 0 := rfl
+
 /-- From Altair, below Dencun: Altair, Bellatrix and Shapella. -/
 theorem sync_bounded {fork : Fork} (altair : .altair ≤ fork) (_before : fork < .dencun)
     (n : Nat) : sync fork altair n = n := rfl
