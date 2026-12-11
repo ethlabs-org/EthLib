@@ -1513,7 +1513,7 @@ private theorem processUpgrades_credentials {forked after : ForkedBeaconState pr
     have ho : i < post.val.state.validators.data.size := by
       simp only at size
       omega
-    obtain ⟨-, credentials, -⟩ := computeValidators_kept upgradedOk i him ho
+    obtain ⟨credentials, -⟩ := computeValidators_kept upgradedOk i him ho
     have mOld : merged.validators.data[i] = m :=
       Option.some.inj ((Array.getElem?_eq_getElem him).symm.trans mRead)
     refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩

@@ -928,7 +928,7 @@ theorem setOrAppendList_getElem? {switch : Base.Fork} {α : Type} {limit : Nat}
     · cases computed
 
 /-- A set or an append on a rooted list adds one entry exactly when the index is its size. -/
-theorem setOrAppendRooted_size {switch : Base.Fork} {α : Type} [SszType α] {limit : Nat}
+theorem setOrAppendRooted_size {switch : Base.Fork} {α : Type} {codec : SszType α} {limit : Nat}
     {list list' : RootedForkList switch fork α limit} {index : UInt64} {value : α}
     (computed : setOrAppendRooted list index value = .ok list') :
     list'.data.size = if index.toNat = list.data.size then list.data.size + 1
@@ -947,7 +947,7 @@ theorem setOrAppendRooted_size {switch : Base.Fork} {α : Type} [SszType α] {li
     · cases computed
 
 /-- A set or an append on a rooted list has the outcome of the plain one, on the elements. -/
-theorem setOrAppendRooted_toForkList {switch : Base.Fork} {α : Type} [SszType α] {limit : Nat}
+theorem setOrAppendRooted_toForkList {switch : Base.Fork} {α : Type} {codec : SszType α} {limit : Nat}
     (list : RootedForkList switch fork α limit) (index : UInt64) (value : α) :
     RootedForkList.toForkList <$> setOrAppendRooted list index value
       = setOrAppendList list.toForkList index value := by
@@ -966,7 +966,7 @@ theorem setOrAppendRooted_toForkList {switch : Base.Fork} {α : Type} [SszType �
     · simp [atEnd, inside, RootedForkList.toForkList, Functor.map, Except.map]
 
 /-- A set or an append on a rooted list puts the value at the index, and keeps the rest. -/
-theorem setOrAppendRooted_getElem? {switch : Base.Fork} {α : Type} [SszType α] {limit : Nat}
+theorem setOrAppendRooted_getElem? {switch : Base.Fork} {α : Type} {codec : SszType α} {limit : Nat}
     {list list' : RootedForkList switch fork α limit} {index : UInt64} {value : α}
     (computed : setOrAppendRooted list index value = .ok list') (i : Nat) :
     list'.data[i]? = if i = index.toNat then some value else list.data[i]? := by

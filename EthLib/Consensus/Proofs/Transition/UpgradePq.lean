@@ -8,7 +8,9 @@ import Std.Data.TreeSet.Lemmas
 /-!
 # Validators at the Heze to PQ boundary
 
-The registry keeps its indices, BLS keys, credentials, effective balances and slashing flags.
+The registry keeps its indices, credentials, effective balances and slashing flags.
+
+Each validator takes the XMSS key and VRF root that `compute_validators` assigns.
 
 At spec ff6b25d3e a registered validator is unchanged and an unregistered one exits; the builders,
 their payments and withdrawals follow `computeBuilders` and its two companions.
@@ -20,19 +22,66 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
-/-- Each index of the old registry maps to the validator assigned that index's role. -/
+/-- Each index of the old registry maps to the validator assigned that index's role, with the keys
+that `compute_validators` gives it. -/
 theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array Validator}
     (ok : computeValidators delay pre = .ok out) :
     out.size = pre.validators.data.size ∧
-      ∀ (i : Nat) (hi : i < pre.validators.data.size) (ho : i < out.size),
+      ∀ (i : Nat) (hi : i < pre.validators.data.size) (ho : i < out.size), ∃ w,
         upgradePqValidator (getCurrentEpoch pre) delay
-          ((pqRegisteredIndices pre).contains i) pre.validators.data[i] = .ok out[i] := by
+          ((pqRegisteredIndices pre).contains i) pre.validators.data[i] = .ok w ∧
+        out[i] = upgradePqKeys (upgradePqData pre i) w := by
   unfold computeValidators at ok
   obtain ⟨len, mapped⟩ := array_mapM_ok ok
   refine ⟨by simpa using len, fun i hi ho => ?_⟩
   have atIndex := mapped i (by simpa using hi) ho
   rw [Array.getElem_zipIdx] at atIndex
-  simpa using atIndex
+  simp only [Functor.map, Except.map] at atIndex
+  split at atIndex
+  · cases atIndex
+  · rename_i w computed
+    exact ⟨w, by simpa using computed, by simpa using (Except.ok.inj atIndex).symm⟩
+
+/-- The keys are the only fields that `upgradePqKeys` writes. -/
+@[simp] theorem upgradePqKeys_withdrawalCredentials (data : Option (Vector UInt8 72))
+    (v : Validator) : (upgradePqKeys data v).withdrawalCredentials = v.withdrawalCredentials := by
+  rfl
+
+@[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
+theorem upgradePqKeys_effectiveBalance (data : Option (Vector UInt8 72)) (v : Validator) :
+    (upgradePqKeys data v).effectiveBalance = v.effectiveBalance := by
+  rfl
+
+@[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
+theorem upgradePqKeys_slashed (data : Option (Vector UInt8 72)) (v : Validator) :
+    (upgradePqKeys data v).slashed = v.slashed := by
+  rfl
+
+@[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
+theorem upgradePqKeys_activationEligibilityEpoch (data : Option (Vector UInt8 72))
+    (v : Validator) :
+    (upgradePqKeys data v).activationEligibilityEpoch = v.activationEligibilityEpoch := by
+  rfl
+
+@[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
+theorem upgradePqKeys_activationEpoch (data : Option (Vector UInt8 72)) (v : Validator) :
+    (upgradePqKeys data v).activationEpoch = v.activationEpoch := by
+  rfl
+
+@[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
+theorem upgradePqKeys_exitEpoch (data : Option (Vector UInt8 72)) (v : Validator) :
+    (upgradePqKeys data v).exitEpoch = v.exitEpoch := by
+  rfl
+
+@[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
+theorem upgradePqKeys_withdrawableEpoch (data : Option (Vector UInt8 72)) (v : Validator) :
+    (upgradePqKeys data v).withdrawableEpoch = v.withdrawableEpoch := by
+  rfl
+
+/-- The 48-byte key field after the upgrade is the request form of the XMSS key. -/
+@[simp] theorem upgradePqKeys_pubkey (data : Option (Vector UInt8 72)) (v : Validator) :
+    (upgradePqKeys data v).pubkey = requestPubkey (upgradePqKeys data v).xmssPubkey := by
+  rfl
 
 /-- Only exit and withdrawable epochs can change, as `compute_validators` at spec ff6b25d3e assigns
 them: a registered validator is unchanged, and an unregistered one exits at the upgrade epoch at
@@ -57,17 +106,64 @@ theorem upgradePqValidator_activationEpoch {v w : Validator} {epoch delay : Epoc
   rw [upgradePqValidator_eq ok]
   split <;> rfl
 
-/-- At every old index the four fields outside the epoch assignments remain equal. -/
+/-- At every old index the three fields outside the keys and the epoch assignments remain equal.
+
+The keys change: the record takes the XMSS key and VRF root that `compute_validators` assigns. -/
 theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array Validator}
     (ok : computeValidators delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
     (ho : i < out.size) :
     let v := pre.validators.data[i]
     let w := out[i]
-    w.pubkey = v.pubkey ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
+    w.withdrawalCredentials = v.withdrawalCredentials ∧
       w.effectiveBalance = v.effectiveBalance ∧ w.slashed = v.slashed := by
   dsimp only
-  rw [upgradePqValidator_eq ((computeValidators_spec ok).2 i hi ho)]
+  obtain ⟨w, computed, eq⟩ := (computeValidators_spec ok).2 i hi ho
+  rw [eq, upgradePqValidator_eq computed]
   split <;> simp
+
+/-- At every old index, the validator after the upgrade is the one that `upgradePqValidator_eq`
+gives, with the keys that `compute_validators` assigns. -/
+theorem computeValidators_eq {pre : BeaconState preset .hegota} {out : Array Validator}
+    (ok : computeValidators delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
+    (ho : i < out.size) :
+    let v := pre.validators.data[i]
+    let epoch := getCurrentEpoch pre
+    out[i] = upgradePqKeys (upgradePqData pre i)
+      (if (pqRegisteredIndices pre).contains i then v
+        else { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch :=
+          if v.slashed then v.withdrawableEpoch else min v.withdrawableEpoch (epoch + delay) }) := by
+  obtain ⟨w, computed, eq⟩ := (computeValidators_spec ok).2 i hi ho
+  rw [eq, upgradePqValidator_eq computed]
+
+/-- Placing the keys commutes with the epoch assignment, which reads no key. -/
+theorem upgradePqValidator_upgradePqKeys {epoch delay : Epoch} {registered : Bool}
+    {v w : Validator} (data : Option (Vector UInt8 72))
+    (ok : upgradePqValidator epoch delay registered v = .ok w) :
+    upgradePqValidator epoch delay registered (upgradePqKeys data v) =
+      .ok (upgradePqKeys data w) := by
+  rw [upgradePqValidator_eq ok]
+  cases registered
+  · simp only [upgradePqValidator, Bool.false_eq_true, ite_false, pure, Except.pure] at ok ⊢
+    cases h : v.slashed <;> by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
+      simp [h, liftAccessor, liftArith, addChecked, fit, Except.mapError, bind, Except.bind,
+        upgradePqKeys] at ok ⊢
+  · rfl
+
+/-- At every old index, the validator after the upgrade is the epoch assignment applied to the old
+validator with its keys placed. -/
+theorem computeValidators_step {pre : BeaconState preset .hegota} {out : Array Validator}
+    (ok : computeValidators delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
+    (ho : i < out.size) :
+    upgradePqValidator (getCurrentEpoch pre) delay ((pqRegisteredIndices pre).contains i)
+      (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]) = .ok out[i] := by
+  obtain ⟨w, computed, eq⟩ := (computeValidators_spec ok).2 i hi ho
+  rw [eq]
+  exact upgradePqValidator_upgradePqKeys _ computed
+
+/-- A builder is registered exactly when `compute_builders` finds PQ data for its key. -/
+theorem isRegisteredBuilder_eq_isSome (pre : BeaconState preset .hegota) (builder : Builder) :
+    isRegisteredBuilder pre builder = (upgradeBuilderPqData pre builder.pubkey).isSome := by
+  simp [isRegisteredBuilder, upgradeBuilderPqData, Array.find?_isSome, Array.any_reverse]
 
 /-- Writing the upgrade's attesting set of an epoch changes only the attesting sets. -/
 theorem writeUpgradeAttestingSet_frame {config : Config} {p q : BeaconState preset .pq}
@@ -240,7 +336,9 @@ theorem upgradeToPqMerged_validator_bounds {config : Config} {pre : BeaconState 
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPqMerged_validators ok)
   obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have hi : i < pre.validators.data.size := size ▸ ho
-  exact ⟨_, Array.getElem?_eq_getElem hi, upgradePqValidator_bounds (each i hi ho)⟩
+  obtain ⟨w, computed, eq⟩ := each i hi ho
+  rw [eq]
+  simpa using ⟨_, Array.getElem?_eq_getElem hi, upgradePqValidator_bounds computed⟩
 
 /-- A successful upgrade of a merged Heze state draws its lookahead on the upgraded state.
 

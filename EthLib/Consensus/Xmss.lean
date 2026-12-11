@@ -3,11 +3,12 @@ module
 public import EthLib.Consensus.Transition.PqRegistrations
 
 /-!
-# PQ signing keys and signatures
+# PQ signing keys
 
-The [PQ beacon chain] reads keys from Heze's registration lists, without changing BLS identifiers.
+From PQ each validator and builder record holds its XMSS public key, and each validator its VRF root,
+as the [PQ beacon chain] reads them in every signature and VRF check.
 
-[PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/b533f09bca0f37ddb4964ae17c583bbc68fb9c42/specs/_features/pq/beacon-chain.md#new-get_validator_xmss_pubkey
+[PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/beacon-chain.md#modified-is_valid_indexed_attestation
 -/
 
 @[expose] public section
@@ -16,26 +17,28 @@ namespace EthLib.Consensus
 
 open Base Serialization.Ssz
 
-/-- PQ `get_validator_xmss_pubkey`: the first half of the first matching registration, else zero. -/
-def getValidatorXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
+/-- `state.validators[index].pubkey` from PQ: the XMSS key of the validator record.
+
+An index outside the registry, where the spec fails, gives the zero key. -/
+def getValidatorXmssPubkey (state : BeaconState preset fork) (_heze : .hegota ≤ fork)
     (index : ValidatorIndex) : XMSSPubkey :=
-  match (state.validatorPqRegistrations heze).data.find? (·.validatorIndex == index) with
-  | some registration => pqKey registration.pqData
-  | none => Vector.replicate 36 0
+  match state.validators.data[index.toNat]? with
+  | some validator => validator.xmssPubkey
+  | none => Validator.zeroKey
 
-/-- PQ `get_validator_vrf_root`: the second half of the same registration, else zero. -/
-def getValidatorVrfRoot (state : BeaconState preset fork) (heze : .hegota ≤ fork)
+/-- `state.validators[index].vrf_root` from PQ: the VRF root of the validator record.
+
+An index outside the registry, where the spec fails, gives the zero root. -/
+def getValidatorVrfRoot (state : BeaconState preset fork) (_heze : .hegota ≤ fork)
     (index : ValidatorIndex) : VRFRoot :=
-  match (state.validatorPqRegistrations heze).data.find? (·.validatorIndex == index) with
-  | some registration => Vector.ofFn fun i => registration.pqData[36 + i.val]
-  | none => Vector.replicate 36 0
+  match state.validators.data[index.toNat]? with
+  | some validator => validator.vrfRoot
+  | none => Validator.zeroKey
 
-/-- PQ `get_builder_xmss_pubkey`: look up the registration under the builder's retained BLS key. -/
+/-- `state.builders[index].pubkey` from PQ: the XMSS key of the builder record. -/
 def getBuilderXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
     (index : BuilderIndex) : Except AccessorError XMSSPubkey := do
   let builder ← getBuilder state (Nat.le_trans (by decide) heze) index
-  match (state.builderPqRegistrations heze).data.find? (·.builderPubkey == builder.pubkey) with
-  | some registration => return registration.pqData
-  | none => return Vector.replicate 36 0
+  return builder.xmssPubkey
 
 end EthLib.Consensus

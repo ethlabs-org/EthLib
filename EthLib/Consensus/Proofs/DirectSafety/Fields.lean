@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Provenance
 public import EthLib.Consensus.Proofs.DirectSafety.Hashes
 public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 public import EthLib.Consensus.Proofs.Transition.FfgJustification
 public import Mathlib.Tactic.FinCases
 
@@ -63,22 +64,25 @@ theorem EpochCall.selected_prefix {g a : ForkedBeaconState preset}
 
 /-- The keys of the registry at the end of a run are distinct.
 
-The run starts at a genesis built from deposits. -/
+The run starts at a genesis built from deposits.
+
+The upgrade to PQ derives no XMSS key from two different BLS keys (`NoLegacyKeyCollision`). -/
 theorem _root_.EthLib.Consensus.Run.pubkeysDistinct {g a : ForkedBeaconState preset}
-    (run : Run config checks g a) (genesis : Genesis config checks g) :
-    PubkeysDistinct a.state := by
-  obtain ⟨_, _, _, _, initialized⟩ := genesis
-  simpa [PubkeysDistinct, validatorKeys] using
-    (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized run.chainSteps).2
+    (run : Run config checks g a) (genesis : Genesis config checks g)
+    (clear : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
+  run.pubkeysDistinct_of_noLegacyKeyCollision genesis clear
 
 /-- The keys of the registry at an epoch call are distinct.
 
-The run starts at a genesis built from deposits. -/
+The run starts at a genesis built from deposits, and derives no colliding keys. -/
 theorem EpochCall.pubkeysDistinct {g a : ForkedBeaconState preset}
-    {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run) :
-    PubkeysDistinct call.cached := by
-  obtain ⟨pre, _, _, _, validators, _⟩ := call.selected_prefix
-  simpa [PubkeysDistinct, validatorKeys, validators] using pre.pubkeysDistinct genesis
+    {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
+    (clear : NoLegacyKeyCollision run) : PubkeysDistinct call.cached := by
+  obtain ⟨pre, post, same, _, validators, _⟩ := call.selected_prefix
+  have prefixClear : NoLegacyKeyCollision pre := by
+    subst same
+    exact NoLegacyKeyCollision.of_append clear
+  simpa [PubkeysDistinct, validatorKeys, validators] using pre.pubkeysDistinct genesis prefixClear
 
 /-- Keys whose balance funds the FFG denominator: current core at PQ, current active set before PQ. -/
 noncomputable def justificationKeys {fork : Fork} (state : BeaconState preset fork) :=

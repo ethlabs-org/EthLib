@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Upgrade
 public import EthLib.Consensus.Transition.UpgradeMerge
+public import EthLib.Consensus.DepositPubkey
 import Std.Data.TreeSet
 
 /-!
@@ -20,12 +21,48 @@ mirror of pq-fast/gloas-min-ring 0272625d3 does.
 
 namespace EthLib.Consensus
 
-open Base Uint64
+open Base Uint64 Cryptography.Bls
 
-/-- The validator indices with a key registered before the PQ upgrade. -/
+/-- PQ `get_validator_pq_registrations`: the validator registrations, except those whose XMSS key is
+derived from the BLS key of a validator.
+
+Anyone can compute such a key, so two validators could otherwise share one XMSS key. -/
+def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
+    Array ValidatorPQRegistration :=
+  let legacy := pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes
+  (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
+
+/-- PQ `get_builder_pq_registrations`: the builder registrations, except those whose XMSS key is
+derived from the BLS key of a builder. -/
+def upgradeBuilderRegistrations (pre : BeaconState preset .hegota) :
+    Array BuilderPQRegistration :=
+  let legacy := (pre.builders (by decide)).data.map fun b => computeLegacyXmssPubkey b.pubkey.bytes
+  (pre.builderPqRegistrations (by decide)).data.filter fun r => !legacy.contains r.pqData
+
+/-- The validator indices with a key registered before the PQ upgrade, from the registrations
+that `get_validator_pq_registrations` keeps. -/
 def pqRegisteredIndices (pre : BeaconState preset .hegota) : Std.TreeSet Nat :=
-  (pre.validatorPqRegistrations (by decide)).data.foldl
+  (upgradeValidatorRegistrations pre).foldl
     (fun (keys : Std.TreeSet Nat) r => keys.insert r.validatorIndex.toNat) {}
+
+/-- The PQ data that `compute_validators` reads for an index: the dictionary
+`{registration.validator_index: registration.pq_data}`, where a later registration of the index
+overwrites an earlier one. -/
+def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vector UInt8 72) :=
+  ((upgradeValidatorRegistrations pre).findRev? (·.validatorIndex.toNat == index)).map (·.pqData)
+
+/-- The keys of a validator after the PQ upgrade, as `compute_validators` assigns them.
+
+A registered validator takes the XMSS key and the VRF root of its PQ data; any other validator
+takes the key and root derived from its BLS key. The 48-byte key field takes the request form. -/
+def upgradePqKeys (pqData : Option (Vector UInt8 72)) (v : Validator) : Validator :=
+  let key := match pqData with
+    | some data => pqKey data
+    | none => computeLegacyXmssPubkey v.pubkey.bytes
+  let root := match pqData with
+    | some data => data.extract 36 72
+    | none => computeLegacyVrfRoot v.pubkey.bytes
+  { v with pubkey := requestPubkey key, xmssPubkey := key, vrfRoot := root }
 
 /-- The epochs of one validator at the PQ upgrade, as `compute_validators` at spec [0272625d3]
 assigns them (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
@@ -45,29 +82,48 @@ def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     pure (min v.withdrawableEpoch late)
   return { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch := withdrawable }
 
-/-- PQ `compute_validators`, at spec 0272625d3: the validators after the upgrade, in registry
-order. -/
+/-- PQ `compute_validators`, at spec [1747ff569]: the validators after the upgrade, in registry
+order, with their XMSS keys and VRF roots.
+
+[1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators
+-/
 def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .hegota) :
     Except TransitionError (Array Validator) := do
   let registered := pqRegisteredIndices pre
   pre.validators.data.zipIdx.mapM fun (v, i) =>
-    upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay (registered.contains i) v
+    upgradePqKeys (upgradePqData pre i) <$>
+      upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay (registered.contains i) v
 
-/-- Whether a builder registered its key before the PQ upgrade. -/
+/-- The PQ data of a builder key, `{registration.builder_pubkey: registration.pq_data}` at
+`compute_builders`, where a later registration of the key overwrites an earlier one. -/
+def upgradeBuilderPqData (pre : BeaconState preset .hegota) (pubkey : BLSPubkey) :
+    Option XMSSPubkey :=
+  ((upgradeBuilderRegistrations pre).findRev? (·.builderPubkey == pubkey)).map (·.pqData)
+
+/-- Whether a builder registered its key before the PQ upgrade, among the registrations that
+`get_builder_pq_registrations` keeps. -/
 def isRegisteredBuilder (pre : BeaconState preset .hegota) (builder : Builder) : Bool :=
-  (pre.builderPqRegistrations (by decide)).data.any (·.builderPubkey == builder.pubkey)
+  (upgradeBuilderRegistrations pre).any (·.builderPubkey == builder.pubkey)
 
-/-- PQ `compute_builders`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring 0272625d3):
-the builders after the upgrade. A registered builder is unchanged; an unregistered one becomes
-withdrawable at the upgrade epoch at the latest, as EIP-8530 exits it.
+/-- PQ `compute_builders`, at spec [1747ff569]: the builders after the upgrade, with their XMSS keys.
 
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork.md#new-compute_builders
+A registered builder keeps its epochs and takes its registered key; any other builder takes the key
+derived from its BLS key and becomes withdrawable at the upgrade epoch at the latest.
+
+[1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_builders
 -/
-def computeBuilders (pre : BeaconState preset .hegota) : Builders :=
+def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   let epoch := getCurrentEpoch pre
-  ⟨(pre.builders (by decide)).data.map fun builder =>
-    if isRegisteredBuilder pre builder then builder
-    else { builder with withdrawableEpoch := min builder.withdrawableEpoch epoch }⟩
+  let upgraded : Array Builder := (pre.builders (by decide)).data.map fun builder =>
+    match upgradeBuilderPqData pre builder.pubkey with
+    | some key => { builder with pubkey := requestPubkey key, xmssPubkey := key }
+    | none =>
+      let key := computeLegacyXmssPubkey builder.pubkey.bytes
+      { builder with
+        pubkey := requestPubkey key
+        xmssPubkey := key
+        withdrawableEpoch := min builder.withdrawableEpoch epoch }
+  (⟨upgraded⟩ : Serialization.Ssz.ProgressiveList Builder)
 
 /-- The builder that a pending payment pays from, `pre.builders[payment.withdrawal.builder_index]`,
 or an error outside the registry of builders, where the spec fails. -/
@@ -228,6 +284,7 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
       { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .pq }
     payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
     ptcWindow := fun _ => .ofVector committees
+    -- The registrations stay until the PQ layout drops them.
     validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
     builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩

@@ -159,8 +159,9 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
         obtain ⟨i, ho, rfl⟩ := Array.mem_iff_getElem.mp member
         obtain ⟨size, each⟩ := computeValidators_spec outOk
         have hi : i < pre.validators.data.size := size ▸ ho
-        -- PQ registration changes exit dates but keeps the merged effective balance.
-        rw [upgradePqValidator_eq (each i hi ho)]
+        obtain ⟨w, computed, eq⟩ := each i hi ho
+        -- PQ registration changes exit dates and keys but keeps the merged effective balance.
+        rw [eq, upgradePqKeys_effectiveBalance, upgradePqValidator_eq computed]
         split <;> exact cap pre.validators.data[i] (Array.getElem_mem hi)) ring
     have frame := upgradeAttestingSets_frame writtenOk
     have epoch : getCurrentEpoch written = getCurrentEpoch pre := by
@@ -319,7 +320,7 @@ theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
   rcases mem_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ ∅ index
     held with empty | ⟨r, listed, rfl⟩
   · simp at empty
-  · exact ⟨r, Array.mem_toList_iff.mp listed, rfl⟩
+  · exact ⟨r, (Array.mem_filter.mp (Array.mem_toList_iff.mp listed)).1, rfl⟩
 
 /-- The registered branch of PQ `compute_validators`, at spec 0272625d3 (WIP mirror of
 pq-fast/gloas-min-ring 0272625d3): a registered validator is unchanged by the upgrade. Its
@@ -333,18 +334,20 @@ The lookahead of the upgrade draws from these validators.
 -/
 def computeRegisteredValidator (_pre : BeaconState preset .hegota) (v : Validator) : Validator := v
 
-/-- The upgrade to PQ leaves a registered validator as `computeRegisteredValidator` gives it. -/
+/-- The upgrade to PQ leaves a registered validator as `computeRegisteredValidator` gives it, with
+the keys that `upgradePqKeys` places. -/
 theorem computeValidators_registered {delay : Epoch} {pre : BeaconState preset .hegota}
     {out : Array Validator} (ok : computeValidators delay pre = .ok out) {i : Nat} {v : Validator}
     (found : pre.validators.data[i]? = some v)
     (registered : (pqRegisteredIndices pre).contains i = true) :
-    out[i]? = some (computeRegisteredValidator pre v) := by
+    out[i]? = some (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v)) := by
   obtain ⟨size, each⟩ := computeValidators_spec ok
   obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have ho : i < out.size := size ▸ hi
-  have same := upgradePqValidator_eq (each i hi ho)
+  obtain ⟨w, computed, eq⟩ := each i hi ho
+  have same := upgradePqValidator_eq computed
   simp only [registered, ↓reduceIte] at same
-  rw [Array.getElem?_eq_getElem ho, same]
+  rw [Array.getElem?_eq_getElem ho, eq, same]
   rfl
 
 /-- PQ liveness at the upgrade: a registered, unslashed validator is active after the upgrade.

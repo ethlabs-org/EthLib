@@ -137,26 +137,29 @@ theorem keys_advanceSlot {state after : BeaconState preset fork}
       exact ⟨List.prefix_refl _, id⟩
   exact ⟨first.pubkeysPrefix.trans second.1, second.2 ∘ first.pubkeysDistinct⟩
 
-/-- One step of a chain keeps the public keys as a prefix, and keeps distinct keys distinct. -/
-private theorem keys_chainStep {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) :
+/-- One step of a chain that ends before PQ keeps the public keys as a prefix, and keeps distinct
+keys distinct.
+
+A step that reaches PQ rewrites every key field, so it keeps neither. -/
+theorem keys_chainStep {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (early : after.fork < .pq) :
     validatorKeys forked.state <+: validatorKeys after.state ∧
       (PubkeysDistinct forked.state → PubkeysDistinct after.state) := by
-  -- The prefix and the distinct keys hold at every fork that the specification covers.
-  --
-  -- They hold for slots, epochs, blocks and upgrades.
+  -- The prefix and the distinct keys hold for slots, epochs, blocks and upgrades before PQ.
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    -- Each upgrade is an upgrade frame, which carries the keys.
+    -- Each upgrade before PQ is an upgrade frame that carries the keys, and the upgrades only
+    -- move the fork forward.
     obtain ⟨kept, distinct⟩ := processUpgrades_induction
-      (property := fun upgraded =>
+      (property := fun upgraded => upgraded.fork < .pq →
         validatorKeys advanced <+: validatorKeys upgraded.state ∧
           (PubkeysDistinct advanced → PubkeysDistinct upgraded.state))
-      (fun holds stepOk =>
+      (fun {_ post} holds stepOk late =>
         have frame := upgradeFrame_upgradeNext stepOk
-        ⟨holds.1.trans frame.pubkeysPrefix, frame.pubkeysDistinct ∘ holds.2⟩)
-      ⟨List.prefix_refl _, id⟩ upgraded
+        have prior := holds (Nat.lt_trans post.property late)
+        ⟨prior.1.trans (frame.pubkeysPrefix late), frame.pubkeysDistinct late ∘ prior.2⟩)
+      (fun _ => ⟨List.prefix_refl _, id⟩) upgraded early
     obtain ⟨first, firstDistinct⟩ := keys_advanceSlot advancedOk
     exact ⟨first.trans kept, distinct ∘ firstDistinct⟩
   | block engine signed validateResult computed =>
@@ -186,14 +189,16 @@ Keys that are distinct in the first state are distinct in the last.
 
 So a chain from a later state keeps its keys distinct when they are distinct in that state. -/
 theorem validatorKeys_prefix_and_distinct_of_chainSteps {first last : ForkedBeaconState preset}
-    (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    (early : last.fork < .pq) :
     validatorKeys first.state <+: validatorKeys last.state ∧
       (PubkeysDistinct first.state → PubkeysDistinct last.state) := by
   induction steps with
   | refl => exact ⟨List.prefix_refl _, id⟩
   | tail _ step more =>
-    obtain ⟨kept, distinct⟩ := keys_chainStep step
-    exact ⟨more.1.trans kept, distinct ∘ more.2⟩
+    obtain ⟨kept, distinct⟩ := keys_chainStep step early
+    have prior := more (Nat.lt_of_le_of_lt step.fork_le early)
+    exact ⟨prior.1.trans kept, distinct ∘ prior.2⟩
 
 /-- Along a chain from genesis, the public keys of the validators stay a prefix and stay distinct.
 
@@ -209,7 +214,8 @@ theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
     (initialized :
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok genesis)
-    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, genesis⟩ last) :
+    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, genesis⟩ last)
+    (early : last.fork < .pq) :
     validatorKeys genesis <+: validatorKeys last.state ∧ PubkeysDistinct last.state := by
   have before := lt_altair_of_phase0 phase0
   obtain ⟨genesisTime, bodyRoot, _, root, frame, rfl⟩ :=
@@ -220,7 +226,7 @@ theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
     simp [PubkeysDistinct, validatorKeys, emptyGenesisState]
   -- The genesis state has distinct keys, since it is built from the empty registry by deposits.
   have distinct := frame.pubkeysDistinct empty
-  obtain ⟨kept, carried⟩ := validatorKeys_prefix_and_distinct_of_chainSteps steps
+  obtain ⟨kept, carried⟩ := validatorKeys_prefix_and_distinct_of_chainSteps steps early
   exact ⟨kept, carried distinct⟩
 
 /-- The key at a registry position, or the default key past the end. -/

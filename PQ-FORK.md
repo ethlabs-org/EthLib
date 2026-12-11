@@ -46,6 +46,46 @@ At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectiv
 Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
 These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
 
+## Validators and builders hold their XMSS keys from PQ
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+Ring `pq-orbit` [`d42ababda`](https://github.com/ethlabs-org/consensus-specs/commit/d42ababda50e8a054778f65c9714fd32e3cf49ea) follows upstream PQ's EIP-8530 key model; the mirror reads it at `1747ff569`.
+From PQ, `Validator.pubkey` and `Builder.pubkey` are XMSS public keys, and `Validator` gains `vrf_root`.
+The upgrade puts each key registered in Heze in place of the BLS key and gives every other validator and builder a key derived from its BLS key.
+Every signature and VRF check reads the record, not the registration lists.
+
+### One record at every fork, with the layout of the fork
+
+`Validator` and `Builder` stay one Lean type at every fork, as in upstream EthLib `b7dcce8e9` and `fc8459a0`.
+`Validator` gains `xmssPubkey` and `vrfRoot`, and `Builder` gains `xmssPubkey`.
+The registry names its element codec: before PQ the Phase 0 (or Gloas) layout with the BLS key, from PQ the PQ layout with the XMSS key under the name `pubkey`, and `vrf_root` second for a validator.
+From PQ the 48-byte `pubkey` field holds the request form, `XMSS_DEPOSIT_PREFIX` followed by the XMSS key; `Validator.KeysAt` and `Builder.KeysAt` say that the fields a layout omits are the ones its decoding gives back.
+A record may hold fields that its layout omits, so the record and the state are lawful projections (`LawfulSszProjection`, upstream `eeb388d3a`), not lawful types.
+`BeaconState.ofValue_toValue_of_keys` reads a state back when every validator and builder meets `KeysAt`.
+
+The readers `getValidatorXmssPubkey`, `getValidatorVrfRoot` and `getBuilderXmssPubkey` keep their names and arguments and now read the record.
+So the statements that name them keep their text, including the envelope backfill theorems.
+Under the new model an unregistered original builder signs with a key derived from its BLS key, not with the zero key.
+`DepositPubkey.lean` mirrors `XMSS_DEPOSIT_PREFIX`, the two legacy domains, `shake256`, `is_legacy_pubkey`, `compute_legacy_xmss_pubkey`, `compute_legacy_vrf_root`, `compute_deposit_pubkey` and `compute_deposit_vrf_root`.
+
+### Statements that change with the representation
+
+- `LawfulSszType Validator`, `LawfulSszType Builder` and `LawfulSszType (BeaconState preset fork)` no longer hold.
+  Hypotheses of the form `[LawfulSszType (BeaconState preset fork)]` become `[LawfulSszProjection (BeaconState preset fork)]`; the theorems that took them read only the root and admissibility laws.
+- `computeValidators_spec`: before, the output at each index was the result of `upgradePqValidator`.
+  Now each index gives some `w` with `upgradePqValidator … = .ok w` and `out[i] = upgradePqKeys (upgradePqData pre i) w`: the epochs are assigned as before, then the keys.
+- `computeValidators_kept`: before, the BLS key, credentials, effective balance and slashing flag were kept.
+  Now only the last three are kept; the key fields take the assigned XMSS key and VRF root.
+- `isValidIndexedAttestation_validators_of_pq`: before, a PQ attestation's validity did not read the registry, which is false once keys live in the records.
+  Now it takes `keys`, the same XMSS key at every index, and concludes the same validity.
+
+### What the upgrade assigns
+
+`compute_validators` at `1747ff569` reads `get_validator_pq_registrations`, which drops a registration whose key is derived from the BLS key of any validator, and `get_builder_pq_registrations` likewise for builders.
+`upgradeValidatorRegistrations`, `upgradeBuilderRegistrations` and `pqRegisteredIndices` read the filtered lists.
+For an index with several registrations the dictionary of `compute_validators` keeps the last one (`upgradePqData`, `upgradeBuilderPqData`); unit 1 proves owners distinct along Heze runs, but the mirror does not rely on it.
+
 ## Heze registration removal moves the last entry into the slot
 
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.

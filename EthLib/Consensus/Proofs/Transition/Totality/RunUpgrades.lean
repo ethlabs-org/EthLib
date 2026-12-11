@@ -43,7 +43,7 @@ private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState pr
   have size := (computeValidators_spec computed).1
   refine ⟨size, fun i => ?_, upgradeToPq_balances ok merge⟩
   by_cases inside : i < merged.validators.data.size
-  · have kept := (computeValidators_kept computed i inside (size ▸ inside)).2.2.1
+  · have kept := (computeValidators_kept computed i inside (size ▸ inside)).2.1
     simp [Array.getElem?_eq_getElem inside,
       Array.getElem?_eq_getElem (size ▸ inside : i < post.validators.data.size), kept]
   · have outside : post.validators.data.size ≤ i := by omega

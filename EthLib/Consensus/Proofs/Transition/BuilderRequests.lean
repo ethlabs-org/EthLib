@@ -142,7 +142,7 @@ theorem builderBalanceSum_addBuilderToRegistry {pubkey : BLSPubkey} {version : U
       exact reusable.2
     have := builderBalanceSum_putBuilder (state := state) (gloas := gloas)
       (builder := ⟨pubkey, version, executionAddress, amount, computeEpochAtSlot preset slot,
-        FAR_FUTURE_EPOCH⟩) inside
+        FAR_FUTURE_EPOCH, Validator.zeroKey⟩) inside
     rw [empty] at this
     simpa using this
   · cases computed

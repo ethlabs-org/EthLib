@@ -62,10 +62,14 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
   currentVersion : after.forkVersions.currentVersion = config.forkVersion post
   -- It never shrinks the registry.
   registryGrows : pre.validators.data.size ≤ after.validators.data.size
-  -- The public keys of the validators before it are a prefix of the public keys after it.
-  pubkeysPrefix : validatorKeys pre <+: validatorKeys after
-  -- When no two validators share a key before it, none share a key after it.
-  pubkeysDistinct : PubkeysDistinct pre → PubkeysDistinct after
+  -- Before PQ, the public keys of the validators before it are a prefix of the keys after it.
+  --
+  -- The upgrade to PQ rewrites every key field, so it keeps no prefix.
+  pubkeysPrefix : post < .pq → validatorKeys pre <+: validatorKeys after
+  -- Before PQ, when no two validators share a key before it, none share a key after it.
+  --
+  -- After the upgrade to PQ two keys meet only on a collision of derived keys.
+  pubkeysDistinct : post < .pq → PubkeysDistinct pre → PubkeysDistinct after
   -- When each validator has one balance before it, each has one after it.
   balancesMatch : BalancesMatch pre → BalancesMatch after
   -- When each validator may withdraw no earlier than it exits before it, the same holds after it.
@@ -135,8 +139,8 @@ theorem UpgradeFrame.of_carried {fork post : Fork} {pre : BeaconState preset for
   previousVersion := previousVersion
   currentVersion := currentVersion
   registryGrows := by rw [validators]; exact Nat.le_refl _
-  pubkeysPrefix := by unfold validatorKeys; rw [validators]; exact List.prefix_refl _
-  pubkeysDistinct := by unfold PubkeysDistinct validatorKeys; rw [validators]; exact id
+  pubkeysPrefix _ := by unfold validatorKeys; rw [validators]; exact List.prefix_refl _
+  pubkeysDistinct _ := by unfold PubkeysDistinct validatorKeys; rw [validators]; exact id
   balancesMatch holds := by
     unfold BalancesMatch at holds ⊢
     rw [balances, validators]
@@ -193,8 +197,8 @@ theorem UpgradeFrame.trans_blockFrame {fork post : Fork} {pre : BeaconState pres
   previousVersion := by rw [two.forkVersions]; exact one.previousVersion
   currentVersion := by rw [two.forkVersions]; exact one.currentVersion
   registryGrows := Nat.le_trans one.registryGrows two.registryGrows
-  pubkeysPrefix := one.pubkeysPrefix.trans two.pubkeysPrefix
-  pubkeysDistinct := two.pubkeysDistinct ∘ one.pubkeysDistinct
+  pubkeysPrefix early := (one.pubkeysPrefix early).trans two.pubkeysPrefix
+  pubkeysDistinct early := two.pubkeysDistinct ∘ one.pubkeysDistinct early
   balancesMatch := two.balancesMatch ∘ one.balancesMatch
   exitsOrdered := two.exitsOrdered ∘ one.exitsOrdered
   aligned maxAligned := two.aligned maxAligned ∘ one.aligned maxAligned
@@ -1607,7 +1611,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp found
     have inMerged : position < merged.validators.data.size := size ▸ inPost
     have kept := computeValidators_kept assigned position inMerged inPost
-    exact ⟨inMerged, kept.2.2.1, kept.2.1⟩
+    exact ⟨inMerged, kept.2.1, kept.1⟩
   refine ⟨⟨fun position validator balance found read unraised below => ?_,
     fun position validator balance found read => ?_⟩,
     fun early => absurd early (Nat.lt_irrefl _)⟩

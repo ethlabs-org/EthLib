@@ -875,12 +875,12 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     rcases exits with ⟨exit, -⟩ | ⟨exit, -⟩
     · exact ⟨active.1, exit ▸ active.2⟩
     · exact ⟨active.1, exit ▸ below⟩
-  have stepped := spec j insideMerged insideNew
+  obtain ⟨u, stepped, keys⟩ := spec j insideMerged insideNew
   rw [show merged.validators.data[j] = m from
     Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mRead),
     mergeConsolidationRegistrations_epoch merge] at stepped
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
-  rw [previousEq]
+  rw [previousEq, keys]
   exact isActiveValidator_upgradePqValidator stepped below mActive
 
 /-- The upgrade to PQ keeps the flags set only at active validators.

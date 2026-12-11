@@ -144,7 +144,7 @@ The epoch of its last slot is at most the first epoch of the chain plus the numb
 
 It takes the hypotheses on the signers, the draws, the sizes and the epoch limit. -/
 private theorem advanceSlotsAcross_chain
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -200,7 +200,7 @@ At the end of each epoch on the way, the signers hold at most the active balance
 
 The draws end, the states on the way are sized, and before Altair the advance ends in time. -/
 theorem ChainHolds.processSlotsAcross_exists_ok
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -243,7 +243,7 @@ The state that the advance returns keeps the facts of the chain, with its blocks
 
 What the blocks spent moves there from the allowance into the start. -/
 theorem processSlotsAcross_exists_ok_of_chain
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]

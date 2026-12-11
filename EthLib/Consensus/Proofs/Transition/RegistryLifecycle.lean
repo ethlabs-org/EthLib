@@ -1680,9 +1680,13 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
       rcases exits with ⟨exit, -⟩ | ⟨far, -, -⟩
       · exact .inl exit
       · exact absurd far assigned⟩
-  have role := roles i inMerged outside
+  obtain ⟨w, role, eq⟩ := roles i inMerged outside
   rw [mergeConsolidationRegistrations_epoch merge] at role
-  exact merged.trans (upgradePqValidator_lifecycleTo role)
+  -- Placing the keys keeps every epoch.
+  have keys : ValidatorLifecycleTo (getCurrentEpoch pre) w post.validators.data[i] :=
+    ⟨fun _ => .inl (by rw [eq, upgradePqKeys_activationEpoch]),
+      fun _ => .inl (by rw [eq, upgradePqKeys_exitEpoch])⟩
+  exact (merged.trans (upgradePqValidator_lifecycleTo role)).trans keys
 
 /-- A chain step keeps the registered validators of Heze unexited, once it starts with them so. -/
 theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}

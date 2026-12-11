@@ -847,7 +847,7 @@ private theorem CheckSite.deposited {g a : ForkedBeaconState preset} {eth1BlockH
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true := by
   obtain ⟨pre, post, same⟩ := run.contains_split _ site.member
-  obtain ⟨data, input, key, accepted⟩ := (pre.depositsWitnessed initialized).keys _ member
+  obtain ⟨data, input, key, accepted⟩ := (pre.depositsWitnessed initialized early).keys _ member
   refine ⟨data, input.imp_right fun earlier => ?_, key,
     accepted.resolve_right fun ⟨pq, _⟩ => Nat.not_le_of_lt early pq⟩
   rw [same, Run.deposit_append]

@@ -206,7 +206,8 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
   obtain ⟨size, each⟩ := computeValidators_spec computed
   obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have hi : i < m.validators.data.size := size ▸ ho
-  have same := upgradePqValidator_eq (each i hi ho)
+  obtain ⟨u, role, keys⟩ := each i hi ho
+  have same := keys.trans (congrArg _ (upgradePqValidator_eq role))
   refine ⟨i, m.validators.data[i], Array.getElem?_eq_getElem hi, ?_⟩
   cases registered : (pqRegisteredIndices m).contains i
   · -- An unregistered validator exits at the upgrade epoch at the latest.
@@ -389,7 +390,7 @@ theorem restartDepartureQueues_exists_ok_of_merged {m : BeaconState preset .hego
     · have ho : i < mid.validators.data.size := size ▸ inside
       rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem inside]
       simp only [Option.map_some, Option.getD_some]
-      rw [(computeValidators_kept computed i inside ho).2.2.1]
+      rw [(computeValidators_kept computed i inside ho).2.1]
     · rw [Array.getElem?_eq_none (Nat.le_of_not_lt inside),
         Array.getElem?_eq_none (by omega : mid.validators.data.size ≤ i)]
   have sameSum := effectiveBalanceSum_eq_of_reads size reads
@@ -460,7 +461,7 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
     intro validator member
     obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
     have hi : i < m.validators.data.size := size ▸ ho
-    rw [(computeValidators_kept outOk i hi ho).2.2.1]
+    rw [(computeValidators_kept outOk i hi ho).2.1]
     have := UInt64.le_iff_toNat_le.mp (mergedCapped cap _ (Array.getElem_mem hi))
     simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte, drawMax,
       (by decide : Fork.pq ≤ Fork.pq)]

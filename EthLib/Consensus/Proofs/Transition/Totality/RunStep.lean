@@ -872,7 +872,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       intro validator member
       obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
       have hi : i < pre.validators.data.size := size ▸ ho
-      have kept := (computeValidators_kept outOk i hi ho).2.2.1
+      have kept := (computeValidators_kept outOk i hi ho).2.1
       rw [kept]
       have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
         pre.validators.data[i] (Array.getElem_mem hi)

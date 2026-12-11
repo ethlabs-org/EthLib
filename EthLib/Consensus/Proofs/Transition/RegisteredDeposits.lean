@@ -691,10 +691,12 @@ private theorem onboardBuildersFromPendingDeposits_kept
       all_goals exact prior d (same ▸ member))
     (fun _ empty => absurd empty (by simp)) foldedOk deposit member
 
-/-- Each upgrade keeps the relation. -/
+/-- Each upgrade before PQ keeps the relation.
+
+The upgrade to PQ rewrites every key field, so no key after it is the key of a deposit. -/
 private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
-    (computed : upgradeNext config checks forked = .ok next) :
+    (computed : upgradeNext config checks forked = .ok next) (early : next.val.fork < .pq) :
     Kept config checks inputs forked.state next.val.state := by
   have forward : forked.fork ≤ next.val.fork := Nat.le_of_lt next.property
   obtain ⟨fork, state⟩ := forked
@@ -733,38 +735,39 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeHezeFields_lists (config := config) state
     exact .of_carried forward validators fun _ =>
       ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
-  · -- The PQ upgrade assigns epochs only, so it keeps the keys and carries the queue.
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨keys, queue⟩ := upgradeToPq_validatorKeys upgraded
-    exact .of_queue forward keys fun _ deposit member =>
-      .inl ⟨(by decide : Fork.pectra ≤ .hegota), queue ▸ member⟩
+  · obtain ⟨_, -, rfl⟩ := computed
+    exact absurd early (by decide)
 
 /-! ## Runs -/
 
-/-- A step of a run whose deposits are among the inputs. -/
+/-- A step of a run before PQ whose deposits are among the inputs. -/
 private theorem Kept.step {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (sub : ∀ data, step.Deposit data → inputs data) :
+    (sub : ∀ data, step.Deposit data → inputs data) (early : y.fork < .pq) :
     Kept config checks inputs x.state y.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    -- Each upgrade before PQ keeps the relation, and the upgrades only move the fork forward.
     exact (Kept.advanceSlot advancedOk).trans <| processUpgrades_induction
-      (property := fun u => Kept config checks inputs advanced u.state)
-      (fun held stepOk => held.trans (.upgradeNext stepOk)) (.refl _) upgraded
+      (property := fun u => u.fork < .pq → Kept config checks inputs advanced u.state)
+      (fun {_ post} held stepOk late =>
+        (held (Nat.lt_trans post.property late)).trans (.upgradeNext stepOk late))
+      (fun _ => .refl _) upgraded early
   | block _ signed _ computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
     have blockOk := blockRun.processedOk
     exact .processBlock blockOk sub
 
-/-- A run whose deposits are among the inputs. -/
+/-- A run before PQ whose deposits are among the inputs. -/
 private theorem Kept.run {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (sub : ∀ data, run.Deposit data → inputs data) :
+    (sub : ∀ data, run.Deposit data → inputs data) (early : y.fork < .pq) :
     Kept config checks inputs x.state y.state := by
   induction run with
   | nil => exact .refl _
   | snoc pre step ih =>
-    exact (ih fun data input => sub data (.inl input)).trans
-      (.step step fun data input => sub data (.inr input))
+    exact (ih (fun data input => sub data (.inl input))
+        (Nat.lt_of_le_of_lt step.chainStep.fork_le early)).trans
+      (.step step (fun data input => sub data (.inr input)) early)
 
 /-- A deposit of the genesis, when its data is among the inputs. -/
 private theorem Kept.genesisDeposit {before : fork < .hegota} {leaves : Array DepositData}
@@ -820,18 +823,21 @@ private theorem depositsWitnessed_genesis {eth1BlockHash : Hash32} {eth1Timestam
 
 The deposits are those of the genesis and those that the blocks of the run carry.
 
-The deposit check accepts the deposit of each key, or it has non-BLS withdrawal credentials at PQ.
+The deposit check accepts the deposit of each key.
 
-From Electra each queued deposit is one of them, or it is for a key of the registry. -/
+From Electra each queued deposit is one of them, or it is for a key of the registry.
+
+The run ends before PQ: the upgrade to PQ rewrites every key field to an XMSS key. -/
 theorem Run.depositsWitnessed {g last : ForkedBeaconState preset} {eth1BlockHash : Hash32}
     {eth1Timestamp : UInt64} {deposits : Array Consensus.Deposit} {phase0 : g.fork = .phase0}
     (initialized :
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok g.state)
-    (run : Run config checks g last) :
+    (run : Run config checks g last) (early : last.fork < .pq) :
     DepositsWitnessed config checks
       (fun data => (∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) last.state :=
-  (Kept.run run fun _ => .inr).2 ((depositsWitnessed_genesis initialized).mono fun _ => .inl)
+  (Kept.run run (fun _ => .inr) early).2
+    ((depositsWitnessed_genesis initialized).mono fun _ => .inl)
 
 /-- Before PQ, each key of a run from a genesis of deposits has a deposit that the check accepts.
 
@@ -849,7 +855,7 @@ theorem Run.depositsWitnessed_of_before {g last : ForkedBeaconState preset}
       ((∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) ∧ data.pubkey = key ∧
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true := fun key member => by
-  obtain ⟨data, input, same, accepted⟩ := (run.depositsWitnessed initialized).keys key member
+  obtain ⟨data, input, same, accepted⟩ := (run.depositsWitnessed initialized early).keys key member
   exact ⟨data, input, same, accepted.resolve_right fun ⟨pq, _⟩ => Nat.not_le_of_lt early pq⟩
 
 end EthLib.Consensus

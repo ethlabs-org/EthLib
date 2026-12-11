@@ -1345,7 +1345,7 @@ theorem frame_setBuilderSweepStart (state : BeaconState preset fork)
 
 /-- A write of a registry of builders that is no shorter forms a block frame. -/
 theorem frame_setBuilders (state : BeaconState preset fork)
-    (builders : Since .glamsterdam fork Builders)
+    (builders : Since .glamsterdam fork (Builders fork))
     (grows : ∀ gloas : .glamsterdam ≤ fork,
       (state.builders gloas).data.size ≤ (builders gloas).data.size) :
     BlockFrame state { state with builders } :=

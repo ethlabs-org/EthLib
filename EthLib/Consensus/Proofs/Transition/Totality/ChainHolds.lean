@@ -1006,9 +1006,11 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
     have after : post.validators.data[p]? = none := Array.getElem?_eq_none (by omega)
     simp [before, after]
   have ho : p < post.validators.data.size := size ▸ hi
-  have eqw := upgradePqValidator_eq (each p hi ho)
-  rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi]
-  simp only [Option.map_some, Option.getD_some]
+  obtain ⟨u, role, keys⟩ := each p hi ho
+  have eqw := upgradePqValidator_eq role
+  rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi, keys]
+  simp only [Option.map_some, Option.getD_some, upgradePqKeys_activationEpoch,
+    upgradePqKeys_exitEpoch]
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, Bool.not_eq_true']
   rw [active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega),
@@ -1992,7 +1994,7 @@ Each epoch that it ends is before PQ.
 
 An upgrade to PQ, when due, succeeds in the context of the run (`PqUpgradeOkAt`). -/
 theorem ChainHolds.advanceSlotAcross_exists_ok
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]

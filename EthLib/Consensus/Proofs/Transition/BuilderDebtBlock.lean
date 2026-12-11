@@ -252,22 +252,30 @@ theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
   have withdrawal : latestBidWithdrawal post (by decide) = latestBidWithdrawal pre (by decide) := by
     simp only [latestBidWithdrawal, bid]
     rfl
-  -- The builders keep their balances; one that did not register becomes withdrawable.
+  -- The builders keep their balances and take their XMSS keys; one that did not register becomes
+  -- withdrawable.
   have builderAt : ∀ index : BuilderIndex,
       (post.builders (by decide)).data[index.toNat]? =
         ((pre.builders (by decide)).data[index.toNat]?).map fun builder =>
-          if isRegisteredBuilder m builder then builder
-          else { builder with
-            withdrawableEpoch := min builder.withdrawableEpoch (getCurrentEpoch m) } := by
+          let key := (upgradeBuilderPqData m builder.pubkey).getD
+            (computeLegacyXmssPubkey builder.pubkey.bytes)
+          { builder with
+            pubkey := requestPubkey key
+            xmssPubkey := key
+            withdrawableEpoch := if isRegisteredBuilder m builder then builder.withdrawableEpoch
+              else min builder.withdrawableEpoch (getCurrentEpoch m) } := by
     intro index
     rw [builders, ← mBuilders]
-    simp [computeBuilders]
+    simp only [computeBuilders, Builders, Array.getElem?_map, isRegisteredBuilder_eq_isSome]
+    congr 1
+    funext builder
+    cases upgradeBuilderPqData m builder.pubkey <;> rfl
   have balance : ∀ index, builderBalance post (by decide) index =
       builderBalance pre (by decide) index := fun index => by
     simp only [builderBalance, builderAt]
     cases (pre.builders (by decide)).data[index.toNat]? with
     | none => rfl
-    | some builder => simp only [Option.map_some]; split <;> rfl
+    | some builder => rfl
   -- Each payment the upgrade clears leaves the payments, and enters the queue at most once.
   have each : ∀ index k (inP : k < P.length),
       owedBy index (addf P[k]).toList + owedBy index [(cancel P[k]).withdrawal] ≤

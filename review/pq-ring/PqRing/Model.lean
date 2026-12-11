@@ -792,12 +792,13 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
 
 /-- `compute_builders` [New in PQ:EIP8530] (fork.md): the builders of the merged Heze state. A
 registered one is unchanged; an unregistered one is withdrawable at the upgrade epoch, or sooner. -/
-def computeBuilders (pre : BeaconState preset .hegota) : Builders :=
+def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   let epoch := getCurrentEpoch pre
   let registered := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
-  ⟨(pre.builders (by decide)).data.map fun builder =>
+  (⟨(pre.builders (by decide)).data.map fun builder =>
     if registered.contains builder.pubkey then builder
-    else { builder with withdrawableEpoch := min builder.withdrawableEpoch epoch }⟩
+    else { builder with withdrawableEpoch := min builder.withdrawableEpoch epoch }⟩ :
+    Serialization.Ssz.ProgressiveList Builder)
 
 /-- The builder that pays a pending payment, `pre.builders[payment.withdrawal.builder_index]`. -/
 def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) :

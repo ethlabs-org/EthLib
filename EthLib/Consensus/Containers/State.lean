@@ -39,9 +39,11 @@ namespace EthLib.Consensus
 
 open Base Cryptography.Bls Serialization.Ssz
 
-/-- The registry of validators, with its Merkle tree before Gloas. -/
+/-- The registry of validators, with its Merkle tree before Gloas; each validator has the layout
+of the fork. -/
 abbrev Validators (preset : Preset) (fork : Fork) :=
-  RootedForkList .glamsterdam fork Validator preset.VALIDATOR_REGISTRY_LIMIT.toNat
+  @RootedForkList .glamsterdam fork Validator (Validator.sszAt fork)
+    preset.VALIDATOR_REGISTRY_LIMIT.toNat
 
 /-- The balance of each validator, in the order of the registry. -/
 abbrev Balances (preset : Preset) (fork : Fork) :=
@@ -191,7 +193,7 @@ structure BeaconState (preset : Preset) (fork : Fork) where
     Since .fusaka fork
       (Vector ValidatorIndex ((preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat))
   /-- From Gloas: the registry of builders. -/
-  builders : Since .glamsterdam fork Builders
+  builders : Since .glamsterdam fork (Builders fork)
   /-- From Gloas: the builder at which the next withdrawal sweep of builders starts. -/
   nextWithdrawalBuilderIndex : Since .glamsterdam fork BuilderIndex
   /-- From Gloas: whether the block of each recent slot has a payload. -/
