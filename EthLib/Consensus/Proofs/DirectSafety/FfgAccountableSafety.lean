@@ -189,7 +189,9 @@ theorem accountable_safety_slack_of_runs {β : Type*} [Preorder β] {block : Roo
 open scoped Classical in
 /-- Two conflicting finalized checkpoints along one chain from `x` have slashable validators.
 
-The bound is that of the form above, from Electra, for a chain that starts at `x`.
+The chain starts at a state `x` from Electra, and the bound is that of the form above.
+
+It counts the stake of those that are unslashed at `x`.
 
 A prefix of a run from `x` to the last state reaches each state whose weights the bound reads.
 
