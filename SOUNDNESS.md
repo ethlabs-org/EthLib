@@ -11298,7 +11298,8 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   The hash to `G2` of a deposit signing root is treated as the oracle on its tagged pair.
   Its solver is the aggregate bound's solver for the list of these calls.
   It makes `H` more message and at most `2 * K` more deposit hash calls than the forger, and decides the win classically.
-  No theorem bounds the running time of that solver, nor the blocks of the forger's runs.
+  Its win test and deposit choice are classical, as above, so it is not an algorithm and has no running time to bound.
+  `Run.blocks_le_slots` bounds the blocks of the forger's runs only at `B = 3 * 2^64`, and no theorem gives a smaller `B`.
   It covers no single check other than those of slashed headers, and no aggregate of sync committees or payload attestations.
 - ECDSA: the bijection in the middle of the conversion `x_R mod n` is a uniform permutation, which the adversary evaluates in both directions.
   In ECDSA that bijection is the identity on integers below `2^256`, so the model idealises the conversion, as §4 of [Fersch, Kiltz and Poettering](https://doi.org/10.1145/2976749.2978413) does.
