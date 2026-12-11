@@ -406,7 +406,8 @@ private theorem NewCohortCuts.selected_of_terminal {g x y : ForkedBeaconState pr
     Bool.not_true, decide_eq_true_eq] at atX boundary
   obtain ⟨⟨active, clean⟩, _⟩ := atX
   obtain ⟨later, laterFound, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans early (by decide)))).1 xFound
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans early
+        (by decide)))).1 xFound
   obtain rfl : later = v := Option.some.inj (laterFound.symm.trans yFound)
   have wListed : w ∈ x.state.validators.data.toList := by
     simpa using Array.mem_of_getElem? xFound

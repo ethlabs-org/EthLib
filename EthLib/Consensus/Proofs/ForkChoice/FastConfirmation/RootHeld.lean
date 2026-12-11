@@ -31,8 +31,9 @@ Every up-to-date honest store holds the root from the call up to `time`.
 
 Otherwise two honest stores collide, or a held state's justification conflicts with a finality.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.rootHeld_of_honest_vote {Δ : ℕ} {anchor : Store preset fork} {time : ℕ}
     {horizon : Epoch} {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
     (keys : NoLegacyKeyCollision pre)

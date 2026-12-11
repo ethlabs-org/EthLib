@@ -42,7 +42,10 @@ abbrev PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR : Nat := 2
 [43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/fork-choice.md#constants -/
 abbrev DATA_AVAILABILITY_THRESHOLD_DENOMINATOR : Nat := 2
 
-/-- The number of votes that a side must exceed to win: half of the payload committee. -/
+/-- The number of votes that a side must exceed to win: half of the payload committee before PQ.
+
+The live rules `payloadTimeliness` and `payloadDataAvailability` do not read it: they take half of
+the length of the stored vote list, which is the committee size of the fork of the block. -/
 def ptcThreshold (preset : Preset) : Nat :=
   -- `PTC_SIZE // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR`, as `payload_timeliness` reads it.
   preset.PTC_SIZE.toNat / PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR

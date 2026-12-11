@@ -462,7 +462,8 @@ private theorem KeysKept.trans {first second third : BeaconState preset fork}
   ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩
 
 /-- The public keys of a state whose key fields are kept are a prefix of the later keys. -/
-private theorem KeysKept.keys {state after : BeaconState preset fork} (kept : KeysKept state after) :
+private theorem KeysKept.keys {state after : BeaconState preset fork}
+    (kept : KeysKept state after) :
     validatorKeys state <+: validatorKeys after := by
   rw [validatorKeys_eq_map_keyFields, validatorKeys_eq_map_keyFields]
   exact kept.1.map _

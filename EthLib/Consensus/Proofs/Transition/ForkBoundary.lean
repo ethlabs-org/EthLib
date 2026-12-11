@@ -261,12 +261,11 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
         pre.nextWithdrawalValidatorIndex (by decide) ∧
       after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
       (after.builders (by decide)).data.size = (pre.builders (by decide)).data.size ∧
-      (after.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
       ∃ merged, mergeConsolidationRegistrations pre = .ok merged ∧
         (after.pendingPartialWithdrawals (by decide)).data =
           (merged.pendingPartialWithdrawals (by decide)).data := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged computed
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
+  subst midPost
   have shape := mergeConsolidationRegistrations_shape merge
   obtain ⟨_, _, _, _, _, rfl⟩ := shape
   unfold upgradeToPqMerged at upgraded
@@ -288,7 +287,7 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   rw [upgradeAttestingSets_frame setsOk]
   -- From PQ an unregistered builder becomes withdrawable at the upgrade epoch at the latest.
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [computeBuilders],
-    rfl, _, merge, rfl⟩
+    _, merge, rfl⟩
 
 /-- The upgrade to PQ keeps the registry's size, and upgrades the validator the merge left there.
 
@@ -296,8 +295,9 @@ The merge keeps the public key, the slashed flag and the first credential byte (
 
 It keeps the exit and withdrawable epochs, or sets both to the current epoch.
 
-The upgrade then assigns the epochs, and keeps the effective balance and the slashed flag; it
-rewrites the key fields. -/
+The upgrade then assigns the epochs, and keeps the effective balance and the slashed flag.
+
+It rewrites the key fields. -/
 private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     after.validators.data.size = pre.validators.data.size ∧
@@ -333,7 +333,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     UpgradeFrame config pre after := by
   obtain ⟨size, each⟩ := upgradeToPq_at computed
   obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
-    previousFlags, currentFlags, sweep, builderSweep, builders, -, merged, merge, partials⟩ :=
+    previousFlags, currentFlags, sweep, builderSweep, builders, merged, merge, partials⟩ :=
     upgradeToPq_kept computed
   have positions := mergeConsolidationRegistrations_positions merge
   exact {

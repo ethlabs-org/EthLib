@@ -252,8 +252,9 @@ theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
   have withdrawal : latestBidWithdrawal post (by decide) = latestBidWithdrawal pre (by decide) := by
     simp only [latestBidWithdrawal, bid]
     rfl
-  -- The builders keep their balances and take their XMSS keys; one that did not register becomes
-  -- withdrawable.
+  -- The builders keep their balances and take their XMSS keys.
+  --
+  -- A builder that did not register becomes withdrawable.
   have builderAt : ∀ index : BuilderIndex,
       (post.builders (by decide)).data[index.toNat]? =
         ((pre.builders (by decide)).data[index.toNat]?).map fun builder =>

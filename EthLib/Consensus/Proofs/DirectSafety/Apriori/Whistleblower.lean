@@ -1464,7 +1464,8 @@ private theorem gain_without_previous_le_count {g x y : ForkedBeaconState preset
     intro k member
     have recent := (Finset.mem_sdiff.mp member).1
     have unslashedX : ¬ SlashedAt x.state k := fun slashed =>
-      (Finset.mem_filter.mp recent).2 (slashedAt_forward tail (.inl (Nat.lt_trans early (by decide))) slashed)
+      (Finset.mem_filter.mp recent).2 (slashedAt_forward tail (.inl (Nat.lt_trans early
+          (by decide))) slashed)
     simp [Models.supported, unslashedKeys, unslashedX]
   rw [Finset.sum_congr rfl (fun k member => by rw [support k member])]
   have xEarly : x.fork < .pectra :=

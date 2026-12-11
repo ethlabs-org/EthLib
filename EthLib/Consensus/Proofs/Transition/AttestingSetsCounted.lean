@@ -205,8 +205,8 @@ theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .hegota}
     AttestingSetsCounted post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨merged, -, mid, upgraded, restarted⟩ := ok
-  have held : AttestingSetsCounted mid := by
+  obtain ⟨merged, -, upgraded⟩ := ok
+  have held : AttestingSetsCounted post := by
     unfold upgradeToPqMerged at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -226,9 +226,6 @@ theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .hegota}
     -- The lookahead writes no read of a set and keeps the registry.
     have sets := upgradeAttestingSets_attestingSetsCounted setsOk (fun _ => rfl)
     exact fun pq epoch attestingSet readOk => sets pq epoch attestingSet readOk
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
   exact held
 
 /-- One step of a run keeps the counts within the registry.

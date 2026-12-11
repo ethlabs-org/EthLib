@@ -308,8 +308,9 @@ Each honest validator is a current FFG voter at `x`, and a current voter and uns
 
 Before PQ the voters are the active validators; at PQ they are the core.
 
-The branch must not cross into PQ, and no two keys of the run to `x` may derive one legacy key at
-the upgrade to PQ. -/
+The branch must not cross into PQ.
+
+No two keys of the run to `x` may derive one legacy key at the PQ upgrade. -/
 theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x w)
     (genesis : Genesis (config := config) (checks := checks) g)

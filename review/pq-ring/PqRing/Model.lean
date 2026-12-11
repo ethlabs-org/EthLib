@@ -774,11 +774,15 @@ def initializeProposerLookahead (s : RingState preset) :
 
 /-! ## The fork upgrade (fork.md, `compute_validators` and `upgrade_to_pq`) -/
 
-/-- `compute_validators` [New in PQ:EIP8530] (fork.md at 1747ff569): the validators of the merged
-Heze state, with their XMSS keys and VRF roots (`upgradePqKeys`). A validator registered in
-`get_validator_pq_registrations` keeps its epochs and takes its registered key; any other one takes
-the key derived from its BLS key, exits at the upgrade epoch and, unless slashed, is withdrawable
-`UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later, or sooner. -/
+/-- `compute_validators` [New in PQ:EIP8530] (fork.md at 1747ff569).
+
+It gives the validators of the merged Heze state their XMSS keys and VRF roots (`upgradePqKeys`).
+
+A validator registered in `get_validator_pq_registrations` keeps its epochs and its registered key.
+
+Any other one takes the key derived from its BLS key, and exits at the upgrade epoch.
+
+Unless slashed, it is withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later. -/
 def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
     Except RingError (Array Validator) := do
   let epoch := getCurrentEpoch pre
@@ -793,9 +797,11 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
         pure (min validator.withdrawableEpoch late)
     return { keyed with exitEpoch, withdrawableEpoch }
 
-/-- `compute_builders` [New in PQ:EIP8530] (fork.md at 1747ff569): the builders of the merged Heze
-state with their XMSS keys, as EthLib's `computeBuilders` computes them. A registered one keeps
-its epochs; any other one is withdrawable at the upgrade epoch, or sooner. -/
+/-- `compute_builders` [New in PQ:EIP8530] (fork.md at 1747ff569), as EthLib computes it.
+
+It gives the builders of the merged Heze state their XMSS keys.
+
+A registered one keeps its epochs; any other one is withdrawable at the upgrade epoch, or sooner. -/
 def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   EthLib.Consensus.computeBuilders pre
 
@@ -833,12 +839,13 @@ def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
     return payment
   return .ofVector payments
 
-/-- `upgrade_to_pq` (fork.md, 1dd41bfa6), line for line.
+/-- `upgrade_to_pq` (fork.md at 1747ff569), line for line.
 
-It merges the consolidation entries (EthLib's `mergeConsolidationRegistrations`), builds the PQ
-state with the ring's `compute_validators`, resets the departure-queue epochs, writes the
-attesting sets of the upgrade epoch and the next, draws the proposer lookahead, and sets the
-balances to consume from the churn limits of the attesting set.
+It merges the consolidation entries (EthLib's `mergeConsolidationRegistrations`).
+
+It builds the PQ state with the ring's `compute_validators`, and carries the departure queues.
+
+It writes the attesting sets of the upgrade epoch and the next, and draws the proposer lookahead.
 
 The fields it carries (the fork versions, the balances, the participation, the payload and PTC
 fields, the registrations) come from EthLib's `upgradeToPqMerged` on the merged state, so that the
@@ -848,15 +855,12 @@ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` overflowing for a validator that t
 Any attester records or attesting sets it writes into the beacon state stay unread. -/
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
-  -- `epoch = heze.get_current_epoch(pre)`; the merge below fails first for `SLOTS_PER_EPOCH = 0`.
-  let epoch := getCurrentEpoch pre
   let pre ← accessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config pre
   -- The builders that did not register exit (as in EIP-8530).
   let builders := computeBuilders pre
   let payments ← computeBuilderPendingPayments pre
   let builderWithdrawals ← computeBuilderPendingWithdrawals pre
-  let first ← arith (computeActivationExitEpoch preset epoch)
   -- The fields the ring carries from the Heze state are those of EthLib's `upgradeToPqMerged`,
   -- which both EthLib bases export (the b002504af main line and the ring mirror); the ring's
   -- own fields are written over them. So this also fails where `upgradeToPqMerged` fails:
@@ -864,11 +868,7 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   let base ← transition (upgradeToPqMerged config pre)
   let post : BeaconState preset .pq := { base with
     validators := .ofData validators fun before => absurd before (by decide)
-    -- The departure queues start again (fork.md, `upgrade_to_pq`).
-    exitBalanceToConsume := fun _ => 0
-    earliestExitEpoch := fun _ => first
-    consolidationBalanceToConsume := fun _ => 0
-    earliestConsolidationEpoch := fun _ => first
+    -- The departure queues carry over from the merged Heze state (fork.md at 1747ff569).
     proposerLookahead := fun _ => Vector.replicate _ 0
     builders := fun _ => builders
     builderPendingPayments := fun _ => payments
@@ -877,11 +877,6 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   let s ← upgradeAttestingSets rc post
   -- The proposers of the upgrade epoch and the next.
   let lookahead ← initializeProposerLookahead s
-  let s := { s with beacon := { s.beacon with proposerLookahead := fun _ => lookahead } }
-  -- The exit and consolidation queues start again, with the churn of the attesting set.
-  let exit ← getExitChurnLimit config s
-  let consolidation ← getConsolidationChurnLimit config s
-  return { s with beacon := { s.beacon with
-    exitBalanceToConsume := fun _ => exit, consolidationBalanceToConsume := fun _ => consolidation } }
+  return { s with beacon := { s.beacon with proposerLookahead := fun _ => lookahead } }
 
 end EthLib.Consensus.Ring

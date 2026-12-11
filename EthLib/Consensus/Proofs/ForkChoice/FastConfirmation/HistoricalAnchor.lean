@@ -29,8 +29,9 @@ The alternatives are a block collision of honest stores and historical direct-sa
 
 From Gloas, honest registries must stay within the limit through `time`.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 public theorem Execution.isAncestor_getHead_of_historical_anchor_with [DecidablePred (· ∈ J)]
     {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)

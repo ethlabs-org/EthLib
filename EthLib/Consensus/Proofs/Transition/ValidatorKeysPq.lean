@@ -9,14 +9,17 @@ public import EthLib.Consensus.Proofs.Transition.Trace
 /-!
 # Proofs: distinct validator keys across the upgrade to PQ
 
-The upgrade to PQ rewrites the key field of each validator, so the keys before it are no prefix
-of the keys after it.
+The upgrade to PQ rewrites the key field of each validator.
 
-The keys stay distinct along a run from genesis at every fork, unless two different BLS keys of
-the registry derive one XMSS key: a collision of SHAKE256.
+So the keys before it are no prefix of the keys after it.
 
-Heze keeps the registered keys distinct, and the upgrade drops a registration of the derived key of
-a validator (`get_validator_pq_registrations`).
+The keys stay distinct along a run from genesis at every fork, unless SHAKE256 collides.
+
+That collision is two different BLS keys of the registry that derive one XMSS key.
+
+Heze keeps the registered keys distinct.
+
+The upgrade drops a registration of a validator's derived key (`get_validator_pq_registrations`).
 
 Upstream EthLib `44f7f83b` proves the same for its Keccak-256 derivation.
 -/
@@ -37,8 +40,9 @@ def builderKeys (state : BeaconState preset fork) : List BLSPubkey :=
 
 /-- Two different BLS keys of the list derive one XMSS key.
 
-The derived key is SHAKE256 of the BLS key and one domain byte (`compute_legacy_xmss_pubkey`), so
-this is a collision of SHAKE256. -/
+The derived key is SHAKE256 of the BLS key and one domain byte (`compute_legacy_xmss_pubkey`).
+
+So this is a collision of SHAKE256. -/
 def LegacyKeyCollision (keys : List BLSPubkey) : Prop :=
   ∃ one ∈ keys, ∃ other ∈ keys, one ≠ other ∧
     computeLegacyXmssPubkey one.bytes = computeLegacyXmssPubkey other.bytes
@@ -105,8 +109,9 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
   simp at fresh
   exact fresh v inside same
 
-/-- After the upgrade of a merged Heze state to PQ, no two validators share a key, or two BLS keys
-of the registry derive one XMSS key.
+/-- After the upgrade of a merged Heze state to PQ, no two validators share a key.
+
+Otherwise two BLS keys of the registry derive one XMSS key.
 
 The registrations of the merged state hold distinct keys.
 
@@ -158,15 +163,16 @@ theorem upgradeToPqMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
     subst sameR
     omega
 
-/-- After the upgrade to PQ, no two validators share a key, or two BLS keys of the registry
-before it derive one XMSS key.
+/-- After the upgrade to PQ, no two validators share a key.
+
+Otherwise two BLS keys of the registry before it derive one XMSS key.
 
 The Heze state must hold distinct keys, and registrations with distinct keys and owners. -/
 theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (distinct : PubkeysDistinct pre) (keys : PqKeysDistinct pre (by decide)) :
     PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   -- The merge keeps the key at every position.
   have positions := mergeConsolidationRegistrations_positions merge
   have sameKeys : validatorKeys merged = validatorKeys pre := by
@@ -185,7 +191,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
     unfold PubkeysDistinct
     rw [sameKeys]
     exact distinct
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  subst midPost
   rcases upgradeToPqMerged_pubkeysDistinct upgraded mergedDistinct regs with done | collision
   · exact .inl done
   · exact .inr (sameKeys ▸ collision)
@@ -210,8 +216,9 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     exact upgradeToPq_pubkeysDistinct upgraded distinct (registrations (Nat.le_refl _))
   all_goals exact absurd late (by dsimp; decide)
 
-/-- The BLS keys from which the upgrade to PQ of a step derives XMSS keys: those of the validators
-and builders of the registry after the slot, for the slot step that reaches PQ.
+/-- The BLS keys from which the upgrade to PQ of a step derives XMSS keys.
+
+For the slot step that reaches PQ they are the keys of the validators and builders after the slot.
 
 No other step derives a key. -/
 def Step.legacyKeys {before after : ForkedBeaconState preset} :
@@ -242,8 +249,9 @@ theorem Run.legacyKeys_eq_nil {first last : ForkedBeaconState preset}
 
 /-- Along a run from genesis, no two validators share a key, at every fork.
 
-Otherwise the upgrade to PQ derives one XMSS key from two different BLS keys of the registry, a
-collision of SHAKE256. -/
+Otherwise the upgrade to PQ derives one XMSS key from two different BLS keys of the registry.
+
+That is a collision of SHAKE256. -/
 theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState preset}
     (run : Run config checks g a) (genesis : Genesis config checks g) :
     PubkeysDistinct a.state ∨ LegacyKeyCollision run.legacyKeys := by
@@ -303,8 +311,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
           advancedOk]
         exact fun key member => List.mem_append_right _ (List.mem_append_left _ member)
 
-/-- No two different BLS keys from which the upgrade to PQ of the run derives keys derive one XMSS
-key. -/
+/-- No two different BLS keys from which the upgrade of the run derives keys give one XMSS key. -/
 def NoLegacyKeyCollision {first last : ForkedBeaconState preset}
     (run : Run config checks first last) : Prop :=
   ¬ LegacyKeyCollision run.legacyKeys
@@ -338,5 +345,79 @@ theorem Run.pubkeysDistinct_of_noLegacyKeyCollision {g a : ForkedBeaconState pre
     (run : Run config checks g a) (genesis : Genesis config checks g)
     (clear : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
   (run.pubkeysDistinct_or_legacyKeyCollision genesis).resolve_right clear
+
+/-- **A pending deposit for a validator still tops it up after the upgrade.**
+
+Take a pending deposit of the merged Heze state whose key is first held by validator `position`.
+
+After the upgrade the deposit at the same place keeps its amount.
+
+Its key is the request form of that validator's XMSS key.
+
+If the keys after the upgrade are distinct, `position` is the first validator with that key.
+
+So `applyPendingDeposit` adds the amount to `position`, not to a new legacy validator. -/
+theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToPqMerged config pre = .ok post) (distinct : PubkeysDistinct post)
+    {index position : Nat} {deposit : PendingDeposit}
+    (queued : (pre.pendingDeposits (by decide)).data[index]? = some deposit)
+    (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
+    ∃ after : PendingDeposit, (post.pendingDeposits (by decide)).data[index]? = some after ∧
+      after.amount = deposit.amount ∧
+      post.validators.data.findIdx? (·.pubkey == after.pubkey) = some position := by
+  have size := (computeValidators_spec (upgradeToPqMerged_validators ok)).1
+  obtain ⟨inPre, -, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
+  have inside : position < post.validators.data.size := size ▸ inPre
+  refine ⟨{ deposit with pubkey := requestPubkey post.validators.data[position].xmssPubkey },
+    ?_, rfl, ?_⟩
+  · rw [upgradeToPqMerged_pendingDeposits ok]
+    simp only [computePendingDeposits, Array.getElem?_map, queued, Option.map_some, first,
+      Array.getElem?_eq_getElem inside]
+  · rw [← upgradeToPqMerged_pubkey ok inside]
+    refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩
+    -- Distinct keys put the key at one position only.
+    have equal := distinct.index_eq (Array.getElem?_eq_getElem (Nat.lt_trans before inside))
+      (Array.getElem?_eq_getElem inside) (by simpa using same)
+    omega
+
+/-- **After the upgrade to PQ a pending top-up still tops up its validator.**
+
+Take a pending deposit of the Heze state whose key is first held by validator `position`.
+
+The merge keeps the pending deposits and the keys of the validators.
+
+The upgrade then rewrites the key of the deposit at the same place and keeps its amount.
+
+If the keys after the upgrade are distinct, `applyPendingDeposit` adds that amount to `position`.
+-/
+theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureChecks}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToPq config pre = .ok post) (distinct : PubkeysDistinct post)
+    {index position : Nat} {deposit : PendingDeposit}
+    (queued : (pre.pendingDeposits (by decide)).data[index]? = some deposit)
+    (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
+    ∃ after : PendingDeposit, (post.pendingDeposits (by decide)).data[index]? = some after ∧
+      after.amount = deposit.amount ∧
+      applyPendingDeposit config checks post after = liftAccessor (do
+        increaseBalance post (← liftArith (Uint64.ofNatChecked position)) deposit.amount) := by
+  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
+  -- The merge keeps the pending deposits.
+  have pending :
+      (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
+    obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
+    rw [shape]
+  -- The merge keeps the key of each validator, so the first holder of the key stays.
+  have firstMerged :
+      merged.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position := by
+    have keys : merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) :=
+      Array.toList_inj.mp (by simpa using mergeConsolidationRegistrations_pubkeys merge)
+    have found := congrArg (Array.findIdx? (· == deposit.pubkey)) keys
+    simp only [Array.findIdx?_map, Function.comp_def] at found
+    exact found.trans first
+  obtain ⟨after, found, amount, holder⟩ :=
+    upgradeToPqMerged_pendingDeposit_topUp upgraded distinct (pending ▸ queued) firstMerged
+  refine ⟨after, found, amount, ?_⟩
+  simp only [applyPendingDeposit, holder, amount]
 
 end EthLib.Consensus

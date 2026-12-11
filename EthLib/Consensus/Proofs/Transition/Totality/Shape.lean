@@ -511,11 +511,11 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
         (pre.pendingConsolidations (by decide)).data, c.sourceIndex = d.sourceIndex ∧
           (c.targetIndex = d.targetIndex ∨ c.targetIndex.toNat < pre.validators.data.size) := by
   have size := upgradeToPq_validators_size computed
-  obtain ⟨merged, mid, mergeOk, upgraded, restarted⟩ := upgradeToPq_merged computed
+  obtain ⟨merged, mid, mergeOk, upgraded, midPost⟩ := upgradeToPq_merged computed
   obtain ⟨g, retargeted, moved⟩ := mergeConsolidationRegistrations_retarget mergeOk
   obtain ⟨vs, bs, registrations, consolidations, withdrawals, shape⟩ :=
     mergeConsolidationRegistrations_shape mergeOk
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  subst midPost
   unfold upgradeToPqMerged at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded

@@ -59,13 +59,17 @@ theorem effectiveBalanceSum_eq_of_reads {fork post : Fork}
   rw [effectiveBalanceSum_eq_sum_range, effectiveBalanceSum_eq_sum_range, size]
   exact congrArg List.sum (List.map_congr_left fun i _ => reads i)
 
-/-- A successful upgrade to PQ carries every field that the bounds of a run read, but the registry,
-the balances and the exit queue.
+/-- A successful upgrade to PQ carries every field that the bounds of a run read.
+
+It changes the registry and the balances.
+
+The pending deposits keep their amounts: the upgrade rewrites only their keys.
 
 The merge before it moves pending consolidations to new targets, one for one. -/
 private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    (post.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
+    pendingAmount (post.pendingDeposits (by decide)).data.toList =
+      pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
       (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
       post.historicalRoots = pre.historicalRoots ∧
       (post.historicalSummaries (by decide)).data = (pre.historicalSummaries (by decide)).data ∧
@@ -77,17 +81,19 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
       (post.pendingConsolidations (by decide)).data.size =
         (pre.pendingConsolidations (by decide)).data.size ∧
       post.slashings = pre.slashings := by
-  obtain ⟨merged, mid, merge, mok, restarted⟩ := upgradeToPq_merged ok
-  obtain ⟨_, merged', -, -, -, merge', carriedChurn, carriedEpoch⟩ :=
-    upgradeToPq_departureQueues ok
-  rw [merge] at merge'
-  cases merge'
+  obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨g, retargeted, -⟩ := mergeConsolidationRegistrations_retarget merge
   have size : (merged.pendingConsolidations (by decide)).data.size =
       (pre.pendingConsolidations (by decide)).data.size := by
     rw [retargeted, Array.size_map]
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  -- The upgrade rewrites the key of a pending deposit and keeps its amount.
+  have amounts : pendingAmount (mid.pendingDeposits (by decide)).data.toList =
+      pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
+    have kept := congrArg (fun a : Array Gwei => (a.toList.map UInt64.toNat).sum)
+      (upgradeToPqMerged_pendingAmounts mok)
+    simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
+  refine ⟨amounts, ?_⟩
   unfold upgradeToPqMerged at mok
   obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
   obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
@@ -105,7 +111,7 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
   subst mok
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [upgradeAttestingSets_frame setsOk]
-  exact ⟨rfl, rfl, rfl, rfl, rfl, carriedChurn, carriedEpoch, size, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, size, rfl⟩
 
 /-- Replacing a validator changes the sum of the effective balances by the difference. -/
 private theorem effectiveBalanceSum_putValidator {fork : Fork} {state : BeaconState preset fork}
@@ -849,8 +855,9 @@ theorem upgradeNext_mergeRatio {pre : ForkedBeaconState preset}
 The merge raises no balance sum. With a consolidation entry each effective balance afterwards is
 within the hysteresis multiple of its balance, and without one the merge changes nothing.
 
-The exit queue starts again at the first exit epoch, within the ceiling, and its churn at the exit
-churn of the PQ state, at most one churn of the budget. -/
+An exit that the upgrade sets is at most the upgrade epoch, within the ceiling.
+
+The exit and consolidation queues carry their Heze values, so their bounds carry. -/
 private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : Nat}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (holds : RunBounded config start budget elapsed pre)
@@ -913,8 +920,7 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
       exact ⟨Nat.le_of_eq postBalances, holds.effective_of_le
         (Nat.le_of_eq (effectiveBalanceSum_eq_of_reads size reads))⟩
   have budgeted := covered post effective
-  obtain ⟨firstExit, -, computedExit, earliest, exitOk, -, -, -⟩ := upgradeToPq_departureQueues ok
-  have firstExitEq := (computeActivationExitEpoch_ok_iff.mp computedExit).2
+  obtain ⟨exitChurn, earliest, -, -⟩ := upgradeToPq_departureQueues ok
   refine ⟨?_, effective, load, fun _ score member => ?_, ?_, fun _ => ?_, fun _ => ?_, ?_,
     fun _ => ?_, fun _ => ?_, fun _ => ?_, fun _ => ?_, fun _ => ?_, ?_,
     upgradeToPq_coreEntryWithin ok⟩
@@ -940,8 +946,8 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
       · rw [exit]
         omega
     · omega
-  · rw [earliest, firstExitEq]
-    omega
+  · rw [earliest]
+    exact holds.queue (by decide)
   · have := holds.consolidations (by decide)
     rw [consolidations]
     exact this
@@ -951,10 +957,8 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
     exact holds.summaries (by decide)
   · rw [deposit]
     exact holds.depositChurn (by decide)
-  · have churn := getExitChurnLimit_le exitOk
-    unfold exitChurnCeiling at churn
-    unfold exitChurnBound
-    exact (by omega : _ ≤ _).trans (le_max_right _ _)
+  · rw [exitChurn]
+    exact holds.exitChurn (by decide)
   · rw [consolidationChurn]
     exact holds.consolidationChurn (by decide)
   · rw [queueSize]

@@ -1677,8 +1677,9 @@ Every up-to-date honest store holds it from the call to `limit`, or evidence app
 
 It needs the call's realized guard, and the source window's reserve over the adversary.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     {pre : Run config checks g ⟨fork, anchorState⟩} {u : ValidatorIndex} {events : List ℕ}
@@ -1960,12 +1961,17 @@ The members are viable.
 
 Otherwise one of the five evidence alternatives holds.
 
-An induction on time and along the segment covers the members one by one. -/
+An induction on time and along the segment covers the members one by one.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     {pre : Run config checks g ⟨fork, anchorState⟩} {u : ValidatorIndex} {events : List ℕ}
     {firstSlot : Slot}
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
+    (keys : NoLegacyKeyCollision pre)
     (good : Good (e := e) horizon limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     {i n : ℕ} {fcr after : FastConfirmationStore}
@@ -2162,7 +2168,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       receiverUpToDate receiverHeadOk receiverParent receiverDescends receiverEpochOk
       receiverNear ordered (targetEpoch ▸ boundLe)).resolve_right collision
   -- The member's step at time T.
-  rcases Execution.honestHeadsCover_of_viableAt
+  rcases Execution.honestHeadsCover_of_viableAt (keys := keys)
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
       (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
@@ -2210,12 +2216,17 @@ The confirmed root is viable at each time it is covered, and each member below i
 
 The walk is a one-confirmed segment above the start, which covers honest heads from the call.
 
-The call invariant at the start gives the segment's historical block. -/
+The call invariant at the start gives the segment's historical block.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     {pre : Run config checks g ⟨fork, anchorState⟩} {u : ValidatorIndex} {events : List ℕ}
     {firstSlot : Slot}
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
+    (keys : NoLegacyKeyCollision pre)
     (good : Good (e := e) horizon limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     {i n : ℕ} {fcr after : FastConfirmationStore}
@@ -2270,7 +2281,8 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       HonestHeadsCover (e := e) after.confirmedRoot (e.world n).time T →
       RootViableAt (e := e) after.confirmedRoot T (computeEpochAtSlot preset slot) :=
     fun T low high covers =>
-    (e.rootViableAt_of_checked_or_evidence pre ctx.sync ctx.slots ctx.admitted ctx.fits
+    (e.rootViableAt_of_checked_or_evidence (keys := keys) pre ctx.sync ctx.slots ctx.admitted
+        ctx.fits
       ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
       ctx.incrementPositive ctx.anchored
       ctx.anchorSlot ctx.anchorBoundary ctx.start ctx.anchorEpochOk ctx.bounded ctx.roots
@@ -2290,7 +2302,8 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       .ok ((chain ++ [after.confirmedRoot]) ++ later) := by
     simpa using walked
   -- The walk is a one-confirmed segment above the start.
-  refine segmentMembers_cover ctx good forkWindow calls nBound headOk slotOk sourceOk walkedAll
+  refine segmentMembers_cover (keys := keys) ctx good forkWindow calls nBound headOk slotOk
+      sourceOk walkedAll
     confirmedAll memberObligations onChainAll startBelow epochOk historicalEpochOk near
     epochStartOk epochStartTimeOk (honestHeadsCover_mono historyCovers le_rfl (by omega))
     startCovers ?_

@@ -29,8 +29,9 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-- A state where a store counts votes has active stake above one and a half increments.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeaconState preset}
     {horizon : Epoch} {last : Nat}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -83,8 +84,9 @@ private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeac
 
 /-- A store's justified checkpoint after an epoch has a signer from a set the count can't miss.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store preset fork}
     {g : ForkedBeaconState preset} {epoch horizon : Epoch} {last : Nat}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -327,8 +329,9 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
 
 /-- Each up-to-date honest store's justified checkpoint after an epoch has an honest signer.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.justifiedHonestlySigned [DecidablePred (· ∈ J)] {anchor : Store preset fork}
     {g : ForkedBeaconState preset} {epoch horizon : Epoch} {first last : Nat}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)

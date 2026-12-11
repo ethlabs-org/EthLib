@@ -1682,16 +1682,22 @@ private theorem contains_foldl_insert {α : Type} (key : α → Nat) :
       · exact .inl found
     · exact .inr ⟨y, List.mem_cons_of_mem _ mem, named⟩
 
-/-- An index registered before the PQ upgrade is named by a registration. -/
-private theorem pqRegisteredIndices_named {pre : BeaconState preset .hegota} {i : Nat}
+/-- An index that the PQ upgrade registers is named by a registration that the upgrade reads.
+
+That registration is one of `upgradeValidatorRegistrations pre`.
+
+Those are the registrations that `get_validator_pq_registrations` keeps.
+
+It is the converse of `pqRegisteredIndices_contains`. -/
+theorem pqRegisteredIndices_named {pre : BeaconState preset .hegota} {i : Nat}
     (found : (pqRegisteredIndices pre).contains i) :
-    ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex.toNat = i := by
+    ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i := by
   unfold pqRegisteredIndices at found
   rw [← Array.foldl_toList] at found
   rcases contains_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ _ i
     found with empty | ⟨r, mem, named⟩
   · simp at empty
-  · exact ⟨r, (Array.mem_filter.mp (Array.mem_def.mpr mem)).1, named⟩
+  · exact ⟨r, Array.mem_def.mpr mem, named⟩
 
 private theorem toNat_min (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
   rw [UInt64.min_def]
@@ -1749,13 +1755,13 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
       (∀ i, g i = i ∨ ((g i).toNat < pre.validators.data.size ∧
         ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = g i)) ∧
       post.slot = pre.slot ∧ post.validators.data.size = pre.validators.data.size := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   obtain ⟨g, queue, moved⟩ := mergeConsolidationRegistrations_retarget merge
   have slot : mid.slot = pre.slot := (upgradeToPqMerged_builderFields upgraded).1.trans
     (mergeConsolidationRegistrations_frame merge).1
   refine ⟨g, ?_, moved, ?_, upgradeToPq_validators_size ok⟩
   · rw [← queue]
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    subst midPost
     unfold upgradeToPqMerged at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -1774,7 +1780,7 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
     rw [liftAccessor, mapError_ok_iff] at setsOk
     rw [upgradeAttestingSets_frame setsOk]
     rfl
-  · obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  · subst midPost
     exact slot
 
 /-- The PQ upgrade carries the earliest consolidation epoch (r808): only the exit queue restarts.
@@ -1783,11 +1789,9 @@ The merge writes neither queue epoch. -/
 private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
+  subst midPost
   obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, rfl⟩ := restarted
   unfold upgradeToPqMerged at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -1838,7 +1842,8 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     · rfl
     · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
       obtain ⟨u, read, far, -⟩ :=
-        eligible.eligible r (mergeConsolidationRegistrations_registrations merge r member)
+        eligible.eligible r (mergeConsolidationRegistrations_registrations merge r
+          (Array.mem_filter.mp member).1)
       rw [named, found] at read
       cases read
       exact absurd far assigned

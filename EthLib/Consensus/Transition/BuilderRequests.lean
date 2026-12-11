@@ -100,7 +100,8 @@ def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam
   if inside : index < builders.size then return state.putBuilder gloas index inside builder
   -- Else the builder is appended.
   else
-    let builders : Builders fork := (⟨builders.push builder⟩ : Serialization.Ssz.ProgressiveList Builder)
+    let builders : Builders fork :=
+      (⟨builders.push builder⟩ : Serialization.Ssz.ProgressiveList Builder)
     return { state with builders := fun _ => builders }
 
 /-- The position of the first builder with a key in the registry, if any. -/

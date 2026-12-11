@@ -39,8 +39,9 @@ namespace EthLib.Consensus
 
 open Base Cryptography.Bls Serialization.Ssz
 
-/-- The registry of validators, with its Merkle tree before Gloas; each validator has the layout
-of the fork. -/
+/-- The registry of validators, with its Merkle tree before Gloas.
+
+Each validator has the layout of the fork. -/
 abbrev Validators (preset : Preset) (fork : Fork) :=
   @RootedForkList .glamsterdam fork Validator (Validator.sszAt fork)
     preset.VALIDATOR_REGISTRY_LIMIT.toNat

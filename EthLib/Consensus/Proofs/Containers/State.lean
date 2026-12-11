@@ -250,8 +250,10 @@ variable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTE
   [NeZero preset.ATTESTING_SET_EPOCHS.toNat]
 
 -- The fields of every fork make a tuple of fifty-one, beyond the default size of the search.
--- Each layout of the registries omits some fields of a validator or builder, so the state is only a
--- projection.
+--
+-- Each layout of the registries omits some fields of a validator or builder.
+--
+-- So the state is only a projection.
 set_option synthInstance.maxSize 512 in
 instance : LawfulSszProjection (BeaconState preset fork) :=
   LawfulSszProjection.forkContainer
@@ -289,8 +291,11 @@ instance : LawfulSszProjection (BeaconState preset fork) :=
 set_option synthInstance.maxSize 512 in
 /-- A state reads back from its value when each validator and builder fits its layout.
 
-Before PQ a validator fits it when its XMSS key and VRF root are zero, and a builder when its XMSS
-key is. From PQ each fits it when its 48-byte key is the request form of its XMSS key. -/
+Before PQ a validator fits it when its XMSS key and VRF root are zero.
+
+Before PQ a builder fits it when its XMSS key is zero.
+
+From PQ each fits it when its 48-byte key is the request form of its XMSS key. -/
 theorem BeaconState.ofValue_toValue_of_keys {state : BeaconState preset fork}
     (keys : ∀ validator ∈ state.validators.data, validator.KeysAt fork)
     (builderKeys : ∀ gloas : .glamsterdam ≤ fork, ∀ builder ∈ (state.builders gloas).data,

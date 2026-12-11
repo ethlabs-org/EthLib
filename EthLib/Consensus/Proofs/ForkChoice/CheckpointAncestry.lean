@@ -363,11 +363,11 @@ The store imported each block with the signature checks of a run from a genesis 
 
 No upgrade is due at a held slot, so the chain of a held state extends that run to the state.
 
-Such a run gives one key to two validators only through a collision of legacy keys at the
-upgrade to PQ.
+Such a run gives one key to two validators only through a collision of legacy keys.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
@@ -446,8 +446,9 @@ theorem stake_justificationKeys_eq {fork : Fork} {state : BeaconState preset for
 
 /-- The active indices of a state counted at an epoch boundary carry enough stake.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
@@ -619,8 +620,9 @@ private theorem Store.Reachable.terminalView_of_after {config : Config}
 
 Otherwise two runs bound the accountable stake, or show hash evidence.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -757,8 +759,9 @@ Otherwise runs to held states of the two stores bound accountable stake, or show
 
 The bound's drift counts from the anchor, up to one epoch past the justified epoch.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 private theorem Store.Reachable.finalized_ancestor_or_accountable_between {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -834,8 +837,9 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_between {confi
 
 Otherwise two runs to held states bound the accountable stake, or show hash evidence.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+Otherwise two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+That would be a collision of SHAKE256. -/
 theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -847,7 +851,6 @@ theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
     -- We assume a run from a genesis built from deposits to the anchor state.
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     -- The anchor block is at or before the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store does not hold the parent of the anchor.
@@ -875,7 +878,7 @@ theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     -- The first alternative puts the finalized epoch at or before the epoch of the anchor state.
-    store.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState ∨
+    (store.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState ∨
     -- The second alternative puts the finalized checkpoint on the justified chain.
     --
     -- It is there at the first slot of its epoch.
@@ -907,7 +910,13 @@ theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
       --
       -- Otherwise the hashes of the runs show a collision or a zero root.
       DirectSafety.AccountableOrHashEvidence pre left right
-        store.justifiedCheckpoint.epoch.toNat := by
+        store.justifiedCheckpoint.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   exact reachable.finalized_ancestor_or_accountable_between reachable parameters genesis pre
     keys anchorSlot unknownParent unknownParent imported imported early early (.inl rfl)
     (Store.Reachable.ordered (DirectSafety.run_justified_separated pre genesis).1 reachable).1.1
@@ -976,8 +985,9 @@ theorem Store.Reachable.getCheckpointBlock_anchor {config : Config}
 
 Otherwise runs to held states of the two stores give accountable stake or hash evidence.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 private theorem Store.Reachable.held_finalized_read_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -1080,8 +1090,9 @@ Both stores start at the same epoch-boundary anchor with a nonzero state root.
 
 The evidence is accountable stake relative to the anchor, or hash evidence of the two runs.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -1164,8 +1175,9 @@ Each checkpoint is the justified or unrealized justified checkpoint of its store
 
 The evidence is runs to held states that bound accountable stake, or hash evidence.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -1369,8 +1381,9 @@ private theorem Execution.held_floors {ν κ : Type*} [DecidableEq ν]
 
 That chain is of the realized or the unrealized justified checkpoint.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1463,8 +1476,9 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
 
 Otherwise a bounded pair of events gives accountable stake or hash evidence from held states.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1554,8 +1568,9 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
 
 /-- Justified checkpoints of one epoch agree at honest nodes, or two held states give evidence.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1631,8 +1646,9 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
 
 Otherwise runs from the anchor to held states of the two stores give evidence.
 
-It assumes that no two different keys of the run to the anchor derive one legacy key at the
-upgrade to PQ, which would be a collision of SHAKE256. -/
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}

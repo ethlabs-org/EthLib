@@ -13,11 +13,15 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 /-!
 # Registered keys are distinct, from Heze until PQ
 
-From genesis through Heze, no two registrations that hold a key hold the same key, and no two
-registrations name the same validator.
+From genesis through Heze, no two registrations that hold a key hold the same key.
 
-Heze starts with none, a registration request takes a key that no registration of another validator
-holds, and an exit or a consolidation removes one entry.
+No two registrations name the same validator.
+
+Heze starts with none.
+
+A registration request takes a key that no registration of another validator holds.
+
+An exit or a consolidation removes one entry.
 
 The PQ upgrade reads it: two validators that registered one key would share it after the upgrade.
 -/
@@ -31,8 +35,9 @@ open Base
 variable {preset : Preset} {fork : Fork} {config : Config}
   {state after : BeaconState preset fork} {heze : .hegota ≤ fork}
 
-/-- From Heze, the registrations that hold a key hold distinct keys, and each validator holds at
-most one registration. -/
+/-- From Heze, the registrations that hold a key hold distinct keys.
+
+Each validator holds at most one registration. -/
 def PqKeysDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork) : Prop :=
   (validatorPqKeys state heze).Nodup ∧ OwnersDistinct state heze
 

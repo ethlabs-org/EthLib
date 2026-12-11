@@ -146,8 +146,9 @@ theorem PqSettledFrom.of_append {g x a : ForkedBeaconState preset}
 
 Its target must be from the epoch on which the run is settled.
 
-It needs more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes, and the members of the attesting sets
-of the run's start must be in its registry. -/
+It needs more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes.
+
+The members of the attesting sets of the run's start must be in its registry. -/
 theorem settled_vote_key {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (start : AttestingSetsInRange g.state)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 2 <
@@ -170,8 +171,11 @@ If the branches split before PQ, each writes these keys from its own registratio
 
 One index can then hold a different XMSS key on each branch, so its identity depends on the branch.
 
-This is a hypothesis about the two branches, not a fact that is proved. It is the one place that
-states it: every headline that covers runs reaching PQ takes it through this definition. -/
+This is a hypothesis about the two branches, not a fact that is proved.
+
+It is the one place that states it.
+
+Every headline that covers runs reaching PQ takes it through this definition. -/
 def PqInSharedPrefix (x : ForkedBeaconState preset) : Prop :=
   .pq ≤ x.fork
 

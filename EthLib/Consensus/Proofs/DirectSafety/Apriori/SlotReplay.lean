@@ -990,7 +990,8 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
     reservedFrame_initial shared genesis
-      (.of_lt_pq shared (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+      (.of_lt_pq shared (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+          early)
         (by decide))) high electraX rounding (fun pq => absurd
       (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
       (by decide)) fun pq => absurd
@@ -1579,7 +1580,8 @@ private theorem selectedReleaseProducer_of_run {g x y : ForkedBeaconState preset
     ⟨allPayments, allAllocations, history, payEq, rfl⟩, funding, terminal,
     newCohortAllocation_electra shared tail high supported twoSlots electra events replayed ledger
       terminal,
-    ScheduledAllocation.ofReads tail (.inl (Nat.lt_trans early (by decide))) high, demand, cumulativeFunding_bound electra initial funding,
+    ScheduledAllocation.ofReads tail (.inl (Nat.lt_trans early (by decide))) high, demand,
+        cumulativeFunding_bound electra initial funding,
     partition, rounds, roundSum, baselineSum⟩
 
 /-- The release from the block replay and the deposit funding bound.

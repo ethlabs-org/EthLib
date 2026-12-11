@@ -541,7 +541,8 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
     ∑ i ∈ (getActiveValidatorIndices r.state (getCurrentEpoch r.state)).toFinset,
       effectiveAt r i.toNat
   have vIndexable := (run_justified_separated shared genesis).1.registryIndexable
-  have vUnique := shared.pubkeysDistinct genesis (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans early (by decide)))
+  have vUnique := shared.pubkeysDistinct genesis (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+      tail.chainSteps) (Nat.lt_trans early (by decide)))
   -- Each head ends inside an epoch that started at `r`, with the facts above at `r`.
   have key : ∀ {u : ForkedBeaconState preset} (head : Run config checks v u),
       u.fork < .glamsterdam → (getCurrentEpoch u.state).toNat ≤ high + 1 →

@@ -39,8 +39,7 @@ theorem validators_getElem?_of_validatorKeys_prefix {post : Fork}
   have same := kept.getElem small
   simpa [validatorKeys, oldEq] using same.symm
 
-/-- A validator keeps its key fields at its position when the key fields of the registry grow by
-suffix.
+/-- A validator keeps its key fields at its position when those of the registry grow by suffix.
 
 The two states may be at different forks. -/
 theorem validators_getElem?_of_validatorKeyFields_prefix {post : Fork}
@@ -184,8 +183,9 @@ theorem keyFields_advanceSlot {state after : BeaconState preset fork}
       exact List.prefix_refl _
   exact first.keyFieldsPrefix.trans second
 
-/-- One step of a chain that does not cross into PQ keeps the public keys as a prefix, and keeps
-distinct keys distinct.
+/-- One step of a chain that does not cross into PQ keeps the public keys as a prefix.
+
+It keeps distinct keys distinct.
 
 A step that reaches PQ rewrites every key field, so it keeps neither. -/
 theorem keys_chainStep {forked after : ForkedBeaconState preset}
@@ -196,8 +196,9 @@ theorem keys_chainStep {forked after : ForkedBeaconState preset}
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    -- Each upgrade before PQ is an upgrade frame that carries the keys, and the upgrades only
-    -- move the fork forward.
+    -- Each upgrade before PQ is an upgrade frame that carries the keys.
+    --
+    -- The upgrades only move the fork forward.
     obtain ⟨kept, distinct⟩ := processUpgrades_induction_within (forked := ⟨forked.fork, advanced⟩)
       (property := fun upgraded =>
         validatorKeys advanced <+: validatorKeys upgraded.state ∧

@@ -220,7 +220,8 @@ Each state that the run reaches before its end must have a next slot, and be siz
 
 At the end of an epoch, the epoch transition must succeed on that state with its roots cached. -/
 theorem advanceSlots_exists_ok {config : Config} {checks : SignatureChecks}
-    [LawfulSszProjection (BeaconState preset fork)] [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat] :
+    [LawfulSszProjection (BeaconState preset fork)]
+    [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat] :
     ∀ {count : Nat} {state : BeaconState preset fork},
       (∀ steps < count, ∀ reached, advanceSlots config checks steps state = .ok reached →
         reached.slot.toNat + 1 < 2 ^ 64 ∧ Sized reached ∧

@@ -104,8 +104,7 @@ def zeroKey : Vector UInt8 36 := Vector.replicate 36 0
       { pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey := zeroKey, vrfRoot := zeroKey })
 
-/-- From PQ: the nine fields of PQ, with the XMSS key in the place of the BLS key, then the VRF
-root.
+/-- From PQ: the nine fields of PQ, with the XMSS key in place of the BLS key, then the VRF root.
 
 The 48-byte key field reads back as the request form of the XMSS key. -/
 @[instance_reducible] def sszPq : SszType Validator :=

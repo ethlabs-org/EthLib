@@ -233,7 +233,8 @@ theorem view_conflicting_fields_quorums {g a b : ForkedBeaconState preset}
   · have surround := view_surround right left parameters genesis
       crossing outgoing (by rw [source]; exact UInt64.lt_iff_toNat_lt.mpr below)
       (UInt64.lt_iff_toNat_lt.mpr beyond) settledB settledA
-      (by change f.epoch.toNat ≤ outgoing.target.epoch.toNat; rcases distance with one | two <;> omega)
+      (by change f.epoch.toNat ≤ outgoing.target.epoch.toNat; rcases distance with one | two <;>
+          omega)
     refine .inl ⟨outgoing, crossing, ?_, ?_, above, upper, ?_⟩
     · change f.epoch.toNat ≤ outgoing.target.epoch.toNat
       rcases distance with one | two <;> omega
@@ -287,7 +288,8 @@ theorem conflicting_fields_quorums {g a b : ForkedBeaconState preset}
       -- That root is the root of a header or a state.
       HashEvidence (left.hashObjects ++ right.hashObjects) := by
   rcases view_conflicting_fields_quorums left right parameters genesis .realized .realized j field
-      ordered conflict settledA settledB with ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, overlap⟩ | hashes
+      ordered conflict settledA settledB with ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo,
+          overlap⟩ | hashes
   · obtain ⟨one, rfl⟩ := one.eq_inl_of_realized
     obtain ⟨two, rfl⟩ := two.eq_inl_of_realized
     exact .inl ⟨.inl one, .inr two, lowerOne, upperOne, lowerTwo, upperTwo, overlap⟩

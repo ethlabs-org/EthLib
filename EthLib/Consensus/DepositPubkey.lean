@@ -7,8 +7,9 @@ public import EthLib.Cryptography.Hash.Keccak
 /-!
 # `Consensus.DepositPubkey`
 
-The ring [PQ beacon chain] names an XMSS public key in a 48-byte key field, and derives a key and a
-VRF root from a BLS public key.
+The ring [PQ beacon chain] names an XMSS public key in a 48-byte key field.
+
+It derives a key and a VRF root from a BLS public key.
 
 The input is 48 raw bytes, not a BLS key: it can also name an XMSS key.
 
@@ -63,8 +64,11 @@ def computeDepositPubkey (key : Vector UInt8 48) : Vector UInt8 36 :=
 
 /-- PQ `compute_deposit_vrf_root`: the VRF root of the validator that a deposit creates.
 
-A legacy key gives the derived root; otherwise the root is the first 36 bytes of the signature
-field, which a deposit of PQ does not sign with. -/
+A legacy key gives the derived root.
+
+Otherwise the root is the first 36 bytes of the signature field.
+
+A PQ deposit does not sign with that field. -/
 def computeDepositVrfRoot (key : Vector UInt8 48) (signature : Vector UInt8 96) :
     Vector UInt8 36 :=
   if isLegacyPubkey key then computeLegacyVrfRoot key else signature.extract 0 36

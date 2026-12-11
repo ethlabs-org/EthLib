@@ -46,9 +46,11 @@ def isRegisteredValidator (state : BeaconState preset .pq) (index : ValidatorInd
   -- `index in [registration.validator_index for registration in ...]`
   ((regsOf state).map (·.validatorIndex)).contains index
 
-/-- The registered PQ data of a validator in orbit-v2, which reads keys from the registrations: the
-first registration that names it (f5eee2265 `get_validator_xmss_pubkey`). The ring reads the
-record instead (`Ring.keyOf`). -/
+/-- The registered PQ data of a validator in orbit-v2, which reads keys from the registrations.
+
+It is the first registration that names it (f5eee2265 `get_validator_xmss_pubkey`).
+
+The ring reads the record instead (`Ring.keyOf`). -/
 def regKeyOf (state : BeaconState preset .pq) (index : ValidatorIndex) :
     Option (Vector UInt8 72) :=
   ((regsOf state).find? (·.validatorIndex == index)).map (·.pqData)

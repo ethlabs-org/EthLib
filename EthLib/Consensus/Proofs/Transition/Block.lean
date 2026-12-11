@@ -394,8 +394,9 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
 
 /-- From PQ, the validity of an indexed attestation reads the registry only through XMSS keys.
 
-A registry with the same XMSS key at every index gives the same validity, so the BLS facts above
-need `fork < .pq`. -/
+A registry with the same XMSS key at every index gives the same validity.
+
+So the BLS facts above need `fork < .pq`. -/
 theorem isValidIndexedAttestation_validators_of_pq {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     (pq : .pq ≤ fork) (validators : Validators preset fork)

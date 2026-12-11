@@ -785,7 +785,7 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) :
     supplyPotential post epoch ≤ supplyPotential pre epoch := by
-  obtain ⟨merged, mid, merge, mok, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, mok, midPost⟩ := upgradeToPq_merged ok
   -- The merge writes neither the pending deposits nor the slashings.
   have mergedLe : supplyPotential merged epoch ≤ supplyPotential pre epoch := by
     have fell := mergeConsolidationRegistrations_shares_le merge unslashed epoch
@@ -803,10 +803,15 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   refine Nat.le_trans ?_ mergedLe
   have size := (computeValidators_spec (upgradeToPq_validators ok merge)).1
   have balances := upgradeToPq_balances ok merge
-  -- The upgrade of the merged state and the restart of the queues carry both.
-  obtain ⟨pending, slashings⟩ : (post.pendingDeposits (by decide)).data =
-      (merged.pendingDeposits (by decide)).data ∧ post.slashings = merged.slashings := by
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  -- The upgrade of the merged state keeps the amounts of the pending deposits and the slashings.
+  have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList =
+      pendingAmount (merged.pendingDeposits (by decide)).data.toList := by
+    subst midPost
+    have kept := congrArg (fun a : Array Gwei => (a.toList.map UInt64.toNat).sum)
+      (upgradeToPqMerged_pendingAmounts mok)
+    simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
+  have slashings : post.slashings = merged.slashings := by
+    subst midPost
     unfold upgradeToPqMerged at mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
@@ -824,7 +829,6 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     subst mok
     rw [liftAccessor, mapError_ok_iff] at setsOk
     rw [upgradeAttestingSets_frame setsOk]
-    exact ⟨rfl, rfl⟩
   unfold supplyPotential
   rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.pq)
     (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending, balances,

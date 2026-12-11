@@ -744,6 +744,39 @@ theorem addValidatorPq_legacyCreated (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.to
   · intro legacy
     exact ⟨by omega, w, found, exitLegacy legacy⟩
 
+/-- A deposit that is not legacy gives its new validator the XMSS key its key field names.
+
+It gives the VRF root of its signature field, and does not exit the validator.
+
+The legacy set after the step is the one before it (`legacyNext`).
+
+So the new validator holds a key of its own, not one derived from a BLS key. -/
+theorem addValidatorPq_notLegacy (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {config : Config} {s t : BeaconState preset .pq} {L : ValidatorIndex → Prop}
+    {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t)
+    (fresh : depositIsLegacy deposit = false) :
+    ∃ (index : ValidatorIndex) (w : Validator), index.toNat = s.validators.data.size ∧
+      t.validators.data[index.toNat]? = some w ∧
+      w.xmssPubkey = requestXmssPubkey deposit.pubkey.bytes ∧
+      w.vrfRoot = deposit.signature.extract 0 36 ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
+      legacyNext s t L = L := by
+  obtain ⟨index, indexAt, -, -, -, -, w, found, key, root, -, -, far⟩ := addValidatorPq_summary ok
+  have notLegacy : isLegacyPubkey deposit.pubkey.bytes = false := fresh
+  -- A deposit that is not legacy creates no legacy validator.
+  have notCreated : ¬ LegacyCreated s t := fun created => by
+    have legacy := (addValidatorPq_legacyCreated twoSlots ok).mp created
+    rw [fresh] at legacy
+    cases legacy
+  refine ⟨index, w, indexAt, found, ?_, ?_, far fresh, ?_⟩
+  · rw [key, computeDepositPubkey, notLegacy]
+    rfl
+  · rw [root, computeDepositVrfRoot, notLegacy]
+    rfl
+  · funext i
+    apply propext
+    unfold legacyNext
+    exact ⟨fun step => step.resolve_right fun ⟨_, created⟩ => notCreated created, .inl⟩
+
 #print axioms KChain.legacy_not_active
 #print axioms KStep.trans
 #print axioms EpochsMoved.exited
@@ -754,5 +787,6 @@ theorem addValidatorPq_legacyCreated (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.to
 #print axioms KStep.of_addValidatorPq
 #print axioms addValidatorPq_legacyCreated
 #print axioms KChain.legacy_lt_size_iff
+#print axioms addValidatorPq_notLegacy
 
 end EthLib.Consensus.Ring

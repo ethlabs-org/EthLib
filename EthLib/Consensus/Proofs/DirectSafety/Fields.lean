@@ -303,7 +303,8 @@ theorem quorum_count {g a : ForkedBeaconState preset} (run : Run config checks g
     (keys : NoLegacyKeyCollision run) :
     2 * Models.stake (effectiveWeight call.cached) (justificationKeys call.cached) ≤
       3 * Models.stake (effectiveWeight call.cached) call.voters :=
-  call.passes.stake_le (call.toEpochCall.pubkeysDistinct_of_keys genesis keys) (enough call.toEpochCall
+  call.passes.stake_le (call.toEpochCall.pubkeysDistinct_of_keys genesis keys) (enough
+      call.toEpochCall
     (call.currentEpoch_le.trans (Nat.add_le_add_right within 1)))
 
 /-- At the state of an epoch call, the pending attestations and target flags hold votes of the run.
@@ -356,7 +357,7 @@ private theorem counted_accepted {g a : ForkedBeaconState preset} (run : Run con
   refine ⟨vote.2, ?_, source, ?_⟩
   · rw [← keyEq]
     exact accept index vote.2 validator validatorFound (by simpa [← indexEq] using cast) epochEq
-  · 
+  ·
     have rootEq : vote.2.target.root = target.root := by
       rw [epochEq, targetRoot, Except.ok.injEq] at root
       exact root.symm
@@ -1494,8 +1495,9 @@ The stake floors cover the run's epoch calls and the step's count up to one epoc
 
 The target of the quorum is at most `high`.
 
-The run starts at a genesis built from deposits, and no two keys of the run derive one legacy key
-at the upgrade to PQ. -/
+The run starts at a genesis built from deposits.
+
+No two keys of the run derive one legacy key at the PQ upgrade. -/
 theorem view_quorum_count {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (genesis : Genesis config checks g)
     {high : Nat} (enough : EnoughStake run high) {view : TerminalView a}

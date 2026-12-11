@@ -654,7 +654,8 @@ private theorem NewCohortCuts.boundary_keys {x y : ForkedBeaconState preset}
         ∑ k ∈ keys, (effectiveWeight y.state k - effectiveWeight x.state k) := by
   have xEarly : x.fork < .glamsterdam :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
-  have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans early (by decide)))).1
+  have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans
+      early (by decide)))).1
   have reads (i : Nat) (member : i ∈ cuts.boundary) : ∃ v w,
       x.state.validators.data[i]? = some v ∧ y.state.validators.data[i]? = some w ∧
       w.pubkey = v.pubkey ∧ isActiveValidator v (getCurrentEpoch x.state) = true ∧
@@ -1859,7 +1860,8 @@ No initial tag is fresh, so the assignment cut holds for any rounding.
 The initial ownership covers the endpoint and the future effective balances at `x`. -/
 theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) (high : Nat) (electraX : .pectra ≤ x.fork) (rounding : Nat → Nat)
+    (keys : NoLegacyKeyCollision shared) (high : Nat) (electraX : .pectra ≤ x.fork)
+    (rounding : Nat → Nat)
     -- From PQ each key active at `x` in the current or previous epoch attests then.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →

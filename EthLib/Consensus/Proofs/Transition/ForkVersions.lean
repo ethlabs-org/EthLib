@@ -202,8 +202,8 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     -- The merge keeps the versions and the epoch, and restarting the queues keeps the versions.
-    obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged upgraded
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
+    subst midPost
     show mid.forkVersions = _
     rw [← mergeConsolidationRegistrations_forkVersions mergedOk,
       ← mergeConsolidationRegistrations_epoch mergedOk]

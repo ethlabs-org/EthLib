@@ -40,8 +40,9 @@ def effectiveWeight {fork : Fork} (state : BeaconState preset fork) (key : BLSPu
 
 The index is read in the registry of the run itself, before the block of the vote.
 
-From PQ the members of the attesting sets of the run's start must be in its registry, so that a
-voter of the run is a position of the registry where it votes.
+From PQ the members of the attesting sets of the run's start must be in its registry.
+
+So a voter of the run is a position of the registry where it votes.
 
 Each step that casts the vote must be on the side of PQ of the last state.
 

@@ -5,15 +5,25 @@ import PqRing.Upgrade
 
 Ring lane R2 (#13, the Heze-run lift). A Heze-side fact that the ring's upgrade reads.
 
-- The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule,
-  stated on the entries that name one validator: a registration request that does not name
-  validator `i` leaves the registrations of `i` as they are
-  (`processValidatorPqRegistrationRequest_regsNaming`), and so does a payload none of whose
-  requests names `i` (`processParentPqRegistrations_regsNaming`), which also keeps the registry.
-  So the key that the upgrade gives `i` is unchanged (`hezeKeyOf_processParentPqRegistrations`). This is the payload step of U4.5's Heze
-  premise; b306's Heze arm of RegistrationsKept can reuse the same lemmas. Lifting it over a Heze
-  run (the exits and consolidations that remove a registration, and every other block and epoch
-  step) is open.
+- The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule.
+
+  It is stated on the entries that name one validator.
+
+  A request that does not name `i` keeps the registrations of `i`.
+
+  That is `processValidatorPqRegistrationRequest_regsNaming`.
+
+  A payload none of whose requests names `i` keeps them, and the registry.
+
+  That is `processParentPqRegistrations_regsNaming`.
+
+  So the key that the upgrade gives `i` is unchanged (`hezeKeyOf_processParentPqRegistrations`).
+
+  This is the payload step of U4.5's Heze premise.
+
+  b306's Heze arm of RegistrationsKept can reuse the same lemmas.
+
+  Lifting it over a Heze run is open: the exits and consolidations, and every other step.
 
 A request names `i` when its BLS key is that of validator `i` in the state, read as the
 `findValidatorByPubkey` position, which the requests of a payload do not move.
@@ -167,8 +177,8 @@ theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork}
   rw [builderPart.2]
   exact validatorsPart.2
 
-/-- The PQ data that the upgrade reads for `i` depends only on the registry and the
-registrations that name `i`. -/
+/-- The PQ data that the upgrade reads for `i` depends on the registry and the entries naming `i`.
+-/
 theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
     hezePqData pre i =
       (((regsNaming pre (by decide) i).filter fun r =>
@@ -180,8 +190,9 @@ theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : Validat
   funext r
   simp only [Bool.and_comm, Bool.and_assoc]
 
-/-- **#5852 for U4.5.** A Heze payload none of whose validator registration requests names `i`
-leaves the key that the upgrade gives `i` as it is. -/
+/-- **#5852 for U4.5.** A Heze payload none of whose registration requests names `i` is neutral.
+
+It leaves the key that the upgrade gives `i` as it is. -/
 theorem hezeKeyOf_processParentPqRegistrations {state after : BeaconState preset .hegota}
     {requests : ExecutionRequests preset .hegota} {i : ValidatorIndex}
     (ok : processParentPqRegistrations state requests = .ok after)

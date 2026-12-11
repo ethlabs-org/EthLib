@@ -641,8 +641,9 @@ This needs the assumptions on BLS and XMSS calls of both runs.
 
 The runs start at a genesis from deposits, with more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes.
 
-Neither tail may cross into PQ, and no two keys of the prefix may derive one legacy key at that
-upgrade.
+Neither tail may cross into PQ.
+
+No two keys of the prefix may derive one legacy key at the PQ upgrade.
 -/
 theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
@@ -673,8 +674,9 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
 
 /-- Direct accountable safety, for the keys that signed conflicting objects.
 
-Its hypotheses are those of direct accountable safety and the signature assumptions: a run that
-reaches PQ reaches it in the shared prefix (`PqInSharedPrefix`). -/
+Its hypotheses are those of direct accountable safety and the signature assumptions.
+
+A run that reaches PQ reaches it in the shared prefix (`PqInSharedPrefix`). -/
 theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)

@@ -5,8 +5,11 @@ public import EthLib.Consensus.Transition.PqRegistrations
 /-!
 # PQ signing keys
 
-From PQ each validator and builder record holds its XMSS public key, and each validator its VRF root,
-as the [PQ beacon chain] reads them in every signature and VRF check.
+From PQ each validator and builder record holds its XMSS public key.
+
+Each validator record also holds its VRF root.
+
+The [PQ beacon chain] reads them in every signature and VRF check.
 
 [PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/beacon-chain.md#modified-is_valid_indexed_attestation
 -/

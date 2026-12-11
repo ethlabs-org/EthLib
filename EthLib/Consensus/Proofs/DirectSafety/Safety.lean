@@ -538,8 +538,7 @@ Otherwise SHA-256 collides in the root of a header of the runs, or a header or s
 
 Or two keys of the prefix derive one legacy key at the upgrade to PQ: SHAKE256 collides.
 
-It assumes, as direct accountable safety does, that a run that reaches PQ reaches it in the shared
-prefix. -/
+It assumes, as direct accountable safety does, that a run reaching PQ reaches it in the prefix. -/
 theorem accountable_safety_third {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of direct accountable safety.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)

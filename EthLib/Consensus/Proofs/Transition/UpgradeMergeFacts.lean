@@ -301,6 +301,23 @@ theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .
   obtain ⟨vs, bs, rfl⟩ := one.trans two
   exact ⟨vs, bs, _, _, _, rfl⟩
 
+/-- The upgrade to PQ carries the exit and consolidation queues of the Heze state.
+
+So does `upgrade_to_pq` at spec 1747ff569 (fork.md).
+
+The merge before it writes neither queue. -/
+theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
+      post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+      post.consolidationBalanceToConsume (by decide) =
+        pre.consolidationBalanceToConsume (by decide) ∧
+      post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
+  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
+  have carried := upgradeToPqMerged_queues upgraded
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  exact carried
+
 /-- What the first fold of the merge keeps.
 
 It writes the validators and the balances only, and keeps the size of the registry.
@@ -547,8 +564,7 @@ theorem mergeConsolidationRegistrations_pubkeys {pre merged : BeaconState preset
     Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)]
   exact keep.1
 
-/-- The registrations that the upgrade reads after the merge are those it reads before it, without
-the consolidation entries.
+/-- After the merge the upgrade reads the registrations it read before, less consolidation entries.
 
 The merge keeps the keys, so the same keys derive the legacy XMSS keys. -/
 theorem upgradeValidatorRegistrations_merge {pre merged : BeaconState preset .hegota}

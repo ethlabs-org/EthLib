@@ -964,7 +964,8 @@ theorem setOrAppendRooted_size {switch : Base.Fork} {α : Type} {codec : SszType
     · cases computed
 
 /-- A set or an append on a rooted list has the outcome of the plain one, on the elements. -/
-theorem setOrAppendRooted_toForkList {switch : Base.Fork} {α : Type} {codec : SszType α} {limit : Nat}
+theorem setOrAppendRooted_toForkList {switch : Base.Fork} {α : Type} {codec : SszType α} {limit :
+    Nat}
     (list : RootedForkList switch fork α limit) (index : UInt64) (value : α) :
     RootedForkList.toForkList <$> setOrAppendRooted list index value
       = setOrAppendList list.toForkList index value := by

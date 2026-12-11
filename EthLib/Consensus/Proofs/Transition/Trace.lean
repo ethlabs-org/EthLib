@@ -147,8 +147,7 @@ theorem Run.chainSteps {x y : ForkedBeaconState preset} (run : Run config checks
   | nil => exact .refl
   | snoc _ step ih => exact ih.tail step.chainStep
 
-/-- The start of a span that does not cross into PQ, up to a state of a run to its end, does not
-cross into PQ. -/
+/-- A span that does not cross into PQ does not cross it up to any state of a run to its end. -/
 theorem Run.pqUncrossed_prefix {x middle y : ForkedBeaconState preset}
     (tail : Run config checks middle y) (within : PqUncrossed x.fork y.fork) :
     PqUncrossed x.fork middle.fork :=

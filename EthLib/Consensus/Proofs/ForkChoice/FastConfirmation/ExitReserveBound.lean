@@ -1364,7 +1364,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
       rcases exitCases with ⟨-, -, trace⟩ | ⟨-, -, _, _, -, trace, -⟩
       · exact queueSum exitsBefore trace _ rates exitCarryLe _ sub inXs
       · exact queueSum exitsBefore trace _ rates exitCarryLe _ sub inXs
-    -- From PQ the upgrade restarts the exit queue once, at the cut, at the churn of its state.
+    -- From PQ the exit queue continues from the churn that the upgrade carries.
     have afterPart : ∑ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter,
         (call v).call.amount.toNat ≤
           if .pq ≤ fork then (capMaxAt preset fork).toNat + epochs * exitCapAt config preset T
@@ -1373,7 +1373,7 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
         (Finset.filter_subset _ _).trans (Finset.filter_subset _ _)
       have inXs : ∀ v ∈ (B.filter fun v => ¬ inBefore v).filter inAfter, call v ∈ exitsAfter :=
         fun v member => (Finset.mem_filter.mp member).2
-      rcases exitCases with ⟨-, empty, -⟩ | ⟨-, pq, pre, post, upgrade, -, -, churn, trace⟩
+      rcases exitCases with ⟨-, empty, -⟩ | ⟨-, pq, pre, post, -, beforeTrace, -, carried, trace⟩
       · -- Without the upgrade to PQ, nothing follows a cut.
         have none : (B.filter fun v => ¬ inBefore v).filter inAfter = ∅ := by
           refine Finset.eq_empty_of_forall_notMem fun v member => ?_
@@ -1384,14 +1384,12 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
         exact Nat.zero_le _
       · simp only at pq
         rw [ite_eq_left pq]
-        -- The restarted state is a state of the run, so `T` bounds its total.
-        obtain ⟨u, w, step, contained, -, -, -, -, -, rfl⟩ := upgrade
-        obtain ⟨pre', post', same⟩ := Run.contains_split run step (restIn contained)
-        have postTotals := totals (pre'.snoc step) post' same.symm
-          (show Fork.pectra ≤ Fork.pq by decide)
-        have carry : (post.exitBalanceToConsume (by decide)).toNat ≤ exitCapAt config preset T :=
-          exitChurnLimit_le_exitCapAt order postTotals (by
-            simpa [exitChurnLimit, show Fork.glamsterdam ≤ Fork.pq from by decide] using churn)
+        -- The upgrade carries the churn that the calls before the cut leave.
+        have carry : (post.exitBalanceToConsume (by decide)).toNat ≤ exitCapAt config preset T := by
+          rw [carried]
+          refine (beforeTrace.left_le _ fun x member => ?_).trans (max_le exitCarryLe le_rfl)
+          obtain ⟨y, inBefore, rfl⟩ := List.mem_map.mp member
+          exact exitRates y (List.mem_append_left _ inBefore)
         exact queueSum exitsAfter trace _
           (fun x member => exitRates x (List.mem_append_right _ member)) carry _ sub inXs
     have consolidationPart := queueSum consolidations consolidationTrace _ consolidationRates
@@ -1409,13 +1407,13 @@ theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     rw [Finset.sum_add_distrib, Finset.sum_const_nat (fun _ _ => rfl), Nat.mul_comm B.card R]
       at rises
     generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
-      epochs * exitCapAt config preset T else 0) = restart at afterPart ⊢
+      epochs * exitCapAt config preset T else 0) = afterCut at afterPart ⊢
     unfold exitReserveBoundWithin
     simp only [exitCapAt, consolidationCapAt] at beforePart consolidationPart
     rw [Nat.mul_add]
     omega
   generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
-    epochs * exitCapAt config preset T else 0) = restart at partB ⊢
+    epochs * exitCapAt config preset T else 0) = afterCut at partB ⊢
   rw [Nat.mul_add]
   omega
 
@@ -1537,7 +1535,7 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
   have count := Nat.mul_le_mul_left R ((exitCountWithin_le_size source epochs).trans size)
   generalize (if .pq ≤ fork then (capMaxAt preset fork).toNat +
     epochs * exitCapAt config preset (UInt64.ofNat (runTotalBound preset start budget epochsMax))
-      else 0) = restart at main ⊢
+      else 0) = afterCut at main ⊢
   omega
 
 end Bound
