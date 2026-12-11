@@ -671,7 +671,8 @@ new: (no premise)
 
 `HeldHeadAdvanceInputs.nearWindowCounts` (`FastConfirmation/CallerSourcesAdvance.lean`, new) proves the old premise from the structure, `forkWindow`, `bounded` and `caller`.
 It proves it for every parent, without the bound `anchorBlock.slot ≤ parent.slot`, and for every call and head of the caller.
-`NearWindowCounts` asks that the caller's shuffling sources advance through the window of each near receiver, `parent.slot + 1 .. current − 1`, at a time from the call up to the limit.
+`NearWindowCounts` asks that the caller's shuffling sources advance through the window of each near receiver, `parent.slot + 1 .. current − 1`.
+It asks this for receivers at times from the call up to the limit.
 That window ends before the receiver's current slot, so its last epoch is at most the receiver's store epoch, which `bounded` keeps within the horizon.
 The caller's store at the call is honest and held at a time up to the limit.
 So `HeldHeadAdvanceInputs.shufflingSourcesAdvance` advances each of its sources through the window.

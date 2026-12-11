@@ -6,12 +6,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalCove
 /-!
 # Proofs: from PQ the caller's shuffling sources advance through each near window
 
-`NearWindowCounts` asks that the caller's shuffling sources advance through the window of each near
-honest receiver.
-
-Each slot of that window is before the receiver's current slot. So its epoch is at most the
-receiver's store epoch, which is within the horizon. The caller's store is honest and held at a time
-up to the limit, so `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives the advance.
+`HeldHeadAdvanceInputs.nearWindowCounts` proves `NearWindowCounts` from the held-head advance.
 -/
 
 namespace EthLib.Consensus.Models.Network
@@ -27,8 +22,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-- **From PQ the caller's shuffling sources advance through each near receiver's window.**
 
-It holds for every parent, call and head of the caller. The held honest states must advance
-through the epochs up to the horizon, and the honest store epochs must stay within it. -/
+It holds for every parent, call and head of the caller, within the store epochs' horizon. -/
 public theorem HeldHeadAdvanceInputs.nearWindowCounts {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch : ℕ} {horizon : Epoch} {limit : ℕ}
     (inputs : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
@@ -38,6 +32,7 @@ public theorem HeldHeadAdvanceInputs.nearWindowCounts {start : RunStart} {step :
     (n : ℕ) (callerHead : Root) :
     NearWindowCounts (e := e) parentRoot parent u n callerHead limit := by
   intro w hw k _ current _ last epoch low high _ _ _ currentOk epochOk _ _ lastOk pq
+  -- The caller's store is honest and held at the call, a time up to the limit.
   refine inputs.shufflingSourcesAdvance forkWindow pq caller (low.trans high) ?_
   -- The window ends before the receiver's current slot, whose epoch is in the horizon.
   refine UInt64.le_trans ?_ (bounded w hw k epoch high epochOk)
