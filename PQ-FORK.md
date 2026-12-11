@@ -184,7 +184,8 @@ Their other preset and configuration facts stay premises, as in the theorem befo
 
 ### `CheckpointHeadWeightCeiling` follows from the stake ceiling from PQ
 
-From PQ, `HeadWeightAtMost` counts an equivocator only when it is a voter of fork choice of the state, as PQ `is_head_weak` does.
+From PQ, the equivocator arm of `HeadWeightAtMost` requires core membership: the validator must be a voter of fork choice of the state, as PQ `is_head_weak` requires.
+The predicate is a conservative cap, not the exact list that the test counts: a known equivocator in the orbit but outside the core still satisfies the unchanged active arm.
 Then `CheckpointHeadWeightCeiling.of_stakeCeiling` (`FastConfirmation/HonestHeads.lean`) derives the premise from `ceiling`, so the PQ headline and its two corollaries no longer take `supply`.
 Their conclusions are unchanged, and `ceiling` stays a premise (leaf L7).
 
@@ -194,7 +195,8 @@ Their conclusions are unchanged, and `ceiling` stays a premise (leaf L7).
   - Before PQ the new conjunct is vacuous, so the predicate is equivalent to the old one.
   - Why: PQ `is_head_weak` at f7dcb5cba (pq/fork-choice.md:401–409) adds an equivocator's effective balance only `if index in store.equivocating_indices and index in voters`, with `voters = get_fork_choice_indices(justified_state)`.
     The old arm bounded a sum that the spec never computes, and no premise bounds it from PQ.
-    From PQ an attester slashing checks only the XMSS signatures against registered keys, so it can make any registered validator a known equivocator.
+    From PQ, slashing validation does not require the signers to be current core voters: `onAttesterSlashing` requires slashable data and two valid indexed attestations, with indices nonempty and strictly increasing, one `XMSS_SIGNATURE_SIZE`-byte signature per index, each verifying under that index's registered XMSS key.
+    So it can make any registered validator a known equivocator.
     On mainnet, 24,415 validators at `MAX_EFFECTIVE_BALANCE_PQ` (8,192 ETH) weigh about 2.00008·10^17 Gwei, above the cap of `2 * 10 ^ 17`; only the supply of ether, which the model does not bound, rules that out.
     That is a counterexample in principle, not a checked one.
 - **Readers whose statement changes:** each reader takes the predicate or `CheckpointHeadWeightCeiling` as a premise, with the same text and, from PQ, a weaker meaning.

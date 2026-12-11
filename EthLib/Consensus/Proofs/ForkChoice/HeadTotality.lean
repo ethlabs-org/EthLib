@@ -661,9 +661,13 @@ Each member is active in the state, or known to the store to equivocate.
 
 The weak-head test adds such weights: the votes for a block and the equivocators of its committees.
 
-From PQ an equivocator counts only if it is a voter of fork choice of the state.
+From PQ the equivocator arm requires core membership: the validator is a voter of fork choice.
 
-PQ `is_head_weak` at f7dcb5cba (pq/fork-choice.md:401–409) adds only those.
+PQ `is_head_weak` at f7dcb5cba (pq/fork-choice.md:401–409) adds only those equivocators.
+
+The predicate is a cap, not the exact list that the test counts.
+
+A known equivocator in the orbit but outside the core still satisfies the active arm.
 -/
 def HeadWeightAtMost (cap : ℕ) (state : BeaconState preset fork) : Prop :=
   ∀ T : Finset ValidatorIndex, (∀ v ∈ T,
