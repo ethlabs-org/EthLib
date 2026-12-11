@@ -341,6 +341,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.LegacyRequests
 public import EthLib.Consensus.Proofs.Transition.LookaheadActive
 public import EthLib.Consensus.Proofs.Transition.MarksKept
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation
 public import EthLib.Consensus.Proofs.Transition.MixesKept
 public import EthLib.Consensus.Proofs.Transition.NearExitHandover
 public import EthLib.Consensus.Proofs.Transition.NearExitRun
