@@ -247,8 +247,8 @@ FORK_CHOICE: dict[int, tuple[str, Kind]] = {
     53: ("supportDiscountAboveMaximum", None),
     # A target before the upgrade epoch (pq/fork-choice.md, `validate_on_attestation`).
     54: ("targetBeforeUpgrade", AssertionError),
-    # A write at a position past the end of the votes (gloas/fork-choice.md,
-    # `on_payload_attestation_message`).
+    # A write at a position past the end of the votes.
+    # Source: gloas/fork-choice.md, `on_payload_attestation_message`.
     55: ("ptcPositionOutOfRange", IndexError),
 }
 

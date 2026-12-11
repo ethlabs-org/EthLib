@@ -311,14 +311,13 @@ def _limited_lists(preset: str) -> dict[tuple[str, str], tuple[list[Layout], lis
     Each limit is a constant of the preset, except the one on the deposits of a block.
     Gloas sets that limit to 0, so no block within the limits holds a deposit.
     """
-    # The payload attestation holds the participation bits of the committee, its data and a
-    # signature: 2 bytes for 16 members, 42 bytes of data and 96 bytes of signature.
+    # The payload attestation holds the participation bits of the committee, data and a signature.
+    # They take 2 bytes for 16 members, 42 bytes of data and 96 bytes of signature.
     attestation = (_preset_int(preset, "gloas", "PTC_SIZE") + 7) // 8 + 42 + 96
     body = [BLOCK, _block_body(preset)]
     requests = [ENVELOPE, EXECUTION_REQUESTS]
     return {
-        # A deposit holds 33 hashes of proof, then a public key, credentials, an amount and a
-        # signature.
+        # A deposit holds 33 hashes of proof, a public key, credentials, an amount and a signature.
         ("beacon_block", "block must not contain deposits"): (
             body,
             ["body", "deposits"],
