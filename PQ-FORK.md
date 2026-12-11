@@ -272,7 +272,9 @@ The premises that were gated on a fork are stated without the gate.
 | Premise | What it says | From PQ | Leaf |
 |---|---|---|---|
 | `drift : QuorumDriftWithin (e := e) horizon limit` | the stake of each call's voters drifts by at most the call's reserve | [open](#open-quorumdriftwithin-has-no-producer-from-pq) | L11 |
-| `pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit` | an honest set of each call's voters pins the justified checkpoints of the call's epoch | [open](#open-justifiedpinned-has-no-producer-from-pq) | L8 |
+| `ledger : PinCoreLedgerLaw (fork := fork) config .bls g` | each branch's core updates since the split admit and displace at most the bank, the churn and the departures | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(i) |
+| `exits : PinExitEnvelopeLaw (fork := fork) config .bls g` | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(iii) |
+| `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, within the pin's named terms | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8, balance side |
 | `callerWindows : CallerEpochWindowsRead (e := e) limit` | each caller's window of an epoch reads and covers the epoch's active validators | open | L2 |
 | `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
 | `counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot → NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window, for the same parents | open | L4 |
@@ -284,7 +286,8 @@ The premises that were gated on a fork are stated without the gate.
 | `weights : config.HeadWeightsFit preset (2 * 10 ^ 17)` | the head weights of the configuration fit | proved on both (`Config.headWeightsFit_mainnet`, `_minimal`) | |
 | `room : AnchorRegistryRoom preset anchorState horizon` | the anchor's registry leaves room up to the horizon | an assumption on the anchor, as from Gloas | |
 
-`pinned` replaces the two premises `pinned` and `pinOrGuard` of the theorem before Gloas, whose guard route (`justifiedPinned_of_setting`) holds from Electra up to Gloas only.
+`ledger`, `exits` and `balance` replace the two premises `pinned` and `pinOrGuard` of the theorem before Gloas, whose guard route (`justifiedPinned_of_setting`) holds from Electra up to Gloas only.
+The headline derives the pin from them with `justifiedPinned_of_pq_setting`.
 `ceiling` was a premise already; the table lists it because its producer stops before PQ.
 
 The run premises that the theorem before Gloas also takes stay premises:
@@ -293,7 +296,8 @@ The run premises that the theorem before Gloas also takes stay premises:
 - each call's `CallObligations`.
 
 `StaleHeadVotersInWindow` is not among them: [it is read only before PQ](#two-premises-of-the-call-invariant-are-weakened).
-The conclusion is `(the conclusion before Gloas) ∨ LegacyKeyCollision pre.legacyKeys`, for the reason above.
+The conclusion is `(the conclusion before Gloas) ∨ PinCoreSlashed (e := e) g limit ∨ LegacyKeyCollision pre.legacyKeys`.
+The collision alternative is there for the reason above, and [the slashed-core alternative](#the-slashed-core-alternative) is the pin's.
 
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits` and `weights`.
 Their other preset and configuration facts stay premises, as in the theorem before Gloas.
@@ -326,16 +330,187 @@ One proposed way to discharge the per-target guard is a premise on the PQ headli
 What would lift either premise: an unraised-cap fact for the upgrade slot, derived from the merge rule (`mergeConsolidationRegistrations`), or a proof that a raised cap never matters to the quorum's drift.
 
 The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
-Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them, from Electra to before Gloas only.
+Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them from Electra to before Gloas, and from PQ within depth 4 under [named premises](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises).
 
-### OPEN: `JustifiedPinned` has no producer from PQ
+### The PQ pin has a core term and an assembly from three named premises
 
-The PQ headline takes `JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit` as a premise.
-Before Electra, and from Gloas, it was a premise already.
-From Electra up to Gloas `justifiedPinned_of_setting` (`FastConfirmation/PinJustified.lean`) derives it from the guard `PinGuarded` and the preset facts.
-No PQ analogue exists.
-It would be a pin setting with the core as the counted set, and it first needs the producers of the core's opening, churn and departed bounds on runs (leaf L9).
-This is leaf L8 of the plan, and it is optional: the headline can keep the premise.
+**Status: stage 1 of leaf L8, depth 4 or less; cross-family review pending.**
+The leaf is [pq-orbit-swarm#181](https://github.com/ethlabs-org/pq-orbit-swarm/issues/181), L8(iv) of the plan.
+
+From PQ only the core votes, and each branch rewrites the core at every epoch boundary.
+Before this change `pinReserve` had no term for that.
+One `update_core` on the counted branch can admit 8,192 + 512 ETH of entrants outside the call's voters, and no term charged them.
+Now the reserve has a core term from PQ, and `justifiedPinned_of_pq_setting` (`FastConfirmation/PinJustifiedPq.lean`) derives the pin from three named premises.
+The PQ headline and its two corollaries take those premises instead of `pinned`.
+
+#### Statement changes
+
+```text
+pinReserve config state ancestor finalizedState
+old: (pinTerms config state ancestor finalizedState).total
+new: (pinTerms config state ancestor finalizedState).total + pinCoreReserve config state finalizedState
+
+Execution.confirmedWalk_end_on_honest_heads_pq (and _mainnet, _minimal)
+old: (pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit)
+     … : (conclusion before Gloas) ∨ LegacyKeyCollision pre.legacyKeys
+new: (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
+     (exits : PinExitEnvelopeLaw (fork := fork) config .bls g)
+     (balance : PinBalanceDriftWithin (e := e) g limit)
+     … : (conclusion before Gloas) ∨ PinCoreSlashed (e := e) g limit ∨ LegacyKeyCollision pre.legacyKeys
+
+pin_finRead (FastConfirmation/PinJustified.lean)
+old: private
+new: public, same statement
+```
+
+- **Before PQ nothing changes.**
+  `pinCoreReserve` is `0` before PQ (`pinCoreReserve_of_lt_pq`), so `pinReserve` is the old sum there (`pinReserve_of_lt_pq`).
+  `PinDrift.le_pinReserve`, `quorumReserve_le_pinReserve` and the private `voterStake_le_deepReserve` keep their statements; only their proofs read the new lemmas.
+  The theorem before Gloas keeps its statement word for word.
+- **Why the conclusion gains `PinCoreSlashed`.**
+  The ledger's departures include slashed core members, whose stake refills the entry budget on both branches.
+  Slashed core stake is accountable evidence, not honest drift, so it is an alternative of the conclusion and not a reserve term.
+- **`JustifiedPinned` itself is unchanged.**
+  The alternative sits beside it: `justifiedPinned_of_pq_setting` concludes `(JustifiedPinned … ∨ PinCoreSlashed …) ∨ LegacyKeyCollision …`.
+  This keeps the 21 statements that consume `JustifiedPinned` in the call invariant, so the pre-PQ proofs need no `.inl`.
+  `PinCoreSlashed` is one existential over all calls and receivers by the limit.
+  So the theorem is weaker than one with the alternative inside each instance of `JustifiedPinned`: a slashing anywhere near an honest store's state voids every call's guarantee.
+  Moving the alternative into `JustifiedPinned` would restore the per-call form and change those 21 statements.
+
+#### The core term
+
+`pinCoreReserve` reads the call's pulled-up head state `P` and the state `fin` of its target's finalized checkpoint.
+The depth is `d = epoch(P) + 2 - epoch(fin)`, the depth that `pinTerms` already reads.
+
+```text
+d ≤ 4:  pinCoreCharge(d, cohort) + pinTurnover(P)
+        pinCoreCharge(d, cohort) = 6 * (o + d * c) + 9 * (envelope(d) + cohort)
+d > 4:  3 * stake(P's current core)
+```
+
+- `o` is `MAX_EFFECTIVE_BALANCE_PQ`, the cap on the opening bank (`runCoreOpeningWithin_of_run`).
+- `c` is `pinCoreChurn`, equal to L9's `coreEntryChurnCap` (`pinCoreChurn_eq_coreEntryChurnCap`).
+- `envelope(d)` is `pinExitEnvelope`, equal from PQ to `exitReserveBoundWithin` at the largest PQ total `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ` (`pinExitEnvelope_eq_exitReserveBoundWithin`).
+- `cohort` is `pinCohort`: the caps of the validators of `P` whose exit lies in `(epoch(fin), epoch(P) + 1]`.
+  It is a read of the state with no bound on the number of members: an ejection books at 16 ETH and a consolidation source at any weight.
+  It covers every validator exiting in that window, not only core members of the split, because `P` cannot read the other branch's cores.
+- `pinTurnover` is `3 * |previous \ current| + 2 * |current \ next| + |next \ current|` of `P`'s cores, at `P`'s effective balances.
+- Past depth 4 the reserve is three times the call's core, which holds every voter set, so no call meets its count ([coverage gap](#open-the-pq-pin-confirms-nothing-from-depth-5)).
+
+#### Two deviations from the ruled term
+
+The ruled term was `6 * (o + d * c) + 3 * envelope(d) + 3 * cohort`.
+It does not follow from the premise shapes that the rulings give, for two reasons.
+
+**The departures cost nine times, not three.**
+Per index, the pin's drift at one weight `ω` is
+
+```text
+Ψ = ω(cur_C \ cur_P) + 2 * ω(cur_P \ cur_C) + 3 * ω((prev_C \ cur_C) \ cur_P)
+```
+
+where `cur_P` is the call's core, and `cur_C` and `prev_C` are the counted state's current and previous cores (`PinPq.quorum_le_turnover`).
+With the ledgers of both branches, `Ψ ≤ adm_B + rem_A + 2 * adm_A + 2 * rem_B` (`PinPq.turnover_le_ledgers`).
+The premises bound `adm_X` and `disp_X` each by `o + d * c + U_X`, and `rem_X` is `disp_X + U_X`.
+So `Ψ ≤ 6 * (o + d * c) + 4 * U_A + 5 * U_B ≤ 6 * (o + d * c) + 9 * (envelope + cohort)`.
+
+Sets that meet every premise reach `6 * (o + d * c) + 9 * U` (an arithmetic separation, not a reachable run):
+
+| Set | Stake | Cost each | Cost |
+|---|---:|---:|---:|
+| A admits voters that B lacks | `β_A` | 2 | `2 * β_A` |
+| A displaces members that B keeps | `β_A` | 1 | `β_A` |
+| B admits members that A lacks | `β_B` | 1 | `β_B` |
+| B displaces the call's voters | `β_B` | 2 | `2 * β_B` |
+| Both lose departures still in `prev_C` | `U` | 3 | `3 * U` |
+
+Here `β_X = o + d * c + U` on each branch, since the departures fund both branches' admissions.
+The total is `6 * (o + d * c) + 9 * U`, and the ruled term pays `6 * (o + d * c) + 3 * U`.
+
+**The call's own turnover was not charged.**
+A receiver counts the previous core's unslashed voters (`quorumVoters`), and the core of an epoch up to `epoch(split) + 1` was written before the split.
+Take the receiver counting in the call's own state.
+The members of the previous core that the current core lacks then cost three times their stake.
+A displacement there was paid by an update before the split, which no premise bounds.
+`pinTurnover` reads them exactly at `P`.
+
+#### Mainnet numbers
+
+An ETH is `10 ^ 9` Gwei.
+The margin is `(3p - 2) * C0`, where `C0` is the core's stake and `p` the voters' share.
+At `p = 0.8` and today's 12.3M ETH of credentials it is 4,920,000 ETH.
+
+| Depth 4, before `pinTurnover` | This term | % of margin | Ruled term | % of margin |
+|---|---:|---:|---:|---:|
+| empty cohort | 319,488 ETH | 6.49% | 147,456 ETH | 3.00% |
+| 32 × 2,048 ETH cohort | 909,312 ETH | 18.48% | 344,064 ETH | 6.99% |
+| 32 × 8,192 ETH cohort | 2,678,784 ETH | 54.45% | 933,888 ETH | 18.98% |
+
+`pinCoreChurn_mainnet` (512 ETH), `pinExitEnvelope_mainnet_four` (28,672 ETH), `pinCoreCharge_mainnet_four` and `pinCoreCharge_mainnet_control` check the first two rows of this term by `decide`.
+`pinCoreCharge_mainnet_control_lt_margin` checks that the control row is below the 4.92M ETH margin.
+The cohort rows are illustrations, not maxima: an adversarial cohort can make the charge exceed any margin.
+No live PQ core exists, so no mainnet cohort or turnover was read; today's near-exit validators are few.
+
+**Where the theorem confirms nothing.**
+Below the depth guard a call meets its count only if `C0 > charge / 0.4` at 80% participation.
+At depth 4 that is 798,720 ETH with an empty cohort, 2,273,280 ETH with the 32 × 2,048 cohort and 6,696,960 ETH with the 32 × 8,192 cohort, plus `pinTurnover / 0.4`.
+The depth-0 part is `6 * 8,192 + 9 * 16,384 = 196,608` ETH, one opening and the two overshoots, and it does not shrink with a smaller core.
+So for the stress core of 6,144 × 32 ETH, a margin of 78,643.2 ETH, the theorem confirms nothing at any depth (`pinCoreCharge_mainnet_stress`).
+That is sound: such a call never meets its count.
+
+#### The assembly
+
+`justifiedPinned_of_pq_setting` takes the split state `S` that `setting_runs_of_call` gives, with runs `S → P` and `S → C` for each counted state `C`.
+Past depth 4 it closes by the deep reserve.
+Within depth 4 the call is at most two epochs after `S` and the receiver at most three, so six cases of epochs remain (`pinMembership`).
+A core of an epoch up to `epoch(S) + 1` is read only at states of epoch at most `epoch(S) + 2`, before the ring overwrites its slot.
+There it is `S`'s own read, by `Run.getAttestingSet_kept`, the lemma under `Run.sharedNextCore_eq`.
+`sharedNextCore_eq` needs both reads to succeed; the kept lemma does not.
+A later core is a branch's, and its ledger accounts for it.
+Each set is priced at `pinPrice`: the effective balance at `S`, or at least the cap at `P` for a member of the cohort.
+So a consolidation that raises an exiting member after the split costs nothing more.
+
+#### OPEN: the three named premises
+
+- **`PinCoreLedgerLaw` (L8(i), [#190](https://github.com/ethlabs-org/pq-orbit-swarm/issues/190)).**
+  Each branch from `S` that ends by the epoch after the call's has a ledger at the pin's prices.
+  Its budget is `o + d * c`; admissions and displacements are bounded separately, each by the budget and the departures.
+  Every member of a written core is in `S`'s next core or admitted; a member missing from a written core was displaced, departed unslashed or slashed.
+  To discharge it: EthLib PR #23's `Run.coreLedger_of_genesis`, whose sums price each index at its own update's input.
+  Re-pricing them at `S` needs a fall bound for admitted and displaced members between `S` and their update, which is the balance side's.
+- **`PinExitEnvelopeLaw` (L8(iii), [#192](https://github.com/ethlabs-org/pq-orbit-swarm/issues/192)).**
+  A branch's unslashed departures are within `envelope(d) + pinCohort`.
+  To discharge it: #192's `Run.splitCore_exitWeights_le` and `Run.scheduledCap_kept`, under `InheritedExitsWithin`.
+  It also needs two facts that are not proved: that each departure from `S`'s next core is in the cohort, and that exit epochs set by `S` persist to `P`.
+  Once departures are priced at caps, the envelope is not needed: the cohort alone bounds them, and dropping it would remove `9 * envelope(d)`.
+- **`PinBalanceDriftWithin` (the balance side).**
+  Moving the pin's sets from `S`'s prices to the effective balances of `P` and `C` costs at most `pinTerms … .total`.
+  It also moves the call's turnover from `S`'s prices to `P`'s.
+  It covers every pair of branches, including those that part before the target's epoch.
+  To discharge it, a proof needs reserves charged over every epoch between the parting point and the target's epoch.
+  `PinDriftBound` proves the analogue only from Electra to before Gloas.
+  `QuorumDriftWithin` does not discharge it, even for pairs that share the start of the target's epoch.
+  Its totals enter at weight 2 and the pin's at weight 1, so a net fall of the core's balance between `P` and `C` is not bounded by it.
+  Its prices are also the call's, not the split's.
+
+#### The slashed-core alternative
+
+`PinCoreSlashed (e := e) g limit` says: from PQ, a state that an honest store reads by the limit has a slashed member of its cores or of the cores of a split state within three epochs before it.
+The state is a call's pulled-up head state or a state that a store counts in.
+It covers core stake slashed after the split on either branch.
+It also covers members of `S`'s cores slashed between their core's write and `S`, the ruled fallback for slashing before the split.
+The ledger needs that fallback: such a member departs at the first update after `S` on both branches, and its stake funds both branches' admissions.
+Honest validators are not slashed in counted states (`HonestCountedStatesUnslashed`), so the slashed validator is not one of the call's voters there.
+
+### OPEN: the PQ pin confirms nothing from depth 5
+
+The PQ pin's depth guard is 4: past it the reserve is three times the call's core.
+At depth 5 the half-open window `(S, S + d]` admits an exit booked later in `S`'s epoch, which can land at `+5`.
+Healthy finality is depth 4, so the useful case stays covered.
+From depth 5 to about 220 the specification keeps confirming, but this theorem confirms nothing at PQ.
+The two-envelope term of the rulings, `147,456 + 21,504 * d` ETH before the cohort, stays under the 4.92M ETH margin of a 12.3M ETH core up to depth 221.
+With this entry's coefficients the corresponding term is `6 * (o + d * c) + 9 * envelope(d) = 196,608 + 30,720 * d` ETH, under that margin up to depth 153.
+The depth-extension leaf [pq-orbit-swarm#198](https://github.com/ethlabs-org/pq-orbit-swarm/issues/198) removes this entry.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -2180,7 +2355,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)) | open; leaves L2 to L8 and L11 of the fast confirmation plan | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)) | open; leaves L2 to L8 and L11 of the fast confirmation plan | cross-family review pending |
 | **`CallerEpochWindowsRead`: open, on the fast-confirmation headline** (`StepCtx.callerWindows`, r952, r970) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, successful slot reads and full-epoch shuffle coverage are separate obligations ([entry](#proofs-that-the-ring-breaks)). | r970 |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | r987 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | 9762 ACCEPT-WITH-CHANGE; r972 §2 cross-family review pending (r890) |
