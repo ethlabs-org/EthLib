@@ -226,6 +226,20 @@ No PQ analogue exists.
 It would be a pin setting with the core as the counted set, and it first needs the producers of the core's opening, churn and departed bounds on runs (leaf L9).
 This is leaf L8 of the plan, and it is optional: the headline can keep the premise.
 
+### The core chain from a split state bounds admissions and displacements at every depth
+
+`Run.coreLedger` (`FastConfirmation/CoreChain.lean`) is new: leaf L8(i′) and the displacement law.
+For a run from PQ that crosses `d` epochs from a source `S`, it names the `d` attesting-set updates the run makes, in order.
+It bounds the stake they admit and the stake they displace, each plus the bank left, by `S`'s `core_entry_balance`, `d` times the churn bound, and the slashed and unslashed core stake that left the cores they read (`coreDepartedSlashedSum`, `coreDepartedUnslashedSum`).
+The bank is charged once over the run, not once per update, because each update keeps only what its budget did not spend.
+Each member that an update displaces while still a candidate weighs at most an entrant that the same update admits and keeps; the entry loop replaces only a lowest-ranked member, and rank orders by effective balance first.
+Every member of a core that the last state holds (previous, current or next epoch) was in a core that `S` holds, or one of the updates admitted it.
+So entrants displaced again but still in a later state's previous core are counted in the admitted sum.
+Each stake is read at the effective balances of its own update; carrying it to another state's weights is the balance side of the pin.
+`Run.coreLedger_of_genesis` fixes the bank at `MAX_EFFECTIVE_BALANCE_PQ` and the churn at `coreEntryChurnCap` for a source reached from genesis: on mainnet, 8,192 ETH + 512 ETH per epoch, so 10,752 ETH plus departures at `d = 5`.
+The law holds at every depth with no balance premise, so the depth extension of the pin needs no further core-chain law.
+`UpdateInputOn` is `UpdateInputWithin` without the near window's epoch bound.
+
 ### The PQ headline takes no premise on the upgrade epoch
 
 The plan allowed a premise `upgraded : config.PQ_FORK_EPOCH ≤ anchor.justifiedCheckpoint.epoch`, to be included only if the proof reads it.

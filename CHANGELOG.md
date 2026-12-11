@@ -17,6 +17,10 @@ Not yet released.
 - In Lean, `hysteresis_of_run_slot` drops `middle.fork < .pq` and guards `unraised` by both a pre-PQ start and a PQ end; a PQ start needs no unraised-cap evidence.
   These six declarations are in `Consensus/Proofs/Transition/EffectiveKept.lean`; callers remove the discarded arguments and supply the extra antecedent of `unraised` where needed.
 
+- In Lean, `Run.coreLedger` and `Run.coreLedger_of_genesis` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreChain.lean`) bound the core admissions of a run from PQ at any depth `d`.
+  The stake admitted over the run's `d` updates, and the stake displaced, are each at most the opening `core_entry_balance`, `d` churn bounds and the slashed and unslashed core stake that left; each displaced candidate weighs at most an entrant of its update, and every held core of the last state lies in the source's held cores or the admitted sets.
+  `processAttestingSetUpdate_ledger` and `updateCore_ledger` give the same for one update; `UpdateInputOn` is the update input of a run without a window bound.
+
 - In Lean, `runCoreOpeningWithin_of_run`, `runCoreChurnWithin_of_run` and `runCoreDepartedWithin_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreReserves.lean`) produce three of the PQ run reserves of `MemberObligations` for a source that a run from genesis reaches.
   The bounds are `MAX_EFFECTIVE_BALANCE_PQ` for the opening `core_entry_balance`, `coreEntryChurnCap` for the core entry churn from PQ, and `CORE_SIZE * MAX_EFFECTIVE_BALANCE_PQ` for the departed core stake.
   `Run.coreEntryWithin` shows that a run from genesis keeps `core_entry_balance` at most `MAX_EFFECTIVE_BALANCE_PQ`.
