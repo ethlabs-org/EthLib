@@ -6710,7 +6710,8 @@ The caller supplies three bounds, each for every such state of the window.
 The theorem takes the two checkpoints from the current epoch of `x` to `high`, and the premises of both bounds for the state of each weight.
 It assumes a run from `x` to each state of the chain at the last slot of an epoch from the lower checkpoint epoch to one past the higher one.
 No theorem gives that run from the chain, even for a chain that comes from a run, since `Run.chainSteps` goes one way.
-A caller can meet it only when no such state comes before `x` on the chain, for example when `x` is the state at the last slot of the epoch before the lower one.
+No run from `x` can reach such a state that comes before `x` on the chain, since slots never fall and a slot takes at most one block, though no theorem states it.
+The assumption can hold when `x` is the state at the last slot of the epoch before the lower one, since every such state then comes after `x`.
 For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so the bound counts that stake twice more.
 
 `accountable_safety_dynamic` (`AccountableSafety.lean`) is Gasper Theorem 8.3.
@@ -6819,7 +6820,6 @@ The first is the stake of the validators that already exit at the current epoch 
 The second and third are one per queue.
 A queue at `x` before the epoch adds one churn and one straddling call, a queue at the epoch adds the churn left there, and a queue past it adds nothing.
 The exit churn is at most `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` before Gloas; the consolidation churn at each site where the run reads it is at most a cap `cap` that the caller supplies.
-From Gloas, `stake_sdiff_getActiveValidatorIndices_le_of_rates` (same file) reads the exit churn at a cap `exitCap` that the caller supplies, as the slack paragraph above describes.
 The theorem does not bound the queue state at `x`: its earliest epochs and its churn left are free.
 The last is the rise of the effective balances that the run charges at the epoch, from the charge to the end of the run (`Run.departureRise`).
 A charge reads the effective balance when the exit is assigned, and that balance may still rise until the exit: by rewards below the cap, or by a pending consolidation into a validator that later exits.
