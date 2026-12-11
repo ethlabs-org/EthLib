@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.chainReaches_of_inputs` (`Consensus/Proofs/ForkChoice/HeldChainHolds.lean`) reads a run as a chain of blocks, then a run of slots, at every fork; `Run.chainReaches` does so before PQ only.
+  From PQ the run supplies two inputs that `ChainReaches` asks of each block: `Run.PqSupplyOpenAtEnds`, the open inputs of the PQ supply bound at each epoch end, and `Run.PqBlocksCharged`, the orbit's charge before and after each block.
+  `Run.chainHolds_of_inputs` carries `ChainHolds` along such a run, and `Store.Reachable.chainHolds_of_blockState` gives `ChainHolds` at each state a reachable store holds, from `ChainHolds` at the anchor state; `…_pqMainnet` fixes the mainnet PQ chain.
+  `Run.signersAtEnds_of_pq` shows that a run from a PQ state meets `Run.SignersAtEnds`.
+  PQ-FORK "Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs" says why the bridge starts at the anchor and not at genesis.
+
 - In Lean, `updateHysteresisAt_of_advanceSlot` drops `fork < .pq`: an epoch-boundary slot establishes the update bands at every fork.
 - In Lean, `hysteresis_of_advanceSlot` drops `fork < .pq`: the update bands imply full hysteresis at every fork.
 - In Lean, `updateHysteresisAt_of_processSlots` drops `fork < .pq`: the last slot establishes the update bands at every fork.
