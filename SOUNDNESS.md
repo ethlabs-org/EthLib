@@ -1478,12 +1478,14 @@ So each two-character escape stands for its character in the table of §7.
 That includes the escapes of the solidus, the backspace, the form feed and the tab.
 The printer of EthLib never writes those escapes, so the round trip of the printer and the reader does not cover them.
 `Base.Json.read_eq_some_iff` (`Base/Proofs/Json/Rfc8259.lean`) proves that the reader returns a value for a text exactly when a model of the grammar of RFC 8259 §§2 to 7 derives the text with that value.
+`Base.Json.exists_read_of_jsonText` proves that the reader returns a value for each text of the model, whatever value the model derives it with, and `Base.Json.jsonText_unique` that the model derives a text with at most one value.
 So the reader returns a value for each text of the model, and for no other text.
-The reader takes a fuel of twice the length of the text plus one, and the theorem shows that no text of the model exhausts it.
+The reader takes a fuel of twice the length of the text plus one, and the same theorem shows that this is enough for each text of the model.
 The model (`Base/Proofs/Models/Rfc8259.lean`) imports nothing from the reader, and it writes whitespace on both sides of each of the six structural characters, as §2 does.
 RFC 8259 gives a text no value, so the value is a choice of the model.
 A number has the mantissa and the exponent that its digits write, an array keeps its values in order, and an object keeps every member in order, a repeated name included.
 The model has no lone surrogate escape, which the grammar of §7 admits.
+A text of the model is a list of Unicode scalar values, so no surrogate code point stands unescaped in it, though the range of `unescaped` holds those code points; the encoding of §8 is outside the model.
 The reader of a number is greedy: it reads the digits, a fraction and an exponent as far as they go.
 So `Base.Json.number_eq_some_of_number`, which proves that the number reader reads a number of the model, assumes that a character that may follow a value comes after the number (`Follows`): whitespace, a comma, a closing bracket or brace, or the end of the text.
 The proof of the main theorem supplies that character at each place where the model puts a value.

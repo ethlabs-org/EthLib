@@ -2,13 +2,14 @@ module
 
 public import EthLib.Base.Proofs.Models.Rfc8259
 public import EthLib.Base.Proofs.Json.Escape
+import EthLib.Base.Proofs.List
 
 /-!
 # Proofs: the JSON reader reads the grammar of RFC 8259
 
 The reader returns a value for a text exactly when the model of [RFC 8259][rfc] derives the text.
 
-The value is then the one that the model gives the text.
+The model then derives the text with that value, and with no other.
 
 So the reader returns a value for each text of the model, and for no other text.
 
@@ -106,22 +107,9 @@ end
 theorem ws_iff {cs : List Char} : Rfc8259.Ws cs ↔ ∀ c ∈ cs, whitespace c = true := by
   simp [Rfc8259.Ws, whitespace, or_assoc]
 
-/-- A character of a run that a test keeps passes the test. -/
-private theorem of_mem_takeWhile {f : Char → Bool} {c : Char} :
-    ∀ {cs : List Char}, c ∈ cs.takeWhile f → f c = true
-  | [], mem => by simp at mem
-  | d :: cs, mem => by
-    rw [List.takeWhile_cons] at mem
-    split at mem
-    · rename_i holds
-      rcases List.mem_cons.mp mem with rfl | mem
-      · exact holds
-      · exact of_mem_takeWhile mem
-    · simp at mem
-
 /-- The whitespace that starts a list is whitespace of the model. -/
 theorem ws_takeWhile (cs : List Char) : Rfc8259.Ws (cs.takeWhile whitespace) :=
-  ws_iff.mpr fun _ mem => of_mem_takeWhile mem
+  ws_iff.mpr fun _ mem => List.of_mem_takeWhile mem
 
 /-- Dropping whitespace drops whitespace of the model that comes first. -/
 theorem dropWhile_ws_append {ws : List Char} (space : Rfc8259.Ws ws) (cs : List Char) :
@@ -309,12 +297,12 @@ private theorem exponentSign_cases (p : text.Pos) :
 /-- The run of digits at a position is one digit or more of the model when it is not empty. -/
 private theorem digits_takeWhile {cs : List Char} (some : (cs.takeWhile digit).length ≠ 0) :
     Rfc8259.Digits (cs.takeWhile digit) :=
-  ⟨fun empty => some (by rw [empty]; rfl), fun _ mem => digit_iff.mp (of_mem_takeWhile mem)⟩
+  ⟨fun empty => some (by rw [empty]; rfl), fun _ mem => digit_iff.mp (List.of_mem_takeWhile mem)⟩
 
 /-- The value that the reader gives a run of digits is its value in the model. -/
 private theorem foldl_digitStep_takeWhile (cs : List Char) :
     (cs.takeWhile digit).foldl digitStep 0 = Rfc8259.decimal (cs.takeWhile digit) :=
-  foldl_digitStep (fun _ mem => of_mem_takeWhile mem) 0
+  foldl_digitStep (fun _ mem => List.of_mem_takeWhile mem) 0
 
 /-- What the reader returns from the exponent on is an exponent of the model. -/
 private theorem exponentStage_eq_some {negative : Bool} {mantissa fractionCount : Nat}
@@ -371,7 +359,7 @@ private theorem fractionStage_eq_some {negative : Bool} {whole : Nat} {p q : tex
       have run := List.takeWhile_append_dropWhile (p := digit) (l := after q1)
       rw [← eq2, eq3] at run
       exact ⟨_, _, e, x, .some (digits_takeWhile some), exp, by simp [eq1, run],
-        fun _ mem => of_mem_takeWhile mem, rfl⟩
+        fun _ mem => List.of_mem_takeWhile mem, rfl⟩
   · simp only [read, bind, Option.bind] at h
     obtain ⟨e, x, exp, eq3, rfl⟩ := exponentStage_eq_some h
     exact ⟨[], [], e, x, .none, exp, by simpa using eq3, by simp, by simp⟩
@@ -413,7 +401,7 @@ theorem exists_number_eq_some_of_number_eq_some {p q : text.Pos} {n : Number}
         rw [List.length_eq_zero_iff.mp (by omega : rest.length = 0)]
       · exact .inr ⟨digits_takeWhile ok.1, zero⟩
     have value := foldl_digitStep_append (whole := (after p1).takeWhile digit)
-      (fun _ mem => of_mem_takeWhile mem) fdDigits
+      (fun _ mem => List.of_mem_takeWhile mem) fdDigits
     cases negative
     · refine ⟨(after p1).takeWhile digit ++ f ++ e, by simp [eq1, run], ?_⟩
       simp only [Bool.false_eq_true, ↓reduceIte, value]
@@ -661,7 +649,7 @@ private theorem sound (text : String) :
     ⟨valueSound_succ arrays objects, arraySound_succ values arrays,
       objectSound_succ values objects⟩
 
-/-- A value that the reader returns for a text is the value that the model gives the text. -/
+/-- When the reader returns a value for a text, the model derives the text with that value. -/
 theorem jsonText_of_read {text : String} {v : Value} (h : read text = some v) :
     Rfc8259.JsonText text.toList v.toModel := by
   unfold read at h
@@ -1269,13 +1257,10 @@ private theorem complete (text : String) :
     ⟨valueComplete_succ arrays objects, arrayComplete_succ values arrays,
       objectComplete_succ values objects⟩
 
-/-- The reader returns a value for a text exactly when the model derives the text with it.
-
-So the reader returns a value for each text of the grammar of the model, and for no other. -/
-theorem read_eq_some_iff {text : String} {v : Value} :
-    read text = some v ↔ Rfc8259.JsonText text.toList v.toModel := by
-  refine ⟨jsonText_of_read, ?_⟩
-  rintro ⟨before, body, trailing, spaceBefore, isValue, spaceTrailing, eq⟩
+/-- The reader returns a value for each text of the model: the value that the model derives. -/
+theorem exists_read_of_jsonText {text : String} {m : Rfc8259.Json}
+    (derives : Rfc8259.JsonText text.toList m) : ∃ v, read text = some v ∧ v.toModel = m := by
+  obtain ⟨before, body, trailing, spaceBefore, isValue, spaceTrailing, eq⟩ := derives
   -- Whitespace alone follows the value, and the fuel is above twice the length of the text.
   have follows : Follows trailing := fun c mem =>
     .inl (ws_iff.mp spaceTrailing c (List.mem_of_mem_head? mem))
@@ -1284,10 +1269,26 @@ theorem read_eq_some_iff {text : String} {v : Value} :
     (p := text.startPos) (rest := trailing)
     (by rw [after_startPos, eq, List.append_assoc, dropWhile_ws_append spaceBefore]) follows
     (by rw [after_startPos, String.length_toList]; omega)
-  obtain rfl := Value.toModel_inj model
   have atEnd : skipWhitespace q = text.endPos := by
     rw [← after_eq_nil_iff, after_skipWhitespace, eq1]
     simpa using dropWhile_ws_append (ws_append isSpace spaceTrailing) []
-  simp [read, readValue, atEnd, bind, Option.bind]
+  exact ⟨found, by simp [read, readValue, atEnd, bind, Option.bind], model⟩
+
+/-- The model derives a text with at most one value. -/
+theorem jsonText_unique {cs : List Char} {m1 m2 : Rfc8259.Json}
+    (first : Rfc8259.JsonText cs m1) (second : Rfc8259.JsonText cs m2) : m1 = m2 := by
+  obtain ⟨v1, read1, rfl⟩ :=
+    exists_read_of_jsonText (text := String.ofList cs) (by simpa using first)
+  obtain ⟨v2, read2, rfl⟩ :=
+    exists_read_of_jsonText (text := String.ofList cs) (by simpa using second)
+  rw [read1, Option.some.injEq] at read2
+  rw [read2]
+
+/-- The reader returns a value for a text exactly when the model derives the text with it. -/
+theorem read_eq_some_iff {text : String} {v : Value} :
+    read text = some v ↔ Rfc8259.JsonText text.toList v.toModel := by
+  refine ⟨jsonText_of_read, fun derives => ?_⟩
+  obtain ⟨found, found_eq, model⟩ := exists_read_of_jsonText derives
+  rw [found_eq, Value.toModel_inj model]
 
 end EthLib.Base.Json
