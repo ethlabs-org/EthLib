@@ -9,6 +9,9 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `ciphInv_eq_spec` (new, `Cryptography/Proofs/Aes/Block.lean`) proves that the AES-128 and AES-256 inverse cipher equals a model of FIPS 197 §5.3, Algorithm 3, for every key and every block (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The model builds its inverse S-box from the inverse affine map of §5.3.2 and `b^254`, and `invSbox_eq_spec` (new, same file) checks the table against it with the kernel.
+  EthLib has no AES-192, so no theorem covers it.
 - In Lean, `change_le_forkDrift_of_mem_justifyingBalances` (new, `Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) bounds the joins, twice the leaves and the change of weights in the change hypothesis of `accountable_safety_of_change_slack`, under each weight of a checkpoint along a chain, by the a priori drift of the window, at every fork (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The reference is the unslashed active set of a state `x`, with its effective balances.
   It takes a run from `x` to the state of the weight, which no theorem yet gives from the chain.
