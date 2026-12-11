@@ -189,36 +189,43 @@ def test_digest_of_the_last_scheduled_fork() -> None:
     assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
 
 
-# DataColumnSidecarsByRoot v1 gives each epoch from `FULU_FORK_EPOCH` and later the chunk type
-# `fulu.DataColumnSidecar`, and the networking specification of PQ does not change that table.
-# So a chunk under the digest of Heze or of PQ is a Fulu sidecar, whose bounds the test reads.
+# Fulu p2p-interface.md:775–779 lists fulu.DataColumnSidecar for by-root responses from Fulu on.
+# Gloas p2p-interface.md:135–156 replaces that layout; Heze and PQ inherit the Gloas container.
+@pytest.mark.parametrize("name", ["data_column_sidecars_by_root", "data_column_sidecars_by_range"])
 @pytest.mark.parametrize(
-    ("epoch", "fork"),
-    [
-        (600000, "hegota"),
-        pytest.param(
-            FAR_FUTURE_EPOCH,
-            "pq",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=ConsensusError,
-                reason=(
-                    "The table of DataColumnSidecarsByRoot v1 in the Fulu networking specification "
-                    "gives fulu.DataColumnSidecar from FULU_FORK_EPOCH and later, so it covers PQ. "
-                    "EthLib has no message types for PQ and rejects the digest."
-                ),
-            ),
-        ),
-    ],
+    ("epoch", "fork"), [(500000, "glamsterdam"), (600000, "hegota"), (FAR_FUTURE_EPOCH, "pq")]
 )
-def test_data_column_sidecar_under_the_digest_of_a_later_fork(epoch: int, fork: str) -> None:
+def test_data_column_sidecar_under_the_digest_of_a_later_fork(
+    name: str, epoch: int, fork: str
+) -> None:
     config = LAST_FORKS_CONFIG
     context = consensus.compute_fork_digest("mainnet", ROOT, epoch, config)
-    protocol = _id("data_column_sidecars_by_root", 1)
-    low, _ = consensus.reqresp_response_bounds("fusaka", protocol)
+    protocol = _id(name, 1)
+    # Gloas has an index, two offsets, a slot and a block root.
+    low = 8 + 8 + 8 + 32
+    gloas_low, high = consensus.reqresp_response_bounds("glamsterdam", protocol)
+    assert gloas_low == low
     data = _success(context, bytes(low))
     decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
     assert decoded == (fork, ResponseChunk(0, context, bytes(low)))
+    too_long = bytes([0]) + context + uvarint.encode(high + 1)
+    with raises(ConsensusError, f"declared length {high + 1} is above {high}") as info:
+        consensus.reqresp_decode_chunk("hegota", protocol, ROOT, too_long, config=config)
+    assert info.value.code == 2
+
+
+@pytest.mark.parametrize("name", ["data_column_sidecars_by_root", "data_column_sidecars_by_range"])
+def test_data_column_sidecar_fulu_minimum(name: str) -> None:
+    protocol = _id(name, 1)
+    context = consensus.compute_fork_digest("mainnet", ROOT, 411392)
+    # Fulu has an index, three offsets, a signed block header and a four-root proof.
+    low = 8 + 12 + 208 + 128
+    data = _success(context, bytes(low))
+    decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data)
+    assert decoded == ("fusaka", ResponseChunk(0, context, bytes(low)))
+    with raises(ConsensusError, f"declared length {low - 1} is below {low}") as info:
+        consensus.reqresp_decode_chunk("hegota", protocol, ROOT, _success(context, bytes(low - 1)))
+    assert info.value.code == 9
 
 
 def test_unknown_digest() -> None:
