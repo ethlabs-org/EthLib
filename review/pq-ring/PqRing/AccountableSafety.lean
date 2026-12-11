@@ -1,4 +1,5 @@
 import PqRing.Keys
+import PqRing.Upgrade
 import PqRing.OrbitNodup
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
@@ -676,6 +677,33 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
         ((branch₂.legacy_lt_size_iff (inX i member)).mp legacy))
     exact ⟨one.trans two.symm, one, ⟨some, notL₁, notL₂⟩, conflict i member⟩
   · exact quorum_bound f₁ f₂
+
+/-- **A3 from the upgrade**, the form readers take: both branches run from the upgrade output.
+
+The legacy set at `X = r.beacon` is `L₀ = upgradeLegacy merged`.
+
+`upgradeToPqRing_exited` discharges `LegacyExited` at the upgrade epoch `F = getCurrentEpoch pre`.
+
+The premise `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies its unique `merged`.
+
+`late` and `inX` are A3's, read at `X = r.beacon`. -/
+theorem accountable_safety_from_upgrade {config : Config} {rc : RingConfig}
+    {pre merged : BeaconState preset .hegota} {r s₁ s₂ : RingState preset}
+    {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ} {L₁ L₂ : ValidatorIndex → Prop}
+    (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
+    (ok : upgradeToPqRing config rc pre = .ok r)
+    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (branch₁ : KChain r.beacon s₁.beacon (upgradeLegacy merged) L₁)
+    (branch₂ : KChain r.beacon s₂.beacon (upgradeLegacy merged) L₂)
+    (late : (getCurrentEpoch pre).toNat ≤ e₁.toNat)
+    (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < r.beacon.validators.data.size)
+    (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
+    (∀ i ∈ f₁.signers ∩ f₂.signers, keyOf s₁.beacon i = keyOf s₂.beacon i ∧
+      keyOf s₁.beacon i = keyOf r.beacon i ∧ ((keyOf r.beacon i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i) ∧
+      SlashablePair (f₁.vote i) (f₂.vote i)) ∧
+    (∑ i ∈ f₁.stake, w i) ≤ 3 * (∑ i ∈ f₁.signers ∩ f₂.signers, w i) +
+      2 * (∑ i ∈ f₁.stake \ f₂.stake, w i) + (∑ i ∈ f₂.stake \ f₁.stake, w i) :=
+  accountable_safety f₁ f₂ branch₁ branch₂ (upgradeToPqRing_exited ok merge) late inX conflict
 
 /-- A sum over a union is at most the sum of the two sums. -/
 private theorem sum_union_le (w : ValidatorIndex → ℕ) (a b : Finset ValidatorIndex) :
