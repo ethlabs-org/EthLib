@@ -479,7 +479,7 @@ theorem exists_unescapes_of_string_eq_some : ∀ (fuel : Nat) {p q : text.Pos} {
           simp
 
 /-- Characters that stand for others are read as what they stand for, given more fuel than them. -/
-private theorem string_of_unescapes {cs ds : List Char} (un : Unescapes cs ds) :
+theorem string_of_unescapes {cs ds : List Char} (un : Unescapes cs ds) :
     ∀ {fuel : Nat} {p : text.Pos} {acc : String} {X : List Char}, cs.length < fuel →
       after p = cs ++ '"' :: X →
         ∃ q, after q = X ∧ string fuel p acc = some (acc ++ String.ofList ds, q) := by
