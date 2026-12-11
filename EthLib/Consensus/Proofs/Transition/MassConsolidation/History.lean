@@ -6,7 +6,11 @@ public import Std
 # Cycles before the fork's target filter
 
 An edge records a non-self registration, including a stale one.
-The new target has a self-registration and hence no outgoing edge before the write.
+
+See `process_validator_pq_registration_request` (heze/beacon-chain.md:725–792 at 05eaf56ec).
+
+A new edge requires a self-registered target.
+
 Raising only its rank preserves every old inequality and makes the new one strict.
 -/
 
@@ -20,7 +24,7 @@ variable {ι : Type}
 def Ranked (edges : ι → ι → Prop) : Prop :=
   ∃ rank : ι → Nat, ∀ s t, edges s t → rank s < rank t
 
-/-- No pending registrations are needed to start the induction. -/
+/-- A state with no registrations is ranked. -/
 theorem ranked_empty : Ranked (fun (_ _ : ι) => False) :=
   ⟨fun _ => 0, by simp⟩
 
@@ -30,7 +34,11 @@ theorem Ranked.remove {before after : ι → ι → Prop} (h : Ranked before)
   obtain ⟨rank, lt⟩ := h
   exact ⟨rank, fun s t e => lt s t (sub s t e)⟩
 
-/-- Writing a non-self registration cannot close a cycle, even if its source has incoming edges. -/
+/-- Writing a non-self registration cannot close a cycle, even if its source has incoming edges.
+
+Heze allows at most one registration per validator (heze/beacon-chain.md:86–88).
+
+Thus a self-registered target has no outgoing edge, which gives `self`. -/
 theorem Ranked.write [DecidableEq ι] {before after : ι → ι → Prop} (h : Ranked before)
     {s t : ι} (distinct : s ≠ t) (self : ∀ u, ¬ before t u)
     (frame : ∀ i j, after i j → before i j ∨ (i = s ∧ j = t)) : Ranked after := by

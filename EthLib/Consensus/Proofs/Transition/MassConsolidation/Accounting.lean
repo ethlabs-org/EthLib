@@ -5,11 +5,15 @@ public import Std
 /-!
 # Accounting for whole-balance transfers at the PQ fork
 
-We follow each initial balance to its destination. A transfer changes the destination of every
-balance currently at its source. If no target is a source, each balance moves at most once.
+We follow each initial balance to its destination.
 
-The model uses natural numbers. Applying these results to the fork requires a separate proof
-that each successful checked state update implements `move`.
+`apply_upgrade_consolidation` moves the entire source balance (fork.md:117–130 at 05eaf56ec).
+
+If no target is a source, each balance moves at most once.
+
+The model uses natural numbers.
+
+The fork still needs a proof that each successful checked update implements `move`.
 -/
 
 @[expose] public section
@@ -58,6 +62,7 @@ private theorem move_sum (xs : List ι) (unique : xs.Nodup) (b : ι → Nat) (s 
   simp [move, hne.symm, Nat.add_mul, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
 
 /-- Weighting the final balances is equivalent to weighting each initial balance at its destination.
+
 This also covers chains and repeated sources. -/
 theorem weighted (xs : List ι) (unique : xs.Nodup) (b : ι → Nat) (es : List (ι × ι))
     (valid : ∀ e ∈ es, e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2) (w : ι → Nat) :
@@ -106,7 +111,13 @@ theorem stationary {es : List (ι × ι)} {i : ι} (h : i ∉ es.map Prod.fst) :
     simp only [List.map_cons, List.mem_cons, not_or] at h
     simpa [destination, h.1] using ih h.2
 
-/-- A selected source's balance reaches its named target in one hop. -/
+/-- A selected source's balance reaches its named target in one hop.
+
+`get_consolidation_targets` requires a self-registration (fork.md:88–109, 244–257 at 05eaf56ec).
+
+Heze allows at most one registration per validator (heze/beacon-chain.md:86–88).
+
+Thus a selected target cannot also register as a source, which gives `terminal`. -/
 theorem oneHop {es : List (ι × ι)} (sources : (es.map Prod.fst).Nodup)
     (terminal : ∀ e ∈ es, e.2 ∉ es.map Prod.fst) {e : ι × ι} (he : e ∈ es) :
     destination es e.1 = e.2 := by
