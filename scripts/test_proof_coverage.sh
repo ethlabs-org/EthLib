@@ -36,6 +36,15 @@ touched pectra ProofCoverageTest.conjoined
 touched fusaka ProofCoverageTest.conjoined
 touched glamsterdam ProofCoverageTest.conjoined
 touched hegota ProofCoverageTest.conjoined
+touched phase0 ProofCoverageTest.conjoinedTrue
+touched altair ProofCoverageTest.conjoinedTrue
+touched bellatrix ProofCoverageTest.conjoinedTrue
+touched shapella ProofCoverageTest.conjoinedTrue
+touched dencun ProofCoverageTest.conjoinedTrue
+touched pectra ProofCoverageTest.conjoinedTrue
+touched fusaka ProofCoverageTest.conjoinedTrue
+touched glamsterdam ProofCoverageTest.conjoinedTrue
+touched hegota ProofCoverageTest.conjoinedTrue
 touched phase0 ProofCoverageTest.conjoinedVar
 touched altair ProofCoverageTest.conjoinedVar
 touched bellatrix ProofCoverageTest.conjoinedVar
@@ -56,6 +65,7 @@ touched fusaka ProofCoverageTest.eligible
 touched glamsterdam ProofCoverageTest.eligible
 touched hegota ProofCoverageTest.eligible
 touched pq ProofCoverageTest.eligible
+touched glamsterdam ProofCoverageTest.forkTag
 touched phase0 ProofCoverageTest.gated
 touched altair ProofCoverageTest.gated
 touched bellatrix ProofCoverageTest.gated
@@ -76,6 +86,16 @@ touched fusaka ProofCoverageTest.guarded
 touched glamsterdam ProofCoverageTest.guarded
 touched hegota ProofCoverageTest.guarded
 touched pq ProofCoverageTest.guarded
+touched phase0 ProofCoverageTest.guardedDep
+touched altair ProofCoverageTest.guardedDep
+touched bellatrix ProofCoverageTest.guardedDep
+touched shapella ProofCoverageTest.guardedDep
+touched dencun ProofCoverageTest.guardedDep
+touched pectra ProofCoverageTest.guardedDep
+touched fusaka ProofCoverageTest.guardedDep
+touched glamsterdam ProofCoverageTest.guardedDep
+touched hegota ProofCoverageTest.guardedDep
+touched pq ProofCoverageTest.guardedDep
 touched pq ProofCoverageTest.late
 touched glamsterdam ProofCoverageTest.payload
 touched pq ProofCoverageTest.pinnedEq
@@ -96,6 +116,7 @@ touched pectra ProofCoverageTest.tagged
 touched fusaka ProofCoverageTest.tagged
 touched glamsterdam ProofCoverageTest.tagged
 touched hegota ProofCoverageTest.tagged
+touched pq ProofCoverageTest.whenPq
 END
 
 if coverage --update >"$WORK/out" && diff -u "$WORK/expected" "$WORK/baseline"; then
@@ -107,13 +128,15 @@ fi
 # The counts at each fork, and the rule and the theorem whose fork hypothesis is unread.
 coverage >"$WORK/report"
 for line in \
-  "proof-coverage: 15 rules, 12 property theorems" \
-  "phase0: 10 rules, 6 touched, 0 characterized" \
-  "altair: 11 rules, 7 touched, 1 characterized" \
-  "fusaka: 11 rules, 7 touched, 0 characterized" \
-  "glamsterdam: 12 rules, 8 touched, 0 characterized" \
-  "pq: 12 rules, 6 touched, 0 characterized" \
+  "proof-coverage: 21 rules, 15 property theorems" \
+  "phase0: 15 rules, 8 touched, 0 characterized" \
+  "altair: 16 rules, 9 touched, 1 characterized" \
+  "fusaka: 16 rules, 9 touched, 0 characterized" \
+  "glamsterdam: 17 rules, 11 touched, 0 characterized" \
+  "pq: 18 rules, 8 touched, 0 characterized" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.odd" \
+  "unread fork hypotheses, at no fork: ProofCoverageTest.shieldedNegValue_unread" \
+  "unread fork hypotheses, at no fork: ProofCoverageTest.shieldedNeg_unread" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_mixed" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_ne" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.sync_odd"; do

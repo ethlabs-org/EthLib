@@ -147,6 +147,12 @@ partial def bounds? (env : Environment) (t : Expr) : Option (List (Expr × (Nat 
   | (``And, #[a, b]) => do return (← bounds? env a) ++ (← bounds? env b)
   | _ => (bound? env t).map ([·])
 
+/-- The leaves of a conjunction, or the hypothesis itself if it is no conjunction. -/
+partial def conjuncts (t : Expr) : List Expr :=
+  match t.getAppFnArgs with
+  | (``And, #[a, b]) => conjuncts a ++ conjuncts b
+  | _ => [t]
+
 /-- The bounds among the conjuncts of a hypothesis, each read on its own.
 
 A conjunct that is no bound, such as `0 < n`, adds none and does not hide the others. -/
@@ -166,10 +172,15 @@ The statement holds on both sides of it, so it names no fork there.
 An instance that takes such a fork, as the decision of the comparison does, names none either. -/
 partial def namedForks (env : Environment) (e : Expr) : List Nat :=
   let operand (x : Expr) : List Nat := if (forkIndex? env x).isSome then [] else namedForks env x
+  let branch (x : Expr) : List Nat :=
+    match x with
+    | .lam _ _ body _ => namedForks env body
+    | _ => namedForks env x
   match e.getAppFnArgs with
   -- The guard of a conditional picks a branch, so its forks are thresholds.
-  | (``ite, #[_, c, _, a, b]) | (``dite, #[_, c, _, a, b]) =>
-    guardForks env c ++ namedForks env a ++ namedForks env b
+  | (``ite, #[_, c, _, a, b]) => guardForks env c ++ namedForks env a ++ namedForks env b
+  -- A branch of `dite` takes the proof of the guard, whose type is the guard.
+  | (``dite, #[_, c, _, a, b]) => guardForks env c ++ branch a ++ branch b
   | (``LE.le, #[ty, _, a, b]) | (``LT.lt, #[ty, _, a, b])
   | (``GE.ge, #[ty, _, a, b]) | (``GT.gt, #[ty, _, a, b]) =>
     if ty.isConstOf forkType then operand a ++ operand b
@@ -204,17 +215,20 @@ partial def guardForks (env : Environment) (c : Expr) : List Nat :=
 
 end
 
-/-- Whether a hypothesis says that a fork is not a given fork, alone or in a conjunction.
+/-- Whether a hypothesis denies a comparison of a fork with a fork constructor.
 
-The hypothesis is `x ≠ .v` or `¬ x = .v`, with `.v` a fork constructor. -/
+The hypothesis may be a conjunction with such a leaf.
+
+The leaf is `x ≠ .v` or `¬` of `x = .v`, `x ≤ .v`, `x < .v` or the mirror forms. -/
 partial def isForkDisequality (env : Environment) (t : Expr) : Bool :=
-  let ne (ty a b : Expr) :=
+  let named (ty a b : Expr) :=
     ty.isConstOf forkType && ((forkIndex? env a).isSome || (forkIndex? env b).isSome)
   match t.getAppFnArgs with
-  | (``Ne, #[ty, a, b]) => ne ty a b
+  | (``Ne, #[ty, a, b]) => named ty a b
   | (``Not, #[p]) =>
     match p.getAppFnArgs with
-    | (``Eq, #[ty, a, b]) => ne ty a b
+    | (``Eq, #[ty, a, b]) | (``LE.le, #[ty, _, a, b]) | (``LT.lt, #[ty, _, a, b])
+    | (``GE.ge, #[ty, _, a, b]) | (``GT.gt, #[ty, _, a, b]) => named ty a b
     | _ => false
   | (``And, #[a, b]) => isForkDisequality env a || isForkDisequality env b
   | _ => false
@@ -235,7 +249,13 @@ A bound counts when a conjunct of another proposition holds it, as in `t.fork < 
 
 A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`.
 
-So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq`. -/
+So does a disequality or a negated bound on a fork that a value holds, such as `t.fork ≠ .pq`.
+
+Each leaf of a conjunction counts on its own.
+
+An unsupported leaf on the forks alone makes the statement unread.
+
+A leaf on other values is ignored. -/
 def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (List Nat)) :=
   forallTelescope type fun xs _ => do
     let mut vars : Array FVarId := #[]
@@ -263,17 +283,15 @@ def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (
     for x in xs do
       let t ← inferType x
       unless t.hasAnyFVar vars.contains && (← isProp t) do continue
-      -- A hypothesis on the forks alone mentions a fork variable and no other local.
-      if !t.hasAnyFVar (!vars.contains ·) then
-        let some bs := bounds? env t | return none
-        for (key, allows) in bs do
-          let .fvar v := key | return none
-          bounds := bounds.push (v, allows)
-      else
-        -- Another hypothesis may conjoin a bound with a proposition on other values.
-        for (key, allows) in conjunctBounds env t do
-          if let .fvar v := key then
-            if vars.contains v then bounds := bounds.push (v, allows)
+      -- Each leaf of a conjunction is read on its own.
+      for leaf in conjuncts t do
+        -- A leaf on the forks alone mentions a fork variable and no other local.
+        let forkOnly := leaf.hasAnyFVar vars.contains && !leaf.hasAnyFVar (!vars.contains ·)
+        match bound? env leaf with
+        | some (.fvar v, allows) => if vars.contains v then bounds := bounds.push (v, allows)
+        | some _ => if forkOnly then return none
+        -- A leaf that is no bound and mentions other values constrains no fork of ours.
+        | none => if forkOnly then return none
     return some <| cols.filter fun c =>
       vars.any fun v => bounds.all fun (u, allows) => u != v || allows c
 
