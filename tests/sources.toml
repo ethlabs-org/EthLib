@@ -47,14 +47,6 @@ directories = [
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = ["tests/consensus/pq"]
 
-[repositories."ethlabs-org/consensus-specs (PQ ring deposit reference tests)"]
-commit = "06c2a06766dfbeb8e28bc5bbcb201c2906a32e56"
-directories = ["tests/consensus/pq"]
-
-[repositories."ethlabs-org/consensus-specs (PQ ring rank reference tests)"]
-commit = "a8b0e5ed63eca81e03eada2e77130bee3a79f6e1"
-directories = ["tests/consensus/pq"]
-
 [repositories."ethlabs-org/consensus-specs (PQ ring wire layout tests)"]
 commit = "a8195ff421d1863dfcca8119d5cde6001b366ace"
 directories = ["tests/consensus/pq"]
@@ -65,18 +57,6 @@ directories = ["tests/consensus/pq"]
 
 [repositories."ethlabs-org/consensus-specs (PQ orbit upgrade and signature tests)"]
 commit = "0067c1d0b230c8ff7331807c8918615a0167fd30"
-directories = ["tests/consensus/pq"]
-
-[repositories."ethlabs-org/consensus-specs (PQ orbit reward reference tests)"]
-commit = "6a1619b433320f25002455f1b5e4faad15f01ecb"
-directories = ["tests/consensus/pq"]
-
-[repositories."ethlabs-org/consensus-specs (PQ stored cap reference test)"]
-commit = "30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8"
-directories = ["tests/consensus/pq"]
-
-[repositories."ethlabs-org/consensus-specs (PQ orbit inactivity leak reference test)"]
-commit = "a04235c400846a5032011160afabd641892332a3"
 directories = ["tests/consensus/pq"]
 
 [repositories."ethlabs-org/consensus-specs (PQ consolidation merge test)"]

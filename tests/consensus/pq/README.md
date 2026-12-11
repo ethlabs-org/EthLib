@@ -74,7 +74,7 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
 - `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
 - `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
-- `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
+- `fork`: `fork/fork_carries_exit_and_consolidation_queues` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the exit and consolidation queues that the upgrade carries.
 - `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
 - `operations`: the builder entry cases pin matching and conflicting bindings, name reuse and fresh keys, including the all-zero key.
 - `epoch_processing`: `attesting_set_update/exiting_candidate_does_not_enter_core` leaves a free seat empty when the candidate exits.
@@ -109,26 +109,19 @@ The merge case is written by `test_merge_retargets_pending_operations` in `gener
 - Generation commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Unchanged fixtures keep their original source pins.
-The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
-The deposit reference tests use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
-The rank reference tests use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
-The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
-The two `fork_next_epoch_keeps_core` cases and the payload attestation and proposer preferences pre-states use the generation commit above.
-The three reward reference cases use `6a1619b433320f25002455f1b5e4faad15f01ecb`.
-The stored cap reference case uses `30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8`.
-The inactivity leak case is the unmodified reference output at `a04235c400846a5032011160afabd641892332a3`.
-The seven attesting set cases above, and the reference cases `exiting_candidate_does_not_enter_core`, `leak_refills_emptied_core`, `tie_rotates_by_seed_within_budget`, `tie_without_budget_keeps_core`, `larger_candidate_replaces_smallest_core_validator`, `no_core_entry_during_inactivity_leak`, `fork_rank_cut_with_ties` and the two `fork_next_epoch_keeps_core` cases use `4f23e3e64ac8de2f2222257263b59bb4205b8315`.
-There the stored core is in core rank order.
+Every case of `minimal/pq/<runner>/<handler>/pyspec_tests/`, the seven attesting set cases and the three withdrawal cases use `4f23e3e64ac8de2f2222257263b59bb4205b8315`.
+At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
 The spec test's `outside_core` does the same at that pin.
+At that pin two reference cases have new names: `fork_carries_exit_and_consolidation_queues` replaces `fork_restarts_exit_queue_carries_consolidation_queue`, and `new_builder_with_all_zero_key` replaces `new_builder_with_all_zero_key_is_registered`.
+For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
+The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
 
+Unchanged fixtures keep their original source pins.
+The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
+The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
+The payload attestation and proposer preferences pre-states use the generation commit above.
 The consolidation merge case uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
-
-The builder entry, exiting candidate, orbit scaling and two added upgrade cases use `bda788d4083c74cf06d86acf4c46eed105f319e9`.
-For orbit scaling, yield `pre` and `post` around the existing reward step without changing the assertions, then place the vector under `rewards_and_penalties`.
-The plain SSZ generators run at that pin for the current state and envelope layouts.
-Earlier reference states use their original values, re-encoded with an empty builder preregistration list.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -144,7 +137,7 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
-The builder and pending deposit cases are in the Gloas test directory and run with `--fork=pq`.
+The reference cases at `4f23e3e64ac8de2f2222257263b59bb4205b8315` came from one run, with `-k` naming every case and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
