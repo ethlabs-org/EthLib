@@ -6,10 +6,13 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 /-!
 # The merge of consolidation entries succeeds
 
-`mergeConsolidationRegistrations` fails only where the specification fails: on a generic preset
-(`SLOTS_PER_EPOCH = 0` when a source moves, a zero increment, a count of increments that needs more
-than 16 bits), at a registration that names no validator, or when a balance moved to a target
-overflows.
+`mergeConsolidationRegistrations` fails only where the specification fails:
+
+- on a generic preset, with `SLOTS_PER_EPOCH = 0` when a source moves;
+- on a generic preset, with a zero increment;
+- on a generic preset, with a count of increments that needs more than 16 bits;
+- at a registration that names no validator;
+- or when a balance moved to a target overflows.
 
 A move never raises the sum of the balances, so a sum below `2^63` keeps every move below `2^64`,
 even for a source that is its own target.
@@ -78,8 +81,9 @@ private theorem balanceSum_putValidator {s : BeaconState preset .hegota} {i : Na
     (inside : i < s.validators.data.size) (v : Validator) :
     balanceSum (s.putValidator i inside v) = balanceSum s := rfl
 
-/-- What the moves of the merge keep: the sizes of the registry and of the balances, and a sum of
-balances at most the start's. -/
+/-- What the moves of the merge keep:
+
+The sizes of the registry and of the balances, and a sum of balances at most the start's. -/
 def MergeKept (pre b : BeaconState preset .hegota) : Prop :=
   b.validators.data.size = pre.validators.data.size ∧
     b.balances.data.size = pre.validators.data.size ∧ balanceSum b ≤ balanceSum pre
@@ -94,8 +98,9 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       r.validatorIndex.toNat < pre.validators.data.size)
     (supply : 2 * balanceSum pre < 2 ^ 64) :
     ∃ merged, mergeConsolidationRegistrations pre = .ok merged := by
-  -- Each entry is read on `pre`: its target is a position of the registry, its source a
-  -- registered validator.
+  -- Each entry is read on `pre`.
+  --
+  -- Its target is a position of the registry, its source a registered validator.
   have step0 : ∀ (acc : List (ValidatorIndex × ValidatorIndex)),
       ∀ r ∈ mergeConsolidationEntries pre, True →
         ∃ out, consolidationTargetStep pre (mergeKeyHolders pre) acc r = .ok out ∧ True := by

@@ -5173,8 +5173,9 @@ private theorem TargetsCompounding.set {b b' : BeaconState preset .hegota}
   · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, here] using there,
       compounding⟩
 
-/-- One move of the merge: with no exit before the merge, the source exits at `e` with no
-effective balance, and the targets stay compounding. -/
+/-- One move of the merge: with no exit before the merge, the source exits at `e`.
+
+It has no effective balance, and the targets stay compounding. -/
 private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
     {ts : List ValidatorIndex} {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
     (held : MergeCapAt Q e pre b ∧ TargetsCompounding b ts)

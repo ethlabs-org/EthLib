@@ -453,8 +453,9 @@ private theorem mergeFrame_increaseBalance {s t : BeaconState preset .hegota} {i
 
 /-! ### The steps of the merge -/
 
-/-- A successful merge finds the targets on `pre`, moves each source's balance, settles each
-target, then drops the consolidation entries and retargets the two pending queues. -/
+/-- A successful merge finds the targets on `pre`, moves each source's balance, settles each target.
+
+Then it drops the consolidation entries and retargets the two pending queues. -/
 theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     ∃ targetOf first second,
@@ -481,8 +482,11 @@ theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .heg
   simp only [pure, Except.pure, Except.ok.injEq] at ok
   exact ⟨targetOf, first, second, targets, firstFold, secondFold, ok.symm⟩
 
-/-- A successful move of one source: the target takes the source's balance, then the source
-exits at the current epoch of the state with no balance and no effective balance. -/
+/-- A successful move of one source: the target takes the source's balance.
+
+Then the source exits at the current epoch of the state.
+
+It has no balance and no effective balance. -/
 theorem applyUpgradeConsolidation_ok {b b' : BeaconState preset .hegota}
     {source target : ValidatorIndex} (ok : applyUpgradeConsolidation b source target = .ok b') :
     ∃ d b1 b2 sv, getBalance b source = .ok d ∧ increaseBalance b target d = .ok b1 ∧
@@ -515,8 +519,9 @@ theorem applyUpgradeConsolidation_slot {b b' : BeaconState preset .hegota}
   obtain ⟨_, rfl⟩ := setValidator_ok set
   rfl
 
-/-- An invariant of the moves of the merge: each move, from a state at the slot of `pre`, keeps
-it. The source exits at the current epoch of `pre`. -/
+/-- An invariant of the moves of the merge: each move, from a state at the slot of `pre`, keeps it.
+
+The source exits at the current epoch of `pre`. -/
 theorem applyUpgradeConsolidations_invariant {pre first : BeaconState preset .hegota}
     {targetOf : List (ValidatorIndex × ValidatorIndex)} (P : BeaconState preset .hegota → Prop)
     (step : ∀ b source target d b1 b2 sv b', (source, target) ∈ targetOf → b.slot = pre.slot →
@@ -553,8 +558,9 @@ theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × Validator
     · exact .inl old
     · exact .inr (List.mem_singleton.mp new)
 
-/-- Each pair that `get_consolidation_targets` returns has a source and a target in the registry,
-a target among the key holders, and a source that one of the entries names. -/
+/-- Each pair that `get_consolidation_targets` returns has a source and a target in the registry.
+
+Its target is among the key holders, and one of the entries names its source. -/
 theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
     {keyHolders : List ValidatorIndex} {entries : List ValidatorPQRegistration}
     {targetOf : List (ValidatorIndex × ValidatorIndex)}

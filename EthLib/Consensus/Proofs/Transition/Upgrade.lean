@@ -1402,8 +1402,9 @@ private def MergedOrTarget (pre s : BeaconState preset .hegota)
     (targets : List ValidatorIndex) : Prop :=
   ∀ i, MergedAt pre s i ∨ ∃ t ∈ targets, t.toNat = i
 
-/-- One move of the merge: the source ends merged with nothing, and its target is one of the
-targets still to take its effective balance. -/
+/-- One move of the merge: the source ends merged with nothing.
+
+Its target is one of the targets still to take its effective balance. -/
 private theorem MergedOrTarget.move {pre b b1 b2 b' : BeaconState preset .hegota}
     {targets : List ValidatorIndex} {source target : ValidatorIndex} {d : Gwei} {sv : Validator}
     {e : Epoch} (held : MergedOrTarget pre b targets) (isTarget : target ∈ targets)
@@ -1475,8 +1476,9 @@ private theorem MergedOrTarget.second {g : BeaconState preset .hegota → Valida
       · exact absurd same here
       · exact .inr ⟨t', inRest, same⟩
 
-/-- The merge leaves each position as it was, or gives it its balance in whole increments, up to
-the PQ cap, as its effective balance.
+/-- The merge leaves each position as it was, or gives it a new effective balance.
+
+That is its balance in whole increments, up to the PQ cap.
 
 From spec 3d396fa7a the targets are found before any move, so distinct owners are not needed. -/
 private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}

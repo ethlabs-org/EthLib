@@ -1738,9 +1738,11 @@ private def SourcesExited {f : Fork} (s : BeaconState preset f) : Prop :=
 
 /-- The PQ upgrade moves the pending consolidations to new targets, or keeps them.
 
-The merge of the consolidation entries moves a consolidation into a merged source to its target
-(`retarget_pending_operations`, fork.md :163–175 at 3d396fa7a), which is in the registry and holds
-a registration before the upgrade.
+The merge of the consolidation entries moves a consolidation into a merged source to its target.
+
+That is `retarget_pending_operations` (fork.md :163–175 at 3d396fa7a).
+
+The target is in the registry and holds a registration before the upgrade.
 
 The upgrade keeps the slot and the size of the registry. -/
 private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
