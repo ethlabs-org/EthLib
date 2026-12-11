@@ -10,6 +10,8 @@ The header calls of a run form a set: two calls for each accepted check of a pro
 This module lists them by replaying each block of the run, and bounds their number.
 
 These are derived facts about the transition, not protocol rules.
+
+Source: the two header checks of phase0 `process_proposer_slashing` in the consensus specifications.
 -/
 
 @[expose] public section
@@ -61,26 +63,21 @@ def _root_.EthLib.Consensus.Step.headerCallList {x y : ForkedBeaconState preset}
 def _root_.EthLib.Consensus.Run.headerCallList {first : ForkedBeaconState preset} :
     {last : ForkedBeaconState preset} → Run config checks first last →
       List (BLSPubkey × ByteArray × BLSSignature)
-  | _, .nil => []
-  | _, .snoc pre step => pre.headerCallList ++ step.headerCallList
+  | _, run => run.stepList Step.headerCallList
 
 /-- The calls of two runs in sequence are the calls of each, in order. -/
 theorem _root_.EthLib.Consensus.Run.headerCallList_append {a b c : ForkedBeaconState preset}
     (pre : Run config checks a b) (tail : Run config checks b c) :
-    (pre.append tail).headerCallList = pre.headerCallList ++ tail.headerCallList := by
-  induction tail with
-  | nil => simp [Run.append, Run.headerCallList]
-  | snoc tail step ih => simp [Run.append, Run.headerCallList, ih]
+    (pre.append tail).headerCallList = pre.headerCallList ++ tail.headerCallList :=
+  Run.stepList_append _ pre tail
 
 /-- The calls of a step that a run contains are calls of the run. -/
 theorem _root_.EthLib.Consensus.Run.mem_headerCallList_of_contains
     {first last before after : ForkedBeaconState preset} {run : Run config checks first last}
     {step : Step config checks before after} (member : run.Contains step)
     {call : BLSPubkey × ByteArray × BLSSignature} (inStep : call ∈ step.headerCallList) :
-    call ∈ run.headerCallList := by
-  induction member with
-  | last pre step => exact List.mem_append_right _ inStep
-  | earlier member next ih => exact List.mem_append_left _ (ih inStep)
+    call ∈ run.headerCallList :=
+  Run.mem_stepList_of_contains _ member inStep
 
 /-- Each header call of a run is a call of its list.
 
@@ -128,16 +125,9 @@ theorem _root_.EthLib.Consensus.Run.length_headerCallList_le
     {first : ForkedBeaconState preset} :
     ∀ {last : ForkedBeaconState preset} (run : Run config checks first last),
       run.headerCallList.length ≤ run.blockCount * (2 * preset.MAX_PROPOSER_SLASHINGS.toNat)
-  | _, .nil => by simp [Run.headerCallList]
-  | _, .snoc pre step => by
-    have earlier := Run.length_headerCallList_le pre
-    cases step with
-    | slot _ => simpa [Run.headerCallList, Step.headerCallList, Run.blockCount] using earlier
-    | @block _ before _ engine signed _ _ =>
-      have this := length_blockHeaderCalls_le (config := config) (checks := checks) engine
-        before signed.message
-      simp only [Run.headerCallList, Step.headerCallList, Run.blockCount,
-        List.length_append, Nat.add_mul, Nat.one_mul]
-      omega
+  | _, run => Run.length_stepList_le _ _ (fun _ => rfl) (fun step => by
+      cases step with
+      | slot _ => simp [Step.headerCallList]
+      | block engine signed _ _ => exact length_blockHeaderCalls_le engine _ signed.message) run
 
 end EthLib.Consensus.DirectSafety
