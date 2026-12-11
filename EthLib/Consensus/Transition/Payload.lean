@@ -145,12 +145,6 @@ def executionPayloadEnvelopeMatchesBlock (gloas : .glamsterdam ≤ fork)
 
 [EIP-7732] makes this a pure check: the beacon state changes only at the next block.
 
-The checks run in the order of the specification.
-
-First the fields of the envelope, then the timestamp and the withdrawals.
-
-Then the signature, and last the execution layer.
-
 [EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
 -/
 def verifyExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)

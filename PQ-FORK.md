@@ -98,9 +98,8 @@ No branch checks a pre-PQ envelope against a migrated XMSS key.
 Spec `1747ff569` moves the signature check after the timestamp and the withdrawals.
 It checks the fields in the order of the matcher: builder, gas limit, slot, block root, parent root, RANDAO, block hash, parent hash, requests root.
 The Lean check now follows that order.
-An envelope with a wrong builder and a wrong beacon block root used to fail with `envelopeWrongBlockRoot`, and now fails with `envelopeWrongBuilder`.
-An envelope with an unregistered builder index and a wrong beacon block root used to fail with the accessor error of the signature check.
-It now fails with `envelopeWrongBlockRoot`.
+An envelope with a wrong builder and a wrong beacon block root used to fail with `envelopeWrongBlockRoot` when the signature verifies, because the old order checked the signature first, and now fails with `envelopeWrongBuilder`.
+An envelope with an unregistered builder index, other than the one of the bid, used to fail with the accessor error of the signature check, and now fails with `envelopeWrongBuilder`.
 The reason is that Lean mirrors the order of the assertions in the spec.
 Only the first error of a rejected envelope differs.
 

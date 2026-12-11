@@ -20,12 +20,6 @@ A request from the slot that its status gives never gets ResourceUnavailable.
 A backfill forms a chain in increasing order of slot up to the anchor block.
 
 Each of its blocks but the genesis block carries the signature of its proposer.
-
-A backfilled envelope passes the checks against its block and its child.
-
-Its signature is checked only when the key of the signer is known.
-
-From PQ it is checked only for a block from `PQ_FORK_EPOCH`.
 -/
 
 @[expose] public section
@@ -435,17 +429,7 @@ theorem chain_backfillFromAnchor {config : Config} {checks : SignatureChecks}
 
 /-! ## Backfill of envelopes -/
 
-/-- A backfilled envelope passes exactly when each check of the specification holds.
-
-The block after its block names the block hash of the payload as its parent hash.
-
-The envelope matches its block and the bid of its block.
-
-The match uses the root, the slot and the parent root of the block.
-
-The execution layer accepts the block hash of the payload.
-
-It reads the requests of the envelope as a list. -/
+/-- A backfilled envelope passes exactly when each check of the specification holds. -/
 theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff {nextFork : Base.Fork}
     {gloas : .glamsterdam ≤ fork} {nextGloas : .glamsterdam ≤ nextFork}
     {block : BeaconBlock preset fork} {nextBlock : BeaconBlock preset nextFork}
@@ -453,11 +437,14 @@ theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff {nextFork : Base.Fork}
     verifyBackfilledExecutionPayloadEnvelope gloas nextGloas block nextBlock envelope engine =
         .ok () ↔
       let bid := (block.body.signedExecutionPayloadBid gloas).message
+      -- The block after its block names the block hash of the payload as its parent hash.
       (nextBlock.body.signedExecutionPayloadBid nextGloas).message.parentBlockHash =
         envelope.payload.blockHash ∧
+      -- The envelope matches its block and the bid of its block.
       (∃ blockRoot, Serialization.Ssz.SszType.hashTreeRoot block = .ok blockRoot ∧
         executionPayloadEnvelopeMatchesBlock gloas envelope blockRoot block.slot block.parentRoot
           bid.parentBlockHash bid = .ok ()) ∧
+      -- The execution layer accepts the block hash, with the requests of the envelope listed.
       ∃ requests, getExecutionRequestsList envelope.executionRequests = .ok requests ∧
         engine.isValidBlockHash envelope.payload (fun _ => envelope.parentBeaconBlockRoot)
           (fun _ => requests) = true := by
@@ -511,21 +498,15 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_signer_error (pq : 
   simp [verifyBackfilledExecutionPayloadEnvelopeSignature, pq, self, missing, Except.mapError,
     Except.map, bind, Except.bind]
 
-/-- Before PQ, a backfilled envelope passes when its signer is unknown or its signature verifies.
-
-The signature is BLS.
-
-The signer is the proposer for a self-build, and a builder that already held its index else.
-
-The key is that of the state.
-
-The domain is that of builders, at the fork version of the epoch of the block. -/
+/-- Before PQ, a backfilled envelope passes when its signer is unknown or its signature verifies. -/
 theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq : ¬ .pq ≤ fork) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
         signed = .ok () ↔
+      -- The signer is unknown: a builder that did not already hold its index.
       (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
         isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
           block.slot = false) ∨
+      -- Or the BLS key of the state verifies the signature under the builder domain.
       ∃ pubkey,
         ((signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
           ∃ proposer, getValidator state block.proposerIndex = .ok proposer ∧
@@ -584,27 +565,20 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq :
               Except.pure]
     · exact absurd ⟨self, by simpa using original⟩ unknown
 
-/-- From PQ, a backfilled envelope passes when one of three cases holds.
+/-- From PQ, a backfilled envelope passes in one of three cases.
 
-The block is before `PQ_FORK_EPOCH`, the signer is unknown, or the leanXMSS signature verifies.
-
-A block before `PQ_FORK_EPOCH` is not checked, since the state holds no BLS keys for it.
-
-The signer is the proposer for a self-build, and a builder that already held its index else.
-
-The key is the XMSS key that the state holds for the signer.
-
-The domain is that of builders at the fork version of the epoch of the block.
-
-An envelope of a block at or after `PQ_FORK_EPOCH` is never checked against its BLS key. -/
+The block is before `PQ_FORK_EPOCH`, the signer is unknown, or the leanXMSS signature verifies. -/
 theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .pq ≤ fork)
     (heze : .hegota ≤ fork) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
         signed = .ok () ↔
+      -- The state holds no BLS key for a block before `PQ_FORK_EPOCH`, so it is not checked.
       computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH ∨
+      -- The signer is unknown: a builder that did not already hold its index.
       (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
         isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
           block.slot = false) ∨
+      -- Or the XMSS key of the state verifies the signature under the builder domain.
       ∃ xmss : .pq ≤ blockFork, ∃ key,
         ((signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
           key = getValidatorXmssPubkey state heze block.proposerIndex) ∨

@@ -22,10 +22,6 @@ A node that starts from a checkpoint backfills the blocks before it, down from t
 
 Each backfilled block is the parent of the block after it, and carries its proposer's signature.
 
-A node that backfills their envelopes checks each against its block and the block after it.
-
-It checks the signature of an envelope only when it knows the key of the signer.
-
 From Fulu, the status of a node gives the earliest slot that it serves.
 -/
 
@@ -173,13 +169,7 @@ inductive BackfillEnvelopeError where
 
 /-- Gloas `verify_backfilled_execution_payload_envelope`.
 
-The envelope of a block is checked against that block and its child in the canonical chain.
-
-The child names the block hash of the payload as its parent hash.
-
-The envelope agrees with the block and with the bid of the block.
-
-The execution layer accepts the block hash of the payload. -/
+The envelope of a block is checked against that block and its child in the canonical chain. -/
 def verifyBackfilledExecutionPayloadEnvelope {nextFork : Base.Fork} (gloas : .glamsterdam ≤ fork)
     (nextGloas : .glamsterdam ≤ nextFork) (block : BeaconBlock preset fork)
     (nextBlock : BeaconBlock preset nextFork) (envelope : ExecutionPayloadEnvelope preset fork)

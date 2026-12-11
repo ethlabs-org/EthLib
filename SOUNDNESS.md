@@ -4096,6 +4096,16 @@ A chain younger than the window of block requests needs that exception, since it
 So the backfilled part of the blocks of a node meets the hypotheses of `isValidBlocksByRangeResponse_of_serveBlocksByRange`; no theorem composes it with the blocks above the anchor.
 The key comes from the anchor state, which keeps every validator that ever joined, so an earlier proposer has its key there.
 
+A node that also backfills the envelopes of those blocks checks each one with `verifyBackfilledExecutionPayloadEnvelope`, as in consensus-specs #5771.
+The block after it, in the canonical chain, must name the block hash of the payload as its parent hash, and the envelope must match its block and the bid of its block, as the live check of an envelope does.
+The execution layer must accept the block hash of the payload.
+`verifyBackfilledExecutionPayloadEnvelope_ok_iff` states these three checks.
+The signature of an envelope adds no security for the node itself, so `verifyBackfilledExecutionPayloadEnvelopeSignature` checks it only when the key of the signer is known.
+The signer of a self-build is the proposer of the block, and any other signer is known only if its builder already held its index at the slot of the block (`isOriginalBuilder`); `..._of_unknown` states that no other envelope is checked.
+Before PQ the key is the BLS key of the state (`..._ok_iff_of_not_pq`).
+From PQ a block before `PQ_FORK_EPOCH` is not checked, since the state holds no BLS key for it (`..._of_before_pq`), and a later block is checked against the XMSS key of the state (`..._ok_iff_of_pq`).
+The PQ branch reads the Heze registration lists for that key until the key model changes, so an original builder with no registration reads the zero key and its envelope fails.
+
 From Fulu, the status of a node gives its earliest available slot: the slot of its earliest block.
 The source adds that a node that serves all blocks of the retention period of sidecars, but not all sidecars, gives the earliest slot from which it serves all sidecars.
 `advertisedEarliestSlot` takes that rule, with the start of the retention period as an input that the caller computes: the earlier first slot of the blob and column retention periods.
