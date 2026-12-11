@@ -697,6 +697,37 @@ theorem getElem?_markIndices (size : Nat) (indices : List ValidatorIndex) (j : N
   rw [markIndices, getElem?_foldl_mark]
   by_cases lt : j < size <;> simp [lt]
 
+/-- The marks hold one flag per validator of the registry. -/
+theorem size_markIndices (size : Nat) (indices : List ValidatorIndex) :
+    (markIndices size indices).size = size := by
+  unfold markIndices
+  suffices ∀ init : Array Bool,
+      (indices.foldl (fun marked index => marked.setIfInBounds index.toNat true) init).size =
+        init.size by
+    simpa using this (Array.replicate size false)
+  induction indices with
+  | nil => intro init; rfl
+  | cons index rest ih => intro init; rw [List.foldl_cons, ih, Array.size_setIfInBounds]
+
+/-- Walking an array with an array of marks of the same size reads the mark at each position. -/
+theorem zip_zipIdx_eq_map {α : Type} (xs : Array α) (marks : Array Bool)
+    (sameSize : marks.size = xs.size) :
+    (xs.zip marks).toList.zipIdx =
+      xs.toList.zipIdx.map fun (x, index) => ((x, marks.getD index false), index) := by
+  apply List.ext_getElem
+  · simp [sameSize]
+  · intro i h₁ h₂
+    simp at h₁ h₂ ⊢
+    have inside : i < marks.size := sameSize ▸ h₂
+    simp [inside]
+
+/-- A fallible filtering map after a map is the filtering map of the composite. -/
+theorem filterMapM_map {α β γ ε : Type} (read : α → β) (step : β → Except ε (Option γ))
+    (items : List α) : (items.map read).filterMapM step = items.filterMapM (step ∘ read) := by
+  induction items with
+  | nil => rfl
+  | cons item rest ih => simp [List.filterMapM_cons, ih]
+
 /-- Two lists with the same members mark the same validators. -/
 theorem markIndices_congr {size : Nat} {first second : List ValidatorIndex}
     (same : ∀ index, index ∈ first ↔ index ∈ second) :

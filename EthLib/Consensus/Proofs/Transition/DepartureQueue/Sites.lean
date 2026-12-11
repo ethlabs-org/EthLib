@@ -14,7 +14,6 @@ import all EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Batteries.Data.UInt
-import EthLib.Consensus.Proofs.Models.Stake
 import EthLib.Consensus.Proofs.Transition.FfgStake
 
 /-!

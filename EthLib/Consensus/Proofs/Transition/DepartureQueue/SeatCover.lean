@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Window
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HandoverBooking
+public import EthLib.Consensus.Proofs.Transition.DepartureQueue.HandoverBooking
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 
 /-!

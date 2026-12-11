@@ -24,6 +24,70 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
+/-- The registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
+
+They are those whose key is the derived key of no validator. -/
+theorem upgradeValidatorRegistrations_eq_filter (pre : BeaconState preset .hegota) :
+    upgradeValidatorRegistrations pre =
+      (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
+        !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+          (pqKey r.pqData) := by
+  simp [upgradeValidatorRegistrations, Std.TreeSet.contains_ofList]
+
+/-- A fold of first positions from `start` adds the first position of each key that it lacks. -/
+private theorem foldl_insertIfNew_getElem? (key : Cryptography.Bls.BLSPubkey) :
+    ∀ (validators : List Validator) (start : Nat)
+      (positions : Std.TreeMap Cryptography.Bls.BLSPubkey Nat),
+      ((validators.zipIdx start).foldl (fun positions (v, i) => positions.insertIfNew v.pubkey i)
+          positions)[key]? =
+        positions[key]?.or ((validators.findIdx? (·.pubkey == key)).map (· + start))
+  | [], _, _ => by simp
+  | v :: rest, start, positions => by
+    rw [List.zipIdx_cons, List.foldl_cons, foldl_insertIfNew_getElem? key rest (start + 1),
+      Std.TreeMap.getElem?_insertIfNew, List.findIdx?_cons]
+    by_cases same : v.pubkey = key
+    · subst same
+      by_cases held : v.pubkey ∈ positions
+      · obtain ⟨p, found⟩ := Option.isSome_iff_exists.mp
+          (Std.TreeMap.isSome_getElem?_iff_mem.mpr held)
+        simp [held]
+      · simp [held]
+    · have other : compare v.pubkey key ≠ .eq := fun eq => same (Std.LawfulEqCmp.eq_of_compare eq)
+      simp only [other, false_and, ↓reduceIte, beq_iff_eq, same, Option.map_map]
+      congr 2
+      funext i
+      simp only [Function.comp, Nat.add_assoc, Nat.add_comm 1 start]
+
+/-- The first position of a key is the first index whose validator holds it. -/
+theorem firstKeyPositions_getElem? (validators : Array Validator)
+    (key : Cryptography.Bls.BLSPubkey) :
+    (firstKeyPositions validators)[key]? =
+      (validators.findFinIdx? (·.pubkey == key)).map (·.val) := by
+  rw [firstKeyPositions, ← Array.foldl_toList, Array.toList_zipIdx,
+    foldl_insertIfNew_getElem? key validators.toList 0, ← Array.findIdx?_eq_map_findFinIdx?_val]
+  rcases validators with ⟨validators⟩
+  simp
+
+/-- The pending deposits after the upgrade, as `compute_pending_deposits` finds each validator.
+
+It is the first index whose validator holds the key of the deposit. -/
+theorem computePendingDepositsWith_eq_scan (data : Std.TreeMap Nat (Vector UInt8 72))
+    (pre : BeaconState preset .hegota) :
+    computePendingDepositsWith data pre =
+      (pre.pendingDeposits (by decide)).data.map fun deposit =>
+        match pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+        | some index =>
+          { deposit with pubkey :=
+              (upgradePqKeys data[index.val]? pre.validators.data[index]).pubkey }
+        | none => deposit := by
+  unfold computePendingDepositsWith
+  apply Array.map_congr_left
+  intro deposit _
+  rw [firstKeyPositions_getElem?]
+  cases pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+  | none => rfl
+  | some index => simp
+
 /-- The dictionary of `compute_validators` holds, at each index, the data of its last registration.
 -/
 theorem upgradePqDataMap_getElem? (pre : BeaconState preset .hegota) (index : Nat) :
@@ -878,7 +942,7 @@ theorem upgradeToPqMerged_pendingAmounts {config : Config} {pre : BeaconState pr
     (post.pendingDeposits (by decide)).data.map (·.amount) =
       (pre.pendingDeposits (by decide)).data.map (·.amount) := by
   rw [upgradeToPqMerged_pendingDeposits ok]
-  unfold computePendingDeposits computePendingDepositsWith
+  rw [computePendingDeposits, computePendingDepositsWith_eq_scan]
   apply Array.toList_inj.mp
   simp only [Array.toList_map, List.map_map]
   refine List.map_congr_left fun deposit _ => ?_

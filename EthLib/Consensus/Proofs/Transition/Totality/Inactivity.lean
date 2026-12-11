@@ -55,8 +55,9 @@ theorem getEligibleValidatorIndices_exists_ok (within : state.RegistryWithinLimi
       rfl
     dsimp only
     simp only [activeOk, bind, Except.bind]
+    rw [zip_zipIdx_eq_map _ _ (size_markIndices _ _), filterMapM_map]
     refine filterMapM_ok_of_forall fun ⟨validator, position⟩ member => ?_
-    simp only [pure, Except.pure, next, converted member]
+    simp only [Function.comp_apply, pure, Except.pure, next, converted member]
     split <;> split <;> (try split) <;> exact ⟨_, rfl⟩
   · refine filterMapM_ok_of_forall fun ⟨validator, position⟩ member => ?_
     obtain ⟨decided, ok⟩ : ∃ decided, isEligibleValidator fork (getPreviousEpoch state) validator =

@@ -140,7 +140,7 @@ theorem mem_unslashedBalancesOf {state : BeaconState preset fork}
       (match voters with
         | some indices => v ∈ indices
         | none => isActiveValidator validator (getCurrentEpoch state) = true) := by
-  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+  simp only [List.mem_map, unslashedBalancesOf_eq, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at member
   obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := member
   cases same
@@ -185,7 +185,7 @@ theorem stake_supportersOf_eq_sum {node : ForkChoiceNode}
   -- Each entry is a position of the registry with its effective balance.
   have balance : ∀ entry ∈ entries, balanceAt state entry.1.toNat = entry.2.toNat := by
     rintro ⟨index, gwei⟩ member
-    simp only [entries, unslashedBalancesOf, List.mem_filterMap, Option.ite_none_right_eq_some,
+    simp only [entries, unslashedBalancesOf_eq, List.mem_filterMap, Option.ite_none_right_eq_some,
       Option.some.injEq, Prod.mk.injEq, Prod.exists] at member
     obtain ⟨validator, i, inZip, -, rfl, rfl⟩ := member
     have found := (List.mem_zipIdx_iff_getElem?.mp inZip)
@@ -206,7 +206,7 @@ theorem stake_supportersOf_eq_sum {node : ForkChoiceNode}
       have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
       have bound : state.validators.data.size ≤ _ := within
       omega
-    simp only [entries, unslashedBalancesOf, List.map_filterMap]
+    simp only [entries, unslashedBalancesOf_eq, List.map_filterMap]
     refine (List.Pairwise.filterMap _ ?_ (List.Pairwise.and_mem.mp base)).imp UInt64.ne_of_lt
     rintro ⟨v, i⟩ ⟨w, j⟩ ⟨mi, mj, lt⟩ a ha b hb
     dsimp only at ha hb
