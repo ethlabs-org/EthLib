@@ -18,7 +18,7 @@ It puts them into groups, one group for each root of attestation data.
 
 It skips a single that fails a check, and one whose attester its group already has.
 
-It also skips a new root once the groups reach `MAX_ATTESTATIONS_ELECTRA`.
+It also skips a new root once the groups reach `MAX_ATTESTATIONS_PQ`.
 
 It stops once it holds `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
 
@@ -122,7 +122,7 @@ def CollectedGroups (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
     (groups : List (AttestationData × List SingleAttestationPq))
     (out : Array (Attestation preset .pq)) : Prop :=
-  groups.length ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat ∧
+  groups.length ≤ preset.MAX_ATTESTATIONS_PQ.toNat ∧
   (groups.map (·.2.length)).sum ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧
   List.Forall₂ (fun g a => CollectedGroup config checks state singles g.1 g.2 a) groups out.toList
 
@@ -164,7 +164,7 @@ def collectBody (config : Config) (checks : SignatureChecks) (state : BeaconStat
                 pure (.yield (groups, count))
               else jp () (groups.set i (key, data, s :: members))
           | _ =>
-            if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then
+            if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then
               pure (.yield (groups, count))
             else jp () (groups.push (dataRoot, s.data, [s]))
 
@@ -178,7 +178,7 @@ def collectAdmit (groups : Array CollectorGroup) (count : Nat) (s : SingleAttest
       if members.any (fun m => m.attesterIndex == s.attesterIndex) then (groups, count)
       else (groups.set i (key, data, s :: members), count + 1)
   | _ =>
-    if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then (groups, count)
+    if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then (groups, count)
     else (groups.push (r, s.data, [s]), count + 1)
 
 /-- A loop step stops at the signature cap, skips an ineligible single, or admits one. -/
@@ -306,7 +306,7 @@ structure CollectInv (config : Config) (checks : SignatureChecks)
   /-- The count stays within the signature cap. -/
   capped : count ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
   /-- The groups stay within the group cap. -/
-  sized : groups.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat
+  sized : groups.size ≤ preset.MAX_ATTESTATIONS_PQ.toNat
   /-- A group has a member, one with its data, and only eligible read singles of its root. -/
   group : ∀ g ∈ groups.toList, g.2.2 ≠ [] ∧ (∃ m ∈ g.2.2, m.data = g.2.1) ∧
     ∀ m ∈ g.2.2, m ∈ read ∧ collectCheck config checks state m = .ok (some g.1)
@@ -393,7 +393,7 @@ theorem CollectInv.admit {config : Config} {checks : SignatureChecks}
       admittedPairs (collectAdmit (preset := preset) groups count x r).1.toList ∧
     ((r, x.attesterIndex) ∈
         admittedPairs (collectAdmit (preset := preset) groups count x r).1.toList ∨
-      groups.size = preset.MAX_ATTESTATIONS_ELECTRA.toNat ∧ r ∉ groups.toList.map (·.1)) := by
+      groups.size = preset.MAX_ATTESTATIONS_PQ.toNat ∧ r ∉ groups.toList.map (·.1)) := by
   unfold collectAdmit
   cases found : groups.findFinIdx? (fun g => g.fst == r) with
   | some i =>
@@ -454,10 +454,10 @@ theorem CollectInv.admit {config : Config} {checks : SignatureChecks}
       obtain ⟨g, gIn, same⟩ := List.mem_map.mp mem
       exact Array.findFinIdx?_eq_none_iff.mp found g (Array.mem_toList_iff.mp gIn)
         (beq_iff_eq.mpr same)
-    by_cases capped : groups.size = preset.MAX_ATTESTATIONS_ELECTRA.toNat
+    by_cases capped : groups.size = preset.MAX_ATTESTATIONS_PQ.toNat
     · simp only [capped, beq_self_eq_true, ↓reduceIte]
       exact ⟨inv.extend x, fun _ h => h, .inr ⟨trivial, noRoot⟩⟩
-    have notCapped : (groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat) = false := by
+    have notCapped : (groups.size == preset.MAX_ATTESTATIONS_PQ.toNat) = false := by
       simpa using capped
     simp only [notCapped, Bool.false_eq_true, ↓reduceIte]
     have pushed : admittedPairs (groups.push (r, x.data, [x])).toList =
@@ -554,7 +554,7 @@ theorem collect_loop {config : Config} {checks : SignatureChecks}
     (signatures : (demandPairs config checks state pre).length ≤
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
-      preset.MAX_ATTESTATIONS_ELECTRA.toNat) :
+      preset.MAX_ATTESTATIONS_PQ.toNat) :
     (∃ read, read <+: pre ++ suf ∧ CollectInv config checks state read out.1 out.2) ∧
     ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
       (r, v.attesterIndex) ∈ admittedPairs out.1.toList := by
@@ -1095,7 +1095,7 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
     (signatures : (demandPairs config checks state pre).length ≤
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
-      preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+      preset.MAX_ATTESTATIONS_PQ.toNat)
     (sameData : SameDataAtRoot config checks state (pre ++ suf)) :
     ∃ groups, CollectedGroups config checks state (pre ++ suf) groups out ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →

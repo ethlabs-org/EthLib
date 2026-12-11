@@ -602,9 +602,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
     have scaledLe := Nat.mul_le_mul_right
       (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) lengthFits
     -- From Gloas the aggregates still fit in a block, and each names the committees of its slot.
-    have counted : datas.length ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
-      have := lengthFits
-      simpa only [parameters, ge_iff_le, electra, ↓reduceIte] using this
+    have counted := lengthFits
     obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_honestSlotAggregate
       (datas := datas) (sized := bodySized) (withdraws := withdraws) (gloasRoots := gloasRoots)
       (paymentRoom := conditions.paymentRoom) (counted := fun _ => counted)
@@ -923,9 +921,9 @@ private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
     ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains, Bool.false_eq_true,
     domainOk, rootOk, passes, rooted, pure, Except.pure]
 
-/-- From PQ, an honest proposer gathers the votes of a gap of at most 8 slots, up to the cap.
+/-- From PQ, an honest proposer gathers the votes of a gap of at most 16 slots, up to the cap.
 
-The gap is at most `MAX_ATTESTATIONS_ELECTRA` slots, which `capacity` of the conditions states.
+The gap is at most `MAX_ATTESTATIONS_PQ` slots, which `capacity` of the conditions states.
 
 The PQ validator guide says that a longer gap can exceed the caps (validator.md:345–347).
 
@@ -1029,7 +1027,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     rw [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
   obtain ⟨window, windowMem, windowLength⟩ := exists_window state gap positive
   -- The gap holds at most the attestations of a block, one for each slot.
-  have gapFits : gap ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
+  have gapFits : gap ≤ preset.MAX_ATTESTATIONS_PQ.toNat := by
     have capacity := conditions.capacity
     simpa [parameters, show Fork.pectra ≤ Fork.pq from by decide] using capacity
   -- A slot of the gap is in the epoch of the state and before it, so within one epoch of it.
@@ -1199,7 +1197,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     rw [List.length_take]
     exact Nat.min_le_left _ _
   have groupsFit : ((demandPairs config .bls state (singles.take cap)).map (·.1)).dedup.length ≤
-      preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
+      preset.MAX_ATTESTATIONS_PQ.toNat := by
     -- Each root of the demand is the data root of a slot of the gap.
     have rootsIn : ∀ r ∈ (demandPairs config .bls state (singles.take cap)).map (·.1),
         r ∈ window.map dataRoot := by

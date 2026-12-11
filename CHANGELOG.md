@@ -2200,6 +2200,11 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Preset` has a new required field `MAX_ATTESTATIONS_PQ` and `Config` a new required field `SUBNETS_PER_NODE_PQ`.
+  A preset or a configuration built field by field needs both; a record built `with` from `Preset.mainnet`, `Preset.minimal` or `Config.mainnet` inherits them.
+  From PQ, `parameters` gives `MAX_ATTESTATIONS_PQ` (16) as `MAX_ATTESTATIONS` and `computeSubscribedSubnets` reads `SUBNETS_PER_NODE_PQ` (1), so the type of the attestations of a PQ block admits 16 and a PQ node subscribes once.
+  These statements are restated: `OperationsGloasRun.attestationsBounded` and the `counted` premises of the honest block theorems read `(parameters preset fork).MAX_ATTESTATIONS`; `CollectedGroups` and the collector theorems of `HonestBlockAttestations`, `HonestBlockAttestationCap` and `HonestBlockAttestationOrder` read `MAX_ATTESTATIONS_PQ`; `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_PQ` at PQ; `parameters_of_fusaka` takes `fork < .pq`.
+  PQ-FORK.md gives the reason for each.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.
