@@ -332,7 +332,6 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     participantsOk exit absent tree route
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (fun pq => absurd pq noPq) (fun pq => absurd pq noPq) (fun pq => absurd pq noPq)
-    (fun pq => absurd pq noPq)
     (B := 0) (Nat.le_of_eq (voterLossIn_of_lt (Nat.lt_of_not_le noPq) _ _ _ _))
     ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 
