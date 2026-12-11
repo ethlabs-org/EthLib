@@ -227,6 +227,10 @@ Two different BLS keys of the run could derive one XMSS key, so from PQ the regi
 
 ### Direct accountable safety when the upgrade lies in the shared prefix
 
+**Ruling r1098: accepted.** fradamt chose option (a), the shared-prefix premise: "This is fine, we are accepting this at the upgrade."
+The narrowing of the six direct-safety theorems below is accepted, not pending, as the ring's design notes record (ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`).
+A stake-form companion, option (b), may follow in a separate lane; it would add a theorem, not change these.
+
 `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed` and `accountable_safety_signed_third` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` in place of the bounds before PQ.
 They add the alternative `LegacyKeyCollision shared.legacyKeys`.
 `PqInSharedPrefix x` (`Settled.lean`) says that the shared prefix already reached PQ, so both tails read the keys that the shared upgrade wrote.
@@ -246,8 +250,7 @@ The conclusion is now `(old conclusion) ∨ LegacyKeyCollision shared.legacyKeys
 They carry `upgraded` for the reason above, which makes six theorems with that premise in place of four.
 They had a bound on the tails before (`uncrossedA`, `uncrossedB`), and the argument cannot drop it: a tail that crosses into PQ on its own reads keys from its own registrations.
 No other direct-safety headline has a narrowing.
-They share the r1098 entry above and fradamt's pending ruling on it: (a) accept the premise, (b) a stake-form disjunct, or (c) a protocol fix.
-A ruling for (b) or (c) changes `upgraded` on all six theorems at once.
+They share the r1098 entry above and its ruling: fradamt accepted option (a), the premise, over (b) a stake-form disjunct and (c) a protocol fix.
 
 The building blocks move to `DirectSafety.Internal`, where they keep `uncrossedA`, `uncrossedB` (or `withinA`, `withinB`) and `keys`.
 They are internal-grade, and no public theorem states a safety result under `keys` or `PqUncrossed`.
