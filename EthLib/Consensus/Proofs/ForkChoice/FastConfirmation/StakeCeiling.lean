@@ -35,7 +35,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 theorem CheckpointStakeCeiling.of_effective {cap last : Nat}
     (bounded : ∀ w ∈ J, ∀ k checkpoint (state : BeaconState preset fork),
       (e.world k).time ≤ last →
-      ((e.world k).state w).checkpointState checkpoint = .ok state →
+      ((e.world k).state w).getCheckpointState config checkpoint = .ok state →
       effectiveBalanceSum state ≤ cap) :
     CheckpointStakeCeiling (e := e) cap last :=
   fun w hw k checkpoint state time ok =>
@@ -50,7 +50,7 @@ theorem CheckpointStakeCeiling.of_depositBudget {last budget : Nat}
     (budgetLe : budget ≤ 2 * 10 ^ 17)
     (reached : ∀ w ∈ J, ∀ k checkpoint (state : BeaconState preset fork),
       (e.world k).time ≤ last →
-      ((e.world k).state w).checkpointState checkpoint = .ok state →
+      ((e.world k).state w).getCheckpointState config checkpoint = .ok state →
       ReachedWithinDepositBudget config budget state) :
     CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) last :=
   CheckpointStakeCeiling.of_effective fun w hw k checkpoint state time ok =>
