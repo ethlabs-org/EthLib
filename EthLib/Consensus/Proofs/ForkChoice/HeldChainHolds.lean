@@ -298,17 +298,15 @@ The chain starts at an epoch up to `2^40` and lasts 1894 epochs.
 
 From PQ the runs ask nothing of the signers, so the inputs leave them out.
 
+PQ is a consensus fork with no next fork, so no upgrade is due at any held slot.
+
 The other premises are those of `Store.Reachable.chainHolds_of_blockState`. -/
 theorem Store.Reachable.chainHolds_of_blockState_pqMainnet {fork : Fork} (pq : .pq ≤ fork)
     {anchorState : BeaconState Preset.mainnet fork}
     {anchorBlock : BeaconBlock Preset.mainnet fork} {store : Store Preset.mainnet fork}
     (reachable : Store.Reachable Config.mainnet anchorState anchorBlock store)
     (imported : store.BlockStatesFromParents Config.mainnet (· = checks) anchorState anchorBlock)
-    (early : ∀ next ∈ Config.mainnet.nextFork fork, ∀ ⦃root : Root⦄
-      ⦃state : BeaconState Preset.mainnet fork⦄, store.blockStates[root]? = some state →
-      state.slot.toNat < next.2.toNat * Preset.mainnet.SLOTS_PER_EPOCH.toNat)
     {startEpoch blocks : Nat} (earlyEpoch : startEpoch ≤ 2 ^ 40)
-    (consensus : fork.consensus = fork)
     (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)
     (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.pqMainnet (2 ^ 57)
       startEpoch blocks anchorState)
@@ -321,10 +319,15 @@ theorem Store.Reachable.chainHolds_of_blockState_pqMainnet {fork : Fork} (pq : .
         run.PqBlocksCharged BlockStep.pqMainnet.orbit) :
     ∃ spent count, spent ≤ BlockStep.pqMainnet.allowance ∧
       ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent)
-        (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch (blocks + count) state :=
-  reachable.chainHolds_of_blockState imported early (chainConditions_pqMainnet earlyEpoch)
-    (Nat.le_refl _) (fun f _ => blockStep_covers_pqMainnet startEpoch f) (by decide) (by decide)
-    (fun _ => Config.upgradeDelayFits_mainnet) consensus fresh holds held within fun run =>
-      ⟨(inputs run).1, Run.signersAtEnds_of_pq pq run, (inputs run).2⟩
+        (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch (blocks + count) state := by
+  -- PQ is the last fork.
+  obtain rfl : fork = .pq := by
+    cases fork <;> first | rfl | exact absurd pq (by decide)
+  exact reachable.chainHolds_of_blockState imported
+    (fun next member => by simp [Config.nextFork] at member)
+    (chainConditions_pqMainnet earlyEpoch) (Nat.le_refl _)
+    (fun f _ => blockStep_covers_pqMainnet startEpoch f) (by decide) (by decide)
+    (fun _ => Config.upgradeDelayFits_mainnet) rfl fresh holds held within fun run =>
+      ⟨(inputs run).1, Run.signersAtEnds_of_pq (Nat.le_refl _) run, (inputs run).2⟩
 
 end EthLib.Consensus
