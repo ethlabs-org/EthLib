@@ -1044,6 +1044,22 @@ private theorem executionBranch_length_of_gloas (gloas : .glamsterdam ≤ fork)
 omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
   [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat]
   [NeZero preset.INCLUSION_LIST_COMMITTEE_SIZE.toNat] in
+/-- A header with a nonzero slot does not have the SSZ value of the empty header. -/
+theorem sameSszValue_empty_of_slot_ne_zero (header : LightClientHeader preset fork)
+    (slot : header.beacon.slot ≠ 0) :
+    sameSszValue header (LightClientHeader.empty preset fork) = false := by
+  cases same : sameSszValue header (LightClientHeader.empty preset fork) with
+  | false => rfl
+  | true =>
+    -- The same SSZ value has the slot of the empty header, which is zero.
+    unfold sameSszValue at same
+    rw [beq_iff_eq] at same
+    simp [SszType.toValue, SszFields.toValues, LightClientHeader.empty] at same
+    exact absurd (UInt64.toNat_inj.mp same.1.1) slot
+
+omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+  [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat]
+  [NeZero preset.INCLUSION_LIST_COMMITTEE_SIZE.toNat] in
 /-- From Gloas, the rebuilt execution root of a valid header climbs to its body root from node 25.
 
 The header is not the empty one, and its slot is from Capella and before Gloas.
@@ -1164,7 +1180,7 @@ theorem getLcExecutionRoot_payloadHeaderRoot {config : Config} (gloas : .glamste
     (started : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot)
     -- The rebuilt root of the empty header ignores the body.
     --
-    -- The other premises should rule it out, but no theorem shows it.
+    -- A nonzero slot rules it out, so the premise holds when Capella starts after genesis.
     (full : sameSszValue header (LightClientHeader.empty preset fork) = false)
     {bodyFork : Fork} (bodyCapella : .shapella ≤ bodyFork) (bodyBefore : bodyFork < .glamsterdam)
     (body : BeaconBlockBody preset bodyFork)
@@ -1208,6 +1224,44 @@ theorem getLcExecutionRoot_payloadHeaderRoot {config : Config} (gloas : .glamste
     decide
   rw [four _ long] at bound
   exact ⟨leaf, payloadRoot, rebuilt, headerRooted, bound⟩
+
+/-- From Gloas, a valid header of a block from Capella to Fulu rebuilds the root of its payload.
+
+Capella starts after genesis, so the slot of the header is not zero and it is not the empty header.
+-/
+theorem getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero {config : Config}
+    (gloas : .glamsterdam ≤ fork)
+    {header : LightClientHeader preset fork}
+    (valid : isValidLightClientHeader config header = .ok true)
+    (earlier : computeEpochAtSlot preset header.beacon.slot < config.GLOAS_FORK_EPOCH)
+    (started : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot)
+    -- Capella does not start at genesis, as on mainnet.
+    (later : config.CAPELLA_FORK_EPOCH ≠ 0)
+    {bodyFork : Fork} (bodyCapella : .shapella ≤ bodyFork) (bodyBefore : bodyFork < .glamsterdam)
+    (body : BeaconBlockBody preset bodyFork)
+    (rooted : SszType.hashTreeRoot body = .ok header.beacon.bodyRoot)
+    {payloadHeader : ExecutionPayloadHeader preset bodyFork}
+    (made : (body.executionPayload
+      ⟨Nat.le_trans (by decide) bodyCapella, bodyBefore⟩).header = .ok payloadHeader) :
+    ∃ leaf payloadRoot, getLcExecutionRoot config header = .ok leaf ∧
+      SszType.hashTreeRoot payloadHeader = .ok payloadRoot ∧
+      (leaf = payloadRoot ∨ ∃ honest a b,
+        computeMerkleProof body EXECUTION_PAYLOAD_GINDEX = .ok honest ∧
+        -- The search is over the climbs of the last four nodes of the two branches.
+        findBranchCollision EXECUTION_PAYLOAD_GINDEX 0 ⟨leaf.toArray⟩ ⟨payloadRoot.toArray⟩
+            (((header.executionBranch (Nat.le_trans (by decide) gloas)).toList.drop
+              ((header.executionBranch (Nat.le_trans (by decide) gloas)).toList.length -
+                Nat.log2 EXECUTION_PAYLOAD_GINDEX)).map fun node => ⟨node.toArray⟩)
+            ((honest.drop (honest.length - Nat.log2 EXECUTION_PAYLOAD_GINDEX)).map
+              fun node => ⟨node.toArray⟩) = some (a, b) ∧
+        MessageCollision a b) := by
+  -- A slot of epoch zero would put Capella at genesis.
+  have slot : header.beacon.slot ≠ 0 := by
+    intro zero
+    rw [zero] at started
+    exact later (UInt64.le_zero_iff.mp (by simpa [computeEpochAtSlot] using started))
+  exact getLcExecutionRoot_payloadHeaderRoot gloas valid earlier started
+    (sameSszValue_empty_of_slot_ne_zero header slot) bodyCapella bodyBefore body rooted made
 
 /-! ## The headers that the client checks -/
 

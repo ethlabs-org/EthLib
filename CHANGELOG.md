@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero` (new, `Consensus/Proofs/LightClient/Execution.lean`) shows, from Gloas, that a valid header at a slot from Capella and before Gloas rebuilds the root of its payload with no premise on the empty header, when Capella starts after genesis, as on mainnet (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `sameSszValue_empty_of_slot_ne_zero` (new, same file) shows that a header with a nonzero slot is not the empty header.
+  When Capella starts at genesis, `getLcExecutionRoot_payloadHeaderRoot` still takes that premise.
+  No existing statement changes.
+
 - In Lean, `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) show that each peer's Noise XX transport succeeds after message 3 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Their keys are the two HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
   The remote ephemeral key in them is the first 32 bytes of message 2 for the initiator and of message 1 for the responder.

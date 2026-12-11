@@ -6641,11 +6641,12 @@ These are the steps of `get_lc_execution_root` in the Gloas light client sync pr
 The body need not be of the fork of the slot: the bound is at node 25, the same from Capella to Fulu.
 
 The theorem takes the premise that the header is not the empty header, for which the rebuild returns the root of the empty payload header whatever the body.
-The other premises should imply it, by the argument below, which no theorem states.
-The empty header has slot zero, so the premise that the slot is from Capella rules it out when `CAPELLA_FORK_EPOCH` is above zero, as in `Config.mainnet`.
-When Capella starts at genesis, the header check rules it out: the zero block hash would climb by all-zero nodes to the zero body root, through 8 nodes at the Capella index and 9 at the Deneb index.
-That climb ends at the root of a zero subtree of depth 8 or 9, and neither of these roots is zero.
-That last fact is a computation of 9 SHA-256 steps, which no theorem in the library states, so the theorem keeps the premise.
+`sameSszValue_empty_of_slot_ne_zero` proves that a header with a nonzero slot is not the empty header, whose slot is zero.
+`getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero` drops the premise when `CAPELLA_FORK_EPOCH` is above zero, as in `Config.mainnet`, since a slot from Capella is then not zero.
+When Capella starts at genesis, the premise stays.
+There the header check should still rule the empty header out: its zero block hash would climb by its zero branch nodes to its zero body root, by 8 levels at the Capella index and 9 at the Deneb index.
+Each level hashes the running node with a zero node, with the running node on the left when the bit of the index is 0.
+No theorem states that neither climb ends at the zero body root.
 
 No theorem proves the converse: that a header whose rebuilt root is the root of the payload header of a body is valid, or that its block hash is that of the payload.
 The other fields of the header, and the nodes of the branch in front of the climb, which the check requires to be zero, are not read.
