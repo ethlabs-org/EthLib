@@ -178,7 +178,8 @@ private theorem syncParticipantPubkeys_none [NeZero preset.SYNC_COMMITTEE_SIZE.t
     refine Array.filter_eq_empty_iff.mpr fun pair member => ?_
     have := none pair.2 (by simpa using (Array.of_mem_zip member).2)
     simp [this]
-  simp only [counted, empty, Ne.symm size, Nat.not_lt_zero, ↓reduceIte, Array.map_empty]
+  simp only [counted, SyncCommittee.participantKeys, empty, Ne.symm size, Nat.not_lt_zero,
+    ↓reduceIte, Array.map_empty]
   rfl
 
 /-- Each member that did not sign loses the participant reward.
@@ -504,12 +505,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
       refine ⟨attested, processOperations_honest honestBlock counted attestedOk
         (fun before => ?_) (fun _ => rfl), BlockFrame.refl attested,
         ParticipationKeptBelow.refl attested, rfl, ?_⟩
-      · have count := counted before
-        rw [expectedDepositCount_of_fusaka (Nat.le_trans (by decide) gloas),
-          Except.ok.injEq] at count
-        have empty : (block.body.deposits before).data.toList = [] := by
-          simpa using count.symm
-        rw [empty]
+      · rw [honestBlock.deposits_eq_empty_of_fusaka (Nat.le_trans (by decide) gloas) before]
         rfl
       · unfold BeaconState.RegistryWithinLimit
         rw [validatorsA]

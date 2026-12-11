@@ -23,6 +23,59 @@ Not yet released.
   No theorem shows that the model's map is a group homomorphism, or that its degree is 3.
   No existing public statement changes.
 
+- In Lean, `X25519.x25519_eq_curve_or_twist` (new, `Cryptography/Proofs/X25519/Twist.lean`) shows what X25519 returns for every key and every input of 32 bytes (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  X25519 returns the encoded u-coordinate of `[k] P`, for the clamped scalar `k` and a point `P` of Curve25519 or of its quadratic twist whose u-coordinate is the decoded input.
+  The point is on Curve25519 when `u^3 + 486662 u^2 + u` is a square at the decoded input `u`, and on the twist when it is not.
+  Before, the X25519 theorems covered the points of Curve25519 alone.
+  `X25519.x25519_encodeUCoordinate` (`Cryptography/Proofs/X25519/Ladder.lean`) drops its premise that the u-coordinate of the point is not `0`, a change that breaks callers.
+  A point whose u-coordinate is `0` has a double that is zero, a clamped scalar is even, and X25519 of `0` is `0`.
+  `MontgomeryCurve.twist` (new, `Cryptography/Proofs/MontgomeryCurve.lean`) is the curve `B v^2 = u^3 + A u^2 + u` as a Weierstrass curve, for `B` other than `0`, and `MontgomeryCurve.curve_eq_twist` (new, same file) shows that the curve is the case `B = 1`.
+  `MontgomeryCurve.twist_equation_iff` and `MontgomeryCurve.twist_discriminant_eq` (new, same file) give the equation and the discriminant of `MontgomeryCurve.twist`.
+  `MontgomeryCurve.twistUCoord` and `MontgomeryCurve.TwistRepresents` (new, same file) are the u-coordinate and the projective pairs in the coordinates of `MontgomeryCurve.twist`.
+  They take any Weierstrass curve, since the curve equals `MontgomeryCurve.twist A 1` but not by definition, and they mean a u-coordinate only on `MontgomeryCurve.twist A B` with `B` other than `0`.
+  `MontgomeryCurve.twistUCoord_one` and `MontgomeryCurve.twistRepresents_one_iff` (new, same file) show that they are `MontgomeryCurve.uCoord` and `MontgomeryCurve.Represents` when `B = 1`.
+  `MontgomeryCurve.TwistRepresents.double` and `MontgomeryCurve.TwistRepresents.diffAdd` (new, same file) prove the two formulas of the ladder on `MontgomeryCurve.twist`.
+  `MontgomeryCurve.TwistRepresents.twistUCoord_eq` (new, same file) reads the u-coordinate from a pair.
+  `MontgomeryCurve.Represents.double` and `MontgomeryCurve.Represents.diffAdd` keep their statements, and their proofs now read the case `B = 1`.
+  `MontgomeryCurve.two_nsmul_eq_zero_of_twistUCoord_eq_zero` and `MontgomeryCurve.two_nsmul_eq_zero_of_uCoord_eq_zero` (new, same file) show that a point whose u-coordinate is `0` has a double that is zero, on `MontgomeryCurve.twist` with `B` other than `0` and on the curve.
+  `X25519.ladder_twistRepresents` (new, `Cryptography/Proofs/X25519/Ladder.lean`) shows that, for each `B` other than `0`, each scalar `k` below `2^255` and each point `Q` of `MontgomeryCurve.twist 486662 B` whose u-coordinate is not `0`, the ladder ends with projective u-coordinates of `[k] Q` and `[k + 1] Q`.
+  `X25519.x25519_eq_encodeUCoordinate_of_decodeUCoordinate_eq` (new, same file) shows that X25519 of any 32 bytes that decode to the u-coordinate of a point `P` of Curve25519 encodes the u-coordinate of `[k] P`, for the clamped scalar `k`.
+  `X25519.x25519_eq_encodeUCoordinate_of_decodeUCoordinate_eq_twist` (new, same file) shows the same for a point of `MontgomeryCurve.twist 486662 B`, for each `B` other than `0`.
+  `X25519.x25519_encodeUCoordinate_twist` (new, same file) states it for the encoded u-coordinate of that point.
+  `X25519.decodeScalar_nsmul_eq_zero` (new, same file) shows that a clamped scalar sends an element whose order divides 8 to zero.
+  `X25519.zmod_two_ne_zero` (new, `Cryptography/Proofs/X25519/Field.lean`) shows that `2` is not zero modulo `2^255 - 19`.
+  `X25519.discriminant_curve25519_ne_zero` (new, `Cryptography/Proofs/X25519/Ladder.lean`) shows that the discriminant of Curve25519 is not zero.
+  `X25519.curve25519Twist` (new, `Cryptography/Proofs/X25519/Twist.lean`) is the quadratic twist, with `B = 2`, and `X25519.not_isSquare_two` (new, same file) shows that `2` is not a square modulo `2^255 - 19`.
+  `X25519.exists_uCoord_eq_of_isSquare` and `X25519.exists_twistUCoord_eq_of_not_isSquare` (new, same file) show that `u` is the u-coordinate of a point of the curve when `u^3 + 486662 u^2 + u` is a square, and of a point of the twist when it is not.
+  `X25519.x25519_eq_encodeUCoordinate_zero_of_eight_smul_eq_zero_twist` (new, `Cryptography/Proofs/X25519/SmallOrder.lean`) shows that X25519 of the u-coordinate of a point of `MontgomeryCurve.twist 486662 B` whose order divides 8 is 32 zero bytes, for every key and each `B` other than `0`.
+  No theorem shows that `p - 1` is the u-coordinate of a point of the twist of order 4, and no theorem counts the points of either curve.
+  No other public statement changes.
+
+- In Lean, `Run.Honest.advanceSlotAcross_exists_ok` (new, `Consensus/Proofs/HonestRunSlotSteps.lean`) gives the slot step from the last state of an honest run that starts at a fork from Fulu on (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  An honest run is a run whose blocks are the honest block of the liveness model, `HonestBlock`, which carries no slashing and no request.
+  A proposer cannot always build such a block: from Electra a payload carries the requests that wait on the execution layer, as SOUNDNESS.md says.
+  `Run.Honest.advanceSlotAcross_exists_ok` takes the hypotheses of `advanceSlotAcross_exists_ok_of_run` without the limits on the blocks, the allowance and the epoch limit before Altair.
+  `Run.Honest.advanceSlotAcross_exists_ok_mainnet` (new, same file) states it on mainnet, where `chainConditions_mainnet` and `blockStep_covers_mainnet` give the conditions of the chain and the cover.
+  The mainnet form assumes a first epoch of the chain at most `2^40`, the facts of a chain at a first state from Fulu, the room for a block there, the signers, the draws, the sized state from Gloas, and the next slot within the 6500 epochs of the chain.
+  No theorem gives the facts of a chain at a state from Fulu.
+  `HonestBlock.blockBounded` (new, `Consensus/Proofs/HonestBlockLimits.lean`) shows that an honest block body is within limits that bound the Gwei of its deposits and allow `MAX_DEPOSITS` deposits and a load of twice that.
+  The bound on the Gwei of the deposits is an assumption before Fulu.
+  `HonestBlock.blockBounded_of_deposits` (new, same file) states the same from bounds on the Gwei and the count of the deposits of the block, and on the load of that count, or twice it from Electra.
+  `HonestBlock.blockBounded_of_fusaka` and `HonestBlock.blockSpend_eq_zero_of_fusaka` (new, same file) show that from Fulu an honest block is within any limits and spends nothing.
+  `HonestBlock.blockSlashingCount_eq_zero`, `HonestBlock.blockWithdrawalRequests_eq_nil` and `HonestBlock.blockRequestCount_eq_zero` (new, same file) state that an honest block names no slashed validator and carries no deposit, withdrawal or consolidation request, at every fork.
+  `HonestBlock.deposits_eq_empty_of_fusaka` (new, `Consensus/Proofs/HonestBlockInput.lean`), `HonestBlock.blockDepositCount_eq_zero_of_fusaka` and `HonestBlock.blockDepositAmount_eq_zero_of_fusaka` (new, `Consensus/Proofs/HonestBlockLimits.lean`) state that from Fulu an honest block carries no deposit.
+  The proof of the private `processBlock_honestBlock_of_attested` (`Consensus/Proofs/HonestBlock.lean`) now reads `HonestBlock.deposits_eq_empty_of_fusaka`.
+  `Run.Honest.blocksBounded` (new, `Consensus/Proofs/HonestRunSlotSteps.lean`) gives `Run.BlocksBounded` for an honest run, with the bound on the Gwei of the deposits assumed at each step, as a bound on `Step.spent`.
+  `Run.Honest.blocksBounded_of_fusaka` and `Run.Honest.spent_eq_zero_of_fusaka` (new, same file) give `Run.BlocksBounded` for any limits and `Run.spent` equal to zero, for an honest run that starts at a fork from Fulu on.
+  `Step.Honest.blockBounded_of_fusaka` and `Step.Honest.spent_eq_zero_of_fusaka` (new, same file) state the two facts for one step of an honest continuation from Fulu.
+  `Run.fork_le_of_contains` (new, `Consensus/Proofs/Transition/Trace.lean`) shows that each step of a run starts at the fork of the first state of the run or a later one.
+  It replaces the private `Run.contains_fork_ge` of `Consensus/Proofs/Transition/DepartureQueue/Window.lean`, and the proofs of the private `crossing_charges_split` and of `departure_charges_le_window_from_cap` (same file) now read it.
+  `Run.spent_eq_zero` (new, `Consensus/Proofs/Transition/Totality/ChainRun.lean`) shows that a run whose steps spend nothing spends nothing.
+  `ExecutionRequests.isEmpty_iff` (new, `Consensus/Proofs/Transition/ParentPayload.lean`) states that the requests of a payload are empty exactly when each of the five lists is empty.
+  The proofs of the private `processParentExecutionPayload_honest` (`Consensus/Proofs/HonestBlockInput.lean`) and `processParentExecutionPayload_fields` (`Consensus/Proofs/Transition/WithdrawalsPass.lean`) now read `ExecutionRequests.isEmpty_iff`.
+  `blockDepositCount_le` (new, `Consensus/Proofs/Transition/Totality/RegistryLoadBlock.lean`) bounds the deposits of the deposit contract that a block applies by `MAX_DEPOSITS`, and the proof of `blockLimits_mainnet_of_body` reads `blockDepositCount_le`.
+  No public statement changes.
+
 - In Lean, `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_signedSyncCalls_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds the probability that an aggregate, header, payload attestation or sync aggregate call of two runs wins at the oracle's hashes, in one deposit game, for one forger (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   It reads the calls among `DirectSafety.TwoRuns.signedSyncCalls` (new, same file), the signed and payload attestation calls with the sync aggregate calls from Altair.
   A sync aggregate call lists the keys of the members whose bit is set, and each count takes a key every time a call lists it.
@@ -113,9 +166,10 @@ Not yet released.
   `Signatures.fastAggregateVerify_of_keyScalar_sum_eq` (new, `Cryptography/Proofs/Bls/AggregatePerm.lean`) is a fact of EthLib's BLS check: fast aggregate verification that accepts some keys accepts any keys that each pass key validation and whose scalars have the same sum.
   `fastAggregateVerify_signers_of_syncParticipantPubkeys` and `syncAggregateVerify_signers_of_syncParticipantPubkeys` (both new, `Consensus/Proofs/Transition/SyncAggregateKeys.lean`) apply it to a committee whose aggregate key is the aggregate of its keys.
   Each of the BLS fast aggregate check and the sync check of BLS, when it accepts the keys that a sync check reads, accepts the keys of the members whose bit is set.
-  `syncAggregateVerify_of_ne_empty`, `mem_pubkeys_of_mem_map_filter_zip` and `map_filter_zip_eq_empty_of_syncParticipantPubkeys` (all new, `Consensus/Proofs/Transition/SyncAggregate.lean`) are their helpers.
-  With a key the sync check is the configured fast aggregate check, the key of a member whose bit is set is a key of the committee, and a sync check that reads no key has no bit set.
-  The proof of `syncParticipantPubkeys_mem_of_le_half` now reads the second helper, and its statement is unchanged.
+  `syncAggregateVerify_of_ne_empty` and `SyncCommittee.participantKeys_eq_empty_of_syncParticipantPubkeys` (both new, `Consensus/Proofs/Transition/SyncAggregate.lean`) are their first two helpers.
+  `SyncCommittee.mem_pubkeys_of_mem_participantKeys` (new, `Consensus/Proofs/Containers/SyncCommittee.lean`) is the third.
+  With a key the sync check is the configured fast aggregate check, a sync check that reads no key has no bit set, and the key of a member whose bit is set is a key of the committee.
+  The proof of `syncParticipantPubkeys_mem_of_le_half` now reads the third helper, and its statement is unchanged.
   `DirectSafety.syncAggregateChecks_aggregatePubkeys` (new, `Consensus/Proofs/DirectSafety/Signatures.lean`) states once that the committee of an accepted sync check of a run from genesis has the aggregate of its keys as its aggregate key.
   The proofs of `DirectSafety.syncAggregateChecks_keyScalar_sum` and `DirectSafety.syncAggregateChecks_represents` now read it, and their statements are unchanged.
   `DirectSafety.keyedCall` (new, same file) is the call of an aggregate check of given keys, and `DirectSafety.keyedCall_eq_some_iff` (new, same file) states its reads.
@@ -3365,6 +3419,27 @@ Not yet released.
   No other existing statement changes.
 
 ### Changes that break callers
+
+- In Lean, `SyncCommittee.participantKeys` now takes the bits of a sync aggregate, not the aggregate, and is defined in `Consensus/Containers/SyncCommittee.lean` ([#6083](https://github.com/ethereum/EthLib/pull/6083), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It returns the keys of the members whose bit is set, in committee order, as before.
+  `SyncCommittee.participantKeys_eq_filterMap_zip` (new, `Consensus/Proofs/Containers/SyncCommittee.lean`) proves that its value is the list of the old body, the bits zipped with the keys and kept on the bit.
+  To migrate, pass `aggregate.syncCommitteeBits` where the aggregate was passed.
+  Its body is now the keys zipped with the bits, filtered on the bit, so a proof that unfolded the old body rewrites with that lemma or goes through the lemmas below.
+  `validateLightClientUpdate` (`Consensus/LightClient/Sync.lean`) reads the definition.
+  So does the third case of `syncParticipantPubkeys` (`Consensus/Transition/SyncAggregate.lean`), which wrote the expression out.
+  `SyncCommittee.size_participantKeys` (now in `Consensus/Proofs/Containers/SyncCommittee.lean`) takes the bits and states the size as the count of set bits, which `SyncAggregate.participants` unfolds to.
+  `SyncCommittee.mem_participantKeys` (new in 0.4.0, now in the same file) takes the bits.
+  `SyncCommittee.participantKeys_sublist` (new, same file) shows that the keys are a sublist of the keys of the committee.
+  `length_filterMap_zip_bits` and `filterMap_zip_bits_sublist` (`Consensus/Proofs/LightClient/Authenticate.lean`) are removed: they stated the size and the sublist for the old body.
+  The statements and definitions of the light client that name the definition now pass `update.syncAggregate.syncCommitteeBits` where they passed the aggregate, with the same meaning.
+  They are `validateLightClientUpdate_proves`, `validateLightClientUpdate_signed` and `validateLightClientUpdate_signed_outside`, and, new in 0.4.0, `updateSignatureCall`, `validateLightClientUpdate_eq_ok_iff` and `Forgery.signers`.
+  The statements and definitions of the sync aggregate that wrote the expression out read the definition in place of it, with the same meaning.
+  They are new in 0.4.0: `syncParticipantPubkeys_eq_of_le_half`, `syncParticipantPubkeys_keyScalar_sum`, `syncParticipantPubkeys_represents`, `fastAggregateVerify_signers_of_syncParticipantPubkeys`, `syncAggregateVerify_signers_of_syncParticipantPubkeys`, `DirectSafety.syncAggregateCall`, `DirectSafety.syncAggregateCall_eq_some_iff`, `DirectSafety.syncAggregateChecks_keyScalar_sum` and `DirectSafety.syncAggregateChecks_represents`.
+
+- In Lean, `X25519.x25519_encodeUCoordinate` (`Cryptography/Proofs/X25519/Ladder.lean`) drops its premise that the u-coordinate of the point is not `0`.
+  Its conclusion is unchanged, and it now holds for every point of Curve25519.
+
+  Migration: omit the last argument of `x25519_encodeUCoordinate`.
 
 - In Lean, six public theorems of the KZG proofs are removed ([#6080](https://github.com/ethereum/EthLib/pull/6080), part of [#3635](https://github.com/ethereum/EthLib/issues/3635)).
   Each one restated an existing theorem under a second name.
