@@ -251,6 +251,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon)
+    -- From PQ the anchor store's justified checkpoint is at the upgrade epoch or later.
+    --
+    -- It discharges the six `preAnchor` premises of the skeleton below: no honest store's
+    -- justified checkpoint falls below the anchor's.
+    (upgraded : config.PQ_FORK_EPOCH ≤ anchor.justifiedCheckpoint.epoch)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)

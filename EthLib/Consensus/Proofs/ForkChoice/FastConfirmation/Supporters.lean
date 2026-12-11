@@ -223,7 +223,7 @@ theorem isAncestor_getHead_of_duty_support
     {root : Root} {head : ForkChoiceNode} {J : Set ValidatorIndex}
     [DecidablePred (· ∈ J)] (duty : ValidatorIndex → Prop) [DecidablePred duty]
     (within : state.RegistryWithinLimit) (lower : store.ParentsBelow)
-    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (viable : (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes)
     {block parent : BeaconBlock preset fork}

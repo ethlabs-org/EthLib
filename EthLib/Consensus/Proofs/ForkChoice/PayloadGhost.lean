@@ -1307,7 +1307,7 @@ Below each node from that start to the target, the child toward it outweighs eve
 theorem isAncestor_getHeadFrom_of_sibling_bound (lower : store.ParentsBelow)
     (gloas : .glamsterdam ≤ fork) {nodes : List ForkChoiceNode}
     (tree : store.getFilteredNodeTree config = .ok nodes)
-    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
     {start target : ForkChoiceNode} (targetIn : target ∈ nodes)
     (below : (nodeTree lower).Ancestor (some store.justifiedCheckpoint.root, none) start.toModel)
     (onPath : (nodeTree lower).Ancestor start.toModel target.toModel)

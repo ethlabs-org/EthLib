@@ -663,6 +663,12 @@ private theorem Store.Reachable.tracked
     obtain ⟨_, rfl⟩ := Store.onExecutionPayloadEnvelope_changes accepted
     exact ih.of_eq rfl rfl rfl rfl rfl rfl
 
+
+/-- A reachable store's justified checkpoint is at the anchor state's epoch or later. -/
+theorem Store.Reachable.justified_epoch_ge_anchor
+    (reachable : Store.Reachable config anchorState anchorBlock store) :
+    getCurrentEpoch anchorState ≤ store.justifiedCheckpoint.epoch := by
+  exact reachable.tracked.justified.epoch_le
 /-- In a reachable store, each unrealized justification comes from the state of its own block.
 
 It is the current justified checkpoint of that state after justification.
@@ -930,17 +936,10 @@ theorem Store.ForwardReachable.registriesWithinLimit_of_room {config : Config}
     (forward : Store.ForwardReachable config anchorState anchorBlock store)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     {horizon epoch : Epoch} (epochOk : store.getCurrentStoreEpoch config = .ok epoch)
-    (inHorizon : epoch ≤ horizon) (room : AnchorRegistryRoom preset anchorState horizon)
-    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch.
-    --
-    -- No state of the run bounds the registry of the state that read gives.
-    (preAnchor : .pq ≤ fork → store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
-      ∀ state : BeaconState preset fork,
-        store.getCheckpointState config store.justifiedCheckpoint = .ok state →
-        state.RegistryWithinLimit) :
+    (inHorizon : epoch ≤ horizon) (room : AnchorRegistryRoom preset anchorState horizon) :
     HeldRegistriesWithinLimit store ∧
     ∀ state : BeaconState preset fork,
-      store.getCheckpointState config store.justifiedCheckpoint = .ok state →
+      store.checkpointState store.justifiedCheckpoint = .ok state →
         state.RegistryWithinLimit := by
   -- The store's clock reads a slot, so slots have a positive duration.
   have slots : 0 < config.SLOT_DURATION_MS := by
@@ -959,15 +958,7 @@ theorem Store.ForwardReachable.registriesWithinLimit_of_room {config : Config}
   have blockLe := forward.blockState_epoch_le_current slots anchorSlot epochOk
   refine ⟨fun root state held => within state (UInt64.le_trans (blockLe root state held) inHorizon)
     (blockBound root state held), fun state stateOk => ?_⟩
-  by_cases remap : Fork.pq ≤ fork ∧ store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
-  · exact preAnchor remap.1 remap.2 state stateOk
-  have plain : store.checkpointState store.justifiedCheckpoint = .ok state := by
-    by_cases pq : Fork.pq ≤ fork
-    · rw [← Store.getCheckpointState_of_ge (fun lt => remap ⟨pq, lt⟩)]
-      exact stateOk
-    · rw [← Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)]
-      exact stateOk
-  have found := Store.checkpointState_ok_iff.mp plain
+  have found := Store.checkpointState_ok_iff.mp stateOk
   refine within state ?_ (checkpointBound _ state found)
   -- The justified state is a held block state, or that state processed to its epoch's start.
   obtain ⟨base, startSlot, baseHeld, startOk, kept⟩ :=

@@ -113,7 +113,7 @@ def SourceWindowReadsAbove (parentRoot : Root) (parent : BeaconBlock preset fork
     ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
     ((e.world k).state w).getCurrentSlot config = .ok current →
     addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok finish →
-    ((e.world k).state w).getCheckpointState config ((e.world k).state w).justifiedCheckpoint = .ok state →
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state first finish =
       .ok maximum →
     ∃ sourceMaximum,
@@ -219,7 +219,7 @@ def WindowMarginDriftNear (parentRoot : Root) (parent : BeaconBlock preset fork)
     ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
       checkpoint.epoch = .ok checkpoint.root →
     addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok finish →
-    ((e.world k).state w).getCheckpointState config ((e.world k).state w).justifiedCheckpoint = .ok state →
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     computeProposerScore config state = .ok score →
     computeProposerScore config source = .ok sourceScore →
     ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state first finish =
@@ -317,7 +317,7 @@ def ActiveStakeAtMost (cap : Nat) (state : BeaconState preset fork) : Prop :=
 /-- Every honest checkpoint state read before the deadline has active stake at most the cap. -/
 def CheckpointStakeCeiling (cap last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k checkpoint state, (e.world k).time ≤ last →
-    ((e.world k).state w).getCheckpointState config checkpoint = .ok state →
+    ((e.world k).state w).checkpointState checkpoint = .ok state →
     ActiveStakeAtMost cap state
 
 /-! ## From Gloas: honest registries stay within the limit -/
@@ -329,8 +329,8 @@ def HonestRegistriesWithinLimit (last : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
     HeldRegistriesWithinLimit ((e.world k).state w) ∧
     ∀ state : BeaconState preset fork,
-      ((e.world k).state w).getCheckpointState config
-        ((e.world k).state w).justifiedCheckpoint = .ok state → state.RegistryWithinLimit
+      ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
+        .ok state → state.RegistryWithinLimit
 
 /-- Honest registries stay within the limit at every fork when they do from Gloas.
 
@@ -354,16 +354,7 @@ theorem Execution.honestRegistries_of_room (slots : 0 < config.SLOT_DURATION_MS)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (sound : Invariant anchorState) {horizon : Epoch} {last : ℕ}
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
-    (room : AnchorRegistryRoom preset anchorState horizon)
-    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch.
-    --
-    -- No state of the run bounds the registry of the state that read gives.
-    (preAnchor : .pq ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
-      ((e.world k).state w).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
-      ∀ state : BeaconState preset fork,
-        ((e.world k).state w).getCheckpointState config
-          ((e.world k).state w).justifiedCheckpoint = .ok state →
-        state.RegistryWithinLimit) :
+    (room : AnchorRegistryRoom preset anchorState horizon) :
     HonestRegistriesWithinLimit (e := e) last := by
   intro w member k time
   have forward := e.forwardReachable
@@ -375,13 +366,7 @@ theorem Execution.honestRegistries_of_room (slots : 0 < config.SLOT_DURATION_MS)
     simp [Store.getCurrentStoreEpoch, currentOk, bind, Except.bind, pure, Except.pure]
   have inHorizon : computeEpochAtSlot preset current ≤ horizon :=
     bounded w member k _ time epochOk
-  by_cases remap : Fork.pq ≤ fork ∧
-    ((e.world k).state w).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
-  · exact ⟨fun root held => (forward.registriesWithinLimit_of_room gloas sound anchorSlot
-      epochOk inHorizon room (fun pq lt => preAnchor pq w member k time lt)).1 root held,
-      fun state read => preAnchor remap.1 w member k time remap.2 state read⟩
-  · exact forward.registriesWithinLimit_of_room gloas sound anchorSlot epochOk inHorizon room
-      (fun pq lt => absurd (⟨pq, lt⟩ : Fork.pq ≤ fork ∧ _) remap)
+  exact forward.registriesWithinLimit_of_room gloas sound anchorSlot epochOk inHorizon room
 
 variable [DecidablePred (· ∈ J)]
 
@@ -686,7 +671,7 @@ def LateDutyMajority (parentEpoch : Epoch) (first last : Nat) : Prop :=
     UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
     parentEpoch.toNat + 2 < epoch.toNat →
-    ((e.world k).state w).getCheckpointState config ((e.world k).state w).justifiedCheckpoint = .ok state →
+    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     LateMargin preset config genesisTimeMs assignment J first (e.world k).time
       ((e.world k).state w) state (((e.world k).state w).boostScore config)
 

@@ -63,6 +63,13 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
     {checkpoint : Checkpoint}
     (sourceOk : ((e.world n).state u).getCheckpointState config checkpoint = .ok source)
+    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No held state of the run bounds the registry or the slashed flags of the state that
+    -- read gives.
+    (preAnchor : .pq ≤ fork → checkpoint.epoch < config.PQ_FORK_EPOCH →
+      source.RegistryWithinLimit ∧
+      (∀ v ∈ J, (slashedFlagAt source (UInt64.toNat v)).getD false = false))
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
@@ -166,7 +173,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
   have sourceResult := (e.source_surplus_or_historical_evidence_with sync slots positive
     minLookahead maxLookahead ring admitted half votes fits prompt windows anchored sound
     anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
-    parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
+    parentOk sourceOk preAnchor boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk
+    registry
     aligned increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve
     bounded roots unslashed ceiling parameters genesis pre heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
@@ -226,6 +234,13 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (parentOk : ((e.world n).state u).block block.parentRoot = .ok parent)
     {checkpoint : Checkpoint}
     (sourceOk : ((e.world n).state u).getCheckpointState config checkpoint = .ok source)
+    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch.
+    --
+    -- No held state of the run bounds the registry or the slashed flags of the state that
+    -- read gives.
+    (preAnchor : .pq ≤ fork → checkpoint.epoch < config.PQ_FORK_EPOCH →
+      source.RegistryWithinLimit ∧
+      (∀ v ∈ J, (slashedFlagAt source (UInt64.toNat v)).getD false = false))
     (boostOk : computeProposerScore config source = .ok boost)
     (firstOk : addChecked parent.slot 1 = .ok first) (lastOk : subChecked slot 1 = .ok last)
     (beforeOk : subChecked block.slot 1 = .ok beforeBlock)
@@ -322,9 +337,9 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
   exact (e.isAncestor_getHead_of_historical_anchor_with sync slots positive minLookahead
     maxLookahead ring admitted half votes fits prompt windows membership anchored sound
     anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
-    parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
-    aligned increment supportOk discountOk adversaryOk (by omega) callerTime sourceReads drift
-    reads
+    parentOk sourceOk preAnchor boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk
+    registry aligned increment supportOk discountOk adversaryOk (by omega) callerTime sourceReads
+    drift reads
     reserve bounded roots unslashed ceiling parameters genesis pre
     heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk

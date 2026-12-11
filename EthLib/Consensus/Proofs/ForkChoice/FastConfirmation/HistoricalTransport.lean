@@ -2007,7 +2007,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     {current first finish shortLast : Slot} {epoch : Epoch}
     {members participants : Std.TreeSet ValidatorIndex} {nodes : List ForkChoiceNode}
     (headRead : ((e.world n).state u).getHead config = .ok head)
-    (stateRead : ((e.world n).state u).getCheckpointState config
+    (stateRead : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world n).state u).getFilteredNodeTree config = .ok nodes)
     (found : ((e.world n).state u).blocks[root]? = some block)
@@ -2059,7 +2059,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
         {v ∈ ((e.world n).state u).parentVotersOf source participants block parent | v ∈ J}))
     (scoreOk : computeProposerScore config state = .ok (score : Gwei))
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
-      ∀ state : BeaconState preset fork, ((e.world k).state w).getCheckpointState config
+      ∀ state : BeaconState preset fork, ((e.world k).state w).checkpointState
         ((e.world k).state w).justifiedCheckpoint = .ok state → state.RegistryWithinLimit) :
     ((e.world n).state u).isAncestor head ⟨root, .pending⟩ = .ok true ∨
     HonestCollision (e := e) last := by
@@ -2475,7 +2475,7 @@ private theorem registry_of_justified_window {anchor : Store preset fork}
     {head : ForkChoiceNode} {state : BeaconState preset fork}
     {first finish : Slot} {members : Std.TreeSet ValidatorIndex}
     (same : head.root = ((e.world n).state u).justifiedCheckpoint.root)
-    (cached : ((e.world n).state u).getCheckpointState config
+    (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first finish =
       .ok members) :
@@ -2511,7 +2511,7 @@ private theorem registry_of_genesis_window {anchor : Store preset fork}
     (unknown : ((e.world n).state u).blocks[anchorBlock.parentRoot]? = none)
     (headFound : ((e.world n).state u).blocks[head.root]? = some headBlock)
     (headStateFound : ((e.world n).state u).blockStates[head.root]? = some headState)
-    (cached : ((e.world n).state u).getCheckpointState config
+    (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
@@ -2571,7 +2571,7 @@ private theorem registry_of_nongenesis_window {anchor : Store preset fork}
     (parentFound : ((e.world n).state u).blocks[parentRoot]? = some parent)
     (unknown : ((e.world n).state u).blocks[anchorBlock.parentRoot]? = none)
     (parentNext : addChecked parent.slot 1 = .ok first)
-    (cached : ((e.world n).state u).getCheckpointState config
+    (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
@@ -2659,7 +2659,7 @@ private theorem registry_of_head_window {anchor : Store preset fork}
     (unknown : ((e.world n).state u).blocks[anchorBlock.parentRoot]? = none)
     (parentNext : addChecked parent.slot 1 = .ok first)
     (headRead : ((e.world n).state u).getHead config = .ok head)
-    (cached : ((e.world n).state u).getCheckpointState config
+    (cached : ((e.world n).state u).checkpointState
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
@@ -2787,7 +2787,7 @@ public theorem receiver_fullMaximum_of_head_window_of_read {anchor : Store prese
     (parentSafe : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (headOk : ((e.world k).state w).getHead config = .ok head)
-    (cached : ((e.world k).state w).getCheckpointState config
+    (cached : ((e.world k).state w).checkpointState
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
     (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
@@ -2859,7 +2859,7 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (parentSafe : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (headOk : ((e.world k).state w).getHead config = .ok head)
-    (cached : ((e.world k).state w).getCheckpointState config
+    (cached : ((e.world k).state w).checkpointState
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
     (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
@@ -2905,7 +2905,7 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
     (parentSafe : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (headOk : ((e.world k).state w).getHead config = .ok head)
-    (cached : ((e.world k).state w).getCheckpointState config
+    (cached : ((e.world k).state w).checkpointState
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
     (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
