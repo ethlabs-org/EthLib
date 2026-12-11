@@ -8,13 +8,11 @@ public import EthLib.Cryptography.Hash.Keccak
 /-!
 # `Consensus.DepositPubkey`
 
-The ring [PQ beacon chain] names an XMSS public key in a 48-byte key field.
+The ring's PQ beacon chain names an XMSS public key in a 48-byte key field.
 
 It derives a key and a VRF root from a BLS public key.
 
 The input is 48 raw bytes, not a BLS key: it can also name an XMSS key.
-
-[PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/beacon-chain.md#new-compute_deposit_pubkey
 -/
 
 @[expose] public section
