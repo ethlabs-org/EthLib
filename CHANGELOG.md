@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.aggregateCallList` (new, `Consensus/Proofs/DirectSafety/AttestationCalls.lean`) lists the aggregate calls of a run by replaying each of its blocks up to its operations (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Run.mem_aggregateCallList` (new, same file) shows that each aggregate call of the run is in the list, so the aggregate calls of a run are finite.
+  `Run.length_aggregateCallList_le` (new, same file) bounds the list by `Preset.largestAggregateCallsPerBlock` calls for each block of the run.
+  `Run.keyCount_aggregateCallList_le` (new, same file) bounds the keys of its calls by `Preset.largestAttesters` for each call, counting each key every time a call lists it.
+  `DirectSafety.twoRunsAggregateAnyFailProbability_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgeryStep.lean`) discharges the list premise of the any-call bound with that list.
+  It assumes a bound `B` on the blocks of the forger's two runs, the blocks of the shared run counting once in each run.
+  `foldlMCollect` (new, `Base/Proofs/MapM.lean`) collects a value at each state that a fold visits, and stops after the first step that fails.
+  No existing statement changes.
+
 - In Lean, every removal of an invalid payload from the fork choice store that succeeds keeps linked bids, with no other premise (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Store.LinkedBids.removeBlocks`, `Store.LinkedBids.removeDescendants`, `Store.LinkedBids.removeFullDescendants` (from Gloas) and `Store.LinkedBids.onInvalidPayload` (all new, `Consensus/Proofs/ForkChoice/Optimistic.lean`) state it for each removal.
   Linked bids constrain only blocks from Gloas, so before Gloas every store has them.
