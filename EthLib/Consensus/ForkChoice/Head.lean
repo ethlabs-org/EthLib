@@ -203,11 +203,13 @@ From PQ a checkpoint from before the upgrade is read at the upgrade epoch.
 
 The state of its block is advanced to the start of the upgrade epoch and read there.
 
-The advance crosses the upgrade inside `process_slots`.
+The advance processes slots of the store's one fork, and performs no Heze to PQ migration.
 
-The remap goes through `storeTargetCheckpointState`, whose state the model does not keep.
+The remap goes through `storeTargetCheckpointState` and discards the store that it returns.
 
-A read that needs it again computes it again, and the two give the same state.
+So the read caches nothing, and from the upgrade epoch on it only looks the checkpoint up.
+
+Two reads of the same key, from the same block state, with the same checks, give the same state.
 
 The slots it processes run with the real verifiers, as `getPulledUpHeadState` does.
 
