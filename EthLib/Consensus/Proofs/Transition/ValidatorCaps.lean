@@ -58,8 +58,9 @@ private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
 
 /-- The upgrade to PQ keeps `CapsRise` without the registrations of the Heze state.
 
-A merged source may take the upgrade epoch as its exit. That epoch is not `FAR`: a successful
-upgrade computes the first exit epoch after it, which fits 64 bits. -/
+A merged source may take the upgrade epoch as its exit.
+
+That epoch is not `FAR`: a successful upgrade writes the set of the epoch after it. -/
 private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (ok : upgradeToPq config pre = .ok post) : CapsRise pre post := by
@@ -67,13 +68,12 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
   have keeps := mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
-  -- The upgrade restarts the queues at an exit epoch after the upgrade epoch, so that is not FAR.
+  -- The upgrade writes the set of the epoch after its own, so the upgrade epoch is not FAR.
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    obtain ⟨_, _, first, -⟩ := upgradeToPq_departureQueues ok
-    have fits := (computeActivationExitEpoch_ok_iff.mp first).1
+    have fits := upgradeToPq_epoch_lt ok
     intro far
     rw [far] at fits
-    exact absurd fits (by change ¬ 18446744073709551615 + 1 + _ < _; omega)
+    exact absurd fits (by change ¬ 18446744073709551615 + 1 < _; omega)
   intro i v found
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read

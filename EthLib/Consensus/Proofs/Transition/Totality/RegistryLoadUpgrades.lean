@@ -356,18 +356,19 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
 
 /-- The upgrade to PQ keeps the size of the registry and of the queue of pending deposits.
 
-The consolidation merge writes the validators, balances, registrations and two other queues; the
-merged upgrade carries the deposit queue; the restart writes only the departure queues. -/
+The consolidation merge writes the validators, balances, registrations and two other queues.
+
+The merged upgrade keeps the count of pending deposits. -/
 private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
   -- The registry is the computed one, of the same size as before the merge.
   have size := upgradeToPq_validators_size computed
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged computed
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
   have pending : (after.pendingDeposits (by decide)).data.size =
       (pre.pendingDeposits (by decide)).data.size := by
     obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    subst midPost
     -- The merged upgrade carries the queue; the sets and the lookahead do not touch it.
     unfold upgradeToPqMerged at upgraded
     obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -386,7 +387,7 @@ private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     subst upgraded
     rw [liftAccessor, mapError_ok_iff] at setsOk
     rw [upgradeAttestingSets_frame setsOk]
-    rfl
+    exact computePendingDeposits_size _ _
   unfold registryLoad
   rw [dite_eq_left (by decide), dite_eq_left (by decide), pending, size]
 

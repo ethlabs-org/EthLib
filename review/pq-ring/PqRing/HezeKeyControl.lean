@@ -32,12 +32,19 @@ one branch and key B on the other, while both share the finalized checkpoint at 
 (`heze_keys_split`). At the ring pin 0272625d3 the candidate check reads only activity and
 slashing (53bf6bfad); fa80959a1's `has_finalized_registration` would also pass, with eligibility 0.
 
-The upgrade is EthLib's `upgradeToPq` at the ring mirror. Its success is proved from
-`upgradeToPq_exists_ok` (`Totality.UpgradeNext`), which computes the attesting sets of epochs 10
-and 11 from `AttestingSetFits` on the minimal preset; `upgradeAttestingSets_ok` applies it to the
-common state. At the same upgrade epoch the sets read only the registry and the mixes (`computeUpgradeAttestingSet_eq`),
-which the kernel evaluates on the common state. The departure queues restart because the merged
-upgrade holds the set of its epoch (`ringHolds_of_upgradeToPqMerged`, `restart_ok`).
+The upgrade is EthLib's `upgradeToPq` at the ring mirror.
+
+Its success is proved from `upgradeToPq_exists_ok` (`Totality.UpgradeNext`).
+
+That computes the attesting sets of epochs 10 and 11 from `AttestingSetFits` on the minimal preset.
+
+`upgradeAttestingSets_ok` applies it to the common state.
+
+At the same upgrade epoch the sets read only the registry and the mixes.
+
+The kernel evaluates them on the common state (`computeUpgradeAttestingSet_eq`).
+
+The upgrade carries the departure queues (spec 1747ff569), so it needs no churn of its own.
 
 **The caveat this control supports (option (a), #13 r586).** Key agreement holds from the first
 PQ-era finalized checkpoint on. The exposed tail is the Heze registrations written or rewritten
@@ -335,8 +342,7 @@ theorem computeValidators_eq {key : Vector UInt8 72}
     have long : (registryWith key).size = 2 := rfl
     rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
 
-/-- The merged upgrade holds the window of its epoch, as the upgrade to PQ does
-(`RingHolds.of_upgradeToPq`, before the restart). -/
+/-- The merged upgrade holds the window of its epoch, as `RingHolds.of_upgradeToPq` does. -/
 theorem ringHolds_of_upgradeToPqMerged {pre : BeaconState Preset.minimal .hegota}
     {mid : BeaconState Preset.minimal .pq} (ok : upgradeToPqMerged config pre = .ok mid) :
     RingHolds mid (getCurrentEpoch mid).toNat := by
@@ -359,59 +365,6 @@ theorem ringHolds_of_upgradeToPqMerged {pre : BeaconState Preset.minimal .hegota
   obtain ⟨versions, slot, hold⟩ := RingHolds.of_upgradeAttestingSets rfl setsOk (fun _ => rfl)
   refine RingHolds.window_eq ?_ (hold.of_setsKept .of_eq)
   simp only [getCurrentEpoch, slot]
-
-/-- The departure queues restart after the merged upgrade of `hezeWith key`. -/
-theorem restart_ok {key : Vector UInt8 72}
-    (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
-    (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
-    (data : upgradeValidatorRegistrations (hezeWith key) = #[⟨0, signerKey⟩, ⟨1, key⟩])
-    {mid : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPqMerged config (hezeWith key) = .ok mid) :
-    ∃ post, restartDepartureQueues config mid = .ok post := by
-  obtain ⟨_, _, computed, -, -, -, slot, -⟩ := upgradeToPqMerged_steps ok
-  have validators := computeValidators_eq registered₀ registered₁ data computed
-  have wellFormed := upgradeToPqMerged_attestingSetsWellFormed ok
-  have hold := ringHolds_of_upgradeToPqMerged ok
-  have epoch : getCurrentEpoch mid = 10 := by
-    unfold getCurrentEpoch
-    rw [slot]
-    show computeEpochAtSlot _ 80 = 10
-    rfl
-  have first : liftAccessor (liftArith (computeActivationExitEpoch Preset.minimal (10 : Epoch))) =
-      (.ok 15 : Except TransitionError Epoch) := by with_unfolding_all rfl
-  -- Since spec 8044f5612 only the exit queue restarts.
-  let queued : BeaconState Preset.minimal .pq := { mid with
-    exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => 15 }
-  obtain ⟨total, totalOk, -⟩ := getTotalActiveBalance_exists_ok (state := queued)
-    (by
-      show mid.validators.data.size ≤ _
-      rw [validators, registryWith_size]
-      decide)
-    (by
-      show (mid.validators.data.toList.map (·.effectiveBalance.toNat)).sum < _
-      -- The upgrade writes only keys, so the balances are those of the common state.
-      rw [validators, registryWith_toList]
-      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-        upgradePqKeys_effectiveBalance]
-      decide +kernel)
-    wellFormed.inRange
-    (by
-      show AttestingSetHeld mid (getCurrentEpoch mid)
-      exact hold.held_current)
-  have exitQ : ¬ config.CHURN_LIMIT_QUOTIENT_GLOAS = 0 := by decide
-  have exitOk : ∃ x, getExitChurnLimit config queued = .ok x := by
-    unfold getExitChurnLimit
-    simp only [totalOk, bind, Except.bind, liftArith, divChecked, exitQ, ↓reduceIte,
-      Except.mapError, pure, Except.pure]
-    exact ⟨_, rfl⟩
-  obtain ⟨exit, exitEq⟩ := exitOk
-  unfold restartDepartureQueues
-  rw [epoch]
-  simp only [first, bind, Except.bind]
-  simp only [liftAccessor, Except.mapError]
-  -- Since spec 8044f5612 the consolidation queue is carried, so only the exit churn is read.
-  rw [show getExitChurnLimit config _ = _ from exitEq]
-  exact ⟨_, rfl⟩
 
 /-- The upgrade to PQ of `hezeWith key` succeeds when the merge keeps it and both validators are
 registered.
@@ -436,7 +389,7 @@ theorem upgrade_ok {key : Vector UInt8 72}
     (show heze.balances.data.size = heze.validators.data.size from rfl) (show heze.validators.data.size ≤ 2 ^ 64 by decide)
     inRegistry (show 2 * balanceSum heze < 2 ^ 64 by decide +kernel)
     (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide)
-    (by rw [epoch]; decide) (by decide +kernel) (by decide) ?_ ?_
+    (by rw [epoch]; decide) (by decide +kernel) (by decide) ?_
   · intro m mergeOk
     rw [merged, Except.ok.injEq] at mergeOk
     subst mergeOk
@@ -472,10 +425,6 @@ theorem upgrade_ok {key : Vector UInt8 72}
           by rw [upgradePqKeys_effectiveBalance]; decide⟩ few⟩
       have cases : offset = 0 ∨ offset = 1 := by omega
       rcases cases with rfl | rfl <;> decide +kernel
-  · intro m mid mergeOk upgraded
-    rw [merged, Except.ok.injEq] at mergeOk
-    subst mergeOk
-    exact restart_ok registered₀ registered₁ data upgraded
 
 theorem upgrade_okA : ∃ post, upgradeToPq config (hezeWith keyA) = .ok post :=
   upgrade_ok mergeA (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
@@ -494,10 +443,10 @@ theorem candidate_after_upgrade {key : Vector UInt8 72}
     keyOf post 1 = some key ∧ post.finalizedCheckpoint = heze.finalizedCheckpoint ∧
       ∀ e ∈ [(10 : Epoch), 11], getAttestingCandidates post e = .ok [0, 1] := by
   obtain ⟨-, finalized⟩ := upgradeToPq_carries ok
-  obtain ⟨m, mid, mergeOk, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, mergeOk, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merged, Except.ok.injEq] at mergeOk
   subst mergeOk
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  subst midPost
   obtain ⟨_, _, computed, -⟩ := upgradeToPqMerged_steps upgraded
   have registry := computeValidators_eq registered₀ registered₁ data computed
   refine ⟨?_, finalized, fun e member => ?_⟩

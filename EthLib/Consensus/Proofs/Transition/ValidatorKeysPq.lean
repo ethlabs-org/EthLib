@@ -172,7 +172,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (distinct : PubkeysDistinct pre) (keys : PqKeysDistinct pre (by decide)) :
     PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   -- The merge keeps the key at every position.
   have positions := mergeConsolidationRegistrations_positions merge
   have sameKeys : validatorKeys merged = validatorKeys pre := by
@@ -191,7 +191,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
     unfold PubkeysDistinct
     rw [sameKeys]
     exact distinct
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  subst midPost
   rcases upgradeToPqMerged_pubkeysDistinct upgraded mergedDistinct regs with done | collision
   · exact .inl done
   · exact .inr (sameKeys ▸ collision)
@@ -345,5 +345,40 @@ theorem Run.pubkeysDistinct_of_noLegacyKeyCollision {g a : ForkedBeaconState pre
     (run : Run config checks g a) (genesis : Genesis config checks g)
     (clear : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
   (run.pubkeysDistinct_or_legacyKeyCollision genesis).resolve_right clear
+
+/-- **A pending deposit for a validator still tops it up after the upgrade.**
+
+Take a pending deposit of the merged Heze state whose key is first held by validator `position`.
+
+After the upgrade the deposit at the same place keeps its amount.
+
+Its key is the request form of that validator's XMSS key.
+
+If the keys after the upgrade are distinct, `position` is the first validator with that key.
+
+So `applyPendingDeposit` adds the amount to `position`, not to a new legacy validator. -/
+theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToPqMerged config pre = .ok post) (distinct : PubkeysDistinct post)
+    {index position : Nat} {deposit : PendingDeposit}
+    (queued : (pre.pendingDeposits (by decide)).data[index]? = some deposit)
+    (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
+    ∃ after : PendingDeposit, (post.pendingDeposits (by decide)).data[index]? = some after ∧
+      after.amount = deposit.amount ∧
+      post.validators.data.findIdx? (·.pubkey == after.pubkey) = some position := by
+  have size := (computeValidators_spec (upgradeToPqMerged_validators ok)).1
+  obtain ⟨inPre, -, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
+  have inside : position < post.validators.data.size := size ▸ inPre
+  refine ⟨{ deposit with pubkey := requestPubkey post.validators.data[position].xmssPubkey },
+    ?_, rfl, ?_⟩
+  · rw [upgradeToPqMerged_pendingDeposits ok]
+    simp only [computePendingDeposits, Array.getElem?_map, queued, Option.map_some, first,
+      Array.getElem?_eq_getElem inside]
+  · rw [← upgradeToPqMerged_pubkey ok inside]
+    refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩
+    -- Distinct keys put the key at one position only.
+    have equal := distinct.index_eq (Array.getElem?_eq_getElem (Nat.lt_trans before inside))
+      (Array.getElem?_eq_getElem inside) (by simpa using same)
+    omega
 
 end EthLib.Consensus

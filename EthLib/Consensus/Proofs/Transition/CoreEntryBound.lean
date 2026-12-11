@@ -171,8 +171,8 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
     CoreEntryWithin post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨merged, -, mid, upgraded, restarted⟩ := ok
-  have held : CoreEntryWithin mid := by
+  obtain ⟨merged, -, upgraded⟩ := ok
+  have held : CoreEntryWithin post := by
     unfold upgradeToPqMerged at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -214,9 +214,6 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
     show (sets.coreEntryBalance pq).toNat ≤ _
     rw [kept]
     exact Nat.zero_le _
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
   exact held
 
 

@@ -221,6 +221,28 @@ def upgradeAttestingSets (config : Config) (post : BeaconState preset .pq) :
   let post ← writeUpgradePreviousSet post
   [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post
 
+/-- PQ `compute_pending_deposits`, at spec [1747ff569]: the pending deposits after the upgrade.
+
+A deposit for a validator of the Heze state names that validator's XMSS key in request form.
+
+Any other deposit keeps its key.
+
+`validators` are the validators after the upgrade, in the order of `pre`'s registry.
+
+[1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_pending_deposits
+-/
+def computePendingDeposits (pre : BeaconState preset .hegota) (validators : Array Validator) :
+    Array PendingDeposit :=
+  (pre.pendingDeposits (by decide)).data.map fun deposit =>
+    -- `validator_pubkeys.index(deposit.pubkey)`: the first validator with the key.
+    match pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+    | some index =>
+      match validators[index]? with
+      -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
+      | some validator => { deposit with pubkey := requestPubkey validator.xmssPubkey }
+      | none => deposit
+    | none => deposit
+
 /-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
 assignments in registry order.
 
@@ -280,7 +302,8 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
     earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
-    pendingDeposits := fun _ => carryList (by decide) (pre.pendingDeposits (by decide))
+    pendingDeposits := fun _ =>
+      ⟨computePendingDeposits pre validators, fun before => absurd before (by decide)⟩
     pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
     pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
     -- The lookahead is drawn below, on the upgraded registry.
@@ -307,27 +330,16 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
 
-/-- The exit queue of the PQ state starts again, as at the Electra upgrade.
+/-- Upgrade a Heze state at the PQ boundary.
 
-At spec 8044f5612 (fork.md, `upgrade_to_pq`) the earliest exit epoch is the first exit epoch.
+It merges the consolidation entries into their targets (spec fa80959a1, fork.md :145–206).
 
-The exit balance to consume becomes the exit churn limit of the PQ state.
+Then it upgrades the merged state.
 
-The consolidation queue is carried from the Heze state, as in EIP-8530. -/
-def restartDepartureQueues (config : Config) (post : BeaconState preset .pq) :
-    Except TransitionError (BeaconState preset .pq) := do
-  -- `compute_activation_exit_epoch(epoch)`, for the epoch of the upgrade.
-  let first ← liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch post)))
-  let post := { post with exitBalanceToConsume := fun _ => 0, earliestExitEpoch := fun _ => first }
-  -- The churn limit reads the registry of the PQ state, not the queue.
-  let exit ← liftAccessor (getExitChurnLimit config post)
-  return { post with exitBalanceToConsume := fun _ => exit }
-
-/-- Upgrade a Heze state at the PQ boundary: merge the consolidation entries into their targets
-(spec fa80959a1, fork.md :145–206), upgrade the merged state, then restart the exit queue. -/
+From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let merged ← liftAccessor (mergeConsolidationRegistrations pre)
-  restartDepartureQueues config (← upgradeToPqMerged config merged)
+  upgradeToPqMerged config merged
 
 end EthLib.Consensus

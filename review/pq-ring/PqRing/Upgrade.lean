@@ -537,15 +537,16 @@ theorem upgrade_depositKey {config : Config} {rc : RingConfig}
   rw [found]
   rfl
 
-/-- EthLib's main-line `upgradeToPq` (merge, merged upgrade, queue restart) carries the key
-entries and the finalized checkpoint, as the ring's does. `HezeKeyControl` reads it. -/
+/-- EthLib's `upgradeToPq` carries the key entries and the finalized checkpoint, as the ring's does.
+
+`HezeKeyControl` reads it. -/
 theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (post.validatorPqRegistrations (by decide)).data =
         (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData) ∧
       post.finalizedCheckpoint = pre.finalizedCheckpoint := by
-  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
+  subst midPost
   obtain ⟨regs, finalized, -⟩ := upgradeToPqMerged_carries midOk
   obtain ⟨mregs, mfinalized, -⟩ := mergeConsolidationRegistrations_spec mergedOk
   exact ⟨regs.trans mregs, finalized.trans mfinalized⟩

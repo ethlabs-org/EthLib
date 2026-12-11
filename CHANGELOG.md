@@ -2212,6 +2212,12 @@ Not yet released.
   The `_of_lt_pq` and `_of_beforePq` forms keep the old statements.
 - In Lean, `Store.Reachable.finalized_ancestor_or_accountable` and the fast-confirmation headlines `Execution.rootViable_of_checked_call`, `Execution.observedRestart_covers_or_evidence`, `Execution.finalized_ancestor_of_heads_or_evidence`, `Execution.rootInFilteredTree_of_checked_or_evidence`, `Execution.honestTargetVotes_signed_of_checked_or_evidence` and `Execution.mem_supportersOf_of_duty_epoch_or_accountable` add the alternative `LegacyKeyCollision pre.legacyKeys`.
   The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`; `NoLegacyKeyCollision.of_lt_pq` gives it before PQ.
+- In Lean, the upgrade to PQ carries the exit and consolidation queues of the Heze state and rewrites the keys of pending deposits with `computePendingDeposits` (ring `pq-orbit` `1747ff569`).
+  `restartDepartureQueues` is removed, and `upgradeToPq_merged` ends with `mid = post`.
+  `upgradeToPq_departureQueues` (now in `Consensus/Proofs/Transition/UpgradeMergeFacts.lean`) states that each queue field equals that of the Heze state.
+  `Run.departureCallTraces_seats` states the carried exit queue in place of the restarted one.
+  `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeObligations.of_run` drop their restart premises.
+  `upgradeToPqMerged_pendingDeposit_topUp` shows that a pending top-up still tops up its validator after the upgrade.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

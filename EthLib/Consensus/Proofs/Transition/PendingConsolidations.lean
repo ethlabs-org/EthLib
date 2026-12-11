@@ -1749,13 +1749,13 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
       (∀ i, g i = i ∨ ((g i).toNat < pre.validators.data.size ∧
         ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = g i)) ∧
       post.slot = pre.slot ∧ post.validators.data.size = pre.validators.data.size := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   obtain ⟨g, queue, moved⟩ := mergeConsolidationRegistrations_retarget merge
   have slot : mid.slot = pre.slot := (upgradeToPqMerged_builderFields upgraded).1.trans
     (mergeConsolidationRegistrations_frame merge).1
   refine ⟨g, ?_, moved, ?_, upgradeToPq_validators_size ok⟩
   · rw [← queue]
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    subst midPost
     unfold upgradeToPqMerged at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -1774,7 +1774,7 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
     rw [liftAccessor, mapError_ok_iff] at setsOk
     rw [upgradeAttestingSets_frame setsOk]
     rfl
-  · obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  · subst midPost
     exact slot
 
 /-- The PQ upgrade carries the earliest consolidation epoch (r808): only the exit queue restarts.
@@ -1783,11 +1783,9 @@ The merge writes neither queue epoch. -/
 private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
+  subst midPost
   obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, rfl⟩ := restarted
   unfold upgradeToPqMerged at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded

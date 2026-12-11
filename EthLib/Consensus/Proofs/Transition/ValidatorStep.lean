@@ -5424,13 +5424,13 @@ private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
   exact (mergeCap_capBound caps keep credentials effective).2
     (capped _ (Array.getElem_mem inPre))
 
-/-- A successful upgrade to PQ computes the activation epoch of the epoch before it, so that
-epoch is not `FAR_FUTURE_EPOCH` (r807). -/
+/-- A successful upgrade to PQ is not at `FAR_FUTURE_EPOCH` (r807).
+
+It writes the set of the epoch after its own. -/
 private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-  obtain ⟨_, _, computed, -⟩ := upgradeToPq_departureQueues ok
-  have fits := (computeActivationExitEpoch_ok_iff.mp computed).1
+  have fits := upgradeToPq_epoch_lt ok
   intro same
   have value := congrArg UInt64.toNat same
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl

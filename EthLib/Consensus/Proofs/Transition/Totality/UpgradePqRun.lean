@@ -11,9 +11,9 @@ import Std.Data.TreeSet.Lemmas
 /-!
 # Proofs: the upgrade to PQ succeeds on a run
 
-`upgradeToPq_exists_ok_of_run` leaves four obligations of the upgrade (`PqUpgradeObligations`).
+`upgradeToPq_exists_ok_of_run` leaves three obligations of the upgrade (`PqUpgradeObligations`).
 
-This file proves three of them from facts that a run already has.
+This file proves two of them from facts that a run already has.
 
 - Each nonzero pending payment of the merged state names a builder.
   The merge keeps the payments and the builders.
@@ -22,10 +22,8 @@ This file proves three of them from facts that a run already has.
   A builder with a positive balance is in the registry.
 - The payment quorum of the merged state is computed.
   The merge keeps the effective balances within the budget of the run.
-- The restart of the departure queues succeeds.
-  The upgrade fills the attesting set of its epoch, so the total active balance is computed.
 
-The fourth is the draw of the proposers on the upgraded registry.
+The third is the draw of the proposers on the upgraded registry.
 
 Its size and cap follow from the run.
 
@@ -364,63 +362,6 @@ theorem RingHolds.of_upgradeToPqMerged (three : preset.ATTESTING_SET_EPOCHS = 3)
   refine RingHolds.window_eq ?_ (hold.of_setsKept .of_eq)
   simp only [getCurrentEpoch, slot]
 
-/-- The restart of the departure queues succeeds after the upgrade of a merged state.
-
-The first exit epoch fits in 64 bits.
-
-The exit churn reads the total active balance of the PQ state.
-
-The upgrade wrote the attesting set of its epoch, with members in the registry.
-
-The upgrade keeps the effective balances, so their sum stays below `2^64`. -/
-theorem restartDepartureQueues_exists_ok_of_merged {m : BeaconState preset .hegota}
-    {mid : BeaconState preset .pq} (three : preset.ATTESTING_SET_EPOCHS = 3)
-    (positive : config.DivisorsPositive)
-    (within : m.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
-    (summed : effectiveBalanceSum m < 2 ^ 64)
-    (room : (getCurrentEpoch m).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
-    (ok : upgradeToPqMerged config m = .ok mid) :
-    ∃ post, restartDepartureQueues config mid = .ok post := by
-  have slot := (upgradeToPqMerged_builderFields ok).1
-  have epoch : getCurrentEpoch mid = getCurrentEpoch m := by
-    simp only [getCurrentEpoch, slot]
-  have computed := upgradeToPqMerged_validators ok
-  obtain ⟨size, -⟩ := computeValidators_spec computed
-  -- The upgrade keeps each effective balance, so their sum.
-  have reads : ∀ i : Nat, ((mid.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
-      ((m.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 := by
-    intro i
-    by_cases inside : i < m.validators.data.size
-    · have ho : i < mid.validators.data.size := size ▸ inside
-      rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem inside]
-      simp only [Option.map_some, Option.getD_some]
-      rw [(computeValidators_kept computed i inside ho).2.1]
-    · rw [Array.getElem?_eq_none (Nat.le_of_not_lt inside),
-        Array.getElem?_eq_none (by omega : mid.validators.data.size ≤ i)]
-  have sameSum := effectiveBalanceSum_eq_of_reads size reads
-  -- The set of the upgrade epoch is held.
-  have held : AttestingSetHeld mid (getCurrentEpoch mid) := fun pq =>
-    (RingHolds.of_upgradeToPqMerged three ok pq _).mpr ⟨by omega, by omega⟩
-  obtain ⟨total, totalOk, -⟩ := getTotalActiveBalance_exists_ok (state := mid)
-    (show mid.validators.data.size ≤ _ by omega) (by omega)
-    (upgradeToPqMerged_attestingSetsWellFormed ok).inRange held
-  have exitOk : getExitChurnLimit config mid = .ok _ :=
-    getExitChurnLimit_ok_iff.mpr ⟨total, totalOk, positive.churnGloas, rfl⟩
-  have firstOk : computeActivationExitEpoch preset (getCurrentEpoch mid) =
-      .ok ((getCurrentEpoch m).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64 :=
-    computeActivationExitEpoch_ok_iff.mpr ⟨by rw [epoch]; exact room, by
-      rw [epoch]; exact UInt64.toNat_ofNat_of_lt' room⟩
-  -- The churn limit reads neither queue (`churnLimits_queues`).
-  have restartedOk : getExitChurnLimit config { mid with
-      exitBalanceToConsume := fun _ => 0,
-      earliestExitEpoch := fun _ =>
-        ((getCurrentEpoch m).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat).toUInt64 } =
-      .ok _ := exitOk
-  unfold restartDepartureQueues
-  simp only [liftAccessor, liftArith, Except.mapError, firstOk, bind, Except.bind, restartedOk,
-    pure, Except.pure]
-  exact ⟨_, rfl⟩
-
 /-! ## The draws on the upgraded registry -/
 
 /-- On a run, the proposers of the upgrade epoch and its lookahead are drawable on the registry that
@@ -481,39 +422,22 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
 
 The builder debt invariant covers the payments.
 
-`MergeRatio` and the budget cover the quorum and the restart.
+`MergeRatio` and the budget cover the quorum.
 
 The draws are `PqUpgradeDrawsEnd`, the premise that stays open. -/
 theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
-    (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
+    (counted : elapsed ≤ epochs)
     (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
-    PqUpgradeObligations config pre := by
-  have budgetLt : budget < 2 ^ 64 := by
-    have := conditions.tripled
-    omega
-  -- The exit ceiling at the last epoch is past the last epoch and the longest lookahead.
-  have room : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64 := by
-    have first := conditions.firstStart
-    have exitRoom := conditions.exitRoom
-    have step : 1 ≤ start.exitStep preset budget := Nat.le_add_left _ _
-    have grown : start.ceiling + epochs ≤ start.ceilingAt preset budget epochs := by
-      unfold RunStart.ceilingAt
-      have := Nat.le_mul_of_pos_right epochs step
-      omega
-    omega
-  refine ⟨fun m merge => ?_, fun m mid merge upgraded => ?_⟩
-  all_goals
-    have summed := effectiveBalanceSum_merged_le conditions holds counted ratio merge
-    have sizeLe : m.validators.data.size ≤ start.load :=
-      (mergeConsolidationRegistrations_keeps merge).1 ▸ holds.size_le
-  · exact ⟨mergedPayments_named covered merge, mergedQuorum_exists conditions sizeLe summed,
-      mergedDraws conditions holds shaped draws merge⟩
-  · exact restartDepartureQueues_exists_ok_of_merged conditions.ring.2 conditions.configPositive
-      (sizeLe.trans conditions.load.1) (by omega)
-      (by rw [mergeConsolidationRegistrations_epoch merge]; exact room) upgraded
+    PqUpgradeObligations pre := by
+  intro m merge
+  have summed := effectiveBalanceSum_merged_le conditions holds counted ratio merge
+  have sizeLe : m.validators.data.size ≤ start.load :=
+    (mergeConsolidationRegistrations_keeps merge).1 ▸ holds.size_le
+  exact ⟨mergedPayments_named covered merge, mergedQuorum_exists conditions sizeLe summed,
+    mergedDraws conditions holds shaped draws merge⟩
 
 /-- On a run, the upgrade to PQ succeeds at a due Heze state.
 
@@ -532,7 +456,7 @@ theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
     ∃ post, upgradeToPq config pre = .ok post :=
   upgradeToPq_exists_ok_of_run conditions holds shaped counted ended registered stored fits
-    (PqUpgradeObligations.of_run conditions holds shaped counted ended ratio covered draws)
+    (PqUpgradeObligations.of_run conditions holds shaped counted ratio covered draws)
 
 /-! ## The context of a run at a due Heze state -/
 

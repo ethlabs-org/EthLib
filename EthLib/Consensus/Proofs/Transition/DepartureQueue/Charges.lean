@@ -85,9 +85,11 @@ private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
 
 /-- The upgrade to PQ keeps every assigned exit assigned.
 
-The consolidation merge keeps an exit or sets the upgrade epoch, and `upgradePqValidator` only
-lowers it. The upgrade epoch is not `FAR`: a successful upgrade computes the first exit epoch after
-it. -/
+The consolidation merge keeps an exit or sets the upgrade epoch.
+
+`upgradePqValidator` only lowers an exit.
+
+The upgrade epoch is not `FAR`: the upgrade writes the attesting sets of the next epoch. -/
 private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ExitsAssigned pre post := by
@@ -96,11 +98,10 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    obtain ⟨_, _, first, -⟩ := upgradeToPq_departureQueues ok
-    have fits := (computeActivationExitEpoch_ok_iff.mp first).1
+    have fits := upgradeToPq_epoch_lt ok
     intro far
     rw [far] at fits
-    exact absurd fits (by change ¬ 18446744073709551615 + 1 + _ < _; omega)
+    exact absurd fits (by change ¬ 18446744073709551615 + 1 < _; omega)
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found assigned => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read

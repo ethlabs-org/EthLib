@@ -213,9 +213,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
           (post.validatorPqRegistrations (by decide)).data =
             (m.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
-    (restart : ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
-      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post) :
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
     ∃ post, upgradeToPq config pre = .ok post := by
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok slots increment stored matched
     room inRegistry supply
@@ -225,10 +223,9 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     ((mergeConsolidationRegistrations_keeps mergeOk).2.2 cap) (by rw [epoch]; exact delayRoom)
     ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom) named quorum
     (by rw [epoch]; exact nextRoom) fits ring (by rw [epoch]; exact drawable)
-  obtain ⟨post, restarted⟩ := restart m mid mergeOk upgraded
-  refine ⟨post, ?_⟩
+  refine ⟨mid, ?_⟩
   unfold upgradeToPq
-  simp only [mergeOk, liftAccessor, Except.mapError, bind, Except.bind, upgraded, restarted]
+  simp only [mergeOk, liftAccessor, Except.mapError, bind, Except.bind, upgraded]
 
 /-- With a seed lookahead of one epoch or more, the seed room of the upgrade's lookahead gives the
 seed room of the epoch after the upgrade. -/
@@ -275,13 +272,10 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
           (post.validatorPqRegistrations (by decide)).data =
             (m.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
-    (restart : ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
-      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post) :
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
     ∃ post, upgradeToPq config pre = .ok post :=
   upgradeToPq_exists_ok cap slots increment stored matched room inRegistry supply delayRoom ptc
     seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
-    restart
 
 /-- The conditions of `upgradeToPq_exists_ok` on a Heze state that `UpgradeReady` does not give.
 
@@ -306,9 +300,7 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
           (post.validatorPqRegistrations (by decide)).data =
             (m.validatorPqRegistrations (by decide)).data →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-    ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
-      upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post
+            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
 
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
@@ -473,11 +465,10 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
       by simp [upgradeNext, ok]⟩
   | hegota =>
     obtain ⟨inRegistry, ptc, seedRoom, look, slotRoom, -⟩ := ready
-    obtain ⟨cap, slots, increment, stored, matched, room, supply, nextRoom, fits, ring, merged,
-      restart⟩ := pqTotal pre rfl
+    obtain ⟨cap, slots, increment, stored, matched, room, supply, nextRoom, fits, ring, merged⟩ :=
+      pqTotal pre rfl
     obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) cap slots increment stored matched
       room inRegistry supply (delayRoom rfl) ptc seedRoom look slotRoom nextRoom fits ring merged
-      restart
     exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
   | _ => exact ready.elim
 

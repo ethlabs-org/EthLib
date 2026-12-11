@@ -434,10 +434,10 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
   have balances := upgradeToPq_balances ok mergeOk
   have consolidations : (t.pendingConsolidations (by decide)).data =
       (merged.pendingConsolidations (by decide)).data := by
-    obtain ⟨merged', mid, mergeOk', upgraded, restarted⟩ := upgradeToPq_merged ok
+    obtain ⟨merged', mid, mergeOk', upgraded, midPost⟩ := upgradeToPq_merged ok
     rw [mergeOk, Except.ok.injEq] at mergeOk'
     subst mergeOk'
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    subst midPost
     exact upgradeToPqMerged_consolidations (post := mid) upgraded
   have sources : fundingSources t = fundingSources merged := by
     simp only [fundingSources, (by decide : Fork.pectra ≤ Fork.pq),

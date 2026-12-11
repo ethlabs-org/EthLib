@@ -891,10 +891,12 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
 
 /-- The obligations of the upgrade to PQ that no run fact gives, the open part of r741.
 
-On the merged state each nonzero pending payment names a builder, the payment quorum is computed,
-and the proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
-The restart of the departure queues succeeds. -/
-def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+On the merged state each nonzero pending payment names a builder.
+
+The payment quorum is computed.
+
+The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry. -/
+def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
   (∀ m, mergeConsolidationRegistrations pre = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
@@ -906,13 +908,11 @@ def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : 
         (post.validatorPqRegistrations (by decide)).data =
           (m.validatorPqRegistrations (by decide)).data →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-  ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
-    upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
 
-/-- `PqUpgradeTotal` is a sufficient discharge: its last two parts are the obligations. -/
+/-- `PqUpgradeTotal` is a sufficient discharge: its last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
-    (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
+    (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre :=
   total.2.2.2.2.2.2.2.2.2.2
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
@@ -938,7 +938,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
-    (obligations : PqUpgradeObligations config pre) :
+    (obligations : PqUpgradeObligations pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
   have sizeLe := holds.size_le
   have load := conditions.load
@@ -964,7 +964,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
       obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
-    (by rw [conditions.ring.2]; decide) obligations.1 obligations.2
+    (by rw [conditions.ring.2]; decide) obligations
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=

@@ -18,9 +18,13 @@ most the current epoch of the run's output.
 The consolidation queue is traced from the start of the run to its end, through the PQ upgrade,
 which carries it.
 
-The PQ upgrade restarts the exit queue. A run that crosses it has two exit traces: one from the
-start of the run to the Heze state that the run upgrades, and one from the restarted PQ state to
-the end of the run.
+A run that crosses the PQ upgrade has two exit traces.
+
+The first runs from the start of the run to the Heze state that the run upgrades.
+
+The second runs from the PQ state to the end of the run.
+
+The upgrade carries the exit queue, so the second trace starts where the first ends.
 -/
 
 @[expose] public section
@@ -51,79 +55,6 @@ def _root_.EthLib.Consensus.Run.PqUpgrade {x y : ForkedBeaconState preset}
       UpgradeLinks config checks ⟨u.fork, advanced⟩ ⟨.hegota, pre⟩ ∧
       upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToPq config pre = .ok post ∧
       w = ⟨.pq, post⟩
-
-/-- Two Heze states with the same consolidation queue fields. -/
-private structure ConsolidationKept (a b : BeaconState preset .hegota) : Prop where
-  balance : a.consolidationBalanceToConsume (by decide) =
-    b.consolidationBalanceToConsume (by decide)
-  epoch : a.earliestConsolidationEpoch (by decide) = b.earliestConsolidationEpoch (by decide)
-
-/-- The merge of consolidation entries keeps both fields of the consolidation queue. -/
-private theorem mergeConsolidationRegistrations_consolidationQueue
-    {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    merged.consolidationBalanceToConsume (by decide) =
-        pre.consolidationBalanceToConsume (by decide) ∧
-      merged.earliestConsolidationEpoch (by decide) =
-        pre.earliestConsolidationEpoch (by decide) := by
-  have trans : ∀ {a b c : BeaconState preset .hegota}, ConsolidationKept a b →
-      ConsolidationKept b c → ConsolidationKept a c := fun one two =>
-    ⟨one.balance.trans two.balance, one.epoch.trans two.epoch⟩
-  have setBalance : ∀ {s t : BeaconState preset .hegota} {i : ValidatorIndex} {b : Gwei},
-      s.setBalance i b = .ok t → ConsolidationKept t s := fun set => by
-    obtain ⟨_, rfl⟩ := setBalance_ok set
-    exact ⟨rfl, rfl⟩
-  have setValidator : ∀ {s t : BeaconState preset .hegota} {i : ValidatorIndex} {v : Validator},
-      s.setValidator i v = .ok t → ConsolidationKept t s := fun set => by
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact ⟨rfl, rfl⟩
-  have increase : ∀ {s t : BeaconState preset .hegota} {i : ValidatorIndex} {d : Gwei},
-      increaseBalance s i d = .ok t → ConsolidationKept t s := fun computed => by
-    obtain ⟨_, set⟩ := increaseBalance_ok computed
-    exact setBalance set
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨epoch, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
-  have one : ConsolidationKept first pre := by
-    refine foldlM_ok_invariant
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        ConsolidationKept bt.1 pre) ?_ (b := (pre, [])) ⟨rfl, rfl⟩ firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ frame step
-    unfold mergeConsolidationEntry at step
-    dsimp only at frame step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact frame
-      | exact trans (setValidator (by assumption))
-          (trans (setBalance (by assumption)) (trans (increase (by assumption)) frame))
-  have two : ConsolidationKept second first := by
-    refine foldlM_ok_invariant (fun b => ConsolidationKept b first) ?_
-      (⟨rfl, rfl⟩ : ConsolidationKept first first) secondFold
-    intro b target b' frame step
-    unfold setTargetEffectiveBalance at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals exact trans (setValidator step) frame
-  exact ⟨(trans two one).balance, (trans two one).epoch⟩
-
-/-- The upgrade to PQ carries the consolidation queue of the Heze state. -/
-private theorem upgradeToPq_consolidationQueue {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
-      post.consolidationBalanceToConsume (by decide) =
-        pre.consolidationBalanceToConsume (by decide) := by
-  obtain ⟨_, _, _, _, _, merge, balance, epoch⟩ := upgradeToPq_departureQueues ok
-  obtain ⟨keptBalance, keptEpoch⟩ := mergeConsolidationRegistrations_consolidationQueue merge
-  exact ⟨epoch.trans keptEpoch, balance.trans keptBalance⟩
 
 /-- Each validator keeps its exit, or gets one at most a bound. -/
 private structure ExitsLowered {f h : Fork} (bound : Nat) (s : BeaconState preset f)
@@ -271,7 +202,7 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨post, upgraded, rfl⟩ := nextOk
       obtain rfl := processUpgrades_eq_of_pq (show Fork.pq ≤ .pq by decide) rest
-      obtain ⟨e, b⟩ := upgradeToPq_consolidationQueue upgraded
+      obtain ⟨-, -, b, e⟩ := upgradeToPq_departureQueues upgraded
       exact ⟨show Fork.pectra ≤ .pq by decide, e, b, upgradeToPq_exitsLowered upgraded,
         .inr ⟨state, post, .refl _, due, upgraded, rfl, rfl, rfl⟩⟩
   | case2 s notDue =>
@@ -605,9 +536,8 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
               (pre.earliestExitEpoch (by decide)) (pre.exitBalanceToConsume (by decide)) ∧
-            computeActivationExitEpoch preset (getCurrentEpoch pre) =
-              .ok (post.earliestExitEpoch (by decide)) ∧
-            getExitChurnLimit config post = .ok (post.exitBalanceToConsume (by decide)) ∧
+            post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+            post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
             DepartureQueueTrace (post.earliestExitEpoch (by decide))
               (post.exitBalanceToConsume (by decide)) (after.map (·.call))
               (y.state.earliestExitEpoch
@@ -641,12 +571,12 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
         ⟨advanced, advancedOk, links, due, upgraded, rfl⟩, exitTrace, epochField,
         balanceField⟩ := forms.2 cross.1 cross.2
       rcases exitPart with ⟨-, rfl, beforeTrace⟩ | ⟨-, crossed, -⟩
-      · obtain ⟨_, _, firstOk, postEarliest, churn, -⟩ := upgradeToPq_departureQueues upgraded
+      · obtain ⟨postBalance, postEarliest, -, -⟩ := upgradeToPq_departureQueues upgraded
         refine ⟨before ++ exits, [], consolidations, ?_, .inr ⟨Nat.lt_of_le_of_lt middleLe cross.1,
           Nat.le_refl _, preState, post,
           ⟨_, _, step, .last pre step, advanced, advancedOk, links, due, upgraded, rfl⟩,
           by simpa only [List.map_append] using beforeTrace.append exitTrace,
-          by rw [postEarliest]; exact firstOk, churn, .nil _ _⟩, ?_, ?_, consolidationRates⟩
+          postEarliest, postBalance, .nil _ _⟩, ?_, ?_, consolidationRates⟩
         · intro charge member
           rcases List.mem_append.mp member with earlier | latest
           · refine (matched.mono ?_ later) charge earlier
@@ -729,11 +659,15 @@ A departure is matched to its call, or its exit is at most the current epoch of 
 
 From PQ the upgrade and the created-exited deposits write such exits.
 
-The PQ upgrade restarts the exit queue. If the run stays on one side of it, the exit calls trace
-the exit queue from `x` to `y`. If the run crosses it, the run upgrades a Heze state `pre` to the
-PQ state `post` at one of its slots (`Run.PqUpgrade`). The exit calls before the upgrade, those of
-the crossing slot included, trace the exit queue from `x` to `pre`; the calls after it trace the
-restarted queue of `post` to `y`.
+If the run stays on one side of the PQ upgrade, the exit calls trace the exit queue from `x` to `y`.
+
+If the run crosses it, the run upgrades a Heze state `pre` to the PQ state `post` (`Run.PqUpgrade`).
+
+The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
+
+The calls after it trace the queue from `post` to `y`.
+
+The upgrade carries the exit queue of `pre` to `post` (spec 1747ff569).
 
 The other calls trace the consolidation queue from `x` to `y`, which the upgrade carries. -/
 theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
@@ -764,9 +698,8 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
               (pre.earliestExitEpoch (by decide)) (pre.exitBalanceToConsume (by decide)) ∧
-            computeActivationExitEpoch preset (getCurrentEpoch pre) =
-              .ok (post.earliestExitEpoch (by decide)) ∧
-            getExitChurnLimit config post = .ok (post.exitBalanceToConsume (by decide)) ∧
+            post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+            post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
             DepartureQueueTrace (post.earliestExitEpoch (by decide))
               (post.exitBalanceToConsume (by decide)) (after.map (·.call))
               (y.state.earliestExitEpoch
