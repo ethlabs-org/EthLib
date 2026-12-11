@@ -5293,7 +5293,7 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     -- The source names itself by a registration, so it has no exit before the merge.
     have far : Q → ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v →
         v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
-      obtain ⟨u, read, exit, -⟩ := registered q r (Array.mem_toList_iff.mp member)
+      obtain ⟨u, read, exit, -⟩ := (registered q).eligible r (Array.mem_toList_iff.mp member)
       rw [found] at read
       obtain rfl := Option.some.inj read
       exact exit

@@ -454,8 +454,8 @@ theorem RegisteredUnslashed.of_eligible {forked : ForkedBeaconState preset}
     (exiting : SlashedExitAssigned forked.state) : RegisteredUnslashed forked := by
   intro pre same r member _ v found
   subst same
-  obtain ⟨w, read, far, -⟩ := registrations (show Fork.hegota ≤ .hegota by decide)
-    (show Fork.hegota < .pq by decide) r member
+  obtain ⟨w, read, far, -⟩ := (registrations (show Fork.hegota ≤ .hegota by decide)
+    (show Fork.hegota < .pq by decide)).eligible r member
   obtain rfl := Option.some.inj (read.symm.trans found)
   cases flag : w.slashed
   · rfl

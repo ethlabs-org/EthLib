@@ -2195,6 +2195,11 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, Heze `removeValidatorPqRegistration` and `removeBuilderPqRegistration` remove only the first registration of their owner, and the last registration moves into its slot (`swapRemoveRegistration`, `Consensus/Mutators.lean`; consensus-specs #5978).
+  Before, they removed every registration of the owner and kept the order of the others.
+  `RegisteredValidatorsEligible` (`Consensus/Proofs/Transition/PqRegistrations.lean`) also states that no two registrations name the same validator, since an exit now removes only one.
+  A caller that applied it to a registration now applies `RegisteredValidatorsEligible.eligible`; `.ownersDistinct` gives the new part.
+  `Run.registeredEligible` and the step theorems prove both parts with no new premise.
 - In Lean, `Preset.upgradeExitRewards` (`Consensus/Proofs/Transition/Totality/ReservePotential.lean`) is removed, and `Preset.reserveStart` no longer adds it.
   From spec 0c2ecc651 the attesting set starts at the upgrade epoch, so the epoch before the upgrade pays no flag reward after it.
   `Preset.reserveAllowance` reads `capMaxAt preset .pq` in its booking and chained terms, and the pending lift and the chain rise read `withdrawalMaxEffectiveBalance`, so the potential and its start bound are larger from spec d296c473b.
