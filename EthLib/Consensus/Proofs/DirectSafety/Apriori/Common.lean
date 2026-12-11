@@ -354,7 +354,7 @@ theorem cachedAbsence_of_lookahead
 theorem reducedTransfer_proved :
     ReducedTransferProducer (preset := preset) (config := config) (checks := checks) := by
   intro g x a b shared left right parameters genesis earlyA earlyB enoughA enoughB ordered conflict
-  rcases accountable_safety_at_calls_reference shared left right parameters genesis
+  rcases DirectSafety.Internal.accountable_safety_at_calls_reference shared left right parameters genesis
       b.state.finalizedCheckpoint enoughA enoughB (.inr (.inr rfl)) ordered conflict
       (.inl earlyA) (.inl earlyB) (NoLegacyKeyCollision.of_lt_pq shared
         (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA))
