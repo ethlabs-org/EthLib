@@ -1183,7 +1183,8 @@ private theorem valueComplete_succ {n : Nat} (arrays : ArrayComplete text n)
     obtain ⟨space, quote, brace, bracket, t, f, n', -⟩ := starts_number start
     rw [List.cons_append, List.dropWhile_cons_of_neg (by simp [space])] at eq
     obtain ⟨notEnd, letter, -⟩ := after_eq_cons eq
-    obtain ⟨q, read, eq1⟩ := number_eq_some_of_number isNumber (by simpa using eq) follows.endsNumber
+    obtain ⟨q, read, eq1⟩ :=
+      number_eq_some_of_number isNumber (by simpa using eq) follows.endsNumber
     exact ⟨.num ⟨mantissa, exponent⟩, q, [],
       by simp [notEnd, letter, quote, brace, bracket, t, f, n', read, bind, Option.bind], rfl,
       ws_nil, eq1⟩
