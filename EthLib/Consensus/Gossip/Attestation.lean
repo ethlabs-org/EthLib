@@ -287,8 +287,9 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   -- The checks of the target and of the finalized checkpoint, then from Gloas of the payload.
   voteOutcome store statuses data
 
-/-- PQ: the head state that the attestation gossip checks start from, as
-`validate_beacon_attestation_gossip` at spec 0272625d3 reads it: the state of the head.
+/-- PQ: the head state that the attestation gossip checks start from, the state of the head.
+
+PQ `validate_beacon_attestation_gossip` at spec 0272625d3 reads that state.
 -/
 def gossipHeadState (config : Config) (store : Store preset fork) :
     Except ForkChoiceError (BeaconState preset fork) := do

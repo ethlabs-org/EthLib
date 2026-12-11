@@ -181,10 +181,13 @@ decreasing_by
 
 /-- The members of every committee of a slot, shuffled as in the state of the head.
 
-From PQ the shuffle comes from the state of the slot's epoch on the head's chain, as PQ
-`get_slot_committee` at spec [0272625d3] says (WIP mirror of pq-fast/gloas-min-ring 0272625d3):
-the state of the head's ancestor at the slot, with its slots processed to the start of the slot's
-epoch if it is from an earlier one (pq/fork-choice.md:346-361).
+From PQ the shuffle comes from the state of the slot's epoch on the head's chain.
+
+So says PQ `get_slot_committee` at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+
+That is the state of the head's ancestor at the slot, processed to the start of the slot's epoch.
+
+The ancestor is processed only if it is from an earlier epoch (pq/fork-choice.md:346-361).
 
 The walk starts at the node `⟨head, .pending⟩`, which is equivalent to the spec's
 `get_ancestor(store, get_head(store), slot)`: the walk's root does not depend on the payload
@@ -193,8 +196,6 @@ status it starts from, and only that root is read.
 `process_slots` runs with the real verifiers (`SignatureChecks.bls`, which also holds
 `xmss_verify`), as `getPulledUpHeadState` does. Committees read no signature; the one check that
 epoch processing makes is the deposit signature of a new BLS key in `apply_pending_deposit`.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork-choice.md#modified-get_slot_committee
 -/
 def getSlotCommittee (head : Root) (slot : Slot) :
     Except ForkChoiceError (Std.TreeSet ValidatorIndex) := do
@@ -279,7 +280,7 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
   let participants ← store.getCommitteesBetweenSlots config head startSlot endSlot
   -- Before PQ the registry defines which unslashed participants are active.
   let epoch := getCurrentEpoch balanceSource
-  -- From PQ `get_node_support_between_slots` at spec b9cc5af44 counts the current core.
+  -- From PQ the support between slots, at spec b9cc5af44, counts the current core.
   let voters ← if pq : .pq ≤ fork then
       pure (some (← getForkChoiceIndices balanceSource pq))
     else pure none
@@ -308,7 +309,7 @@ def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
   -- The equivocators of the set that are active in the current epoch of the source of balances.
   let epoch := getCurrentEpoch balanceSource
   let equivocators := participants.toList.filter (· ∈ store.equivocatingIndices)
-  -- From PQ `get_equivocation_score` at spec b9cc5af44 reads the current core.
+  -- From PQ the equivocation score, at spec b9cc5af44, reads the current core.
   let active ← if pq : .pq ≤ fork then do
       let voters ← getForkChoiceIndices balanceSource pq
       pure (equivocators.filter (voters.contains ·))
@@ -483,7 +484,7 @@ def isConfirmedChainSafe (optimistic : OptimisticStore preset fork) (fcr : FastC
 /-- An estimate of the votes for the target of the current epoch, from the latest messages. -/
 def getCurrentTargetScore (head : Root) : Except ForkChoiceError Gwei := do
   let target ← store.getCurrentTarget config head
-  -- Ring PQ `get_current_target_score` at `bc90a2e25` reads only the core.
+  -- At ring PQ `bc90a2e25` the current target score reads only the core.
   let state ← store.getPulledUpHeadState config head
   let epoch := getCurrentEpoch state
   let active ← (if pq : .pq ≤ fork then
