@@ -1044,10 +1044,15 @@ takes its churn from the state that opened it, at least `MAX_SEED_LOOKAHEAD + 1`
 If mass exits lower the total after that state, the stake that lands in the epoch can exceed the
 source's own churn. That case is reasoned from the specification, not checked.
 
-From PQ every exit of the window also goes through a queue. The upgrade to PQ carries the exit queue
-(`earliest_exit_epoch` and `exit_balance_to_consume`), so the exit calls before and after it join
-into one `DepartureQueueTrace` from the first Electra state. That trace costs one overshoot and
-one churn per epoch of the window, which `exitReserveBoundWithin` already holds: PQ adds no term.
+From PQ every exit of the window also goes through a queue.
+
+The upgrade to PQ carries the exit queue (`earliest_exit_epoch` and `exit_balance_to_consume`).
+
+So the exit calls before and after it join into one `DepartureQueueTrace` from Electra on.
+
+That trace costs one overshoot and one churn per epoch of the window.
+
+`exitReserveBoundWithin` already holds that cost, so PQ adds no term.
 
 The attesting set update pays core entry from `coreEntryBalance` and writes no validator, so a
 validator that leaves the core takes no exit.
@@ -1348,8 +1353,11 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
       (Finset.sum_filter_add_sum_filter_not B inExit _).symm
     -- The exit calls before and after the cut form one trace, from the first Electra state.
     --
-    -- The upgrade to PQ carries the exit queue that the calls before the cut leave, so the calls
-    -- after the cut start from it. They add neither a churn per epoch nor an overshoot.
+    -- The upgrade to PQ carries the exit queue that the calls before the cut leave.
+    --
+    -- So the calls after the cut start from it.
+    --
+    -- They add neither a churn per epoch nor an overshoot.
     obtain ⟨exitEpoch, exitLeft, exitTrace⟩ : ∃ (e : Epoch) (l : Gwei),
         DepartureQueueTrace (xE.state.earliestExitEpoch xElectra)
           (xE.state.exitBalanceToConsume xElectra) ((exitsBefore ++ exitsAfter).map (·.call))
@@ -1384,8 +1392,9 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
 
 /-- `Run.exitReserveWithin_le_tight` plus a PQ term, `capMaxAt` plus `epochs * exitCapAt T`.
 
-The term is slack, because the exit calls before and after the upgrade to PQ form one queue
-trace. The statement stays for its callers. -/
+The term is slack, because the exit calls before and after the upgrade to PQ form one queue trace.
+
+The statement stays for its callers. -/
 theorem Run.exitReserveWithin_le {g : ForkedBeaconState preset} {fork : Fork}
     {source : BeaconState preset fork}
     (genesis : Genesis (config := config) (checks := checks) g)
@@ -1525,10 +1534,17 @@ theorem Run.exitReserveWithin_le_of_runBounded_tight {g : ForkedBeaconState pres
 
 /-- The bound on the near exit reserve, read from the bounds of a run from its start.
 
-`T` is `runTotalBound` at `epochsMax`: the largest of one increment, the start of the effective
-balances, and the hysteresis ratio of the bound on the supply at `epochsMax`. It bounds every
-total of the run from Electra on. The registry is at most the bound on its load, which also
-bounds the validators of the window. So only the rise `R` stays an input. -/
+`T` is `runTotalBound` at `epochsMax`.
+
+It is the largest of one increment, the start of the effective balances, and a hysteresis ratio.
+
+The ratio is that of the bound on the supply at `epochsMax`.
+
+`T` bounds every total of the run from Electra on.
+
+The registry is at most the bound on its load, which also bounds the validators of the window.
+
+So only the rise `R` stays an input. -/
 theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {fork : Fork}
     {source : BeaconState preset fork}
     (genesis : Genesis (config := config) (checks := checks) g)
