@@ -1070,7 +1070,8 @@ Each flag's base sum is at most `E = 64 * (379,625,062 + 2) + 19,456 * 561,319 =
 The weighted sum is largest when all three sums are `E`, where it is `E * (15 + 26 + 15) / 64 = E * 7 / 8 = 30,814,898,240`, with no remainder since 8 divides `E`.
 The split of the 56 among the flags does not enter, so 15, 27 and 14 gave the same number.
 
-The four `rewards_and_penalties` known answers of `tests/consensus/pq` are regenerated from the Python specification at `2bd5af717` (`tests/consensus/pq/README.md`).
+The four `rewards_and_penalties` known answers of `tests/consensus/pq` are regenerated from the Python specification at `0baaf2e94` (`tests/consensus/pq/README.md`).
+That commit adds only tests to `2bd5af717`, and both give the same bytes for the four cases.
 `orbit_flag_deltas_scaled_inactivity_not` and `orbit_inactivity_penalty_not_scaled_in_leak` hold a validator that misses its target, and they disagree under the weights 15, 27 and 14.
 The two cases with full participation agree under both: in their states the three floored shares add up to the same reward.
 

@@ -75,6 +75,7 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `fork`: `fork/fork_carries_exit_and_consolidation_queues` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the exit and consolidation queues that the upgrade carries.
 - `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
 - `operations`: the builder entry cases pin matching and conflicting bindings, name reuse and fresh keys, including the all-zero key.
+- `operations`: the twelve `builder_preregistration_request` cases pin `process_builder_preregistration_request`: a stored binding and its expiry, a full list and its last place, a key already preregistered, the refused keys of a builder, of a builder deposit and of an exiting builder, a returning builder, and three keys that only builders are checked against: a validator's key, a key preregistered for a validator, and a new key while the validator list is full.
 - `epoch_processing`: `attesting_set_update/exiting_candidate_does_not_enter_core` leaves a free seat empty when the candidate exits.
 - `epoch_processing`: `rewards_and_penalties/orbit_flag_deltas_scaled_inactivity_not` distinguishes the scaled flag deltas from the unscaled inactivity penalty.
 - `epoch_processing`: `orbit_inactivity_penalty_not_scaled_in_leak` checks that an orbit member pays its inactivity penalty without the 8/3 flag penalty multiplier.
@@ -107,7 +108,7 @@ The merge case is written by `test_merge_retargets_pending_operations` in `gener
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the consolidation merge case and the four `rewards_and_penalties` cases.
+Every case uses the generation commit, except the consolidation merge case, the four `rewards_and_penalties` cases and the twelve `builder_preregistration_request` cases.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -147,9 +148,11 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 
 Copy `$REF/minimal/pq/{operations,epoch_processing,fork}` under `minimal/pq/`.
 
-The four `rewards_and_penalties` cases use `2bd5af7172e96eff235714486e67532d2408b818`, which weighs the source, target and head flags 15, 26 and 15.
+The four `rewards_and_penalties` cases and the twelve `builder_preregistration_request` cases use `0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3`.
+That commit weighs the source, target and head flags 15, 26 and 15, and it holds the reference tests of `process_builder_preregistration_request`.
 Run the same command in a checkout of that commit, after `make build`, with `-k "test_full_participation_pays_flag_share_of_base_reward or test_flag_rewards_weigh_previous_attesting_set or test_orbit_inactivity_penalty_not_scaled_in_leak or test_orbit_flag_deltas_scaled_inactivity_not"`.
 For the last case, yield `pre` and `post` around the reward step as above; the run writes it under `attesting_set_update`.
+For the preregistration cases, run it without `-k` on `tests/core/pyspec/eth_consensus_specs/test/pq/block_processing/test_process_builder_preregistration_request.py`, and copy `$REF/minimal/pq/operations/builder_preregistration_request`.
 Between the generation commit and that commit, `specs/_features/pq/beacon-chain.md` changes the two weights and no other rule: its other changes are notes and a set lookup in `process_attesting_set_update`.
 Three of the cases advance the state through epochs that apply the weights, so their states before the step change too.
 The state before the step of `orbit_flag_deltas_scaled_inactivity_not` is unchanged, byte for byte, and only its `post.ssz_snappy` changes.
