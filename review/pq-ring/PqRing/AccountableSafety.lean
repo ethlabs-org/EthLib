@@ -129,7 +129,9 @@ Deriving certificates from FFG finality is a separate open row.
 
 Take a Heze-era validator whose key was registered after the last pre-fork finalized checkpoint.
 
-It cannot re-register under PQ, because the PQ rule refuses an already-registered validator.
+It cannot register again under PQ: from 1747ff569 the PQ state holds no registration list.
+
+And no PQ step writes the key fields of an existing validator.
 
 Its stake is excluded from accountable safety for every conflict whose last shared finalized
 checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
