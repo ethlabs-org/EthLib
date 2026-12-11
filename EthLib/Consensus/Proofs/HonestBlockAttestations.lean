@@ -115,8 +115,8 @@ def CollectedGroup (config : Config) (checks : SignatureChecks)
     (attestation.committeeBits (by decide)).bits = Vector.ofFn (fun i =>
       (sortedSet (members.map (·.committeeIndex))).contains i.val.toUInt64) ∧
     (attestation.signature.xmss (Nat.le_refl _)).data =
-      ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).flatMap
-        (fun m => m.signature.toList)).toArray
+      ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
+        (·.signature)).toArray
 
 /-- All emitted groups, in output order, within both caps of the collector. -/
 def CollectedGroups (config : Config) (checks : SignatureChecks)
@@ -635,12 +635,13 @@ def emitGroup (state : BeaconState preset .pq) :
       let committee ← (getBeaconCommittee state data.slot i).mapError .accessor
       bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
     let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
-    let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
+    -- The signatures in the order of their attesters' indices, one per element.
+    let signatures := (ordered.map (·.signature)).toArray
     -- The bits fit the limit of an attestation, and the signatures fit theirs.
     if fits : bits.size ≤ maxAttesters preset .pq then
-      if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
-          preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
-        return ⟨⟨bits, fits⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+      if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+          preset.MAX_COMMITTEES_PER_SLOT.toNat then
+        return ⟨⟨bits, fits⟩, data, (⟨signatures, h⟩ : XMSSSignatures preset),
           fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))
@@ -691,28 +692,6 @@ theorem committees_loop_ok {state : BeaconState preset .pq} {slot : Slot}
     simp only [read, Except.mapError, bind, Except.bind, pure, Except.pure]
     exact rest
 
-/-- The signature bytes of ordered members are their signatures, concatenated. -/
-theorem foldl_signatures (acc : Array UInt8) (l : List SingleAttestationPq) :
-    l.foldl (fun acc s => acc ++ s.signature.toArray) acc =
-      acc ++ (l.flatMap fun m => m.signature.toList).toArray := by
-  induction l generalizing acc with
-  | nil => simp
-  | cons m l ih =>
-    rw [List.foldl_cons, ih]
-    apply Array.toList_inj.mp
-    simp [Vector.toList]
-
-/-- The packed signatures of a group have one signature of fixed size for each member. -/
-theorem size_foldl_signatures (acc : Array UInt8) (l : List SingleAttestationPq) :
-    (l.foldl (fun acc s => acc ++ s.signature.toArray) acc).size =
-      acc.size + l.length * XMSS_SIGNATURE_SIZE.toNat := by
-  induction l generalizing acc with
-  | nil => simp
-  | cons m l ih =>
-    rw [List.foldl_cons, ih]
-    simp only [Array.size_append, Vector.size_toArray, List.length_cons, Nat.succ_mul]
-    omega
-
 /-- An emitted attestation has the data of its group.
 
 Its bits are those of its seats in the committees it reads.
@@ -730,8 +709,8 @@ theorem emitGroup_ok {state : BeaconState preset .pq} {key : Root} {data : Attes
       (a.committeeBits (by decide)).bits = Vector.ofFn (fun i =>
         (sortedSet (members.map (·.committeeIndex))).contains i.val.toUInt64) ∧
       (a.signature.xmss (Nat.le_refl _)).data =
-        ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).flatMap
-          (fun m => m.signature.toList)).toArray := by
+        ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
+          (·.signature)).toArray := by
   simp only [emitGroup] at emitted
   obtain ⟨bits, looped, emitted⟩ := bind_ok_iff.mp emitted
   obtain ⟨committees, reads, rfl⟩ := committees_loop looped
@@ -740,10 +719,7 @@ theorem emitGroup_ok {state : BeaconState preset .pq} {key : Root} {data : Attes
   · split at emitted
     · simp only [pure, Except.pure, Except.ok.injEq] at emitted
       subst emitted
-      refine ⟨committees, reads, rfl, by simp, rfl, ?_⟩
-      change List.foldl (fun acc (s : SingleAttestationPq) => acc ++ s.signature.toArray) #[]
-        (members.mergeSort fun a b => decide (a.attesterIndex ≤ b.attesterIndex)) = _
-      rw [foldl_signatures, Array.empty_append]
+      exact ⟨committees, reads, rfl, by simp, rfl, rfl⟩
     · cases emitted
   · cases emitted
 
@@ -1211,12 +1187,11 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
       refine Nat.le_trans (length_le_admittedPairs gIn') ?_
       rw [inv.counted]
       exact inv.capped
-    have fits : (List.foldl (fun acc s => acc ++ s.signature.toArray) #[]
-        (members.mergeSort fun a b => decide (a.attesterIndex ≤ b.attesterIndex))).size ≤
-        preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat *
-          XMSS_SIGNATURE_SIZE.toNat := by
-      rw [size_foldl_signatures, List.length_mergeSort, Array.size_empty, Nat.zero_add]
-      exact Nat.mul_le_mul_right _ (few.trans budget)
+    have fits : ((members.mergeSort fun a b => decide (a.attesterIndex ≤ b.attesterIndex)).map
+        (·.signature)).toArray.size ≤
+        preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat := by
+      rw [List.size_toArray, List.length_map, List.length_mergeSort]
+      exact few.trans budget
     simp only [bind, Except.bind, bitsFit, fits, ↓reduceDIte]
     exact ⟨_, rfl⟩
   exact ⟨out, by rw [computeBlockAttestations_eq, looped]; exact emitted⟩
@@ -1477,37 +1452,6 @@ theorem sortedAttesters_increasing {members : List SingleAttestationPq}
   exact (sorted.and nodup).imp fun ⟨le, ne⟩ =>
     UInt64.lt_of_le_of_ne (by simpa using le) ne
 
-/-- Byte `i * n + j` of signatures of `n` bytes each, concatenated, is byte `j` of signature `i`. -/
-theorem getElem_flatMap_signatures (l : List SingleAttestationPq) {i j : Nat}
-    (hi : i < l.length) (hj : j < XMSS_SIGNATURE_SIZE.toNat)
-    (h : i * XMSS_SIGNATURE_SIZE.toNat + j < (l.flatMap fun m => m.signature.toList).length) :
-    (l.flatMap fun m => m.signature.toList)[i * XMSS_SIGNATURE_SIZE.toNat + j] =
-      l[i].signature[j] := by
-  induction l generalizing i with
-  | nil => cases hi
-  | cons m l ih =>
-    cases i with
-    | zero =>
-      simp only [List.flatMap_cons, Nat.zero_mul, Nat.zero_add]
-      rw [List.getElem_append_left (by simpa using hj)]
-      simp
-    | succ i =>
-      simp only [List.flatMap_cons]
-      rw [List.getElem_append_right (by simp [Nat.succ_mul]; omega)]
-      have shift : (i + 1) * XMSS_SIGNATURE_SIZE.toNat + j - m.signature.toList.length =
-          i * XMSS_SIGNATURE_SIZE.toNat + j := by
-        simp [Nat.succ_mul]
-        omega
-      simp only [shift]
-      exact ih (by simpa using hi) _
-
-/-- Signatures of fixed size, concatenated, have that size each. -/
-theorem length_flatMap_signatures (l : List SingleAttestationPq) :
-    (l.flatMap fun m => m.signature.toList).length = l.length * XMSS_SIGNATURE_SIZE.toNat := by
-  induction l with
-  | nil => simp
-  | cons m l ih => simp [ih, Nat.succ_mul, Nat.add_comm]
-
 /-- Strictly increasing indices are their own sorted set. -/
 private theorem sortedSet_eq_self' {indices : List ValidatorIndex}
     (sorted : indices.Pairwise (· < ·)) : sortedSet indices = indices :=
@@ -1658,8 +1602,8 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
       exact nonempty lengths
     · exact unsorted (sortedSet_eq_self' increasing).symm
   have size : (a.signature.xmss (Nat.le_refl _)).data.size =
-      (sorted.map (·.attesterIndex)).length * XMSS_SIGNATURE_SIZE.toNat := by
-    rw [signatures, List.size_toArray, length_flatMap_signatures, List.length_map]
+      (sorted.map (·.attesterIndex)).length := by
+    rw [signatures, List.size_toArray, List.length_map, List.length_map]
   rw [ite_eq_right shape, dite_eq_left (show Fork.pq ≤ Fork.pq by decide), dite_eq_left size]
   simp only [sameData, domainOk, rootOk, liftAccessor, liftSsz, Except.mapError, bind,
     Except.bind, pure, Except.pure, Except.ok.injEq]
@@ -1674,20 +1618,11 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   rw [same, rootOk, Except.ok.injEq] at rootOk'
   subst rootOk'
   have slice : ∀ (proof : Fork.pq ≤ Fork.pq) (bound : (a.signature.xmss proof).data.size =
-      (sorted.map (·.attesterIndex)).length * XMSS_SIGNATURE_SIZE.toNat),
-      (Vector.ofFn fun j : Fin XMSS_SIGNATURE_SIZE.toNat =>
-        (a.signature.xmss proof).data[i.val * XMSS_SIGNATURE_SIZE.toNat + j.val]'
-          (Nat.lt_of_lt_of_eq (xmssSignatureByte_lt i.isLt j.isLt) bound.symm)) =
+      (sorted.map (·.attesterIndex)).length),
+      (a.signature.xmss proof).data[i.val]'(Nat.lt_of_lt_of_eq i.isLt bound.symm) =
         sorted[i.val].signature := by
     intro proof bound
-    ext j hj
-    simp only [Vector.getElem_ofFn]
-    have flat := getElem_flatMap_signatures sorted iLt hj (by
-      rw [length_flatMap_signatures]
-      have := xmssSignatureByte_lt (by simpa using i.isLt) hj (n := sorted.length)
-      exact this)
-    rw [← flat]
-    simp only [signatures, List.getElem_toArray]
+    simp only [signatures, List.getElem_toArray, List.getElem_map]
   convert verified using 2
   · simp
   · exact slice _ size

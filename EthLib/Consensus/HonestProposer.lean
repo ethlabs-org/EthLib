@@ -358,12 +358,13 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       let committee ← (getBeaconCommittee state data.slot i).mapError .accessor
       bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
     let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
-    let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
+    -- The signatures in the order of their attesters' indices, one per element.
+    let signatures := (ordered.map (·.signature)).toArray
     -- The bits fit the limit of an attestation, and the signatures fit theirs.
     if fits : bits.size ≤ maxAttesters preset .pq then
-      if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
-          preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
-        return ⟨⟨bits, fits⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+      if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+          preset.MAX_COMMITTEES_PER_SLOT.toNat then
+        return ⟨⟨bits, fits⟩, data, (⟨signatures, h⟩ : XMSSSignatures preset),
           fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))

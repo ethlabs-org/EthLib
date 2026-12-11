@@ -7,6 +7,40 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## An attestation's XMSS signatures are a list (pq-orbit f66bfa8c9)
+
+**Status: same-family reading pending; cross-family review pending.**
+`XMSSSignatures` (`Consensus/Containers/Attestation.lean`) was `SszList UInt8 (V·C·1894)`, the signatures concatenated, where V·C is `MAX_VALIDATORS_PER_COMMITTEE · MAX_COMMITTEES_PER_SLOT`.
+It is now `LimitedProgressiveList XMSSSignature (V·C)`, as `pq-orbit` [f66bfa8c9](https://github.com/ethlabs-org/consensus-specs/commit/f66bfa8c918d4c07161b2ca9a254647a3e400092) declares `ProgressiveList[XMSSSignature]` with that limit (`beacon-chain.md`, `XMSSSignatures`).
+The bytes are the same, so a block or a slashing of the previous form encodes the same.
+A length that is not a whole number of signatures no longer decodes.
+The roots of `Attestation`, `IndexedAttestation` and `AttesterSlashing` change, and so do the roots of the block body and the block.
+The vendored `ssz_static` cases at f66bfa8c9 (`tests/consensus/pq`, family `pq-ssz-static`) agree; with the previous type all three disagree.
+
+The spec sites read the list:
+
+- `isValidIndexedAttestation` (`Consensus/Transition/Block.lean`) asks for as many signatures as indices and checks signature `i` against index `i`, as `is_valid_indexed_attestation` zips them.
+  `xmssSignatureByte_lt`, the bound of the byte slices, is removed.
+- `indexedAttestationStructure` (`Consensus/Gossip/Operations.lean`) rejects a signature count other than the index count, with the reason "has the wrong number of signatures" (`p2p-interface.md`, `validate_attester_slashing_gossip`).
+- `computeBlockAttestations` (`Consensus/HonestProposer.lean`) lists the signatures of a group in the order of their attesters, as `compute_attestation_from_group` (`validator.md`) does, within V·C signatures.
+
+Each statement below states the same fact at the new type, and each is re-proved.
+No premise is added.
+
+| Declaration | Old → new |
+| --- | --- |
+| `AttestationCheck.xmssVerified`, `xmssVoteCalls` (`Proofs/DirectSafety/Signatures.lean`) | byte `i·1894 + j` of the signature is byte `j` of the checked signature → element `i` is the checked signature |
+| `SignsAttestationAt` (`Proofs/Transition/AttesterSlashingAccepted.lean`) | 1894 bytes that verify → a list of one signature that verifies |
+| `isValidIndexedAttestation_xmss_size` (`Proofs/Transition/Block.lean`) | byte size `n·1894` → `n` signatures |
+| `structure_of_valid`, `indexedAttestationStructure_eq_accept_iff` (`Proofs/Gossip/Operations.lean`) | the same |
+| `indexedAttestationStructure_unsorted`, `indexedAttestationStructure_length` (`Proofs/Gossip/AttesterSlashingFailures.lean`) | premise byte size `≠ n·1894` → signature count `≠ n`; `_length` names the new reason |
+| `CollectedGroup`, `emitGroup_ok` (`Proofs/HonestBlockAttestations.lean`) | the signatures of the sorted members, flattened to bytes → listed |
+| `emitGroup` (`Proofs/HonestBlockAttestations.lean`) | follows `computeBlockAttestations` |
+| `singleXmssSignature` (`Proofs/DirectSafety/Includable.lean`) | one signature's bytes → a list of that one signature; its type does not change |
+
+`foldl_signatures`, `size_foldl_signatures`, `getElem_flatMap_signatures` and `length_flatMap_signatures` (`Proofs/HonestBlockAttestations.lean`) described the byte layout and had no other reader; they are removed.
+The spec pin of this file does not move: f66bfa8c9 also holds `55b1cd6c3` and `585ec6e07`, which are ported apart.
+
 ## The shared next core at a split
 
 Before this there was no two-branch law; now two successful reads of the split state's next epoch on its branches return the same attesting set (`Run.sharedNextCore_eq`).

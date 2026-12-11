@@ -20,7 +20,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {seen : Seen} {store : Store preset fork} {state : BeaconState preset fork}
   {slashing : AttesterSlashing preset fork}
 
-/-- With no indices and a wrong signature length, the attestation is rejected for having no indices.
+/-- With no indices and a wrong number of signatures, the attestation is rejected for no indices.
 
 Of the three structure checks, the first one that fails names the reason. -/
 theorem indexedAttestationStructure_empty {pq : Fork.pq ≤ fork} {number : Nat}
@@ -31,29 +31,28 @@ theorem indexedAttestationStructure_empty {pq : Fork.pq ≤ fork} {number : Nat}
       .reject s!"indexed attestation {number} has no indices" := by
   simp [indexedAttestationStructure, rejectUnless, ValidationResult.andThen, empty]
 
-/-- With unsorted indices and a wrong signature length, the attestation is rejected for its order.
--/
+/-- With unsorted indices and a wrong number of signatures, it is rejected for its order. -/
 theorem indexedAttestationStructure_unsorted {pq : Fork.pq ≤ fork} {number : Nat}
     {attestation : IndexedAttestation preset fork}
     (nonempty : attestation.attestingIndices.data.toList ≠ [])
     (unsorted : attestation.attestingIndices.data.toList ≠
       sortedSet attestation.attestingIndices.data.toList)
     (_length : (attestation.signature.xmss pq).data.size ≠
-      attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat) :
+      attestation.attestingIndices.data.toList.length) :
     indexedAttestationStructure pq number attestation =
       .reject s!"indexed attestation {number} indices are not sorted and unique" := by
   simp [indexedAttestationStructure, rejectUnless, ValidationResult.andThen, nonempty, unsorted]
 
-/-- With sorted indices and a wrong signature length, the attestation is rejected for its length. -/
+/-- With sorted indices and a wrong number of signatures, the attestation is rejected for it. -/
 theorem indexedAttestationStructure_length {pq : Fork.pq ≤ fork} {number : Nat}
     {attestation : IndexedAttestation preset fork}
     (nonempty : attestation.attestingIndices.data.toList ≠ [])
     (sorted : attestation.attestingIndices.data.toList =
       sortedSet attestation.attestingIndices.data.toList)
     (length : (attestation.signature.xmss pq).data.size ≠
-      attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat) :
+      attestation.attestingIndices.data.toList.length) :
     indexedAttestationStructure pq number attestation =
-      .reject s!"indexed attestation {number} has the wrong signature length" := by
+      .reject s!"indexed attestation {number} has the wrong number of signatures" := by
   simp only [Array.length_toList] at length
   simp [indexedAttestationStructure, rejectUnless, ValidationResult.andThen, nonempty, ← sorted,
     length]
