@@ -218,21 +218,24 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
     (room : ∀ forked, WindowState config checks x last (min c₁.epoch c₂.epoch)
       (max c₁.epoch c₂.epoch) forked →
       .glamsterdam ≤ forked.fork → forked.state.validators.data.size ≤ 2 ^ 40)
-    -- Assume each run reads an exit churn of at most `exitCap` at the start of each step.
+    -- Assume each prefix of the run to such a state reads an exit churn of at most `exitCap`.
     (exitCap cap big : Nat)
     (exitRates : ∀ forked, WindowState config checks x last (min c₁.epoch c₂.epoch)
-      (max c₁.epoch c₂.epoch) forked → ∀ (tail : Run config checks x forked)
-      {u w : ForkedBeaconState preset} (step : Step config checks u w), tail.Contains step →
+      (max c₁.epoch c₂.epoch) forked → ∀ (tail : Run config checks x forked),
+      (∃ rest, tail.append rest = run) →
+      ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w), tail.Contains step →
       ∀ rate : Gwei, exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     -- Assume it reads a consolidation churn of at most `cap` at each site.
     (rates : ∀ forked, WindowState config checks x last (min c₁.epoch c₂.epoch)
       (max c₁.epoch c₂.epoch) forked → ∀ (tail : Run config checks x forked),
+      (∃ rest, tail.append rest = run) →
       ∀ site ∈ tail.consolidationSites,
       ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
         getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap)
     -- Assume each of its charges is at most `big`.
     (bounded : ∀ forked, WindowState config checks x last (min c₁.epoch c₂.epoch)
       (max c₁.epoch c₂.epoch) forked → ∀ (tail : Run config checks x forked),
+      (∃ rest, tail.append rest = run) →
       ∀ charge ∈ tail.departureCharges, charge.amount ≤ big)
     -- Assume the exits already set at `x` for the next epoch are at most `inherited`.
     (inherited : Nat)
@@ -247,7 +250,8 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
     -- Assume the rise of the balances that each run charges for that epoch is at most `rise`.
     (rise : Nat)
     (rises : ∀ forked, WindowState config checks x last (min c₁.epoch c₂.epoch)
-      (max c₁.epoch c₂.epoch) forked → ∀ (tail : Run config checks x forked), ∀ epoch : Epoch,
+      (max c₁.epoch c₂.epoch) forked → ∀ (tail : Run config checks x forked),
+      (∃ rest, tail.append rest = run) → ∀ epoch : Epoch,
       (epoch = getCurrentEpoch forked.state ∨ epoch = getPreviousEpoch forked.state) →
       tail.departureRise (· = (epoch + 1).toNat) ≤ rise)
     -- Assume the two terms of the validators slashed at each such state add at most `slashed`.
@@ -278,10 +282,17 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
             inherited + rise)) :=
   accountable_safety_slack_of_runs h₁ h₂ hc shared genesis electra parameters caps aligned
     twoSlots maxLookahead guard from_x to_high
-    (fun _ window => (run.of_chainSteps distinct window.1 window.2.1).some) room
-    exitCap cap big (fun forked window => exitRates forked window _)
-    (fun forked window => rates forked window _) (fun forked window => bounded forked window _)
-    inherited inheritedExits rise (fun forked window => rises forked window _)
+    (fun _ window => (run.of_chainSteps distinct window.1 window.2.1).choose) room
+    exitCap cap big
+    (fun forked window => exitRates forked window _
+      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
+    (fun forked window => rates forked window _
+      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
+    (fun forked window => bounded forked window _
+      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
+    inherited inheritedExits rise
+    (fun forked window => rises forked window _
+      (run.of_chainSteps distinct window.1 window.2.1).choose_spec)
     slashed slashedTerms
 
 end EthLib.Consensus.DirectSafety

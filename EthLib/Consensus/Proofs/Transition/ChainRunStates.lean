@@ -81,6 +81,19 @@ theorem slot_le_of_chainSteps {u w : ForkedBeaconState preset}
     · rw [slot]
       exact before
 
+/-- A slot takes at most one block: a step after a block at the same slot is a slot step. -/
+theorem ChainStep.slot_of_block {u v w : ForkedBeaconState preset}
+    (first : ChainStep config checks u v) (second : ChainStep config checks v w)
+    (same : v.state.slot = u.state.slot) : advanceSlotAcross config checks v = .ok w := by
+  rcases first.slot_or_header with ok | ⟨-, -, -, spent⟩
+  · have := (advanceSlotAcross_stateRoots ok).1
+    rw [same] at this
+    omega
+  rcases second.slot_or_header with ok | ⟨-, -, fresh, -⟩
+  · exact ok
+  · rw [spent] at fresh
+    exact absurd fresh (UInt64.lt_irrefl _)
+
 /-- Each step of a chain raises the slot, or keeps it and spends the block of that slot.
 
 So twice the slot, plus one once the slot has its block, rises at each step. -/
@@ -118,10 +131,14 @@ theorem eq_of_chainSteps_of_chainSteps {u w : ForkedBeaconState preset}
 
 /-- A run to a state later than its first reaches it by a last slot step and then blocks.
 
-The blocks keep the slot and the state roots that the slot step left. -/
+The blocks keep the slot and the state roots that the slot step left.
+
+The run to each end of that slot step is a prefix of the run. -/
 theorem Run.exists_last_slot {x z : ForkedBeaconState preset} (pre : Run config checks x z)
     (later : x.state.slot.toNat < z.state.slot.toNat) :
-    ∃ y y', Nonempty (Run config checks x y) ∧ Nonempty (Run config checks x y') ∧
+    ∃ (y y' : ForkedBeaconState preset) (first : Run config checks x y)
+      (second : Run config checks x y'),
+      (∃ rest, first.append rest = pre) ∧ (∃ rest, second.append rest = pre) ∧
       advanceSlotAcross config checks y = .ok y' ∧
       Relation.ReflTransGen (ChainStep config checks) y' z ∧
       y'.state.slot = z.state.slot ∧ y'.state.stateRoots = z.state.stateRoots := by
@@ -129,11 +146,13 @@ theorem Run.exists_last_slot {x z : ForkedBeaconState preset} (pre : Run config 
   | nil => exact absurd later (Nat.lt_irrefl _)
   | @snoc middle last pre step ih =>
     rcases step.chainStep.slot_or_header with ok | ⟨slot, roots, -⟩
-    · exact ⟨middle, last, ⟨pre⟩, ⟨pre.snoc step⟩, ok, .refl, rfl, rfl⟩
-    · obtain ⟨y, y', first, second, ok, toMiddle, slotEq, rootsEq⟩ :=
-        ih (by rw [← slot]; exact later)
-      exact ⟨y, y', first, second, ok, toMiddle.tail step.chainStep, slotEq.trans slot.symm,
-        rootsEq.trans roots.symm⟩
+    · exact ⟨middle, last, pre, pre.snoc step, ⟨.snoc .nil step, rfl⟩, ⟨.nil, rfl⟩, ok, .refl,
+        rfl, rfl⟩
+    · obtain ⟨y, y', first, second, ⟨rest, firstEq⟩, ⟨rest', secondEq⟩, ok, toMiddle, slotEq,
+        rootsEq⟩ := ih (by rw [← slot]; exact later)
+      exact ⟨y, y', first, second, ⟨rest.snoc step, by rw [← firstEq]; rfl⟩,
+        ⟨rest'.snoc step, by rw [← secondEq]; rfl⟩, ok, toMiddle.tail step.chainStep,
+        slotEq.trans slot.symm, rootsEq.trans roots.symm⟩
 
 /-- No two states of the chains from `x` to `last` share a root.
 
@@ -156,20 +175,30 @@ The chain may hold blocks that the run does not check, such as blocks with any e
 
 A slot step records the root of the state before it, so the chain agrees with the run there.
 
-A block follows a slot step or the first state, since a slot takes at most one block. -/
+A block follows a slot step or the first state, since a slot takes at most one block.
+
+The run to that state is a prefix of the run. -/
 theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config checks x last)
     -- Assume no two states of the chains from `x` to `last` share a root.
     (distinct : ChainRootsDistinct config checks x last)
     {forked : ForkedBeaconState preset}
     (reach : Relation.ReflTransGen (ChainStep config checks) x forked)
     (toLast : Relation.ReflTransGen (ChainStep config checks) forked last) :
-    Nonempty (Run config checks x forked) := by
+    ∃ (pre : Run config checks x forked) (rest : Run config checks forked last),
+      pre.append rest = run := by
   revert reach
   induction toLast using Relation.ReflTransGen.head_induction_on with
-  | refl => exact fun _ => ⟨run⟩
+  | refl => exact fun _ => ⟨run, .nil, rfl⟩
   | @head u w step rest ih =>
     intro reach
-    obtain ⟨pre⟩ := ih (reach.tail step)
+    obtain ⟨pre, after, preEq⟩ := ih (reach.tail step)
+    -- A prefix of the run to `w` is a prefix of the run.
+    have toRun : ∀ {y : ForkedBeaconState preset} (first : Run config checks x y),
+        (∃ more, first.append more = pre) →
+        ∃ (pre' : Run config checks x y) (rest' : Run config checks y last),
+          pre'.append rest' = run := by
+      intro y first ⟨more, moreEq⟩
+      exact ⟨first, more.append after, by rw [Run.append_assoc, moreEq, preEq]⟩
     have low := slot_le_of_chainSteps reach
     -- The last slot step of the run to `w`, from `y` to `y'`, read at the slot of `y`.
     have recorded : ∀ {y y' : ForkedBeaconState preset},
@@ -180,17 +209,17 @@ theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config 
       obtain ⟨-, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
       exact ⟨root, hashed, roots ▸ read⟩
     -- A state on the run to `w` is on the chains from `x` to `last`.
-    have onRun : ∀ {y y' : ForkedBeaconState preset}, Nonempty (Run config checks x y) →
+    have onRun : ∀ {y y' : ForkedBeaconState preset}, Run config checks x y →
         advanceSlotAcross config checks y = .ok y' →
         Relation.ReflTransGen (ChainStep config checks) y' w →
         Relation.ReflTransGen (ChainStep config checks) x y ∧
           Relation.ReflTransGen (ChainStep config checks) y last := by
-      intro y y' ⟨first⟩ ok toW
+      intro y y' first ok toW
       exact ⟨first.chainSteps, .head (.slot ok) (toW.trans rest)⟩
     rcases step.slot_or_header with ok | ⟨slot, roots, fresh, -⟩
     · -- A slot step from `u` records its root at the slot of `u`.
       obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
-      obtain ⟨y, y', ⟨first⟩, -, yOk, toW, slotEq, rootsEq⟩ :=
+      obtain ⟨y, y', first, -, firstPre, -, yOk, toW, slotEq, rootsEq⟩ :=
         pre.exists_last_slot (by omega)
       obtain ⟨root', hashed', read'⟩ := recorded yOk rootsEq
       have ySlot : y.state.slot = u.state.slot := by
@@ -199,18 +228,18 @@ theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config 
         exact UInt64.toNat_inj.mp (by omega)
       rw [ySlot, read] at read'
       cases read'
-      obtain ⟨fromX, toEnd⟩ := onRun ⟨first⟩ yOk toW
+      obtain ⟨fromX, toEnd⟩ := onRun first yOk toW
       cases distinct u y reach (.head (.slot ok) rest) fromX toEnd root hashed hashed'
-      exact ⟨first⟩
+      exact toRun first firstPre
     · rcases Relation.ReflTransGen.cases_tail reach with same | ⟨z, toZ, last⟩
       · -- The block follows the first state.
         subst same
-        exact ⟨.nil⟩
+        exact ⟨.nil, pre.append after, by rw [Run.nil_append, preEq]⟩
       rcases last.slot_or_header with ok | ⟨-, -, -, spent⟩
       · -- The block follows a slot step from `z`, which records the root of `z`.
         obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
         have zLow := slot_le_of_chainSteps toZ
-        obtain ⟨y, y', ⟨first⟩, second, yOk, toW, slotEq, rootsEq⟩ :=
+        obtain ⟨y, y', first, second, -, secondPre, yOk, toW, slotEq, rootsEq⟩ :=
           pre.exists_last_slot (by rw [slot]; omega)
         obtain ⟨root', hashed', read'⟩ := recorded yOk rootsEq
         have ySlot : y.state.slot = z.state.slot := by
@@ -219,11 +248,11 @@ theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config 
           exact UInt64.toNat_inj.mp (by omega)
         rw [ySlot, roots, read] at read'
         cases read'
-        obtain ⟨fromX, toEnd⟩ := onRun ⟨first⟩ yOk toW
+        obtain ⟨fromX, toEnd⟩ := onRun first yOk toW
         cases distinct z y toZ (.head last (.head step rest)) fromX toEnd root hashed hashed'
         -- The slot step is a function, so the state after it is the state of the run.
         cases ok.symm.trans yOk
-        exact second
+        exact toRun second secondPre
       · -- Two blocks at one slot: the second needs an earlier header, which the first leaves at it.
         rw [spent] at fresh
         exact absurd fresh (UInt64.lt_irrefl _)

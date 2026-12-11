@@ -9,11 +9,12 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `Run.of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives a run from `x` to each state of a chain from `x` to the last state of a run from `x`, when no two states of those chains share a hash tree root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+- In Lean, `Run.of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there, when no two states of those chains share a hash tree root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   That assumption, `ChainRootsDistinct` (new, same file), is a modelling assumption: collision freedom of SHA-256 on those states.
   `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) uses it to drop the premise of a run to each weight state from FFG accountable safety along a chain that starts at `x`.
   `processSlot_stateRoots`, `processJustificationAndFinalization_stateRoots`, `processBlock_stateRoots`, `processUpgrades_stateRoots`, `advanceSlotAcross_stateRoots`, `ChainStep.slot_or_header`, `slot_le_of_chainSteps` and `Run.exists_last_slot` (new) follow the buffer of state roots and the slot through each step.
   `eq_of_chainSteps_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) shows that a chain has no cycle, so no run from a state reaches a state before it on the chain.
+  `ChainStep.slot_of_block` (new, same file) shows that a slot takes at most one block.
 
 - In Lean, `accountable_safety_slack_of_runs` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) gives Casper FFG accountable safety along a chain at every fork: two conflicting finalized checkpoints of the slack refinement have slashable validators of at least a third of the unslashed active stake of a state `x`, less two thirds of a bound, under the effective balances of `x` (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The bound is the a priori drift of the window and the queues at `x`, plus three bounds that the caller supplies: for the exits already set at `x`, for the rise of the charged balances, and for the two terms of slashed validators.
