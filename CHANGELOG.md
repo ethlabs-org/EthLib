@@ -2210,6 +2210,7 @@ Not yet released.
   A proof that rewrites with either theorem and then simplifies the chain must now handle the two structure checks.
   `validateAttesterSlashingCheapFirst_withoutReason`, `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements.
   `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` (`Consensus/Proofs/Gossip/AttesterSlashingFailures.lean`) state which reason wins when several checks fail.
+  None of the four takes `isValidIndexedAttestation … = .ok valid1` or `… = .ok valid2`: the topic returns before it calls either one, so each statement holds without them.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.
