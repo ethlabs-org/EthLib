@@ -588,8 +588,10 @@ Spec `c9f305954` (pq-orbit `1a11b371e`) gives `compute_honest_ffg_support_for_cu
 `Store.computeHonestFfgSupportForCurrentTarget` follows at every fork.
 The weight so far is `computeCommitteeWeightBetweenSlots` from the epoch start to `t - 1`, and the adversarial weight is `computeAdversarialWeight` of the same slots.
 At PQ both read the current core members of those committees and the equivocators among them, as the old body did.
-So the support and the two tests change their answers in two cases only.
-A window whose core members hold less than `EFFECTIVE_BALANCE_INCREMENT` now weighs that increment, through the floor of `get_total_balance`, where the old weight was 0.
+Assume the pulled-up head state is at the store's current epoch, as in every reachable store.
+Then the support and the two tests change their answers in two cases only.
+A window of at least one slot whose core members hold less than `EFFECTIVE_BALANCE_INCREMENT` now weighs that increment, through the floor of `get_total_balance`, where the old weight was 0.
+An empty window, at the first slot of an epoch after slot 0, weighs 0 in both bodies.
 At `current_slot = 0` the last slot `t - 1` now fails, where the old body read an empty window.
 `TargetCountBounds` changes its statement: it reads the weight so far from `computeCommitteeWeightBetweenSlots` at every fork, in place of the stake of `Store.ffgPastMembers` at PQ (r1156, r1164).
 Its conclusions still read `Store.ffgPastMembers`.

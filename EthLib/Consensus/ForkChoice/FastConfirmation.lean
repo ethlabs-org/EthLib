@@ -519,7 +519,8 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   --
   -- From PQ it is the weight of their current core members, as ring spec 1a11b371e has it.
   --
-  -- At slot 0 the last slot `t - 1` fails, and a window without core stake weighs the increment.
+  -- At slot 0 the last slot `t - 1` fails.
+  -- A window of at least one slot without core stake weighs the increment.
   let epochStart ← (computeStartSlotAtEpoch preset currentEpoch).mapError .arith
   let lastSlot ← (subChecked currentSlot 1).mapError .arith
   let ffgWeightTillNow ←
