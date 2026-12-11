@@ -42,6 +42,18 @@ def honestSignerBlockSignature (config : Config) (state : BeaconState preset for
   -- Every signature encodes to `XMSS_SIGNATURE_SIZE` bytes.
   return ⟨(encodeSignature signature).data, size_encodeSignature signature⟩
 
+/-- The check of a leanXMSS signature reads no leaf: it is the check of the decoded signature.
+
+Whatever leaf the signature carries, a leaf below `2^15` included, the answer is that of `verify`.
+-/
+theorem leanXmssVerify_eq_verify {pubkey : XMSSPubkey} {message : Vector UInt8 36}
+    {signature : XMSSSignature} {key : PublicKey} {decoded : Signature}
+    (keyOk : decodePublicKey (packBytes pubkey) = some key)
+    (signatureOk : decodeSignature (packBytes signature) = some decoded) :
+    leanXmssVerify pubkey message signature = verify key message decoded := by
+  unfold leanXmssVerify
+  rw [keyOk, signatureOk]
+
 /-- A computation that gives a value as an option succeeded with it. -/
 private theorem ok_of_toOption {ε α : Type} {e : Except ε α} {a : α}
     (given : e.toOption = some a) : e = .ok a := by
@@ -53,7 +65,7 @@ This discharges `HonestXmssBlockSignature` for a block that `honestSignerBlockSi
 
 The state must register the encoding of the signer's public key for the proposer.
 
-The leaf must not be reserved, and the slot of the block must be in the epoch of the state. -/
+The slot of the block must be in the epoch of the state. Any leaf verifies. -/
 theorem honestXmssBlockSignature_of_honestSigner {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
     {key : SecretKey} {leaf : UInt32}
@@ -61,7 +73,6 @@ theorem honestXmssBlockSignature_of_honestSigner {config : Config}
     (registered : packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
       block.proposerIndex) =
         encodePublicKey (keyGen key))
-    (unreserved : XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat)
     (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)
     (signed : honestSignerBlockSignature config state block key leaf = some signature) :
     HonestXmssBlockSignature config state pq block signature := by
@@ -74,9 +85,7 @@ theorem honestXmssBlockSignature_of_honestSigner {config : Config}
   · -- The epoch of the slot is the epoch of the state, which the check reads.
     rw [current] at domained
     exact domained
-  -- The signer leaves the leaf index in its signature.
-  have leafIs : sig.leafIndex = leaf := sign_leafIndex key leaf _ signs
-  -- The key and the signature decode to what the signer made, at a leaf that is not reserved.
+  -- The key and the signature decode to what the signer made.
   have size : (encodeSignature sig).data.size = XMSS_SIGNATURE_SIZE.toNat :=
     size_encodeSignature sig
   unfold leanXmssVerify
@@ -84,7 +93,6 @@ theorem honestXmssBlockSignature_of_honestSigner {config : Config}
     Base.packBytes_mk_data (encodeSignature sig) size,
     decodeSignature_encodeSignature]
   dsimp only
-  rw [leafIs, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
   exact verify_sign key leaf _ signs
 
 end EthLib.Consensus

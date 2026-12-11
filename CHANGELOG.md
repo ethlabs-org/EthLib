@@ -2205,6 +2205,12 @@ Not yet released.
   From PQ, `parameters` gives `MAX_ATTESTATIONS_PQ` (16) as `MAX_ATTESTATIONS` and `computeSubscribedSubnets` reads `SUBNETS_PER_NODE_PQ` (1), so the type of the attestations of a PQ block admits 16 and a PQ node subscribes once.
   These statements are restated: `OperationsGloasRun.attestationsBounded` and the `counted` premises of the honest block theorems read `(parameters preset fork).MAX_ATTESTATIONS`; `CollectedGroups` and the collector theorems of `HonestBlockAttestations`, `HonestBlockAttestationCap` and `HonestBlockAttestationOrder` read `MAX_ATTESTATIONS_PQ`; `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_PQ` at PQ; `parameters_of_fusaka` takes `fork < .pq`.
   PQ-FORK.md gives the reason for each.
+- In Lean, `honestXmssBlockSignature_of_honestSigner` (`Consensus/Proofs/HonestXmssSigner.lean`) drops its premise `unreserved : XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
+  The `xmssSigns` premises of `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotesPq` (`Consensus/Proofs/LivenessBlock.lean`) drop the same conjunct.
+  From spec `f7f5bf997`, `xmss_verify` accepts a signature at any leaf, so the theorems hold at every leaf.
+  A caller that passes the premise as an argument, or builds the conjunct, removes it.
+  `leanXmssVerify_eq_verify` states that the check reads no leaf.
+  The known-answer cases of `tests/consensus/pq` at leaves 32,256 and 32,767 now expect `true`, and the cases `reserved_leaf` and `self_build_reserved_leaf` are `high_leaf` and `self_build_high_leaf`.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

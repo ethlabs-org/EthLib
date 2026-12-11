@@ -266,7 +266,7 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (owned : fork < .pq → ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk (key block.proposerIndex))
-    -- From PQ the proposer holds the key that the state registers for it, at an unreserved leaf.
+    -- From PQ the proposer holds the key that the state registers for it, at a leaf of its own.
     --
     -- Its leanXMSS signature of the block, with any state root, is found.
     (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey)
@@ -275,7 +275,6 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
         block.proposerIndex) =
           Cryptography.Xmss.SingleTree.encodePublicKey
             (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
-      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
       ∀ root, ∃ signature, honestSignerBlockSignature config state
         { block with stateRoot := root } xmssKey leaf = some signature)
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
@@ -297,13 +296,13 @@ private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset
   by_cases pq : .pq ≤ fork
   · -- From PQ the state after the block is sized, since PQ is past Gloas.
     -- The honest signer's signature verifies, at the epoch of the state's slot.
-    obtain ⟨xmssKey, leaf, registered, unreserved, found⟩ := xmssSigns pq
+    obtain ⟨xmssKey, leaf, registered, found⟩ := xmssSigns pq
     obtain ⟨root, signature, -, -, applied⟩ :=
       applySignedBlock_of_processBlock_pq pq processed (sized (Nat.le_trans (by decide) pq))
         fun root _ => by
           obtain ⟨signature, signed⟩ := found root
           exact ⟨signature, honestXmssBlockSignature_of_honestSigner pq registered
-            unreserved (by rw [honestBlock.slot]; rfl) signed⟩
+            (by rw [honestBlock.slot]; rfl) signed⟩
     exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
       gathers⟩
   · have beforePq : fork < .pq := Nat.lt_of_not_le pq
@@ -984,14 +983,13 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
           (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- The proposer holds the key that the state registers for it, at an unreserved leaf.
+    -- The proposer holds the key that the state registers for it, at a leaf of its own.
     --
     -- Its leanXMSS signature of each honest block, with any state root, is found.
     (xmssSigns : ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey) (leaf : UInt32),
       packBytes (getValidatorXmssPubkey state (by decide) proposer) =
           Cryptography.Xmss.SingleTree.encodePublicKey
             (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
-      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
       ∀ block : BeaconBlock preset .pq, HonestBlock config state (key proposer) block →
         ∀ root, ∃ signature, honestSignerBlockSignature config state
           { block with stateRoot := root } xmssKey leaf = some signature)
@@ -1369,8 +1367,8 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
     honestBlock' (fun before => absurd before (by decide))
     (fun _ => by
-      obtain ⟨xmssKey, leaf, registeredKey, unreserved, found⟩ := xmssSigns
-      exact ⟨xmssKey, leaf, by rw [proposerIs]; exact registeredKey, unreserved,
+      obtain ⟨xmssKey, leaf, registeredKey, found⟩ := xmssSigns
+      exact ⟨xmssKey, leaf, by rw [proposerIs]; exact registeredKey,
         found block honestBlock⟩)
     notDue processed (fun gloas => afterSized gloas after processed) ?_ ?_
   · -- Each vote of the block is that of an honest voter of the gap, on the data of its slot.
