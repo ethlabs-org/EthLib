@@ -4893,9 +4893,11 @@ It assumes an honest set of a call's voters that pins the justified checkpoints 
 Three times its stake exceeds the total of the call's pulled-up head state plus `margin` plus the call's pin reserve `pinReserve`.
 So its stake exceeds a third of that sum.
 The pinned-checkpoint step pays for cross-state drift with that per-call reserve, carried by the count.
-The drift bound covers only `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
+The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
+From PQ the reserve adds a core term, and `justifiedPinned_of_pq_setting` derives the pin within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
+Its conclusion admits slashed core stake, `PinCoreSlashed`, as an alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
-No figure in the repository measures its cost on mainnet.
+No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
 
 `TargetIncluded` is a network-model premise.
 It adapts Assumption 3 of [arXiv 2405.00549v4](https://arxiv.org/abs/2405.00549v4) (§4.2) and is not equivalent to it.
