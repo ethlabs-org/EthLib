@@ -13,7 +13,7 @@ import Batteries.Data.UInt
 
 It proves what the accessors of the beacon state return, from active indices to circular buffers.
 
-It also gives the size of a beacon committee, and bounds it by the count of active validators.
+It also gives the size of a beacon committee, and bounds it when the active count is bounded.
 
 Before Gloas the type of the registry keeps it within the limit of the preset.
 

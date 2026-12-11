@@ -7172,14 +7172,14 @@ A genesis state takes any list of fewer than `2^64` deposits that pass and that 
 On mainnet the bound is `32 * 64 * 2048 = 4,194,304` validators, and with 4,194,305 active validators the last of the 2048 committees of an epoch has 2049 members.
 That run was checked by argument, not by a Lean witness.
 Take a run from a genesis state built from deposits to a state `x`, and a run from `x` to a state before Electra.
-`activeCount_le_countPath` (`Consensus/Proofs/DirectSafety/CountPath.lean`) bounds the validators active in the current epoch of that state by a count path from the validators active or scheduled at `x`.
+`activeCount_le_countPath` (`Consensus/Proofs/DirectSafety/CountPath.lean`) bounds the validators active in the current epoch of that state by a count path from the validators active or scheduled at `x`, at the epochs since `x`.
 `committeeSizes_of_length_le` does not use it, and no theorem derives the count bound from it.
 `committeeSizes_of_length_le` reads the committee formula.
 Committee `i` of the `c` committees of an epoch with `n` active validators holds the shuffled positions from `floor(n * i / c)` up to `floor(n * (i + 1) / c)`, so it has at most `b` members when `n <= c * b` (`size_le_of_getBeaconCommittee`, `Consensus/Proofs/Accessors.lean`).
 `length_getActiveValidatorIndices_le_committeeCount_mul` (same file) gives `n <= c * b` from the count bound with `b` in place of the largest size, for `n` below `2^64`.
 Below the most committees of a slot, the committee count keeps `n` below `c` times twice the target size; at the most committees, the count bound is `n <= c * b`.
 `size_le_of_getBeaconCommittee_of_length_le` (same file) joins the two for a committee that has a value, at any slot, since the shuffle of that committee has a value only for at most `2^40` active validators.
-The preset must have a positive target size of a committee, and twice that target at most `b` (`Preset.CommitteeSizesFit`, with `b` the largest size); `Preset.committeeSizesFit_mainnet` and `Preset.committeeSizesFit_minimal` show that mainnet and minimal do.
+The preset must have a nonzero target size of a committee, and twice that target at most `b` (`Preset.CommitteeSizesFit`, with `b` the largest size); `Preset.committeeSizesFit_mainnet` and `Preset.committeeSizesFit_minimal` show that mainnet and minimal do.
 When either bound is dropped, some preset has a committee of more than `b` members under the count bound.
 Take one slot in an epoch, a target size of zero, at most two committees in a slot and a largest size of one: the division by the target gives zero, so two active validators form one committee of two.
 Take two slots in an epoch, a target size of one, at most two committees in a slot and a largest size of one: three active validators form one committee in each slot, of one and of two.
