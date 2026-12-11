@@ -371,6 +371,7 @@ public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 public import EthLib.Consensus.Proofs.Transition.RegistrationKeys
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
+public import EthLib.Consensus.Proofs.Transition.RegistryKeysAt
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryWrites
 public import EthLib.Consensus.Proofs.Transition.Requests
@@ -378,6 +379,7 @@ public import EthLib.Consensus.Proofs.Transition.RetiredValidator
 public import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.RootLinks
 public import EthLib.Consensus.Proofs.Transition.RunKept
+public import EthLib.Consensus.Proofs.Transition.RunKeysAt
 public import EthLib.Consensus.Proofs.Transition.Schedule
 public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch

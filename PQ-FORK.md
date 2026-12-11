@@ -163,6 +163,7 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   - `applyBuilderDepositRequest` loses its `xmss` and `key` arguments; `isBuilderXmssPubkey` and `consumeBuilderDepositBinding` are removed.
   - `depositRecordPubkey` moves to `DepositPubkey`, unchanged; `builderExitRecordPubkey` and the `LegacyRequests` theorems are new.
   - `processVoluntaryExitRequest_cases`, `processValidatorPreregistrationRequest_eq` and `processBuilderPreregistrationRequest_eq` keep their statements.
+- **The request form holds along a run** (`RegistryKeysAt.lean`, `RunKeysAt.lean`): `RegistryKeysAt state` says that each validator and each builder holds the request form of its XMSS key (`Validator.KeysAt`, `Builder.KeysAt`), and the new theorems `upgradeToPqMerged_registryKeysAt`, `upgradeToPq_registryKeysAt`, `upgradeNext_registryKeysAt_of_pq`, `advanceSlot_registryKeysAt`, `processBlock_registryKeysAt`, `Step.forkedKeysAt`, `Run.forkedKeysAt`, `Genesis.forkedKeysAt`, `Run.registryKeysAt`, `Run.validators_keysAt` and `Run.builders_keysAt` show that the upgrade to PQ establishes it and each slot and block keeps it; `Run.findValidatorByPubkey_legacy`, `Run.processWithdrawalRequest_legacy`, `Run.processConsolidationRequest_legacy` and `Run.pubkey_beq_of_keysAt` discharge the `KeysAt` premise of the `LegacyRequests` lemmas on the states of a run.
 
 ### More statements that change with the key model
 
