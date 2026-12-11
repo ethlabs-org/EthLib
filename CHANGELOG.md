@@ -2211,6 +2211,17 @@ Not yet released.
   A caller that passes the premise as an argument, or builds the conjunct, removes it.
   `leanXmssVerify_eq_verify` states that the check reads no leaf.
   The known-answer cases of `tests/consensus/pq` at leaves 32,256 and 32,767 now expect `true`, and the cases `reserved_leaf` and `self_build_reserved_leaf` are `high_leaf` and `self_build_high_leaf`.
+- In Lean and Python, the move of the payload timeliness window fails when the slot after the epoch it draws does not fit in 64 bits.
+  The spec's range of slots has that slot as its exclusive end.
+  This holds from Gloas (`processPtcWindow`, the epoch step `ptc_window`), so also at PQ.
+  Spec `process_ptc_window` fills the new epoch with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`, and computes that end in 64 bits.
+  Before, each slot was checked alone, so a drawn epoch whose last slot is 2^64 - 1 was accepted.
+  `processPtcWindow_eq` restates the new check, and `processPtcWindow_eq_error_of_end` (new) states the overflow when the slot after the drawn epoch is 2^64 or more.
+  `processPtcWindow_minimal_last_slot` (current epoch 2^61 - 3) and `processPtcWindow_mainnet_last_slot` (current epoch 2^59 - 3) (new) state the overflow for the epoch that ends at slot 2^64 - 1.
+  `initializePtcWindow` keeps its check: spec `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot, so a last slot of 2^64 - 1 is accepted there.
+  The totality theorems `processPtcWindow_ok` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
+  `processEpoch_total_of_electra` keeps the bound at most 2^64 and takes the new `gloasRoom`, the strict bound from Gloas on, so Electra and Fulu keep their hypothesis.
+  Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.
