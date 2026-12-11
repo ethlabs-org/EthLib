@@ -380,7 +380,7 @@ When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its
 | `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
 | `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
 | `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
-| `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet`, `_minimal` |
+| `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet` and `Config.upgradeDelayFits_minimal` (`Transition/PqUnqueuedExit.lean`), so it costs nothing on the shipped presets |
 | `projection`, `slashingsNonzero` | the SSZ projection and the slashings-vector instance that the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
 
 The other inputs of the chain law are derived, not assumed.
