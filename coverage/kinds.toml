@@ -54,4 +54,6 @@ refinement = [
   "EthLib.Cryptography.Proofs.Hash.Keccak.BitsSponge",
   # The Keccak-f[1600] export against the model over bit vectors.
   "EthLib.Cryptography.Proofs.Exports.Keccak",
+  # A signature of the honest signer model verifies under the verifier of the specification.
+  "EthLib.Cryptography.Proofs.Xmss.HonestSigner",
 ]

@@ -607,8 +607,16 @@ The report reads statements only, never proofs, so a proof that unfolds a rule d
 The forks at which a rule or a theorem holds come from its type.
 A binder such as `.altair ≤ fork`, `fork < .pectra` or `fork = .phase0` keeps the forks that the bound allows.
 A conjunction of such bounds, such as `.dencun ≤ fork ∧ fork < .glamsterdam`, keeps the forks that all of them allow.
+A bound in a conjunction with a proposition on other values, such as `fork < .pq ∧ 0 < n`, still counts.
 A type with no fork variable holds at the forks that it names, such as `.glamsterdam`, or at every fork if it names none.
+A fork that only bounds a comparison, such as the `.pq` of `if .pq ≤ config.forkAtEpoch epoch then a else b`, is not named: the type holds on both sides of it.
+So is a fork in an equality that guards a conditional, such as `if t.fork = .pq then a else b`.
+An equality in a premise, such as `t.fork = .pq`, still names its fork.
 Any other hypothesis on the fork alone, such as `fork ≠ .altair`, leaves the forks unread.
+So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq` or `¬ t.fork = .altair`.
+A negated bound, such as `¬ .pq ≤ t.fork`, is the complementary bound, here `t.fork < .pq`.
+A conditional with a proof, `if h : t.fork = .pq then a else b`, has the same guard as one without.
+That holds when a helper in `a` takes the guard as an implicit proposition, as `auditUse h n` does.
 Such a declaration counts at no fork, and `lake exe proof-coverage` lists it.
 
 Add a claim, a line with the rule and then the theorem, when the theorem states the whole result of the rule.
