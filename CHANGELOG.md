@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `plausible_liveness_beacon_ffg` and `plausible_liveness_beacon_fork_ffg` (new, `Consensus/Proofs/PlausibleLiveness.lean`) state that no honest validator becomes slashable under the slashing conditions of Casper FFG, as the model of `Consensus/Proofs/Models/Ffg/` states them, for every map from roots to blocks (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  They take the premises of `plausible_liveness_beacon` and `plausible_liveness_beacon_fork`, whose old votes hold no pair that the beacon chain slashes.
+  Their conclusion is weaker than that of the two theorems, since the beacon chain slashes two kinds of pairs that the model does not.
+  No existing statement changes.
+
 - In Lean, `ciphInv_eq_spec` (new, `Cryptography/Proofs/Aes/Block.lean`) proves that the inverse ciphers of AES-128 and AES-256 equal a model of FIPS 197 §5.3, Algorithm 3, for every key and every block (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The model builds its inverse S-box from the inverse of the affine map (5.3) and `b^254`, with no table.
   `invSbox_eq_spec` (new, same file) checks Table 6 against it, entry by entry, with the kernel.

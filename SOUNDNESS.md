@@ -6831,7 +6831,10 @@ Take a validator whose old votes hold no pair that a slashing punishes.
 It casts new votes, at most one for each target epoch, and a later target never has an earlier source.
 Each new vote has a source at least, and a target after, those of each old vote.
 Then the old and new votes together hold no such pair.
-`plausible_liveness_beacon` applies it to the votes of an honest run; no theorem yet applies it to the slashing conditions of the model.
+`plausible_liveness_beacon` applies it to the votes of an honest run.
+`plausible_liveness_beacon_ffg` and `plausible_liveness_beacon_fork_ffg` (`Consensus/Proofs/PlausibleLiveness.lean`) state the same conclusion with the slashing conditions of the model, under the votes that the old and new data cast, for every map from roots to blocks.
+They take the premises of `plausible_liveness_beacon` and `plausible_liveness_beacon_fork`, including the premise that the old votes hold no pair that the beacon chain slashes.
+That premise is stronger than its form in the model, since the beacon chain slashes two kinds of pairs that the model does not.
 `justificationTest_iff_stake` (`Consensus/Proofs/Transition/FfgStake.lean`) reads the test of justification as a comparison of stakes.
 There the stake of a validator is its effective balance, and the indices count as a set.
 It needs an active stake of more than one and a half increments.

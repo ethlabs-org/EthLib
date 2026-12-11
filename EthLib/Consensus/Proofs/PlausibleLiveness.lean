@@ -19,6 +19,10 @@ Honest validators with two thirds of the stake and a margin can extend the chain
 
 This is Theorem 2 of Casper FFG on the beacon chain.
 
+It also holds with the slashing conditions of the paper, under any map from roots to blocks.
+
+That form is weaker, since the beacon chain slashes two kinds of pairs that the paper does not.
+
 The paper is [arXiv 1710.09437v4](https://arxiv.org/abs/1710.09437v4).
 -/
 
@@ -615,5 +619,173 @@ theorem plausible_liveness_beacon_fork
     incrementLe inclusion committeesPositive lookahead shared genesis altair late _ gloasRoots
     guard active unslashed margin safe fresh covered continuation
     (fun off _ run _ _ within => fork_lt_glamsterdam_of_not_reachesGloas run within off)
+
+/-- Plausible liveness from Altair until Gloas, with no honest validator slashable in the model.
+
+The slashing conditions are those of Casper FFG, under any map from roots to blocks.
+
+It takes the premises of plausible liveness until Gloas, in the terms of the beacon chain. -/
+theorem plausible_liveness_beacon_ffg {β : Type*} (block : Root → β)
+    [∀ fork, LawfulSszType (BeaconState preset fork)]
+    [∀ fork, LawfulSszType (BeaconBlockBody preset fork)]
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    (parameters : DirectSafety.Parameters preset) (caps : CapOrder preset)
+    (aligned : MaxEffectiveBalancesAligned preset) (roots : preset.RootsReachPreviousEpoch)
+    (periodFits :
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    (inclusion : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
+    -- A seed lookahead of two epochs fixes the activity of `e + 1` and `e + 2` at `x`.
+    (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {g x : ForkedBeaconState preset} (shared : Run config .bls g x)
+    (genesis : Genesis (config := config) (checks := .bls) g)
+    (altair : .altair ≤ x.fork) (late : 1 ≤ (getCurrentEpoch x.state).toNat)
+    (guard : aprioriGuardAt config x ((getCurrentEpoch x.state).toNat + 1))
+    {honest : Finset ValidatorIndex} {payloadVote : Slot → UInt64}
+    {key : ValidatorIndex → Signatures.SecretKey}
+    (active : ∀ i ∈ honest, ∀ epoch : Epoch,
+      epoch.toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+      (getCurrentEpoch x.state).toNat ≤ epoch.toNat →
+        i ∈ getActiveValidatorIndices x.state epoch)
+    (unslashed : ∀ i ∈ honest,
+      (x.state.validators.data[i.toNat]?).map (·.slashed) = some false)
+    (margin : ∀ epoch : Epoch, (getCurrentEpoch x.state).toNat < epoch.toNat →
+      epoch.toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+      ∀ excluded ⊆ (getActiveValidatorIndices x.state epoch).toFinset,
+        excluded.card ≤ (getActiveValidatorIndices x.state epoch).length /
+          preset.SLOTS_PER_EPOCH.toNat + 1 →
+        2 * stake (fun i => balanceAt x.state i.toNat)
+            (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
+          stakeMargin config x ((getCurrentEpoch x.state).toNat + 1) ≤
+        3 * stake (fun i => balanceAt x.state i.toNat) (honest \ excluded))
+    {old : Set (ValidatorIndex × AttestationData)}
+    (safe : ∀ i ∈ honest, ¬SlashableIn old i)
+    (fresh : ∀ i ∈ honest, ∀ data, (i, data) ∈ old →
+      data.source.epoch ≤ x.state.currentJustifiedCheckpoint.epoch ∧
+        data.target.epoch ≤ getCurrentEpoch x.state)
+    {proposals : Set Slot} {gap : Nat}
+    (covered : ∀ slot : Slot,
+      (getCurrentEpoch x.state).toNat < (computeEpochAtSlot preset slot).toNat →
+      (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+      (slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0 →
+      ∃ proposal ∈ proposals, slot < proposal ∧
+        computeEpochAtSlot preset proposal = computeEpochAtSlot preset slot ∧
+        proposal.toNat ≤ slot.toNat + gap)
+    (continuation : ∀ (w : ForkedBeaconState preset) (run : Run config .bls x w),
+      run.Honest config honest payloadVote key → run.BlocksAt proposals →
+      (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+        ContinuationConditions config honest payloadVote key proposals gap w) :
+    ∃ (y : ForkedBeaconState preset) (run : Run config .bls x y),
+      run.Honest config honest payloadVote key ∧ (∀ vote ∈ run.votes, vote.1 ∈ honest) ∧
+      y.state.finalizedCheckpoint.epoch.toNat = (getCurrentEpoch x.state).toNat + 1 ∧
+      x.state.currentJustifiedCheckpoint.epoch < y.state.finalizedCheckpoint.epoch ∧
+      -- No honest validator is slashable in the model, under the votes of the old and new data.
+      ∀ i ∈ honest, ¬Models.Ffg.Slashable (ffgVotes block (old ∪ run.votes)) i := by
+  obtain ⟨y, run, honestRun, voters, finalized, above, safe⟩ :=
+    plausible_liveness_beacon
+      parameters caps aligned roots periodFits increment scaled incrementLe inclusion
+      committeesPositive lookahead shared genesis altair late guard active unslashed margin safe
+      fresh covered continuation
+  exact ⟨y, run, honestRun, voters, finalized, above, fun i member slashable =>
+    safe i member (exists_isSlashableAttestationData_of_slashable slashable)⟩
+
+/-- Plausible liveness from Altair at every fork, with no honest validator slashable in the model.
+
+The slashing conditions are those of Casper FFG, under any map from roots to blocks.
+
+It takes the premises of plausible liveness at every fork, in the terms of the beacon chain. -/
+theorem plausible_liveness_beacon_fork_ffg {β : Type*} (block : Root → β)
+    [∀ fork, LawfulSszType (BeaconState preset fork)]
+    [∀ fork, LawfulSszType (BeaconBlockBody preset fork)]
+    [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    -- The preset meets the parameters of accountable safety and of the honest block.
+    (parameters : DirectSafety.Parameters preset) (caps : CapOrder preset)
+    (aligned : MaxEffectiveBalancesAligned preset) (roots : preset.RootsReachPreviousEpoch)
+    (periodFits :
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    (inclusion : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
+    -- A seed lookahead of two epochs fixes the activity of `e + 1` and `e + 2` at `x`.
+    (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- A run from a genesis state `g` reaches `x`, from Altair, in an epoch `e` past the first.
+    {g x : ForkedBeaconState preset} (shared : Run config .bls g x)
+    (genesis : Genesis (config := config) (checks := .bls) g)
+    (altair : .altair ≤ x.fork) (late : 1 ≤ (getCurrentEpoch x.state).toNat)
+    -- When the window reaches Gloas, the block roots reach back two epochs.
+    (gloasRoots : reachesGloas config x ((getCurrentEpoch x.state).toNat + 1) = true →
+      2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The guard of the a priori drift holds at `x` through `e + 2`.
+    (guard : forkGuardAt config x ((getCurrentEpoch x.state).toNat + 1))
+    {honest : Finset ValidatorIndex} {payloadVote : Slot → UInt64}
+    {key : ValidatorIndex → Signatures.SecretKey}
+    -- The honest validators are active at `x` in `e`, `e + 1` and `e + 2`, and not slashed.
+    (active : ∀ i ∈ honest, ∀ epoch : Epoch,
+      epoch.toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+      (getCurrentEpoch x.state).toNat ≤ epoch.toNat →
+        i ∈ getActiveValidatorIndices x.state epoch)
+    (unslashed : ∀ i ∈ honest,
+      (x.state.validators.data[i.toNat]?).map (·.slashed) = some false)
+    -- In `e + 1` and `e + 2`, take any set of at most one slot's share of the active validators.
+    --
+    -- Without it, three times their stake at `x` covers twice the active stake plus the margin.
+    (margin : ∀ epoch : Epoch, (getCurrentEpoch x.state).toNat < epoch.toNat →
+      epoch.toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+      ∀ excluded ⊆ (getActiveValidatorIndices x.state epoch).toFinset,
+        excluded.card ≤ (getActiveValidatorIndices x.state epoch).length /
+          preset.SLOTS_PER_EPOCH.toNat + 1 →
+        2 * stake (fun i => balanceAt x.state i.toNat)
+            (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset +
+          forkStakeMargin config x ((getCurrentEpoch x.state).toNat + 1) ≤
+        3 * stake (fun i => balanceAt x.state i.toNat) (honest \ excluded))
+    {old : Set (ValidatorIndex × AttestationData)}
+    -- Each honest validator signed no slashable pair among old votes.
+    --
+    -- Each old vote has a source at most the justified epoch at `x`, a target at most `e`.
+    (safe : ∀ i ∈ honest, ¬SlashableIn old i)
+    (fresh : ∀ i ∈ honest, ∀ data, (i, data) ∈ old →
+      data.source.epoch ≤ x.state.currentJustifiedCheckpoint.epoch ∧
+        data.target.epoch ≤ getCurrentEpoch x.state)
+    {proposals : Set Slot} {gap : Nat}
+    -- Every slot of `e + 1` and `e + 2` but the last of each has a proposal after it in its epoch.
+    --
+    -- That proposal is within the gap.
+    (covered : ∀ slot : Slot,
+      (getCurrentEpoch x.state).toNat < (computeEpochAtSlot preset slot).toNat →
+      (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+      (slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0 →
+      ∃ proposal ∈ proposals, slot < proposal ∧
+        computeEpochAtSlot preset proposal = computeEpochAtSlot preset slot ∧
+        proposal.toNat ≤ slot.toNat + gap)
+    -- Each state of an honest run from `x` up to `e + 2` meets the conditions of the continuation.
+    --
+    -- The run has blocks only at the slots of proposals.
+    --
+    -- Its honest votes take the payload vote of their slot.
+    (continuation : ∀ (w : ForkedBeaconState preset) (run : Run config .bls x w),
+      run.Honest config honest payloadVote key → run.BlocksAt proposals →
+      (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2 →
+        ForkContinuationConditions config honest payloadVote key proposals gap w) :
+    -- Then a run from `x` by honest steps finalizes `e + 1`, above the justified epoch at `x`.
+    --
+    -- Its votes are votes of honest validators, and no honest validator becomes slashable.
+    ∃ (y : ForkedBeaconState preset) (run : Run config .bls x y),
+      run.Honest config honest payloadVote key ∧ (∀ vote ∈ run.votes, vote.1 ∈ honest) ∧
+      y.state.finalizedCheckpoint.epoch.toNat = (getCurrentEpoch x.state).toNat + 1 ∧
+      x.state.currentJustifiedCheckpoint.epoch < y.state.finalizedCheckpoint.epoch ∧
+      -- No honest validator is slashable in the model, under the votes of the old and new data.
+      ∀ i ∈ honest, ¬Models.Ffg.Slashable (ffgVotes block (old ∪ run.votes)) i := by
+  obtain ⟨y, run, honestRun, voters, finalized, above, safe⟩ :=
+    plausible_liveness_beacon_fork
+      parameters caps aligned roots periodFits increment scaled incrementLe inclusion
+      committeesPositive lookahead shared genesis altair late gloasRoots guard active unslashed
+      margin safe fresh covered continuation
+  exact ⟨y, run, honestRun, voters, finalized, above, fun i member slashable =>
+    safe i member (exists_isSlashableAttestationData_of_slashable slashable)⟩
 
 end EthLib.Consensus
