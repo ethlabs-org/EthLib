@@ -81,7 +81,7 @@ theorem _root_.EthLib.Consensus.Run.mem_headerCallList_of_contains
 
 /-- Each header call of a run is a call of its list.
 
-The list is built by replaying each block of the run, so the set of calls is finite. -/
+The list is built by replaying each block of the run. -/
 theorem _root_.EthLib.Consensus.Run.mem_headerCallList {g a : ForkedBeaconState preset}
     {run : Run config checks g a} {call : BLSPubkey × ByteArray × BLSSignature}
     (member : call ∈ verifyCalls run) : call ∈ run.headerCallList := by
@@ -100,6 +100,11 @@ theorem _root_.EthLib.Consensus.Run.mem_headerCallList {g a : ForkedBeaconState 
     simp [headerCall, domainOk, rootOk, Except.toOption]
   simp only [proposerSlashingCalls, found]
   rcases List.mem_pair.mp which with rfl | rfl <;> simp [called]
+
+/-- The header calls of a run are finite: its list holds them all. -/
+theorem _root_.EthLib.Consensus.Run.verifyCalls_finite {g a : ForkedBeaconState preset}
+    (run : Run config checks g a) : (verifyCalls run).Finite :=
+  run.headerCallList.finite_toSet.subset fun _ member => Run.mem_headerCallList member
 
 /-- A block gives at most two header calls for each proposer slashing it may hold. -/
 theorem length_blockHeaderCalls_le {fork : Fork}

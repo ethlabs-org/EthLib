@@ -12,7 +12,7 @@ Unless co-CDH is easy, a listed aggregate call of two runs rarely wins at the or
 
 So does any aggregate call of the runs, when the list holds each of them.
 
-The list that replays the blocks of the runs holds them, so a bound on the blocks suffices.
+A replay of the blocks of the runs lists their aggregate calls, so a bound on the blocks suffices.
 
 Source: after the proof-of-possession scheme of draft-irtf-cfrg-bls-signature-04, §3.3:
 https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-bls-signature-04#section-3.3
@@ -769,7 +769,7 @@ theorem twoRunsAggregateAnyFailProbability_le_coCdhAdvantage [NeZero n]
     (calls : TwoRunsAggregateForgery preset → List (Array BLSPubkey × ByteArray × BLSSignature))
     -- The list of each output of the forger's run holds every aggregate call of its runs.
     --
-    -- `TwoRunsAggregateForgery.aggregateCallList` is such a list.
+    -- The list of the forger's output that replays the blocks of its runs is such a list.
     (hcalls : ∀ a, ∀ z ∈ support (adversary.runAt a), ∀ call,
       call ∈ aggregateCalls (z.1.shared.append z.1.left) ∪
         aggregateCalls (z.1.shared.append z.1.right) → call ∈ calls z.1)
@@ -789,31 +789,27 @@ theorem twoRunsAggregateAnyFailProbability_le_coCdhAdvantage [NeZero n]
   twoRunsAggregateAnyFailProbabilityOn_le_coCdhAdvantage TwoRuns.aggregateCalls adversary calls
     hcalls hq hH hchar
 
-/-- The aggregate calls of the shared, left and right runs of a forger's output, each listed once.
--/
+/-- The aggregate calls of the shared, left and right runs of a forger's output.
+
+The calls of the shared run are listed once, not once for each of the two runs. -/
 def TwoRunsAggregateForgery.aggregateCallList (f : TwoRunsAggregateForgery preset) :
     List (Array BLSPubkey × ByteArray × BLSSignature) :=
   f.shared.aggregateCallList ++ f.left.aggregateCallList ++ f.right.aggregateCallList
 
-/-- Each aggregate call of the two runs of a forger's output is in its list. -/
-theorem TwoRunsAggregateForgery.mem_aggregateCallList {f : TwoRunsAggregateForgery preset}
+/-- Each aggregate call of the two runs of a forger's output is in their list. -/
+theorem TwoRunsAggregateForgery.mem_aggregateCallList (f : TwoRunsAggregateForgery preset)
     {call : Array BLSPubkey × ByteArray × BLSSignature}
-    (member : call ∈ f.toTwoRuns.aggregateCalls) :
+    (member : call ∈ aggregateCalls (f.shared.append f.left) ∪
+      aggregateCalls (f.shared.append f.right)) :
     call ∈ f.aggregateCallList := by
   unfold TwoRunsAggregateForgery.aggregateCallList
-  rcases member with left | right
-  · have listed := Run.mem_aggregateCallList left
+  rcases member with inRun | inRun <;>
+  · have listed := Run.mem_aggregateCallList inRun
     rw [Run.aggregateCallList_append] at listed
-    rcases List.mem_append.mp listed with shared | left
-    · exact List.mem_append_left _ (List.mem_append_left _ shared)
-    · exact List.mem_append_left _ (List.mem_append_right _ left)
-  · have listed := Run.mem_aggregateCallList right
-    rw [Run.aggregateCallList_append] at listed
-    rcases List.mem_append.mp listed with shared | right
-    · exact List.mem_append_left _ (List.mem_append_left _ shared)
-    · exact List.mem_append_right _ right
+    simp only [List.mem_append] at listed ⊢
+    tauto
 
-/-- The list of a forger's output has at most `largestAggregateCallsPerBlock` calls for each block.
+/-- The list of a forger's output has at most the bound on the calls of a block, for each block.
 -/
 theorem TwoRunsAggregateForgery.length_aggregateCallList_le (f : TwoRunsAggregateForgery preset) :
     f.aggregateCallList.length ≤
@@ -825,7 +821,7 @@ theorem TwoRunsAggregateForgery.length_aggregateCallList_le (f : TwoRunsAggregat
   simp only [TwoRunsAggregateForgery.aggregateCallList, List.length_append, Nat.add_mul]
   omega
 
-/-- The calls of the list of a forger's output list at most `largestAttesters` keys for each call.
+/-- The calls of a forger's output list at most the bound on an attestation's validators, per call.
 
 The count takes each key every time a call lists it. -/
 theorem TwoRunsAggregateForgery.keyCount_aggregateCallList_le
@@ -837,11 +833,13 @@ theorem TwoRunsAggregateForgery.keyCount_aggregateCallList_le
     rcases member with (listed | listed) | listed <;>
       exact Run.keys_size_le_of_mem_aggregateCallList listed
 
-/-- **An aggregate call of two runs with at most `B` blocks rarely wins at the oracle's hashes.**
+/-- **An aggregate call of the forger's runs rarely wins, when they hold at most `B` blocks.**
 
-The bound is the any-call bound at `H = B * largestAggregateCallsPerBlock` calls.
+The blocks are those of the shared, left and right runs, each counted once.
 
-Its keys number `K = H * largestAttesters`. -/
+The bound is the any-call bound at `H = B * c`, with `c` the bound on the calls of a block.
+
+It counts at most `K = H * v` keys, with `v` the bound on the validators of an attestation. -/
 theorem twoRunsAggregateAnyFailProbability_le_coCdhAdvantage_of_blockCount_le [NeZero n]
     (adversary : TwoRunsAggregateOnlyAdversary preset n)
     {q qD B : ℕ} (hq : TwoRunsAggregateOnlyHashCallBound adversary q qD)
@@ -860,8 +858,7 @@ theorem twoRunsAggregateAnyFailProbability_le_coCdhAdvantage_of_blockCount_le [N
           4 * (qD + 2 * (B * preset.largestAggregateCallsPerBlock * preset.largestAttesters)) +
             1 : ℕ) : ℝ≥0∞) * (Fr.modulus : ℝ≥0∞)⁻¹) := by
   refine twoRunsAggregateAnyFailProbability_le_coCdhAdvantage adversary _
-    (fun _ _ _ _ member => TwoRunsAggregateForgery.mem_aggregateCallList member) hq
-    (fun a z hz => ?_) hchar
+    (fun _ z _ _ member => z.1.mem_aggregateCallList member) hq (fun a z hz => ?_) hchar
   -- The replay lists at most `H` calls, with at most `K` keys counted each time a call lists them.
   have calls : z.1.aggregateCallList.length ≤ B * preset.largestAggregateCallsPerBlock :=
     z.1.length_aggregateCallList_le.trans (Nat.mul_le_mul_right _ (hB a z hz))

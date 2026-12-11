@@ -115,7 +115,7 @@ theorem twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le [NeZe
     -- Assume that the shared, left and right runs of each forger output have at most `B` blocks.
     (hB : ∀ a, ∀ z ∈ support (adversary.runAt a),
       z.1.shared.blockCount + z.1.left.blockCount + z.1.right.blockCount ≤ B)
-    -- The list has at most `K` keys in all, counting each key every time a call lists it.
+    -- Assume `2 * (qD + 2 * K) + 1 ≤ r`, where `K` counts each key every time a call lists it.
     --
     -- The aggregate calls have at most `B * largestAggregateCallsPerBlock * largestAttesters`.
     --
@@ -139,7 +139,7 @@ theorem twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le [NeZe
     (fun _ z _ call member => ?_) hq (fun a z hz => ?_) hchar
   · unfold TwoRunsAggregateForgery.signedCallList
     rcases member with aggregate | ⟨c, header, rfl⟩
-    · exact List.mem_append_left _ (TwoRunsAggregateForgery.mem_aggregateCallList aggregate)
+    · exact List.mem_append_left _ (z.1.mem_aggregateCallList aggregate)
     · exact List.mem_append_right _ (List.mem_map_of_mem (TwoRuns.mem_headerCallList header))
   -- The aggregate calls and the header calls each have at most their share of `H` and `K`.
   · have blocks := hB a z hz
