@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: epoch_processing
+handler: attesting_set_update
+suite: pyspec_tests
+case: larger_candidate_replaces_smallest_core_validator
