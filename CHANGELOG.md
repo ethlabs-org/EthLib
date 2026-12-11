@@ -17,6 +17,15 @@ Not yet released.
 - In Lean, `hysteresis_of_run_slot` drops `middle.fork < .pq` and guards `unraised` by both a pre-PQ start and a PQ end; a PQ start needs no unraised-cap evidence.
   These six declarations are in `Consensus/Proofs/Transition/EffectiveKept.lean`; callers remove the discarded arguments and supply the extra antecedent of `unraised` where needed.
 
+- In Lean, `runCoreOpeningWithin_of_run`, `runCoreChurnWithin_of_run` and `runCoreDepartedWithin_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreReserves.lean`) produce three of the PQ run reserves of `MemberObligations` for a source that a run from genesis reaches.
+  The bounds are `MAX_EFFECTIVE_BALANCE_PQ` for the opening `core_entry_balance`, `coreEntryChurnCap` for the core entry churn from PQ, and `CORE_SIZE * MAX_EFFECTIVE_BALANCE_PQ` for the departed core stake.
+  `Run.coreEntryWithin` shows that a run from genesis keeps `core_entry_balance` at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+- In Lean, `PqEpochSupplyOpenAt.counterexample_mainnet` (`Consensus/Proofs/Transition/Totality/ChainHolds.lean`) checks an arithmetic obstruction for the open PQ run supply bound.
+  It takes three numerical bounds — a previous attesting set of 20,971,520 candidates at the registry load of the mainnet chain, a base reward of `64 · 10^6` Gwei for a validator that holds the whole active stake of 10^12 Gwei, and 10,240 seats over the `min 2048` orbit — leaves `slack` unbounded, and shows that every witness with at least those bounds exceeds the epoch's allowance of `24,296,004,096 + 10,891,518,894,144` Gwei, with both issuance bounds only growing.
+  The check runs on the numbers alone: neither a state that satisfies the facts of a chain nor reachability from genesis is shown, and derivability from all chain-shape facts stays open.
+  PQ-FORK records the obstruction in the row of the open PQ run supply bound.
+
 - In Lean, `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` (`Consensus/Proofs/Transition/Withdrawals.lean`) states when a validator is partially withdrawable from Electra.
   Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
   `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
