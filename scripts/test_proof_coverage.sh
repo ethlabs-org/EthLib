@@ -78,13 +78,14 @@ fi
 # The counts at each fork, and the rule and the theorem whose fork hypothesis is unread.
 coverage >"$WORK/report"
 for line in \
-  "proof-coverage: 9 rules, 8 property theorems" \
-  "phase0: 4 rules, 3 touched, 0 characterized" \
-  "altair: 5 rules, 4 touched, 1 characterized" \
-  "fusaka: 5 rules, 4 touched, 0 characterized" \
-  "glamsterdam: 6 rules, 5 touched, 0 characterized" \
-  "pq: 6 rules, 4 touched, 0 characterized" \
+  "proof-coverage: 10 rules, 8 property theorems" \
+  "phase0: 5 rules, 3 touched, 0 characterized" \
+  "altair: 6 rules, 4 touched, 1 characterized" \
+  "fusaka: 6 rules, 4 touched, 0 characterized" \
+  "glamsterdam: 7 rules, 5 touched, 0 characterized" \
+  "pq: 7 rules, 4 touched, 0 characterized" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.odd" \
+  "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_ne" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.sync_odd"; do
   if grep -qxF -- "$line" "$WORK/report"; then
     echo "ok:   the report prints: $line"

@@ -174,6 +174,21 @@ partial def namedForks (env : Environment) (e : Expr) : List Nat :=
     | .mdata _ b | .proj _ _ b => namedForks env b
     | _ => []
 
+/-- Whether a hypothesis says that a fork is not a given fork, alone or in a conjunction.
+
+The hypothesis is `x ≠ .v` or `¬ x = .v`, with `.v` a fork constructor. -/
+partial def isForkDisequality (env : Environment) (t : Expr) : Bool :=
+  let ne (ty a b : Expr) :=
+    ty.isConstOf forkType && ((forkIndex? env a).isSome || (forkIndex? env b).isSome)
+  match t.getAppFnArgs with
+  | (``Ne, #[ty, a, b]) => ne ty a b
+  | (``Not, #[p]) =>
+    match p.getAppFnArgs with
+    | (``Eq, #[ty, a, b]) => ne ty a b
+    | _ => false
+  | (``And, #[a, b]) => isForkDisequality env a || isForkDisequality env b
+  | _ => false
+
 /-- The beacon forks at which a statement holds, as positions in the fork type.
 
 A statement with fork variables holds where some variable may be, as its bounds allow.
@@ -186,13 +201,19 @@ A hypothesis that bounds a fork that a value holds, such as `.pectra ≤ t.fork`
 
 The statement then holds where some such fork may be, as its bounds allow.
 
-A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`. -/
+A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`.
+
+So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq`. -/
 def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (List Nat)) :=
   forallTelescope type fun xs _ => do
     let mut vars : Array FVarId := #[]
     for x in xs do
       if (← inferType x).isConstOf forkType then vars := vars.push x.fvarId!
     if vars.isEmpty then
+      -- A disequality on a fork that a value holds is no bound, as for a fork variable.
+      for x in xs do
+        let t ← inferType x
+        if (← isProp t) && isForkDisequality env t then return none
       let named := namedForks env type
       let atNamed := if named.isEmpty then cols else cols.filter named.contains
       -- The premises that bound a fork of a value, each with the bounds of its expression.

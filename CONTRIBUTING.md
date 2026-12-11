@@ -610,6 +610,7 @@ A conjunction of such bounds, such as `.dencun ≤ fork ∧ fork < .glamsterdam`
 A type with no fork variable holds at the forks that it names, such as `.glamsterdam`, or at every fork if it names none.
 A fork that only bounds a comparison, such as the `.pq` of `if .pq ≤ config.forkAtEpoch epoch then a else b`, is not named: the type holds on both sides of it.
 Any other hypothesis on the fork alone, such as `fork ≠ .altair`, leaves the forks unread.
+So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq`.
 Such a declaration counts at no fork, and `lake exe proof-coverage` lists it.
 
 Add a claim, a line with the rule and then the theorem, when the theorem states the whole result of the rule.

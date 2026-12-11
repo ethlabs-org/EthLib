@@ -26,6 +26,10 @@ theorem gated_split (fork : Nat → Fork) (n : Nat) :
 theorem tagged_bounded {t : Tagged} (_altair : .altair ≤ t.fork) (_before : t.fork < .pq) :
     tagged 0 = 0 := rfl
 
+/-- A disequality on the fork of a value is unread, as `sync_odd` is, so it touches nothing. -/
+theorem shielded_ne {t : Tagged} (_after : .altair ≤ t.fork) (_h : t.fork ≠ .pq) :
+    shielded 0 = 0 := rfl
+
 /-- A bound from PQ, so PQ only. -/
 theorem late_zero {fork : Fork} (pq : .pq ≤ fork) : late fork pq = 0 := rfl
 

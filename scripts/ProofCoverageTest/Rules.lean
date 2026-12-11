@@ -25,6 +25,9 @@ structure Tagged where
 /-- No fork binder, so every beacon fork. Its only theorem bounds the fork of a value. -/
 def tagged (n : Nat) : Nat := n
 
+/-- No fork binder. Its only theorem has a disequality on the fork of a value, so it is unread. -/
+def shielded (n : Nat) : Nat := n
+
 /-- From PQ on, the last column. -/
 def late (fork : Fork) (_pq : .pq ≤ fork) : Nat := 0
 
