@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 /-!
 # Proofs: the rise of a core key from its gap and its credits
 
-Take a run from a state reached from genesis (`Run.effective_rise_le_events`).
+Take a run from a state reached from genesis.
 
 Along it, a key's effective balance rises by at most its gap at the start plus its credits.
 
@@ -14,23 +14,19 @@ The gap is its balance above its effective balance.
 
 The credits are those that the run's replayed balance events record for it.
 
-So a cap on each gap and on each key's credits gives the per-key rise cap `RunKeyRiseUpTo`.
+So a cap on each gap and on each key's credits gives a cap on each key's rise.
 
-Its cap is `riseOf v = gapOf v + creditOf v`.
+That cap is the sum of the two.
 
-Both caps read only the keys of a core that the later state reads, as `RunKeyRiseUpTo` does.
+Both caps read only the keys of a core that the later state reads, as the rise cap does.
 
 From an update input the rise is the rise from the end of its slot.
 
 The attesting-set update and the stages after it keep the validators.
 
-That is `processEpoch_validators_of_attestingSetUpdate`.
-
 These are derived facts, not protocol rules.
 
 The stage order is `process_epoch` of the PQ consensus spec.
-
-`processEpochAltair` and `EpochStage.epochStages` follow it.
 -/
 
 @[expose] public section
@@ -41,15 +37,15 @@ open Base Uint64 Models DirectSafety
 
 variable {preset : Preset} {fork : Fork}
 
-/-- An assumption on the runs from a source: the gap of a core key is at most its `gapOf`.
+/-- Assume that the gap of each core key is at most its `gapOf`, on the runs from a source.
 
 Take a state on a run from the source, and a run from it to a later state.
 
 The later state is at an epoch at most `high + 1`.
 
-At the first state, a key of a core that the later state reads has a small gap.
+Take a key of a core that the later state reads.
 
-Its balance is at most `gapOf` above its effective balance.
+At the first state its balance is at most `gapOf` above its effective balance.
 -/
 def RunKeyGapUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (gapOf : ValidatorIndex → ℕ) : Prop :=
@@ -60,13 +56,12 @@ def RunKeyGapUpTo (config : Config) (checks : SignatureChecks)
     ∀ v, CoreKeyAt later v →
       actualBalanceAt ⟨fork, start⟩ v.toNat - effectiveAt ⟨fork, start⟩ v.toNat ≤ gapOf v
 
-/-- An assumption on the runs from a source: the credits of a core key are at most `creditOf`.
+/-- Assume that the credits of each core key are at most its `creditOf`, on the runs from a source.
 
 Take a state on a run from the source, and a run from it to a state by `high + 1`.
 
-Its replayed balance events credit a key of a core that the later state reads.
-
-They credit it at most `creditOf`. -/
+Its replayed balance events credit a key of a core that the later state reads at most `creditOf`.
+-/
 def RunKeyCreditUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (creditOf : ValidatorIndex → ℕ) : Prop :=
   ∀ start later : BeaconState preset fork,
@@ -79,7 +74,7 @@ def RunKeyCreditUpTo (config : Config) (checks : SignatureChecks)
 
 /-- No fork follows PQ, so no upgrade is due at PQ.
 
-A copy of the private `upgradeDue_of_pq` in ConsolidationMono, until that one is public. -/
+A copy of a private lemma of the consolidation proofs, until that one is public. -/
 private theorem upgradeDue_of_pq {config : Config} {x : ForkedBeaconState preset}
     (pq : .pq ≤ x.fork) : upgradeDue config x = false := by
   obtain ⟨fork, s⟩ := x
