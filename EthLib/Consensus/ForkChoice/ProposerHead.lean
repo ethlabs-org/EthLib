@@ -91,7 +91,7 @@ def isProposingOnTime : Except ForkChoiceError Bool := do
 The weight is that of the pending node of the parent, whatever its payload. -/
 def isParentStrong (root : Root) : Except ForkChoiceError Bool := do
   -- The threshold is `REORG_PARENT_WEIGHT_THRESHOLD` percent of the weight of a committee.
-  let justifiedState ← store.checkpointState store.justifiedCheckpoint
+  let justifiedState ← store.getCheckpointState store.justifiedCheckpoint
   let parentThreshold ←
     calculateCommitteeFraction justifiedState config.REORG_PARENT_WEIGHT_THRESHOLD
   let parentRoot := (← store.block root).parentRoot

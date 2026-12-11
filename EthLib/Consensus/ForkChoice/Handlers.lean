@@ -314,51 +314,6 @@ def updateUnrealizedCheckpoints (justified finalized : Checkpoint) : Store prese
   if store.unrealizedFinalizedCheckpoint.epoch < finalized.epoch then
     { store with unrealizedFinalizedCheckpoint := finalized } else store
 
-/-- The state of a block, advanced to the start of an epoch when the block is earlier. -/
-def blockStateAtEpoch (checks : SignatureChecks) (root : Root) (epoch : Epoch) :
-    Except ForkChoiceError (BeaconState preset fork) := do
-  -- Let `e` be the epoch.
-  --
-  -- The state after the block, advanced to slot `e * SLOTS_PER_EPOCH` when it is earlier.
-  let base ← store.blockState root
-  let start ← (computeStartSlotAtEpoch preset epoch).mapError .arith
-  if base.slot < start then (processSlots config checks base start).mapError .transition
-  else pure base
-
-/-- The state of a checkpoint: the state of its block, advanced to the start of its epoch. -/
-def computeCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
-    Except ForkChoiceError (BeaconState preset fork) :=
-  -- The state of the checkpoint's block, advanced to the start of the checkpoint's epoch.
-  store.blockStateAtEpoch config checks target.root target.epoch
-
-/-- The store with the state of a checkpoint, unless it holds one already. -/
-def storeTargetCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
-    Except ForkChoiceError (Store preset fork) := do
-  -- A checkpoint whose state the store holds keeps it.
-  if store.checkpointStates.contains target then return store
-  let state ← store.computeCheckpointState config checks target
-  return { store with checkpointStates := store.checkpointStates.insert target state }
-
-/-- PQ `update_checkpoints`, at spec [11946ee99].
-
-Each checkpoint of the store is replaced when the new one has a greater epoch.
-
-From PQ a newer justified checkpoint also stores its state, as `store_target_checkpoint_state` does.
-
-Before PQ it is `updateCheckpoints`.
-
-[11946ee99]: https://github.com/ethlabs-org/consensus-specs/blob/11946ee9953806d87d43d321ea09b286bea5178e/specs/_features/pq/fork-choice.md#modified-update_checkpoints
--/
-def updateCheckpointsPq (checks : SignatureChecks) (justified finalized : Checkpoint) :
-    Except ForkChoiceError (Store preset fork) := do
-  let updated := store.updateCheckpoints justified finalized
-  -- An attestation with a target before the upgrade is rejected.
-  --
-  -- So it never stores the state of a justified checkpoint before the upgrade.
-  if .pq ≤ fork ∧ store.justifiedCheckpoint.epoch < justified.epoch then
-    updated.storeTargetCheckpointState config checks justified
-  else return updated
-
 /-- The store with the checkpoints that a block would reach at the end of its epoch. -/
 def computePulledUpTip (blockRoot : Root) (checks : SignatureChecks := .bls) :
     Except ForkChoiceError (Store preset fork) := do
@@ -375,19 +330,15 @@ def computePulledUpTip (blockRoot : Root) (checks : SignatureChecks := .bls) :
   -- A block of an epoch before the current epoch of the store also moves its checkpoints.
   let blockEpoch := computeEpochAtSlot preset (← store.block blockRoot).slot
   if blockEpoch < (← store.getCurrentStoreEpoch config) then
-    return ← store.updateCheckpointsPq config checks state.currentJustifiedCheckpoint
-      state.finalizedCheckpoint
+    return store.updateCheckpoints state.currentJustifiedCheckpoint state.finalizedCheckpoint
   return store
 
 /-- The store at a later time in the same or the next slot.
 
 A store of one fork holds no state of an earlier fork.
 
-So PQ `on_tick_per_slot` at spec 11946ee99 upgrades nothing here.
-
-The upgrade of a store across the fork is not translated.
-
-The signature checks are those of the slots that a newer justified checkpoint processes from PQ. -/
+A new slot drops the proposer boost, and a new epoch makes the unrealized checkpoints those of
+the store, as phase0 `on_tick_per_slot` does. -/
 def onTickPerSlot (timeMs : UInt64) (checks : SignatureChecks := .bls) :
     Except ForkChoiceError (Store preset fork) := do
   -- The slot before the tick is read, then the time of the store moves.
@@ -400,7 +351,7 @@ def onTickPerSlot (timeMs : UInt64) (checks : SignatureChecks := .bls) :
   -- A new slot that starts an epoch makes the unrealized checkpoints those of the store.
   if previousSlot < currentSlot ∧
       (← (computeSlotsSinceEpochStart preset currentSlot).mapError .arith) = 0 then
-    return ← store.updateCheckpointsPq config checks store.unrealizedJustifiedCheckpoint
+    return store.updateCheckpoints store.unrealizedJustifiedCheckpoint
       store.unrealizedFinalizedCheckpoint
   return store
 
@@ -551,8 +502,9 @@ def validateOnAttesterSlashing (checks : SignatureChecks)
   -- The data of the two attestations break a slashing condition of Casper FFG.
   unless isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data do
     throw (.notSlashable slashing.attestation1.data slashing.attestation2.data)
-  -- Both attestations are valid in the state of the justified block.
-  let state ← store.blockState store.justifiedCheckpoint.root
+  -- Both attestations are valid in the state of the justified checkpoint, which
+  -- phase0 `on_attester_slashing` at spec f7dcb5cba reads through `get_checkpoint_state`.
+  let state ← store.getCheckpointState store.justifiedCheckpoint
   unless ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
       .transition do
     throw (.invalidIndexedAttestation slashing.attestation1.data)
@@ -815,7 +767,7 @@ def addBlock (checks : SignatureChecks) (sources : BlockSources preset fork)
   let store ← store.recordBlockTimeliness config blockRoot
   let store ← store.updateProposerBoostRoot config head.root blockRoot
   -- Then the checkpoints of its state, and those it would reach at the end of its epoch.
-  let store ← store.updateCheckpointsPq config checks state.currentJustifiedCheckpoint
+  let store := store.updateCheckpoints state.currentJustifiedCheckpoint
     state.finalizedCheckpoint
   store.computePulledUpTip config blockRoot checks
 

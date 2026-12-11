@@ -165,6 +165,55 @@ def checkpointState (checkpoint : Checkpoint) : Except ForkChoiceError (BeaconSt
   | some state => return state
   | none => throw (.unknownCheckpointState checkpoint)
 
+/-- The state of a block, advanced to the start of an epoch when the block is earlier. -/
+def blockStateAtEpoch (checks : SignatureChecks) (root : Root) (epoch : Epoch) :
+    Except ForkChoiceError (BeaconState preset fork) := do
+  -- Let `e` be the epoch.
+  --
+  -- The state after the block, advanced to slot `e * SLOTS_PER_EPOCH` when it is earlier.
+  let base ← store.blockState root
+  let start ← (computeStartSlotAtEpoch preset epoch).mapError .arith
+  if base.slot < start then (processSlots config checks base start).mapError .transition
+  else pure base
+
+/-- The state of a checkpoint: the state of its block, advanced to the start of its epoch. -/
+def computeCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
+    Except ForkChoiceError (BeaconState preset fork) :=
+  -- The state of the checkpoint's block, advanced to the start of the checkpoint's epoch.
+  store.blockStateAtEpoch config checks target.root target.epoch
+
+/-- The store with the state of a checkpoint, unless it holds one already. -/
+def storeTargetCheckpointState (checks : SignatureChecks) (target : Checkpoint) :
+    Except ForkChoiceError (Store preset fork) := do
+  -- A checkpoint whose state the store holds keeps it.
+  if store.checkpointStates.contains target then return store
+  let state ← store.computeCheckpointState config checks target
+  return { store with checkpointStates := store.checkpointStates.insert target state }
+
+/-- The state that phase0 `get_checkpoint_state` at spec [f7dcb5cba] reads for a checkpoint.
+
+From PQ a checkpoint from before the upgrade is read at the upgrade epoch: the state of its block
+is advanced to the start of the upgrade epoch, which crosses the upgrade inside `process_slots`,
+and read there, as PQ `get_checkpoint_state` does.
+
+The remap goes through `storeTargetCheckpointState`, whose state the model does not keep: a read
+that needs it again computes it again, and the two give the same state.
+
+The slots it processes run with the real verifiers (`SignatureChecks.bls`, which also holds
+`xmss_verify`), as `getPulledUpHeadState` does; the one check that epoch processing makes is the
+deposit signature of a new BLS key in `apply_pending_deposit`.
+
+[f7dcb5cba]: https://github.com/ethlabs-org/consensus-specs/blob/f7dcb5cbaa6ceaa4bd306b9b7a73e9f1e05b18ef/specs/_features/pq/fork-choice.md#modified-get_checkpoint_state
+-/
+def getCheckpointState (checkpoint : Checkpoint) :
+    Except ForkChoiceError (BeaconState preset fork) := do
+  -- From PQ the checkpoint of an epoch before the upgrade is the upgrade epoch at the same root.
+  if .pq ≤ fork ∧ checkpoint.epoch < config.PQ_FORK_EPOCH then
+    let upgraded : Checkpoint := ⟨config.PQ_FORK_EPOCH, checkpoint.root⟩
+    let store ← store.storeTargetCheckpointState config .bls upgraded
+    store.checkpointState upgraded
+  else store.checkpointState checkpoint
+
 /-- The state after a known block, or an error when the store holds none. -/
 def blockState (root : Root) : Except ForkChoiceError (BeaconState preset fork) :=
   match store.blockStates[root]? with
@@ -273,12 +322,12 @@ def getAttestationScore (node : ForkChoiceNode) (state : BeaconState preset fork
 The head computation builds it once, and every weight it compares reads it. -/
 def justifiedTally : Except ForkChoiceError VoteTally :=
   -- The tally of the state of the justified checkpoint.
-  return store.tallyVotes (← store.checkpointState store.justifiedCheckpoint)
+  return store.tallyVotes (← store.getCheckpointState store.justifiedCheckpoint)
 
 /-- The boost of a timely block, from the state of the justified checkpoint. -/
 def getProposerScore : Except ForkChoiceError Gwei := do
   -- The boost computed on the state of the justified checkpoint.
-  computeProposerScore config (← store.checkpointState store.justifiedCheckpoint)
+  computeProposerScore config (← store.getCheckpointState store.justifiedCheckpoint)
 
 /-- Whether a head holds less weight than a share of a committee.
 
@@ -286,7 +335,7 @@ Its weight counts its votes in the justified state, and every equivocator of its
 PQ, every such equivocator whose votes fork choice counts, as `is_head_weak` at spec 0272625d3. -/
 def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   -- The threshold is `REORG_HEAD_WEIGHT_THRESHOLD` percent of a committee, in the justified state.
-  let justifiedState ← store.checkpointState store.justifiedCheckpoint
+  let justifiedState ← store.getCheckpointState store.justifiedCheckpoint
   let reorgThreshold ← calculateCommitteeFraction justifiedState config.REORG_HEAD_WEIGHT_THRESHOLD
   let headState ← store.blockState headRoot
   let headBlock ← store.block headRoot
