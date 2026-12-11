@@ -666,15 +666,7 @@ private theorem voluntaryExitRequest_cases_atFork {pq : .pq ≤ fork}
     after = state ∨
       ∃ i v, getValidator state i = .ok v ∧ canRequest config state v = .ok true ∧
         initiateValidatorExit config state i = .ok after := by
-  unfold processVoluntaryExitRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals try first
-    | (cases computed; done)
-    | (cases computed; exact .inl rfl)
-  subst_vars
-  exact .inr ⟨_, _, liftAccessor_ok.mp ‹liftAccessor (getValidator _ _) = _›,
-    ‹canRequest _ _ _ = _›, liftAccessor_ok.mp computed⟩
+  exact processVoluntaryExitRequest_exits computed
 
 /-- A step of the payload of a parent keeps activity, at every fork. -/
 private theorem stepKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}

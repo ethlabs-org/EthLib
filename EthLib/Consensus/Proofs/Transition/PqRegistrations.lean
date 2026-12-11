@@ -591,12 +591,36 @@ theorem processVoluntaryExitRequest_cases {config : Config} {pq : .pq ≤ fork}
   case h_2 =>
     cases computed
     exact .inl rfl
-  rename_i registration _
   -- The checks keep the state, or the validator starts an ordinary exit.
   repeat' split at computed
   all_goals first
     | (cases computed; exact .inl rfl)
     | cases computed
-    | exact .inr ⟨registration.validatorIndex, (mapError_ok_iff.mp computed)⟩
+    | exact .inr ⟨_, (mapError_ok_iff.mp computed)⟩
+
+
+/-- From PQ, an exit request keeps the state or exits a validator of the registry.
+
+That validator may make a request, which `canRequest` checks. -/
+theorem processVoluntaryExitRequest_exits {config : Config} {pq : .pq ≤ fork}
+    {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
+    after = state ∨
+      ∃ i v, getValidator state i = .ok v ∧ canRequest config state v = .ok true ∧
+        initiateValidatorExit config state i = .ok after := by
+  unfold processVoluntaryExitRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals try first
+    | (cases computed; done)
+    | (cases computed; exact .inl rfl)
+  subst_vars
+  -- The index converts the position of the validator found.
+  have converted := ‹liftAccessor (liftArith (Uint64.ofNatChecked _)) = _›
+  simp only [liftAccessor, liftArith, mapError_ok_iff, Uint64.ofNatChecked_ok_iff] at converted
+  refine .inr ⟨_, _, getValidator_eq_ok_iff.mpr ?_, ‹canRequest _ _ _ = _›,
+    mapError_ok_iff.mp computed⟩
+  rw [converted.2]
+  exact Array.getElem?_eq_getElem _
 
 end EthLib.Consensus

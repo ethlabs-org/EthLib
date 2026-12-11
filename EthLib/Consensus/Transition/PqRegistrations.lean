@@ -167,15 +167,24 @@ def processPreregistrationExpiry (state : BeaconState preset fork) (pq : .pq ≤
     builderPreregistrations := fun _ =>
       ⟨(state.builderPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩ }
 
-/-- From PQ: request an exit by the registered XMSS key, without changing an unknown key. -/
+/-- PQ `process_voluntary_exit_request` at 3d396fa7a (beacon-chain.md:3109–3128).
+
+It starts the exit of the first validator with the XMSS key of the request.
+
+From PQ a validator holds the request form of that key, which the lookup compares.
+
+An unknown key, or a validator that may not exit, changes nothing. -/
 def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
-    (pq : .pq ≤ fork) (request : VoluntaryExitRequest) : Except TransitionError (BeaconState preset fork) := do
-  let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
-  let some reg := regs.find? (fun r => pqKey r.pqData == request.pubkey) | return state
-  let v ← liftAccessor (getValidator state reg.validatorIndex)
-  unless ← canRequest config state v do return state
-  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) pq) reg.validatorIndex)
+    (pq : .pq ≤ fork) (request : VoluntaryExitRequest) :
+    Except TransitionError (BeaconState preset fork) := do
+  let some position := findValidatorByPubkey state (requestPubkey request.pubkey) | return state
+  let index ← liftAccessor (liftArith (ofNatChecked position.val))
+  let validator := state.validators.data[position]
+  -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
+  unless ← canRequest config state validator do return state
+  -- It owes no pending partial withdrawal.
+  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) pq) index)
   if owed != 0 then return state
-  liftAccessor (initiateValidatorExit config state reg.validatorIndex)
+  liftAccessor (initiateValidatorExit config state index)
 
 end EthLib.Consensus

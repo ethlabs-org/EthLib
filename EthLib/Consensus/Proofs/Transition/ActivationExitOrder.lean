@@ -906,21 +906,14 @@ private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request :
       (frame_requestPartialWithdrawal inside ok).finalized
       (frame_requestPartialWithdrawal inside ok).slot
 
-/-- From PQ, an exit request keyed by a registered PQ key. -/
+/-- From PQ, an exit request by the XMSS key of a validator. -/
 private theorem processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
     (ok : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
     Kept config state after := by
-  unfold Consensus.processVoluntaryExitRequest at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' split at ok
-  all_goals try first
-    | (cases ok; done)
-    | (cases ok; exact refl _)
-  -- An exit of a validator that may request it, with nothing owed.
-  · rename_i _ _ _ _ v read _ _ canOk allowed _ _ _ _
-    subst allowed
-    exact initiateValidatorExit (liftAccessor_ok.mp read) (activationLe_of_canRequest canOk)
-      (liftAccessor_ok.mp ok)
+  rcases processVoluntaryExitRequest_exits ok with rfl | ⟨_, _, read, canOk, exited⟩
+  · exact refl _
+  -- An exit of a validator that may request it.
+  · exact initiateValidatorExit read (activationLe_of_canRequest canOk) exited
 
 private theorem queueConsolidation {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
