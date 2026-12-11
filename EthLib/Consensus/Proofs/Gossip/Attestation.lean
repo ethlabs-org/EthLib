@@ -462,6 +462,7 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
     (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    (upgraded : config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch)
     (headOf : gossipHeadState config store = .ok head)
     (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
     (old : next < getCurrentEpoch head) :
@@ -473,9 +474,39 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
   have same : (attestation.data.target.epoch ==
       computeEpochAtSlot preset attestation.data.slot) = true := by simp [sameEpoch]
   unfold validateSingleAttestationPq
-  simp [dataIndexOutcome, index, fresh, voted, clock, same, headOf, nextOf, old, bind,
+  simp [dataIndexOutcome, index, fresh, voted, clock, same, upgraded, headOf, nextOf, old, bind,
     Except.bind, pure, Except.pure, Except.mapError, ignoreUnless, rejectUnless,
     ValidationResult.andThenM]
+
+/-- From PQ, a single attestation whose target is before `PQ_FORK_EPOCH` is ignored.
+
+It is the guard of spec 476f6dc50.
+
+It needs only the checks before the guard to pass, and reads no head state. -/
+theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
+    {attestation : SingleAttestationPq}
+    (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
+      seen.attestationValidatorEpochs)
+    (index : isValidDataIndex fork attestation.data.index = true)
+    (known : attestation.data.beaconBlockRoot ∈ store.blocks)
+    (validated : attestation.data.beaconBlockRoot ∈ store.blockStates)
+    (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok accept)
+    (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    (early : attestation.data.target.epoch < config.PQ_FORK_EPOCH) :
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+        subnetId =
+      .ok (.ignore "attestation epoch is before the PQ upgrade") := by
+  have voted : votedBlockOutcome store attestation.data.beaconBlockRoot = accept :=
+    votedBlockOutcome_eq_accept.mpr ⟨known, validated⟩
+  have same : (attestation.data.target.epoch ==
+      computeEpochAtSlot preset attestation.data.slot) = true := by simp [sameEpoch]
+  have notUpgraded : ¬ config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch :=
+    UInt64.not_le.mpr early
+  unfold validateSingleAttestationPq
+  simp [dataIndexOutcome, index, fresh, voted, clock, same, notUpgraded, bind, Except.bind, pure,
+    Except.pure, ignoreUnless, rejectUnless, ValidationResult.andThenM]
 
 section SinglePq
 
@@ -516,6 +547,8 @@ theorem validateSingleAttestationPq_eq
         (rejectUnless (attestation.data.target.epoch ==
           computeEpochAtSlot preset attestation.data.slot)
           "attestation epoch does not match target epoch").andThen fun _ =>
+        (ignoreUnless (decide (config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch))
+          "attestation epoch is before the PQ upgrade").andThen fun _ =>
         (ignoreUnless (!decide (next < getCurrentEpoch head))
           "attestation epoch is older than the head state's previous epoch").andThen fun _ =>
         (rejectUnless (decide (attestation.committeeIndex <
@@ -579,6 +612,7 @@ theorem validateSingleAttestationPq_eq_accept
           getCommitteeCountPerSlot state attestation.data.target.epoch ∧
         0 = subnetId ∧ time = accept ∧
         attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+        config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
         ¬ next < getCurrentEpoch head ∧
         attestation.attesterIndex ∈ committee ∧ valid = true ∧ ancestry = accept := by
   rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf rootOf
@@ -588,15 +622,21 @@ theorem validateSingleAttestationPq_eq_accept
   simp
   grind
 
-/-- From PQ, once its inputs are computed, a single attestation is ignored in five cases.
+/-- From PQ, once its inputs are computed, a single attestation is ignored in six cases.
 
 Its attester has a valid one for its target epoch, or the block it votes for is unknown.
 
-Or the clock ignores it, or its target is two epochs before the head state's (spec 0272625d3), or
-the ancestry and payload checks of `voteOutcome` ignore it. The last
-covers any ignore there: the finalized checkpoint not an ancestor of its block, and from Gloas a
-vote that sees the payload of a block whose envelope is not verified or whose payload is
-optimistic (pinned p2p-interface.md:617–619).
+Or the clock ignores it, or its target is before `PQ_FORK_EPOCH` (spec 476f6dc50).
+
+Or its target is two epochs before the head state's (spec 0272625d3).
+
+Or the ancestry and payload checks of `voteOutcome` ignore it.
+
+The last covers the finalized checkpoint not being an ancestor of the vote's block.
+
+From Gloas it also covers a vote that sees an unverified or optimistic payload.
+
+Those are pinned p2p-interface.md:617–619.
 
 Each case after the first needs the checks before it to pass. -/
 theorem validateSingleAttestationPq_ignored
@@ -624,12 +664,14 @@ theorem validateSingleAttestationPq_ignored
           attestation.data.beaconBlockRoot ∈ store.blockStates ∧
           ((∃ reason, time = .ignore reason) ∨ time = accept ∧
             attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+            (attestation.data.target.epoch < config.PQ_FORK_EPOCH ∨
+              config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
             (next < getCurrentEpoch head ∨ ¬ next < getCurrentEpoch head ∧
               attestation.committeeIndex <
                 getCommitteeCountPerSlot state attestation.data.target.epoch ∧
               0 = subnetId ∧
               attestation.attesterIndex ∈ committee ∧ valid = true ∧
-              ∃ reason, ancestry = .ignore reason))) := by
+              ∃ reason, ancestry = .ignore reason)))) := by
   rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf rootOf
     signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_ignore, ignoreUnless_eq_ignore, rejectUnless_ne_ignore,

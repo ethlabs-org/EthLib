@@ -1336,6 +1336,37 @@ Spec `a5e2fd145` adds `get_head_state` and reads it in the block, attester-slash
 The two block-gossip validators (`Gossip/Block.lean`) and the two slashing validators (`Gossip/Operations.lean`) read it; the other gossip topics keep the plain head state, as the spec does.
 The same single-fork scope note applies: a pre-`PQ_FORK_EPOCH` head state reads at the upgrade epoch through the remap, which is outside the model when the head is the pre-upgrade anchor of a PQ store.
 
+## Attestation gossip guards across the upgrade
+
+**Status: cross-family review pending.**
+
+Spec `pq-orbit` `476f6dc50` adds two guards to the attestation gossip topics at the upgrade.
+
+`validatePayloadAttestationMessage` (`Gossip/Payload.lean`) serves Gloas, Heze and PQ, so its slot bound depends on the fork.
+The new `payloadAttestationEpochFloor` is `GLOAS_FORK_EPOCH` before PQ and `PQ_FORK_EPOCH` from PQ, and `payloadAttestationEpochReason` gives the matching reject reason, "pre-gloas" or "pre-pq".
+Without the PQ bound, the clock disparity at the upgrade's first slot admits a vote for the last slot before the upgrade.
+From PQ the vote's checks also read `Store.getHeadState` (`Gossip/Seen.lean`, from #156) in place of `Store.headState`, as `get_head_state` does at `a5e2fd145`.
+Before PQ `getHeadState` is the plain head state, so nothing changes before PQ.
+
+```text
+old: (gloasSlot : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
+     (head : store.headState config = .ok state)
+new: (floorSlot : payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot)
+     (head : store.getHeadState config = .ok state)
+```
+
+`validatePayloadAttestationMessage_of_seen`, `_recordPayloadAttestationMessage`, `_eq`, `_ignored` and `_eq_accept` (`Proofs/Gossip/Payload.lean`) change this way, and the reject in `_eq` reads `payloadAttestationEpochReason fork`.
+The new `validatePayloadAttestationMessage_of_before_floor` states the guard: a vote whose slot is before the floor is rejected first.
+
+`validateSingleAttestationPq` (`Gossip/Attestation.lean`) ignores a target before `PQ_FORK_EPOCH`, after the target-epoch check and before the head state is read.
+So a pre-upgrade target is not checked against a head state at all.
+The readers in `Proofs/Gossip/Attestation.lean` gain the guard: `validateSingleAttestationPq_eq` has one more `ignoreUnless` in its chain, `_eq_accept` one more conjunct `config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch`, `_ignored` one more case, and `_of_old_target` the premise `upgraded : config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch`.
+The new `validateSingleAttestationPq_of_pre_upgrade_target` states the guard.
+
+The single-fork scope of [the lazy read](#the-checkpoint-read-is-lazy-across-the-upgrade) applies here too.
+A PQ store whose head is a pre-upgrade anchor reads the head state at the upgrade epoch through the remap, and a store that holds Heze blocks is outside the model.
+The spec's unit tests of both guards (`pq/unittests/test_fork_choice_upgrade.py`) cross the upgrade, so EthLib keeps no known answers for them.
+
 ## Fork choice counts the current core at PQ
 
 Spec `b9cc5af44` removes the store and epoch-gap check from `get_fork_choice_indices`.
