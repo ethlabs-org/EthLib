@@ -119,7 +119,7 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
   rw [Array.findRev?_eq_find?_reverse] at hr
   have holds := Array.find?_some hr
   have member := Array.mem_reverse.mp (Array.mem_of_find?_eq_some hr)
-  unfold upgradeValidatorRegistrations at member
+  rw [upgradeValidatorRegistrations_eq_filter] at member
   obtain ⟨inList, fresh⟩ := Array.mem_filter.mp member
   refine ⟨r, Array.mem_toList_iff.mpr inList, by simpa using holds, rfl, fun v inside same => ?_⟩
   -- A kept registration avoids the derived key of every validator.
@@ -394,8 +394,8 @@ theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
   refine ⟨{ deposit with pubkey := requestPubkey post.validators.data[position].xmssPubkey },
     ?_, rfl, ?_⟩
   · rw [upgradeToPqMerged_pendingDeposits ok]
-    simp only [computePendingDeposits, computePendingDepositsWith, Array.getElem?_map, queued,
-      Option.map_some, firstFin, Fin.getElem_fin, upgradePqDataMap_getElem?]
+    simp only [computePendingDeposits, computePendingDepositsWith_eq_scan, Array.getElem?_map,
+      queued, Option.map_some, firstFin, Fin.getElem_fin, upgradePqDataMap_getElem?]
     rw [upgradeToPqMerged_pendingKey ok inPre, upgradeToPqMerged_pubkey ok inside]
   · rw [← upgradeToPqMerged_pubkey ok inside]
     refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩

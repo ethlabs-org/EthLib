@@ -17,6 +17,14 @@ Not yet released.
 - In Lean, `hysteresis_of_run_slot` drops `middle.fork < .pq` and guards `unraised` by both a pre-PQ start and a PQ end; a PQ start needs no unraised-cap evidence.
   These six declarations are in `Consensus/Proofs/Transition/EffectiveKept.lean`; callers remove the discarded arguments and supply the extra antecedent of `unraised` where needed.
 
+- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
+  The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
+  Otherwise two honest stores collide, accountable-safety evidence holds, or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
+  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits` and `weights`.
+  `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
+  `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
+
 - In Lean, `computeCoreIndicesFrom_eq_updateCore` (`Consensus/Proofs/CoreUpdateEquivalence.lean`) shows that the core update of ring `pq-orbit` `4f23e3e64` keeps the same `core_entry_balance` and a core with the same members as the earlier entry loop `updateCore`, when the previous core has at most `CORE_SIZE` members, the stored sets repeat none and `CORE_SIZE` is not 0.
   `Run.attestingSetsNodup_of_lt` shows that the sets repeat no member on every run from before PQ.
   `upgradeAttestingSets_eq` shows that the upgrade, which ranks its core once, writes the sets of the earlier per-epoch ranking, and `computeUpgradeCore_spec` that the upgrade core has at most `CORE_SIZE` validators.
@@ -2220,6 +2228,17 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) drop `early : fork < .pq` and hold at every fork (cross-family review pending, PQ-FORK "The call invariant no longer stops before PQ").
+  They take `pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit` and `pqFits : .pq ≤ fork → 4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64` after `beforeAltair`, and end in `(old conclusion) ∨ LegacyKeyCollision pre.legacyKeys`.
+  A caller before PQ passes `fun pq => absurd pq (Nat.not_le_of_lt early)` twice and reads the old conclusion with `.resolve_right (NoLegacyKeyCollision.of_lt_pq pre early)`, or calls `Execution.confirmedRoot_covers_of_lt_pq`.
+  Three of their premises are weaker, with the fields of `StepCtx` (`FastConfirmation/ConfirmedCalls.lean`) of the same names: `windowsRead` and `counts` are asked only for `anchorBlock.slot ≤ parent.slot`, and `stale` is `fork < .pq → StaleHeadVotersInWindow (e := e) limit`.
+  A caller that holds the earlier premises passes `fun gloas parentRoot parent n _ => windowsRead gloas parentRoot parent n`, the same for `counts`, and `fun _ => stale`.
+- In Lean, `Step.balanceEvents_credit_sources_any_fork` and `Step.balanceEvents_withdrawals_any_fork` (`Consensus/Proofs/DirectSafety/IntervalBounds.lean`) drop their `registered` premise, and the first drops its unreachable `.reserve` disjunct, since no step records a reserve event.
+  `PinDrift.Internal.cap_le_cap_of_run` takes `y.fork < .pq ∨ .pq ≤ z.fork` in place of `y.fork < .pq`, and `PinDrift.Internal.inactive_from_exit` and `PinDrift.Internal.inactive_of_exited` read the registrations only for a run that reaches PQ (`.pq ≤ y.fork → …`).
+  A caller passes `.inl early` and `fun _ => registered`; PQ-FORK "The DirectSafety recheck drops unneeded premises".
+- In Lean, `Execution.windowMarginDriftNear_of_runDriftReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) drops its premise `voterReads`.
+  From PQ the proposer score of the receiver's justified state, which the proof already reads, gives the read of that state's voters.
+  Migration: remove the `voterReads` argument.
 - In Lean, from PQ the attesting-set update follows ring `pq-orbit` `fcf6be687` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
   `computeUpgradeAttestingSetWith` stores the upgrade core unfiltered; `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` take `getCurrentEpoch p ≤ epoch`; `mem_getAttestingCandidates` moves to `Consensus/Proofs/AttestingSetUpdate.lean`.
   `processAttestingSetUpdate` calls `computeCoreIndicesAndUpdateChurn` (`compute_core_indices_and_update_churn`, a ranked cut and an entry walk) and `computeOrbitIndices` (renamed from `computeOrbit`); `upgradeAttestingSets` ranks the upgrade core once (`computeUpgradeCore`).

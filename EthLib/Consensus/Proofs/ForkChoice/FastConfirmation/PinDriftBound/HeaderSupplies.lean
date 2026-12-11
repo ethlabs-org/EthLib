@@ -848,7 +848,7 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
   have electra : .pectra ≤ fork := h.electra
   have capSplit : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) v.toNat ≤
       PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat :=
-    Internal.cap_le_cap_of_run h.caps h.beforePq toPulled v.toNat
+    Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) toPulled v.toNat
   -- the largest effective balance on R's run
   obtain ⟨M, hM⟩ : ∃ M, M = ((fromFin.append tail).balancePath.map
       fun z => effectiveAt z v.toNat).foldl max 0 := ⟨_, rfl⟩
@@ -893,7 +893,7 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
         v.toNat := by
     intro z member
     obtain ⟨zs, rfl, -, ⟨r2⟩⟩ := Internal.balancePath_state fromC member
-    exact Nat.le_trans (Internal.cap_le_cap_of_run h.caps h.beforePq r2 v.toNat) capSplit
+    exact Nat.le_trans (Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) r2 v.toNat) capSplit
   obtain ⟨-, sameC, afterC, -⟩ := Internal.effective_ceiling_flip h fromC
     (Run.invariant h.genesis.invariant (toFin.append toC)) v.toNat insideC Bc
     (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat) capped capCeil ceil
@@ -2483,7 +2483,7 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
   have startEff : effectiveAt cc i ≤ PinTerms.capAt cc i :=
     Internal.effective_le_cap_at (shared.append (fromFin.append toCC)) h.genesis h.caps ccPq i
   have capCC : PinTerms.capAt cc i ≤ PinTerms.capAt a i :=
-    Internal.cap_le_cap_of_run h.caps aPq tail2 i
+    Internal.cap_le_cap_of_run h.caps (.inl aPq) tail2 i
   have alignedCap : PinTerms.capAt a i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
     have := congrArg UInt64.toNat
       (withdrawalMaxEffectiveBalance_aligned (fork := a.fork) h.aligned old)
@@ -2562,7 +2562,7 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
       insideS' highC (by omega) near (PinTerms.capAt a i) capEnd alignedCap
       (Nat.le_trans (Internal.effective_le_cap_at (shared.append (fromFin.append
         (toCC.append (pre1.snoc step1)))) h.genesis h.caps s'Pq i)
-        (Internal.cap_le_cap_of_run h.caps aPq post1 i))
+        (Internal.cap_le_cap_of_run h.caps (.inl aPq) post1 i))
       (effectiveAt cc i + Internal.stepCredit (fun _ => true) (fun _ => true) i step1) (by omega)
       (Internal.capCeil_path post1 h.caps (Nat.le_trans aFork
         (fork_le_of_chainSteps (toCC.append (pre1.snoc step1)).chainSteps)) i)
