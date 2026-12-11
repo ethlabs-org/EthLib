@@ -11,12 +11,15 @@ from eth_consensus_specs.test.helpers.attestations import (
     get_valid_attestation,
 )
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
+
 from ethlib import consensus
 
 out = Path(sys.argv[1])
-overrides = dict(
-    PQ_FORK_EPOCH=2, MAX_ACTIVE_VALIDATORS=8, UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY=64
-)
+overrides = {
+    "PQ_FORK_EPOCH": 2,
+    "MAX_ACTIVE_VALIDATORS": 8,
+    "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": 64,
+}
 cfg = {
     **{
         f"{f}_FORK_EPOCH": 0
@@ -27,6 +30,7 @@ cfg = {
 
 
 def compare(label, actual, expected):
+    """Check that EthLib's post-state is the spec's byte for byte, then write and print it."""
     raw = expected.encode_bytes()
     assert actual == raw, label
     (out / f"{label}.post.ssz").write_bytes(actual)
@@ -58,6 +62,7 @@ compare("whole-epoch", consensus.process_epoch("minimal", "pq", "epoch", pre, co
 
 
 def operation(label, spec, preset, state, slot, committees):
+    """Aggregate signed attestations of the committees at a slot, and compare both posts."""
     singles = [
         get_valid_attestation(spec, state, slot=slot, index=i, signed=True) for i in committees
     ]

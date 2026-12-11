@@ -1,10 +1,10 @@
-"""Write the known answer of the consolidation merge at the PQ upgrade.
+"""Write the known answer of the consolidation merge at the PQ upgrade."""
 
-The case pins `merge_consolidation_registrations` at spec 3d396fa7a (fork.md :79–212): the targets
-are found on the Heze state before any balance moves, a later entry of a source replaces its
-target in place, a public key names its last validator, and `retarget_pending_operations` moves
-the pending consolidations and partial withdrawals of a merged source to its target.
-"""
+# The case pins `merge_consolidation_registrations` at spec 3d396fa7a (fork.md :79–212).
+# The targets are found on the Heze state before any balance moves.
+# A later entry of a source replaces its target in place, and a public key names its last validator.
+# `retarget_pending_operations` moves the pending operations of a merged source to its target.
+# Those are its pending consolidations and its partial withdrawals.
 
 import os
 from pathlib import Path
@@ -60,9 +60,7 @@ def test_merge_retargets_pending_operations(spec, phases, state):
     # 5 and 6 share a public key, so the key names 6.
     state.validators[6].pubkey = state.validators[5].pubkey
     # Every validator but 2 and 7 holds a key.
-    register_xmss_pubkeys(
-        spec, state, [i for i in range(len(state.validators)) if i not in (2, 7)]
-    )
+    register_xmss_pubkeys(spec, state, [i for i in range(len(state.validators)) if i not in (2, 7)])
     _register_consolidation(spec, state, 1, state.validators[3].pubkey)
     _register_consolidation(spec, state, 2, state.validators[1].pubkey)
     _register_consolidation(spec, state, 1, state.validators[4].pubkey)
@@ -73,9 +71,7 @@ def test_merge_retargets_pending_operations(spec, phases, state):
         )
     for index in (1, 7, 3):
         state.pending_partial_withdrawals.append(
-            spec.PendingPartialWithdrawal(
-                validator_index=index, amount=GWEI, withdrawable_epoch=5
-            )
+            spec.PendingPartialWithdrawal(validator_index=index, amount=GWEI, withdrawable_epoch=5)
         )
     keys = [r for r in state.validator_pq_registrations if r.pq_data[:24] != b"\x00" * 24]
     total = sum(state.balances)
@@ -112,6 +108,8 @@ def test_merge_retargets_pending_operations(spec, phases, state):
     assert [c.source_index for c in state.pending_consolidations] == [10, 11, 12]
     assert [w.validator_index for w in state.pending_partial_withdrawals] == [4, 6, 3]
 
-    case = OUT / "minimal/pq/fork/merge_consolidation_registrations/merge_retargets_pending_operations"
+    case = (
+        OUT / "minimal/pq/fork/merge_consolidation_registrations/merge_retargets_pending_operations"
+    )
     _write(case, "pre.ssz", pre.encode_bytes())
     _write(case, "post.ssz", state.encode_bytes())
