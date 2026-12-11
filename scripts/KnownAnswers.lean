@@ -367,6 +367,41 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         tally := tally.add case.toString (after == expected)
   return tally
 
+/-- The root and the bytes of one PQ container of the minimal preset, from its bytes. -/
+def pqRootAndBytes (α : Type) [Serialization.Ssz.SszType α] (bytes : ByteArray) :
+    Option (ByteArray × ByteArray) := do
+  let value ← (Serialization.Ssz.SszType.deserialize α bytes).toOption
+  let root ← (Serialization.Ssz.SszType.hashTreeRoot value).toOption
+  let again ← (Serialization.Ssz.SszType.serialize value).toOption
+  return (ByteArray.mk root.toArray, again)
+
+/-- The PQ attestations whose signature is a list of XMSS signatures (pq-orbit f66bfa8c9).
+
+Each case holds the value in `serialized.ssz` and its root in `roots.yaml`.
+
+A case agrees when the bytes decode to a value with that root, and encode again to the same bytes.
+-/
+def pqSszStatic (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let base := root / "tests/consensus/pq/minimal/pq/ssz_static"
+  let p := Consensus.Preset.minimal
+  for container in ← caseDirs base do
+    let read : ByteArray → Option (ByteArray × ByteArray) :=
+      match container.fileName with
+      | some "Attestation" => pqRootAndBytes (Consensus.Attestation p .pq)
+      | some "IndexedAttestation" => pqRootAndBytes (Consensus.IndexedAttestation p .pq)
+      | some "AttesterSlashing" => pqRootAndBytes (Consensus.AttesterSlashing p .pq)
+      | _ => fun _ => none
+    for suite in ← caseDirs container do
+      for case in ← caseDirs suite do
+        let bytes ← IO.FS.readBinFile (case / "serialized.ssz")
+        let yaml ← IO.FS.readFile (case / "roots.yaml")
+        let ok := match (field yaml "root").bind hexBytes, read bytes with
+          | some expected, some (got, again) => got == expected && again == bytes
+          | _, _ => false
+        tally := tally.add case.toString ok
+  return tally
+
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
 The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
@@ -446,4 +481,5 @@ public def main (args : List String) : IO UInt32 := do
   let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
   let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
   let k ← KnownAnswers.report "pq-merge" (KnownAnswers.pqMerge root)
-  return if a && b && c && d && e && f && g && h && i && j && k then 0 else 1
+  let l ← KnownAnswers.report "pq-ssz-static" (KnownAnswers.pqSszStatic root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l then 0 else 1

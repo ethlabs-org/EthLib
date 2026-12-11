@@ -1,7 +1,7 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-reftests` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-reftests`, `pq-ssz-static` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
@@ -62,6 +62,20 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The case signed at leaf 32,767 (`high_leaf`) gives `true`, and the case signed with the key of validator 1 gives `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
+`minimal/pq/ssz_static/<container>/signature_list/` pins the roots of attestations whose signature is a list of XMSS signatures, from `pq-orbit` `f66bfa8c918d4c07161b2ca9a254647a3e400092`.
+That commit makes `XMSSSignatures` a `ProgressiveList[XMSSSignature]` in place of a `ByteList`.
+The bytes stay the signatures concatenated, and the roots change.
+Each case holds the value in plain SSZ as `serialized.ssz` and its root in `roots.yaml`, as the `ssz_static` format of consensus-specs does.
+The case agrees when the bytes decode to a value with that root and encode again to the same bytes.
+
+- `Attestation/signature_list/one_committee_signed` and `IndexedAttestation/signature_list/one_committee_signed`: an attestation of one committee at slot 1, signed by its four members with the test keys, and its indexed form.
+- `AttesterSlashing/signature_list/double_vote_signed`: a double vote, with both indexed attestations signed.
+
+The test that writes them also asserts that the bytes are the signatures concatenated, that each indexed attestation is valid, and that the root of the signatures differs from the root of the same bytes as the `ByteList` that `585ec6e07` declares.
+They come from `test_pq_signature_list_vectors.py`, with the generator command below run at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, adding `-k signature_list`.
+No other case here changes at that commit: the generator's cases and the 28 reference cases that run there have the same bytes at `f66bfa8c9` and at its parent `585ec6e07`, since none of their states holds the root of an attestation.
+The 7 `fork` reference tests fail at both commits, from `585ec6e07`, so they keep their bytes from the generation commit.
+
 `minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
 Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
@@ -107,7 +121,7 @@ The merge case is written by `test_merge_retargets_pending_operations` in `gener
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the consolidation merge case.
+Every case uses the generation commit, except the consolidation merge case and the signature list roots above.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -135,6 +149,7 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 ```
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
+At the generation commit, add `-k 'not signature_list'`: `test_pq_signature_list_vectors.py` needs the list type of `f66bfa8c9`.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
 The reference cases at `4f23e3e64ac8de2f2222257263b59bb4205b8315` came from one run, with `-k` naming every case and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`.

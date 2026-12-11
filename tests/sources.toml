@@ -55,6 +55,11 @@ directories = ["tests/consensus/pq"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
+# The roots of PQ attestations whose signature is a list of XMSS signatures.
+[repositories."ethlabs-org/consensus-specs (PQ signature list roots)"]
+commit = "f66bfa8c918d4c07161b2ca9a254647a3e400092"
+directories = ["tests/consensus/pq"]
+
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.
 [repositories."ethlabs-org/consensus-specs (current PQ presets)"]
