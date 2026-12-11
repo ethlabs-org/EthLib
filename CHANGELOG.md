@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` (`Consensus/Proofs/Transition/Withdrawals.lean`) states when a validator is partially withdrawable from Electra.
+  Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
+  `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
+
+
 - In Lean, `funding_block_gloas` and `funding_block_extra_gloas` (`Consensus/Proofs/DirectSafety/FundingBlock.lean`) state that a block from Gloas raises the funded stake plus the deposit carry by at most the funding credits of its replay.
   The payload of the parent runs first, and its switches only lower balances (`consolidationRequest_balance`, new and public, formerly a private lemma of `IntervalBounds.lean`).
   `funding_block_events_gloas` (`IntervalFunding.lean`) states that the deposit events of such a block carry no credit.

@@ -1505,6 +1505,19 @@ theorem not_withdrawable_of_lt_pectra (before : fork < .pectra) {validator : Val
     exact fun h => h.elim other fun h => absurd h.1 (Nat.not_le_of_lt before)
   simp [isFullyWithdrawableValidator, isPartiallyWithdrawableValidator, noAddress]
 
+/-- From Electra, a validator is partially withdrawable exactly when it can pay its excess.
+
+Its credentials start with `0x01` or `0x02`.
+
+Its effective balance is the largest one for the sweep, and its balance exceeds that one. -/
+theorem isPartiallyWithdrawableValidator_eq_true_iff_of_pectra (pectra : .pectra ≤ fork)
+    {validator : Validator} {balance : Gwei} :
+    isPartiallyWithdrawableValidator preset fork validator balance = true ↔
+      (validator.withdrawalCredentials[0] = 0x01 ∨ validator.withdrawalCredentials[0] = 0x02) ∧
+        validator.effectiveBalance = sweepMaxEffectiveBalance preset fork validator ∧
+        sweepMaxEffectiveBalance preset fork validator < balance := by
+  simp [isPartiallyWithdrawableValidator, hasWithdrawalAddress_eq_true_iff, pectra, and_assoc]
+
 /-! ## The latest block header -/
 
 /-- The sweep of validators does not read the latest block header. -/
