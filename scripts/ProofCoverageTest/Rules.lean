@@ -31,6 +31,18 @@ def shielded (n : Nat) : Nat := n
 /-- No fork binder. Its only theorem also has a fork variable, so it is unread too. -/
 def shieldedMixed (n : Nat) : Nat := n
 
+/-- No fork binder. Its theorem has a conditional on the equality of the fork of a value. -/
+def guarded (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem has an equality premise on the fork of a value, so PQ only. -/
+def pinnedEq (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem bounds the fork of a value, conjoined with a bound on a number. -/
+def conjoined (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem bounds a fork variable, conjoined with a bound on a number. -/
+def conjoinedVar (n : Nat) : Nat := n
+
 /-- From PQ on, the last column. -/
 def late (fork : Fork) (_pq : .pq ≤ fork) : Nat := 0
 

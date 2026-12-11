@@ -147,6 +147,16 @@ partial def bounds? (env : Environment) (t : Expr) : Option (List (Expr × (Nat 
   | (``And, #[a, b]) => do return (← bounds? env a) ++ (← bounds? env b)
   | _ => (bound? env t).map ([·])
 
+/-- The bounds among the conjuncts of a hypothesis, each read on its own.
+
+A conjunct that is no bound, such as `0 < n`, adds none and does not hide the others. -/
+partial def conjunctBounds (env : Environment) (t : Expr) : List (Expr × (Nat → Bool)) :=
+  match t.getAppFnArgs with
+  | (``And, #[a, b]) => conjunctBounds env a ++ conjunctBounds env b
+  | _ => (bound? env t).toList
+
+mutual
+
 /-- The forks that a statement names, as positions in the fork type.
 
 A fork that bounds a comparison is a threshold, as the `.pq` of `if .pq ≤ f x then a else b` is.
@@ -157,6 +167,9 @@ An instance that takes such a fork, as the decision of the comparison does, name
 partial def namedForks (env : Environment) (e : Expr) : List Nat :=
   let operand (x : Expr) : List Nat := if (forkIndex? env x).isSome then [] else namedForks env x
   match e.getAppFnArgs with
+  -- The guard of a conditional picks a branch, so its forks are thresholds.
+  | (``ite, #[_, c, _, a, b]) | (``dite, #[_, c, _, a, b]) =>
+    guardForks env c ++ namedForks env a ++ namedForks env b
   | (``LE.le, #[ty, _, a, b]) | (``LT.lt, #[ty, _, a, b])
   | (``GE.ge, #[ty, _, a, b]) | (``GT.gt, #[ty, _, a, b]) =>
     if ty.isConstOf forkType then operand a ++ operand b
@@ -173,6 +186,23 @@ partial def namedForks (env : Environment) (e : Expr) : List Nat :=
     | .letE _ t v b _ => namedForks env t ++ namedForks env v ++ namedForks env b
     | .mdata _ b | .proj _ _ b => namedForks env b
     | _ => []
+
+/-- The forks that the guard of a conditional names.
+
+Each comparison of forks in the guard, an equality included, bounds a threshold and names no fork.
+
+The decision of the guard is an instance and names none either. -/
+partial def guardForks (env : Environment) (c : Expr) : List Nat :=
+  let operand (x : Expr) : List Nat := if (forkIndex? env x).isSome then [] else namedForks env x
+  match c.getAppFnArgs with
+  | (``Eq, #[ty, a, b]) | (``Ne, #[ty, a, b]) =>
+    if ty.isConstOf forkType then operand a ++ operand b
+    else namedForks env ty ++ namedForks env a ++ namedForks env b
+  | (``And, #[p, q]) | (``Or, #[p, q]) => guardForks env p ++ guardForks env q
+  | (``Not, #[p]) => guardForks env p
+  | _ => namedForks env c
+
+end
 
 /-- Whether a hypothesis says that a fork is not a given fork, alone or in a conjunction.
 
@@ -201,6 +231,8 @@ A hypothesis that bounds a fork that a value holds, such as `.pectra ≤ t.fork`
 
 The statement then holds where some such fork may be, as its bounds allow.
 
+A bound counts when a conjunct of another proposition holds it, as in `t.fork < .pq ∧ 0 < n`.
+
 A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`.
 
 So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq`. -/
@@ -222,8 +254,7 @@ def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (
       let mut premises : Array (Expr × (Nat → Bool)) := #[]
       for x in xs do
         let t ← inferType x
-        if (← isProp t) then
-          if let some bs := bounds? env t then premises := premises ++ bs.toArray
+        if (← isProp t) then premises := premises ++ (conjunctBounds env t).toArray
       if premises.isEmpty then return some atNamed
       return some <| atNamed.filter fun c =>
         premises.any fun (key, _) =>
@@ -231,13 +262,18 @@ def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (
     let mut bounds : Array (FVarId × (Nat → Bool)) := #[]
     for x in xs do
       let t ← inferType x
+      unless t.hasAnyFVar vars.contains && (← isProp t) do continue
       -- A hypothesis on the forks alone mentions a fork variable and no other local.
-      unless t.hasAnyFVar vars.contains && !t.hasAnyFVar (!vars.contains ·) && (← isProp t) do
-        continue
-      let some bs := bounds? env t | return none
-      for (key, allows) in bs do
-        let .fvar v := key | return none
-        bounds := bounds.push (v, allows)
+      if !t.hasAnyFVar (!vars.contains ·) then
+        let some bs := bounds? env t | return none
+        for (key, allows) in bs do
+          let .fvar v := key | return none
+          bounds := bounds.push (v, allows)
+      else
+        -- Another hypothesis may conjoin a bound with a proposition on other values.
+        for (key, allows) in conjunctBounds env t do
+          if let .fvar v := key then
+            if vars.contains v then bounds := bounds.push (v, allows)
     return some <| cols.filter fun c =>
       vars.any fun v => bounds.all fun (u, allows) => u != v || allows c
 
