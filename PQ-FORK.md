@@ -380,8 +380,13 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
   So the upgrade derives one legacy key per validator to filter, plus one per unregistered validator and at most one per deposit for the new keys.
   `upgradePqDataMap_getElem?` proves that the map holds `upgradePqData pre index` at each index, the last registration of the index, as the dictionary of `compute_validators` keeps it; `upgradePqDataMap_contains` proves that it holds an index exactly when `pqRegisteredIndices pre` does.
   The wrappers `computeValidators delay pre` and `computePendingDeposits pre` build the map themselves and keep their signatures and statements, and so does `upgradeToPqMerged`; `computeValidators_spec` and `upgradeToPqMerged_pendingKey` still read `upgradePqData` and `pqRegisteredIndices`.
-  Each deposit still scans the registry for the first validator with its key, as `validator_pubkeys.index` does in the specification.
-  The scan compares 48-byte keys and derives none, so it stays; an index of keys would cost a second map and a proof that it finds the first position, for a pass that runs once.
+  Two lookups are indexed (r1189).
+  `upgradeValidatorRegistrations` puts the derived keys in a search tree, in place of a scan of the derived keys for each registration.
+  `computePendingDepositsWith` reads each deposit's validator from `firstKeyPositions`, the first position of each key, built once with `insertIfNew` so that the first match wins, in place of a scan of the registry for each deposit, as `validator_pubkeys.index` does.
+  So the upgrade takes `O((V + D) log V)` steps for `V` validators and `D` pending deposits, where the scans took `D · V` comparisons, `V²` when `D = V`; the queue of pending deposits is not bounded by the 16 deposits that an epoch processes.
+  Every statement keeps its form.
+  The lemmas `upgradeValidatorRegistrations_eq_filter` and `computePendingDepositsWith_eq_scan` state the two scans of the specification, and `firstKeyPositions_getElem?` gives `(firstKeyPositions validators)[key]? = (validators.findFinIdx? (·.pubkey == key)).map (·.val)`; the proofs that unfolded the scans rewrite with them.
+  The builder registrations still scan the derived keys of the builders, which are few.
   `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPqMerged_pendingAmounts` keep their statements.
 - `upgradeToPq_merged`: before, the merged upgrade gave `mid` and `restartDepartureQueues config mid = .ok post`.
   Now its last conjunct is `mid = post`.

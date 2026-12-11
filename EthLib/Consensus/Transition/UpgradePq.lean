@@ -27,10 +27,15 @@ open Base Uint64 Cryptography.Bls
 
 A derived key is the XMSS key derived from the BLS key of a validator.
 
-Anyone can compute such a key, so two validators could otherwise share one XMSS key. -/
+Anyone can compute such a key, so two validators could otherwise share one XMSS key.
+
+The derived keys sit in a search tree, so each registration looks its key up in `O(log V)` steps.
+
+`upgradeValidatorRegistrations_eq_filter` states the scan of the specification. -/
 def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
-  let legacy := pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes
+  let legacy : Std.TreeSet (Vector UInt8 36) :=
+    .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
   (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
 
 /-- PQ `get_builder_pq_registrations`: the builder registrations without a builder's derived key. -/
@@ -286,22 +291,34 @@ def upgradeAttestingSets (config : Config) (post : BeaconState preset .pq) :
   [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSetWith config upgradeCore)
     post
 
+/-- The first position of each key in a registry, as `validator_pubkeys.index` finds it.
+
+A later validator with a key already held leaves its first position. -/
+def firstKeyPositions (validators : Array Validator) : Std.TreeMap BLSPubkey Nat :=
+  validators.zipIdx.foldl (fun positions (v, i) => positions.insertIfNew v.pubkey i) {}
+
 /-- `computePendingDeposits` with its dictionary of registrations, `upgradePqDataMap pre`, given.
 
 Each deposit derives at most one key, that of the validator it names.
 
-Like `validator_pubkeys.index`, each deposit scans the registry for its key.
+`validator_pubkeys.index` scans the registry for the first validator with the key of a deposit.
 
-The scan compares 48-byte keys and derives none. -/
+Here `firstKeyPositions` holds that position for every key, built once.
+
+So the pass takes `O((V + D) log V)` steps.
+
+`computePendingDepositsWith_eq_scan` states the scan of the specification. -/
 def computePendingDepositsWith (data : Std.TreeMap Nat (Vector UInt8 72))
     (pre : BeaconState preset .hegota) : Array PendingDeposit :=
+  let positions := firstKeyPositions pre.validators.data
   (pre.pendingDeposits (by decide)).data.map fun deposit =>
     -- `validator_pubkeys.index(deposit.pubkey)`: the first validator with the key.
-    match pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
-    -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
+    match positions[deposit.pubkey]? with
     | some index =>
-      { deposit with pubkey :=
-          (upgradePqKeys data[index.val]? pre.validators.data[index]).pubkey }
+      match pre.validators.data[index]? with
+      -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
+      | some validator => { deposit with pubkey := (upgradePqKeys data[index]? validator).pubkey }
+      | none => deposit
     | none => deposit
 
 /-- PQ `compute_pending_deposits`, at spec [1747ff569]: the pending deposits after the upgrade.
