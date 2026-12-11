@@ -99,9 +99,34 @@ def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bo
   slashing.attestation1.attestingIndices.data.size + slashing.attestation2.attestingIndices.data.size
     ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
 
+/-- PQ: the structure checks of one indexed attestation of a slashing, before any signature.
+
+The number is 1 for the first attestation and 2 for the second, as the reasons name it.
+
+The indices must be nonempty, sorted and unique, and the signature must hold one XMSS signature for
+each index.
+
+This is the loop that PQ spec `536d5326b` adds to `validate_attester_slashing_gossip`, before the
+check that a validator in the intersection is slashable. -/
+def indexedAttestationStructure (pq : .pq ≤ fork) (number : Nat)
+    (attestation : IndexedAttestation preset fork) : ValidationResult :=
+  let indices := attestation.attestingIndices.data.toList
+  -- REJECT unless the indexed attestation has at least one index.
+  (rejectUnless (decide (indices ≠ [])) s!"indexed attestation {number} has no indices").andThen
+    fun _ =>
+  -- REJECT unless its indices are sorted and unique.
+  (rejectUnless (decide (indices = sortedSet indices))
+    s!"indexed attestation {number} indices are not sorted and unique").andThen fun _ =>
+  -- REJECT unless its signature has the length of one XMSS signature for each index.
+  rejectUnless (decide ((attestation.signature.xmss pq).data.size =
+    indices.length * XMSS_SIGNATURE_SIZE.toNat))
+    s!"indexed attestation {number} has the wrong signature length"
+
 /-- The checks of an attester slashing on its topic.
 
-From PQ the first check rejects a slashing with more signatures than a block can carry. -/
+From PQ the first check rejects a slashing with more signatures than a block can carry.
+
+From PQ the structure of both indexed attestations is checked before the slashable validator. -/
 def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork) :
     Except ForkChoiceError ValidationResult :=
@@ -122,9 +147,12 @@ def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen 
   (rejectUnless (indicesInRange state slashing.attestation1)
     "validator index out of range in indexed attestation 1").andThenM fun _ => do
   -- Ring PQ `validate_attester_slashing_gossip` at `eff870613` checks signatures last.
-  if .pq ≤ fork then
+  if pq : .pq ≤ fork then
     (rejectUnless (indicesInRange state slashing.attestation2)
       "validator index out of range in indexed attestation 2").andThenM fun _ =>
+    -- PQ spec `536d5326b` checks the structure of each attestation, the first one first.
+    (indexedAttestationStructure pq 1 slashing.attestation1).andThenM fun _ =>
+    (indexedAttestationStructure pq 2 slashing.attestation2).andThenM fun _ =>
     (rejectUnless (slashable.any (isSlashableIndex state))
       "no slashable validators in intersection").andThenM fun _ => do
     let valid1 ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
