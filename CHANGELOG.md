@@ -2233,6 +2233,12 @@ Not yet released.
   `getValidatorFromDeposit` and `addValidatorToRegistry` take the new validator's keys, by default the zero keys, and their lemmas hold for any keys.
   `applyPendingDeposit_cases` and the related deposit lemmas lose their registration arm and read `depositTargetPosition`; `PQ-FORK.md` lists each statement.
   The module `PqDepositIdentity` is removed, with its helpers `createsValidator`, `mayEnter`, `registerDepositIdentity`, `isXmssPubkey` and `xmssPubkeyOf`.
+- In Lean, from PQ the builder, preregistration and voluntary exit requests follow ring `pq-orbit` `3d396fa7a`.
+  A builder deposit reads its key through `compute_deposit_pubkey`, uses up a matching preregistration, and a legacy deposit exits its new builder at once; a builder exit request reads `pubkey[12:]`.
+  A voluntary exit request finds its validator in the registry, so a validator created at PQ can exit by request.
+  A validator preregistration is blocked by a pending deposit of the derived key, and neither preregistration reads the Heze registrations.
+  `LegacyRequests` proves that a withdrawal or consolidation request with a legacy key changes nothing.
+  `PQ-FORK.md` lists each statement that changes.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

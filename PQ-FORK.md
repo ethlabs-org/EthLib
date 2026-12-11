@@ -125,6 +125,45 @@ No deposit writes a registration any more.
     `processDepositRequest_drops_unbound` drops its `isXmssPubkey` premise and reads the binding of `computeDepositPubkey request.pubkey.bytes`.
 - `upgradeToPq_pendingDeposit_topUp` keeps its statement: the upgrade writes the request form of the XMSS key, and `computeDepositPubkey_requestPubkey` reads it back.
 
+### Builder, preregistration and exit requests follow 3d396fa7a (cut 3c)
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+At `3d396fa7a` the request rules of PQ read keys through `compute_deposit_pubkey` or `pubkey[12:]`, and no request writes a PQ registration.
+Every request function at that pin matches upstream spec head `ba67f6b` byte for byte; this entry cites the pin's `beacon-chain.md`.
+A PQ record holds the request form of its XMSS key in its 48-byte key (`Validator.KeysAt`, `Builder.KeysAt`), so EthLib compares request forms where the pin compares XMSS keys.
+
+- **Builder deposits** (`process_builder_deposit_request`, `:2784–2823`).
+  The key is `compute_deposit_pubkey(request.pubkey)`, legacy or not.
+  A preregistration of that key with other credentials rejects the deposit, and a matching one is used up (`useBuilderPreregistration`, which replaces `consumeBuilderDepositBinding`).
+  A new builder needs no signature, holds the XMSS key, and a legacy deposit starts its exit at once.
+  Before, an XMSS-prefixed deposit pushed a `BuilderPQRegistration` and other new builders exited by the `bda788d40` rule.
+  `addBuilderToRegistry` takes the XMSS key of the new builder, by default `Validator.zeroKey`; the PQ layout stores it, so a new PQ builder with the zero key gave a wrong state root.
+- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[12:]`, legacy or not.
+- **Validator preregistrations** (`:3043–3068`) refuse the key of a validator and a key that a pending deposit names through `compute_deposit_pubkey` (`is_pending_validator`, `:1285`).
+  Before, EthLib compared the raw 48-byte key of each pending deposit, so a pending legacy deposit of the derived key did not block the request, and it also refused keys that Heze registrations named.
+- **Builder preregistrations** (`:3078–3099`) refuse only a preregistered key and the key of a builder.
+  The extra registration check goes, with `isBuilderXmssPubkey`.
+- **Voluntary exit requests** (`:3109–3128`) find the validator among `state.validators` by the request form of the key.
+  Before, EthLib found it through `validatorPqRegistrations`, so a validator that a deposit created at PQ could never exit by request.
+- **Consolidations** (`initiate_validator_consolidation`, `:1797`) do not touch registrations from PQ.
+  `queueConsolidation` already calls `removeValidatorPqRegistration`, which changes nothing from PQ, so no code changes.
+- **Withdrawal and consolidation requests** (`:2862`, `:2971`) keep the Electra code, which compares the whole 48-byte key.
+  `LegacyRequests` proves that it agrees with the pin on a registry in request form:
+  - `findValidatorByPubkey_legacy`: a legacy key names no validator;
+  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 36 bytes;
+  - `processWithdrawalRequest_legacy`: a request with a legacy key returns the state;
+  - `processConsolidationRequest_legacy`: a successful request with a legacy source or target key returns the state.
+    EthLib still computes the consolidation churn before the lookup, so where that computation fails, EthLib fails where the pin returns; it fails only on a zero quotient or a total active balance that overflows.
+- Statements that change:
+  - `builderBalanceSum_processBuilderDepositRequest_pq` takes `useBuilderPreregistration state request = some checked`.
+  - `processBuilderDepositRequest_of_binding_mismatch` drops its prefix and key premises and reads the preregistration of `computeDepositPubkey request.pubkey.bytes`.
+  - `processBuilderExitRequest_cases` and `processBuilderExitRequest_error_of_le` look the builder up by `builderExitRecordPubkey fork request.pubkey`.
+  - `builderBalanceSum_addBuilderToRegistry` and `addBuilderToRegistry_error_of_le` hold for any XMSS key.
+  - `applyBuilderDepositRequest` loses its `xmss` and `key` arguments; `isBuilderXmssPubkey` and `consumeBuilderDepositBinding` are removed.
+  - `depositRecordPubkey` moves to `DepositPubkey`, unchanged; `builderExitRecordPubkey` and the `LegacyRequests` theorems are new.
+  - `processVoluntaryExitRequest_cases`, `processValidatorPreregistrationRequest_eq` and `processBuilderPreregistrationRequest_eq` keep their statements.
+
 ### More statements that change with the key model
 
 - `UpgradeFrame.pubkeysPrefix` and `UpgradeFrame.pubkeysDistinct` take `post < .pq`.
