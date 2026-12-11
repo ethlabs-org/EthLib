@@ -768,8 +768,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     -- From PQ the near receivers' committee windows read, an open assumption on the run.
     (windowsRead : .glamsterdam ≤ fork →
       ReceiverCommitteeWindowsRead (e := e) block.parentRoot parent n time)
-    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
+    -- From PQ SourceWindowMargin's reads of the near windows' counts.
     (counts : .pq ≤ fork →
       NearWindowCounts (e := e) block.parentRoot parent u n head time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
@@ -1006,7 +1005,6 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
             receiverHeadOk currentOk receiverLastOk receiverEpochOk nearParent)
           (fun a ha i hi => absent a ha i (by omega)) tree routeBound
           (fun gloas => fun a ha i hi => registries a ha i (by omega)) ringWindow
-          (fun pq w hw j st hj => voterTotals pq w hw j st (by omega))
           (fun _ => fit)
           (fun pq => counts pq w receiver k receiverHead current first receiverLast receiverEpoch
             lowK highK upToDate receiverHeadOk receiverParent currentOk receiverEpochOk nearParent
@@ -1214,7 +1212,6 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
-    (voterTotals := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (counts := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (B := 0) (chargedMargin := by omega)
     (lossBound := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
@@ -1377,7 +1374,6 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
-    (voterTotals := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (counts := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (B := 0) (chargedMargin := by omega)
     (lossBound := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
@@ -1907,8 +1903,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       ReceiverCommitteeWindowsRead (e := e) block.parentRoot parent n time)
     -- From PQ voters active before a far target are in the head's window, an open assumption.
     (activeVoters : ActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
-    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
+    -- From PQ SourceWindowMargin's reads of the near windows' counts.
     (counts : .pq ≤ fork →
       NearWindowCounts (e := e) block.parentRoot parent u n head time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
@@ -1946,7 +1941,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
   · exact .inr alternatives
   rcases (Execution.honestHeadsCover_of_viableAt
     (room := room) (ringWindow := ringWindow)
-    (windowsRead := windowsRead) (voterTotals := voterTotals) (counts := counts) (lossBound :=
+    (windowsRead := windowsRead) (counts := counts) (lossBound :=
     lossBound) sync slots
     minLookahead
       maxLookahead ring
@@ -2115,8 +2110,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       ReceiverCommitteeWindowsRead (e := e) block.parentRoot parent n time)
     -- From PQ voters active before a far target are in the head's window, an open assumption.
     (activeVoters : ActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
-    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
+    -- From PQ SourceWindowMargin's reads of the near windows' counts.
     (counts : .pq ≤ fork →
       NearWindowCounts (e := e) block.parentRoot parent u n head time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
@@ -2136,7 +2130,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       discount.toNat + 2 * support.toNat := by omega
   rcases (e.honestHeadsCover_of_checked_call (ringWindow := ringWindow) (room := room)
       (weights := weights) (lookahead := lookahead)
-      (windowsRead := windowsRead) (activeVoters := activeVoters) (voterTotals := voterTotals)
+      (windowsRead := windowsRead) (activeVoters := activeVoters)
       (counts := counts) (lossBound := lossBound) (callerWindows
       := callerWindows) (supply :=
       supply)

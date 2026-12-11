@@ -1396,8 +1396,6 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- From PQ each caller's window of an epoch reads and covers its active validators: an open
   -- premise on the run (PQ-FORK), vacuous before PQ.
   callerWindows : CallerEpochWindowsRead (e := e) limit
-  -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-  voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
   -- The counts are asked only for a parent at or after the slot of the anchor block.
   counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
     NearWindowCounts (e := e) parentRoot parent u n callerHead limit
@@ -2188,7 +2186,6 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   rcases (Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _ parentAbove).mono hT)
-      (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
       (counts := fun pq => (ctx.counts pq _ _ _ _ parentAbove).mono hT)
       (lossBound := fun pq => (lossBound pq).mono hT)
       ctx.sync ctx.slots

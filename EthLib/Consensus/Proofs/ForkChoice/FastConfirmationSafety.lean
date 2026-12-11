@@ -168,7 +168,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       (fun gloas => absurd gloas early) (fun pq => absurd (Nat.le_trans (by decide) pq) early)
       (fun gloas => absurd gloas early)
       (callerEpochWindowsRead_of_lt (Nat.lt_of_lt_of_le before (by decide)))
-      (fun pq => absurd (Nat.le_trans (by decide) pq) early)
       (fun pq => absurd (Nat.le_trans (by decide) pq) early) admitted half long
       maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
@@ -332,8 +331,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
       (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
-      (fun _ => windowsRead) callerWindows (fun _ => e.checkpointVoterTotalsRead anchored initial
-        genesis pre (fun _ => ringWindow) ceiling) (fun _ => counts)
+      (fun _ => windowsRead) callerWindows (fun _ => counts)
       admitted half long maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)

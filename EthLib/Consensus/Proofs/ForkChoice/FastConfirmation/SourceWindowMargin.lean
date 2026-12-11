@@ -3249,8 +3249,6 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (ringWindow : .pq ≤ fork → RingWindow preset)
-    -- From PQ the honest justified states' voters and their total read: an open premise (r886).
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
     (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
     -- From PQ each behind shuffling source of the caller's windows advances to its epoch's start:
     -- an open premise, whose route is the run-level epoch totality (r943, r955).
@@ -3330,7 +3328,8 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       positive ceiling registries absent caller receiver
       callerTime receiverTime
       (family w receiver k k le_rfl receiverTime) parentOk receiverParent firstOk receiverHeadOk
-      stateOk receiverLastOk windowOk nonempty maximumOk voterTotals with
+      stateOk receiverLastOk windowOk nonempty maximumOk
+      (fun _ => e.checkpointVoterTotalsRead anchored start genesis pre ringWindow ceiling) with
     ⟨receiverMaximum, receiverMaximumOk⟩ | collision
   swap
   · exact .inr (.inr (.inl collision))
@@ -3867,7 +3866,6 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     receiverEpochOk receiverNear receiverLastOk windowOk participantsOk exit absent
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)
-    (fun pq => (notPq pq).elim)
     ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
   simp only [voters, Except.toOption, Option.getD_some, voterLossIn_of_lt before, Nat.mul_zero,
     Nat.add_zero] at result

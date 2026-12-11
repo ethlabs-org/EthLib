@@ -148,7 +148,6 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
     -- From PQ, the premises of `source_surplus_or_historical_evidence_with` (SourceWindowMargin).
     (ringWindow : .pq ≤ fork → RingWindow preset)
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time)
     (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
     (callerAdvances : .pq ≤ fork →
       ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast)
@@ -172,7 +171,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk
-    participantsOk exit absent registries ringWindow voterTotals pqWindows callerAdvances
+    participantsOk exit absent registries ringWindow pqWindows callerAdvances
     ).resolve_right keys
   have applyHead (headRoute) := ancestor_head_of_window_margin anchored start membership
     receiver (by rw [atTime]) (UInt64.le_of_eq anchorSlot) absent receiverHeadOk stateOk
