@@ -7098,7 +7098,19 @@ Before Electra it carries one attestation for each committee of those slots with
 Each vote heads the latest block at its slot or before, targets the root of the latest block at the first slot of the epoch or before, and has the current justified checkpoint as source.
 The gap times the attestations of one slot must fit in a block.
 On mainnet that allows a gap of two slots before Electra, when a slot has 64 committees, and of eight slots from Electra.
-Each committee of the epoch must fit the largest committee size, an assumption.
+Each committee of the epoch must fit the largest committee size.
+`committeeSizes_of_length_le` (`Consensus/Proofs/PlausibleLiveness.lean`) gives that condition when at most `SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * MAX_VALIDATORS_PER_COMMITTEE` validators are active in the epoch.
+That count bound is an assumption: no rule caps the active validators below the registry limit, which is `2^40` on mainnet.
+On mainnet the bound is `32 * 64 * 2048 = 4,194,304` validators, and a supply of about 120 million ETH funds about 3.75 million validators of 32 ETH; that is an argument about the supply, which no theorem states.
+The lemma reads the committee formula.
+Committee `i` of the `c` committees of an epoch with `n` active validators holds the shuffled positions from `floor(n * i / c)` up to `floor(n * (i + 1) / c)`, so it has at most `b` members when `n <= c * b` (`size_le_of_getBeaconCommittee`, `Consensus/Proofs/Accessors.lean`).
+`length_getActiveValidatorIndices_le_committeeCount_mul` (same file) gives `n <= c * b` from the count bound with `b` in place of the largest size, for `n` below `2^64`.
+Below the most committees of a slot, the committee count keeps `n` below `c` times twice the target size; at the most committees, the count bound is `n <= c * b`.
+`size_le_of_getBeaconCommittee_of_length_le` (same file) joins the two for a committee of any slot that has a value, since its shuffle has a value only for at most `2^40` active validators.
+The preset must have a positive target size of a committee, and twice that target at most `b` (`Preset.CommitteeSizesFit`, with `b` the largest size); `Preset.committeeSizesFit_mainnet` and `Preset.committeeSizesFit_minimal` show that mainnet and minimal do.
+The formula fails without either bound.
+Take one slot in an epoch, a target size of zero, at most two committees in a slot and a largest size of one: the division by the target gives zero, so two active validators form one committee of two.
+Take two slots in an epoch, a target size of one, at most two committees in a slot and a largest size of one: three active validators form one committee in each slot, of one and of two.
 The honest validators must hold their keys in the registry, and the proposer must not be slashed.
 The honest keys of each attestation must not sum to zero, an assumption.
 The state must meet the budget and room conditions of the honest block above.

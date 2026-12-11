@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `committeeSizes_of_length_le` (new, `Consensus/Proofs/PlausibleLiveness.lean`) shows that every committee of the current epoch of a state has at most `MAX_VALIDATORS_PER_COMMITTEE` members, when at most `SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * MAX_VALIDATORS_PER_COMMITTEE` validators are active in that epoch (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  That is the `committeeSizes` condition of `ProposalConditions`, the conditions of an honest proposal in the plausible liveness continuation, whose statement is unchanged.
+  The count bound is an assumption, since no rule caps the active validators below the registry limit.
+  `Preset.CommitteeSizesFit` (new, same file) names the two bounds on the preset: the target size of a committee is positive, and twice that target is at most the largest size.
+  `Preset.committeeSizesFit_mainnet` and `Preset.committeeSizesFit_minimal` (new, same file) prove them for mainnet and minimal.
+  `size_le_of_getBeaconCommittee_of_length_le` (new, `Consensus/Proofs/Accessors.lean`) states the bound for a committee of any slot, with any bound of at least twice the target size in place of the largest size.
+  `size_le_of_getBeaconCommittee` (new, same file) bounds a committee from the committees of its epoch, and `length_getActiveValidatorIndices_le_committeeCount_mul` (new, same file) bounds the active validators by those committees.
+  `size_of_getBeaconCommittee` (new, same file) gives the size of a committee from its place among the committees of the epoch.
+
 - In Lean, `finality_after_leakRun` (new, `Consensus/Proofs/PlausibleLivenessLeak.lean`) shows that finality can resume after an inactivity leak that stays within one fork, at every fork from Altair (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Either some epoch of the leak run does not leak or raises the finalized epoch, or an honest run of the voters from its end finalizes the next epoch.
   No voter becomes slashable in that run.
