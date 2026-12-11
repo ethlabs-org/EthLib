@@ -37,6 +37,8 @@ The fifth one needs the largest effective balances of the preset to be whole num
 Most steps form a frame.
 
 A frame keeps the slot and the checkpoints, and it never shrinks the registry of validators.
+
+A block fails when one of its attester slashings fails at the state that the steps before it reach.
 -/
 
 @[expose] public section
@@ -584,11 +586,11 @@ theorem frame_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
   obtain ⟨_, rfl⟩ := setBalance_ok set
   exact ⟨EpochFrame.of_validators sizes, .of_eq rfl rfl⟩
 
-theorem frame_exitQueue {exitBalance : Gwei} {exitEpoch : Epoch}
-    (computed : exitQueue config state exitBalance = .ok (after, exitEpoch)) :
+theorem frame_exitEpochAndUpdateChurnAtFork {exitBalance : Gwei} {exitEpoch : Epoch}
+    (computed : exitEpochAndUpdateChurnAtFork config state exitBalance = .ok (after, exitEpoch)) :
     MutatorFrame state after := by
-  obtain ⟨validators, balances⟩ := exitQueue_validators computed
-  unfold exitQueue at computed
+  obtain ⟨validators, balances⟩ := exitEpochAndUpdateChurnAtFork_validators computed
+  unfold exitEpochAndUpdateChurnAtFork at computed
   have sizes : SameSizes state after := ⟨by rw [validators], by rw [balances]⟩
   split at computed
   · -- The result is a pair, so the equation is taken apart by its components.
@@ -606,8 +608,9 @@ theorem frame_initiateValidatorExit {index : ValidatorIndex}
       ⟨_, queued, exitEpoch, withdrawableEpoch, queue, summed, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact MutatorFrame.refl _
-  · have same := (exitQueue_validators queue).1
-    refine (frame_exitQueue queue).trans (frame_setValidator (old := validator) set
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
+    refine (frame_exitEpochAndUpdateChurnAtFork queue).trans
+      (frame_setValidator (old := validator) set
       (by rw [getValidator, same]; exact found) rfl id fun _ => ?_)
     have sum := (addChecked_ok_iff.mp summed).2
     exact UInt64.le_iff_toNat_le.mpr (by simp only at sum ⊢; omega)
@@ -2116,6 +2119,17 @@ theorem OperationsInput.exists_run {engine : ExecutionEngine preset fork}
   simp only [stateBeforeOperations, bind_ok_iff]
   exact ⟨parented, paidOk, headed, headerOk, executed, executionOk, revealed, randaoOk, eth1Ok⟩
 
+/-- The steps before the operations of a block reach one state. -/
+theorem OperationsInput.unique {engine : ExecutionEngine preset fork}
+    {state one two : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (first : OperationsInput config checks engine state block one)
+    (second : OperationsInput config checks engine state block two) : one = two := by
+  obtain ⟨oneRun, rfl⟩ := first.exists_run
+  obtain ⟨twoRun, rfl⟩ := second.exists_run
+  -- The steps are a function of the state and the block, so both runs give one result.
+  exact Except.ok.inj ((stateBeforeOperations_eq_result oneRun).symm.trans
+    (stateBeforeOperations_eq_result twoRun))
+
 /-- Given a run, its result is a state at which the block starts its operations. -/
 theorem OperationsInput.of_run {engine : ExecutionEngine preset fork}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
@@ -2335,6 +2349,43 @@ theorem BlockRun.syncAggregate_ok {block : BeaconBlock preset fork}
     -- Before Altair the result is the state after the operations.
     rw [run.result_of_lt_altair (Nat.lt_of_not_le altair)]
     rfl
+
+/-- A block fails when one of its attester slashings fails.
+
+The slashing fails at the state that the steps before it reach. -/
+theorem processBlock_ne_ok_of_processAttesterSlashing {config : Config}
+    {checks : SignatureChecks} {engine : ExecutionEngine preset fork}
+    {state turn : BeaconState preset fork} {block : BeaconBlock preset fork} {j : Nat}
+    {slashing : AttesterSlashing preset fork}
+    -- The steps before the slashing at the position succeed and reach a state.
+    (turned : SlashingTurn config checks engine state block j turn)
+    (atJ : block.body.attesterSlashings.data.toList[j]? = some slashing)
+    -- The slashing fails at that state.
+    (rejected : ∀ after, processAttesterSlashing config checks turn slashing ≠ .ok after)
+    (after : BeaconState preset fork) :
+    processBlock config checks engine state block ≠ .ok after := by
+  intro computed
+  obtain ⟨run, -⟩ := processBlock_ok computed
+  obtain ⟨input, proposed, started, proposedOk, prefixOk⟩ := turned
+  -- The steps before the operations are those of the run, so the operations start there too.
+  obtain ⟨inputRun, rfl⟩ := started.exists_run
+  have sameInput : inputRun.result = run.input.result :=
+    OperationsInput.unique (.of_run inputRun) (.of_run run.input)
+  obtain ⟨proposed', slashed, -, proposedOk', slashedOk, -⟩ :=
+    processOperations_folds_of (fun _ _ => True) (fun _ => trivial) (fun _ _ => trivial)
+      (fun _ => trivial) (fun _ => trivial) (fun _ => trivial) (fun _ => trivial) run.operatedOk
+  rw [← sameInput] at proposedOk'
+  rw [← Array.foldlM_toList] at proposedOk
+  obtain rfl := Except.ok.inj (proposedOk.symm.trans proposedOk')
+  -- The attester slashings split at the position, so the one there runs at the state it reaches.
+  have split := List.take_append_drop j block.body.attesterSlashings.data.toList
+  rw [List.drop_eq_getElem_cons (List.getElem?_eq_some_iff.mp atJ).1,
+    (List.getElem?_eq_some_iff.mp atJ).2] at split
+  rw [← split, List.foldlM_append, prefixOk] at slashedOk
+  simp only [bind, Except.bind, List.foldlM_cons] at slashedOk
+  cases stepped : processAttesterSlashing config checks turn slashing with
+  | error fault => rw [stepped] at slashedOk; cases slashedOk
+  | ok next => exact rejected next stepped
 
 /-- A relation holds from the state after the operations to the result of a run.
 
@@ -3059,7 +3110,7 @@ theorem processJustificationAndFinalization_keeps
       after.currentEpochParticipation = state.currentEpochParticipation := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · have rest := weighJustificationAndFinalization_frame weighed
     exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest],
       by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
 
@@ -3132,7 +3183,8 @@ theorem processJustificationAndFinalization_invariant (ordered : CheckpointsOrde
   obtain same | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
   · subst same
     exact ⟨ordered', finalized, UInt64.le_trans settled previous, rfl, rfl, rfl⟩
-  · obtain ⟨_, current, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · obtain ⟨_, current, _, -⟩ := weighJustificationAndFinalization_checkpoints weighed
+    have rest := weighJustificationAndFinalization_frame weighed
     refine ⟨ordered', finalized, ?_, by rw [← rest], by rw [← rest], by rw [← rest]⟩
     rcases current with same | same | same
     · rw [same]
@@ -3256,7 +3308,7 @@ theorem advanceSlot_invariant (holds : Invariant state)
   have cachedFrame := frame_processSlot run.cachedOk
   have cachedHolds := cachedFrame.invariant holds
   have stateEpoch := getCurrentEpoch_toNat state
-  obtain ⟨boundary, epochedOk⟩ | ⟨notBoundary, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨boundary, epochedOk⟩ | ⟨notBoundary, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · obtain ⟨_, balancesMatch, exitsOrdered, ordered, finalized, current⟩ :=
       processEpoch_invariant cachedHolds epochedOk
     have step := nextSlot_epoch_of_boundary run.next_toNat boundary

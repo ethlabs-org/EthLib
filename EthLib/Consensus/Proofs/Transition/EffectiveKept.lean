@@ -279,6 +279,45 @@ def pathDebits (i : Nat) : List (ForkedBeaconState preset) → Nat
   | x :: y :: rest => (actualBalanceAt x i - actualBalanceAt y i) + pathDebits i (y :: rest)
   | _ => 0
 
+/-- The increases along two paths that share one state add up. -/
+theorem pathCredits_append (i : Nat) (a b : List (ForkedBeaconState preset))
+    (x : ForkedBeaconState preset) :
+    pathCredits i (a ++ x :: b) = pathCredits i (a ++ [x]) + pathCredits i (x :: b) := by
+  induction a with
+  | nil => simp [pathCredits]
+  | cons first rest ih =>
+    cases rest with
+    | nil => simp [pathCredits]
+    | cons second rest => simpa [pathCredits, Nat.add_assoc] using ih
+
+/-- The balance at the end of a path is at most the balance at its start and its increases. -/
+theorem balance_le_pathCredits (i : Nat) :
+    ∀ (path : List (ForkedBeaconState preset)) (a b : ForkedBeaconState preset),
+      path.head? = some a → path.getLast? = some b →
+        actualBalanceAt b i ≤ actualBalanceAt a i + pathCredits i path
+  | [], _, _, first, _ => by simp at first
+  | [c], a, b, first, last => by
+    simp only [List.head?_cons, Option.some.injEq, List.getLast?_singleton] at first last
+    subst first last
+    omega
+  | c :: d :: rest, a, b, first, last => by
+    simp only [List.head?_cons, Option.some.injEq] at first
+    subst first
+    have tail := balance_le_pathCredits i (d :: rest) d b rfl
+      (by simpa [List.getLast?_cons_cons] using last)
+    simp only [pathCredits]
+    omega
+
+/-- The increases along a run are those of its two parts. -/
+theorem Run.pathCredits_append {x m y : ForkedBeaconState preset} (pre : Run config checks x m)
+    (rest : Run config checks m y) (i : Nat) :
+    pathCredits i (pre.append rest).balancePath =
+      pathCredits i pre.balancePath + pathCredits i rest.balancePath := by
+  obtain ⟨initial, last⟩ := Run.balancePath_last pre
+  obtain ⟨later, head⟩ := Run.balancePath_head rest
+  rw [Run.balancePath_append, last, head, List.tail_cons, List.append_assoc,
+    List.singleton_append, EthLib.Consensus.pathCredits_append]
+
 /-- The activation balance is at most the largest effective balance before Electra.
 
 With the cap order, the two are equal, as the upgrade to Electra needs. -/
@@ -412,7 +451,7 @@ theorem effectiveKept_exit {f : Fork} {s t : BeaconState preset f}
   obtain ⟨v, found, unchanged | ⟨_, queued, epoch, withdrawal, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok ok
   · rw [unchanged.2]; exact EffectiveKept.refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact EffectiveKept.trans (effectiveKept_data (congrArg (·.data) same))
       (effectiveKept_setValidator (old := v)
         (by rw [getValidator_of_validators_eq same]; exact found) set rfl)
@@ -722,7 +761,8 @@ theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
     (boundary : after.slot % preset.SLOTS_PER_EPOCH = 0) : Hysteresis after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have epochOk := run.epochedOk
-  rw [epochIfLast_of_boundary (show run.next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
+  rw [processEpochIfLastSlot_of_boundary
+    (show run.next % preset.SLOTS_PER_EPOCH = 0 from boundary)] at epochOk
   exact (hysteresis_of_epochTransition bands epochOk).of_data rfl rfl fun _ => rfl
 
 /-- A slot step of a run from genesis to an epoch's first slot ends within the bands of hysteresis.
@@ -803,7 +843,8 @@ theorem processEffectiveBalanceUpdates_max_le {fork : Fork} {s t : BeaconState p
     (fun _ _ _ previous step => Nat.le_trans (updateEffectiveBalance_funding step i) previous)
     (Nat.le_refl _) ok
 
-private theorem effectiveKept_pendingDeposits {f : Fork} {s t : BeaconState preset f}
+/-- The pending deposits keep the effective balance of every validator that exists before them. -/
+theorem effectiveKept_pendingDeposits {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f}
     (ok : processPendingDeposits config checks s electra = .ok t) : EffectiveKept s t := by
   -- Registry growth keeps the original indices in range at every step.
@@ -933,7 +974,7 @@ private theorem effective_origin_slot {f : Fork} {s t : BeaconState preset f}
   have life := (registryLifecycle_advanceSlot ok).size_le
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  obtain ⟨_, epoch⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epoch⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · rw [cachedEq] at epoch
     obtain ⟨before, after, kept, updated, validators, balances⟩ := balanceDrift_epoch epoch
     have sizes := (sameSizes_processEffectiveBalanceUpdates updated).1
@@ -1060,7 +1101,7 @@ theorem advanceSlotAcross_of_same_epoch {middle last : ForkedBeaconState preset}
   rw [processUpgrades_of_not_due (upgradeDue_of_not_first notFirst)] at upgraded
   cases upgraded
   have epochOk := run.epochedOk
-  rw [epochIfLast_of_inside notFirst, Except.ok.injEq] at epochOk
+  rw [processEpochIfLastSlot_of_inside notFirst, Except.ok.injEq] at epochOk
   exact ⟨run.cached, run.next, run.cachedOk, by rw [AdvanceSlotRun.result, ← epochOk]⟩
 
 /-- Induct over a run inside one epoch, with the run so far.
@@ -1123,16 +1164,6 @@ theorem Run.effectiveAt_le_of_same_epoch {x y : ForkedBeaconState preset}
     effectiveAt y i ≤ effectiveAt x i :=
   Nat.le_of_eq (tail.effectiveKept_of_same_epoch same i present)
 
-private theorem balanceDrift_credits_append (i : Nat) (a b : List (ForkedBeaconState preset))
-    (x : ForkedBeaconState preset) :
-    pathCredits i (a ++ x :: b) = pathCredits i (a ++ [x]) + pathCredits i (x :: b) := by
-  induction a with
-  | nil => simp [pathCredits]
-  | cons first rest ih =>
-    cases rest with
-    | nil => simp [pathCredits]
-    | cons second rest => simpa [pathCredits, Nat.add_assoc] using ih
-
 private theorem balanceDrift_gain {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (i : Nat) (present : i < x.state.validators.data.size) :
@@ -1153,7 +1184,7 @@ private theorem balanceDrift_gain {x y : ForkedBeaconState preset}
             (actualBalanceAt ⟨fork, run.result⟩ i - actualBalanceAt ⟨fork, before⟩ i) := by
         simp only [Run.balancePath, Step.balancePath, path, List.append_assoc]
         simp only [List.cons_append, List.nil_append]
-        rw [balanceDrift_credits_append]
+        rw [pathCredits_append]
         simp [pathCredits]
       rw [credits, kept]
       dsimp only at *
@@ -1171,7 +1202,7 @@ private theorem balanceDrift_gain {x y : ForkedBeaconState preset}
         simp only [Run.balancePath, Step.balancePath, advanced, Except.toOption,
           path, List.append_assoc]
         simp only [List.cons_append, List.nil_append]
-        rw [balanceDrift_credits_append]
+        rw [pathCredits_append]
         simp [pathCredits]
       rw [credits]
       omega
@@ -1240,7 +1271,7 @@ private theorem balanceDrift_reference_slot {f : Fork} {s t : BeaconState preset
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have advance := run.epochedOk
   rw [cachedEq] at advance
-  obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases advance
+  obtain ⟨_, advance⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases advance
   · exact balanceDrift_reference_epoch advance i v found reference aligned funded previous cap
   · rw [AdvanceSlotRun.result, same]
     exact previous
@@ -1476,7 +1507,7 @@ private theorem balanceDrift_band_slot {f : Fork} {s t : BeaconState preset f}
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have advance := run.epochedOk
   rw [cachedEq] at advance
-  obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases advance
+  obtain ⟨_, advance⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases advance
   · exact balanceDrift_band_epoch advance i (Array.getElem?_eq_some_iff.mp found).1 below above
   · rw [AdvanceSlotRun.result, same]
     rfl
@@ -1627,7 +1658,7 @@ private theorem balanceDrift_escape_slot {f : Fork} {s t : BeaconState preset f}
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have advance := run.epochedOk
   rw [cachedEq] at advance
-  obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases advance
+  obtain ⟨_, advance⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases advance
   · exact balanceDrift_escape_epoch advance i reference v found aligned previous cap fall
   · rw [AdvanceSlotRun.result, same]
     exact ⟨previous, Or.inl⟩
@@ -1908,7 +1939,7 @@ private theorem admissionFunded_exit {f : Fork} {s t : BeaconState preset f}
     obtain ⟨_, _, unchanged | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
     · rw [unchanged.2]
     · obtain ⟨_, rfl⟩ := setValidator_ok set
-      exact (exitQueue_validators queue).2
+      exact (exitEpochAndUpdateChurnAtFork_validators queue).2
   exact admissionFunded_kept holds (effectiveKept_exit ok) (sameSizes_initiateValidatorExit ok).1
     balances
 
@@ -2264,7 +2295,7 @@ private theorem admissionFunded_slot {f : Fork} {s t : BeaconState preset f}
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have advance := run.epochedOk
   rw [cachedEq] at advance
-  obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases advance
+  obtain ⟨_, advance⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases advance
   · have funded := admissionFunded_epoch (s := _) (t := run.epoched) (by exact matched)
       (by exact sources) advance
     exact funded
@@ -2294,13 +2325,13 @@ private theorem balanceDrift_join_of_admission {g x y : ForkedBeaconState preset
       | block engine signed due ok =>
         simp only [Run.balancePath, Step.balancePath, path, List.append_assoc,
           List.cons_append, List.nil_append]
-        rw [balanceDrift_credits_append]
+        rw [pathCredits_append]
         simp [pathCredits]
       | slot ok =>
         obtain ⟨next, advanced, _⟩ := bind_ok_iff.mp ok
         simp only [Run.balancePath, Step.balancePath, advanced, Except.toOption,
           path, List.append_assoc, List.cons_append, List.nil_append]
-        rw [balanceDrift_credits_append]
+        rw [pathCredits_append]
         simp [pathCredits]
     rw [credits]
     by_cases present : i < middle.state.validators.data.size

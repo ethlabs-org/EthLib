@@ -81,12 +81,12 @@ def burnedWei (env : BlockEnvironment fork) (output : BodyOutput fork) : Nat :=
 /-! ## The steps on the block state -/
 
 /-- A step that runs on a block state as a transaction leaves the supply of its end state. -/
-theorem supply_onBlock {block block' : BlockState}
+theorem supply_runAsTransaction {block block' : BlockState}
     {step : TransactionState → Except State.StateError TransactionState}
-    (h : onBlock block step = .ok block') :
+    (h : runAsTransaction block step = .ok block') :
     ∃ tx, step (.ofBlock block) = .ok tx ∧
       (TransactionState.ofBlock block').supply = tx.supply := by
-  obtain ⟨tx, htx, rfl⟩ := onBlock_eq_ok h
+  obtain ⟨tx, htx, rfl⟩ := runAsTransaction_eq_ok h
   exact ⟨tx, htx, TransactionState.supply_incorporateTxIntoBlock tx⟩
 
 /-- A call that joins the body leaves the supply of its end state. -/
@@ -110,7 +110,7 @@ theorem supply_daoTransfer {config : ChainConfig} {number : Nat} {start state : 
     (TransactionState.ofBlock state).supply = (TransactionState.ofBlock start).supply := by
   unfold daoTransfer at h
   split at h
-  · obtain ⟨tx, htx, hsupply⟩ := supply_onBlock h
+  · obtain ⟨tx, htx, hsupply⟩ := supply_runAsTransaction h
     rw [hsupply, supply_applyDaoFork htx]
   · cases h
     rfl
@@ -339,10 +339,10 @@ private theorem fold_transactionsBurns {env : BlockEnvironment fork}
   | cons item rest ih =>
     obtain ⟨tx, index⟩ := item
     obtain ⟨mid, step, tail⟩ := bind_ok_iff.mp h
-    obtain ⟨included, out, inclusion, run, -⟩ := applyTransaction_eq_ok step
-    obtain ⟨log, deleted, burns⟩ := processTransaction_transactionBurns run
+    obtain ⟨txRun, -⟩ := applyTransaction_steps step
+    obtain ⟨log, deleted, burns⟩ := processTransaction_transactionBurns txRun.outOk
     obtain ⟨losses, rest⟩ := ih tail
-    exact ⟨(log, deleted) :: losses, .cons step inclusion run burns rest⟩
+    exact ⟨(log, deleted) :: losses, .cons step txRun.includedOk txRun.outOk burns rest⟩
 
 /-- The certified transactions lose exactly their fees and the losses of their certificates. -/
 theorem TransactionsBurns.supply_eq {env : BlockEnvironment fork}
@@ -354,23 +354,23 @@ theorem TransactionsBurns.supply_eq {env : BlockEnvironment fork}
   | nil => simp [TransactionLosses.total]
   | @cons before after last tx index rest log deleted losses included out step inclusion run
       burns tail ih =>
-    obtain ⟨included', out', inclusion', run', gas, cumulative, join⟩ :=
-      applyTransaction_eq_ok step
-    have hi : included' = included := Except.ok.inj (inclusion'.symm.trans inclusion)
-    subst included'
-    have ho : out' = out := Except.ok.inj (run'.symm.trans run)
-    subst out'
+    obtain ⟨txRun, rfl⟩ := applyTransaction_steps step
+    -- The step checks the transaction as the certificate does.
+    obtain rfl : txRun.included = included := Except.ok.inj (txRun.includedOk.symm.trans inclusion)
+    -- The step runs the transaction as the certificate does.
+    obtain rfl : txRun.out = out := Except.ok.inj (txRun.outOk.symm.trans run)
     obtain ⟨checks, -⟩ := checkInclusion_steps inclusion
     have supply :=
       burns.supply_eq (validateTransaction_ok (checkInclusion_validateTransaction inclusion)).2.1
         (le_effectiveGasPrice checks.baseFeeOk)
     have blob := processTransaction_blockGas_blob run
-    have joined := BodyState.supply_join join
-    have fees : burnedWei env after = burnedWei env before + burnedFees env tx out.gasUsed := by
-      simp only [burnedWei, burnedFees, gas, cumulative, BlockGas.add, blob, Nat.add_mul]
+    have joined := BodyState.supply_join txRun.bodyOk
+    have fees : burnedWei env txRun.result =
+        burnedWei env before + burnedFees env tx txRun.out.gasUsed := by
+      simp only [burnedWei, burnedFees, BlockGas.add, blob, Nat.add_mul]
       omega
     simp only [TransactionLosses.total, List.map_cons, List.sum_cons] at *
-    change (TransactionState.ofBlock after.block).supply = out.state.supply at joined
+    change (TransactionState.ofBlock txRun.result.block).supply = txRun.out.state.supply at joined
     omega
 
 /-- From Glamsterdam, certified transactions have no surviving burns and no deleted balances. -/
@@ -516,7 +516,7 @@ def BodyBurns (config : ChainConfig) (env : BlockEnvironment fork)
       (txs.body.beginIndex (block.transactions.length + 1)).join tx = .ok withdrawn
     else withdrawn = txs.body.beginIndex (block.transactions.length + 1)) ∧
     BlockRequestsBurns env withdrawn requested losses.requests ∧
-    onBlock requested.block (fun tx => payRewards fork tx block.header.coinbase
+    runAsTransaction requested.block (fun tx => payRewards fork tx block.header.coinbase
       block.header.number (block.ommers.map fun ommer => (ommer.2.coinbase, ommer.2.number))) =
       .ok output.block ∧
     output.gas = txs.gas ∧ output.cumulativeGasUsed = txs.cumulativeGasUsed
@@ -557,7 +557,7 @@ theorem BodyBurns.supply_eq {config : ChainConfig} {env : BlockEnvironment fork}
     (fun hs => by simpa only [hs, ↓reduceDIte, BodyOutput.block] using hwithdrawn)
     (fun hs => by simpa only [hs, ↓reduceDIte] using hwithdrawn)
   have requestSupply := hrequests.supply_eq
-  obtain ⟨rewarded, hpay, rewardSupply⟩ := supply_onBlock hrewarded
+  obtain ⟨rewarded, hpay, rewardSupply⟩ := supply_runAsTransaction hrewarded
   rw [supply_payRewards (by simpa using hom) hpay] at rewardSupply
   have fees : burnedWei env output.toBodyOutput = burnedWei env txs := by
     simp only [burnedWei, hgas, hcumulative]

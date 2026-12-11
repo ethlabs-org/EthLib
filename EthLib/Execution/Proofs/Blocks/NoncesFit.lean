@@ -40,8 +40,9 @@ theorem applyTransaction_noncesFit {env : BlockEnvironment fork} {index : Nat}
     {before after : BodyOutput fork} {tx : Transaction} (hfit : before.block.NoncesFit)
     (h : applyTransaction env index before tx = .ok after) :
     after.block.NoncesFit := by
-  obtain ⟨included, out, hcheck, hout, -, -, hjoin⟩ := applyTransaction_eq_ok h
-  exact BodyState.noncesFit_join hjoin (noncesFit_processTransaction hfit hcheck hout)
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps h
+  exact BodyState.noncesFit_join txRun.bodyOk
+    (noncesFit_processTransaction hfit txRun.includedOk txRun.outOk)
 
 /-- The transactions of a block keep every nonce within the bound. -/
 theorem applyTransactions_noncesFit {env : BlockEnvironment fork} {body : BodyState}
@@ -115,12 +116,12 @@ theorem blockRequests_noncesFit {depositContract : Address} {env : BlockEnvironm
     exact hfit
 
 /-- A step that changes no nonce of a block within the bound keeps it within the bound. -/
-private theorem onBlock_noncesFit {block block' : BlockState}
+private theorem runAsTransaction_noncesFit {block block' : BlockState}
     {step : TransactionState → Except State.StateError TransactionState}
     (keeps : ∀ tx, step (.ofBlock block) = .ok tx → ∀ address,
       (tx.getAccount address).nonce = ((TransactionState.ofBlock block).getAccount address).nonce)
-    (hfit : block.NoncesFit) (h : onBlock block step = .ok block') : block'.NoncesFit := by
-  unfold onBlock at h
+    (hfit : block.NoncesFit) (h : runAsTransaction block step = .ok block') : block'.NoncesFit := by
+  unfold runAsTransaction at h
   obtain ⟨tx, htx, h⟩ := bind_ok_iff.mp h
   cases h
   intro address
@@ -134,8 +135,8 @@ theorem daoTransfer_noncesFit {config : ChainConfig} {number : Nat}
     (h : daoTransfer config fork number start = .ok state) : state.NoncesFit := by
   unfold daoTransfer at h
   split at h
-  · exact onBlock_noncesFit (fun _ hdao address => (applyDaoFork_nonce_codeHash hdao address).1)
-      hfit h
+  · exact runAsTransaction_noncesFit
+      (fun _ hdao address => (applyDaoFork_nonce_codeHash hdao address).1) hfit h
   · cases h
     exact hfit
 
@@ -162,7 +163,7 @@ theorem applyBody_noncesFit {config : ChainConfig} {env : BlockEnvironment fork}
     · rw [run.withdrawnBefore hShapella]
       exact fitTxs
   -- The rewards change only balances.
-  exact onBlock_noncesFit (fun _ hp address => (payRewards_nonce_codeHash hp address).1)
+  exact runAsTransaction_noncesFit (fun _ hp address => (payRewards_nonce_codeHash hp address).1)
     (blockRequests_noncesFit (result := (run.requested, _)) fitWithdrawn run.requestedOk)
     run.rewardedOk
 
@@ -350,9 +351,10 @@ theorem applyBody_nonceChanges_le {config : ChainConfig} {env : BlockEnvironment
     (applyTransactions_steps (fun a b : BodyOutput fork => BodyFits a.body → BodyFits b.body)
       (fun _ => id) (fun hab hbc fit => hbc (hab fit))
       (fun hstep fit => by
-        obtain ⟨included, out, hcheck, hout, -, -, hjoin⟩ := applyTransaction_eq_ok hstep
+        obtain ⟨txRun, rfl⟩ := applyTransaction_steps hstep
         -- A new position keeps the block state and the records.
-        exact BodyFits.join (by exact fit) (noncesFit_processTransaction fit.1 hcheck hout) hjoin)
+        exact BodyFits.join (by exact fit)
+          (noncesFit_processTransaction fit.1 txRun.includedOk txRun.outOk) txRun.bodyOk)
       run.txsOk).1 fitSys
   -- A new position keeps the block state and the records.
   have fitBegin : BodyFits (run.txs.body.beginIndex (block.transactions.length + 1)) := fitTxs

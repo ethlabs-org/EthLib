@@ -17,6 +17,7 @@ import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
 import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.SlashedExit
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import Batteries.Data.UInt
 
@@ -232,11 +233,11 @@ private theorem registry_run_bound {x y : ForkedBeaconState preset}
       unfold registry_block_allowance
       split <;> omega
   | @snoc middle last pre step ih =>
-    obtain ⟨slotsBefore, bound⟩ := ih
+    obtain ⟨slotsUntil, bound⟩ := ih
     have epochsBefore : (getCurrentEpoch x.state).toNat ≤
         (getCurrentEpoch middle.state).toNat := by
       rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
-      exact Nat.div_le_div_right slotsBefore
+      exact Nat.div_le_div_right slotsUntil
     cases step with
     | slot ok =>
       obtain ⟨slot, growth⟩ := registry_slot_bound ok
@@ -277,7 +278,7 @@ private theorem registry_run_bound {x y : ForkedBeaconState preset}
         simp only [getCurrentEpoch, slot]
       simp only [oldAllowance] at bound
       simp only [newAllowance, Nat.add_zero, slot, epoch]
-      exact ⟨slotsBefore, by omega⟩
+      exact ⟨slotsUntil, by omega⟩
 
 /-- The registry window is independent of the endpoint, including a mid-epoch start. -/
 private theorem registry_le_window {x y : ForkedBeaconState preset} (tail : Run config checks x y)
@@ -593,10 +594,10 @@ private theorem exit_rate_le_window {g x y u w : ForkedBeaconState preset}
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     (step : Step config checks u w) (contained : tail.Contains step)
-    (rate : Gwei) (computed : exitChurnLimit config u.state = .ok rate) :
+    (rate : Gwei) (computed : exitChurnLimitAtFork config u.state = .ok rate) :
     rate.toNat ≤ exitChurnRateWith (config := config) gloas x high events := by
-  obtain ⟨total, read⟩ := exitChurnLimit_total_any_fork computed
-  exact (Apriori.exitChurnLimit_le_exitChurnFor
+  obtain ⟨total, read⟩ := exitChurnLimitAtFork_total_any_fork computed
+  exact (Apriori.exitChurnLimitAtFork_le_exitChurnFor
       (fun off => Nat.lt_of_le_of_lt (contains_fork_le contained) (flag off)) read computed).trans
     (Apriori.exitChurnFor_mono gloas (total_le_window_of_contains shared tail genesis caps slots
       gloas flag high endEpoch events replayed step contained read))
@@ -764,6 +765,74 @@ theorem departure_charges_le_funded_window {g x y : ForkedBeaconState preset}
           (activeStakeWindow (config := config) x high events) :=
   departure_charges_le_funded_windowWith shared tail genesis caps divisors false (fun _ => early)
     (fun _ late => absurd late (Nat.not_le_of_lt early)) high endEpoch events replayed
+
+/-- Before Gloas, the funded bound on departures charged by epoch `high + 1` holds for any run. -/
+theorem departure_charges_le_funded_window_of_any_end {g x y : ForkedBeaconState preset}
+    -- The run starts at a state `x` reached from genesis and ends at a state `y` before Gloas.
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset orders its caps and has positive divisors.
+    --
+    -- Both presets do.
+    (caps : CapOrder preset) (divisors : preset.DivisorsPositive)
+    (early : y.fork < .glamsterdam) (high : Nat)
+    -- The window reads the balance events of the steps that start by epoch `high + 1`.
+    --
+    -- That replay succeeds for every run that ends before Gloas.
+    (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events) :
+    ((tail.departureCharges.filter fun c => c.epoch ≤ high + 1).map (·.amount)).sum ≤
+      -- The bound is that of a run that ends by epoch `high + 1`, term for term.
+      queueCarry x high + driftHorizon x high *
+        (if x.fork < .pectra then max 1 (countChurn (config := config) x high) *
+          preset.MAX_EFFECTIVE_BALANCE.toNat else 0) +
+      exitHorizon (config := config) x high * exitRate (config := config) x high events +
+      consolidationHorizon (config := config) x high *
+        consolidationRate (preset := preset) (config := config)
+          (activeStakeWindow (config := config) x high events) := by
+  -- A run that ends by epoch `high + 1` is the bounded case.
+  by_cases short : (getCurrentEpoch y.state).toNat ≤ high + 1
+  · exact departure_charges_le_funded_window shared tail genesis caps divisors early high short
+      events replayed
+  -- Each charge lands a seed lookahead after the epoch where its step starts.
+  have lookahead {u w : ForkedBeaconState preset} (run : Run config checks u w)
+      (late : w.fork < .glamsterdam) (start : high + 1 ≤ (getCurrentEpoch u.state).toNat) :
+      run.departureCharges.filter (fun c => c.epoch ≤ high + 1) = [] :=
+    List.filter_eq_nil_iff.mpr fun charge member => by
+      have := Run.departureCharges_epoch_ge_start_of_lt_glamsterdam run late charge member
+      simp only [decide_eq_true_eq]
+      omega
+  by_cases after : high + 1 < (getCurrentEpoch x.state).toNat
+  · -- The run starts after epoch `high + 1`, so no charge is counted.
+    simp only [lookahead tail early (by omega), List.map_nil, List.sum_nil, Nat.zero_le]
+  -- Cut the run at a state of epoch `high + 1`.
+  --
+  -- The first part then ends by epoch `high + 1`, and the rest starts at epoch `high + 1`.
+  obtain ⟨z, pre, post, cut, rfl⟩ := Run.exists_epoch_split tail (high + 1) (by omega) (by omega)
+  have zEarly : z.fork < .glamsterdam :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
+  rw [Run.departureCharges_append, List.filter_append, lookahead post early (by omega),
+    List.append_nil]
+  -- The window of the cut run reads a prefix of the balance events.
+  obtain ⟨before, beforeOk, first⟩ := Run.balanceEvents_prefix pre post high events replayed
+  have bound := departure_charges_le_funded_window shared pre genesis caps divisors zEarly high
+    (by omega) before beforeOk
+  -- A prefix of the events funds no more stake, so each rate is at most that of all the events.
+  have funded : activeStakeWindow (config := config) x high before ≤
+      activeStakeWindow (config := config) x high events := by
+    obtain ⟨rest, rfl⟩ := first
+    exact activeStakeWindowWith_le_append false x high before rest
+  have exits : exitRate (config := config) x high before ≤
+      exitRate (config := config) x high events := by
+    unfold exitRate activationExitRate
+    split
+    · exact Apriori.Internal.exit_churn_mono (max_le_max_left _ funded)
+    · exact Nat.le_refl _
+  have consolidations := consolidationRateWith_mono (preset := preset) (config := config) false
+    funded
+  simp only [consolidationRateWith_false] at consolidations
+  have := Nat.mul_le_mul_left (exitHorizon (config := config) x high) exits
+  have := Nat.mul_le_mul_left (consolidationHorizon (config := config) x high) consolidations
+  omega
 
 /-! ## Source bounds over a selected execution interval
 
@@ -1428,7 +1497,7 @@ private theorem intervalLoss_sites_justification {fork : Fork}
     intervalLoss_SiteStep ⟨fork, s⟩ ⟨fork, t⟩ := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
   · exact .refl _
-  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · have rest := weighJustificationAndFinalization_frame weighed
     rw [← rest]
     exact ⟨.of_data rfl, rfl, id, id, Nat.le_refl _, .of_data rfl⟩
 
@@ -1657,7 +1726,7 @@ private theorem intervalLoss_sites_epoch {fork : Fork} {s : BeaconState preset f
     exact lateHeld.carry (fun t ok => by
       obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
       · exact .refl _ _
-      · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      · have rest := weighJustificationAndFinalization_frame weighed
         rw [← rest]
         exact .of_data rfl) step
   case inactivity =>
@@ -2547,7 +2616,7 @@ private theorem intervalLoss_step_deposit_epoch {x y : ForkedBeaconState preset}
     have sources := intervalLoss_upgrade_sources crossingOk
     obtain ⟨run, afterEq⟩ := advanceSlot_steps advanceOk
     have nextOk := run.liftedNextOk
-    obtain ⟨boundary, epochOk⟩ | ⟨boundary, _⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨boundary, epochOk⟩ | ⟨boundary, _⟩ := processEpochIfLastSlot_cases run.epochedOk
     · obtain ⟨middle, updated, recorded, recordOk, _⟩ :=
         epochBalanceReplay_result run.cached run.epoched epochOk
       have eventEq := Except.ok.inj (replayed.symm.trans
@@ -2597,42 +2666,6 @@ private theorem replay_electra_deposit_epoch {g x y : ForkedBeaconState preset}
       · exact Or.inr (strict.trans_le (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le))
     · exact intervalLoss_step_deposit_epoch step
         (run_justified_separated (shared.append pre) genesis).1 addedOk event added deposit electra
-
-/-- A departure charge of a run splits the run at the step that assigns its exit.
-
-Before that step the validator has no exit epoch, and after it the charged one.
-
-The charge holds the effective balance before the step. -/
-theorem _root_.EthLib.Consensus.Run.departure_charge_site {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (charge : DepartureCharge)
-    (member : charge ∈ tail.departureCharges) :
-    ∃ a b, ∃ pre : Run config checks x a, ∃ step : Step config checks a b,
-      ∃ post : Run config checks b y, (pre.snoc step).append post = tail ∧
-        ∃ v w, a.state.validators.data[charge.index]? = some v ∧
-          b.state.validators.data[charge.index]? = some w ∧
-          v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-          charge.amount = v.effectiveBalance.toNat ∧ charge.epoch = w.exitEpoch.toNat := by
-  induction tail with
-  | nil => simp [Run.departureCharges] at member
-  | @snoc a b pre step ih =>
-    rcases List.mem_append.mp member with old | added
-    · obtain ⟨first, last, initial, call, remaining, equal, witness⟩ := ih old
-      refine ⟨first, last, initial, call, remaining.snoc step, ?_, witness⟩
-      simp only [Run.append, equal]
-    · obtain ⟨⟨v, i⟩, found, charged⟩ := List.mem_filterMap.mp added
-      have found : a.state.validators.data[i]? = some v := by
-        simpa only [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] using found
-      dsimp only at charged
-      split at charged
-      · cases charged
-      · rename_i w located
-        split at charged
-        · rename_i assigned
-          cases Option.some.inj charged
-          simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at assigned
-          exact ⟨a, b, pre, step, .nil, rfl, v, w, found, located,
-            assigned.1, assigned.2, rfl, rfl⟩
-        · cases charged
 
 /-- The reference loss as a sum over the active indices of the reference state.
 
@@ -4359,8 +4392,10 @@ private theorem intervalLoss_departing {g x y : ForkedBeaconState preset}
     (active : isActiveValidator v (getCurrentEpoch x.state) = true)
     (charge : DepartureCharge) (member : charge ∈ tail.departureCharges)
     (index : charge.index = i.toNat)
+    -- Up to a state where the key has no exit, no slashing lowers its balance.
     (slashings : ∀ a, ∀ pre : Run config checks x a, ∀ post : Run config checks a y,
-      pre.append post = tail → ∀ prior, pre.balanceEvents high = .ok prior →
+      pre.append post = tail → ∀ w, a.state.validators.data[i.toNat]? = some w →
+      w.exitEpoch = FAR_FUTURE_EPOCH → ∀ prior, pre.balanceEvents high = .ok prior →
       ∀ event ∈ prior, event.source = .slashings →
         actualBalanceAt event.before i.toNat ≤ actualBalanceAt event.after i.toNat) :
     effectiveWeight x.state v.pubkey ≤ charge.amount + keyLoss x i.toNat events := by
@@ -4386,7 +4421,7 @@ private theorem intervalLoss_departing {g x y : ForkedBeaconState preset}
     (decomposed ▸ replayed) (fun prior priorOk =>
       intervalLoss_supported_events shared pre genesis high lastEpoch
         prior priorOk i.toNat v first found before active recent)
-    (slashings a pre rest decomposed)
+    (slashings a pre rest decomposed first before unset)
   have uniqueX := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
       shared.chainSteps).2
   rw [effectiveWeight_at x.state uniqueX i.toNat v found]
@@ -4438,7 +4473,7 @@ private theorem intervalLoss_pointwise {g x y : ForkedBeaconState preset}
       obtain ⟨index, epoch⟩ := baseline
       have bound := intervalLoss_departing shared tail genesis caps aligned high
         endEpoch events replayed i v found active charge (List.mem_of_find?_eq_some chosen)
-        index slashings
+        index fun a pre post equal _ _ _ => slashings a pre post equal
       have within : charge.epoch ≤ high + 1 := by omega
       simp only [within, ↓reduceIte]
       omega
@@ -4513,6 +4548,57 @@ private theorem intervalLoss_departure_bound {g x y : ForkedBeaconState preset}
       simp [finalFlag] at slashed
   exact intervalLoss_event_nondebit shared pre genesis high epochBound
     prior priorOk i v middle found middleFound middleFlag event eventMember source
+
+/-- Each charge of a key active at `x` falls below its effective balance there by at most `keyLoss`.
+
+The charge is the effective balance before the step that assigns the exit.
+
+A charge of a key that is not active at `x` keeps its own term. -/
+theorem _root_.EthLib.Consensus.Run.departureDrop_le_keyLoss {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset)
+    -- The withdrawal delay must be positive, so a slashing assigns an exit.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (keep : Nat → Prop) [DecidablePred keep] :
+    tail.departureDrop keep ≤ ((tail.departureCharges.filter fun c => keep c.epoch).map fun c =>
+      if ((x.state.validators.data[c.index]?).map fun v =>
+          isActiveValidator v (getCurrentEpoch x.state)) = some true
+      then keyLoss x c.index events else effectiveAt x c.index - c.amount).sum := by
+  have ⟨_, _, _, _, initialized⟩ := genesis
+  refine List.sum_le_sum fun c member => ?_
+  have charged := (List.mem_filter.mp member).1
+  split
+  · rename_i activeAt
+    obtain ⟨v, found, active⟩ := Option.map_eq_some_iff.mp activeAt
+    -- The key is in the registry of `x`, whose positions fit 64 bits.
+    have indexable := (shared.invariant genesis.invariant).registryIndexable
+    have numeric := toNat_toUInt64_of_indexable indexable (Array.getElem?_eq_some_iff.mp found).1
+    have foundI : x.state.validators.data[c.index.toUInt64.toNat]? = some v := by
+      rw [numeric]; exact found
+    have bound := intervalLoss_departing shared tail genesis caps aligned high endEpoch events
+      replayed c.index.toUInt64 v foundI active c charged numeric.symm
+      (fun a pre post _ w located unset prior priorOk event inside source => by
+        -- A key without an exit is not slashed, so a slashing does not lower its balance.
+        have unslashed : w.slashed = false := by
+          cases flag : w.slashed with
+          | false => rfl
+          | true =>
+            exact absurd unset (run_slashed_exit_assigned (shared.append pre) genesis caps delay
+              _ w located flag)
+        have epochs : (getCurrentEpoch a.state).toNat ≤ high + 1 :=
+          (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)).trans
+            endEpoch
+        exact intervalLoss_event_nondebit shared pre genesis high epochs prior priorOk
+          c.index.toUInt64 v w foundI located unslashed event inside source)
+    have uniqueX := (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
+      shared.chainSteps).2
+    rw [effectiveWeight_at x.state uniqueX _ v foundI, numeric] at bound
+    change effectiveAt x c.index ≤ _ at bound
+    omega
+  · exact le_rfl
 
 /-- Bound exits and retained-key losses, omitting keys with slashing evidence.
 

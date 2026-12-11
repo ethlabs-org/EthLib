@@ -237,7 +237,7 @@ private theorem kept_initiateValidatorExit {config : Config} {index : ValidatorI
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact Kept.refl _
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
   exact (Kept.refl state).trans (kept_putValidator (old := validator) inside
@@ -806,7 +806,7 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
       justified.pendingConsolidations = state.pendingConsolidations := by
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedEq
     · exact ⟨rfl, rfl, rfl, rfl⟩
-    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    · have rest := weighJustificationAndFinalization_frame weighed
       exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
   -- The scores and the rewards keep the registry and both queues.
   have scoredFrame := processInactivityUpdates_frame scoredEq

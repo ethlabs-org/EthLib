@@ -33,14 +33,6 @@ private theorem balance_of_processEffectiveBalanceUpdates
     ∃ balance, state.balances.data[index]? = some balance :=
   processEffectiveBalanceUpdates_owned computed (Array.getElem?_eq_getElem inside)
 
-/-- The largest effective balance of a validator depends only on its credentials. -/
-theorem withdrawalMaxEffectiveBalance_of_credentials {old new : Validator}
-    (same : new.withdrawalCredentials = old.withdrawalCredentials) :
-    withdrawalMaxEffectiveBalance preset fork new =
-      withdrawalMaxEffectiveBalance preset fork old := by
-  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-  rw [same]
-
 /-- One leak epoch of a validator, from Altair: its balance does not rise.
 
 The epoch must not raise the finalized epoch.
@@ -218,7 +210,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   · have scores : justified.inactivityScores = state.inactivityScores := by
       obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedOk
       · rfl
-      · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      · have rest := weighJustificationAndFinalization_frame weighed
         rw [← rest]
     rw [← scores]
     exact atScore
@@ -274,7 +266,7 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
     omega
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epochedOk := run.epochedOk
-  rw [same, epochIfLast_of_boundary ends, cachedEq] at epochedOk
+  rw [same, processEpochIfLastSlot_of_boundary ends, cachedEq] at epochedOk
   -- The other steps of the slot keep these facts.
   exact leakEpoch_processEpoch altair epochedOk within leak stalled found unnamed untargeted
 

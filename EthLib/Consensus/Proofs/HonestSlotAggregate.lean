@@ -117,25 +117,29 @@ private theorem attestationCommitteesSize_honest (within : state.RegistryWithinL
       List.ofFn fun seat : Fin pair.2.size => decide (pair.2[seat] ∈ honest)) :
     attestationCommitteesSize state data bits (selected.map (·.1.toUInt64)) before.length =
       .ok bits.size := by
-  induction selected generalizing before with
-  | nil =>
-    have lengths := congrArg List.length split
-    simp only [Array.length_toList, List.flatMap_nil, List.append_nil] at lengths
-    rw [List.map_nil, attestationCommitteesSize_nil, lengths]
-  | cons pair rest ih =>
-    obtain ⟨below, committeeOk, someHonest⟩ := good pair List.mem_cons_self
-    rw [List.flatMap_cons, ← List.append_assoc] at split
-    obtain ⟨attesters, attestersOk, members⟩ :=
-      committeeAttesters_honest (List.append_assoc _ _ _ ▸ split)
-    have someAttester : attesters ≠ [] := by
-      obtain ⟨index, member⟩ := List.exists_mem_of_ne_nil _ someHonest
-      exact List.ne_nil_of_mem ((members index).mpr member)
-    have rest' := ih (fun other member => good other (List.mem_cons_of_mem _ member)) split
-    rw [List.length_append, List.length_ofFn] at rest'
-    rw [List.map_cons, attestationCommitteesSize_cons,
-      getCommitteeCountPerSlotChecked_of_within within, slotEpoch, committeeOk]
-    simp only [liftAccessor, mapError_ok_bind, ensure, Uint64.toUInt64_lt_of_lt below, ↓reduceIte,
-      ok_bind, attestersOk, ne_eq, someAttester, not_false_eq_true, rest']
+  -- Each committee is a block of bits, one per member, set when honest.
+  let blocks := selected.map fun pair => (pair.1.toUInt64,
+    Array.ofFn fun seat : Fin pair.2.size => decide (pair.2[seat] ∈ honest))
+  have keys : blocks.map (·.1) = selected.map (·.1.toUInt64) := by
+    simp [blocks, Function.comp_def]
+  rw [← keys]
+  refine attestationCommitteesSize_blocks blocks (fun block member => ?_)
+    (by simpa [blocks, List.flatMap_map] using split)
+  obtain ⟨pair, pairMember, rfl⟩ := List.mem_map.mp member
+  obtain ⟨below, committeeOk, someHonest⟩ := good pair pairMember
+  -- The block alone, at offset 0, gives the honest signers as its attesters.
+  obtain ⟨attesters, attestersOk, members⟩ := committeeAttesters_honest (honest := honest)
+    (committee := pair.2) (before := []) (after := [])
+    (bits := Array.ofFn fun seat : Fin pair.2.size => decide (pair.2[seat] ∈ honest)) (by simp)
+  have someAttester : attesters ≠ [] := by
+    obtain ⟨index, member⟩ := List.exists_mem_of_ne_nil _ someHonest
+    exact List.ne_nil_of_mem ((members index).mpr member)
+  rw [attestationCommitteesSize_cons, getCommitteeCountPerSlotChecked_of_within within, slotEpoch,
+    committeeOk]
+  simp only [List.length_nil] at attestersOk
+  simp only [liftAccessor, mapError_ok_bind, ensure, Uint64.toUInt64_lt_of_lt below, ↓reduceIte,
+    ok_bind, attestersOk, ne_eq, someAttester, not_false_eq_true, attestationCommitteesSize_nil,
+    Nat.zero_add, Array.size_ofFn]
 
 /-- From Electra, bits for the honest members of committees of a slot show those members.
 
@@ -171,36 +175,6 @@ private theorem committeesAttestersOf_honest {honest : Finset ValidatorIndex} {s
       simp only [List.mem_cons, exists_eq_or_imp]
 
 /-! ## The committee bits of the aggregate -/
-
-/-- The indices of the set bits from a start increase strictly, and are at least the start. -/
-private theorem filterMap_zipIdx_increasing (bits : List Bool) (start : Nat)
-    (small : start + bits.length ≤ 2 ^ 64) :
-    ((bits.zipIdx start).filterMap fun (bit, index) =>
-        if bit then some index.toUInt64 else none).Pairwise (· < ·) ∧
-      ∀ index ∈ (bits.zipIdx start).filterMap (fun (bit, index) =>
-        if bit then some index.toUInt64 else none), start ≤ index.toNat := by
-  induction bits generalizing start with
-  | nil => simp
-  | cons bit rest ih =>
-    obtain ⟨increasing, above⟩ := ih (start + 1) (by simp at small; omega)
-    have startNat : start.toUInt64.toNat = start := by
-      have lt : start < 2 ^ 64 := by simp at small; omega
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' lt]
-    rw [List.zipIdx_cons, List.filterMap_cons]
-    cases bit with
-    | false =>
-      refine ⟨increasing, fun index member => ?_⟩
-      have := above index member
-      omega
-    | true =>
-      refine ⟨List.pairwise_cons.mpr ⟨fun index member => ?_, increasing⟩, fun index member => ?_⟩
-      · rw [UInt64.lt_iff_toNat_lt, startNat]
-        have := above index member
-        omega
-      · rcases List.mem_cons.mp member with rfl | member
-        · rw [startNat]
-        · have := above index member
-          omega
 
 /-- From Electra, committee bits that mark strictly increasing positions name those positions. -/
 private theorem getCommitteeIndices_ofFn_contains {count : UInt64} {positions : List Nat}
@@ -396,13 +370,6 @@ private theorem selected_spec {honest : Finset ValidatorIndex} {slot : Slot} {co
         (·.2)
     rwa [seconds] at sub
 
-/-- Joining arrays from an accumulator gives the accumulator, then each array in turn. -/
-private theorem foldl_append_toList {α β : Type} (f : α → Array β) (l : List α) (acc : Array β) :
-    ((l.map f).foldl (· ++ ·) acc).toList = acc.toList ++ l.flatMap fun x => (f x).toList := by
-  induction l generalizing acc with
-  | nil => simp
-  | cons x rest ih => simp [ih]
-
 /-- The honest signers of committees are some of their members, in order. -/
 private theorem flatMap_honestSigners_sublist (honest : Finset ValidatorIndex)
     (committees : List (Array ValidatorIndex)) :
@@ -412,19 +379,6 @@ private theorem flatMap_honestSigners_sublist (honest : Finset ValidatorIndex)
   | cons committee rest ih =>
     rw [List.flatMap_cons, List.flatMap_cons]
     exact ((List.dedup_sublist _).trans List.filter_sublist).append ih
-
-/-- From Electra, the committees that committee bits name are below their number. -/
-private theorem lt_of_mem_getCommitteeIndices {count : Nat}
-    {bits : Serialization.Ssz.Bitvector count} {index : CommitteeIndex}
-    (member : index ∈ getCommitteeIndices bits) : index.toNat < count := by
-  unfold getCommitteeIndices at member
-  simp only [List.mem_filterMap, Option.ite_none_right_eq_some, Option.some.injEq,
-    List.mem_zipIdx_iff_getElem?, Prod.exists] at member
-  obtain ⟨bit, position, found, -, rfl⟩ := member
-  have inside := (List.getElem?_eq_some_iff.mp found).1
-  simp only [Vector.length_toList] at inside
-  rw [Nat.toUInt64_eq, UInt64.toNat_ofNat']
-  exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) inside
 
 /-! ## The honest attestations of the committees -/
 
@@ -883,18 +837,17 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
     have size := attestationCommitteesSize_honest holds.within (sameData ▸ slotEpoch) selected
       (sameData ▸ good) (bits := attestation.aggregationBits.bits) (before := [])
       (split.trans (List.nil_append _).symm)
-    unfold checkAttestationCommittees
     rw [sameData, List.length_nil] at size
     -- From Gloas the index is the payload vote, below 2, and before it the index is 0.
-    by_cases gloas : .glamsterdam ≤ fork
-    · rw [ite_eq_left gloas] at indexed
-      rw [dite_eq_left electra, ite_eq_left gloas, indices]
-      simp only [ensure, sameData, indexed.1, ↓reduceIte, ok_bind]
-      rw [size, ok_bind, ite_eq_left rfl]
-    · rw [ite_eq_right gloas] at indexed
-      rw [dite_eq_left electra, ite_eq_right gloas, indices]
-      simp only [ensure, sameData, indexed, ↓reduceIte, ok_bind]
-      rw [size, ok_bind, ite_eq_left rfl]
+    refine (checkAttestationCommittees_eq_ok_iff_of_electra electra).mpr ⟨?_, ?_⟩
+    · rw [sameData]
+      by_cases gloas : .glamsterdam ≤ fork
+      · rw [ite_eq_left gloas] at indexed ⊢
+        exact indexed.1
+      · rw [ite_eq_right gloas] at indexed ⊢
+        exact indexed
+    · rw [indices, sameData]
+      exact size
   -- The signers are the honest members of the committees, and there is one at least.
   have signersNonempty : committees.flatMap (honestSigners honest) ≠ [] := by
     intro empty

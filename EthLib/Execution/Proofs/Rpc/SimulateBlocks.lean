@@ -9,7 +9,8 @@ public import EthLib.Execution.Proofs.Transactions.Overrides
 public import EthLib.Execution.Proofs.Transactions.Process
 public import EthLib.Execution.Proofs.Transactions.StateGas
 public import EthLib.Execution.Proofs.Transactions.Unsigned
-import EthLib.Base.Proofs.ChainConfig
+import EthLib.Base.Proofs.ChainConfig.Basic
+import EthLib.Execution.Proofs.Blocks.BodyGas
 public import EthLib.Execution.Proofs.Blocks.Unfold
 
 /-!
@@ -806,7 +807,7 @@ The simulation must keep the cap on the items of the block access list, as a rea
 private theorem applyBody_signed {fork : Fork} {config : ChainConfig}
     {env : Evm.BlockEnvironment fork} {header : Header fork} {txs : List Transaction}
     {ws : Since .shapella fork (List Withdrawal)} {start : State.BlockState}
-    {overrides : BodyOverrides} {output : BlockOutput fork} (hCap : overrides.itemCap = true)
+    {overrides : BodyOverrides} {output : BlockOutput fork} (hCap : overrides.enforceItemCap = true)
     (hT : ∀ body out, applyTransactions env body (txs.map Transaction.unsigned) overrides =
       .ok out → applyTransactions env body txs = .ok out ∨
         ∃ i e, applyTransactions env body txs = .error (.invalidTransaction i e) ∧
@@ -868,24 +869,6 @@ private theorem simulateBlock_valid_spec {chain chain' : BlockChain} {base : Rec
     exact ⟨_, filled.1, result, hash, hResult, rfl⟩
   · simp [throw, throwThe, MonadExceptOf.throw] at h
 
-/-- The blob gas of transactions that run is the sum of the blob gas of each, from the index `n`. -/
-private theorem foldlM_blob {fork : Fork} {env : Evm.BlockEnvironment fork} :
-    ∀ (txs : List Transaction) (n : Nat) (init out : BodyOutput fork),
-    (txs.zipIdx n).foldlM (fun before (tx, index) => applyTransaction env index before tx) init =
-      .ok out →
-    out.gas.blob = init.gas.blob + (txs.map Fees.BlobBaseFee.calculateTotalBlobGas).sum
-  | [], _, _, _, h => by
-    cases h
-    simp
-  | tx :: txs, n, init, out, h => by
-    simp only [List.zipIdx_cons, List.foldlM_cons] at h
-    obtain ⟨mid, hMid, h⟩ := bind_ok_iff.mp h
-    obtain ⟨_, run, -, hRun, hGas, -⟩ := applyTransaction_eq_ok hMid
-    rw [foldlM_blob txs (n + 1) mid out h, hGas, BlockGas.add,
-      processTransaction_blockGas_blob hRun]
-    simp only [List.map_cons, List.sum_cons]
-    omega
-
 /-- Other transactions with the root `root` give the roots of an output with that root. -/
 private theorem outputRoots_of_transactionsRoot {fork : Fork} {txs txs' : List Transaction}
     {ws : Since .shapella fork (List Withdrawal)} {output : BlockOutput fork}
@@ -938,18 +921,18 @@ private theorem applyTransaction_simulated_gas {fork : Fork} {env : Evm.BlockEnv
     (hExecution : before.gas.execution ≤ env.gasLimit) (hState : before.gas.state ≤ env.gasLimit)
     (h : applyTransaction env index before tx overrides = .ok after) :
     after.gas.execution ≤ env.gasLimit ∧ after.gas.state ≤ env.gasLimit := by
-  rw [applyTransaction_unfold] at h
-  rw [hs, hl, hp, checkInclusion_totalGasCap hGas] at h
-  simp only [processTransaction_totalGasCap] at h
-  obtain ⟨included, hIncluded, h⟩ := bind_ok_iff.mp h
-  obtain ⟨out, hOut, h⟩ := bind_ok_iff.mp h
-  obtain ⟨body, -, h⟩ := bind_ok_iff.mp h
-  have hAfter : after.gas = before.gas.add out.blockGas := by
-    split at h <;> (obtain ⟨_, -, h⟩ := bind_ok_iff.mp h; cases h; rfl)
-  obtain ⟨hValid, hBlock⟩ := checkInclusion_some_ok (mapError_ok_iff.mp hIncluded)
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps h
+  have hIncluded := txRun.includedOk
+  -- The simulation gives the sender, and lifts only the cap on gas, which the transaction meets.
+  rw [hs, hl, checkInclusion_totalGasCap hGas] at hIncluded
+  have hRun := txRun.outOk
+  -- The simulation lifts only the cap on gas, and keeps each precompile.
+  rw [hl, hp, processTransaction_totalGasCap] at hRun
+  obtain ⟨hValid, hBlock⟩ := checkInclusion_some_ok hIncluded
   obtain ⟨hFits, hStateFits, -⟩ := checkBlockGas_ok_iff.mp hBlock
-  have hRun := mapError_ok_iff.mp hOut
-  rw [hAfter, BlockGas.add]
+  -- The gas counts after the run are those before it, with those of the run added.
+  dsimp only [ApplyTransactionRun.result]
+  rw [BlockGas.add]
   dsimp only
   by_cases hGlam : .glamsterdam ≤ fork
   · have h1 := processTransaction_blockGas_execution_le_of_glamsterdam hGlam hValid hRun
@@ -1030,12 +1013,12 @@ private theorem simulateBlock_valid_header {chain chain' : BlockChain} {base : R
 Its parent is the last recent block, at a fork no later than its own.
 
 Its header must pass the checks against that parent. -/
-private theorem checkBlock_of_checkHeader {fork : Fork} {config : ChainConfig}
+private theorem checkBlock_of_checkHeaderWithoutSeal {fork : Fork} {config : ChainConfig}
     {recent : List RecentBlock} {block : Block fork Transaction} {parent : RecentBlock}
     (hSize : (do validateBlockSize (← bodyItems block)) = .ok ())
     (hParent : recent.getLast? = some parent) (hFork : parent.fork ≤ fork)
     (hParis : .paris ≤ fork)
-    (hHeader : checkHeader hFork parent.header block.header
+    (hHeader : checkHeaderWithoutSeal hFork parent.header block.header
       (Fees.BlobBaseFee.chainBlobSchedule config fork block.header.number
         block.header.timestamp.toNat) = .ok ())
     (hOmmers : block.ommers = []) :
@@ -1098,8 +1081,8 @@ theorem checkBlock_simulateBlock {chain chain' : BlockChain} {base parent : Rece
     dsimp only
     rw [hGasEq, BlockGas.gasUsed]
     exact Nat.max_le.mpr ⟨hE, hS⟩
-  refine checkBlock_of_checkHeader hSize hParent hParentFork hParis ?_ rfl
-  rw [checkHeader_eq_ok_iff]
+  refine checkBlock_of_checkHeaderWithoutSeal hSize hParent hParentFork hParis ?_ rfl
+  rw [checkHeaderWithoutSeal_eq_ok_iff]
   dsimp only [SimulatedBlock.withTransactions, fillHeader, simulatedHeader]
   have hT : (BitVec.ofNat 256 time).toNat = time := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hTimeBits]
@@ -1207,12 +1190,11 @@ private theorem stateTransition_of_simulateBlock_or {chain chain' : BlockChain} 
       simp only [hHashes, hReal, outputRoots_of_transactionsRoot hRoots hRoot, bind, Except.bind,
         pure, Except.pure]
     obtain ⟨run, hOutput⟩ := applyBody_steps hReal
-    have hApply := run.txsOk
-    rw [applyTransactions_unfold] at hApply
     have hb : output.gas.blob < 2 ^ 64 := by
       -- The gas counts of the output are those of its transactions.
-      rw [hOutput, show run.result.gas = run.txs.gas from rfl, foldlM_blob txs 0 _ run.txs hApply]
-      simpa [BlockGas.zero] using hBlob
+      rw [hOutput, show run.result.gas = run.txs.gas from rfl,
+        applyTransactions_blob_eq_sum run.txsOk]
+      exact hBlob
     have hw : .shapella ≤ fork → roots.withdrawals.isSome := fun hs => by
       obtain ⟨r, -, hr⟩ := outputRoots_withdrawals hs hRoots
       simp [hr]

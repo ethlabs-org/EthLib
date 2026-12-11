@@ -19,6 +19,7 @@ namespace PinDrift
 
 open Base Uint64 Models DirectSafety
 open DirectSafety.Apriori.Internal (recordBalance_single)
+open BlockLedger (CompoundingKept CompoundingKept.of_ledger CompoundingKept.of_validators)
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
@@ -1537,7 +1538,7 @@ private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
   rw [processUpgrades_validators_of_electra (s := ⟨m.fork, advanced⟩) electra upgraded]
   obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
   · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) electra
     rw [cachedEq] at epochOk
     rw [processEpoch_of_altair altair] at epochOk
@@ -1619,25 +1620,6 @@ private theorem excess_fold {electra : .pectra ≤ fork}
       · simp only [List.map_cons, List.sum_cons, Internal.keyCredit]
         omega
 
-/-- Whether each validator compounds is the same at two states. -/
-private def CompKept {f : Fork} (s t : BeaconState preset f) : Prop :=
-  ∀ (v : ValidatorIndex) (validator : Validator), s.validators.data[v.toNat]? = some validator →
-    ∃ later, t.validators.data[v.toNat]? = some later ∧
-      hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator
-
-/-- Compounding is kept across two steps when each step keeps it. -/
-private theorem CompKept.trans {f : Fork} {s u t : BeaconState preset f} (one : CompKept s u)
-    (two : CompKept u t) : CompKept s t := fun v validator located => by
-  obtain ⟨middle, middleFound, same⟩ := one v validator located
-  obtain ⟨later, laterFound, same'⟩ := two v middle middleFound
-  exact ⟨later, laterFound, same'.trans same⟩
-
-/-- A block ledger with no credited keys keeps compounding. -/
-private theorem CompKept.of_ledger {f : Fork} {s t : BeaconState preset f}
-    {paid : Finset ValidatorIndex} {sync other slash : ValidatorIndex → ℕ}
-    (ledger : BlockLedger.Ledger s t paid ∅ sync other slash) : CompKept s t :=
-  fun v validator located => ledger.kept v validator (Finset.notMem_empty v) located
-
 /-- From Electra and before Gloas, a block's replay leaves a switched key within activation balance.
 
 The key switches by a consolidation request.
@@ -1696,12 +1678,12 @@ private theorem block_flip_balance {engine : ExecutionEngine preset fork}
         ((frame_processRandao hu3).toFrame.trans
           (frame_processEth1Data hu4).toFrame))).balancesMatch matched
   obtain ⟨_, executed, -⟩ := BlockLedger.ledger_processBlockExecution hu2
-  have toInput : CompKept s u4 :=
-    (CompKept.of_ledger (BlockLedger.ledger_processBlockHeader hu1)).trans <|
-      (CompKept.of_ledger executed).trans <|
-        (CompKept.of_ledger (BlockLedger.ledger_processRandao hu3)).trans
-          (CompKept.of_ledger (BlockLedger.ledger_processEth1Data hu4))
-  have toRequests : CompKept u4 u12 := BlockCredits.compoundingKept_beforeConsolidations
+  have toInput : CompoundingKept s u4 :=
+    (CompoundingKept.of_ledger (BlockLedger.ledger_processBlockHeader hu1)).trans <|
+      (CompoundingKept.of_ledger executed).trans <|
+        (CompoundingKept.of_ledger (BlockLedger.ledger_processRandao hu3)).trans
+          (CompoundingKept.of_ledger (BlockLedger.ledger_processEth1Data hu4))
+  have toRequests : CompoundingKept u4 u12 := BlockCredits.compoundingKept_beforeConsolidations
     early electra matchedInput f5 f6 f7 f8 (by rw [Array.foldlM_toList]; exact hu9) hu10
     (by rw [Array.foldlM_toList]; exact hu11) (by rw [Array.foldlM_toList]; exact hu12)
   obtain ⟨v0, found0, same0⟩ := (toInput.trans toRequests) key v found
@@ -1774,11 +1756,6 @@ private theorem excess_fold_found {electra : .pectra ≤ fork}
     obtain ⟨v', found', -⟩ := consolidationRequest_flip actionOk found
     exact ih after rN _ E' others v' found'
 
-/-- Two states with one registry keep whether each validator compounds. -/
-private theorem CompKept.of_validators {f : Fork} {s t : BeaconState preset f}
-    (same : t.validators = s.validators) : CompKept s t :=
-  fun _ validator located => ⟨validator, by rw [same]; exact located, rfl⟩
-
 /-- From one replay pair to a later one, a key's balance rises by the credits of the new events.
 
 Whether each validator compounds is kept. -/
@@ -1787,7 +1764,7 @@ private def Calm {f : Fork} (key : ℕ) (p q : BalanceReplay preset f) : Prop :=
     actualBalanceAt (⟨f, q.1⟩ : ForkedBeaconState preset) key ≤
       actualBalanceAt (⟨f, p.1⟩ : ForkedBeaconState preset) key +
         (extra.map (Internal.keyCredit key)).sum) ∧
-  CompKept p.1 q.1
+  CompoundingKept p.1 q.1
 
 /-- Each replay pair is calm to itself. -/
 private theorem Calm.refl {f : Fork} (key : ℕ) (p : BalanceReplay preset f) : Calm key p p :=
@@ -1808,7 +1785,7 @@ private theorem Calm.carry {f : Fork} {key : ℕ}
     {p q : BalanceReplay preset f} (ok : carryBalance action p = .ok q)
     (quiet : action p.1 = .ok q.1 →
       actualBalanceAt (⟨f, q.1⟩ : ForkedBeaconState preset) key ≤
-        actualBalanceAt (⟨f, p.1⟩ : ForkedBeaconState preset) key ∧ CompKept p.1 q.1) :
+        actualBalanceAt (⟨f, p.1⟩ : ForkedBeaconState preset) key ∧ CompoundingKept p.1 q.1) :
     Calm key p q := by
   obtain ⟨computed, events⟩ := Internal.carryBalance_cases ok
   obtain ⟨le, kept⟩ := quiet computed
@@ -1819,7 +1796,7 @@ private theorem Calm.record {f : Fork} {key : ℕ} {source : BalanceSource}
     {limits : BeaconState preset f → Except TransitionError (Nat × Nat)}
     {action : BeaconState preset f → Except TransitionError (BeaconState preset f)}
     {p q : BalanceReplay preset f} (ok : recordBalance source limits action p = .ok q)
-    (kept : action p.1 = .ok q.1 → CompKept p.1 q.1) : Calm key p q := by
+    (kept : action p.1 = .ok q.1 → CompoundingKept p.1 q.1) : Calm key p q := by
   obtain ⟨credit, debit, -, computed, events⟩ := recordBalance_single ok
   refine ⟨⟨_, events, ?_⟩, kept computed⟩
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Internal.keyCredit]
@@ -1830,10 +1807,10 @@ private theorem quiet_of_ledger {f : Fork} {s t : BeaconState preset f} {key : V
     {paid : Finset ValidatorIndex} {slash : ValidatorIndex → ℕ}
     (ledger : BlockLedger.Ledger s t paid ∅ 0 0 slash) :
     actualBalanceAt (⟨f, t⟩ : ForkedBeaconState preset) key.toNat ≤
-      actualBalanceAt (⟨f, s⟩ : ForkedBeaconState preset) key.toNat ∧ CompKept s t := by
+      actualBalanceAt (⟨f, s⟩ : ForkedBeaconState preset) key.toNat ∧ CompoundingKept s t := by
   have up := ledger.up key
   simp only [Pi.zero_apply, add_zero] at up
-  exact ⟨up, CompKept.of_ledger ledger⟩
+  exact ⟨up, CompoundingKept.of_ledger ledger⟩
 
 /-- From Gloas, a block's replay leaves a switched key within activation balance.
 
@@ -1862,7 +1839,7 @@ private theorem gloas_block_flip_balance {engine : ExecutionEngine preset fork}
   obtain ⟨withdrawn, withdrawnOk, rest⟩ := bind_ok_iff.mp rest
   have two : Calm key.toNat headed withdrawn := Calm.record withdrawnOk fun ok => by
     obtain ⟨_, ledger, -⟩ := BlockLedger.ledger_processBlockExecution ok
-    exact CompKept.of_ledger ledger
+    exact CompoundingKept.of_ledger ledger
   obtain ⟨revealed, revealedOk, rest⟩ := bind_ok_iff.mp rest
   have three : Calm key.toNat withdrawn revealed := Calm.carry revealedOk fun ok =>
     quiet_of_ledger (BlockLedger.ledger_processRandao ok)
@@ -1878,20 +1855,20 @@ private theorem gloas_block_flip_balance {engine : ExecutionEngine preset fork}
       (fun _ _ _ held ok => held.trans (Calm.record ok fun computed => by
         obtain ⟨_, _, _, _, _, _, _, ledger, -⟩ :=
           BlockLedger.ledger_processProposerSlashing computed
-        exact CompKept.of_ledger ledger))
+        exact CompoundingKept.of_ledger ledger))
       (Calm.refl _ _) proposedOk
   obtain ⟨slashed, slashedOk, rest⟩ := bind_ok_iff.mp rest
   have six : Calm key.toNat proposed slashed :=
     foldlM_ok_invariant (fun q => Calm key.toNat proposed q)
       (fun _ _ _ held ok => held.trans (Calm.record ok fun computed => by
         obtain ⟨_, _, _, _, _, ledger⟩ := BlockLedger.ledger_processAttesterSlashing computed
-        exact CompKept.of_ledger ledger))
+        exact CompoundingKept.of_ledger ledger))
       (Calm.refl _ _) slashedOk
   obtain ⟨attested, attestedOk, rest⟩ := bind_ok_iff.mp rest
   have seven : Calm key.toNat slashed attested :=
     foldlM_ok_invariant (fun q => Calm key.toNat slashed q)
       (fun _ _ _ held ok => held.trans (Calm.record ok fun computed =>
-        CompKept.of_validators (processAttestation_registry computed).1))
+        CompoundingKept.of_validators (processAttestation_registry computed).1))
       (Calm.refl _ _) attestedOk
   obtain ⟨exited, exitedOk, rest⟩ := bind_ok_iff.mp rest
   have eight : Calm key.toNat attested exited := Calm.carry exitedOk fun ok => by
@@ -1911,7 +1888,7 @@ private theorem gloas_block_flip_balance {engine : ExecutionEngine preset fork}
     rw [same]
     exact ⟨le_refl _, fun _ validator located => ⟨validator, located, rfl⟩⟩
   have eleven : Calm key.toNat present (t, events) := Calm.record syncOk fun ok =>
-    CompKept.of_validators (BlockLedger.processSyncAggregate_kept ok).1
+    CompoundingKept.of_validators (BlockLedger.processSyncAggregate_kept ok).1
   have tail := one.trans (two.trans (three.trans (four.trans (five.trans (six.trans
     (seven.trans (eight.trans (nine.trans (ten.trans eleven)))))))))
   obtain ⟨⟨extra, eventsEq, rise⟩, toEnd⟩ := tail
@@ -1936,9 +1913,10 @@ private theorem gloas_block_flip_balance {engine : ExecutionEngine preset fork}
   obtain ⟨carried, carriedEvents⟩ := Internal.carryBalance_cases carriedOk
   simp only [bind_ok_iff] at carried
   obtain ⟨settled, settledOk, deposited, depositsOk, withdrawalsOk⟩ := carried
-  have toCarried : CompKept s c1 :=
-    (CompKept.of_validators (by rw [settleParentPayment_eq settledOk])).trans
-      (CompKept.of_ledger (BlockLedger.ledger_depositWithdrawalRequests depositsOk withdrawalsOk))
+  have toCarried : CompoundingKept s c1 :=
+    (CompoundingKept.of_validators (by rw [settleParentPayment_eq settledOk])).trans
+      (CompoundingKept.of_ledger
+        (BlockLedger.ledger_depositWithdrawalRequests depositsOk withdrawalsOk))
   obtain ⟨v0, found0, same0⟩ := toCarried key v found
   -- The requests of builders and the record of the payload keep the registry and the balances.
   obtain ⟨last, lastEvents⟩ := Internal.carryBalance_cases lastOk
@@ -2889,9 +2867,9 @@ private theorem roundDown_mono {a b : ℕ} (le : a ≤ b) :
 private theorem gloasExitRate_le {fork' : Fork} {s : BeaconState preset fork'}
     (gloas : .glamsterdam ≤ fork') {rate : Gwei} (wide : ℕ)
     (band : ∀ t : Gwei, getTotalActiveBalance s = .ok t → t.toNat ≤ wide)
-    (computed : exitChurnLimit config s = .ok rate) :
+    (computed : exitChurnLimitAtFork config s = .ok rate) :
     rate.toNat ≤ PinTerms.exitChurnGloas preset config wide := by
-  simp only [exitChurnLimit, gloas, ↓reduceIte] at computed
+  simp only [exitChurnLimitAtFork, gloas, ↓reduceIte] at computed
   obtain ⟨total, read, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
   rw [toNat_roundToIncrement, UInt64.toNat_max, UInt64.toNat_div]
   unfold PinTerms.exitChurnGloas
@@ -2929,9 +2907,9 @@ private theorem queueWindow_unfold_pre (before : fork < .pectra) (config : Confi
 private theorem exitRate_le {fork' : Fork} {s : BeaconState preset fork'}
     (early : fork' < .glamsterdam) {rate : Gwei} (wide : ℕ)
     (band : ∀ t : Gwei, getTotalActiveBalance s = .ok t → t.toNat ≤ wide)
-    (computed : exitChurnLimit config s = .ok rate) :
+    (computed : exitChurnLimitAtFork config s = .ok rate) :
     rate.toNat ≤ Apriori.activationExitChurn preset config wide := by
-  obtain ⟨total, read⟩ := DirectSafety.exitChurnLimit_total_any_fork computed
+  obtain ⟨total, read⟩ := DirectSafety.exitChurnLimitAtFork_total_any_fork computed
   exact (Apriori.Internal.exit_rate_le_churn early read computed).trans
     (Apriori.Internal.exit_churn_mono (band total read))
 
@@ -3204,7 +3182,7 @@ private theorem charges_le_queueWindow (h : Setting config checks g split fin pu
         (pinTerms config pulled anc fin).depth * (E + C) + X +
           max (fin.consolidationBalanceToConsume electra).toNat C ∧
       (∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
-        tailC.Contains step → ∀ rate : Gwei, exitChurnLimit config u.state = .ok rate →
+        tailC.Contains step → ∀ rate : Gwei, exitChurnLimitAtFork config u.state = .ok rate →
           rate.toNat ≤ E) ∧
       (∀ site ∈ tailC.consolidationSites, ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
         getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ C) ∧
@@ -3231,7 +3209,7 @@ private theorem charges_le_queueWindow (h : Setting config checks g split fin pu
       have rateE : ∀ {u : ForkedBeaconState preset}, Run config checks ⟨fork, fin⟩ u →
           u.fork ≤ fork → fork ≤ u.fork →
           (getCurrentEpoch u.state).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
-          ∀ rate : Gwei, exitChurnLimit config u.state = .ok rate →
+          ∀ rate : Gwei, exitChurnLimitAtFork config u.state = .ok rate →
             rate.toNat ≤ PinTerms.exitChurnGloas preset config (PinTerms.wide pulled) :=
         fun pre back up uIn _ computed =>
           gloasExitRate_le (Nat.le_trans gloas up) _ (band _ pre back uIn) computed
@@ -3483,19 +3461,20 @@ private theorem queueDep_eq (config : Config)
 /-- The deposit churn of a state is at most the cap that the pin's deposit term reads.
 
 From Gloas it is the activation cap of EIP-8061, and before it the cap of Electra. -/
-private theorem depositChurnLimit_le_pinCap {f : Fork} {s : BeaconState preset f} {churn : Gwei}
-    (computed : depositChurnLimit config s = .ok churn) :
+private theorem depositChurnLimitAtFork_le_pinCap {f : Fork} {s : BeaconState preset f}
+    {churn : Gwei}
+    (computed : depositChurnLimitAtFork config s = .ok churn) :
     churn.toNat ≤ if .glamsterdam ≤ f then config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat
       else config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat := by
   by_cases gloas : .glamsterdam ≤ f
-  · rw [depositChurnLimit_of_gloas gloas] at computed
+  · rw [depositChurnLimitAtFork_of_gloas gloas] at computed
     simp only [getActivationChurnLimit, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
       at computed
     obtain ⟨exit, -, rfl⟩ := computed
     rw [ite_eq_left gloas, UInt64.toNat_min]
     exact Nat.min_le_left _ _
   · rw [ite_eq_right gloas]
-    exact DirectSafety.Apriori.depositChurnLimit_le_depositCapFor (gloas := false)
+    exact DirectSafety.Apriori.depositChurnLimitAtFork_le_depositCapFor (gloas := false)
       (fun _ => Nat.lt_of_not_le gloas) computed
 
 /-- The funding credits of the deposit events of a run from the split fit the deposit churn.
@@ -3530,7 +3509,7 @@ private theorem deposit_events_le (h : Setting config checks g split fin pulled 
       have same : a.fork = fork := Fork.ctorIdx_injective (Nat.le_antisymm
         (show a.fork ≤ fork from aFork)
         (show fork ≤ a.fork from fork_le_of_chainSteps toA.chainSteps))
-      have := depositChurnLimit_le_pinCap churnOk
+      have := depositChurnLimitAtFork_le_pinCap churnOk
       rw [same] at this
       exact this)
   have bound : ((ef ++ events).map DirectSafety.funding_deposit_credit).sum ≤

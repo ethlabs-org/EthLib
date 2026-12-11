@@ -77,6 +77,23 @@ theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalances
     · exact maxAligned.2.1
   · exact maxAligned.1
 
+/-- The largest effective balance of a validator depends only on whether it compounds. -/
+theorem withdrawalMaxEffectiveBalance_of_compounding {old new : Validator}
+    (same : hasCompoundingWithdrawalCredential new = hasCompoundingWithdrawalCredential old) :
+    withdrawalMaxEffectiveBalance preset fork new =
+      withdrawalMaxEffectiveBalance preset fork old := by
+  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
+  rw [same]
+
+/-- The largest effective balance of a validator depends only on its credentials. -/
+theorem withdrawalMaxEffectiveBalance_of_credentials {old new : Validator}
+    (same : new.withdrawalCredentials = old.withdrawalCredentials) :
+    withdrawalMaxEffectiveBalance preset fork new =
+      withdrawalMaxEffectiveBalance preset fork old :=
+  withdrawalMaxEffectiveBalance_of_compounding (by
+    unfold hasCompoundingWithdrawalCredential
+    rw [same])
+
 /-- A registry within the limit of the preset fits 64-bit validator indices. -/
 theorem BeaconState.RegistryWithinLimit.indexable {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) : state.RegistryIndexable :=
@@ -1522,6 +1539,32 @@ theorem mem_of_committeeAttesters {bits : Array Bool} {offset : Nat}
     List.mem_zipIdx_iff_getElem?, Prod.exists] at mem
   obtain ⟨member, position, found, -, rfl⟩ := mem
   exact Array.mem_toList_iff.mp (List.mem_of_getElem? found)
+
+/-- The attesters of a committee whose bits sit as a block inside longer bits, from its offset.
+
+The block has one bit per member, and the attesters are those of the block alone. -/
+theorem committeeAttesters_block {bits block : Array Bool} {before after : List Bool}
+    {committee : Array ValidatorIndex} (split : bits.toList = before ++ block.toList ++ after)
+    (sized : block.size = committee.size) :
+    committeeAttesters bits before.length committee = committeeAttesters block 0 committee := by
+  have lengths := congrArg List.length split
+  simp only [Array.length_toList, List.length_append] at lengths
+  -- Each bit of the block is the bit at its place in the longer bits.
+  have read : ∀ seat < block.size,
+      bits.getD (before.length + seat) false = block.getD seat false := by
+    intro seat inside
+    rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?, ← Array.getElem?_toList,
+      ← Array.getElem?_toList, split, List.append_assoc,
+      List.getElem?_append_right (by omega), Nat.add_sub_cancel_left,
+      List.getElem?_append_left (by simpa using inside)]
+  unfold committeeAttesters
+  rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+  congr 1
+  refine Base.filterMap_congr fun ⟨member, seat⟩ inside => ?_
+  have below : seat < committee.size := by
+    have := (List.mem_zipIdx inside).2.1
+    simpa using this
+  simp only [Nat.zero_add, read seat (sized ▸ below)]
 
 /-- From Electra: with a shuffle that has a value, each committee of a list is read from the state.
 

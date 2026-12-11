@@ -371,7 +371,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
   have slotAfter : z'.state.slot = run.next := by
     rw [processUpgrades_slot upgraded, advancedEq]
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  obtain ⟨_, epochedOk⟩ | ⟨inside, _⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨inside, _⟩ := processEpochIfLastSlot_cases run.epochedOk
   swap
   · have same := nextSlot_epoch_of_inside run.next_toNat inside
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, slotAfter] at next
@@ -1162,7 +1162,7 @@ private theorem partialsSame_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact PartialsSame.refl _
   refine PartialsSame.trans ?_ (.of_frame fun e => departureQueues_setValidator e set)
-  unfold exitQueue at queue
+  unfold exitEpochAndUpdateChurnAtFork at queue
   split at queue
   · -- The result is a pair, so the equation is taken apart by its components.
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
@@ -1225,7 +1225,7 @@ private theorem partialsSame_advanceSlot (altair : .altair ≤ fork)
   intro electra
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · rw [cachedEq] at epochedOk
     exact partialsSame_processEpoch altair epochedOk electra
   · rw [AdvanceSlotRun.result, same, cachedEq]
@@ -2078,7 +2078,7 @@ private theorem justification_same {f : Fork} {s t : BeaconState preset f}
       t.inactivityScores = s.inactivityScores := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
   · exact ⟨rfl, rfl, rfl, rfl⟩
-  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · have rest := weighJustificationAndFinalization_frame weighed
     exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
 
 /-- Inside one epoch, a run keeps each inactivity score of its first state. -/

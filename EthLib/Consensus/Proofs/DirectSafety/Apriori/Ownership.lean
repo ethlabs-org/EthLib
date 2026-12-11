@@ -156,8 +156,6 @@ def ActualPaymentCoverage (events : List (BalanceEvent preset))
 
 def initialTags (queue : List PendingConsolidation) : List TaggedEntry :=
   (queue.zipIdx).map fun (entry, position) => ⟨entry, .initial position, 0, 0⟩
-def pendingQueue (s : ForkedBeaconState preset) : List PendingConsolidation :=
-  if electra : .pectra ≤ s.fork then (s.state.pendingConsolidations electra).data.toList else []
 inductive TaggedPass {fork : Fork} (next : Epoch) :
     BeaconState preset fork → List TaggedEntry → BeaconState preset fork →
     List TaggedEntry → List TaggedEntry → List (TaggedEntry × Payment preset) → Prop where
@@ -733,7 +731,8 @@ theorem ReservedFrame.trans
 private theorem reserveCut_slot {fork : Fork} {s : BeaconState preset fork}
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch suffix owned) :
     ReserveCut x high ⟨fork, { s with slot := next }⟩ epoch suffix owned := by
-  simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt, pendingQueue]
+  simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt, pendingQueue,
+    fundingSources]
     using reserve
 theorem reservedFrame_slot {fork : Fork} {s : BeaconState preset fork}
     (checked : addChecked s.slot 1 = .ok next)
@@ -753,17 +752,17 @@ private theorem reserveCut_cache {fork : Fork} {s t : BeaconState preset fork}
     ReserveCut x high ⟨fork, t⟩ epoch suffix owned := by
   obtain ⟨_, rfl⟩ := processSlot_ok ok
   simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt,
-    getCurrentEpoch, pendingQueue] using reserve
+    getCurrentEpoch, pendingQueue, fundingSources] using reserve
 private theorem reserveCut_justification {fork : Fork} {s t : BeaconState preset fork}
     (ok : processJustificationAndFinalization s = .ok t)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch suffix owned) :
     ReserveCut x high ⟨fork, t⟩ epoch suffix owned := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
   · exact reserve
-  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · have rest := weighJustificationAndFinalization_frame weighed
     rw [← rest] at reserve
     simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt,
-      getCurrentEpoch, pendingQueue] using reserve
+      getCurrentEpoch, pendingQueue, fundingSources] using reserve
 private theorem reserveCut_inactivity {fork : Fork} {s t : BeaconState preset fork}
     {altair : .altair ≤ fork} (ok : processInactivityUpdates config s altair = .ok t)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch suffix owned) :
@@ -775,7 +774,7 @@ private theorem reserveCut_inactivity {fork : Fork} {s t : BeaconState preset fo
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
     obtain ⟨_, _, _, _, rfl⟩ := ok
     simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt,
-      getCurrentEpoch, pendingQueue] using reserve
+      getCurrentEpoch, pendingQueue, fundingSources] using reserve
 theorem reservedFrame_cache {fork : Fork} {s t : BeaconState preset fork}
     (ok : processSlot s = .ok t)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch (queue.map (·.entry)) owned)
@@ -803,7 +802,7 @@ private theorem reservedFrame_advanceSlot_nonlast {fork : Fork} {s t : BeaconSta
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   -- Inside an epoch the epoch step keeps the cached state.
   have epochedEq := run.epochedOk
-  rw [epochIfLast_of_inside (nonlast run.next run.nextOk), Except.ok.injEq] at epochedEq
+  rw [processEpochIfLastSlot_of_inside (nonlast run.next run.nextOk), Except.ok.injEq] at epochedEq
   have checked : addChecked run.cached.slot 1 = .ok run.next := by
     rw [processSlot_slot run.cachedOk]
     exact run.nextOk
@@ -839,7 +838,7 @@ theorem reservedFrame_justification {fork : Fork} {s t : BeaconState preset fork
   have sameQueue : pendingQueue ⟨fork, t⟩ = pendingQueue ⟨fork, s⟩ := by
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
     · rfl
-    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    · have rest := weighJustificationAndFinalization_frame weighed
       rw [← rest]
       rfl
   have identity : OwnedFrame owned owned :=

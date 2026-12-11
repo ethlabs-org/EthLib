@@ -35,6 +35,33 @@ open EthLib.Execution.Fees.BlobBaseFee (calculateTotalBlobGas)
 
 variable {fork : Fork}
 
+/-- A successful fold adds the blob gas of each transaction to the initial count. -/
+private theorem foldlM_blob {env : BlockEnvironment fork} :
+    ∀ (txs : List Transaction) (n : Nat) (init out : BodyOutput fork),
+    (txs.zipIdx n).foldlM (fun before (tx, index) => applyTransaction env index before tx) init =
+      .ok out →
+    out.gas.blob = init.gas.blob + (txs.map calculateTotalBlobGas).sum
+  | [], _, _, _, h => by
+    cases h
+    simp
+  | tx :: txs, n, init, out, h => by
+    simp only [List.zipIdx_cons, List.foldlM_cons] at h
+    obtain ⟨mid, hMid, h⟩ := bind_ok_iff.mp h
+    obtain ⟨txRun, rfl⟩ := applyTransaction_steps hMid
+    rw [foldlM_blob txs (n + 1) _ out h]
+    -- The gas counts after the run are those before it, with those of the run added.
+    dsimp only [ApplyTransactionRun.result]
+    rw [BlockGas.add, processTransaction_blockGas_blob txRun.outOk]
+    simp only [List.map_cons, List.sum_cons, Nat.add_assoc]
+
+/-- When the transactions run, the blob gas of the body is the sum of their blob gas. -/
+theorem applyTransactions_blob_eq_sum {env : BlockEnvironment fork} {body : BodyState}
+    {transactions : List Transaction} {output : BodyOutput fork}
+    (h : applyTransactions env body transactions = .ok output) :
+    output.gas.blob = (transactions.map calculateTotalBlobGas).sum := by
+  rw [applyTransactions_unfold] at h
+  simpa only [BlockGas.zero, Nat.zero_add] using foldlM_blob transactions 0 _ output h
+
 /-- The blob gas of a body that runs is at most the blob gas limit of its block, at every fork. -/
 theorem applyTransactions_blob_le {env : BlockEnvironment fork} {body : BodyState}
     {transactions : List Transaction} {output : BodyOutput fork}
@@ -44,10 +71,12 @@ theorem applyTransactions_blob_le {env : BlockEnvironment fork} {body : BodyStat
   refine foldlM_ok_invariant (fun before : BodyOutput fork => before.gas.blob ≤
     maxBlobGasPerBlock env) ?_ (Nat.zero_le _) h
   rintro before ⟨tx, index⟩ after hBefore hStep
-  obtain ⟨included, out, hIncluded, hOut, hGas, -⟩ := applyTransaction_eq_ok hStep
-  obtain ⟨run, rfl⟩ := checkInclusion_steps hIncluded
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+  obtain ⟨run, -⟩ := checkInclusion_steps txRun.includedOk
   have hFits := run.blobGasOk
-  rw [hGas, BlockGas.add, processTransaction_blockGas_blob hOut]
+  -- The gas counts after the run are those before it, with those of the run added.
+  dsimp only [ApplyTransactionRun.result]
+  rw [BlockGas.add, processTransaction_blockGas_blob txRun.outOk]
   dsimp only
   omega
 
@@ -59,13 +88,15 @@ theorem applyTransactions_execution_le_of_lt {env : BlockEnvironment fork} {body
   refine foldlM_ok_invariant (fun before : BodyOutput fork =>
     before.gas.execution ≤ env.gasLimit) ?_ (Nat.zero_le _) h
   rintro before ⟨tx, index⟩ after hExecution hStep
-  obtain ⟨included, out, hIncluded, hOut, hGas, -⟩ := applyTransaction_eq_ok hStep
-  obtain ⟨run, -⟩ := checkInclusion_steps hIncluded
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+  obtain ⟨run, -⟩ := checkInclusion_steps txRun.includedOk
   have hFits := run.gasOk
   rw [executionCapacity_of_lt hlt] at hFits
   have hTx := processTransaction_blockGas_execution_le_of_lt hlt
-    (validateTransaction_ok (checkInclusion_validateTransaction hIncluded)).2.1 hOut
-  rw [hGas, BlockGas.add]
+    (validateTransaction_ok (checkInclusion_validateTransaction txRun.includedOk)).2.1 txRun.outOk
+  -- The gas counts after the run are those before it, with those of the run added.
+  dsimp only [ApplyTransactionRun.result]
+  rw [BlockGas.add]
   dsimp only
   omega
 
@@ -76,9 +107,11 @@ theorem applyTransactions_state_of_lt {env : BlockEnvironment fork} {body : Body
     output.gas.state = 0 := by
   refine foldlM_ok_invariant (fun before : BodyOutput fork => before.gas.state = 0) ?_ rfl h
   rintro before ⟨tx, index⟩ after hState hStep
-  obtain ⟨included, out, -, hOut, hGas, -⟩ := applyTransaction_eq_ok hStep
-  have hTx := processTransaction_blockGas_state_of_lt hlt hOut
-  rw [hGas, BlockGas.add]
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+  have hTx := processTransaction_blockGas_state_of_lt hlt txRun.outOk
+  -- The gas counts after the run are those before it, with those of the run added.
+  dsimp only [ApplyTransactionRun.result]
+  rw [BlockGas.add]
   dsimp only
   omega
 
@@ -92,9 +125,11 @@ theorem applyTransactions_execution_of_lt {env : BlockEnvironment fork} {body : 
   refine foldlM_ok_invariant (fun before : BodyOutput fork =>
     before.gas.execution = before.cumulativeGasUsed) ?_ rfl h
   rintro before ⟨tx, index⟩ after hExecution hStep
-  obtain ⟨included, out, -, hOut, hGas, hCumulative, -⟩ := applyTransaction_eq_ok hStep
-  have hTx := processTransaction_blockGas_execution_of_lt hlt hOut
-  rw [hGas, hCumulative, BlockGas.add]
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+  have hTx := processTransaction_blockGas_execution_of_lt hlt txRun.outOk
+  -- The gas counts and the gas used after the run grow by those of the run.
+  dsimp only [ApplyTransactionRun.result]
+  rw [BlockGas.add]
   dsimp only
   omega
 
@@ -106,12 +141,14 @@ theorem applyTransactions_execution_le_of_glamsterdam {env : BlockEnvironment fo
   refine foldlM_ok_invariant (fun before : BodyOutput fork =>
     before.gas.execution ≤ env.gasLimit) ?_ (Nat.zero_le _) h
   rintro before ⟨tx, index⟩ after hExecution hStep
-  obtain ⟨included, out, hIncluded, hOut, hGas, -⟩ := applyTransaction_eq_ok hStep
-  obtain ⟨run, -⟩ := checkInclusion_steps hIncluded
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+  obtain ⟨run, -⟩ := checkInclusion_steps txRun.includedOk
   have hFits := run.gasOk
   have hTx := processTransaction_blockGas_execution_le_of_glamsterdam hGlam
-    (checkInclusion_validateTransaction hIncluded) hOut
-  rw [hGas, BlockGas.add]
+    (checkInclusion_validateTransaction txRun.includedOk) txRun.outOk
+  -- The gas counts after the run are those before it, with those of the run added.
+  dsimp only [ApplyTransactionRun.result]
+  rw [BlockGas.add]
   dsimp only
   omega
 
@@ -123,11 +160,13 @@ theorem applyTransactions_state_le_of_glamsterdam {env : BlockEnvironment fork}
   refine foldlM_ok_invariant (fun before : BodyOutput fork =>
     before.gas.state ≤ env.gasLimit) ?_ (Nat.zero_le _) h
   rintro before ⟨tx, index⟩ after hState hStep
-  obtain ⟨included, out, hIncluded, hOut, hGas, -⟩ := applyTransaction_eq_ok hStep
-  obtain ⟨run, rfl⟩ := checkInclusion_steps hIncluded
-  have hTx := processTransaction_blockGas_state_le_of_glamsterdam hGlam hOut
+  obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+  obtain ⟨run, -⟩ := checkInclusion_steps txRun.includedOk
+  have hTx := processTransaction_blockGas_state_le_of_glamsterdam hGlam txRun.outOk
   have hFits := run.stateGasOk hGlam
-  rw [hGas, BlockGas.add]
+  -- The gas counts after the run are those before it, with those of the run added.
+  dsimp only [ApplyTransactionRun.result]
+  rw [BlockGas.add]
   dsimp only
   omega
 
@@ -165,8 +204,8 @@ theorem applyTransactions_checkInclusion {env : BlockEnvironment fork} {body : B
   obtain ⟨-, hSteps⟩ := applyTransactions_steps (fun _ _ => True) (fun _ => trivial)
     (fun _ _ => trivial) (fun _ => trivial) h
   obtain ⟨before, next, -, hNext, -⟩ := hSteps i hi
-  obtain ⟨included, out, hIncluded, -⟩ := applyTransaction_eq_ok hNext
-  exact ⟨_, _, included, hIncluded⟩
+  obtain ⟨txRun, -⟩ := applyTransaction_steps hNext
+  exact ⟨_, _, txRun.included, txRun.includedOk⟩
 
 /-- Each transaction of a body that runs has a gas limit of at most the gas limit of its block. -/
 theorem applyTransactions_txGas_le {env : BlockEnvironment fork} {body : BodyState}
@@ -193,22 +232,22 @@ theorem applyTransactions_txGas_le_of_fusaka {env : BlockEnvironment fork} {body
   exact validateTransaction_gas_le_of_fusaka hFork (checkInclusion_validateTransaction hIncluded)
 
 /-- Each transaction of a body that runs has a type that exists at the fork of its block. -/
-theorem applyTransactions_fork_le {env : BlockEnvironment fork} {body : BodyState}
+theorem applyTransactions_typeAddedAt_le {env : BlockEnvironment fork} {body : BodyState}
     {transactions : List Transaction} {output : BodyOutput fork}
     (h : applyTransactions env body transactions = .ok output) :
-    ∀ tx ∈ transactions, tx.fork ≤ fork := by
+    ∀ tx ∈ transactions, tx.typeAddedAt ≤ fork := by
   intro tx htx
   obtain ⟨_, _, included, hIncluded⟩ := applyTransactions_checkInclusion h tx htx
-  exact checkInclusion_fork_le hIncluded
+  exact checkInclusion_typeAddedAt_le hIncluded
 
 /-- Each transaction of a block that passes its transition has a type that exists at its fork. -/
-theorem stateTransition_fork_le {chain : BlockChain} {block : Block fork Transaction}
+theorem stateTransition_typeAddedAt_le {chain : BlockChain} {block : Block fork Transaction}
     {checkSeal : Bool} {post : State.State} (h : stateTransition chain block checkSeal = .ok post) :
-    ∀ tx ∈ block.transactions, tx.fork ≤ fork := by
+    ∀ tx ∈ block.transactions, tx.typeAddedAt ≤ fork := by
   obtain ⟨run, -⟩ := stateTransition_steps h
   obtain ⟨_, -, hApply, -⟩ := runBody_eq_ok.mp run.bodyOk
   obtain ⟨state, body, txs, -, -, hTxs, -⟩ := applyBody_receipts hApply
-  exact applyTransactions_fork_le hTxs
+  exact applyTransactions_typeAddedAt_le hTxs
 
 /-- Each transaction of a block that passes its transition has gas limit at most the block's. -/
 theorem stateTransition_txGas_le {chain : BlockChain} {block : Block fork Transaction}
@@ -240,9 +279,11 @@ theorem applyTransactions_cumulativeGasUsed_le_add {env : BlockEnvironment fork}
     refine foldlM_ok_invariant (fun before : BodyOutput fork =>
       before.cumulativeGasUsed ≤ before.gas.execution + before.gas.state) ?_ (Nat.zero_le _) h
     rintro before ⟨tx, index⟩ after hBefore hStep
-    obtain ⟨included, out, -, hOut, hGas, hCumulative, -⟩ := applyTransaction_eq_ok hStep
-    have hTx := processTransaction_gasUsed_le_add hOut
-    rw [hGas, hCumulative, BlockGas.add]
+    obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+    have hTx := processTransaction_gasUsed_le_add txRun.outOk
+    -- The gas counts and the gas used after the run grow by those of the run.
+    dsimp only [ApplyTransactionRun.result]
+    rw [BlockGas.add]
     dsimp only
     omega
   intro p hp
@@ -258,9 +299,12 @@ theorem applyTransactions_cumulativeGasUsed_le_sum {env : BlockEnvironment fork}
   -- Each transaction adds to the cumulative gas at most its gas limit.
   have hFold := foldlM_ok_le_add_sum (·.cumulativeGasUsed)
     (fun x : Transaction × Nat => x.1.gas.toNat) (fun _ _ _ hStep => by
-      obtain ⟨included, out, hIncluded, hOut, -, hCumulative, -⟩ := applyTransaction_eq_ok hStep
-      have hMin := (validateTransaction_ok (checkInclusion_validateTransaction hIncluded)).2.1
-      have hUsed := processTransaction_gasUsed_le_gas hMin hOut
+      obtain ⟨txRun, rfl⟩ := applyTransaction_steps hStep
+      have hMin :=
+        (validateTransaction_ok (checkInclusion_validateTransaction txRun.includedOk)).2.1
+      have hUsed := processTransaction_gasUsed_le_gas hMin txRun.outOk
+      -- The gas used after the run grows by the gas used of the run.
+      dsimp only [ApplyTransactionRun.result]
       omega) h
   -- The fold pairs each transaction with its index, which the sum ignores.
   have hSum : output.cumulativeGasUsed ≤ (transactions.map (·.gas.toNat)).sum := by
@@ -268,6 +312,21 @@ theorem applyTransactions_cumulativeGasUsed_le_sum {env : BlockEnvironment fork}
     simpa [Function.comp_def] using hFold
   intro p hp
   exact Nat.le_trans ((applyTransactions_receipts h).2.2 p hp) hSum
+
+/-- A block that passes its transition has a parent at an earlier or the same fork.
+
+That parent is the last recent block.
+
+Its gas limit passes the gas limit rule against that of the parent. -/
+theorem stateTransition_checkGasLimitAcross {chain : BlockChain} {block : Block fork Transaction}
+    {checkSeal : Bool} {post : State.State} (h : stateTransition chain block checkSeal = .ok post) :
+    ∃ parent, chain.recent.getLast? = some parent ∧ parent.fork ≤ fork ∧
+      Fees.GasLimit.checkGasLimitAcross parent.fork fork block.header.gasLimit
+        parent.header.gasLimit = true := by
+  obtain ⟨run, -⟩ := stateTransition_steps h
+  obtain ⟨parent, hLast, hFork, hHead⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
+  obtain ⟨-, -, -, -, hLimit, -⟩ := checkHeaderWithoutSeal_eq_ok_iff.mp hHead
+  exact ⟨parent, hLast, hFork, hLimit⟩
 
 /-- A block that passes its transition has a parent, the last recent block.
 
@@ -277,11 +336,9 @@ That gas limit of the parent is the one that the rule reads, doubled at the firs
 theorem stateTransition_gasLimit_mul_lt {chain : BlockChain} {block : Block fork Transaction}
     {checkSeal : Bool} {post : State.State} (h : stateTransition chain block checkSeal = .ok post) :
     ∃ parent, chain.recent.getLast? = some parent ∧ 1024 * block.header.gasLimit <
-      1025 * Fees.GasLimit.parentGasLimitForCheck parent.fork fork parent.header.gasLimit := by
-  obtain ⟨run, -⟩ := stateTransition_steps h
-  obtain ⟨parent, hLast, hFork, hHead⟩ := checkBlock_checkHeader run.checksOk
-  obtain ⟨-, -, -, -, hLimit, -⟩ := checkHeader_eq_ok_iff.mp hHead
-  exact ⟨parent, hLast, Fees.GasLimit.mul_lt_of_checkGasLimit hLimit⟩
+      1025 * Fees.GasLimit.parentGasLimitForCheck parent.fork fork parent.header.gasLimit :=
+  let ⟨parent, hLast, _, hLimit⟩ := stateTransition_checkGasLimitAcross h
+  ⟨parent, hLast, Fees.GasLimit.mul_lt_of_checkGasLimit hLimit⟩
 
 /-- Up to BPO5, a block that passes its transition records its gas in 64 bits. -/
 theorem stateTransition_gas_lt_of_lt {chain : BlockChain} {block : Block fork Transaction}

@@ -17,6 +17,7 @@ import EthLib.Base.Proofs.CodeInjective
 - Every successful call returns the same 64 bytes: 4096, then the BLS12-381 group order.
 - On the embedded setup, the check of the call is the KZG check of the cryptography layer.
 - An accepted proof satisfies the opening equation `c - y = w (τ - z)` of a well-formed setup.
+- A successful call reads `z` and `y` as integers below the BLS12-381 group order.
 -/
 
 @[expose] public section
@@ -24,7 +25,7 @@ import EthLib.Base.Proofs.CodeInjective
 namespace EthLib.Execution.Evm.Precompiles.PointEvaluation
 
 open EthLib.Cryptography.Bls (Fr G1)
-open EthLib.Base (Bytes32 readBytes)
+open EthLib.Base (Bytes32 bind_ok_iff mapError_ok_iff readBytes)
 open EthLib.Cryptography.Kzg (VersionedHash kzgCommitmentToVersionedHash TrustedSetup Bytes48
   validateKzgG1Point bytesToBlsField)
 
@@ -39,7 +40,7 @@ theorem pointEvaluation_outOfGas {data : ByteArray} (hsize : data.size = INPUT_B
     pointEvaluation data gas = .error (.outOfGas GAS_POINT_EVALUATION gas) := by
   simp [pointEvaluation, hsize, hgas, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
 
-/-- A call succeeds exactly when every check passes, and then returns `output`.
+/-- A call succeeds exactly when every check passes, and then returns `successOutput`.
 
 The fields start at bytes 0, 32, 64, 96 and 144, as in "Point evaluation precompile" of EIP-4844. -/
 theorem pointEvaluation_eq_ok_iff (data : ByteArray) (gas : Nat) (out : ByteArray) :
@@ -51,7 +52,7 @@ theorem pointEvaluation_eq_ok_iff (data : ByteArray) (gas : Nat) (out : ByteArra
           (readBytes data 32 32 (by simp [fits, INPUT_BYTES]))
           (readBytes data 64 32 (by simp [fits, INPUT_BYTES]))
           (readBytes data 144 48 (by simp [fits, INPUT_BYTES])) = .ok true ∧
-        out = output := by
+        out = successOutput := by
   unfold pointEvaluation
   by_cases fits : data.size = INPUT_BYTES
   · rw [dite_eq_left fits]
@@ -90,13 +91,39 @@ theorem pointEvaluation_eq_ok_iff (data : ByteArray) (gas : Nat) (out : ByteArra
     intro h
     exact absurd h fits
 
+/-- A successful call reads `z` and `y` as integers below `BLS_MODULUS`.
+
+They are bytes 32 to 64 and 64 to 96 of the call data.
+
+Source: [Point evaluation precompile][e4844] in EIP-4844.
+
+[e4844]: https://eips.ethereum.org/EIPS/eip-4844#point-evaluation-precompile -/
+theorem scalar_encodings_canonical_of_pointEvaluation_eq_ok
+    {data : ByteArray} {gas : Nat} {out : ByteArray} (h : pointEvaluation data gas = .ok out) :
+    ∃ fits : data.size = INPUT_BYTES,
+      -- The point `z`.
+      EthLib.Base.ByteOrder.ofBE
+        (readBytes data 32 32 (by simp [fits, INPUT_BYTES])).toList < Fr.modulus ∧
+      -- The value `y`.
+      EthLib.Base.ByteOrder.ofBE
+        (readBytes data 64 32 (by simp [fits, INPUT_BYTES])).toList < Fr.modulus := by
+  obtain ⟨fits, -, -, hVerify, -⟩ := (pointEvaluation_eq_ok_iff data gas out).mp h
+  unfold verifyKzgProof at hVerify
+  -- The verifier decodes the commitment before the two scalars.
+  obtain ⟨_, -, hScalars⟩ := bind_ok_iff.mp hVerify
+  obtain ⟨_, hz, hRest⟩ := bind_ok_iff.mp hScalars
+  obtain ⟨_, hy, -⟩ := bind_ok_iff.mp hRest
+  obtain ⟨hzValue, hzBound⟩ := Fr.fromBytesBE_ok (mapError_ok_iff.mp hz)
+  obtain ⟨hyValue, hyBound⟩ := Fr.fromBytesBE_ok (mapError_ok_iff.mp hy)
+  exact ⟨fits, hzValue ▸ hzBound, hyValue ▸ hyBound⟩
+
 /-- The order of the BLS12-381 groups, the value of `BLS_MODULUS` in EIP-4844. -/
 theorem Fr_modulus : Fr.modulus = 52435875175126190479447740508185965837690552500527637822603658699938581184513 :=
   rfl
 
 /-- The output, byte for byte: `4096` as a 32-byte word, then `BLS_MODULUS` as a 32-byte word. -/
-theorem output_eq :
-    output.data.toList =
+theorem successOutput_eq :
+    successOutput.data.toList =
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x00,
        0x73, 0xed, 0xa7, 0x53, 0x29, 0x9d, 0x7d, 0x48, 0x33, 0x39, 0xd8, 0x08, 0x09, 0xa1, 0xd8, 0x05,
        0x53, 0xbd, 0xa4, 0x02, 0xff, 0xfe, 0x5b, 0xfe, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01] := by
@@ -165,7 +192,7 @@ theorem pointEvaluation_eq_ok_iff_kzg {s : TrustedSetup} (hs : TrustedSetup.ofHe
           (readBytes data 32 32 (by simp [fits, INPUT_BYTES]))
           (readBytes data 64 32 (by simp [fits, INPUT_BYTES]))
           (readBytes data 144 48 (by simp [fits, INPUT_BYTES])) = .ok true ∧
-        out = output := by
+        out = successOutput := by
   rw [pointEvaluation_eq_ok_iff]
   simp only [verifyKzgProof_eq_ok_iff hs]
 

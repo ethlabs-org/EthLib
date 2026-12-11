@@ -289,7 +289,7 @@ def lightClientDigestMatches (preset : Preset) (config : Config) (genesisValidat
   -- The epoch `e` of the slot.
   let epoch := computeEpochAtSlot preset slot
   -- The fork at `e` is from Altair, which adds light clients.
-  .altair ≤ config.forkAtEpoch epoch &&
+  .altair ≤ config.consensusForkAtEpoch epoch &&
     -- The digest is the fork digest of `e`, under the root of the genesis validators of the chain.
     --
     -- A digest that cannot be computed matches nothing.
@@ -416,14 +416,14 @@ def isValidBlobSidecarsByRangeResponse (config : Config) (fork : Fork)
   -- Let `m` be the most blobs of one block at the fork, and `n` the count of the request.
   --
   -- At most `n * m` sidecars, in natural numbers.
-  sidecars.length ≤ request.count.toNat * (blobSidecarLimit config fork).toNat &&
+  sidecars.length ≤ request.count.toNat * (maxBlobSidecarsPerBlock config fork).toNat &&
     -- At most `MAX_REQUEST_BLOCKS_DENEB * m` sidecars, in natural numbers.
     sidecars.length ≤
-      config.MAX_REQUEST_BLOCKS_DENEB.toNat * (blobSidecarLimit config fork).toNat &&
+      config.MAX_REQUEST_BLOCKS_DENEB.toNat * (maxBlobSidecarsPerBlock config fork).toNat &&
     -- Each sidecar lies in the requested slots, with an index below `m`.
     sidecars.all (fun sidecar =>
       decide (InCountRange request.startSlot request.count sidecar.slot) &&
-        sidecar.index.toNat < (blobSidecarLimit config fork).toNat) &&
+        sidecar.index.toNat < (maxBlobSidecarsPerBlock config fork).toNat) &&
     -- The first sidecar, if any, has index 0.
     sidecars.head?.all (fun first => first.index == 0) &&
     -- Each sidecar is the next blob of its block, or the first blob of a block at a later slot.

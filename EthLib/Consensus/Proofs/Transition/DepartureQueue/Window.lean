@@ -3,6 +3,10 @@ module
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PreElectra
+public import EthLib.Consensus.Proofs.Transition.FfgStake
+import EthLib.Consensus.Proofs.Transition.FfgJustification
+import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 -- The proofs use the private indexed traces and the counts of partial withdrawals.
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 -- The proofs use the private cohort bounds for the part of a run before Electra.
@@ -25,6 +29,10 @@ import Batteries.Data.UInt
 # Departure bounds over a window
 
 The charges of a run fit the capacity of the departure queues.
+
+From Electra the charges at one exit epoch fit one churn and one straddling call per queue.
+
+Before Gloas they bound the stake behind the churn term of a justification step.
 
 Most bounds assume a fork before Gloas; the bounds with caller caps hold at every fork.
 
@@ -70,6 +78,45 @@ private theorem departureCharges_inject {charges : List DepartureCharge}
   exact unique.eq_of_getElem_eq (by simp) (by simp)
     (by simpa using indices)
 
+/-- An injection preserving completion epochs bounds each filtered charge sum by call weights.
+
+Each call weighs at least the amount of the charge that it matches. -/
+private theorem departureCharges_le_weights {charges : List DepartureCharge}
+    {calls : List (IndexedDepartureCall preset config)} (unique : (charges.map (·.index)).Nodup)
+    (matched : ∀ charge ∈ charges, ∃ called ∈ calls,
+      called.index = some charge.index ∧ called.call.epoch.toNat = charge.epoch ∧
+      called.call.amount.toNat = charge.amount)
+    (keep : Nat → Prop) [DecidablePred keep] (weight : IndexedDepartureCall preset config → Nat)
+    (covers : ∀ called ∈ calls, ∀ charge ∈ charges, called.index = some charge.index →
+      called.call.amount.toNat = charge.amount → charge.amount ≤ weight called) :
+    ((charges.filter fun c => keep c.epoch).map (·.amount)).sum ≤
+      ((calls.filter fun c => keep c.call.epoch.toNat).map weight).sum := by
+  classical
+  obtain ⟨injection, injective, paired⟩ := departureCharges_inject unique matched
+  have bound := Finset.sum_le_sum_of_injOn
+    (f := fun i : Fin charges.length => if keep charges[i].epoch then charges[i].amount else 0)
+    (g := fun j : Fin calls.length =>
+      if keep calls[j].call.epoch.toNat then weight calls[j] else 0)
+    (s := Finset.univ) (t := Finset.univ) injection
+    (fun _ _ _ _ same => injective same) (by simp)
+    (fun i _ => by
+      rw [(paired i).2.1]
+      split
+      · exact covers _ (List.getElem_mem _) _ (List.getElem_mem _) (paired i).1 (paired i).2.2
+      · exact Nat.le_refl _)
+    (fun _ _ _ => Nat.zero_le _)
+  have sums {α : Type} (xs : List α) (epoch : α → Nat) (amount : α → Nat) :
+      (∑ i : Fin xs.length, if keep (epoch xs[i]) then amount xs[i] else 0) =
+        ((xs.filter fun x => keep (epoch x)).map amount).sum := by
+    rw [← List.sum_ofFn]
+    change (List.ofFn (fun i : Fin xs.length =>
+      if keep (epoch xs[i.val]) then amount xs[i.val] else 0)).sum = _
+    rw [List.ofFn_getElem_eq_map xs (fun x => if keep (epoch x) then amount x else 0)]
+    exact Base.sum_map_ite_eq_sum_filter (fun x => keep (epoch x)) amount xs
+  rw [sums charges (·.epoch) (·.amount),
+    sums calls (fun c => c.call.epoch.toNat) weight] at bound
+  exact bound
+
 /-- An injection preserving amounts and completion epochs bounds every filtered charge sum. -/
 private theorem departureCharges_le_calls {charges : List DepartureCharge}
     {calls : List (IndexedDepartureCall preset config)} (unique : (charges.map (·.index)).Nodup)
@@ -77,28 +124,9 @@ private theorem departureCharges_le_calls {charges : List DepartureCharge}
       called.index = some charge.index ∧ called.call.epoch.toNat = charge.epoch ∧
       called.call.amount.toNat = charge.amount) (high : Nat) :
     ((charges.filter fun c => c.epoch ≤ high).map (·.amount)).sum ≤
-      ((calls.filter fun c => c.call.epoch.toNat ≤ high).map fun c => c.call.amount.toNat).sum := by
-  classical
-  obtain ⟨injection, injective, paired⟩ := departureCharges_inject unique matched
-  have bound := Finset.sum_le_sum_of_injOn
-    (f := fun i : Fin charges.length => if charges[i].epoch ≤ high then charges[i].amount else 0)
-    (g := fun j : Fin calls.length =>
-      if calls[j].call.epoch.toNat ≤ high then calls[j].call.amount.toNat else 0)
-    (s := Finset.univ) (t := Finset.univ) injection
-    (fun _ _ _ _ same => injective same) (by simp)
-    (fun i _ => by rw [(paired i).2.1, (paired i).2.2])
-    (fun _ _ _ => Nat.zero_le _)
-  have sums {α : Type} (xs : List α) (epoch amount : α → Nat) :
-      (∑ i : Fin xs.length, if epoch xs[i] ≤ high then amount xs[i] else 0) =
-        ((xs.filter fun x => epoch x ≤ high).map amount).sum := by
-    rw [← List.sum_ofFn]
-    change (List.ofFn (fun i : Fin xs.length =>
-      if epoch xs[i.val] ≤ high then amount xs[i.val] else 0)).sum = _
-    rw [List.ofFn_getElem_eq_map xs (fun x => if epoch x ≤ high then amount x else 0)]
-    exact Base.sum_map_ite_eq_sum_filter (fun x => epoch x ≤ high) amount xs
-  rw [sums charges (·.epoch) (·.amount),
-    sums calls (fun c => c.call.epoch.toNat) (fun c => c.call.amount.toNat)] at bound
-  exact bound
+      ((calls.filter fun c => c.call.epoch.toNat ≤ high).map fun c => c.call.amount.toNat).sum :=
+  departureCharges_le_weights unique matched (· ≤ high) (fun c => c.call.amount.toNat)
+    (fun _ _ _ _ _ same => Nat.le_of_eq same.symm)
 
 /-- The entries of the calls hold the amounts of the calls with no index. -/
 private theorem partials_entries_sum (calls : List (IndexedDepartureCall preset config)) :
@@ -261,7 +289,7 @@ theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ site ∈ tail.consolidationSites,
       ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
         getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap) :
@@ -279,26 +307,75 @@ theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
   exact (departureCharges_le_calls (departureCharges_run_indices tail) matched (high + 1)).trans
     bound
 
+/-- From Electra, the charges of a run at one exit epoch are at most a term per queue.
+
+A queue at `x` before that epoch adds its churn cap and `big`, one at it adds its churn left.
+
+A queue past it adds nothing, and each charge must be at most `big`. -/
+theorem departure_charges_at_epoch_le {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (target cap exitCap big : Nat)
+    (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → u.state.RegistryIndexable)
+    (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ site ∈ tail.consolidationSites,
+      ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
+        getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap)
+    (bounded : ∀ charge ∈ tail.departureCharges, charge.amount ≤ big) :
+    ((tail.departureCharges.filter fun c => c.epoch = target).map (·.amount)).sum ≤
+      -- The exit queue spends its churn and one straddling call before it reaches the epoch.
+      --
+      -- At the epoch it spends what is left there, and after it nothing.
+      (if (x.state.earliestExitEpoch electra).toNat < target then exitCap + big
+        else if (x.state.earliestExitEpoch electra).toNat = target then
+          (x.state.exitBalanceToConsume electra).toNat else 0) +
+      -- The consolidation queue does the same with its own churn.
+      (if (x.state.earliestConsolidationEpoch electra).toNat < target then cap + big
+        else if (x.state.earliestConsolidationEpoch electra).toNat = target then
+          (x.state.consolidationBalanceToConsume electra).toNat else 0) := by
+  have targetElectra := Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
+  obtain ⟨exits, consolidations, -, matched, exitTrace, consolidationTrace,
+    exitCallRates, consolidationRates, -⟩ :=
+    run_indexedTrace_sites_cap tail electra targetElectra cap exitCap indexable exitRates rates
+  -- Each call weighs its amount, cut at `big`; a charged call weighs its whole amount.
+  let weight (called : IndexedDepartureCall preset config) := min called.call.amount.toNat big
+  have charged := departureCharges_le_weights (departureCharges_run_indices tail) matched
+    (· = target) weight (fun _ _ charge member _ same => by
+      have := bounded charge member
+      simp only [weight]
+      omega)
+  -- Each queue's calls at the epoch then fit the potential of its trace.
+  have queueBound {calls : List (IndexedDepartureCall preset config)} {first last : Epoch}
+      {available left : Gwei}
+      (trace : DepartureQueueTrace first available (calls.map (·.call)) last left) (cap : Nat)
+      (rates : ∀ called ∈ calls, called.call.rate.toNat ≤ cap) :
+      ((calls.filter fun called => called.call.epoch.toNat = target).map weight).sum ≤
+        if first.toNat < target then cap + big
+        else if first.toNat = target then available.toNat else 0 := by
+    have bound := DepartureQueueTrace.epoch_le_weighted target cap big
+      (calls.map fun called => (called.call, weight called))
+      (by simpa only [List.map_map, Function.comp_def] using trace)
+      (by
+        intro item member
+        obtain ⟨called, present, rfl⟩ := List.mem_map.mp member
+        exact ⟨rates called present, Nat.min_le_left _ _, Nat.min_le_right _ _⟩)
+    simpa only [List.filter_map, List.map_map, Function.comp_def] using bound
+  have exitBound := queueBound exitTrace exitCap exitCallRates
+  have consolidationBound := queueBound consolidationTrace cap consolidationRates
+  simp only [List.filter_append, List.map_append, List.sum_append] at charged
+  omega
+
 /-- Before Gloas, a step charges each departure at an exit epoch no earlier than its input epoch.
 
-Before Electra the exit is placed from the current epoch on.
-
-From Electra each charge is a queue call, which starts no earlier than the current epoch. -/
+It is the bound of the run of that step alone, which is a seed lookahead later. -/
 theorem departureCharges_epoch_ge {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (early : y.fork < .glamsterdam)
     (charge : DepartureCharge) (member : charge ∈ step.departureCharges) :
     (getCurrentEpoch x.state).toNat ≤ charge.epoch := by
-  by_cases electra : .pectra ≤ x.fork
-  · -- Every rate fits 64 bits, so that cap serves for the consolidation calls.
-    obtain ⟨_, _, firsts, covered, -⟩ := step_indexedTrace_sites step electra early
-      (Nat.le_trans electra step.chainStep.fork_le) (2 ^ 64)
-      (fun _ _ _ rate _ => (UInt64.toNat_lt rate).le)
-    obtain ⟨called, present, -, epoch, -⟩ := covered.step_charges step charge member
-    have placed := called.call.epoch_ge.2
-    have first := firsts called present
-    omega
-  · have := departureCharges_epoch_ge_beforeElectra step (Nat.lt_of_not_ge electra) charge member
-    omega
+  have := Run.departureCharges_epoch_ge_start_of_lt_glamsterdam (Run.nil.snoc step) early charge
+    (by simpa [Run.departureCharges] using member)
+  omega
 
 /-- The orders on the churn constants under which no churn of Electra exceeds its Gloas form.
 
@@ -345,28 +422,28 @@ private theorem toNat_pos_of_ne {quotient : UInt64} (nonzero : quotient ≠ 0) :
 /-- The exit churn of a total does not drop at a later fork.
 
 Across the Gloas fork it needs the order on the churn constants. -/
-theorem exitChurnLimit_le_of_forks {f h : Fork} {s : BeaconState preset f}
+theorem exitChurnLimitAtFork_le_of_forks {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (forks : f ≤ h)
     (order : f < .glamsterdam → .glamsterdam ≤ h → GloasChurnOrder config)
     (total : getTotalActiveBalance t = getTotalActiveBalance s) {rate : Gwei}
-    (computed : exitChurnLimit config s = .ok rate) :
-    ∃ later : Gwei, exitChurnLimit config t = .ok later ∧ rate.toNat ≤ later.toNat := by
+    (computed : exitChurnLimitAtFork config s = .ok rate) :
+    ∃ later : Gwei, exitChurnLimitAtFork config t = .ok later ∧ rate.toNat ≤ later.toNat := by
   by_cases late : .glamsterdam ≤ f
   · -- Both forks are from Gloas, so both churns read the same total by the same rule.
     have targetLate : .glamsterdam ≤ h := Nat.le_trans late forks
     refine ⟨rate, ?_, Nat.le_refl _⟩
     rw [← computed]
-    simp only [exitChurnLimit, late, targetLate, ↓reduceIte, getExitChurnLimit, total]
+    simp only [exitChurnLimitAtFork, late, targetLate, ↓reduceIte, getExitChurnLimit, total]
   by_cases targetLate : .glamsterdam ≤ h
   · -- The Electra churn is at most its uncapped form, whose quotient is the larger one.
     have ordered := order (Nat.lt_of_not_ge late) targetLate
-    simp only [exitChurnLimit, late, ↓reduceIte, getActivationExitChurnLimit, bind_ok_iff,
+    simp only [exitChurnLimitAtFork, late, ↓reduceIte, getActivationExitChurnLimit, bind_ok_iff,
       pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨whole, wholeOk, rfl⟩ := computed
     obtain ⟨sum, sumOk, -, rfl⟩ := getBalanceChurnLimit_ok_iff.mp wholeOk
     refine ⟨roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
       (sum / config.CHURN_LIMIT_QUOTIENT_GLOAS)), ?_, ?_⟩
-    · simp only [exitChurnLimit, targetLate, ↓reduceIte]
+    · simp only [exitChurnLimitAtFork, targetLate, ↓reduceIte]
       exact getExitChurnLimit_ok_iff.mpr ⟨sum, total.trans sumOk, ordered.exitQuotient, rfl⟩
     · rw [UInt64.toNat_min, toNat_roundToIncrement, toNat_roundToIncrement, UInt64.toNat_max,
         UInt64.toNat_max, UInt64.toNat_div, UInt64.toNat_div]
@@ -376,7 +453,7 @@ theorem exitChurnLimit_le_of_forks {f h : Fork} {s : BeaconState preset f}
   · -- Both forks are before Gloas, so both churns read the same total by the same rule.
     refine ⟨rate, ?_, Nat.le_refl _⟩
     rw [← computed]
-    simp only [exitChurnLimit, late, targetLate, ↓reduceIte, getActivationExitChurnLimit,
+    simp only [exitChurnLimitAtFork, late, targetLate, ↓reduceIte, getActivationExitChurnLimit,
       getBalanceChurnLimit, total]
 
 /-- The consolidation churn of a total does not drop at a later fork.
@@ -480,7 +557,7 @@ private theorem carry_window_le {epoch start carry rate : Nat} (high : Nat)
 private structure InitializedDepartureQueues (s : ForkedBeaconState preset)
     (electra : .pectra ≤ s.fork) : Prop where
   exitLater : (getCurrentEpoch s.state).toNat < (s.state.earliestExitEpoch electra).toNat
-  exitCarry : ∃ rate : Gwei, exitChurnLimit config s.state = .ok rate ∧
+  exitCarry : ∃ rate : Gwei, exitChurnLimitAtFork config s.state = .ok rate ∧
     (s.state.exitBalanceToConsume electra).toNat ≤ rate.toNat
   consolidationLater :
     (getCurrentEpoch s.state).toNat < (s.state.earliestConsolidationEpoch electra).toNat
@@ -524,7 +601,7 @@ private theorem initialized_upgrades {s t : ForkedBeaconState preset}
   -- The churns read the same total, and do not drop at the later fork.
   obtain ⟨exitRate, exitOk, exitFits⟩ := initial.exitCarry
   obtain ⟨exitLater, exitLaterOk, exitGrows⟩ :=
-    exitChurnLimit_le_of_forks forks (fun _ gloas => order gloas) total exitOk
+    exitChurnLimitAtFork_le_of_forks forks (fun _ gloas => order gloas) total exitOk
   obtain ⟨consolidationRate, consolidationOk, consolidationFits⟩ := initial.consolidationCarry
   obtain ⟨consolidationLater, consolidationLaterOk, consolidationGrows⟩ :=
     consolidationChurnLimit_le_of_forks forks (fun _ gloas => order gloas) total consolidationOk
@@ -586,7 +663,7 @@ private theorem initialized_charges_le_window {v y : ForkedBeaconState preset}
       post.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       post.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       post.Contains step → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
@@ -634,7 +711,7 @@ private theorem upgrades_electra_epoch {s t : ForkedBeaconState preset}
       all_goals try contradiction
       all_goals (obtain ⟨_, _, rfl⟩ := nextOk)
       all_goals try (exact False.elim (of_decide_eq_false rfl electra))
-      simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
+      simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true,
         beq_iff_eq] at due
       have scheduled : getCurrentEpoch state = config.ELECTRA_FORK_EPOCH := by
         exact due.2
@@ -677,7 +754,7 @@ theorem queueCarry_le_of_run {g x y : ForkedBeaconState preset}
         obtain ⟨called, present, rfl⟩ := List.mem_map.mp member
         exact exitRates called present)
     obtain ⟨rate, rateOk, fits⟩ := initial.exitCarry
-    have start := fits.trans (exitChurnLimit_le_cap vEarly rateOk)
+    have start := fits.trans (exitChurnLimitAtFork_le_cap vEarly rateOk)
     omega
   · obtain ⟨-, consolidations, -, -, -, consolidationTrace, -, consolidationRates, -⟩ :=
       run_indexedTrace_sites tail electra early targetElectra cap rates
@@ -732,7 +809,7 @@ theorem queueCarry_le_of_tail {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ site ∈ tail.consolidationSites,
       ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
         getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap) :
@@ -775,10 +852,10 @@ private theorem upgrades_gloas_slot {s t : ForkedBeaconState preset}
     have nextAfter : .glamsterdam ≤ next.val.fork := Nat.le_of_not_lt nextBefore
     obtain ⟨fork, state⟩ := s
     cases fork
-    all_goals simp only [Config.nextFork, Option.map_some, Option.map_none, reduceCtorEq,
+    all_goals simp only [Config.nextConsensusFork, Option.map_some, Option.map_none, reduceCtorEq,
       Option.some.injEq] at named
     case fusaka =>
-      simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
+      simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true,
         beq_iff_eq] at due
       obtain ⟨first, scheduled⟩ := due
       refine ⟨?_, ?_⟩
@@ -848,7 +925,7 @@ private theorem crossing_charges_split {g x y : ForkedBeaconState preset}
       tail.Contains step → u.fork < .pectra → activeCount u.state ≤ countBound)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap)
@@ -922,7 +999,7 @@ theorem departure_charges_le_window_from_cap {g x y : ForkedBeaconState preset}
     -- From Electra, the exit churn where each step starts is at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     -- From Electra, the consolidation churn where each step starts is at most `consolidationCap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
@@ -1058,7 +1135,7 @@ theorem departure_charges_le_window_from {g x y : ForkedBeaconState preset}
     counted
     (fun {_ _} _ contained _ _ computed =>
       let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
-      exitChurnLimit_le_cap uEarly computed)
+      exitChurnLimitAtFork_le_cap uEarly computed)
     rates (fun _ gloas => absurd early (Nat.not_lt_of_le gloas))
 
 /-- Before Gloas, the departure charges of a run fit the queue capacity of a window of epochs.
@@ -1136,6 +1213,251 @@ theorem departure_charges_le_window {g x y : ForkedBeaconState preset}
   have consolidations := Nat.mul_le_mul_right consolidationCap
     (horizon (max (consolidationQueueStart x) config.ELECTRA_FORK_EPOCH.toNat))
   rw [Nat.mul_add (high + 2 - (getCurrentEpoch x.state).toNat) (_ + _), Nat.mul_add]
+  omega
+
+/-! ## The stake that leaves at one epoch -/
+
+/-- Every charge of a run from a state reached from genesis is at most the Electra cap.
+
+The preset must order its caps. -/
+theorem _root_.EthLib.Consensus.Run.departureCharge_amount_le {g w x : ForkedBeaconState preset}
+    (suffix : Run config checks w x) (shared : Run config checks g w)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset) :
+    ∀ c ∈ suffix.departureCharges, c.amount ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  induction suffix with
+  | nil => simp [Run.departureCharges]
+  | @snoc middle last pre step ih =>
+    intro charge member
+    rcases List.mem_append.mp member with earlier | latest
+    · exact ih charge earlier
+    · obtain ⟨⟨old, i⟩, present, added⟩ := List.mem_filterMap.mp latest
+      dsimp only at added
+      split at added
+      · cases added
+      · split at added
+        · cases Option.some.inj added
+          have found : middle.state.validators.data[i]? = some old := by
+            simpa only [Array.getElem?_toList] using List.mem_zipIdx_iff_getElem?.mp present
+          -- The charge is an effective balance of a state reached from genesis.
+          have capped := UInt64.le_iff_toNat_le.mp ((shared.append pre).effectiveBalance_capped
+            genesis caps old (Array.mem_of_getElem? found))
+          have largest := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset
+            middle.fork old
+          have activation := UInt64.le_iff_toNat_le.mp caps.activation
+          have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
+          unfold Preset.largestEffectiveBalance at largest
+          dsimp only
+          omega
+        · cases added
+
+/-- How far the effective balances that a run charges at the chosen exit epochs rise by its end.
+
+Each term is the effective balance at the end less the charge, and a fall counts as zero. -/
+def _root_.EthLib.Consensus.Run.departureRise {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (keep : Nat → Prop) [DecidablePred keep] : Nat :=
+  ((tail.departureCharges.filter fun c => keep c.epoch).map fun c =>
+    effectiveAt y c.index - c.amount).sum
+
+/-- A charged effective balance rises by at most its balance above the charge and its increases.
+
+The balance is read at the start of the run, and the increases along the whole run. -/
+theorem departureRise_charge_le {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (charge : DepartureCharge)
+    (member : charge ∈ tail.departureCharges) :
+    effectiveAt y charge.index - charge.amount ≤
+      (actualBalanceAt x charge.index - charge.amount) +
+        pathCredits charge.index tail.balancePath := by
+  -- The step that assigns the exit splits the run, and reads the charge before it.
+  obtain ⟨a, b, pre, step, post, split, v, -, atA, -, -, -, amount, -⟩ :=
+    tail.departure_charge_site charge member
+  have whole : pre.append ((Run.nil.snoc step).append post) = tail := by
+    rw [Run.append_assoc]
+    exact split
+  -- From the step on, the effective balance rises by its excess balance and the increases.
+  have gain := effective_gain_from_balance ((Run.nil.snoc step).append post) charge.index
+    (Array.getElem?_eq_some_iff.mp atA).1
+  have charged : effectiveAt a charge.index = charge.amount := by
+    simp only [effectiveAt, atA, Option.map_some, Option.getD_some, amount]
+  -- Up to the step, the balance rises by at most the increases.
+  have grown := balance_le_pathCredits charge.index pre.balancePath x a
+    (Run.balancePath_ends pre).1 (Run.balancePath_ends pre).2
+  have credits := Run.pathCredits_append pre ((Run.nil.snoc step).append post) charge.index
+  rw [whole] at credits
+  omega
+
+/-- The charged effective balances rise by at most their excess balances and increases.
+
+Each balance is read at the start of the run, and the increases along the whole run. -/
+theorem _root_.EthLib.Consensus.Run.departureRise_le_credits {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (keep : Nat → Prop) [DecidablePred keep] :
+    tail.departureRise keep ≤ ((tail.departureCharges.filter fun c => keep c.epoch).map fun c =>
+      (actualBalanceAt x c.index - c.amount) + pathCredits c.index tail.balancePath).sum :=
+  List.sum_le_sum fun c member =>
+    departureRise_charge_le tail c (List.mem_filter.mp member).1
+
+/-- After a state reached from genesis, the charged effective balances also stay within their caps.
+
+Each charge rises by at most its cap at the end less the charge, and its excess and increases. -/
+theorem _root_.EthLib.Consensus.Run.departureRise_le {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (tail : Run config checks x y) (keep : Nat → Prop)
+    [DecidablePred keep] :
+    tail.departureRise keep ≤ ((tail.departureCharges.filter fun c => keep c.epoch).map fun c =>
+      min ((((y.state.validators.data[c.index]?).map fun v =>
+          (withdrawalMaxEffectiveBalance preset y.fork v).toNat).getD 0) - c.amount)
+        ((actualBalanceAt x c.index - c.amount) + pathCredits c.index tail.balancePath)).sum := by
+  refine List.sum_le_sum fun c member => le_min ?_
+    (departureRise_charge_le tail c (List.mem_filter.mp member).1)
+  -- Every effective balance of a state reached from genesis is at most its cap.
+  cases found : y.state.validators.data[c.index]? with
+  | none => simp [effectiveAt, found]
+  | some v =>
+    have capped := UInt64.le_iff_toNat_le.mp ((shared.append tail).effectiveBalance_capped
+      genesis caps v (Array.mem_of_getElem? found))
+    simp only [effectiveAt, found, Option.map_some, Option.getD_some]
+    omega
+
+/-- How far the effective balances at the start exceed the charges at the chosen exit epochs.
+
+Each term is the effective balance at the start less the charge, and a rise counts as zero.
+
+The charge is the effective balance before the step that assigns the exit. -/
+def _root_.EthLib.Consensus.Run.departureDrop {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (keep : Nat → Prop) [DecidablePred keep] : Nat :=
+  ((tail.departureCharges.filter fun c => keep c.epoch).map fun c =>
+    effectiveAt x c.index - c.amount).sum
+
+/-- Before Gloas, validators that a run sends to chosen exit epochs weigh at most its charges there.
+
+Any weight is allowed, so each charged validator also adds how far its weight exceeds its charge. -/
+theorem _root_.EthLib.Consensus.Run.chargedExitStake_le {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    (keep : Nat → Prop) [DecidablePred keep] (weight : Nat → Nat)
+    (members : Finset ValidatorIndex)
+    -- Each member exits at a chosen epoch at the end of the run, and at none chosen at the start.
+    (charged : ∀ i ∈ members, (∃ v, y.state.validators.data[i.toNat]? = some v ∧
+        v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ keep v.exitEpoch.toNat) ∧
+      ¬∃ old, x.state.validators.data[i.toNat]? = some old ∧ keep old.exitEpoch.toNat) :
+    Models.stake (fun i => weight i.toNat) members ≤
+      ((tail.departureCharges.filter fun c => keep c.epoch).map (·.amount)).sum +
+      ((tail.departureCharges.filter fun c => keep c.epoch).map fun c =>
+        weight c.index - c.amount).sum := by
+  classical
+  let chosen := tail.departureCharges.filter fun c => keep c.epoch
+  -- Every member has a charge at a chosen epoch, with its own position.
+  have covered : ∀ i ∈ members, i.toNat ∈ (chosen.map (·.index)).toFinset := by
+    intro i member
+    obtain ⟨⟨v, found, assigned, kept⟩, fresh⟩ := charged i member
+    rcases tail.departure_origin_of_lt_glamsterdam early i.toNat v found assigned with
+      ⟨old, oldFound, same⟩ | ⟨charge, present, index, chargeEpoch⟩
+    · exact absurd ⟨old, oldFound, by rw [same]; exact kept⟩ fresh
+    · simp only [List.mem_toFinset, List.mem_map]
+      exact ⟨charge, List.mem_filter.mpr ⟨present, by simp [chargeEpoch, kept]⟩, index⟩
+  -- A run charges each position once, so the charged positions sum without repeats.
+  have unique : (chosen.map (·.index)).Nodup :=
+    (departureCharges_run_indices tail).sublist (List.Sublist.map _ List.filter_sublist)
+  unfold Models.stake
+  rw [← Finset.sum_image (f := weight) (fun _ _ _ _ same => UInt64.toNat_inj.mp same)]
+  calc
+    _ ≤ ∑ n ∈ (chosen.map (·.index)).toFinset, weight n :=
+      Finset.sum_le_sum_of_subset (fun n member => by
+        obtain ⟨i, inside, rfl⟩ := Finset.mem_image.mp member
+        exact covered i inside)
+    _ = (chosen.map fun c => weight c.index).sum := by
+      rw [List.sum_toFinset _ unique, List.map_map]
+      rfl
+    -- Each charged weight is its charge plus its excess.
+    _ ≤ (chosen.map (·.amount)).sum + (chosen.map fun c => weight c.index - c.amount).sum := by
+      rw [← List.sum_map_add]
+      exact List.sum_le_sum fun c _ => by omega
+
+/-- Before Gloas, take validators that exit at one epoch at the end of a run.
+
+Their stake at the end is at most that of those already exiting there at the start.
+
+The charges and the rise at that epoch make up the rest. -/
+theorem _root_.EthLib.Consensus.Run.exitingStake_le {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam) (target : Nat)
+    (exiting : Finset ValidatorIndex)
+    -- Each member exits at the epoch at the end of the run.
+    (exits : ∀ i ∈ exiting, ∃ v, y.state.validators.data[i.toNat]? = some v ∧
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.exitEpoch.toNat = target) :
+    Models.stake (fun i => balanceAt y.state i.toNat) exiting ≤
+      -- The members that already exit at the epoch at the start.
+      Models.stake (fun i => balanceAt y.state i.toNat) (exiting.filter fun i =>
+        ∃ old, x.state.validators.data[i.toNat]? = some old ∧ old.exitEpoch.toNat = target) +
+      -- The charges of the run at the epoch.
+      ((tail.departureCharges.filter fun c => c.epoch = target).map (·.amount)).sum +
+      -- The rise of the charged effective balances.
+      tail.departureRise (· = target) := by
+  classical
+  let weight := fun i : ValidatorIndex => balanceAt y.state i.toNat
+  let inherited := exiting.filter fun i =>
+    ∃ old, x.state.validators.data[i.toNat]? = some old ∧ old.exitEpoch.toNat = target
+  -- The other members are charged at the epoch; the two reads of an effective balance agree.
+  have others : Models.stake weight (exiting \ inherited) ≤
+      ((tail.departureCharges.filter fun c => c.epoch = target).map (·.amount)).sum +
+        tail.departureRise (· = target) :=
+    tail.chargedExitStake_le early (· = target) (balanceAt y.state) _ fun i member => by
+      simp only [Finset.mem_sdiff, inherited, Finset.mem_filter, not_and] at member
+      exact ⟨exits i member.1, member.2 member.1⟩
+  have parts := Models.stake_add_stake_sdiff (w := weight) inherited exiting
+  rw [Finset.sdiff_eq_empty_iff_subset.mpr (Finset.filter_subset _ _), Models.stake_empty]
+    at parts
+  change Models.stake weight exiting ≤ Models.stake weight inherited + _ + _
+  omega
+
+/-- Before Gloas, a run from Electra bounds the stake behind the churn term at its end.
+
+It is the stake of the validators active in the previous epoch and not in the current one.
+
+Each charge of the run must be at most `big`. -/
+theorem churnTerm_le {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (electra : .pectra ≤ x.fork) (early : y.fork < .glamsterdam)
+    -- An epoch has at least two slots, so the current epoch is not the far future.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (cap big : Nat)
+    -- The consolidation churn where each site of the run reads it is at most `cap`.
+    (rates : ∀ site ∈ tail.consolidationSites,
+      ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
+        getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap)
+    (bounded : ∀ charge ∈ tail.departureCharges, charge.amount ≤ big) :
+    Models.stake (fun i => balanceAt y.state i.toNat)
+        ((getActiveValidatorIndices y.state (getPreviousEpoch y.state)).toFinset \
+          (getActiveValidatorIndices y.state (getCurrentEpoch y.state)).toFinset) ≤
+      -- The validators that already exit at the current epoch at the start of the run.
+      Models.stake (fun i => balanceAt y.state i.toNat)
+        (((getActiveValidatorIndices y.state (getPreviousEpoch y.state)).toFinset \
+          (getActiveValidatorIndices y.state (getCurrentEpoch y.state)).toFinset).filter
+            fun i => ∃ old, x.state.validators.data[i.toNat]? = some old ∧
+              old.exitEpoch.toNat = (getCurrentEpoch y.state).toNat) +
+      -- One exit churn and one straddling call, the exit churn left at that epoch, or nothing.
+      (if (x.state.earliestExitEpoch electra).toNat < (getCurrentEpoch y.state).toNat then
+          config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat + big
+        else if (x.state.earliestExitEpoch electra).toNat = (getCurrentEpoch y.state).toNat then
+          (x.state.exitBalanceToConsume electra).toNat else 0) +
+      -- The same for the consolidation queue, with its churn at most `cap`.
+      (if (x.state.earliestConsolidationEpoch electra).toNat < (getCurrentEpoch y.state).toNat
+          then cap + big
+        else if (x.state.earliestConsolidationEpoch electra).toNat =
+            (getCurrentEpoch y.state).toNat then
+          (x.state.consolidationBalanceToConsume electra).toNat else 0) +
+      -- The rise of the effective balances charged at that epoch.
+      tail.departureRise (· = (getCurrentEpoch y.state).toNat) := by
+  -- Each validator of the term exits at the current epoch.
+  have stake := tail.exitingStake_le early (getCurrentEpoch y.state).toNat _ fun i member => by
+    obtain ⟨v, found, exit⟩ :=
+      exists_exitEpoch_eq_of_mem_sdiff_active (y.state.validators.size_le early) member
+    exact ⟨v, found, exit ▸ getCurrentEpoch_ne_farFuture twoSlots y.state, by rw [exit]⟩
+  -- Before Gloas the exit churn is at most its cap, and every registry position fits 64 bits.
+  have charges := departure_charges_at_epoch_le tail electra (getCurrentEpoch y.state).toNat cap
+    config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat big
+    (fun {u _} _ contained =>
+      let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
+      BeaconState.RegistryWithinLimit.indexable (u.state.validators.size_le uEarly))
+    (fun {u _} _ contained =>
+      let ⟨_, _, _, uEarly, _⟩ := Apriori.Internal.Run.contains_step_facts contained early
+      ExitRateBelow.of_max uEarly u.state) rates bounded
   omega
 
 end EthLib.Consensus.DirectSafety

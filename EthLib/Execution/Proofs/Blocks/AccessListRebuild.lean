@@ -178,20 +178,20 @@ private theorem applyTransactions_tracks {env : BlockEnvironment fork} {P : Bloc
   | tx :: l, m, before, out, hP, hindex, hlength, hfold => by
     rw [List.zipIdx_cons, List.foldlM_cons, bind_ok_iff] at hfold
     obtain ⟨next, hnext, hrest⟩ := hfold
-    obtain ⟨included, run, hIncluded, hRun, -, -, hJoin⟩ := applyTransaction_eq_ok hnext
+    obtain ⟨txRun, rfl⟩ := applyTransaction_steps hnext
     have hm : m + 1 < 2 ^ 32 := by simp only [List.length_cons] at hlength; omega
     have hlt : before.body.builder.index < UInt32.ofNat (m + 1) := by
       rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' hm]
       omega
     obtain ⟨h₁, h₂, h₃, h₄⟩ :=
       BodyState.join_keeps (body := before.body.beginIndex (m + 1))
-        (hkeep.transaction _ _ _ _ _ hP hIncluded hRun) hJoin
-    have hnext : next.body.builder.index.toNat ≤ m + 1 := by
+        (hkeep.transaction _ _ _ _ _ hP txRun.includedOk txRun.outOk) txRun.bodyOk
+    have hnext : txRun.result.body.builder.index.toNat ≤ m + 1 := by
       rw [h₄]
       show (UInt32.ofNat (m + 1)).toNat ≤ m + 1
       rw [UInt32.toNat_ofNat_of_lt' hm]
       exact Nat.le_refl _
-    obtain ⟨r₁, r₂, r₃, r₄⟩ := applyTransactions_tracks hkeep l (m + 1) next out h₁ hnext
+    obtain ⟨r₁, r₂, r₃, r₄⟩ := applyTransactions_tracks hkeep l (m + 1) _ out h₁ hnext
       (by simp only [List.length_cons] at hlength; omega) hrest
     simp only [List.length_cons]
     exact ⟨r₁, h₂.trans r₂, fun hwipes h =>
@@ -223,14 +223,14 @@ private theorem readRequests_tracks {env : BlockEnvironment fork} {P : BlockStat
 /-- A block state reads each account and word as it did after a step that wrote nothing.
 
 It keeps each wipe too. -/
-private theorem onBlock_pure {block block' : BlockState}
-    (h : onBlock block (fun tx => .ok tx) = .ok block') :
+private theorem runAsTransaction_pure {block block' : BlockState}
+    (h : runAsTransaction block (fun tx => .ok tx) = .ok block') :
     (∀ address, (TransactionState.ofBlock block').getAccount address =
       (TransactionState.ofBlock block).getAccount address) ∧
     (∀ address key, (TransactionState.ofBlock block').getStorage address key =
       (TransactionState.ofBlock block).getStorage address key) ∧
     ClearsLe block block' := by
-  obtain ⟨tx, htx, rfl⟩ := onBlock_eq_ok h
+  obtain ⟨tx, htx, rfl⟩ := runAsTransaction_eq_ok h
   cases htx
   exact ⟨State.TransactionState.getAccount_ofBlock_incorporateTxIntoBlock _,
     State.TransactionState.getStorage_incorporateTxIntoBlock _,
@@ -300,7 +300,7 @@ theorem applyBody_tracks {config : ChainConfig} {env : BlockEnvironment fork}
   -- From Paris the rewards write nothing.
   have hRewards := run.rewardedOk
   simp only [payRewards_of_paris_le hParis] at hRewards
-  obtain ⟨hacc, hsto, hclears⟩ := onBlock_pure hRewards
+  obtain ⟨hacc, hsto, hclears⟩ := runAsTransaction_pure hRewards
   -- Each block state of the body has its wipes among those at the end, which `W` allows.
   have w₄ : WipesIn W run.requested.block := WipesIn.of_clearsLe hwipes hclears
   have w₃ : WipesIn W run.withdrawn.block := w₄.of_clearsLe hR.1

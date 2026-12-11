@@ -201,16 +201,16 @@ theorem onTickPerSlot_ordered {timeMs : UInt64} (ordered : store.EpochsOrdered)
   · exact updateCheckpoints_ordered ordered ordered.2
 
 /-- The catch-up loop keeps the checkpoints ordered. -/
-theorem catchUp_ordered {tickSlot : Slot} {start : Store preset fork}
-    (ordered : start.EpochsOrdered) (caught : catchUp config start tickSlot = .ok after) :
+theorem tickToSlot_ordered {tickSlot : Slot} {start : Store preset fork}
+    (ordered : start.EpochsOrdered) (caught : tickToSlot config start tickSlot = .ok after) :
     after.EpochsOrdered :=
-  catchUp_preserves (fun ordered tick => onTickPerSlot_ordered ordered tick) ordered caught
+  tickToSlot_preserves (fun ordered tick => onTickPerSlot_ordered ordered tick) ordered caught
 
 /-- A tick keeps the checkpoints ordered. -/
 theorem onTick_ordered {timeMs : UInt64} (ordered : store.EpochsOrdered)
     (ticked : store.onTick config timeMs = .ok after) : after.EpochsOrdered := by
   obtain ⟨_, caught, -, caughtUp, ticked⟩ := onTick_ok ticked
-  exact onTickPerSlot_ordered (catchUp_ordered ordered caughtUp) ticked
+  exact onTickPerSlot_ordered (tickToSlot_ordered ordered caughtUp) ticked
 
 /-- An attestation keeps the checkpoints. -/
 theorem onAttestation_ordered {checks : SignatureChecks} {attestation : Attestation preset fork}
@@ -388,11 +388,11 @@ private theorem onTickPerSlot_checkpointStates_latestMessages {timeMs : UInt64}
       · exact ⟨rfl, rfl⟩
 
 /-- The catch-up loop keeps the states of the checkpoints and the latest votes. -/
-private theorem catchUp_checkpointStates_latestMessages {tickSlot : Slot}
-    {start : Store preset fork} (caught : catchUp config start tickSlot = .ok after) :
+private theorem tickToSlot_checkpointStates_latestMessages {tickSlot : Slot}
+    {start : Store preset fork} (caught : tickToSlot config start tickSlot = .ok after) :
     after.checkpointStates = start.checkpointStates ∧
       after.latestMessages = start.latestMessages :=
-  catchUp_preserves (P := fun s => s.checkpointStates = start.checkpointStates ∧
+  tickToSlot_preserves (P := fun s => s.checkpointStates = start.checkpointStates ∧
       s.latestMessages = start.latestMessages)
     (fun same tick => by
       have step := onTickPerSlot_checkpointStates_latestMessages tick
@@ -406,7 +406,7 @@ theorem onTick_checkpointStates_latestMessages {timeMs : UInt64}
       after.latestMessages = store.latestMessages := by
   obtain ⟨_, caught, -, caughtUp, ticked⟩ := onTick_ok ticked
   have step := onTickPerSlot_checkpointStates_latestMessages ticked
-  have rest := catchUp_checkpointStates_latestMessages caughtUp
+  have rest := tickToSlot_checkpointStates_latestMessages caughtUp
   exact ⟨step.1.trans rest.1, step.2.trans rest.2⟩
 
 /-- An attester slashing keeps the states of the checkpoints and the latest votes. -/
@@ -633,7 +633,7 @@ theorem onTick_unrealizedJustifiedCheckpoint {s t : Store preset fork} {time : U
     · exact first.2
     · exact .inr first.1
   obtain ⟨_, _, -, caughtUp, ticked⟩ := Store.onTick_ok ticked
-  have caught := Store.catchUp_preserves (P := fun c =>
+  have caught := Store.tickToSlot_preserves (P := fun c =>
       c.unrealizedJustifiedCheckpoint = s.unrealizedJustifiedCheckpoint ∧
         (c.justifiedCheckpoint = s.justifiedCheckpoint ∨
           c.justifiedCheckpoint = s.unrealizedJustifiedCheckpoint))
@@ -654,14 +654,14 @@ theorem onTick_slot_induction (P : Store preset fork → Slot → Prop)
     (tick : s.onTick config time = .ok t) :
     ∃ current, t.getCurrentSlot config = .ok current ∧ old ≤ current ∧ P t current := by
   -- The catch-up loop ticks once for each slot up to the target.
-  have catchUp : ∀ {s t : Store preset fork} {old target : Slot},
+  have tickToSlot : ∀ {s t : Store preset fork} {old target : Slot},
       s.getCurrentSlot config = .ok old → old ≤ target → P s old →
-      Store.catchUp config s target = .ok t →
+      Store.tickToSlot config s target = .ok t →
       t.getCurrentSlot config = .ok target ∧ P t target := by
     intro s t old target oldOk le holds caught
-    induction s using Store.catchUp.induct config target generalizing old with
+    induction s using Store.tickToSlot.induct config target generalizing old with
     | case1 s ih =>
-      rw [Store.catchUp.eq_1, bind_ok_iff] at caught
+      rw [Store.tickToSlot.eq_1, bind_ok_iff] at caught
       obtain ⟨current, currentOk, caught⟩ := caught
       rw [oldOk, Except.ok.injEq] at currentOk
       subst current
@@ -695,7 +695,7 @@ theorem onTick_slot_induction (P : Store preset fork → Slot → Prop)
   have low : old ≤ target := computeSlotAtTimeMs_mono forward
     (mapError_ok_iff.mp oldOk) (mapError_ok_iff.mp targetOk)
   have targetFinal := finalSlot.trans targetOk
-  obtain ⟨caughtSlot, caughtHolds⟩ := catchUp oldOk low holds caughtOk
+  obtain ⟨caughtSlot, caughtHolds⟩ := tickToSlot oldOk low holds caughtOk
   exact ⟨target, targetFinal, low,
     step caughtSlot targetFinal (UInt64.le_refl _) (by omega) caughtHolds tick⟩
 
@@ -1028,12 +1028,12 @@ theorem Store.Reachable.ordered_finalized (anchor : Invariant anchorState)
         state.finalizedCheckpoint.epoch ≤ store.finalizedCheckpoint.epoch := by
   induction reachable with
   | anchor made =>
-    obtain ⟨anchorRoot, -, -, -, justified, finalized, unrealizedJustified,
-      unrealizedFinalized⟩ := getForkchoiceStore_anchor made
+    obtain ⟨anchorRun⟩ := getForkchoiceStore_ok made
     obtain ⟨root, -, -, states⟩ := getForkchoiceStore_maps made
     refine ⟨⟨?_, ?_⟩, ?_⟩
     · unfold Store.EpochsOrdered
-      rw [justified, finalized, unrealizedJustified, unrealizedFinalized]
+      rw [anchorRun.justifiedCheckpointOk, anchorRun.finalizedCheckpointOk,
+        anchorRun.unrealizedJustifiedCheckpointOk, anchorRun.unrealizedFinalizedCheckpointOk]
       exact ⟨UInt64.le_refl _, UInt64.le_refl _⟩
     · intro blockRoot state found
       rw [states, Std.TreeMap.getElem?_insert] at found
@@ -1045,7 +1045,7 @@ theorem Store.Reachable.ordered_finalized (anchor : Invariant anchorState)
       rw [states, Std.TreeMap.getElem?_insert] at found
       split at found
       · cases found
-        rw [finalized]
+        rw [anchorRun.finalizedCheckpointOk]
         exact UInt64.le_trans (Store.finalized_le_currentJustified anchor.ordered)
           (UInt64.le_trans anchor.settled (getPreviousEpoch_le _))
       · simp at found
@@ -1159,12 +1159,12 @@ theorem Store.Reachable.justified_le_of_blockState (anchor : Invariant anchorSta
     induction reachable with
     | anchor made =>
       obtain ⟨anchorRoot, _, _, states⟩ := getForkchoiceStore_maps made
-      obtain ⟨_, _, _, _, justified, _⟩ := getForkchoiceStore_anchor made
+      obtain ⟨anchorRun⟩ := getForkchoiceStore_ok made
       intro r s found
       rw [states, getElem?_insert_root] at found
       split at found
       · cases Option.some.inj found
-        rw [justified]
+        rw [anchorRun.justifiedCheckpointOk]
         exact UInt64.le_trans anchor.settled (getPreviousEpoch_le _)
       · simp at found
     | @block before after checks sources signed _ added ih =>
@@ -1219,14 +1219,15 @@ private theorem Store.ForwardReachable.adoption (anchor : Invariant anchorState)
   | anchor made =>
     refine ⟨anchorState.slot, getCurrentSlot_getForkchoiceStore slots made, ?_⟩
     obtain ⟨_, _, _, states⟩ := getForkchoiceStore_maps made
-    obtain ⟨_, _, _, _, justified, _, pending, _⟩ := getForkchoiceStore_anchor made
+    obtain ⟨anchorRun⟩ := getForkchoiceStore_ok made
     intro root block state pulled _ held run
     rw [states, getElem?_insert_root] at held
     split at held
     · cases Option.some.inj held
       have bound := (processJustificationAndFinalization_invariant anchor.ordered anchor.settled
         run).2.2.1
-      exact ⟨pending ▸ bound, fun _ => justified ▸ bound⟩
+      exact ⟨anchorRun.unrealizedJustifiedCheckpointOk ▸ bound,
+        fun _ => anchorRun.justifiedCheckpointOk ▸ bound⟩
     · simp at held
   | tick _ le tick ih =>
     obtain ⟨old, clock, oldAdoption⟩ := ih

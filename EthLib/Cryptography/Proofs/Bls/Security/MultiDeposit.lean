@@ -81,12 +81,15 @@ def multiImpl (g₂ : G₂) (a : Fin n → F) (pks : Fin n → G₁) :
   | .inr (.inr (j, .inr d)) =>
       (multiDepSign g₂ a pks j d : StateT (MultiState n F G₁ D M) ProbComp G₂)
 
+/-- The deposit hash calls of verification, one for the pair of each listed key. -/
+def depQueries (l : List (G₁ × D × G₂)) : OracleComp (MultiSpec n M G₁ D G₂) (List G₂) :=
+  l.mapM fun k => query (spec := MultiSpec n M G₁ D G₂) (.inr (.inl (.inr (k.1, k.2.1))))
+
 /-- The adversary's run, then the deposit and message hash calls of verification. -/
 def multiRun (adversary : MultiAdversary n G₁ G₂ M D) (pks : Fin n → G₁) :
     OracleComp (MultiSpec n M G₁ D G₂) ((List (G₁ × D × G₂) × M × G₂) × G₂ × List G₂) := do
   let out ← adversary.main pks
-  let hs ← out.1.mapM fun k =>
-    query (spec := MultiSpec n M G₁ D G₂) (.inr (.inl (.inr (k.1, k.2.1))))
+  let hs ← depQueries out.1
   let h ← query (spec := MultiSpec n M G₁ D G₂) (.inr (.inl (.inl out.2.1)))
   return (out, h, hs)
 
@@ -248,7 +251,7 @@ private theorem run_guess (g₁ : G₁) (adversary : MultiAdversary n G₁ G₂ 
             (multiRun adversary (Function.update (fun j => b j • g₁) i pk)) := by
   simp only [run, MultiAdversary.guess, multiRun, bind_assoc, simulateQ_bind]
   refine bind_congr fun i => bind_congr fun b => bind_congr fun out => ?_
-  rw [simulateQ_mapM]
+  rw [depQueries, simulateQ_mapM]
   simp [guessImpl, simulateQ_pure]
 
 /-- Running the guess under secret `a` runs the `n`-key game and projects its state to `i`. -/
