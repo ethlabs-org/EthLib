@@ -130,32 +130,16 @@ private theorem mergeConsolidationRegistrations_forkVersions
       increaseBalance s i d = .ok t → t.forkVersions = s.forkVersions := fun computed => by
     obtain ⟨_, set⟩ := increaseBalance_ok computed
     exact setB set
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨epoch, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
-  have one : first.forkVersions = pre.forkVersions := by
-    refine foldlM_ok_invariant
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        bt.1.forkVersions = pre.forkVersions) ?_ (b := (pre, [])) rfl firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ kept step
-    unfold mergeConsolidationEntry at step
-    dsimp only at kept step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact kept
-      | exact (setV (by assumption)).trans ((setB (by assumption)).trans
-          ((incB (by assumption)).trans kept))
+  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  have one : first.forkVersions = pre.forkVersions :=
+    (applyUpgradeConsolidations_invariant (fun b => b.forkVersions = pre.forkVersions)
+      (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero _ set =>
+        (setV set).trans ((setB zero).trans ((incB inc).trans kept))) rfl firstFold).1
   have two : second.forkVersions = first.forkVersions := by
     refine foldlM_ok_invariant (fun b => b.forkVersions = first.forkVersions) ?_ rfl secondFold
     intro b target b' kept step
-    unfold setTargetEffectiveBalance at step
+    unfold settleConsolidationTarget at step
     repeat' first
       | (simp only [bind_ok_iff] at step)
       | (split at step)

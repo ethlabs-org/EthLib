@@ -1,7 +1,7 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-reftests` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-reftests` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
@@ -37,6 +37,15 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 `minimal/pq/operations/withdrawals/` pins `process_withdrawals` for an exited builder whose queue is longer than one payload.
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Over the three calls the builder is paid exactly its balance.
+
+`minimal/pq/fork/merge_consolidation_registrations/` pins `merge_consolidation_registrations`, the consolidation merge that `upgrade_to_pq` runs first (spec `3d396fa7aa211340a13948141768e13859c0d17e`, `fork.md` :79–212).
+The case `merge_retargets_pending_operations` holds the Heze `BeaconState` of the minimal preset before and after the merge, in plain SSZ, as `pre.ssz` and `post.ssz`.
+Its Heze state has compounding credentials at one address, and these registrations:
+
+- validator 1 holds a key and registers two consolidation entries, to 3 and then to 4, so the later entry replaces its target in place: 1 merges into 4, and 3 keeps its balance;
+- validator 2 consolidates into 1, which is found as a qualifying target before any balance moves; 1 moves first, so it ends exited with 2's balance and an effective balance from it;
+- validators 5 and 6 share a public key, and validator 7 names it, so 7 merges into 6, the last validator with the key;
+- the pending consolidations into 1, 2 and 3 and the pending partial withdrawals of 1, 7 and 3 move to 4, 1 and 3, and to 4, 6 and 3.
 
 `minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the signed object in `signed_<kind>.ssz`, both in plain SSZ, and the verdict of the check as `output` in `data.yaml`.
@@ -91,6 +100,7 @@ Each test also asserts the claim of its cases, so a run that writes them has che
 The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
 The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
+The merge case is written by `test_merge_retargets_pending_operations` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`
@@ -106,6 +116,8 @@ The two `fork_next_epoch_keeps_core` cases and the payload attestation and propo
 The three reward reference cases use `6a1619b433320f25002455f1b5e4faad15f01ecb`.
 The stored cap reference case uses `30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8`.
 The inactivity leak case is the unmodified reference output at `a04235c400846a5032011160afabd641892332a3`.
+
+The consolidation merge case uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
 
 The builder entry, exiting candidate, orbit scaling and two added upgrade cases use `bda788d4083c74cf06d86acf4c46eed105f319e9`.
 For orbit scaling, yield `pre` and `post` around the existing reward step without changing the assertions, then place the vector under `rewards_and_penalties`.

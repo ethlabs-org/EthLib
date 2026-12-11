@@ -225,7 +225,8 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (by rw [epoch]; exact nextRoom) fits ring (by rw [epoch]; exact drawable)
   refine ⟨mid, ?_⟩
   unfold upgradeToPq
-  simp only [mergeOk, liftAccessor, Except.mapError, bind, Except.bind, upgraded]
+  simp only [liftArith, Uint64.divChecked, slots, ite_false, mergeOk, liftAccessor,
+    Except.mapError, bind, Except.bind, upgraded]
 
 /-- With a seed lookahead of one epoch or more, the seed room of the upgrade's lookahead gives the
 seed room of the epoch after the upgrade. -/

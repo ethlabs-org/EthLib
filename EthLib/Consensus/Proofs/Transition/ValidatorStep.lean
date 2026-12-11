@@ -5173,41 +5173,28 @@ private theorem TargetsCompounding.set {b b' : BeaconState preset .hegota}
   · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, here] using there,
       compounding⟩
 
-/-- One source of the merge's first pass: with no exit before the merge, it exits at `e` with
-no effective balance, and its target is compounding. -/
+/-- One move of the merge: with no exit before the merge, the source exits at `e` with no
+effective balance, and the targets stay compounding. -/
 private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
-    {T : List (ValidatorIndex × ValidatorIndex)} {target source : ValidatorIndex} {d : Gwei}
-    {tv sv : Validator}
-    (held : MergeCapAt Q e pre b ∧ TargetsCompounding b (T.map (·.2)))
+    {ts : List ValidatorIndex} {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
+    (held : MergeCapAt Q e pre b ∧ TargetsCompounding b ts)
     (far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
       v.exitEpoch = FAR_FUTURE_EPOCH)
-    (targetRead : getValidator b target = .ok tv)
-    (compounding : hasCompoundingWithdrawalCredential tv = true)
-    (sourceRead : getValidator b source = .ok sv)
     (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (sourceRead : getValidator b2 source = .ok sv)
     (set : b2.setValidator source
       { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
-    MergeCapAt Q e pre b3 ∧
-      TargetsCompounding b3 ((T.filter (·.1 != source) ++ [(source, target)]).map (·.2)) := by
+    MergeCapAt Q e pre b3 ∧ TargetsCompounding b3 ts := by
   obtain ⟨insideT, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
   obtain ⟨insideS, rfl⟩ := setBalance_ok zero
   -- The balance writes keep the registry.
   have mid := held.1.of_validators
     (b' := (b.putBalance target.toNat insideT (b.balances.data[target.toNat] + d)).putBalance
       source.toNat insideS 0) rfl
-  have read := getValidator_eq_ok_iff.mp sourceRead
-  have tRead := getValidator_eq_ok_iff.mp targetRead
   have compoundingMid : TargetsCompounding
       ((b.putBalance target.toNat insideT (b.balances.data[target.toNat] + d)).putBalance
-        source.toNat insideS 0)
-      ((T.filter (·.1 != source) ++ [(source, target)]).map (·.2)) := by
-    intro t member
-    simp only [List.map_append, List.mem_append, List.map_cons, List.map_nil,
-      List.mem_singleton] at member
-    rcases member with old | rfl
-    · obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp old
-      exact held.2 _ (List.mem_map.mpr ⟨p, (List.mem_filter.mp pIn).1, rfl⟩)
-    · exact ⟨tv, tRead, compounding⟩
+        source.toNat insideS 0) ts := held.2
+  have read := getValidator_eq_ok_iff.mp sourceRead
   refine ⟨mid.set read (fun v found kept => ?_) set,
     compoundingMid.set read (by simp [hasCompoundingWithdrawalCredential]) set⟩
   obtain ⟨slashed, comp, -, creds, -⟩ := kept
@@ -5218,7 +5205,7 @@ increments, up to the PQ cap, and above the Electra cap it stores the PQ cap. -/
 private theorem mergeCap_target {Q : Prop} {e : Epoch} {pre b b' : BeaconState preset .hegota}
     {ts : List ValidatorIndex} {t : ValidatorIndex} (member : t ∈ ts)
     (held : MergeCapAt Q e pre b ∧ TargetsCompounding b ts)
-    (step : setTargetEffectiveBalance b t = .ok b') :
+    (step : settleConsolidationTarget b t = .ok b') :
     MergeCapAt Q e pre b' ∧ TargetsCompounding b' ts := by
   have capped (x : Gwei) : min x preset.MAX_EFFECTIVE_BALANCE_PQ ≤
       preset.MAX_EFFECTIVE_BALANCE_PQ := by
@@ -5226,7 +5213,7 @@ private theorem mergeCap_target {Q : Prop} {e : Epoch} {pre b b' : BeaconState p
     split
     · assumption
     · exact UInt64.le_refl _
-  unfold setTargetEffectiveBalance at step
+  unfold settleConsolidationTarget at step
   simp only [bind_ok_iff] at step
   obtain ⟨B, -, tv, tvOk, step⟩ := step
   have read := getValidator_eq_ok_iff.mp tvOk
@@ -5263,48 +5250,29 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     (registered : Q → RegisteredValidatorsEligible pre (by decide))
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeCapAt Q (getCurrentEpoch pre) pre merged := by
-  have epochOf := mergeConsolidationRegistrations_epoch ok
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨epoch, epochOk, ok⟩ := ok
-  have epochEq : epoch = getCurrentEpoch pre := by
-    simp only [liftArith, mapError_ok_iff, Uint64.divChecked] at epochOk
-    split at epochOk
-    · cases epochOk
-    · cases epochOk
-      rfl
-  subst epochEq
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
+  obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
   have one : MergeCapAt Q (getCurrentEpoch pre) pre first ∧
       TargetsCompounding first (targetOf.map (·.2)) := by
-    refine foldlM_ok_invariant_of_mem
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        MergeCapAt Q (getCurrentEpoch pre) pre bt.1 ∧ TargetsCompounding bt.1 (bt.2.map (·.2)))
-      ?_ (b := (pre, []))
+    refine (applyUpgradeConsolidations_invariant
+      (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b ∧
+        TargetsCompounding b (targetOf.map (·.2))) ?_
       ⟨⟨rfl, fun _ v found => ⟨v, found, rfl, rfl, .inl ⟨rfl, rfl⟩, .inl rfl, .inl rfl⟩⟩,
-        fun _ member => by simp at member⟩ firstFold
-    intro ⟨b, T⟩ r ⟨b', T'⟩ member held step
+        fun t member => by
+          obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp member
+          exact getConsolidationTargets_compounding targets p pIn⟩ firstFold).1
+    intro b source target d b1 b2 sv b' member _ held _ inc zero sourceRead set
     -- The source names itself by a registration, so it has no exit before the merge.
-    have far : Q → ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v →
+    obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
+    have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
         v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
-      obtain ⟨u, read, exit, -⟩ := (registered q).eligible r (Array.mem_toList_iff.mp member)
-      rw [found] at read
+      obtain ⟨u, read, exit, -⟩ :=
+        (registered q).eligible r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
+      dsimp only at named
+      rw [named, found] at read
       obtain rfl := Option.some.inj read
       exact exit
-    unfold mergeConsolidationEntry at step
-    dsimp only at held step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact held
-      | (refine mergeCap_source held far (by assumption) ?_ (by assumption) (by assumption)
-           (by assumption) (by assumption)
-         simp_all)
+    exact mergeCap_source held far inc zero sourceRead set
   have two : MergeCapAt Q (getCurrentEpoch pre) pre second ∧
       TargetsCompounding second (targetOf.map (·.2)).eraseDups :=
     foldlM_ok_invariant_of_mem

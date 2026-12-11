@@ -332,13 +332,16 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 /-- Upgrade a Heze state at the PQ boundary.
 
-It merges the consolidation entries into their targets (spec fa80959a1, fork.md :145–206).
+It merges the consolidation entries into their targets (spec 3d396fa7a, fork.md :188–212).
 
 Then it upgrades the merged state.
 
 From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
+  -- `epoch = heze.get_current_epoch(pre)` comes first (fork.md :499), and fails for
+  -- `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
+  let _ ← liftAccessor (liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH))
   let merged ← liftAccessor (mergeConsolidationRegistrations pre)
   upgradeToPqMerged config merged
 

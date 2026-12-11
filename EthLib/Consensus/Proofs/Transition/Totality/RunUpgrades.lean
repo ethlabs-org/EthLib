@@ -267,9 +267,9 @@ private theorem mergedEffective_le_balance (balance : Gwei) :
 
 /-- Setting a target's effective balance from its balance keeps each within its balance. -/
 private theorem setTarget_within {b b' : BeaconState preset .hegota} {target : ValidatorIndex}
-    (step : setTargetEffectiveBalance b target = .ok b') :
+    (step : settleConsolidationTarget b target = .ok b') :
     (EffectiveWithinBalances b → EffectiveWithinBalances b') ∧ b'.balances = b.balances := by
-  unfold setTargetEffectiveBalance at step
+  unfold settleConsolidationTarget at step
   simp only [bind_ok_iff] at step
   obtain ⟨balance, balanceOk, validator, -, step⟩ := step
   have readBalance := getBalance_eq_ok_iff.mp balanceOk
@@ -298,31 +298,17 @@ theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset 
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (EffectiveWithinBalances pre → EffectiveWithinBalances merged) ∧
       balanceSum merged ≤ balanceSum pre := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
+  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
   have one : (EffectiveWithinBalances pre → EffectiveWithinBalances first) ∧
-      balanceSum first ≤ balanceSum pre := by
-    refine foldlM_ok_invariant
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        (EffectiveWithinBalances pre → EffectiveWithinBalances bt.1) ∧
-          balanceSum bt.1 ≤ balanceSum pre) ?_ (b := (pre, [])) ⟨id, Nat.le_refl _⟩ firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ ⟨within, summed⟩ step
-    unfold mergeConsolidationEntry at step
-    dsimp only at within summed step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact ⟨within, summed⟩
-      | (have moved := mergeSource_within (by assumption) (by assumption) (by assumption)
-            (by assumption)
-         exact ⟨moved.1 ∘ within, moved.2.trans summed⟩)
+      balanceSum first ≤ balanceSum pre :=
+    (applyUpgradeConsolidations_invariant
+      (fun b => (EffectiveWithinBalances pre → EffectiveWithinBalances b) ∧
+        balanceSum b ≤ balanceSum pre)
+      (fun _ _ _ _ _ _ _ _ _ _ held balance inc zero _ set =>
+        have moved := mergeSource_within balance inc zero set
+        ⟨moved.1 ∘ held.1, moved.2.trans held.2⟩)
+      ⟨id, Nat.le_refl _⟩ firstFold).1
   have two := foldlM_ok_invariant
     (fun b => (EffectiveWithinBalances pre → EffectiveWithinBalances b) ∧
       balanceSum b = balanceSum first)

@@ -1627,12 +1627,12 @@ These revisions are not a single passing build.
 ### The upgrade merges consolidation entries first and restarts the departure queues
 
 `upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues`.
-- **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs fa80959a1 fork.md:145–206): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
+- **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs 3d396fa7a fork.md:79–212; [ported from fa80959a1](#the-consolidation-merge-finds-its-targets-before-any-move)): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
   - The target takes the source's balance, its effective balance is set from that balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and above `MAX_EFFECTIVE_BALANCE_ELECTRA` it stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum.
   - The source exits at the upgrade epoch with no balance and no effective balance.
   - Pending consolidations into a source and partial withdrawals of a source move to its target.
   - Every consolidation entry is removed, so each registration left holds a key.
-  - It fails where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read at entry), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
+  - It fails where the specification fails on a generic preset: `SLOTS_PER_EPOCH = 0` (the epoch, read when a source moves), `EFFECTIVE_BALANCE_INCREMENT = 0` (only when a target is rounded), and a maximum whose count of increments needs more than 16 bits (only when a maximum is stored). Mainnet and minimal reach none of them.
 - **The restart** (b002504af fork.md:341–347 and :384–385): both earliest epochs become `compute_activation_exit_epoch` of the upgrade epoch, and the two balances to consume become the exit and consolidation churn limits of the PQ state. Before, the Heze values were copied. **Superseded at 1747ff569:** the Heze values are copied again, and `restartDepartureQueues` is removed ([key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits)).
 - **Changed statements** (Proofs/Transition/UpgradePq; each now takes `merged` with `mergeConsolidationRegistrations pre = .ok merged`, which `upgradeToPq_merged` provides):
   - `upgradeToPq_validators`: `computeValidators … pre = .ok post.validators.data` becomes `computeValidators … merged = .ok post.validators.data`.
@@ -1645,7 +1645,7 @@ These revisions are not a single passing build.
     - the restart of the departure queues is a premise. On mainnet it cannot fail: the epoch would need to reach `2^64 − 5`, the churn quotients are `2^15` and `2^16`, and the attesting total is at most `2^14` records of 8,192 ETH, about `1.34 · 10^17` Gwei, below `2^64`.
   - `upgradeToPq_earliestConsolidationEpoch` (ConsolidationMono) no longer holds: the earliest consolidation epoch is reset, not copied. `upgradeToPq_departureQueues` states the new values.
   - `upgradeNext_supplyPotential_le` and `processUpgrades_supplyPotential_le` (Totality/PotentialUpgrades, #13 r814/r815) take `registered : RegisteredUnslashed pre`: the validator that each consolidation entry of a Heze state names as its source is unslashed. A key registration moves nothing, and a target may be slashed: its share gains at most the moved balance whatever its flag.
-    - **Without it the bound is false.** `mergeConsolidationEntry` has no slashed check. Take a slashed source S with balance `b` and a consolidation entry naming an unslashed key holder T. Before the upgrade, S's share of the supply potential is 0, since the slashings counted it. The merge moves `b` to T. T's share rises by at most `b`, and by exactly `b` when T's balance is at least its effective balance, as for L6's chosen target; so the potential can rise by up to `b`. L6 checked this in the kernel on a constructed Heze state: 32 ETH before the merge, 64 ETH after (#13/7571687151). That control separates the merge only; it does not show the state `Shaped`, the full upgrade succeeding, or the state reachable from genesis.
+    - **Without it the bound is false.** `getConsolidationTargets` has no slashed check. Take a slashed source S with balance `b` and a consolidation entry naming an unslashed key holder T. Before the upgrade, S's share of the supply potential is 0, since the slashings counted it. The merge moves `b` to T. T's share rises by at most `b`, and by exactly `b` when T's balance is at least its effective balance, as for L6's chosen target; so the potential can rise by up to `b`. L6 checked this in the kernel on a constructed Heze state: 32 ETH before the merge, 64 ETH after (#13/7571687151). That control separates the merge only; it does not show the state `Shaped`, the full upgrade succeeding, or the state reachable from genesis.
     - With the premise, the merge only moves balance from unslashed sources: a target gains at most the source's balance, the source loses at least it, and each target's effective balance is cut to at most its balance.
     - Callers carry nothing new. `RegisteredUnslashed.of_eligible` gives it from `RegisteredValidatorsEligible` and `SlashedExitAssigned` (a registered validator has no exit, a slashed one has an exit), which ChainHolds already holds. `RegisteredUnslashed.of_run` gives it after a slot of a run, from `Run.registeredValidator_afterSlot`. `upgradeNext_registeredUnslashed` keeps it across each upgrade, since the upgrade to Heze starts with no registration.
   - Unchanged statements, new proofs: `upgradeToPq_builderFields`, `upgradeToPq_proposerLookahead` (the lookahead does not read the queues, `initializeProposerLookahead_queues`), `upgradeToPq_records_activated`.
@@ -1654,6 +1654,38 @@ These revisions are not a single passing build.
   - Transition: ActivationExitOrder, ActiveKept, AttesterRecords †, BuilderDebtBlock, ConsolidationMono †, DepartureQueue/Charges, DepartureQueue/SeatRecords, DepartureQueue/Seats †, DepositCarryCore †, EffectiveKept, EligibilityAppended, EligibilityAssigned, ForkBoundary †, ForkVersions †, PaymentFactsRun, PaymentReleaseInvariants, PaymentReleaseRun, PendingConsolidations †, ProposerLookahead, ReachedExitKept, RegistryLifecycle, RootLinks †, Upgrade, ValidatorStep.
   - Totality: FlagsActive †, FlagsAttesting †, PotentialUpgrades †, Quiet †, RegistryLoadUpgrades †, RunUpgrades †, Shape †, UpgradeNext †.
   - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_copied` (:2466) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
+
+### The consolidation merge finds its targets before any move
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+Cut 3d ports `merge_consolidation_registrations` from fa80959a1 to 3d396fa7a (`fork.md`:79–212).
+The pin splits it into helpers: `get_consolidation_targets` (:84–115), `apply_upgrade_consolidation` (:123–136), `settle_consolidation_target` (:144–155) and `retarget_pending_operations` (:163–175).
+`upgrade_to_pq` (:498–501) still runs it first, on the Heze state, before `compute_validators`.
+EthLib mirrors each helper (`getConsolidationTargets`, `applyUpgradeConsolidation`, `settleConsolidationTarget`, `retargetPendingOperations`) and drops `mergeConsolidationEntry` and `setTargetEffectiveBalance`.
+
+The targets are now read on the Heze state before any balance moves.
+A move writes no credentials and no public key, so the checks read the same values as before.
+The result changes in four cases:
+
+- A source with several qualifying entries moves its balance once, to the target of its last entry, at the position of its first entry in `target_of`. Before, each entry moved the balance the source had then.
+- A validator that holds a key and also registers an entry can be both a target and a source, and the moves follow `target_of`, so its balance can stay on it after it exits.
+- A public key names the last validator with it (the dictionary of :93–95). Before, the first.
+- The merge reads the epoch only when a source moves, so with no qualifying entry it succeeds even at `SLOTS_PER_EPOCH = 0`. `upgradeToPq` now reads the epoch before the merge, as `upgrade_to_pq` does (:499), so the upgrade still fails there.
+
+The first two need two registrations of one validator, which `RegisteredValidatorsEligible` excludes; the third needs two validators with one public key; the fourth needs a generic preset.
+
+The known answer `minimal/pq/fork/merge_consolidation_registrations/merge_retargets_pending_operations` (`pq-merge` in `lake exe known-answers`) exercises the first three and the retargeting; its pre and post states come from the pyspec at 3d396fa7a (`tests/consensus/pq/README.md`).
+
+No public theorem statement changes. Every merge fact, including `mergeConsolidationRegistrations_shape`, `_pubkeys`, `_positions`, `_queues`, `_registrations_eq`, `_exits`, `_retarget`, `_keeps`, `_exists_ok` and `upgradeToPq_effectiveBalance_cases`, keeps its statement, with new proofs through `mergeConsolidationRegistrations_ok`.
+One public definition changes (cross-family (GPT) review pending):
+
+- `MergeKept` (`Proofs/Transition/UpgradeMergeTotal`) reads one state, `MergeKept pre b`, instead of a pair of a state and a target list. The targets now come from `getConsolidationTargets` before the moves, so the moves no longer carry them; `getConsolidationTargets_mem` gives that each target is in the registry. Only `mergeConsolidationRegistrations_exists_ok` reads it.
+
+Two hypotheses are no longer used, and stay so that no statement changes:
+
+- `mergeConsolidationRegistrations_eq_self` keeps `SLOTS_PER_EPOCH ≠ 0`, which the pin no longer needs when no entry qualifies.
+- The private `mergedAt_merge` (`Proofs/Transition/Upgrade`) keeps distinct owners: the targets are fixed before the moves, so the proof no longer needs them.
 
 ### Epoch and deposit transitions
 
