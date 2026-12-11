@@ -6977,9 +6977,10 @@ Those are the validators that already exit at that epoch at `x`, the cap `MAX_PE
 No churn bounds the first part: with `x` the state of the weight it holds the whole slack, so the bound says something only for an `x` from before those exits were queued.
 The `_of_run` theorems and `slack_le_of_mem_justifyingBalances` take the state of the weight before Gloas, at least two slots per epoch, a seed lookahead of at least one epoch, the cap `cap` on the consolidation churn at each site of the run and the bound `big` on each charge.
 The caller supplies the run from `x`: the weights come from any chain of steps, whose blocks need not be validated, while a run takes validated blocks with no upgrade due.
-`Run.exists_prefix_of_chainSteps` (`Consensus/Proofs/Transition/ChainRunStates.lean`) gives a prefix of a run from `x` to the last state that ends at each state of a chain from `x` to the last state.
-It assumes `ChainRootsDistinct`: no two states of the chains from `x` to the last state share a hash tree root.
-That is a modelling assumption, collision freedom of SHA-256 on those states, and no theorem derives it, since SHA-256 has collisions.
+`Run.exists_prefix_or_sharedRoot_of_chainSteps` (`Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there.
+Otherwise a state of the chain and a different state of the run share a slot and a hash tree root; that is the pair the proof reads.
+`Run.exists_prefix_of_chainSteps` (same file) assumes instead `ChainRootsDistinct`: no two states of the chains from `x` to the last state share a hash tree root.
+For two sized states of one fork, a shared root is a SHA-256 collision (`SszType.hashTreeRoot_binding`); no theorem covers states of two forks.
 Without it a chain may pass through states that no run visits, since the blocks of a chain need not be validated and may take any execution engine.
 The proof reads the assumption only through the root of the state before each slot, which a slot step writes into the buffer of state roots; a block keeps that buffer and the slot, and follows a slot step or `x`.
 A caller with only the chain still cannot discharge the premise: it needs the run to the last state.
@@ -7042,15 +7043,15 @@ The caller supplies three bounds, each for every such state of the window.
 The theorem takes the two checkpoints from the current epoch of `x` to `high`, and the premises of both bounds for the state of each weight.
 It assumes a run from `x` to each state of the chain at the last slot of an epoch, followed by a slot step, from the lower checkpoint epoch to one past the higher one.
 No theorem gives that run from the chain alone, since `Run.chainSteps` goes one way.
-No run from `x` can reach such a state that comes before `x` on the chain, since a chain has no cycle (`eq_of_chainSteps_of_chainSteps`, `Consensus/Proofs/Transition/ChainRunStates.lean`): slots never fall along a chain (`slot_le_of_chainSteps`), and a slot takes at most one block (`ChainStep.slot_of_block`).
+No run from `x` can reach such a state that comes before `x` on the chain, since a chain has no cycle (`eq_of_chainSteps_of_chainSteps`, `Consensus/Proofs/Transition/ChainRunStates.lean`): each step raises the slot, or keeps it and spends the block of that slot.
 The assumption can hold when `x` is a state of the chain whose epoch is at most the lower one, since every such state is then `x` or comes after it.
 Each block step of the chain after `x` must also be validated with no upgrade due, as a step of a run requires.
 `accountable_safety_slack_of_run` (same file) takes a chain that starts at `x`, a run from `x` to its last state and `ChainRootsDistinct`, and discharges that premise by `Run.exists_prefix_of_chainSteps`.
 It needs no premise that the blocks of the chain are validated: under the assumption, each state of the window is a state of the run.
-Two parts of the run premise stay assumed: the run from `x` to the last state, and `ChainRootsDistinct`, a modelling assumption that no theorem derives.
+Two parts of the run premise stay assumed: the run from `x` to the last state, and `ChainRootsDistinct`, which no theorem derives for states of two forks.
 As for `accountable_safety_slack_of_runs`, under the ancestry of roots, checkpoints of one chain conflict only when block roots collide, though no theorem states it, so the conclusion is weak.
 `ChainRootsDistinct` speaks of state roots, not block roots, and no theorem relates the two, so no theorem shows that its premises and a conflict hold together.
-It assumes the bounds on the churns, the charges and the rise of each prefix of the run that ends at the state of a weight, since `Run.exists_prefix_of_chainSteps` gives such a prefix but does not say which.
+It assumes the bounds on the churns, the charges and the rise of each prefix of the run that ends at the state of a weight, since it reads the prefix that `Run.exists_prefix_of_chainSteps` gives.
 For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so the bound counts that stake twice more.
 
 `accountable_safety_dynamic` (`AccountableSafety.lean`) is Gasper Theorem 8.3.

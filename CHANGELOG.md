@@ -9,11 +9,20 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `Run.exists_prefix_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there, when no two states of those chains share a hash tree root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
-  That assumption, `ChainRootsDistinct` (new, same file), is a modelling assumption: collision freedom of SHA-256 on those states.
-  `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) uses it to drop the premise of a run to the state of each weight from FFG accountable safety along one chain that starts at a state `x` from Electra.
-  As for that theorem, checkpoints of one chain conflict only when roots collide, so the conclusion is weak; the run from `x` to the last state and `ChainRootsDistinct` are the two parts of the run premise that stay assumed.
-  `processSlot_stateRoots`, `processJustificationAndFinalization_stateRoots`, `processBlock_stateRoots`, `processUpgrades_stateRoots`, `advanceSlotAcross_stateRoots`, `ChainStep.slot_or_header`, `slot_le_of_chainSteps` and `Run.exists_last_slot` (new) follow the buffer of state roots and the slot through each step.
+- In Lean, `Run.exists_prefix_or_sharedRoot_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Otherwise a state of the chain and a different state of the run share a slot and a hash tree root.
+  `Run.exists_prefix_of_chainSteps` (new, same file) assumes instead `ChainRootsDistinct` (new, same file), that no two states of those chains share a hash tree root.
+  For two sized states of one fork, a shared root is a SHA-256 collision; no theorem covers states of two forks.
+  `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) is FFG accountable safety along one chain that starts at a state `x` from Electra.
+  It takes a run from `x` to the last state of the chain and `ChainRootsDistinct` in place of a run to the state of each weight.
+  It takes the churn, charge and rise bounds on each prefix of that run that ends at the state of a weight.
+  It takes the other premises of `accountable_safety_slack_of_runs`.
+  As for `accountable_safety_slack_of_runs`, under the ancestry of roots, checkpoints of one chain conflict only when block roots collide, though no theorem states it.
+  So the conclusion is weak, and the run from `x` to the last state and `ChainRootsDistinct` are the two parts of the run premise that stay assumed.
+  `processSlot_stateRoots` (new, `Consensus/Proofs/Transition/StateTransition.lean`), `processJustificationAndFinalization_stateRoots` (new, `Consensus/Proofs/Transition/Invariants.lean`), `processBlock_stateRoots` (new, `Consensus/Proofs/Transition/TargetVotes.lean`) and `processUpgrades_stateRoots` (new, `Consensus/Proofs/Transition/TargetUpgrades.lean`) follow the buffer of state roots through each part of a step.
+  `advanceSlotAcross_stateRoots`, `ChainStep.slot_or_header` and `Run.exists_last_slot` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) follow it and the slot through a step of a chain and a run.
+  `applySignedBlock_spends_slot`, `ChainStep.slot_le` and `slot_le_of_chainSteps` (new, `Consensus/Proofs/Transition/Trace.lean`) state the slot facts of a step once.
+  The proofs of `Run.blockCount_add_le` (`Consensus/Proofs/Transition/Trace.lean`) and `Run.slot_le` (`Consensus/Proofs/DirectSafety/Hashes.lean`) now read them; no public statement changes.
   `eq_of_chainSteps_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) shows that a chain has no cycle, so no run from a state reaches a state before it on the chain.
   `ChainStep.slot_of_block` (new, same file) shows that a slot takes at most one block.
 
