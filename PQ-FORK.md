@@ -7,6 +7,32 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Effective-balance hysteresis at every fork
+
+**Status: non-GPT Lean review CLEAN; maintainer gating pending.**
+The [integrator's review report](https://github.com/ethlabs-org/pq-orbit-swarm/issues/146#issuecomment-7622741068) records the Claude review of `c023ce642` and requests the historical-documentation corrections below.
+This entry addresses [pq-orbit-swarm#146](https://github.com/ethlabs-org/pq-orbit-swarm/issues/146) and supersedes the six pre-PQ restrictions recorded under effective-balance statements.
+The ring's update cap is the withdrawal cap at every fork; it does not freeze at an exit epoch.
+The epoch transition establishes the bands, and the later stages and slot increment keep the validators and balances.
+No transition rule changes.
+
+Each declaration below is in `Consensus/Proofs/Transition/EffectiveKept.lean`.
+The remaining hypotheses and conclusions are unchanged unless stated otherwise.
+
+| Declaration | Old premise → new premise | Proof |
+| --- | --- | --- |
+| `updateHysteresisAt_of_advanceSlot` | `fork < .pq` → none | `updateHysteresisAt_of_epochTransition` establishes the bands at every fork; `updateHysteresisAt_of_validators` carries them through the slot increment. |
+| `hysteresis_of_advanceSlot` | `fork < .pq` → none | `hysteresis_of_updateHysteresisAt` converts the all-fork update bands to full hysteresis. |
+| `updateHysteresisAt_of_processSlots` | `fork < .pq` → none | Induction on the positive slot count applies the all-fork one-slot result to the last step. |
+| `hysteresis_of_processSlots` | `fork < .pq` → none | `hysteresis_of_updateHysteresisAt` converts the all-fork last-slot result. |
+| `hysteresis_of_crossing_slot` | `m.fork < .pq` → none | The retained `stable` premise makes `processUpgrades_eq_of_window` identify the result with the slot update, whose bands hold at every fork. |
+| `hysteresis_of_run_slot` | `middle.fork < .pq` and `unraised : .pq ≤ last.fork → ...` → only `unraised : middle.fork < .pq → .pq ≤ last.fork → ...` | Split on the starting fork. Before PQ, `hysteresisUnraised_of_run_slot` and the guarded premise give full hysteresis. From PQ, `processUpgrades_eq_of_pq` removes the upgrade and the one-slot theorem gives full hysteresis. |
+
+A PQ start therefore needs no evidence that caps stayed unraised: the antecedent `middle.fork < .pq` is false.
+A step that starts before PQ and ends at PQ still needs the unraised-cap condition, because the upgrade can raise a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+The `stable` premise of the crossing theorem is retained; the theorem does not assert that an arbitrary upgrade keeps the bands.
+The direct callers remove only the discarded arguments or add the unused antecedent of the guarded condition.
+
 ## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
 
 `quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.
@@ -2270,8 +2296,9 @@ Two hypotheses are no longer used, and stay so that no statement changes:
   For example, take `P` to say the attester records equal the input records: the per-entry writes never edit records, but PQ prunes an expired one (a5f9).
   Readers of the two registry lemmas include `PartialFunding` (already pre-PQ), `ActiveKept`, `ActivationExitOrder`, `BalanceNotRaised`, `Invariants`, `PendingConsolidations`, `PendingTail`, `RegistryLifecycle`, `SyncCommitteeProvenance`, `ValidatorStep`, `DepartureQueue.Frames`, `DepartureQueue.Sites` and `RegisteredValidators`.
   The latter twelve require analysis of what each reads, not a common pre-PQ premise.
-- `processEffectiveBalanceUpdates_hysteresis`: success under `IncrementWithinUpwardBand` implies the same `Hysteresis after` only with the added `fork < .pq` premise.
-  An active, seatless compounding validator at 32 ETH effective and 40 ETH actual stays at 32 ETH, since its update cap is its effective balance; with a withdrawal maximum of 2048 ETH the old upper bound would require `40 <= 33.25` ETH (`Reserve.lean:135–140`, `Transition/EpochUpdates.lean:357–384`; a5f9).
+- **Historical, before `0272625d3`:** `processEffectiveBalanceUpdates_hysteresis` required `fork < .pq` because a seatless validator's update cap was its effective balance.
+  The ring uses the withdrawal cap at every fork, so success under `IncrementWithinUpwardBand` implies `Hysteresis after` without that restriction.
+  Superseded: see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
   `processEffectiveBalanceUpdates_updateHysteresisAt` uses the actual update cap for every fork.
   `UpdateHysteresisAt.epochTail`, `.setSlot` and `.upgradeToPq` preserve those bounds given them at input.
   In `EffectiveKept`, `hysteresis_of_epochTransition` feeds `hysteresis_of_advanceSlot`, `hysteresis_of_run_slot`, `hysteresis_of_crossing_slot` and `hysteresis_of_processSlots`; the transport check does not verify these callers.
@@ -3715,9 +3742,8 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
   `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name takes `fork < .pq`.
   From PQ it also takes the equal attesting-set reads of the epoch and `AttestingSetsInRange` on both states.
   `ForkActiveKept` alone does not carry it across the upgrade boundary.
-- The hysteresis theorems fail at PQ under a frozen cap.
-  `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
-  `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` also take `fork < .pq`, as the next section explains.
+- **Superseded:** see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
+  The frozen-cap failure and the six `fork < .pq` restrictions described here belong to the earlier seat-based model.
 - Branch `work/caspar/pq-effective-kept` `57500f4da`; independent GPT review pending.
 
 ### Fork-aware totals in reward and churn readers
@@ -4197,6 +4223,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## The upward band of hysteresis fails at PQ, and a per-validator band replaces it
 
+**Superseded:** see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
+This section records the earlier seat-based frozen cap and its controls, not the ring's current update cap or theorem statements.
+
 - **Declarations:** in `Proofs/Transition/EffectiveKept`:
   - new `updateHysteresisAt_of_advanceSlot_of_exit`, `updateHysteresisAt_of_processSlots_of_exit` and `updateHysteresisAt_of_advanceSlotAcross_of_pq`;
   - new `Hysteresis.updateHysteresisAt`, the bridge from the old premise before PQ;
@@ -4251,7 +4280,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   A validator outside the reserve at the input of the pending consolidations keeps its value.
   Each run-level theorem takes `Invariant` of its first state and gains the disjunct `Run.ReserveOn`: the validator is in the reserve at some state of the run.
   Each has an `_of_lt` corollary with the old statement and no `Invariant`, for runs that end before PQ.
-  The two `updateHysteresisAt` theorems take `fork < .pq`.
+  The two `updateHysteresisAt` theorems took `fork < .pq` in this historical version.
+  Superseded: see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
 - **Reason:** from PQ, `increase_frozen_effective_balance` (spec dd4341ea7) raises a reserve target of a consolidation.
 - **Evidence:**
   - Stage control `FrozenDriftControl`, kernel-checked on a constructed minimal PQ state that is not a run from genesis.
@@ -4641,7 +4671,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Before:** `Hysteresis.upgrade` concluded `Hysteresis after.state`, and `hysteresis_of_run_slot` concluded `Hysteresis last.state` for every slot from before PQ.
   `updateHysteresisAt_of_run_slot` concluded `UpdateHysteresisAt last.state i` at every position.
 - **After:** `Hysteresis.upgrade` concludes `HysteresisUnraised after.state`, whose upward band skips, from PQ, a validator with `capRaised`.
-  `hysteresis_of_run_slot` takes `unraised : .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, ¬ capRaised preset v` and still concludes `Hysteresis last.state`.
+  `hysteresis_of_run_slot` took `unraised : .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, ¬ capRaised preset v` and concluded `Hysteresis last.state`.
+  Superseded: `unraised` is now guarded by `middle.fork < .pq →`; see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
   `updateHysteresisAt_of_run_slot` gives the band at each position whose validator has not had its cap raised, and the downward band at every position.
   Before PQ nothing changes, and the two readers (QuorumDrift, PreviousEpochRise) discharge `unraised` from their own `fork < .pq`.
 - **Reason:** spec [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance) reads the cap from bytes 1 and 2 of compounding credentials from PQ.
