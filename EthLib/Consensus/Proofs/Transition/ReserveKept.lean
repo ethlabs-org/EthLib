@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
+import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 
 /-!
 # Proofs: a block keeps the reserve of its epoch
@@ -545,7 +546,7 @@ private theorem totalReserveBalance_congr {s t : BeaconState preset fork} (pq : 
           (fun (b, index) => if b && !marks.getD index false then some index else none) := by
       rw [List.zipIdx_map, List.filterMap_map]
       rfl
-    unfold getReserveValidatorIndices
+    rw [getReserveValidatorIndices_eq, getReserveValidatorIndices_eq]
     dsimp only
     rw [epoch, active, size, filtered, filtered (u := s), flags]
   unfold getTotalReserveBalance

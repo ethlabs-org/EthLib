@@ -26,8 +26,9 @@ def getReserveValidatorIndices (state : BeaconState preset fork) (epoch : Epoch)
     Except AccessorError (List ValidatorIndex) := do
   -- The attesting set at the epoch, marked by position.
   let attesting := markIndices state.validators.data.size (getActiveValidatorIndices state epoch)
-  liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    if isActiveValidator validator epoch && !attesting.getD index false then some index
+  liftArith (((state.validators.data.zip attesting).toList.zipIdx.filterMap
+      fun ((validator, marked), index) =>
+    if isActiveValidator validator epoch && !marked then some index
     else none).mapM Base.Uint64.ofNatChecked)
 
 /-- PQ `get_total_reserve_balance`: the reserve's total effective balance in the current epoch,

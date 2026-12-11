@@ -35,6 +35,23 @@ def reserveEntry (state : BeaconState preset fork) (epoch : Epoch) (entry : Vali
     !(markIndices state.validators.data.size (getActiveValidatorIndices state epoch)).getD
       entry.2 false
 
+/-- The reserve indices are the positions of the active validators that the marks leave out.
+
+The marks have one flag per validator.
+
+So the walk of the validators with their marks reads the mark at each position. -/
+theorem getReserveValidatorIndices_eq (state : BeaconState preset fork) (epoch : Epoch) :
+    getReserveValidatorIndices state epoch =
+      liftArith ((state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+        if isActiveValidator validator epoch &&
+            !(markIndices state.validators.data.size
+              (getActiveValidatorIndices state epoch)).getD index false
+          then some index else none).mapM Base.Uint64.ofNatChecked) := by
+  unfold getReserveValidatorIndices
+  dsimp only
+  rw [zip_zipIdx_eq_map _ _ (size_markIndices _ _), List.filterMap_map]
+  rfl
+
 /-- Keeping the positions that pass a test is filtering the entries, then reading the positions. -/
 private theorem filterMap_ite_eq_map_filter {β γ : Type} (p : β → Bool) (f : β → γ) :
     ∀ xs : List β, (xs.filterMap fun e => if p e then some (f e) else none) = (xs.filter p).map f
@@ -72,7 +89,8 @@ theorem getReserveValidatorIndices_exists_ok (within : state.RegistryWithinLimit
   have converted : positions.mapM ofNatChecked = .ok (positions.map Nat.toUInt64) :=
     mapM_ofNatChecked_eq_ok_iff.mpr ⟨small, rfl⟩
   refine ⟨positions.map Nat.toUInt64, ?_, ?_, ?_⟩
-  · change liftArith (positions.mapM ofNatChecked) = _
+  · rw [getReserveValidatorIndices_eq]
+    change liftArith (positions.mapM ofNatChecked) = _
     rw [converted]
     rfl
   · -- The positions are among those of the registry, which are distinct.
@@ -333,6 +351,7 @@ theorem sum_getReserveValidatorIndices {epoch : Epoch} {indices : List Validator
       reserveEffectiveSum state epoch := by
   let positions := state.validators.data.toList.zipIdx.filterMap fun entry =>
     if reserveEntry state epoch entry then some entry.2 else none
+  rw [getReserveValidatorIndices_eq] at computed
   change liftArith (positions.mapM ofNatChecked) = _ at computed
   unfold liftArith Except.mapError at computed
   split at computed

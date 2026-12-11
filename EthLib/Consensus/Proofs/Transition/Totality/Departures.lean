@@ -377,7 +377,8 @@ private theorem getTotalReserveBalance_value {state : BeaconState preset fork} {
   have value := foldlM_reserveSum_value indices 0 reserve folded
   rw [UInt64.toNat_zero, Nat.zero_add] at value
   rw [value]
-  unfold getReserveValidatorIndices liftArith Except.mapError at indicesOk
+  rw [getReserveValidatorIndices_eq] at indicesOk
+  unfold liftArith Except.mapError at indicesOk
   dsimp only at indicesOk
   split at indicesOk
   · cases indicesOk
