@@ -127,9 +127,7 @@ instance {switch fork : Fork} {limit : Nat} : SszType (ForkBitlist switch fork l
 
 From the switch, the progressive list declares the same limit, so the count stays within it.
 
-Upstream commit 2465d6cdb gives each such progressive list a `LIMIT`; [43baf66f3] carries it.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#modified-attestations -/
+Upstream commit 2465d6cdb gives each such progressive list a `LIMIT`; spec 43baf66f3 carries it. -/
 structure LimitedForkList (switch fork : Fork) (α : Type) (limit : Nat) where
   /-- The elements, in order. -/
   data : Array α

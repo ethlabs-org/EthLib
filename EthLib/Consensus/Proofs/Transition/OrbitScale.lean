@@ -14,10 +14,15 @@ import Mathlib.Tactic.Ring
 /-!
 # When the orbit scaling of a flag's deltas is total
 
-From PQ, `scaleOrbitDeltas` multiplies each orbit validator's reward and penalty by
-`C = orbitCandidateCount` and floor-divides by `K = len(orbit)`, with checked `uint64` arithmetic
-(PQ `process_rewards_and_penalties` at spec e181c0d1e). Forms: #13/7557060474, ruled at r574
-(#13/7557136901); ported from the ring model (accepted by a5f9 at aa6657bd7) at r648.
+From PQ, `scaleOrbitDeltas` scales each orbit validator's reward and penalty by `C / K`.
+
+Here `C = orbitCandidateCount`, `K` is the size of the orbit, and the division rounds down.
+
+It uses checked `uint64` arithmetic (PQ `process_rewards_and_penalties` at spec e181c0d1e).
+
+Forms: #13/7557060474, ruled at r574 (#13/7557136901).
+
+Ported from the ring model (accepted by a5f9 at aa6657bd7) at r648.
 
 - `scaleOrbitDeltas_ok`: the pass reads the previous epoch's set itself. With that read, an orbit
   without duplicates, every orbit index inside both arrays, and `d * C < 2^64` for each orbit delta

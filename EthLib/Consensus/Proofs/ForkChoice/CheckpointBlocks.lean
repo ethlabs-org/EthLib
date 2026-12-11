@@ -581,7 +581,7 @@ private theorem Tracked.onBlock {config : Config} {checks : SignatureChecks}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
       added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     have unknown : store.blocks[blockRoot]? = none := by
@@ -619,11 +619,11 @@ private theorem Tracked.onBlock {config : Config} {checks : SignatureChecks}
     have source (field : BeaconState preset fork → Checkpoint) :
         boosted.FromState field (field state) :=
       ⟨blockRoot, state, stateFound, .inl rfl⟩
-    -- From PQ the update may store a checkpoint state, which tracking does not read.
-    have movedTracked : moved.Tracked anchorState anchorBlock := by
-      obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq move
-      exact (boostedTracked.updateCheckpoints (.inr (source (·.currentJustifiedCheckpoint)))
-        (.inr (source (·.finalizedCheckpoint)))).of_eq rfl rfl rfl rfl rfl rfl
+    -- The update of the checkpoints names the store that the pull-up reads.
+    have movedTracked : (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+        state.finalizedCheckpoint).Tracked anchorState anchorBlock :=
+      boostedTracked.updateCheckpoints (.inr (source (·.currentJustifiedCheckpoint)))
+        (.inr (source (·.finalizedCheckpoint)))
     exact movedTracked.computePulledUpTip added
 
 end Store
@@ -662,6 +662,34 @@ private theorem Store.Reachable.tracked
   | envelope _ accepted ih =>
     obtain ⟨_, rfl⟩ := Store.onExecutionPayloadEnvelope_changes accepted
     exact ih.of_eq rfl rfl rfl rfl rfl rfl
+
+/-- A reachable store's justified checkpoint is at the anchor state's epoch or later. -/
+theorem Store.Reachable.justified_epoch_ge_anchor
+    (reachable : Store.Reachable config anchorState anchorBlock store) :
+    getCurrentEpoch anchorState ≤ store.justifiedCheckpoint.epoch := by
+  exact reachable.tracked.justified.epoch_le
+
+/-- A reachable store's unrealized justified checkpoint is at the anchor state's epoch or later. -/
+theorem Store.Reachable.unrealizedJustified_epoch_ge_anchor
+    (reachable : Store.Reachable config anchorState anchorBlock store) :
+    getCurrentEpoch anchorState ≤ store.unrealizedJustifiedCheckpoint.epoch := by
+  exact reachable.tracked.unrealizedJustified.epoch_le
+
+/-- A reachable store reads its justified state lazily as it holds it, from an upgraded anchor.
+
+From PQ the anchor state must be at the upgrade epoch or later.
+
+A state reached from genesis is, by `Run.pqForkEpoch_le`. -/
+theorem Store.Reachable.getCheckpointState_justified
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
+    store.getCheckpointState config store.justifiedCheckpoint =
+      store.checkpointState store.justifiedCheckpoint := by
+  by_cases pq : Fork.pq ≤ fork
+  · -- The justified checkpoint is no earlier than the anchor, which is no earlier than the upgrade.
+    exact Store.getCheckpointState_of_ge fun lt => absurd
+      (UInt64.le_trans (upgraded pq) reachable.justified_epoch_ge_anchor) (UInt64.not_le.mpr lt)
+  · exact Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)
 
 /-- In a reachable store, each unrealized justification comes from the state of its own block.
 
@@ -1173,7 +1201,8 @@ private theorem resetAge_tick_slot {checks : SignatureChecks} {anchor : ℕ} {s 
       exact resetAge_mono h epochLe
     | have boundary : old < new ∧ offset = 0 := by assumption
       obtain ⟨higher, rfl⟩ := boundary
-      obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq tick
+      simp only [pure, Except.pure, Except.ok.injEq] at tick
+      cases tick
       exact resetAge_realize h (epoch_lt_of_offset_zero higher (mapError_ok_iff.mp offsetOk))
 
 /-- Importing a block keeps realized finality two epochs old and unrealized finality one. -/
@@ -1195,16 +1224,25 @@ private theorem resetAge_block {sources : BlockSources preset fork} {s t : Store
       ↓reduceIte, Bool.false_eq_true] at added
     unfold Store.addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, _, voted, vote, recorded, record, boosted, boost, moved, move,
+    obtain ⟨state, valid, head, _, voted, vote, recorded, record, boosted, boost,
       pulled⟩ := added
-    -- From PQ the update may store a checkpoint state, which the reset age does not read.
+    -- The update of the checkpoints names the store that the pull-up reads.
+    obtain ⟨moved, movedEq⟩ : ∃ moved : Store preset fork, moved = boosted.updateCheckpoints
+        state.currentJustifiedCheckpoint state.finalizedCheckpoint := ⟨_, rfl⟩
+    have movedBlocks : moved.blocks = boosted.blocks := by
+      rw [movedEq, Store.updateCheckpoints_blocks]
+    have movedStates : moved.blockStates = boosted.blockStates := by
+      rw [movedEq, Store.updateCheckpoints_blockStates]
+    have movedTime : moved.timeMs = boosted.timeMs := by
+      rw [movedEq, Store.updateCheckpoints_timeMs]
+    have movedGenesis : moved.genesisTimeMs = boosted.genesisTimeMs := by
+      rw [movedEq, Store.updateCheckpoints_genesisTimeMs]
     have movedSame : Store.SameCheckpoints
-        (boosted.updateCheckpoints state.currentJustifiedCheckpoint state.finalizedCheckpoint)
-        moved := by
-      obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq move
+        (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+          state.finalizedCheckpoint) moved := by
+      rw [movedEq]
       exact ⟨rfl, rfl, rfl, rfl⟩
-    obtain ⟨movedBlocks, movedStates, movedTime, movedGenesis⟩ :=
-      Store.updateCheckpointsPq_frame move
+    rw [← movedEq] at pulled
     obtain ⟨pre, preFound, _, _, transition⟩ := Store.validateOnBlock_ok valid
     have stateBound := finalized_transition_bound ((reached.ordered sound).2 preFound)
       (finalized_states_bound sound reached preFound) transition
@@ -1271,7 +1309,8 @@ private theorem resetAge_block {sources : BlockSources preset fork} {s t : Store
     split at pulled
     · rename_i earlier
       -- A pull-up becomes realized only after the epoch of its block.
-      obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq pulled
+      simp only [pure, Except.pure, Except.ok.injEq] at pulled
+      cases pulled
       refine resetAge_same ⟨rfl, rfl, rfl, rfl⟩ (resetAge_update unrealizedAge ?_)
       have earlier := UInt64.lt_iff_toNat_lt.mp earlier
       have epochState : getCurrentEpoch state = computeEpochAtSlot preset signed.message.slot := by
