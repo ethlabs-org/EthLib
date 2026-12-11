@@ -255,22 +255,6 @@ theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤
       (Finset.sum_le_sum_of_subset (split admitted rfl)).trans (union _ _)
     omega
 
-/-- A validator of the registry that is active at the epoch and not slashed is a candidate.
-
-So a validator that is not a candidate was slashed, is not yet active or has exited. -/
-theorem mem_getAttestingCandidates {state : BeaconState preset fork} {epoch : Epoch}
-    {candidates : List ValidatorIndex}
-    (computed : getAttestingCandidates state epoch = .ok candidates) {index : ValidatorIndex}
-    {validator : Validator} (read : state.validators.data[index.toNat]? = some validator)
-    (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false) :
-    index ∈ candidates := by
-  unfold getAttestingCandidates at computed
-  obtain ⟨-, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp (mapError_ok_iff.mp computed)
-  refine List.mem_map.mpr ⟨index.toNat, List.mem_filterMap.mpr
-    ⟨(validator, index.toNat), ?_, ?_⟩, by simp [Nat.toUInt64_eq]⟩
-  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using read)
-  · simp [active, unslashed]
-
 /-- A validator that cannot be a candidate at the epoch: its entry is slashed or not active then.
 
 A missing entry counts too, and weighs nothing. -/

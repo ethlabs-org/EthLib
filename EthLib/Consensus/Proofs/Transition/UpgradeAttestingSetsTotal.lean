@@ -261,7 +261,7 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
     (epoch := epoch) (candidates := candidates) epochRoom lookahead (Nat.le_trans length few)
     coreFits (by unfold AttestingSetFits at fits; omega)
   refine ⟨attestingSet, ?_⟩
-  unfold computeUpgradeAttestingSet computeUpgradeAttestingSetWith
+  unfold computeUpgradeAttestingSet
   simp only [coreOk, candidatesOk, bind, Except.bind]
   exact setOk
 

@@ -349,6 +349,55 @@ theorem nonExiting_sublist {state : BeaconState preset fork}
   subst step
   split <;> simp
 
+/-- A validator of the registry that is active at the epoch and not slashed is a candidate.
+
+So a validator that is not a candidate was slashed, is not yet active or has exited. -/
+theorem mem_getAttestingCandidates {state : BeaconState preset fork} {epoch : Epoch}
+    {candidates : List ValidatorIndex}
+    (computed : getAttestingCandidates state epoch = .ok candidates) {index : ValidatorIndex}
+    {validator : Validator} (read : state.validators.data[index.toNat]? = some validator)
+    (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false) :
+    index ∈ candidates := by
+  unfold getAttestingCandidates at computed
+  obtain ⟨-, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp (mapError_ok_iff.mp computed)
+  refine List.mem_map.mpr ⟨index.toNat, List.mem_filterMap.mpr
+    ⟨(validator, index.toNat), ?_, ?_⟩, by simp [Nat.toUInt64_eq]⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using read)
+  · simp [active, unslashed]
+
+/-- A candidate that is not exiting is in the registry, with exit epoch `FAR_FUTURE_EPOCH`. -/
+theorem mem_nonExiting {state : BeaconState preset fork}
+    {candidates nonExiting : List ValidatorIndex}
+    (computed : candidates.filterMapM (fun index => do
+      return if (← getValidator state index).exitEpoch == FAR_FUTURE_EPOCH then some index
+        else none : ValidatorIndex → Except AccessorError (Option ValidatorIndex)) =
+      .ok nonExiting) {index : ValidatorIndex} (member : index ∈ nonExiting) :
+    ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+      validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨each, rfl⟩ := filterMapM_except_ok computed
+  obtain ⟨x, inside, kept⟩ := List.mem_filterMap.mp member
+  have step := each x inside
+  generalize exceptValue _ x = value at step kept
+  simp only [bind, Except.bind] at step
+  split at step
+  · cases step
+  rename_i validator read
+  simp only [pure, Except.pure, Except.ok.injEq] at step
+  subst step
+  -- The lookup reads the registry at the index.
+  have found : state.validators.data[x.toNat]? = some validator := by
+    unfold getValidator at read
+    split at read
+    · rename_i found
+      cases read
+      exact found
+    · cases read
+  split at kept
+  · rename_i far
+    cases kept
+    exact ⟨validator, found, by simpa using far⟩
+  · cases kept
+
 /-- `computeCoreIndicesFrom` writes only `coreEntryBalance`, and returns a core of candidates.
 
 The core repeats no index when the candidates and the stored sets repeat none.

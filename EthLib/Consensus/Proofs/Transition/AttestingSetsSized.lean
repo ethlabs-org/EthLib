@@ -252,7 +252,7 @@ theorem computeUpgradeAttestingSet_sizes {post : BeaconState preset .pq} {epoch 
     (computed : computeUpgradeAttestingSet config post epoch = .ok attestingSet) :
     attestingSet.core.data.size ≤ config.CORE_SIZE.toNat ∧
       attestingSet.orbit.data.size ≤ config.ORBIT_SIZE.toNat := by
-  unfold computeUpgradeAttestingSet computeUpgradeAttestingSetWith at computed
+  unfold computeUpgradeAttestingSet at computed
   obtain ⟨upgradeCore, coreOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨core, orbit⟩ := computeAttestingSet_sizes computed

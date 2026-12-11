@@ -383,7 +383,7 @@ It records the number of those candidates.
 
 PQ `compute_attesting_set` built it before spec [a92addfb4], which removed the function.
 
-At spec 4f23e3e64 two functions build the same `AttestingSet` in place, so both call this.
+At spec fcf6be687 two functions build the same `AttestingSet` in place, so both call this.
 
 They are `process_attesting_set_update` and `initialize_attesting_sets`.
 

@@ -193,7 +193,7 @@ theorem upgradeAttestingSets_attestingSetsCounted {p q : BeaconState preset .pq}
   obtain ⟨setEpoch, -, -⟩ := computeUpgradeAttestingSet_spec setOk
   -- The set counts at most the candidates of the upgraded state.
   have count : attestingSet.orbitCandidateCount.toNat ≤ s.validators.data.size := by
-    simp only [computeUpgradeAttestingSet, computeUpgradeAttestingSetWith, bind_ok_iff] at setOk
+    simp only [computeUpgradeAttestingSet, bind_ok_iff] at setOk
     obtain ⟨_, _, _, candidatesOk, setOk⟩ := setOk
     exact Nat.le_trans (computeAttestingSet_count_le setOk)
       (getAttestingCandidates_length_le candidatesOk)

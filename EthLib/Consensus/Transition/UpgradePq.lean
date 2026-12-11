@@ -183,23 +183,20 @@ def computeUpgradeCore (config : Config) (post : BeaconState preset .pq) :
     return if (← getValidator post index).exitEpoch == FAR_FUTURE_EPOCH then some index else none
   return (← sortByCoreRank post epoch eligible).take config.CORE_SIZE.toNat
 
-/-- The attesting set of an epoch that PQ `initialize_attesting_sets` writes, at 4f23e3e64.
+/-- The attesting set of an epoch that PQ `initialize_attesting_sets` writes, at spec [fcf6be687].
 
-It starts from the upgrade core.
+Its core is the upgrade core as stored, and it draws its orbit from its other candidates.
 
-The epoch keeps the members of that core that are its candidates, in rank order.
+Spec [fcf6be687] drops the filter of the core by the epoch's candidates.
 
-It draws its orbit from its other candidates.
+`computeUpgradeAttestingSet_eq` proves that the filter kept every member of the core.
 
-[6a19d9df1]: https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1
+[fcf6be687]: https://github.com/ethlabs-org/consensus-specs/blob/fcf6be687/specs/_features/pq/fork.md#new-initialize_attesting_sets
 -/
 def computeUpgradeAttestingSetWith (config : Config) (post : BeaconState preset .pq)
     (upgradeCore : List ValidatorIndex) (epoch : Epoch) :
     Except AccessorError (AttestingSet preset) := do
-  let candidates ← getAttestingCandidates post epoch
-  -- The upgrade core in the upgrade epoch's rank order ([6a19d9df1]).
-  let core := upgradeCore.filter (candidates.contains ·)
-  computeAttestingSet config post epoch core candidates
+  computeAttestingSet config post epoch upgradeCore (← getAttestingCandidates post epoch)
 
 /-- The state with the attesting set of one epoch written by the upgrade, from the upgrade core. -/
 def writeUpgradeAttestingSetWith (config : Config) (upgradeCore : List ValidatorIndex)
@@ -216,14 +213,21 @@ It ranks the upgrade core for that epoch alone.
 
 Spec [98f9ffe58] removes it: `initialize_attesting_sets` ranks the upgrade core once.
 
+It keeps the members of that core that are the epoch's candidates, in rank order.
+
 `upgradeAttestingSets_eq` proves that the upgrade writes the sets this returns.
 
 [1a11b371e]: https://github.com/ethlabs-org/consensus-specs/blob/1a11b371e/specs/_features/pq/fork.md#new-compute_upgrade_attesting_set
 [98f9ffe58]: https://github.com/ethlabs-org/consensus-specs/commit/98f9ffe58
+[6a19d9df1]: https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1
 -/
 def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
     Except AccessorError (AttestingSet preset) := do
-  computeUpgradeAttestingSetWith config post (← computeUpgradeCore config post) epoch
+  let upgradeCore ← computeUpgradeCore config post
+  let candidates ← getAttestingCandidates post epoch
+  -- The upgrade core in the upgrade epoch's rank order ([6a19d9df1]).
+  let core := upgradeCore.filter (candidates.contains ·)
+  computeAttestingSet config post epoch core candidates
 
 /-- The state with the set of one epoch that `compute_upgrade_attesting_set` computes. -/
 def writeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
@@ -249,13 +253,13 @@ def writeUpgradePreviousSet (post : BeaconState preset .pq) :
     return { post with attestingSets := fun _ => attestingSets }
   else return post
 
-/-- PQ `initialize_attesting_sets`, at spec [4f23e3e64]: the upgraded state with its sets.
+/-- PQ `initialize_attesting_sets`, at spec [fcf6be687]: the upgraded state with its sets.
 
 The epoch before the upgrade gets an empty set.
 
 The upgrade core is ranked once, and the upgrade epoch and the next get their sets from it.
 
-[4f23e3e64]: https://github.com/ethlabs-org/consensus-specs/blob/4f23e3e64/specs/_features/pq/fork.md#new-initialize_attesting_sets
+[fcf6be687]: https://github.com/ethlabs-org/consensus-specs/blob/fcf6be687/specs/_features/pq/fork.md#new-initialize_attesting_sets
 -/
 def upgradeAttestingSets (config : Config) (post : BeaconState preset .pq) :
     Except AccessorError (BeaconState preset .pq) := do
