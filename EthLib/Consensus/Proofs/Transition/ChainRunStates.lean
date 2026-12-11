@@ -152,34 +152,20 @@ theorem Run.exists_last_slot {x z : ForkedBeaconState preset} (pre : Run config 
         ⟨rest'.snoc step, by rw [← secondEq]; rfl⟩, ok, toMiddle.tail step.chainStep,
         slotEq.trans slot.symm, rootsEq.trans roots.symm⟩
 
-/-- No two states of the chains from `x` to `last` share a root.
+/-- A run reaches each state of a chain between its ends, given that two roots at a slot agree.
 
-This is a modelling assumption: SHA-256 has no collision among those states.
-
-It is not a fact about SHA-256, which is not injective. -/
-def ChainRootsDistinct (config : Config) (checks : SignatureChecks)
-    (x last : ForkedBeaconState preset) : Prop :=
-  ∀ u v : ForkedBeaconState preset,
-    Relation.ReflTransGen (ChainStep config checks) x u →
-    Relation.ReflTransGen (ChainStep config checks) u last →
-    Relation.ReflTransGen (ChainStep config checks) x v →
-    Relation.ReflTransGen (ChainStep config checks) v last →
-    ∀ root, SszType.hashTreeRoot u.state = .ok root →
-      SszType.hashTreeRoot v.state = .ok root → u = v
-
-/-- A run reaches each state of a chain between its ends, when no two such states share a root.
-
-The chain may hold blocks that the run does not check, such as blocks with any execution engine.
-
-A slot step records the root of the state before it, so the chain agrees with the run there.
-
-A block follows a slot step or the first state, since a slot takes at most one block.
+It assumes that a state of the chain and a state of the run at one slot with one root are equal.
 
 The run to that state is a prefix of the run. -/
-theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
+private theorem Run.exists_prefix_of_chainSteps_of_read {x last : ForkedBeaconState preset}
     (run : Run config checks x last)
-    -- Assume no two states of the chains from `x` to `last` share a root.
-    (distinct : ChainRootsDistinct config checks x last)
+    -- Assume a state of the chain and a state of the run at one slot with one root are equal.
+    (agree : ∀ (u v : ForkedBeaconState preset) (root : Root),
+      Relation.ReflTransGen (ChainStep config checks) x u →
+      Relation.ReflTransGen (ChainStep config checks) u last →
+      (∃ (pre : Run config checks x v) (rest : Run config checks v last), pre.append rest = run) →
+      u.state.slot = v.state.slot →
+      SszType.hashTreeRoot u.state = .ok root → SszType.hashTreeRoot v.state = .ok root → u = v)
     {forked : ForkedBeaconState preset}
     (reach : Relation.ReflTransGen (ChainStep config checks) x forked)
     (toLast : Relation.ReflTransGen (ChainStep config checks) forked last) :
@@ -207,14 +193,6 @@ theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
       intro y y' ok roots
       obtain ⟨-, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
       exact ⟨root, hashed, roots ▸ read⟩
-    -- A state on the run to `w` is on the chains from `x` to `last`.
-    have onRun : ∀ {y y' : ForkedBeaconState preset}, Run config checks x y →
-        advanceSlotAcross config checks y = .ok y' →
-        Relation.ReflTransGen (ChainStep config checks) y' w →
-        Relation.ReflTransGen (ChainStep config checks) x y ∧
-          Relation.ReflTransGen (ChainStep config checks) y last := by
-      intro y y' first ok toW
-      exact ⟨first.chainSteps, .head (.slot ok) (toW.trans rest)⟩
     rcases step.slot_or_header with ok | ⟨slot, roots, -⟩
     · -- A slot step from `u` records its root at the slot of `u`.
       obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
@@ -227,8 +205,8 @@ theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
         exact UInt64.toNat_inj.mp (by omega)
       rw [ySlot, read] at read'
       cases read'
-      obtain ⟨fromX, toEnd⟩ := onRun first yOk toW
-      cases distinct u y reach (.head (.slot ok) rest) fromX toEnd root hashed hashed'
+      cases agree u y root reach (.head (.slot ok) rest) (toRun first firstPre) ySlot.symm hashed
+        hashed'
       exact toRun first firstPre
     · rcases Relation.ReflTransGen.cases_tail reach with same | ⟨z, toZ, last⟩
       · -- The block follows the first state.
@@ -238,7 +216,7 @@ theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
       · -- The block follows a slot step from `z`, which records the root of `z`.
         obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
         have zLow := slot_le_of_chainSteps toZ
-        obtain ⟨y, y', first, second, -, secondPre, yOk, toW, slotEq, rootsEq⟩ :=
+        obtain ⟨y, y', first, second, firstPre, secondPre, yOk, toW, slotEq, rootsEq⟩ :=
           pre.exists_last_slot (by rw [slot]; omega)
         obtain ⟨root', hashed', read'⟩ := recorded yOk rootsEq
         have ySlot : y.state.slot = z.state.slot := by
@@ -247,8 +225,8 @@ theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
           exact UInt64.toNat_inj.mp (by omega)
         rw [ySlot, roots, read] at read'
         cases read'
-        obtain ⟨fromX, toEnd⟩ := onRun first yOk toW
-        cases distinct z y toZ (.head last (.head step rest)) fromX toEnd root hashed hashed'
+        cases agree z y root toZ (.head last (.head step rest)) (toRun first firstPre) ySlot.symm
+          hashed hashed'
         -- The slot step is a function, so the state after it is the state of the run.
         cases ok.symm.trans yOk
         exact toRun second secondPre
@@ -256,5 +234,75 @@ theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
         have := (advanceSlotAcross_stateRoots (last.slot_of_block step zSlot)).1
         rw [slot] at this
         omega
+
+
+/-- A run reaches each state of a chain between its ends, or two states share a root.
+
+The chain may hold blocks that the run does not check, such as blocks with any execution engine.
+
+A slot step records the root of the state before it, so the chain agrees with the run there.
+
+A block follows a slot step or the first state, since a slot takes at most one block.
+
+The run to that state is a prefix of the run.
+
+Otherwise a state of the chain and a different state of the run share a slot and a root. -/
+theorem Run.exists_prefix_or_sharedRoot_of_chainSteps {x last : ForkedBeaconState preset}
+    (run : Run config checks x last) {forked : ForkedBeaconState preset}
+    (reach : Relation.ReflTransGen (ChainStep config checks) x forked)
+    (toLast : Relation.ReflTransGen (ChainStep config checks) forked last) :
+    (∃ (pre : Run config checks x forked) (rest : Run config checks forked last),
+      pre.append rest = run) ∨
+    ∃ (u v : ForkedBeaconState preset) (root : Root), u ≠ v ∧
+      Relation.ReflTransGen (ChainStep config checks) x u ∧
+      Relation.ReflTransGen (ChainStep config checks) u last ∧
+      (∃ (pre : Run config checks x v) (rest : Run config checks v last), pre.append rest = run) ∧
+      u.state.slot = v.state.slot ∧
+      SszType.hashTreeRoot u.state = .ok root ∧ SszType.hashTreeRoot v.state = .ok root := by
+  by_cases shared : ∃ (u v : ForkedBeaconState preset) (root : Root), u ≠ v ∧
+      Relation.ReflTransGen (ChainStep config checks) x u ∧
+      Relation.ReflTransGen (ChainStep config checks) u last ∧
+      (∃ (pre : Run config checks x v) (rest : Run config checks v last), pre.append rest = run) ∧
+      u.state.slot = v.state.slot ∧
+      SszType.hashTreeRoot u.state = .ok root ∧ SszType.hashTreeRoot v.state = .ok root
+  · exact .inr shared
+  · refine .inl (run.exists_prefix_of_chainSteps_of_read ?_ reach toLast)
+    intro u v root fromX toEnd onRun slot one two
+    exact Classical.byContradiction fun differ =>
+      shared ⟨u, v, root, differ, fromX, toEnd, onRun, slot, one, two⟩
+
+/-- No two states of the chains from `x` to `last` share a hash tree root.
+
+For two sized states of one fork, a shared root is a collision of SHA-256 in their root trees.
+
+No theorem covers two states of different forks. -/
+def ChainRootsDistinct (config : Config) (checks : SignatureChecks)
+    (x last : ForkedBeaconState preset) : Prop :=
+  ∀ u v : ForkedBeaconState preset,
+    Relation.ReflTransGen (ChainStep config checks) x u →
+    Relation.ReflTransGen (ChainStep config checks) u last →
+    Relation.ReflTransGen (ChainStep config checks) x v →
+    Relation.ReflTransGen (ChainStep config checks) v last →
+    ∀ root, SszType.hashTreeRoot u.state = .ok root →
+      SszType.hashTreeRoot v.state = .ok root → u = v
+
+/-- A run reaches each state of a chain between its ends.
+
+It assumes that no two states of the chains from `x` to the last state share a root.
+
+The run to that state is a prefix of the run. -/
+theorem Run.exists_prefix_of_chainSteps {x last : ForkedBeaconState preset}
+    (run : Run config checks x last)
+    -- Assume no two states of the chains from `x` to `last` share a root.
+    (distinct : ChainRootsDistinct config checks x last)
+    {forked : ForkedBeaconState preset}
+    (reach : Relation.ReflTransGen (ChainStep config checks) x forked)
+    (toLast : Relation.ReflTransGen (ChainStep config checks) forked last) :
+    ∃ (pre : Run config checks x forked) (rest : Run config checks forked last),
+      pre.append rest = run := by
+  rcases run.exists_prefix_or_sharedRoot_of_chainSteps reach toLast with found |
+    ⟨u, v, root, differ, fromX, toEnd, ⟨pre, rest, -⟩, -, one, two⟩
+  · exact found
+  · exact absurd (distinct u v fromX toEnd pre.chainSteps rest.chainSteps root one two) differ
 
 end EthLib.Consensus
