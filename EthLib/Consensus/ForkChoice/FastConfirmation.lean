@@ -517,11 +517,9 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   let ffgSupportForCheckpoint ← store.getCurrentTargetScore config head
   -- Let `W` be the weight of the committees of slots `e * SLOTS_PER_EPOCH` to `t - 1`.
   --
-  -- From PQ it is the weight of their current core members, as at pq-orbit [1a11b371e].
+  -- From PQ it is the weight of their current core members, as ring spec 1a11b371e has it.
   --
   -- At slot 0 the last slot `t - 1` fails, and a window without core stake weighs the increment.
-  --
-  -- [1a11b371e]: https://github.com/ethlabs-org/consensus-specs/blob/1a11b371e/specs/_features/pq/fork-choice.md#modified-compute_honest_ffg_support_for_current_target
   let epochStart ← (computeStartSlotAtEpoch preset currentEpoch).mapError .arith
   let lastSlot ← (subChecked currentSlot 1).mapError .arith
   let ffgWeightTillNow ←
