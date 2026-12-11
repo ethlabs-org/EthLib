@@ -10273,6 +10273,7 @@ touched glamsterdam EthLib.Consensus.computeOrbitIndices
 touched hegota EthLib.Consensus.computeOrbitIndices
 touched pq EthLib.Consensus.computeOrbitIndices
 touched hegota EthLib.Consensus.computePendingDeposits
+touched hegota EthLib.Consensus.computePendingDepositsWith
 touched phase0 EthLib.Consensus.computeProposerIndex
 touched altair EthLib.Consensus.computeProposerIndex
 touched bellatrix EthLib.Consensus.computeProposerIndex
@@ -11104,6 +11105,16 @@ touched fusaka EthLib.Consensus.firstAttester
 touched glamsterdam EthLib.Consensus.firstAttester
 touched hegota EthLib.Consensus.firstAttester
 touched pq EthLib.Consensus.firstAttester
+touched phase0 EthLib.Consensus.firstKeyPositions
+touched altair EthLib.Consensus.firstKeyPositions
+touched bellatrix EthLib.Consensus.firstKeyPositions
+touched shapella EthLib.Consensus.firstKeyPositions
+touched dencun EthLib.Consensus.firstKeyPositions
+touched pectra EthLib.Consensus.firstKeyPositions
+touched fusaka EthLib.Consensus.firstKeyPositions
+touched glamsterdam EthLib.Consensus.firstKeyPositions
+touched hegota EthLib.Consensus.firstKeyPositions
+touched pq EthLib.Consensus.firstKeyPositions
 touched phase0 EthLib.Consensus.flagRewardBalance
 touched altair EthLib.Consensus.flagRewardBalance
 touched bellatrix EthLib.Consensus.flagRewardBalance
