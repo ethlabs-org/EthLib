@@ -15,6 +15,12 @@ Not yet released.
   The earlier equivocator arm also admitted known equivocators outside the attesting set, which no premise bounds; PQ-FORK "`CheckpointHeadWeightCeiling` follows from the stake ceiling from PQ" gives the old and new forms.
   `Store.headWeightAtMost_of_activeStake_le` (`Consensus/Proofs/ForkChoice/HeadTotality.lean`) is new.
 
+- In Lean, `justifiedPinned_of_pq_setting` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinJustifiedPq.lean`) derives the pin of each call's justification from PQ, within depth 4, or the alternative `PinCoreSlashed`, or a collision of legacy keys.
+  It takes three named premises: `PinCoreLedgerLaw` (leaf L8(i)), `PinExitEnvelopeLaw` (leaf L8(iii)) and the balance side `PinBalanceDriftWithin`, all open.
+  `PinPq.quorum_le_turnover`, `PinPq.turnover_le_ledgers` and `pinMembership` reduce the pin's drift to the two branches' ledgers in each of six cases of epochs.
+  `pinCoreCharge_mainnet_four`, `pinCoreCharge_mainnet_control`, `pinCoreCharge_mainnet_control_lt_margin` and `pinCoreCharge_mainnet_stress` are known answers for the core charge on mainnet.
+  `pin_finRead` (`FastConfirmation/PinJustified.lean`) is public.
+
 - In Lean, `Run.sharedNextCore_eq` proves that two PQ branches read the same attesting set for the epoch after their split.
   Its corollary `Run.sharedNextCore_difference` gives zero stake in the difference of those cores.
 
@@ -2255,6 +2261,13 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `pinReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinCoreReserve`, which is `0` before PQ (`pinReserve_of_lt_pq`).
+  From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
+  On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.
+  `CallObligations` and `JustifiedPinned` read the new reserve through `pinReserve`; PQ-FORK "The PQ pin has a core term and an assembly from three named premises" gives the reasons.
+- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …`, `exits : PinExitEnvelopeLaw …` and `balance : PinBalanceDriftWithin …`.
+  Their conclusion gains the alternative `PinCoreSlashed (e := e) g limit` before `LegacyKeyCollision pre.legacyKeys`.
+  A caller reads the old conclusion's alternatives with `.inl`, and the collision with `.inr (.inr _)`.
 - In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
   A block keeps every validator later without reading the attesting sets, and a slot inside one epoch changes no validator, so the withdrawn-kept projection of the credit tally needs neither premise. The tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep both premises.
   `livesStep_processBlock`, formerly private to `RegistryKept.lean`, is public in `BranchLedger.lean` and carries the block's registry lifecycle and slashed keys next to its later registries.
