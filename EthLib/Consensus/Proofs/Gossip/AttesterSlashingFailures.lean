@@ -10,14 +10,6 @@ From PQ the topic checks the structure of both attestations before the slashable
 When several checks fail at once, the earliest one names the reason.
 -/
 
--- For each attestation the checks run in this order: no indices, order, signature length.
---
--- The first attestation comes before the second.
---
--- An attestation with no indices never reaches its own check.
---
--- The slashing then names no validator in common, so the topic ignores it first.
-
 @[expose] public section
 
 namespace EthLib.Consensus

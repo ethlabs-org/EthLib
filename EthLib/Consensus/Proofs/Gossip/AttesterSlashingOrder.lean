@@ -13,16 +13,6 @@ This module moves the cheaper checks, and the shape of the indices, before both 
 The order then gives the same outcome: accept, ignore or reject.
 -/
 
--- The cheaper checks are the range of the second attestation and the slashable validator.
---
--- Each validity check verifies a signature.
---
--- The theorem compares outcomes without their reasons, and an error stays the same error.
---
--- From PQ the topic checks the structure of both attestations before the slashable validator.
---
--- So the two orders are the same function there, reasons included.
-
 @[expose] public section
 
 namespace EthLib.Networking.Gossip.ValidationResult
@@ -59,6 +49,15 @@ def attestationShapes (slashing : AttesterSlashing preset fork) : ValidationResu
     rejectUnless (indicesWellShaped slashing.attestation2)
       "invalid attesting indices in indexed attestation 2"
 
+-- The cheaper checks are the range of the second attestation and the slashable validator.
+--
+-- Each validity check verifies a signature.
+--
+-- The theorem compares outcomes without their reasons, and an error stays the same error.
+--
+-- From PQ the topic checks the structure of both attestations before the slashable validator.
+--
+-- So the two orders are the same function there, reasons included.
 /-- A reordering of the checks of an attester slashing on its topic, cheapest first.
 
 It is a proof-side order, not the rule of the topic, and it keeps the first checks in place.
