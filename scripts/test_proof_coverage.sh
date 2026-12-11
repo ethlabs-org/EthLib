@@ -27,6 +27,43 @@ echo "ProofCoverageTest.sync ProofCoverageTest.sync_bounded  # Altair to Shapell
 cat >"$WORK/expected" <<'END'
 # Written by `lake exe proof-coverage --update`; CONTRIBUTING.md says when to update it.
 # Each line is a tier, a beacon fork and a consensus rule, for each pair above executable.
+touched phase0 ProofCoverageTest.auditUse
+touched altair ProofCoverageTest.auditUse
+touched bellatrix ProofCoverageTest.auditUse
+touched shapella ProofCoverageTest.auditUse
+touched dencun ProofCoverageTest.auditUse
+touched pectra ProofCoverageTest.auditUse
+touched fusaka ProofCoverageTest.auditUse
+touched glamsterdam ProofCoverageTest.auditUse
+touched hegota ProofCoverageTest.auditUse
+touched pq ProofCoverageTest.auditUse
+touched phase0 ProofCoverageTest.conjoined
+touched altair ProofCoverageTest.conjoined
+touched bellatrix ProofCoverageTest.conjoined
+touched shapella ProofCoverageTest.conjoined
+touched dencun ProofCoverageTest.conjoined
+touched pectra ProofCoverageTest.conjoined
+touched fusaka ProofCoverageTest.conjoined
+touched glamsterdam ProofCoverageTest.conjoined
+touched hegota ProofCoverageTest.conjoined
+touched phase0 ProofCoverageTest.conjoinedTrue
+touched altair ProofCoverageTest.conjoinedTrue
+touched bellatrix ProofCoverageTest.conjoinedTrue
+touched shapella ProofCoverageTest.conjoinedTrue
+touched dencun ProofCoverageTest.conjoinedTrue
+touched pectra ProofCoverageTest.conjoinedTrue
+touched fusaka ProofCoverageTest.conjoinedTrue
+touched glamsterdam ProofCoverageTest.conjoinedTrue
+touched hegota ProofCoverageTest.conjoinedTrue
+touched phase0 ProofCoverageTest.conjoinedVar
+touched altair ProofCoverageTest.conjoinedVar
+touched bellatrix ProofCoverageTest.conjoinedVar
+touched shapella ProofCoverageTest.conjoinedVar
+touched dencun ProofCoverageTest.conjoinedVar
+touched pectra ProofCoverageTest.conjoinedVar
+touched fusaka ProofCoverageTest.conjoinedVar
+touched glamsterdam ProofCoverageTest.conjoinedVar
+touched hegota ProofCoverageTest.conjoinedVar
 touched phase0 ProofCoverageTest.early
 touched phase0 ProofCoverageTest.eligible
 touched altair ProofCoverageTest.eligible
@@ -37,7 +74,79 @@ touched pectra ProofCoverageTest.eligible
 touched fusaka ProofCoverageTest.eligible
 touched glamsterdam ProofCoverageTest.eligible
 touched hegota ProofCoverageTest.eligible
+touched pq ProofCoverageTest.eligible
+touched glamsterdam ProofCoverageTest.forkTag
+touched phase0 ProofCoverageTest.gated
+touched altair ProofCoverageTest.gated
+touched bellatrix ProofCoverageTest.gated
+touched shapella ProofCoverageTest.gated
+touched dencun ProofCoverageTest.gated
+touched pectra ProofCoverageTest.gated
+touched fusaka ProofCoverageTest.gated
+touched glamsterdam ProofCoverageTest.gated
+touched hegota ProofCoverageTest.gated
+touched pq ProofCoverageTest.gated
+touched phase0 ProofCoverageTest.guarded
+touched altair ProofCoverageTest.guarded
+touched bellatrix ProofCoverageTest.guarded
+touched shapella ProofCoverageTest.guarded
+touched dencun ProofCoverageTest.guarded
+touched pectra ProofCoverageTest.guarded
+touched fusaka ProofCoverageTest.guarded
+touched glamsterdam ProofCoverageTest.guarded
+touched hegota ProofCoverageTest.guarded
+touched pq ProofCoverageTest.guarded
+touched phase0 ProofCoverageTest.guardedAudit
+touched altair ProofCoverageTest.guardedAudit
+touched bellatrix ProofCoverageTest.guardedAudit
+touched shapella ProofCoverageTest.guardedAudit
+touched dencun ProofCoverageTest.guardedAudit
+touched pectra ProofCoverageTest.guardedAudit
+touched fusaka ProofCoverageTest.guardedAudit
+touched glamsterdam ProofCoverageTest.guardedAudit
+touched hegota ProofCoverageTest.guardedAudit
+touched pq ProofCoverageTest.guardedAudit
+touched phase0 ProofCoverageTest.guardedAuditNe
+touched altair ProofCoverageTest.guardedAuditNe
+touched bellatrix ProofCoverageTest.guardedAuditNe
+touched shapella ProofCoverageTest.guardedAuditNe
+touched dencun ProofCoverageTest.guardedAuditNe
+touched pectra ProofCoverageTest.guardedAuditNe
+touched fusaka ProofCoverageTest.guardedAuditNe
+touched glamsterdam ProofCoverageTest.guardedAuditNe
+touched hegota ProofCoverageTest.guardedAuditNe
+touched pq ProofCoverageTest.guardedAuditNe
+touched phase0 ProofCoverageTest.guardedDep
+touched altair ProofCoverageTest.guardedDep
+touched bellatrix ProofCoverageTest.guardedDep
+touched shapella ProofCoverageTest.guardedDep
+touched dencun ProofCoverageTest.guardedDep
+touched pectra ProofCoverageTest.guardedDep
+touched fusaka ProofCoverageTest.guardedDep
+touched glamsterdam ProofCoverageTest.guardedDep
+touched hegota ProofCoverageTest.guardedDep
+touched pq ProofCoverageTest.guardedDep
+touched pq ProofCoverageTest.late
+touched altair ProofCoverageTest.negated
+touched bellatrix ProofCoverageTest.negated
+touched shapella ProofCoverageTest.negated
+touched dencun ProofCoverageTest.negated
+touched pectra ProofCoverageTest.negated
+touched fusaka ProofCoverageTest.negated
+touched glamsterdam ProofCoverageTest.negated
+touched hegota ProofCoverageTest.negated
+touched pq ProofCoverageTest.negated
+touched altair ProofCoverageTest.negatedVar
+touched bellatrix ProofCoverageTest.negatedVar
+touched shapella ProofCoverageTest.negatedVar
+touched dencun ProofCoverageTest.negatedVar
+touched pectra ProofCoverageTest.negatedVar
+touched fusaka ProofCoverageTest.negatedVar
+touched glamsterdam ProofCoverageTest.negatedVar
+touched hegota ProofCoverageTest.negatedVar
+touched pq ProofCoverageTest.negatedVar
 touched glamsterdam ProofCoverageTest.payload
+touched pq ProofCoverageTest.pinnedEq
 characterized altair ProofCoverageTest.sync
 characterized bellatrix ProofCoverageTest.sync
 characterized shapella ProofCoverageTest.sync
@@ -46,6 +155,16 @@ touched pectra ProofCoverageTest.sync
 touched fusaka ProofCoverageTest.sync
 touched glamsterdam ProofCoverageTest.sync
 touched hegota ProofCoverageTest.sync
+touched pq ProofCoverageTest.sync
+touched altair ProofCoverageTest.tagged
+touched bellatrix ProofCoverageTest.tagged
+touched shapella ProofCoverageTest.tagged
+touched dencun ProofCoverageTest.tagged
+touched pectra ProofCoverageTest.tagged
+touched fusaka ProofCoverageTest.tagged
+touched glamsterdam ProofCoverageTest.tagged
+touched hegota ProofCoverageTest.tagged
+touched pq ProofCoverageTest.whenPq
 END
 
 if coverage --update >"$WORK/out" && diff -u "$WORK/expected" "$WORK/baseline"; then
@@ -57,12 +176,16 @@ fi
 # The counts at each fork, and the rule and the theorem whose fork hypothesis is unread.
 coverage >"$WORK/report"
 for line in \
-  "proof-coverage: 6 rules, 5 property theorems" \
-  "phase0: 2 rules, 2 touched, 0 characterized" \
-  "altair: 3 rules, 2 touched, 1 characterized" \
-  "fusaka: 3 rules, 2 touched, 0 characterized" \
-  "glamsterdam: 4 rules, 3 touched, 0 characterized" \
+  "proof-coverage: 25 rules, 19 property theorems" \
+  "phase0: 19 rules, 11 touched, 0 characterized" \
+  "altair: 20 rules, 14 touched, 1 characterized" \
+  "fusaka: 20 rules, 14 touched, 0 characterized" \
+  "glamsterdam: 21 rules, 16 touched, 0 characterized" \
+  "pq: 22 rules, 13 touched, 0 characterized" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.odd" \
+  "unread fork hypotheses, at no fork: ProofCoverageTest.negatedEq_unread" \
+  "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_mixed" \
+  "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_ne" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.sync_odd"; do
   if grep -qxF -- "$line" "$WORK/report"; then
     echo "ok:   the report prints: $line"

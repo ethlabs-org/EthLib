@@ -112,7 +112,7 @@ private theorem mem_unslashedBalancesOf_some {state : BeaconState preset fork}
     (within : state.RegistryWithinLimit) {voters : List ValidatorIndex} {v : ValidatorIndex}
     (member : v ∈ (unslashedBalancesOf state (some voters)).map (·.1)) :
     v.toNat < state.validators.data.size ∧ v ∈ voters := by
-  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+  simp only [List.mem_map, unslashedBalancesOf_eq, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists] at member
   obtain ⟨_, _, ⟨validator, position, inZip, flags, same⟩, rfl⟩ := member
   cases same
@@ -615,7 +615,7 @@ theorem getAttestationScore_eq_weight_of_reads {state : BeaconState preset fork}
     · exact ⟨some indices, rfl, by simp only [forkVoters, pq, ↓reduceDIte, indicesOk]⟩
   rw [same]
   -- Both sides sum over the positions of the registry.
-  simp only [weight, Models.stake, supporters, Finset.sum_filter, unslashedBalancesOf,
+  simp only [weight, Models.stake, supporters, Finset.sum_filter, unslashedBalancesOf_eq,
     List.map_filterMap, sum_filterMap_zipIdx, Array.length_toList]
   refine Finset.sum_congr rfl fun i mem => ?_
   rw [Array.getElem?_toList]

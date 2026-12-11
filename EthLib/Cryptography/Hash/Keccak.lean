@@ -914,8 +914,9 @@ def keccak512 (msg : ByteArray) : Vector UInt8 DIGEST_LEN_512 :=
 SHAKE256 appends four domain bits before `pad10*1` and uses a 136-byte rate. -/
 def shake256 (msg : ByteArray) (n : Nat) : Vector UInt8 n :=
   -- Set the domain bits without disturbing either bit of Keccak's existing padding.
-  let pad := padding RATE_256 msg.size
-  let padded := msg ++ ⟨pad.data.modify 0 (· ||| 0x1e)⟩
+  let pad := (padding RATE_256 msg.size).data.mapIdx fun i byte =>
+    if i = 0 then byte ||| 0x1e else byte
+  let padded := msg ++ ⟨pad⟩
   let state := (Internal.absorbBlocks (m := Id) keccakF RATE_256
     (Internal.laneAt padded) (padded.size / RATE_256) 0 State.zero).run
   -- Algorithm 8 first reads the rate, then permutes once for each further block.

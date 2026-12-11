@@ -1389,14 +1389,17 @@ structure StepCtx {g : ForkedBeaconState preset}
   pqFits : .pq ≤ fork →
     4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
-  windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n,
+  --
+  -- It is asked only for a parent at or after the slot of the anchor block.
+  windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
   -- From PQ each caller's window of an epoch reads and covers its active validators: an open
   -- premise on the run (PQ-FORK), vacuous before PQ.
   callerWindows : CallerEpochWindowsRead (e := e) limit
   -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
   voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
-  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
+  -- The counts are asked only for a parent at or after the slot of the anchor block.
+  counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
     NearWindowCounts (e := e) parentRoot parent u n callerHead limit
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
@@ -1421,7 +1424,8 @@ structure StepCtx {g : ForkedBeaconState preset}
   pinned : JustifiedPinned (e := e) anchorEpoch 0 0 limit
   signedAll : JustifiedHonestlySigned (e := e) anchorEpoch 0 limit
   included : TargetIncluded (e := e) limit
-  stale : StaleHeadVotersInWindow (e := e) limit
+  -- Before PQ only: from PQ the honest target count does not read the stale-head premise.
+  stale : fork < .pq → StaleHeadVotersInWindow (e := e) limit
   reference : ∃ x ∈ J, ∃ m, ∃ referenceSlot finish : Slot, limit ≤ (e.world m).time ∧
     UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x) ∧
@@ -1542,7 +1546,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
       (fun pq => ⟨ctx.bls, window pq,
         AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre
           (by rw [ctx.genesis.phase0]; decide), lookahead pq⟩)
-      ctx.minLookahead maxLookahead (by have := ctx.ring; omega) (fun _ => ctx.stale)
+      ctx.minLookahead maxLookahead (by have := ctx.ring; omega) ctx.stale
       ctx.increment
       ctx.caller
       nBound ⟨head, headOk, rfl⟩ bounds
@@ -2152,6 +2156,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (fun m' hm' => honestHeadsCover_mono (earlier m' hm') le_rfl high) m hm
   -- Each near receiver justified by the call's epoch reads the source checkpoint.
   have parentHeld := Store.block_ok_iff.mp parentOk
+  -- The caller holds the parent, so it is at or after the slot of the anchor block.
+  have parentAbove : anchorBlock.slot ≤ parent.slot :=
+    (reach n u ctx.caller).anchorSlot_le (UInt64.le_of_eq ctx.anchorSlot) parentHeld
   have memberHeld := Store.block_ok_iff.mp blockOk
   have callerDescends : ((e.world n).state u).isAncestor ⟨head.root, .pending⟩
       ⟨block.parentRoot, .pending⟩ = .ok true :=
@@ -2180,9 +2187,9 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   -- The member's step at time T.
   rcases (Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
-      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _).mono hT)
+      (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _ parentAbove).mono hT)
       (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
-      (counts := fun pq => (ctx.counts pq _ _ _ _).mono hT)
+      (counts := fun pq => (ctx.counts pq _ _ _ _ parentAbove).mono hT)
       (lossBound := fun pq => (lossBound pq).mono hT)
       ctx.sync ctx.slots
       ctx.minLookahead maxLookahead ctx.ring

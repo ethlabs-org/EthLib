@@ -1030,7 +1030,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         have readN : n.state.balances.data[i.toNat]? = some n.state.balances.data[i.toNat] :=
           Array.getElem?_eq_getElem (by rw [matched]; exact insideN)
         have ebN : effectiveAt n i.toNat ≤ actualBalanceAt n i.toNat + preset.downwardBand := by
-          have := (hyst (Nat.lt_trans middleEarly (by decide))).down i.toNat w _ final readN
+          have := hyst.down i.toNat w _ final readN
           simpa [effectiveAt, actualBalanceAt, final, readN] using this
         have rate : ρd * (added.map (penaltyDebit i.toNat)).sum ≤ ρn * effectiveAt m i.toNat := by
           have p := pass pre step .nil rfl added addedOk
