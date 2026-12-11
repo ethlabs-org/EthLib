@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.DirectSafety.CoreStateBound
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
+public import EthLib.Consensus.Proofs.Transition.RingHolds
 
 /-!
 # Direct accountable safety from PQ, with the drift in closed form
@@ -25,21 +26,16 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The reserves of a PQ window from `x` up to `high`, and the reads that the bound takes.
 
-`x` holds its cores of `c - 1`, `c` and `c + 1`, and its entry budget is at most `opening`.
+The entry budget of `x` is at most `opening`.
 
 The reserves bound the openings, churns and departed shares of the window's updates.
 
-Each departed share of the window, at the epochs `c` to `high`, is at most `dmax`.
+Each departed share of the window, at the epochs from `c` to before `high`, is at most `dmax`.
 
 The falls and rises are caps per key, with masses `fall` and `rise`. -/
 structure CoreWindowReserves (config : Config) (checks : SignatureChecks)
     {fork : Fork} (pq : .pq ≤ fork) (x : BeaconState preset fork)
     (high opening churn dmax fall rise : ℕ) (departed : ℕ → ℕ) : Prop where
-  /-- `x` reads its sets of `c - 1`, `c` and `c + 1`. -/
-  holds : ∃ before now next : AttestingSet preset,
-    getAttestingSet x pq (getPreviousEpoch x) = .ok before ∧
-    getAttestingSet x pq (getCurrentEpoch x) = .ok now ∧
-    getAttestingSet x pq (getCurrentEpoch x + 1) = .ok next
   /-- The entry budget of `x`. -/
   opened : (x.coreEntryBalance pq).toNat ≤ opening
   /-- The entry budget of each update input. -/
@@ -49,7 +45,7 @@ structure CoreWindowReserves (config : Config) (checks : SignatureChecks)
   /-- The departed core stake of each update input. -/
   departs : RunCoreDepartedUpTo config checks x high departed
   /-- Each departed share. -/
-  bounded : ∀ e, (getCurrentEpoch x).toNat ≤ e → e ≤ high → departed e ≤ dmax
+  bounded : ∀ e, (getCurrentEpoch x).toNat ≤ e → e < high → departed e ≤ dmax
   /-- The fall caps, at the update inputs. -/
   fallsIn : ∃ fallOf, RunKeyFallUpTo config checks x high fallOf ∧
     RunKeyFallReachedUpTo config checks x high fallOf ∧
@@ -62,18 +58,25 @@ structure CoreWindowReserves (config : Config) (checks : SignatureChecks)
 
 The tail starts at `x` by `high + 1`, and the window's reserves hold.
 
-The keys of `x` are distinct, and its sets lie in its registry. -/
+The keys of `x` are distinct, and its sets lie in its registry.
+
+`x` reads its sets of `c - 1`, `c` and `c + 1`. -/
 theorem derivedDrift_le_driftPq (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {x a : ForkedBeaconState preset}
     (pq : .pq ≤ x.fork) (unique : PubkeysDistinct x.state)
-    (inRange : AttestingSetsInRange x.state) {high opening churn dmax fall rise : ℕ}
-    {departed : ℕ → ℕ}
+    (inRange : AttestingSetsInRange x.state)
+    (holds : ∃ before now next : AttestingSet preset,
+      getAttestingSet x.state pq (getPreviousEpoch x.state) = .ok before ∧
+      getAttestingSet x.state pq (getCurrentEpoch x.state) = .ok now ∧
+      getAttestingSet x.state pq (getCurrentEpoch x.state + 1) = .ok next)
+    {high opening churn dmax fall rise : ℕ} {departed : ℕ → ℕ}
     (reserves : CoreWindowReserves config checks pq x.state high opening churn dmax fall rise
       departed)
     (start : (getCurrentEpoch x.state).toNat ≤ high + 1) (tail : Run config checks x a) :
     derivedDrift high tail ≤ driftPq x.state high opening churn dmax fall rise departed := by
-  obtain ⟨⟨before, now, next, beforeOk, nowOk, nextOk⟩, opened, openings, churns, departs,
-    bounded, ⟨fallOf, fallsIn, falls, fallMass⟩, ⟨riseOf, rises, riseMass⟩⟩ := reserves
+  obtain ⟨opened, openings, churns, departs, bounded, ⟨fallOf, fallsIn, falls, fallMass⟩,
+    ⟨riseOf, rises, riseMass⟩⟩ := reserves
+  obtain ⟨before, now, next, beforeOk, nowOk, nextOk⟩ := holds
   refine derivedDrift_le_of_prefixes high start (fun _ => _) (fun _ _ _ => le_rfl)
     (fun {u} pre _ within => ?_) tail
   obtain ⟨xf, xs⟩ := x
@@ -89,7 +92,7 @@ Two runs from one genesis share a prefix to `x`, at PQ.
 
 They end in conflicting finalized checkpoints.
 
-Let `high` be the later finalized epoch, with `x` by `high + 1`.
+Let `high` be the later finalized epoch, with `x` by `high + 1` and `c + 1` within 64 bits.
 
 The seed lookahead is one epoch, and the ring holds three sets.
 
@@ -109,6 +112,8 @@ theorem accountable_safety_pq {g x a b : ForkedBeaconState preset}
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
     (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    -- The epoch after `x` fits 64 bits, so `x` reads its set.
+    (nextFits : (getCurrentEpoch x.state).toNat + 1 < 2 ^ 64)
     {opening churn dmax fall rise : ℕ} {departed : ℕ → ℕ}
     (reserves : CoreWindowReserves config checks pq x.state
       b.state.finalizedCheckpoint.epoch.toNat opening churn dmax fall rise departed) :
@@ -122,10 +127,26 @@ theorem accountable_safety_pq {g x a b : ForkedBeaconState preset}
     shared.chainSteps).2
   have inRange := shared.attestingSetsInRange
     (AttestingSetsInRange.of_lt (Nat.lt_of_lt_of_le genesis.before (by decide)) g.state)
+  -- From a genesis before PQ, `x` holds the ring of its epoch.
+  have ring := shared.ringHolds lookahead three
+    (RingHolds.of_lt (Nat.lt_of_lt_of_le genesis.before (by decide)) g.state _)
+  have previousNat := getPreviousEpoch_toNat x.state
+  have nextNat : (getCurrentEpoch x.state + 1).toNat = (getCurrentEpoch x.state).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one]
+    exact Nat.mod_eq_of_lt nextFits
+  obtain ⟨before, beforeOk⟩ := ring.held_previous pq
+  obtain ⟨now, nowOk⟩ := ring.held_current pq
+  obtain ⟨next, nextOk⟩ := ring.held (e := getCurrentEpoch x.state + 1) ⟨by omega, by omega⟩ pq
+  have holds : ∃ before now next : AttestingSet preset,
+      getAttestingSet x.state pq (getPreviousEpoch x.state) = .ok before ∧
+      getAttestingSet x.state pq (getCurrentEpoch x.state) = .ok now ∧
+      getAttestingSet x.state pq (getCurrentEpoch x.state + 1) = .ok next :=
+    ⟨before, now, next, beforeOk, nowOk, nextOk⟩
   rcases accountable_safety shared left right parameters genesis enoughA enoughB ordered
     conflict with bound | hashes
-  · have one := derivedDrift_le_driftPq lookahead three pq unique inRange reserves start left
-    have two := derivedDrift_le_driftPq lookahead three pq unique inRange reserves start right
+  · have one := derivedDrift_le_driftPq lookahead three pq unique inRange holds reserves start left
+    have two := derivedDrift_le_driftPq lookahead three pq unique inRange holds reserves start
+      right
     exact .inl (by omega)
   · exact .inr hashes
 
