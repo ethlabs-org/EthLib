@@ -1643,8 +1643,8 @@ theorem isAncestor_getHead_of_majority_withBoost {nodes : List ForkChoiceNode}
     (found : store.getHead config = .ok head) :
     -- The ancestor check of the store returns true from the head back to that node.
     store.isAncestor head node = .ok true := by
-  have above := ancestor_getHead_of_majority_withBoost lower before justifiedState tree viable votes
-    majority found
+  have above := ancestor_getHead_of_majority_withBoost lower before justifiedState tree viable
+    votes majority found
   obtain ⟨-, ⟨nodeBlock, nodeFound⟩, -⟩ := filterNodeTree_mem tree node viable
   have nodePending : node.payloadStatus = .pending := by
     rcases (filterNodeTree_parent before rfl tree node viable).2 with rfl | ⟨pending, -⟩
