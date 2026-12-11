@@ -50,6 +50,44 @@ theorem conjoined_bounded {t : Tagged} {n : Nat} (_h : t.fork < .pq ∧ 0 < n) :
 theorem conjoinedVar_bounded {fork : Fork} {n : Nat} (_h : fork < .pq ∧ 0 < n) :
     conjoinedVar n = n := rfl
 
+/-- The branch of `dite` takes the proof of its guard: still a threshold, so every fork. -/
+theorem guardedDep_split (t : Tagged) (n : Nat) :
+    guardedDep (if h : t.fork = .pq then whenPq t h n else 0) ≤ n := by
+  unfold guardedDep whenPq
+  split <;> omega
+
+/-- A generic helper takes the guard as its implicit proposition: still a threshold. -/
+theorem guardedAudit_split (t : Tagged) (n : Nat) :
+    guardedAudit (if h : t.fork = .pq then auditUse h n else 0) ≤ n := by
+  unfold guardedAudit auditUse
+  split <;> omega
+
+/-- The same with a disequality as the guard. -/
+theorem guardedAuditNe_split (t : Tagged) (n : Nat) :
+    guardedAuditNe (if h : t.fork ≠ .pq then auditUse h n else 0) ≤ n := by
+  unfold guardedAuditNe auditUse
+  split <;> omega
+
+/-- A fork constructor that a branch names is a real pin: Glamsterdam only. -/
+theorem forkTag_branch (t : Tagged) (n : Nat) :
+    (if _h : t.fork = .pq then forkTag .glamsterdam n else n) = n := by
+  split <;> rfl
+
+/-- A negated bound on a fork variable is the complementary bound: Altair to PQ. -/
+theorem negatedVar_bounded {fork : Fork} {n : Nat} (_h : ¬ fork < .altair ∧ 0 < n) :
+    negatedVar n = n := rfl
+
+/-- The same on the fork of a value. -/
+theorem negated_bounded {t : Tagged} {n : Nat} (_h : ¬ t.fork < .altair ∧ 0 < n) :
+    negated n = n := rfl
+
+/-- A negated equality is a disequality, so the theorem is unread. -/
+theorem negatedEq_unread {t : Tagged} {n : Nat} (_h : ¬ t.fork = .altair ∧ 0 < n) :
+    negatedEq n = n := rfl
+
+/-- A trivial conjunct does not hide the bound: Phase 0 to Heze. -/
+theorem conjoinedTrue_bounded {fork : Fork} (_h : fork < .pq ∧ True) : conjoinedTrue 0 = 0 := rfl
+
 /-- A bound from PQ, so PQ only. -/
 theorem late_zero {fork : Fork} (pq : .pq ≤ fork) : late fork pq = 0 := rfl
 
