@@ -171,6 +171,25 @@ partial def conjunctBounds (env : Environment) (t : Expr) : List (Expr × (Nat �
 
 mutual
 
+/-- The expression with each copy of the guard `c`, or of its negation, replaced by `True`.
+
+The guard has no loose variable of its own.
+
+A copy under `d` binders has its loose variables lifted by `d`. -/
+partial def eraseGuard (c : Expr) (e : Expr) (depth : Nat := 0) : Expr :=
+  let here := c.liftLooseBVars 0 depth
+  if e == here || e == mkApp (mkConst ``Not) here then mkConst ``True
+  else
+    match e with
+    | .app f a => .app (eraseGuard c f depth) (eraseGuard c a depth)
+    | .lam n t b i => .lam n (eraseGuard c t depth) (eraseGuard c b (depth + 1)) i
+    | .forallE n t b i => .forallE n (eraseGuard c t depth) (eraseGuard c b (depth + 1)) i
+    | .letE n t v b nd =>
+      .letE n (eraseGuard c t depth) (eraseGuard c v depth) (eraseGuard c b (depth + 1)) nd
+    | .mdata m b => .mdata m (eraseGuard c b depth)
+    | .proj n i b => .proj n i (eraseGuard c b depth)
+    | _ => e
+
 /-- The forks that a statement names, as positions in the fork type.
 
 A fork that bounds a comparison is a threshold, as the `.pq` of `if .pq ≤ f x then a else b` is.
@@ -180,15 +199,21 @@ The statement holds on both sides of it, so it names no fork there.
 An instance that takes such a fork, as the decision of the comparison does, names none either. -/
 partial def namedForks (env : Environment) (e : Expr) : List Nat :=
   let operand (x : Expr) : List Nat := if (forkIndex? env x).isSome then [] else namedForks env x
-  let branch (x : Expr) : List Nat :=
-    match x with
+  -- A branch takes the proof of the guard or of its negation.
+  --
+  -- A helper may take that proposition as an implicit argument.
+  --
+  -- Each copy of the guard is a guard too.
+  let branch (c x : Expr) : List Nat :=
+    let guarded := eraseGuard c x
+    match guarded with
     | .lam _ _ body _ => namedForks env body
-    | _ => namedForks env x
+    | _ => namedForks env guarded
   match e.getAppFnArgs with
   -- The guard of a conditional picks a branch, so its forks are thresholds.
   | (``ite, #[_, c, _, a, b]) => guardForks env c ++ namedForks env a ++ namedForks env b
   -- A branch of `dite` takes the proof of the guard, whose type is the guard.
-  | (``dite, #[_, c, _, a, b]) => guardForks env c ++ branch a ++ branch b
+  | (``dite, #[_, c, _, a, b]) => guardForks env c ++ branch c a ++ branch c b
   | (``LE.le, #[ty, _, a, b]) | (``LT.lt, #[ty, _, a, b])
   | (``GE.ge, #[ty, _, a, b]) | (``GT.gt, #[ty, _, a, b]) =>
     if ty.isConstOf forkType then operand a ++ operand b

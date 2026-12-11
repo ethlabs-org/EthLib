@@ -616,6 +616,7 @@ Any other hypothesis on the fork alone, such as `fork ≠ .altair`, leaves the f
 So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq` or `¬ t.fork = .altair`.
 A negated bound, such as `¬ .pq ≤ t.fork`, is the complementary bound, here `t.fork < .pq`.
 A conditional with a proof, `if h : t.fork = .pq then a else b`, has the same guard as one without.
+That holds when a helper in `a` takes the guard as an implicit proposition, as `auditUse h n` does.
 Such a declaration counts at no fork, and `lake exe proof-coverage` lists it.
 
 Add a claim, a line with the rule and then the theorem, when the theorem states the whole result of the rule.
