@@ -2255,6 +2255,8 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `attestingSetFits_mainnet` and `attestingSetFits_minimal` move from `Consensus/AttestingSets.lean` to `Consensus/Proofs/AttestingSetUpdate.lean`, with their names and statements unchanged, since a specification module holds no theorem.
+  A caller that imports only `EthLib.Consensus.AttestingSets` now imports `EthLib.Consensus.Proofs.AttestingSetUpdate` too.
 - In Lean, `pinReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinCoreReserve`, which is `0` before PQ (`pinReserve_of_lt_pq`).
   From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
   On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.
