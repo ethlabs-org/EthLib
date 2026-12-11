@@ -2223,6 +2223,12 @@ Not yet released.
   `setPtcVotes_spec` (`Consensus/Proofs/ForkChoice/Handlers.lean`) replaces `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem`, and takes a premise that the call succeeds.
   `setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when it does, and `setPtcVotes_error_order` pins the first error.
   `onPayloadAttestationMessage_votes` no longer takes premises on the size of the two vote arrays, which the success of the writes at the selected seats makes unnecessary, and its conclusion is unchanged.
+- In Lean, `Step.balanceEvents_credit_sources_any_fork` and `Step.balanceEvents_withdrawals_any_fork` (`Consensus/Proofs/DirectSafety/IntervalBounds.lean`) drop their `registered` premise, and the first drops its unreachable `.reserve` disjunct, since no step records a reserve event.
+  `PinDrift.Internal.cap_le_cap_of_run` takes `y.fork < .pq ∨ .pq ≤ z.fork` in place of `y.fork < .pq`, and `PinDrift.Internal.inactive_from_exit` and `PinDrift.Internal.inactive_of_exited` read the registrations only for a run that reaches PQ (`.pq ≤ y.fork → …`).
+  A caller passes `.inl early` and `fun _ => registered`; PQ-FORK "The DirectSafety recheck drops unneeded premises".
+- In Lean, `Execution.windowMarginDriftNear_of_runDriftReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) drops its premise `voterReads`.
+  From PQ the proposer score of the receiver's justified state, which the proof already reads, gives the read of that state's voters.
+  Migration: remove the `voterReads` argument.
 - In Lean, from PQ the attesting-set update follows ring `pq-orbit` `fcf6be687` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
   `computeUpgradeAttestingSetWith` stores the upgrade core unfiltered; `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` take `getCurrentEpoch p ≤ epoch`; `mem_getAttestingCandidates` moves to `Consensus/Proofs/AttestingSetUpdate.lean`.
   `processAttestingSetUpdate` calls `computeCoreIndicesAndUpdateChurn` (`compute_core_indices_and_update_churn`, a ranked cut and an entry walk) and `computeOrbitIndices` (renamed from `computeOrbit`); `upgradeAttestingSets` ranks the upgrade core once (`computeUpgradeCore`).

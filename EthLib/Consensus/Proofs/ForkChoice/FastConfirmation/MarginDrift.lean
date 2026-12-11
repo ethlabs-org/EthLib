@@ -483,6 +483,25 @@ private theorem stake_le_add_fall (before after : ValidatorIndex → ℕ)
         exact Finset.sum_le_sum fun v _ => by omega
     _ ≤ _ := Nat.add_le_add_left (stake_mono sub) _
 
+/-- A computed proposer score reads the voters of fork choice.
+
+Before PQ that read always succeeds.
+
+From PQ the score binds `getForkChoiceIndices`, the read that `forkChoiceBalances` binds. -/
+private theorem forkChoiceBalances_exists_of_computeProposerScore
+    {state : BeaconState preset fork} {score : Gwei}
+    (scoreOk : computeProposerScore config state = .ok score) :
+    ∃ balances, Store.forkChoiceBalances state = .ok balances := by
+  by_cases pq : Fork.pq ≤ fork
+  · unfold computeProposerScore calculateCommitteeFraction at scoreOk
+    rw [dite_eq_left pq] at scoreOk
+    -- The first successful bind of the score reads the indices that the voters' read binds.
+    obtain ⟨indices, indicesOk, -⟩ := bind_ok_iff.mp scoreOk
+    refine ⟨unslashedBalancesOf state (some indices), ?_⟩
+    simp only [Store.forkChoiceBalances, pq, ↓reduceDIte, indicesOk, bind, Except.bind, pure,
+      Except.pure]
+  · exact Store.forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
+
 /-- A reserve over the runs from a call's source gives the drift bound, or two stores collide.
 
 The horizon bounds every honest store's epoch through the deadline, and precedes the next fork. -/
@@ -503,14 +522,7 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
     (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source)
     (onChain : SourceOnParentChain ((e.world n).state u) checkpoint parentRoot parent)
     {shift : ℕ}
-    (reserve : RunDriftReserve (config := config) (checks := checks) (J := J) source shift)
-    -- From PQ each honest store reads its justified state's voters of fork choice.
-    --
-    -- HistoricalTransport's open `CheckpointVoterTotalsRead` (r886) gives it.
-    (voterReads : .pq ≤ fork → ∀ w ∈ J, ∀ k (state : BeaconState preset fork),
-      (e.world k).time ≤ last →
-      ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
-      ∃ balances, Store.forkChoiceBalances state = .ok balances) :
+    (reserve : RunDriftReserve (config := config) (checks := checks) (J := J) source shift) :
     WindowMarginDriftNear (e := e) parentRoot parent n last checkpoint source shift ∨
       HonestCollision (e := e) last := by
   by_cases collision : HonestCollision (e := e) last
@@ -540,11 +552,8 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
     rcases kept with ⟨-, rfl⟩ | ⟨-, _, -, processed⟩
     · exact baseClean
     · exact (slashedFlagAt_processSlots processed v.toNat).trans baseClean
-  -- The receiver reads its justified state's voters: before PQ always, from PQ by `voterReads`.
-  have read : ∃ balances, Store.forkChoiceBalances state = .ok balances := by
-    by_cases pq : Fork.pq ≤ fork
-    · exact voterReads pq w hw k state high stateOk
-    · exact Store.forkChoiceBalances_exists_of_lt (Nat.lt_of_not_le pq) state
+  -- The receiver's proposer score in its justified state reads that state's voters.
+  have read := forkChoiceBalances_exists_of_computeProposerScore scoreOk
   have reserved := reserve ((e.world k).state w) state score sourceScore read run gap clean scoreOk
     sourceScoreOk (p ∪ q) honest
   -- The window weighs at most its source weight plus the window rise, and an empty one nothing.
