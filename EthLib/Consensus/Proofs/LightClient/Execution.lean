@@ -1044,22 +1044,6 @@ private theorem executionBranch_length_of_gloas (gloas : .glamsterdam ≤ fork)
 omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
   [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat]
   [NeZero preset.INCLUSION_LIST_COMMITTEE_SIZE.toNat] in
-/-- A header with a nonzero slot does not have the SSZ value of the empty header. -/
-theorem sameSszValue_empty_of_slot_ne_zero (header : LightClientHeader preset fork)
-    (slot : header.beacon.slot ≠ 0) :
-    sameSszValue header (LightClientHeader.empty preset fork) = false := by
-  cases same : sameSszValue header (LightClientHeader.empty preset fork) with
-  | false => rfl
-  | true =>
-    -- The same SSZ value has the slot of the empty header, which is zero.
-    unfold sameSszValue at same
-    rw [beq_iff_eq] at same
-    simp [SszType.toValue, SszFields.toValues, LightClientHeader.empty] at same
-    exact absurd (UInt64.toNat_inj.mp same.1.1) slot
-
-omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
-  [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat]
-  [NeZero preset.INCLUSION_LIST_COMMITTEE_SIZE.toNat] in
 /-- From Gloas, the rebuilt execution root of a valid header climbs to its body root from node 25.
 
 The header is not the empty one, and its slot is from Capella and before Gloas.
@@ -1227,8 +1211,11 @@ theorem getLcExecutionRoot_payloadHeaderRoot {config : Config} (gloas : .glamste
 
 /-- From Gloas, a valid header of a block from Capella to Fulu rebuilds the root of its payload.
 
-Capella starts after genesis, so the slot of the header is not zero and it is not the empty header.
--/
+Assume Capella starts after genesis.
+
+Then the slot of the header is not zero, so it is not the empty header.
+
+The rebuilt execution root is the root of that payload header, or a search names a collision. -/
 theorem getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero {config : Config}
     (gloas : .glamsterdam ≤ fork)
     {header : LightClientHeader preset fork}
@@ -1261,7 +1248,8 @@ theorem getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero {config : Config
     rw [zero] at started
     exact later (UInt64.le_zero_iff.mp (by simpa [computeEpochAtSlot] using started))
   exact getLcExecutionRoot_payloadHeaderRoot gloas valid earlier started
-    (sameSszValue_empty_of_slot_ne_zero header slot) bodyCapella bodyBefore body rooted made
+    (LightClientHeader.sameSszValue_empty_eq_false_of_slot_ne_zero slot) bodyCapella bodyBefore body
+    rooted made
 
 /-! ## The headers that the client checks -/
 

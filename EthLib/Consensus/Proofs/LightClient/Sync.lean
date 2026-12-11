@@ -49,6 +49,13 @@ theorem LightClientHeader.beacon_eq_of_sameSszValue {preset : Preset} {fork : Fo
     at slot proposer parent state body
   simp only [slot, proposer, parent, state, body]
 
+/-- A light client header with a nonzero slot does not have the SSZ value of the empty header. -/
+theorem LightClientHeader.sameSszValue_empty_eq_false_of_slot_ne_zero {preset : Preset}
+    {fork : Fork} {header : LightClientHeader preset fork} (slot : header.beacon.slot ≠ 0) :
+    sameSszValue header (LightClientHeader.empty preset fork) = false :=
+  Bool.eq_false_iff.mpr fun same =>
+    slot (congrArg (·.slot) (LightClientHeader.beacon_eq_of_sameSszValue same))
+
 /-- No update ranks above itself. -/
 theorem isBetterUpdate_self {preset : Preset} {fork : Fork}
     (update : LightClientUpdate preset fork) : isBetterUpdate update update = false := by

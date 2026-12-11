@@ -10,7 +10,7 @@ Not yet released.
 ### Proof additions
 
 - In Lean, `getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero` (new, `Consensus/Proofs/LightClient/Execution.lean`) shows, from Gloas, that a valid header at a slot from Capella and before Gloas rebuilds the root of its payload with no premise on the empty header, when Capella starts after genesis, as on mainnet (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
-  `sameSszValue_empty_of_slot_ne_zero` (new, same file) shows that a header with a nonzero slot is not the empty header.
+  `LightClientHeader.sameSszValue_empty_eq_false_of_slot_ne_zero` (new, `Consensus/Proofs/LightClient/Sync.lean`) shows that a header with a nonzero slot is not the empty header.
   When Capella starts at genesis, `getLcExecutionRoot_payloadHeaderRoot` still takes that premise.
   No existing statement changes.
 

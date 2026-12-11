@@ -6641,12 +6641,12 @@ These are the steps of `get_lc_execution_root` in the Gloas light client sync pr
 The body need not be of the fork of the slot: the bound is at node 25, the same from Capella to Fulu.
 
 The theorem takes the premise that the header is not the empty header, for which the rebuild returns the root of the empty payload header whatever the body.
-`sameSszValue_empty_of_slot_ne_zero` proves that a header with a nonzero slot is not the empty header, whose slot is zero.
+`LightClientHeader.sameSszValue_empty_eq_false_of_slot_ne_zero` (`Consensus/Proofs/LightClient/Sync.lean`) proves that a header with a nonzero slot is not the empty header, whose slot is zero.
 `getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero` drops the premise when `CAPELLA_FORK_EPOCH` is above zero, as in `Config.mainnet`, since a slot from Capella is then not zero.
 When Capella starts at genesis, the premise stays.
 There the header check should still rule the empty header out: its zero block hash would climb by its zero branch nodes to its zero body root, by 8 levels at the Capella index and 9 at the Deneb index.
 Each level hashes the running node with a zero node, with the running node on the left when the bit of the index is 0.
-No theorem states that neither climb ends at the zero body root.
+No theorem states that neither climb ends at the zero body root: it takes two SHA-256 climbs on fixed inputs, a known answer that the default build does not hold.
 
 No theorem proves the converse: that a header whose rebuilt root is the root of the payload header of a body is valid, or that its block hash is that of the payload.
 The other fields of the header, and the nodes of the branch in front of the climb, which the check requires to be zero, are not read.
