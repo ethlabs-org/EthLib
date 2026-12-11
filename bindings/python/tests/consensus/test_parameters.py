@@ -56,7 +56,8 @@ def pq_config(name: str) -> dict[str, JsonValue]:
 # From presets/{name}/pq.yaml of the PQ spec at 87aab6a30.
 def pq_preset(name: str) -> dict[str, JsonValue]:
     return {
-        "PTC_SIZE_PQ": {"mainnet": "128", "minimal": "8"}[name],
+        # PTC_SIZE_PQ is 32 on mainnet from the PQ spec at 50b6e6f2f.
+        "PTC_SIZE_PQ": {"mainnet": "32", "minimal": "8"}[name],
         "ATTESTING_SET_EPOCHS": "3",
         "ATTESTING_SET_LIMIT": "16384",
         "MAX_EFFECTIVE_BALANCE_PQ": "8192000000000",

@@ -1185,7 +1185,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | **`PqUpgradeDrawsEnd`** (the advances' `pqDraws`) | without a registered, unslashed, active validator on the merged state the upgrade has no proposer candidate and fails (`upgradeToPq_ne_ok_of_no_candidate`); registration is voluntary, so no run fact gives one ([entry](#the-upgrade-to-pq-needs-a-registered-validator-a-named-premise)) | open by design; `PqUpgradeReady.of_keyOnly` gives the witness half from a key-only, active, unslashed validator of the Heze state | r745, r892; cross-family review pending |
 | `ProposersDrawEnd` at the upgrade | a hypothesis, as at the other upgrades ([entry](#run-bounds-across-pq)) | `UpgradeDraws` from a registered validator at the cap | 8a4e ACCEPT-WITH-CHANGE (#13/7543438316), re-review ACCEPT at `74b444a16` (#13/7543749440) |
 | `fitPrevious`, `fitCurrent`, `wide` (honest attestation budget) | `OrbitScaleFitAt` at both recent epochs bounds each attester's flag reward by `B * max 1 scale`, for `B = baseRewardCeiling` = 16,579,846,144 Gwei on mainnet; `wide : B * 2^26 < 2^64` holds there (`B * 2^26 ≈ 2^59.95`). `C < 2^26` does not bound the caller's `scale` from above, and an empty orbit allows `scale = 0` ([entry](#from-pq-the-honest-attestation-budget-counts-the-actual-signers)) | open; owner group 1's `OrbitScaleRun` | 9762 ACCEPT-WITH-CHANGE (#14/7579546815), changes applied; cross-family review pending |
-| `ptcPq`, `pqDelayRoom` | mainnet: 128 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies | 8a4e ACCEPT-WITH-CHANGE on L7's (B) branch at `5e4337928` (#13/7543438316) |
+| `ptcPq`, `pqDelayRoom` | mainnet: 32 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies | 8a4e ACCEPT-WITH-CHANGE on L7's (B) branch at `5e4337928` (#13/7543438316) |
 
 ### Properties that break at PQ
 
@@ -2913,7 +2913,7 @@ The witness theorems discharge both from their runs' fork bound ([ruling](https:
 The light client layout theorems take `HEZE_FORK_EPOCH ≤ PQ_FORK_EPOCH`, the last conjunct of `Config.ForkEpochsOrdered`; with PQ at epoch 0 the finalized-root gindex is 105, not 735.
 
 **Run totality through the PQ upgrade, under the liveness the specification requires.** `RunConditions` no longer takes `beforePq`; it takes `ptcPq : PTC_SIZE_PQ ≤ PTC_SIZE` and `pqDelayRoom : lastEpoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY < 2^64`.
-On mainnet `ptcPq` is 128 ≤ 512, and `pqDelayRoom` holds for a last epoch up to `2^40 + 2.25e6`, with a delay of 16,384 epochs.
+On mainnet `ptcPq` is 32 ≤ 512, and `pqDelayRoom` holds for a last epoch up to `2^40 + 2.25e6`, with a delay of 16,384 epochs.
 `upgradeToPq_exists_ok` proves the Heze to PQ upgrade, and `UpgradeReady` has its PQ arm.
 The upgrade fails on a state with no validator PQ registration (controls `upgradeToPq_fails_unregistered` and `upgradeNext_fails_unregistered`, arbitrary state, on `work/caspar/pq-unit3-upgrade-ready-control` at `721c237ac`).
 So the run takes `PqUpgradeReady` at each Heze state where the upgrade is due, as the Heze arm of `UpgradeDrawsEnd`, next to the draws on the upgraded registry ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541337070), [ruling](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7541380097)).
@@ -4071,6 +4071,18 @@ Subscriptions produce one zero per subscription index, so two indices give `[0, 
 
 `validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` no longer assume a successful subnet calculation.
 The PQ validator compares the message's topic with subnet zero directly.
+
+### PQ sizes the mainnet payload committee at 32
+
+Ring spec `50b6e6f2f` sets `PTC_SIZE_PQ` to 32 on mainnet (it was 128), and keeps 8 on minimal.
+`ptcPq` (`PTC_SIZE_PQ ≤ PTC_SIZE`) and the load room `max PTC_SIZE PTC_SIZE_PQ * load < 2^64` of `RunConditions` keep their statements, and the mainnet witnesses hold with the new value.
+`ptcRoom_presets`, `computePtc_ok`, `processPtcWindow_ok`, `initializePtcWindow_ok`, `ptcCounts_le_size` and the `UpgradeNext` bound are parametric in the size, so no statement changes.
+No claim or control reads exactly 128 PQ seats any more.
+
+The live payload thresholds read the length of the stored vote list, as Gloas does and as the spec inherits it at `1747ff569`.
+`payloadThresholds_follow_votes_size` checks this with lists of 5 and 8 votes, where the preset threshold would give no winner, and where 4 of 8 votes sit on the boundary of the data availability threshold.
+The only readers of `ptcThreshold`, a fixed half of `PTC_SIZE`, are `payloadTimeliness_of_verified_of_size` and `payloadDataAvailability_of_verified_of_size`.
+Both require `votes.size = PTC_SIZE`, so they apply before PQ and nowhere else, and `ptcMajority_not_both` keeps its statement.
 
 ### PQ checks attester slashing ranges before signatures
 
