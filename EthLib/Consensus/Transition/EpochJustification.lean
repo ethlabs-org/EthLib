@@ -197,7 +197,7 @@ def processJustificationAndFinalizationAltair (state : BeaconState preset fork)
       TIMELY_TARGET_FLAG_INDEX (getPreviousEpoch state))
     let current ← liftAccessor (getUnslashedParticipatingIndices state altair
       TIMELY_TARGET_FLAG_INDEX (getCurrentEpoch state))
-    -- Ring PQ `process_justification_and_finalization` at `bc90a2e25` counts only the core.
+    -- At ring PQ `bc90a2e25` justification and finalization count only the core.
     if pq : .pq ≤ fork then
       let previousCore ← liftAccessor (getAttestingSet state pq (getPreviousEpoch state))
       let currentCore ← liftAccessor (getAttestingSet state pq (getCurrentEpoch state))

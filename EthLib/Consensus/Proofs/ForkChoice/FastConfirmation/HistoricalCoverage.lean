@@ -891,8 +891,13 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
         rw [Store.blockTree_height_of justifiedFound, Store.blockTree_height_of known] at strict
         have := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_lt_of_le rootEarly slotLe)
         exact ⟨current, justifiedBlock, currentOk, justifiedFound, by omega⟩
-      obtain ⟨state, stateOk⟩ := Store.checkpointState_justified_of_getHead tree
+      obtain ⟨state, lazyOk⟩ := Store.checkpointState_justified_of_getHead tree
         receiverHeadOk viable notJustified justifiedEarly
+      -- From PQ the anchor, reached from genesis, is at the upgrade epoch or later.
+      --
+      -- So the receiver holds the state that its lazy read gives.
+      have stateOk := ((e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
+        k w receiver).getCheckpointState_justified (pre.pqForkEpoch_le genesis)).symm.trans lazyOk
       -- The receiver's head holds its state, so each window before the current slot reads.
       obtain ⟨headBlock, headFound, -⟩ := Store.slot_le_of_isAncestor justifiedFound
         (Store.isAncestor_getHead receiverHeadOk)

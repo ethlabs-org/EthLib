@@ -2054,6 +2054,10 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     (honest : u ∈ J) (time : (e.world n).time ≤ last)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (absent : AnchorParentAbsent (e := e) last)
+    -- From PQ the anchor state is at the upgrade epoch or later.
+    --
+    -- Then the justified state reads lazily as the store holds it.
+    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
     {head : ForkChoiceNode} {state : BeaconState preset fork}
     {current first finish shortLast : Slot} {epoch : Epoch}
     {members participants : Std.TreeSet ValidatorIndex} {nodes : List ForkChoiceNode}
@@ -2179,6 +2183,10 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     dsimp only [store] at transported supportTransport parentTransport windowBound ⊢
     omega
   have lower := reached.reachable.parentsBelow anchorSlot (absent u honest n time)
+  -- The rule reads the justified state lazily, which gives the held state.
+  have lazyRead : ((e.world n).state u).getCheckpointState config
+      ((e.world n).state u).justifiedCheckpoint = .ok state :=
+    (reached.reachable.getCheckpointState_justified anchorUpgraded).trans stateRead
   have shortBefore := reached.previousBlockSlot_le_previousCurrentSlot anchorSlot
     found slotRead shortLastOk lastOk
   have boostBound : store.boostScore config ≤ score.toNat := by
@@ -2186,7 +2194,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     simp only [Store.boostScore]
     split
     · exact Nat.zero_le _
-    · simp [Store.getProposerScore, stateRead, scoreOk, bind, Except.bind]
+    · simp [Store.getProposerScore, lazyRead, scoreOk, bind, Except.bind]
   by_cases gloas : .glamsterdam ≤ fork
   · -- From Gloas the head's walk passes the parent's pending node, where the path bound applies.
     have headDescends : store.isAncestor ⟨head.root, .pending⟩ ⟨block.parentRoot, .pending⟩ =
@@ -2256,7 +2264,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       cases nodes with
       | nil => cases viable
       | cons _ _ => rfl
-    have walk : store.getHeadFrom config store.justifiedTally nodes
+    have walk : store.getHeadFrom config (store.justifiedTally config) nodes
         ⟨store.justifiedCheckpoint.root, .pending⟩ = .ok head := by
       simpa [Store.getHead, tree, nonempty, bind, Except.bind] using headRead
     have parentBelowHead : (Store.nodeTree lower).Ancestor start head.toModel :=
@@ -2264,7 +2272,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     have cut := Store.getHeadFrom_of_visited (middle := ⟨block.parentRoot, .pending⟩) lower gloas
       parentBelowHead walk justifiedAbove
     exact Store.isAncestor_getHeadFrom_of_sibling_bound (start := ⟨block.parentRoot, .pending⟩)
-      lower gloas tree stateRead viable
+      lower gloas tree lazyRead viable
       justifiedAbove onPath noDecision
       (fun _ _ _ _ _ _ low isChild siblingIsChild path distinct =>
         ⟨fun _ => (bound _ _ _ low isChild siblingIsChild path distinct).1,

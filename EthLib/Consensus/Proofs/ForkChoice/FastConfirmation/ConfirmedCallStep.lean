@@ -1026,7 +1026,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
       · exact .inl facts
       · exact .inr (.inl bad)
   -- The call's stored root is its start, or a root on the walk from its head to that start.
-  rcases result with same | ⟨-, checked, source, chain, later, sourceOk, walked,
+  rcases result with same | ⟨-, checked, source, chain, later, lazyOk, walked,
     confirmedAll⟩
   · -- No walk: the stored root is the selected start.
     rw [same]
@@ -1045,6 +1045,11 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   rcases startBoth with ⟨startInv, startCovers⟩ | bad
   swap
   · exact .inr bad
+  -- From PQ the anchor, reached from genesis, is at the upgrade epoch or later.
+  --
+  -- So the caller holds the state of the observed checkpoint that its lazy read gives.
+  have sourceOk := (call_observed_getCheckpointState ctx.toCallsCtx calls
+    (pre.pqForkEpoch_le genesis)).symm.trans lazyOk
   have inputs := walk_inputs ctx calls nBound ctx.ringWindow headOk
     slotOk selects checked sourceOk walked confirmedAll obligations startInv
   rcases (walk_holds ctx calls nBound headOk slotOk selects checked sourceOk walked

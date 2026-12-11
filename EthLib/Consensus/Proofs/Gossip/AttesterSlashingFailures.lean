@@ -60,7 +60,7 @@ theorem indexedAttestationStructure_length {pq : Fork.pq ≤ fork} {number : Nat
 
 section Chain
 
-variable (pq : Fork.pq ≤ fork) (head : store.headState config = .ok state)
+variable (pq : Fork.pq ≤ fork) (head : store.getHeadState config = .ok state)
   (fits : attesterSlashingSignaturesFit slashing = true)
   (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
   (data : isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
@@ -113,7 +113,7 @@ end Chain
 
 Spec: `validate_attester_slashing_gossip`, `specs/_features/pq/p2p-interface.md`, at `3d396fa7a`. -/
 theorem validateAttesterSlashing_range2_before_structure {reason : String}
-    (pq : Fork.pq ≤ fork) (head : store.headState config = .ok state)
+    (pq : Fork.pq ≤ fork) (head : store.getHeadState config = .ok state)
     (fits : attesterSlashingSignaturesFit slashing = true)
     (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
     (data : isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)

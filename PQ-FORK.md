@@ -638,8 +638,10 @@ From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgrad
 ### The PQ headline takes no premise on the upgrade epoch
 
 The plan allowed a premise `upgraded : config.PQ_FORK_EPOCH ≤ anchor.justifiedCheckpoint.epoch`, to be included only if the proof reads it.
-The proof does not read it: it is one application of `callInvariant_of_run`, and no step compares an epoch with `PQ_FORK_EPOCH`.
-So the headline is stated without it.
+Since spec `f7dcb5cba` the proof reads it: the rule reads checkpoint states lazily, and from PQ it remaps a checkpoint before `PQ_FORK_EPOCH` ([the lazy read](#the-checkpoint-read-is-lazy-across-the-upgrade)).
+The headline's other premises imply it, so the headline is still stated without it.
+`getForkchoiceStore` justifies the anchor at the epoch of the anchor state, and `Run.pqForkEpoch_le` puts that epoch at `PQ_FORK_EPOCH` or later for a PQ state reached from genesis, from `pre`, `genesis` and `pq`.
+The headline therefore excludes no anchor that it covered before `f7dcb5cba`.
 The store is single-fork: its anchor, and every block and state it holds, are of the fork of the headline, at or after PQ.
 An execution that confirms across the upgrade would hold states of two forks, so the headline's executions exclude that case; they do not cover it.
 The specification's guard against fast confirmation across the upgrade ([rules across the upgrade](#fork-choice-rules-across-the-upgrade)) is a note on `pq-orbit`, not code.
@@ -1282,6 +1284,125 @@ Ruling r1029 sets the direct-safety issuance readers' forms. Their bounds that c
 - `passPenalties_le_pq` charges `participationFlagWeight fork 0 + participationFlagWeight fork 1`,
   42 at PQ, for the source and target flags.
 - `syncCredit_le` requires `fork < .pq`: the PQ sync reward is zero and reads no slot count.
+
+## The checkpoint read is lazy across the upgrade
+
+**Status: cross-family (GPT) review accepted with documentation fixes, which are applied; maintainer gating pending.**
+
+Spec `pq-orbit` `f7dcb5cba` replaces the eager store-state rewrite with a lazy `get_checkpoint_state`.
+It removes the PQ overrides of `update_checkpoints`, `on_tick_per_slot` and `store_target_checkpoint_state`, and pre-upgrade blocks and checkpoints keep their pre-upgrade states, as at every earlier upgrade.
+EthLib's store holds one fork, so it never modelled the rewrite, and the port drops the PQ override that mirrored it.
+
+```text
+old: Store.updateCheckpointsPq (ForkChoice/Handlers.lean): updateCheckpoints, and from PQ
+       a newer justified checkpoint also stores its state (spec 11946ee99)
+new: Store.updateCheckpoints alone, so a new-epoch tick and a new block move the checkpoints
+     as phase0 update_checkpoints does and store no state
+```
+
+The callers `computePulledUpTip`, `onTickPerSlot` and `addBlock` write the checkpoints alone, and a newer justified checkpoint no longer stores its state there.
+Every reader re-proves against `updateCheckpoints`: `CheckpointBlocks`, `Checkpoints`, `HonestEquivocators`, `HonestProposal`, `HonestProposalHead`, `HeadTotality`, `RealizedJustification`, `StoreEntries` and `UnrealizedCheckpoints` (`Consensus/Proofs/ForkChoice/`).
+The step lemmas hold with `CheckpointStatesStep.of_eq rfl`, since `updateCheckpoints` adds no state, and the frames hold outright.
+The new read is not a drop-in replacement for the removed insert.
+On a cache miss, `updateCheckpointsPq` stored the state of the newly justified checkpoint `(J, r)` under that key.
+`getCheckpointState` stores nothing: from `PQ_FORK_EPOCH` on it only looks `(J, r)` up, and for `J < PQ_FORK_EPOCH` it reads the key `(PQ_FORK_EPOCH, r)` instead of `(J, r)`.
+Its remap computes the state of the block advanced to the start of the upgrade epoch with `processSlots` of the store's one fork, and discards the cache insert; it performs no Heze to PQ migration.
+The two give the same state only for the same key, from the same block state, with the same transition checks: `computeCheckpointState` is then one function of those three.
+The removed insert ran with its caller's checks, and the remap runs with `.bls`.
+
+`Store.getCheckpointState` (`ForkChoice/Head.lean`) is new, and mirrors phase0 `get_checkpoint_state` at `f7dcb5cba`: the state that `checkpointStates` holds for the checkpoint.
+From PQ a checkpoint from before the upgrade reads at the upgrade epoch, as `(PQ_FORK_EPOCH, checkpoint.root)`, through `storeTargetCheckpointState`.
+The state that the remap computes is not kept in the store, so a read that needs it again computes it again.
+`blockStateAtEpoch`, `computeCheckpointState` and `storeTargetCheckpointState` move from `ForkChoice/Handlers.lean` to `ForkChoice/Head.lean`, beside the read, with their names unchanged.
+
+The nine reads of the spec route through it.
+In Lean the phase0 and Gloas forms share one definition, so seven shared sites cover them, five in fork choice and two in fast confirmation:
+`getProposerScore`, `justifiedTally` (the source of `getWeight`) and `isHeadWeak` (`ForkChoice/Head.lean`) for `get_proposer_score`, `get_weight` and `is_head_weak`, the phase0 and Gloas forms of each;
+`isParentStrong` (`ForkChoice/ProposerHead.lean`) for `is_parent_strong`;
+`validateOnAttesterSlashing` (`ForkChoice/Handlers.lean`) for `on_attester_slashing`;
+and the two balance sources of the fast confirmation walk (`ForkChoice/FastConfirmation.lean`) for `get_previous_balance_source` and `get_current_balance_source`.
+
+`on_attester_slashing` reads the justified checkpoint instead of the state of its block, which phase0 changed at `f7dcb5cba` as well.
+The two attestations are valid in the state at the start of the justified epoch, not in the state right after the checkpoint's block.
+An empty first slot of the epoch tells the two apart: the block state is the state of the last block of the previous epoch, and the checkpoint state has the empty slots of the epoch start processed.
+Indexed attestation validation reads the validators' keys and the signing domain of that state, not its committees, so the acceptance of a slashing follows the keys and fork of the checkpoint state, as the spec reads.
+
+`justifiedTally` reads through `getCheckpointState`, so it now takes the configuration.
+
+```text
+old: store.justifiedTally
+new: store.justifiedTally config
+```
+
+Its readers change with it, among them `justifiedTally_of_state` and the walks of `Proofs/ForkChoice/Head.lean`, `Proofs/BeaconApi/Debug.lean`, `DebugReachable.lean` and `HistoricalTransport.lean`.
+
+The PQ override and its lemmas retire with it:
+
+```text
+removed: Store.updateCheckpointsPq (ForkChoice/Handlers.lean)
+         updateCheckpointsPq_eq, updateCheckpointsPq_checkpointsAdvance,
+         updateCheckpointsPq_frame, updateCheckpointsPq_sameCheckpoints,
+         updateCheckpointsPq_kept, updateCheckpointsPq_ne_tickNotAdvancing
+           (Proofs/ForkChoice/Handlers.lean)
+         updateCheckpointsPq_step (Proofs/ForkChoice/Checkpoints.lean)
+```
+
+A caller proves against `updateCheckpoints` and its simp lemmas `updateCheckpoints_blocks`, `updateCheckpoints_blockStates`, `updateCheckpoints_timeMs` and `updateCheckpoints_genesisTimeMs`.
+
+In a PQ-anchored store every block is a PQ block, so the remap matters only at a pre-`PQ_FORK_EPOCH` anchor checkpoint.
+EthLib's single-fork store cannot hold the Heze states that pre-upgrade blocks keep under the lazy rule, so `get_slot_committee` for slots before the upgrade, which now reads real Heze committees, is outside the model.
+Fast confirmation across the upgrade, under the lazy checkpoint read with J < F, can see core drift: late F−1 registrations, exits, consolidations and balance changes miss J, and consolidations at F move weight between indices in different F−1 Heze slots. Covering it needs a store spanning both forks, which is outside EthLib's single-fork store. P4 at `f7dcb5cba` found no wrong confirmation.
+
+### Statements quote the read they describe
+
+The lazy read and the held read `checkpointState` differ only from PQ at a checkpoint before `PQ_FORK_EPOCH`.
+There the lazy read gives the state of the checkpoint's block advanced to the upgrade epoch, which no state of the run built.
+
+Statements about what the rule computes quote the lazy read, since the rule reads it.
+They are `justifiedTally_of_state`, `getAttestationScore_ok_of_getHead` and `checkpointState_justified_of_getHead` (`Proofs/ForkChoice/Head.lean`), `isHeadWeak_ok_iff` and `isParentStrong_ok_iff` (`ProposerHead.lean`), `onAttesterSlashing_eq_ok_iff` (`Handlers.lean`), `getHead_exists`, `getHead_exists_of_gloas`, `getWeight_exists` and `getWeight_exists_of_gloas` (`HeadTotality.lean`), the Gloas head theorems of `PayloadGhost.lean`, `ProposerBoost.lean` and `Reachable.lean`, `getHead_eq_of_proposal` and its three variants (`HonestProposalHead.lean`), the two `Linked.getHead_eq_ghost*_of_onInvalidPayload` (`Optimistic.lean`), `isAncestor_getHead_of_duty_support` (`FastConfirmation/Supporters.lean`), and the three walk theorems of `FastConfirmation/ConfirmedRoot.lean`.
+
+```text
+old: (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+new: (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+```
+
+The fast confirmation skeleton keeps the held read, because its properties of the justified state come from states that the run holds.
+`HonestRegistriesWithinLimit`, `CheckpointStakeCeiling`, `CheckpointVoterTotalsRead`, `CallObligations`, and every statement of `SourceWindowMargin.lean` and `HistoricalAnchor.lean` are unchanged.
+Four of the theorems that describe the rule are proved before Gloas through the held read, and convert with `getCheckpointState_of_lt_pq`.
+
+The skeleton meets the rule's lazy read at a few places, and one bridge closes each.
+`Store.Reachable.getCheckpointState_justified` (`CheckpointBlocks.lean`) says that a reachable store reads its justified state lazily as it holds it.
+`call_observed_getCheckpointState` (`FastConfirmation/ConfirmedCalls.lean`) says the same of a call's observed justified checkpoint, which is the anchor's or an earlier unrealized justified one (`call_observed_origin`).
+Both take `anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState`, since no justified, unrealized justified or observed checkpoint falls below the anchor's epoch (`Store.Reachable.justified_epoch_ge_anchor`, `Store.Reachable.unrealizedJustified_epoch_ge_anchor`).
+Where a theorem has the run from genesis, `Run.pqForkEpoch_le` gives `anchorUpgraded` from `pre` and `genesis`: in `honestHeadsExist_or_evidence_of_gloas`, `isAncestor_getHead_of_duty_epoch_or_accountable`, `isAncestor_getHead_of_historical_anchor_with`, `callInvariant_step` and the historical coverage step.
+
+Three public theorems have no run in scope and take the premise:
+
+```text
+old: Execution.isAncestor_getHead_of_duty_epoch (FastConfirmation/DutySupport.lean)
+     ancestor_head_of_window_margin (FastConfirmation/HistoricalTransport.lean)
+     forkChoiceResponse_exists_ok_of_gloas (BeaconApi/DebugReachable.lean)
+new: each also takes
+       (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
+```
+
+The premise is vacuous before PQ, and `Run.pqForkEpoch_le` proves it for an anchor reached from genesis.
+`ancestor_head_of_window_margin` has one caller, which discharges it that way; the other two have no caller.
+An earlier draft of this port gave six skeleton theorems a premise `preAnchor` on the state that the remap gives; this bridge replaces it, and the headline's discharge of it.
+
+Spec `a5e2fd145` adds `get_head_state` and reads it in the block, attester-slashing and proposer-slashing gossip validations, so PQ signatures and fork domains verify against an upgraded state while the head block is still from before the upgrade.
+`Store.getHeadState` (`Gossip/Seen.lean`) mirrors it: the state of the head block, which from PQ a head state from before the upgrade reads at the upgrade epoch through `getCheckpointState`.
+The two block-gossip validators (`Gossip/Block.lean`) and the two slashing validators (`Gossip/Operations.lean`) read it; the other gossip topics keep the plain head state, as the spec does.
+The public statements about those validators change their head premise with it:
+
+```text
+old: (head : store.headState config = .ok state)
+new: (head : store.getHeadState config = .ok state)
+```
+
+They are `validateBeaconBlock_eq`, `_ignored` and `_eq_accept`, and `validateGloasBeaconBlock_eq` and `_eq_accept` (`Proofs/Gossip/Block.lean`); `validateProposerSlashing_eq`, `_eq_accept` and `_ignored`, and `validateAttesterSlashing_eq`, `_eq_accept` and `_ignored` (`Proofs/Gossip/Operations.lean`); `validateAttesterSlashingCheapFirst_eq` (`Proofs/Gossip/AttesterSlashingOrder.lean`); and `validateAttesterSlashing_structure_first`, `_structure_second`, `_structure_both` and `validateAttesterSlashing_range2_before_structure` (`Proofs/Gossip/AttesterSlashingFailures.lean`).
+Before PQ `getHeadState` is `headState`.
+The same single-fork scope note applies: a pre-`PQ_FORK_EPOCH` head state reads at the upgrade epoch through the remap, which is outside the model when the head is the pre-upgrade anchor of a PQ store.
 
 ## Fork choice counts the current core at PQ
 
