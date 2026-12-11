@@ -251,13 +251,6 @@ def XMSS_SIGNATURE_SIZE : UInt64 := 1894
 
 abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
 
-/-- PQ `XMSS_RESERVED_LEAVES`, at spec [71f90794f]: the leaves below it are reserved for the
-messages that system contracts verify, and no signature at one of them is accepted.
-
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#constants
--/
-def XMSS_RESERVED_LEAVES : UInt64 := 2 ^ 15
-
 /-- A block header with the signature of its proposer.
 
 The signature is BLS before PQ, and leanXMSS from PQ, as [EIP-8530][eip-8530] specifies.
