@@ -81,12 +81,11 @@ A candidate is active and unslashed, in the attesting set or not. From spec 0272
 validator left active is registered, so the list reads no registration (WIP mirror of
 pq-fast/gloas-min-ring 0272625d3).
 
-This is the candidate list of PQ `get_beacon_proposer_indices` at spec [0272625d3], which reads
-`get_attesting_candidates` (b471df7f2): `getAttestingCandidates` builds the same list.
+This is the candidate list of PQ `get_beacon_proposer_indices` at spec 0272625d3.
+
+It reads `get_attesting_candidates` (b471df7f2); `getAttestingCandidates` builds the same list.
 
 A candidate position of `2^64` or more is an overflow.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#modified-get_beacon_proposer_indices
 -/
 def pqProposerCandidates (state : BeaconState preset fork) (_pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (Array ValidatorIndex) := do

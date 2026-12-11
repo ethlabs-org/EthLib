@@ -27,8 +27,8 @@ FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu",
 # Heze dropped EIP-7805 after that release, so EthLib holds none of them.
 PRESET_FORKS = tuple(fork for fork in FORKS if fork != "heze")
 
-# These keys in the pinned release are absent from presets/{mainnet,minimal}/gloas.yaml
-# at the PQ spec pin 6a1619b43.
+# These keys in the pinned release are absent from presets/{mainnet,minimal}/gloas.yaml.
+# They are absent at the PQ spec pin 6a1619b43.
 OBSOLETE_GLOAS_PRESET = {
     "MAX_ATTESTER_SLASHING_SIZE",
     "MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE",

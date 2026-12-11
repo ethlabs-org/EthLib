@@ -89,7 +89,8 @@ def isSlashableIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
 
 /-- PQ: whether the two attestations of a slashing carry at most the signatures a block carries.
 
-Each attesting index has its own XMSS signature, so the count is the sum of the two index lists. -/
+Each attesting index has its own XMSS signature, so the count is the sum of the two index lists.
+-/
 def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bool :=
   slashing.attestation1.attestingIndices.data.size + slashing.attestation2.attestingIndices.data.size
     ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
@@ -139,7 +140,7 @@ def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen 
   -- REJECT unless every index of the first attestation names a validator of that state.
   (rejectUnless (indicesInRange state slashing.attestation1)
     "validator index out of range in indexed attestation 1").andThenM fun _ => do
-  -- Ring PQ `validate_attester_slashing_gossip` at `eff870613` checks signatures last.
+  -- At ring PQ `eff870613` the attester slashing gossip checks the signatures last.
   if pq : .pq ≤ fork then
     (rejectUnless (indicesInRange state slashing.attestation2)
       "validator index out of range in indexed attestation 2").andThenM fun _ =>

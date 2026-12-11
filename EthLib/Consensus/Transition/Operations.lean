@@ -81,13 +81,17 @@ def recordPendingAttestation (state : BeaconState preset fork) (before : fork < 
   else .error (.tooManyPendingAttestations list.data.size
     (preset.MAX_ATTESTATIONS.toNat * preset.SLOTS_PER_EPOCH.toNat))
 
-/-- PQ `get_attester_base_reward`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring
-0272625d3): the base reward of a validator for attesting at an epoch, multiplied for a validator of
-the orbit as its flag rewards are, `base_reward * orbit_candidate_count // len(orbit)`.
+/-- PQ `get_attester_base_reward`, at spec 0272625d3.
+
+It is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
+
+It gives the base reward of a validator for attesting at an epoch.
+
+For an orbit validator it is scaled as its flag rewards are, to `floor(base_reward * C / K)`.
+
+Here `C` is the count of candidates of the orbit, and `K` is its size.
 
 A 64-bit overflow of the product is an error.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#new-get_attester_base_reward
 -/
 def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) (total : Gwei)
     (index : ValidatorIndex) (epoch : Epoch) : Except AccessorError Gwei := do
@@ -319,8 +323,9 @@ def processAttestationAltair (config : Config) (checks : SignatureChecks)
       else state.previousEpochParticipation altair
     -- Each attester gets the flags it earned, and the numerator `n` sums the rewards of new flags.
     --
-    -- From PQ the base rewards read all active stake, `get_total_active_stake`, and an orbit
-    -- attester's is multiplied as its flag rewards are (`get_attester_base_reward`).
+    -- From PQ the base rewards read all active stake, `getTotalActiveStake`.
+    --
+    -- An orbit attester's base reward is scaled as its flag rewards are (`getAttesterBaseReward`).
     let total ← liftAccessor (getBaseRewardTotal config state)
     let attesters ← liftAccessor (getAttestingIndices state attestation)
     let (updated, numerator) ←
@@ -517,12 +522,12 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
     else if .pq ≤ fork then do
       let key := computeDepositPubkey deposit.pubkey.bytes
       let index ← liftAccessor (getIndexForNewValidator state)
-      -- `add_validator_to_registry(state, pubkey, compute_deposit_vrf_root(deposit), ...)`
+      -- The validator joins the registry with the key and the VRF root of the deposit.
       let added ← addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey)
         deposit.withdrawalCredentials deposit.amount key
         (computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
       if !isLegacyPubkey deposit.pubkey.bytes then return added
-      -- `if is_legacy_pubkey(deposit.pubkey)`: the validator exits at once.
+      -- A validator whose deposit names a legacy key exits at once.
       let epoch := getCurrentEpoch added
       let withdrawableEpoch ←
         liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
@@ -623,7 +628,7 @@ def preregistrationMatches (entry : ValidatorPreregistration) (request : Deposit
 def processDepositRequest (state : BeaconState preset fork) (electra : .pectra ≤ fork)
     (request : DepositRequest) : Except TransitionError (BeaconState preset fork) := do
   let mut state := state
-  -- From PQ a deposit consumes the preregistration of `compute_deposit_pubkey` of its key.
+  -- From PQ a deposit consumes the preregistration of `computeDepositPubkey` of its key.
   --
   -- A preregistration with other credentials or another VRF root rejects the deposit.
   if pq : .pq ≤ fork then
