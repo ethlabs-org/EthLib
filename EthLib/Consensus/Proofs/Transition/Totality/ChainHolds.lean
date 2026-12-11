@@ -1843,6 +1843,83 @@ def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     ∀ cached, processSlot reached.state = .ok cached → ∀ pq : .pq ≤ reached.fork,
       PqEpochOpenAt config checks start step budget epochs cached pq
 
+/-- The open PQ run supply bound does not follow from the facts of a run alone.
+
+A mainnet cached PQ epoch end at the `pqMainnet` step can carry 20,971,520 candidates.
+
+The whole active stake of 10^12 Gwei sits in one validator, and nobody participates.
+
+The statement fixes only what the open inputs force, and lets both issuance bounds grow.
+
+Every witness fails the arithmetic of `PqIssuanceFits`.
+
+So `PqEpochsOpen` keeps the `fits` conjunct of the open inputs.
+
+The numbers are constructed values, not a reached witness.
+
+The state behind them meets the shape facts of a chain, and a derivation may use nothing else. -/
+theorem PqEpochSupplyOpenAt.counterexample_mainnet :
+    ∀ count bound scale slack : Nat,
+      20971520 ≤ count →
+      64000000 ≤ bound →
+      20971520 ≤ scale * 2048 →
+      Preset.mainnet.pqSlackIssuance (10 ^ 12) slack +
+          min (orbitIssuance count bound)
+            (orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12)) >
+        Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) + 10891518894144 := by
+  intro count bound scale slack countLe boundLe scaleLe
+  -- The candidates fill the chain's registry, at the load bound that the chain keeps.
+  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
+  have root : (10 ^ 12 : Nat).sqrt = 10 ^ 6 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have budgetRoot : (2 ^ 57 : Nat).sqrt = 379625062 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have maxBudget : max (10 ^ 9 : Nat) (2 ^ 57) = 2 ^ 57 := by
+    decide
+  -- Zero slack is the smallest, since nobody participates.
+  have ordLe : 56000112 ≤ Preset.mainnet.pqSlackIssuance (10 ^ 12) slack := by
+    unfold Preset.pqSlackIssuance
+    rw [increment, factor, root]
+    have pos : 0 ≤ (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6) := Nat.zero_le _
+    omega
+  -- The count form at the witnesses the head forces, and its growth with each.
+  have countForm : 1174405120000000 ≤ orbitIssuance count bound := by
+    unfold orbitIssuance
+    -- The reward is 1000 increments at the rate of the 10^12 Gwei curve.
+    have perFlag : 64000000 * 56 / 64 ≤ bound * 56 / 64 :=
+      Nat.div_le_div_right (Nat.mul_le_mul_right _ boundLe)
+    calc 1174405120000000 = 20971520 * (64000000 * 56 / 64) := by omega
+      _ ≤ 20971520 * (bound * 56 / 64) := Nat.mul_le_mul_left _ perFlag
+      _ ≤ count * (bound * 56 / 64) := Nat.mul_le_mul_right _ countLe
+  -- The root form at the witnesses the head forces, and its growth with each.
+  have rootForm : 217692196700160 ≤
+      orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12) := by
+    unfold orbitIssuanceRootSlack
+    rw [increment, factor, maxBudget, budgetRoot, root]
+    -- The seats bound the scale at 10,240, the candidate count over the 2048 seats of the orbit.
+    have scaleRoom : 10240 ≤ scale := by omega
+    have inner : 21259003584 ≤
+        (64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6)) *
+          56 / 64 := by
+      have pos : 0 ≤ (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6) := Nat.zero_le _
+      omega
+    calc 217692196700160 = 10240 * 21259003584 := by omega
+      _ ≤ 10240 * ((64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 *
+            (64000000000 / 10 ^ 6)) * 56 / 64) := Nat.mul_le_mul_left _ inner
+      _ ≤ scale * ((64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 *
+            (64000000000 / 10 ^ 6)) * 56 / 64) := Nat.mul_le_mul_right _ scaleRoom
+  -- The allowance is 24,296,004,096 Gwei of issuance plus 10,891,518,894,144 Gwei of orbit term.
+  have issuance : Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) = 24296004096 := by
+    unfold Preset.epochIssuanceBeforeAltair
+    rw [factor, budgetRoot]
+  rw [issuance]
+  -- Both issuance bounds only grow with each witness, so the smallest ones fail first.
+  have least : 217692196700160 ≤ min (orbitIssuance count bound)
+      (orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12)) :=
+    le_min (le_trans (by omega) countForm) rootForm
+  omega
+
 /-- The PQ inputs of the run at a state of a chain: the chain proves all but the open ones.
 
 The facts of the sets come from the chain. The window, the core entry budget and the draws of the

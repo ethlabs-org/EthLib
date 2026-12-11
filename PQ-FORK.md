@@ -3835,7 +3835,14 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - `PqEpochSupplyInputs.head` asks only what the supply proof reads: `OrbitHeadFit` and, for the previous set, `C ≤ scale · K` (9762).
   - One source per input: `PqEpochOpen` keeps its full `signers` and `head` and gains `fits : min … ≤ step.epochOrbit`; `PqEpochOpen.supplyInputs` projects the supply inputs from them. `PqEpochsOpen` and `ChainHolds.advanceSlotAcross_exists_ok` ask `PqEpochOpenAt` alone, and `PqEpochOpenAt.supplyOpen` builds `PqEpochSupplyOpenAt` from it. `ChainReaches` blocks still ask `PqEpochSupplyOpen`, since no `PqEpochOpen` is at hand there.
   - `ChainReaches` gains the `epochOrbit` parameter, and `of_chainReaches` takes `epochOrbitLe : epochOrbit ≤ step.epochOrbit`.
-- **Still open:** the inputs of `PqEpochSupplyInputs` (signers, head fits, `fits`); `RunBounded.of_processEpoch` and `processEpoch_supplyPotential_le` keep `pqSupply`/`pqRewards` as premises, which chains discharge. Retiring the reserve does not prove that the orbit adds nothing; the epoch orbit term now carries it.
+- **The `fits` input of `PqEpochSupplyOpenAt` does not follow from the facts of a run (task [#124](https://github.com/ethlabs-org/pq-orbit-swarm/issues/124); a checked counterexample, cross-family review pending).**
+  `ChainHolds.PqEpochSupplyOpenAt.counterexample_mainnet` (new) fixes what the open inputs force at a mainnet cached PQ epoch end whose previous set holds the full registry of 20,971,520 candidates, the load of `RunStart.mainnet` at 2^22 plus twice the `pqMainnet` step's 2^23 load allowance through `RunBounded.size_le` and `OrbitSizes`, while the whole active stake of 10^12 Gwei sits in one validator and nobody participates.
+  `count` passes the candidate count, `bound` passes that validator's base reward of `64 · 10^6` Gwei, `scale` passes 10,240 seats of the `min 2048` orbit, and nothing forces `slack` past zero.
+  At those witnesses the count form reaches 1,174,405,120,000,000 Gwei and the root form 217,692,196,700,160 Gwei, both past the epoch's allowance of `24,296,004,096 + 10,891,518,894,144` Gwei, and both only grow with each witness.
+  So `PqEpochsOpen` keeps the `fits` conjunct: no derivation from the run facts alone closes it.
+  The numbers are constructed values, not a reached witness; the scenario floors (r981, r1025a) remain the route that supplies the input.
+- **Still open:** the head fits of `PqEpochSupplyInputs`; `RunBounded.of_processEpoch` and `processEpoch_supplyPotential_le` keep `pqSupply`/`pqRewards` as premises, which chains discharge. Retiring the reserve does not prove that the orbit adds nothing; the epoch orbit term now carries it.
+  The `fits` input does not follow from the facts of a run alone, by the checked counterexample of task [#124](https://github.com/ethlabs-org/pq-orbit-swarm/issues/124) above.
   No reached counterexample is claimed.
 - **Readers:** RunStep, ChainHolds, Run, ChainRun, ChainBlock and DirectSafety/Includable, where `ReserveFree` becomes `PqEpochSupplyOpen` (R1, r839). Run and ChainRun read neither, since their advances end each epoch before PQ.
 
