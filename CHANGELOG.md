@@ -17,6 +17,10 @@ Not yet released.
 - In Lean, `hysteresis_of_run_slot` drops `middle.fork < .pq` and guards `unraised` by both a pre-PQ start and a PQ end; a PQ start needs no unraised-cap evidence.
   These six declarations are in `Consensus/Proofs/Transition/EffectiveKept.lean`; callers remove the discarded arguments and supply the extra antecedent of `unraised` where needed.
 
+- In Lean, `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` (`Consensus/Proofs/Transition/Withdrawals.lean`) states when a validator is partially withdrawable from Electra.
+  Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
+  `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
+
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
@@ -2228,6 +2232,13 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) takes both vote arrays and returns `Except ForkChoiceError` with both of them, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.
+  It writes the timeliness and then the availability at each position, so the first failing write is the first that the order of the source meets.
+  A position past the end of an array, which the function skipped before, fails with the new `ForkChoiceError.ptcPositionOutOfRange position size`, code 55.
+  Stores that hold a seat for every member of the committee behave as before.
+  `setPtcVotes_spec` (`Consensus/Proofs/ForkChoice/Handlers.lean`) replaces `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem`, and takes a premise that the call succeeds.
+  `setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when it does, and `setPtcVotes_error_order` pins the first error.
+  `onPayloadAttestationMessage_votes` no longer takes premises on the size of the two vote arrays, which the success of the writes at the selected seats makes unnecessary, and its conclusion is unchanged.
 - In Lean, `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) drop `early : fork < .pq` and hold at every fork (cross-family review pending, PQ-FORK "The call invariant no longer stops before PQ").
   They take `pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit` and `pqFits : .pq ≤ fork → 4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64` after `beforeAltair`, and end in `(old conclusion) ∨ LegacyKeyCollision pre.legacyKeys`.
   A caller before PQ passes `fun pq => absurd pq (Nat.not_le_of_lt early)` twice and reads the old conclusion with `.resolve_right (NoLegacyKeyCollision.of_lt_pq pre early)`, or calls `Execution.confirmedRoot_covers_of_lt_pq`.

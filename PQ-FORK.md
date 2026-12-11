@@ -1547,7 +1547,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   Retired with the reserve: `reserveEntry`, `getReserveValidatorIndices_exists_ok`, `getTotalReserveBalance_le`, `getTotalReserveBalance_eq`, `sum_getReserveValidatorIndices`, `reserveEffectiveSum`, `activeSum_add_reserveSum_le`, `reserveDepartingSum`, `reserveEffectiveSum_previous_le`, `getBaseRewardTotal_le_deficit` and the private `foldlM_reserveSum_ok`.
   New: `stakeEffectiveSum`, `stakeEffectiveSum_le` and `getTotalActiveStake_exists_ok`. `getBaseRewardTotal_le_sum` and `_le` keep their statements.
   `getBaseRewardTotal_congr` drops its `records` premise. `sumMarked_le_of_previous` bounds by `stakeEffectiveSum` at the current epoch plus `exitingStake`, in place of the active and reserve sums, whose sum on the pin it equals.
-- `FastConfirmation.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
+- `Transition.DepartureQueue.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
 - `Totality.Bound` `Config.PqQuotientsFit` asks nothing: the ring reads no PQ quotient, and it no longer asks for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes (r625). `Run`, `RunStep`, `ChainHolds` and `ChainRun` no longer take it (R1, r858).
 - `Transition.EpochDecomposition` follows the epoch of spec 0ea9ee01d (r628, r629): `EpochStage` drops `reserveRewards` and `seats` and adds `attestingSetUpdate` (`processAttestingSetUpdate`) after `proposerLookahead` and before `ptcWindow`, with `preregistrationExpiry` last. `prefixStages` has eight stages, so `EpochPrefix`, `EpochPaymentsRun`, `epochBeforePayments`, `EpochPrefix.epochBeforePayments`, `EpochTrace.through_effectiveBalances`, `processEpoch_registryCut` and `processEpoch_randaoCut` lose the reserve and seat states and their equations, and the last two name the attesting set update.
 - `Transition.Invariants` follows the ring (r625.2). `EpochBaseLaws` replaces `recordsPush`, `recordsPrune` and `recordsSet` with `coreEntryBalance` and `attestingSets`, the two writes of the new `EpochBaseLaws.processAttestingSetUpdate`, which `epochEdge` reads for `.attestingSetUpdate`. `Invariant` drops `records` (`RecordsKept` is gone), so `Frame.invariant` drops its `records` premise. Retired with the attester records and the seat pass: `EpochBaseLaws.moveToAttestingSet`, `.replaceAttestingValidator`, `.pruneAttesterRecords`, `.processSeatUpdates`, `.exitUnseatedEntrants`, `.increaseFrozenEffectiveBalance`, the `attesterRecords_*` lemmas of a block, `activationKept_processBlock` and `RecordsKept.of_processBlock`. `passPendingConsolidations` and `processRegistryUpdates` are proved from the library definitions, which no longer raise a frozen balance or run a PQ registry pass. a5f9 accepts these frame laws as a sufficient law, not a clean proof gate: replacing `coreEntryBalance` or `attestingSets` arbitrarily is no membership invariant, and dropping `RecordsKept` leaves a reachable ring invariant open. At spec e181c0d1e (r646) `processParentExecutionPayload_step_of` drops its `late` premise and `frame_processValidatorPqRegistrationRequestPq` retires, since the ring runs no late registration; `applyPendingDeposit` covers the exit of an unregistered new validator; `Genesis` drops its `records` arguments.
@@ -2463,6 +2463,35 @@ The write preserves each array's size.
 An independent OpenAI reviewer approved both Anthropic-authored statements at that revision, checked the vector-to-array bridge and tested empty, short and unequal arrays with distinct vote values.
 Both declarations used only the standard axioms; no direct callers were found.
 This check did not build the later `HistoricalTransport` and `SiblingCap` caller repairs at `3cd8e984e`.
+
+`setPtcVotes` now returns `Except ForkChoiceError`, and `recordPtcVotes` propagates it.
+It folds once over the positions of the message, with both arrays, and at each position writes the timeliness and then the availability.
+A write at a position past the end of an array fails with the new `ForkChoiceError.ptcPositionOutOfRange position size` (code 55).
+The earlier `setIfInBounds` and `mapIdx` forms skipped such a position without a word.
+The spec writes both lists by index, position by position, so such a store makes it raise an `IndexError` at the first failing write; the Python rejection table records that.
+The error carries the position and the size of that array, so the order matters.
+With positions 0 and 2, and arrays of sizes 2 and 0, the first failure is the availability write at position 0, and `setPtcVotes_error_order` pins it.
+`emptyPtcVotes` sizes each array to the committee at the fork of its block.
+The new failure needs a store whose array is shorter than the committee of the message's fork, so a store built by EthLib's handlers behaves as before whenever the committee does not grow across forks.
+`setPtcVotes_spec` replaces `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem`.
+It takes the premise that the call succeeds, and gives the sizes, the unselected positions and the selected positions of both arrays.
+`setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when the call succeeds and when it fails, and `setPtcVote_of_inside`, `setPtcVote_of_outside` and `setPtcVote_ok` do so for one write.
+The statements of `recordPtcVotes_onlyPtcVotes` and `onPayloadAttestationMessage_onlyPtcVotes` keep their conclusions.
+`onPayloadAttestationMessage_votes` drops its two premises, old → new:
+
+```text
+old: (timelySized : ∀ votes, (store.payloadTimelinessVote gloas)[root]? = some votes →
+        (ptcSize preset fork).toNat ≤ votes.size)
+     (availableSized : the same for payloadDataAvailabilityVote)
+new: no premise on the vote arrays; the conclusion is unchanged
+```
+
+The conclusion speaks only of the positions that the message selects, and an accepted vote has written each of them.
+A write succeeds only at a seat, so the success of those writes puts each selected position inside both arrays.
+The old premises asked for a seat at every position of the committee, which the conclusion does not use.
+For example, with only position 0 selected and arrays of length 1 in a larger committee, the new theorem applies and the old one did not.
+The old statement is an instance of the new one, so no caller loses a fact.
+The theorem has no callers in the repository.
 
 `Store.counts` uses `isActiveValidatorAtFork fork` in place of `isActiveValidator` to match `unslashedActiveBalances`.
 A replaced PQ signer can still have a supporting vote but contributes no weight to the attestation score; before PQ the predicates agree.
@@ -5096,7 +5125,7 @@ See [r1039](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596
 ## PQ root viability is conditional on bounded core drift
 
 The caller supplies `QuorumDriftWithin` for the current core totals and the same target voters at both endpoints.
-[CoreDrift](EthLib/Consensus/Proofs/DirectSafety/CoreDrift.lean) prices removals under three run assumptions; retained balance gains remain unbounded by those assumptions.
+[CoreDrift](EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/CoreDrift.lean) prices removals under three run assumptions; retained balance gains remain unbounded by those assumptions.
 `TargetIncluded` uses two thirds of the current core at PQ and requires target-core signers.
 With active stake 96, core stake 48 and signed stake 32, the core threshold holds at equality while the active threshold fails.
 Before PQ the inclusion condition is unchanged.

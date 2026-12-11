@@ -410,8 +410,10 @@ private theorem getEligibleValidatorIndices_steps {eligible : List ValidatorInde
     -- The attesting set is read through the checked active indices, the pure list once read.
     obtain ⟨active, activeOk, computed⟩ := bind_ok_iff.mp computed
     obtain rfl := getActiveValidatorIndicesChecked_ok (liftAccessor_ok.mp activeOk)
+    dsimp only at computed
+    rw [zip_zipIdx_eq_map _ _ (size_markIndices _ _), filterMapM_map] at computed
     refine ⟨_, computed, fun ⟨validator, position⟩ image step => ?_⟩
-    dsimp only at step ⊢
+    dsimp only [Function.comp_apply] at step ⊢
     -- The previous epoch is at most `2^64 - 2`, so one past it does not overflow.
     have previous := getPreviousEpoch_toNat state
     have below := (getCurrentEpoch state).toNat_lt
