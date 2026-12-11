@@ -5,16 +5,18 @@ public import EthLib.Consensus.Proofs.Gossip.AttesterSlashingOrder
 /-!
 # Proofs: competing failures of an attester slashing at PQ
 
-From PQ the topic checks the structure of both indexed attestations before the slashable validator
-and before any signature. When several checks fail at once, the earliest failing check names it.
+From PQ the topic checks the structure of both attestations before the slashable validator.
+
+When several checks fail at once, the earliest one names the reason.
 -/
 
--- For each attestation the structure checks run in this order: the indices are nonempty, they are
--- sorted and unique, and the signature has one XMSS signature for each index.
+-- For each attestation the checks run in this order: no indices, order, signature length.
+--
 -- The first attestation comes before the second.
 --
--- An attestation with no indices never reaches its own check, since the slashing then names no
--- validator in common, and the topic ignores it first.
+-- An attestation with no indices never reaches its own check.
+--
+-- The slashing then names no validator in common, so the topic ignores it first.
 
 @[expose] public section
 
@@ -37,7 +39,8 @@ theorem indexedAttestationStructure_empty {pq : Fork.pq ≤ fork} {number : Nat}
       .reject s!"indexed attestation {number} has no indices" := by
   simp [indexedAttestationStructure, rejectUnless, ValidationResult.andThen, empty]
 
-/-- With unsorted indices and a wrong signature length, the attestation is rejected for its order. -/
+/-- With unsorted indices and a wrong signature length, the attestation is rejected for its order.
+-/
 theorem indexedAttestationStructure_unsorted {pq : Fork.pq ≤ fork} {number : Nat}
     {attestation : IndexedAttestation preset fork}
     (nonempty : attestation.attestingIndices.data.toList ≠ [])
@@ -80,7 +83,7 @@ include pq head attestation1 attestation2 fits fresh data range1 range2
 
 /-- A structure failure of the first attestation is the reason, whatever follows.
 
-The slashable validator may be missing, and the signatures may be invalid: the structure comes first.
+The slashable validator may be missing and the signatures invalid: the structure comes first.
 -/
 theorem validateAttesterSlashing_structure_first {reason : String}
     (bad1 : indexedAttestationStructure pq 1 slashing.attestation1 = .reject reason) :
@@ -95,7 +98,7 @@ theorem validateAttesterSlashing_structure_first {reason : String}
 
 /-- A structure failure of the second attestation is the reason when the first one is well formed.
 
-The slashable validator may be missing, and the signatures may be invalid: the structure comes first.
+The slashable validator may be missing and the signatures invalid: the structure comes first.
 -/
 theorem validateAttesterSlashing_structure_second {reason : String}
     (good1 : indexedAttestationStructure pq 1 slashing.attestation1 = .accept)
@@ -121,8 +124,7 @@ end Chain
 
 /-- An index out of range in the second attestation is the reason, before any structure failure.
 
-Spec: `validate_attester_slashing_gossip` in `specs/_features/pq/p2p-interface.md`, consensus-specs
-`3d396fa7a`, checks both ranges before the structure of either attestation. -/
+Spec: `validate_attester_slashing_gossip`, `specs/_features/pq/p2p-interface.md`, at `3d396fa7a`. -/
 theorem validateAttesterSlashing_range2_before_structure {reason : String}
     (pq : Fork.pq ≤ fork) (head : store.headState config = .ok state)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
@@ -147,7 +149,7 @@ theorem validateAttesterSlashing_range2_before_structure {reason : String}
 
 /-- An attestation with no indices makes the topic ignore the slashing: no validator is in common.
 
-So the reject for no indices is never the outcome of the topic, whatever the other attestation holds.
+So the reject for no indices is never the outcome of the topic, whatever the other one holds.
 -/
 theorem validateAttesterSlashing_of_empty
     (fits : attesterSlashingSignaturesFit slashing = true)

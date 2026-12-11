@@ -6,21 +6,22 @@ public import EthLib.Consensus.Proofs.Transition.AttesterSlashingEpoch
 /-!
 # Proofs: the checks of an attester slashing, cheapest first
 
-The topic of attester slashings checks the validity of the first attestation before cheaper checks.
-
-Those cheaper checks are the range of the second attestation and the slashable validator.
-
-Each validity check verifies a signature.
+The topic checks the validity of the first attestation before cheaper checks.
 
 This module moves the cheaper checks, and the shape of the indices, before both validity checks.
 
 The order then gives the same outcome: accept, ignore or reject.
-
-The theorem compares outcomes without their reasons, and an error stays the same error.
-
-From PQ the topic itself checks the structure of both attestations before the slashable validator,
-so the two orders are the same function there, reasons included.
 -/
+
+-- The cheaper checks are the range of the second attestation and the slashable validator.
+--
+-- Each validity check verifies a signature.
+--
+-- The theorem compares outcomes without their reasons, and an error stays the same error.
+--
+-- From PQ the topic checks the structure of both attestations before the slashable validator.
+--
+-- So the two orders are the same function there, reasons included.
 
 @[expose] public section
 
@@ -44,8 +45,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-- The checks of the shape of both attestations of a slashing, before the slashable validator.
 
-From PQ they are the structure checks of the topic: the indices are nonempty, sorted and unique,
-and the signature holds one XMSS signature for each, first for the first attestation.
+From PQ they are the structure checks of the topic, the first attestation first.
 
 Before PQ they are the shape of the indices alone, since only the validity check reads a signature.
 -/
@@ -63,10 +63,7 @@ def attestationShapes (slashing : AttesterSlashing preset fork) : ValidationResu
 
 It is a proof-side order, not the rule of the topic, and it keeps the first checks in place.
 
-From PQ the first of them rejects a slashing with more signatures than a block can carry.
-
-Then the ranges, the shape of the attestations and the slashable validator run before the validity
-checks. From PQ that is the order of the topic. -/
+Then the ranges, the shape and the slashable validator run before the validity checks. -/
 def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork) :
     Except ForkChoiceError ValidationResult :=

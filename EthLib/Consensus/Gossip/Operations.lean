@@ -103,11 +103,9 @@ def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bo
 
 The number is 1 for the first attestation and 2 for the second, as the reasons name it.
 
-The indices must be nonempty, sorted and unique, and the signature must hold one XMSS signature for
-each index.
+PQ spec `536d5326b` adds these checks to `validate_attester_slashing_gossip`.
 
-This is the loop that PQ spec `536d5326b` adds to `validate_attester_slashing_gossip`, before the
-check that a validator in the intersection is slashable. -/
+They run before the check that a validator in the intersection is slashable. -/
 def indexedAttestationStructure (pq : .pq ≤ fork) (number : Nat)
     (attestation : IndexedAttestation preset fork) : ValidationResult :=
   let indices := attestation.attestingIndices.data.toList

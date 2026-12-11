@@ -275,7 +275,8 @@ Its indices are nonempty and strictly increasing, and one XMSS signature stands 
 theorem structure_of_valid (pq : Fork.pq ≤ fork) {attestation : IndexedAttestation preset fork}
     (valid : isValidIndexedAttestation config checks state attestation = .ok true) :
     attestation.attestingIndices.data.toList ≠ [] ∧
-      attestation.attestingIndices.data.toList = sortedSet attestation.attestingIndices.data.toList ∧
+      attestation.attestingIndices.data.toList =
+        sortedSet attestation.attestingIndices.data.toList ∧
       (attestation.signature.xmss pq).data.size =
         attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat := by
   unfold isValidIndexedAttestation at valid
@@ -318,10 +319,7 @@ theorem indexedAttestationStructure_ne_ignore {pq : Fork.pq ≤ fork} {number : 
 
 /-- The outcome of an attester slashing is its chain of checks, in order.
 
-From PQ the first check rejects a slashing with more signatures than a block can carry.
-
-From PQ the structure of the first attestation, then of the second, comes before the check of the
-slashable validator.
+From PQ the chain starts with the signature count and has the structure checks of both attestations.
 
 This holds once the head state and the validity of both attestations are computed. -/
 theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
