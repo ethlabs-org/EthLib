@@ -1365,20 +1365,17 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync
           ((e.world k).state w).justifiedCheckpoint.epoch.toNat) ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
-  by_cases collision : LegacyKeyCollision pre.legacyKeys
-  · exact .inr collision
-  have keys : NoLegacyKeyCollision pre := collision
-  refine .inl ?_
   obtain ⟨anchorNonzero, bounded⟩ := duty_prefix_bounds anchored start sound slots anchorSlot
     inHorizon nonzero receiver atTime
-  rcases e.finalized_prefix_or_accountable anchored start parameters genesis pre keys anchorSlot
+  rcases e.finalized_prefix_or_accountable anchored start parameters genesis pre anchorSlot
       anchorBoundary anchorNonzero anchorParent bounded early enough heldEnough with
-    chain | evidence
-  · exact .inl (e.mem_supportersOf_of_duty_epoch_core sync slots admitted fits prompt
+    chain | evidence | collision
+  · exact .inl (.inl (e.mem_supportersOf_of_duty_epoch_core sync slots admitted fits prompt
       anchored anchorSlot anchorBoundary start started chain nonzero votes beginOk nextOk
       beginTimeOk endTimeOk fresh complete safe receiver atTime upToDate known rootFinal
-      honest read voter duty upgraded)
-  · exact .inr evidence
+      honest read voter duty upgraded))
+  · exact .inl (.inr evidence)
+  · exact .inr collision
 
 open scoped Classical in
 /-- An honest-duty margin gives head ancestry, a store collision, or accountable safety evidence.
@@ -1501,9 +1498,9 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
   classical
   obtain ⟨anchorNonzero, bounded⟩ := duty_prefix_bounds anchored start sound slots anchorSlot
     inHorizon nonzero receiver atTime
-  rcases e.finalized_prefix_or_accountable anchored start parameters genesis pre keys anchorSlot
+  rcases e.finalized_prefix_or_accountable anchored start parameters genesis pre anchorSlot
       anchorBoundary anchorNonzero anchorParent bounded early enough heldEnough with
-    chain | evidence
+    chain | evidence | collision
   · exact .inl (e.isAncestor_getHead_of_duty_epoch_core sync slots admitted fits prompt
       anchored anchorSlot anchorBoundary start started chain nonzero anchorParent safe parentSafe
       receiver atTime upToDate known stateOk
@@ -1511,5 +1508,6 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
         receiver (by omega) stateOk)
       tree coverage margin headOk)
   · exact .inr evidence
+  · exact absurd collision keys
 
 end EthLib.Consensus.Models.Network

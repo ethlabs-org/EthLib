@@ -137,7 +137,22 @@ After their upgrades the index signs under `kA` on one branch and `kB` on the ot
 The PQ upgrade reads the registrations of each branch with no finality check: [`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md` at `1747ff569`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators).
 The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
 
-These lemmas take `uncrossedA`, `uncrossedB` (or `withinA`, `withinB`) and `keys`: `accountable_safety_justified`, `accountable_safety_justified_terminal`, `accountable_justified_unique`, `accountable_justified_unique_terminal`, `accountable_safety_at_calls`, `accountable_safety_at_calls_reference`, `accountableKeys_subset_signedConflictKeys`, `signedConflict_of_accountable`.
+**Status: cross-family (GPT) review pending.**
+`accountable_safety_justified` and `accountable_justified_unique` take `upgraded` in place of `uncrossedA`, `uncrossedB` and `keys`, and add the alternative `LegacyKeyCollision shared.legacyKeys` after a case split on it.
+The conclusion is now `(old conclusion) ∨ LegacyKeyCollision shared.legacyKeys`, so for `accountable_justified_unique` it is `j = k ∨ AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`.
+They carry `upgraded` for the reason above, which makes six theorems with that premise in place of four.
+They had a bound on the tails before (`uncrossedA`, `uncrossedB`), and the argument cannot drop it: a tail that crosses into PQ on its own reads keys from its own registrations.
+No other direct-safety headline has a narrowing.
+
+The building blocks move to `DirectSafety.Internal`, where they keep `uncrossedA`, `uncrossedB` (or `withinA`, `withinB`) and `keys`.
+They are internal-grade, and no public theorem states a safety result under `keys` or `PqUncrossed`.
+- `Internal.accountable_safety_justified_terminal` is consumed by `accountable_safety_justified` and by the store headlines `Store.Reachable.finalized_prefix_or_accountable` and `Store.Reachable.finalized_ancestor_or_accountable`, which pass `PqUncrossed.refl` because every state of a store is in its fork.
+- `Internal.accountable_justified_unique_terminal` is consumed by `accountable_justified_unique` and `Store.Reachable.justified_eq_or_accountable` in the same way.
+- `Internal.accountable_safety_at_calls` is consumed by `accountable_safety` and its `_third`, `_signed` and `_signed_third` forms.
+  `Internal.accountable_safety_at_calls_reference` is consumed by `Internal.accountable_safety_at_calls` and by `reducedTransfer_proved` (`Apriori/Common.lean`).
+- `accountableKeys_subset_signedConflictKeys` and `signedConflict_of_accountable` stay public with `uncrossedA`, `uncrossedB` and `keys`.
+  They conclude a set inclusion and a conflict of signed keys, not an accountability or safety statement about the runs.
+  They are internal-grade, and `accountable_safety_signed` and `accountable_safety_signed_third` consume them.
 
 ### Checkpoint ancestry and fast confirmation end in the collision alternative
 
@@ -145,6 +160,13 @@ Every state of a store is in the fork of the store, so no run from the anchor to
 Only a collision of legacy keys in the run to the anchor can then break distinct keys.
 
 - The headlines take no new premise and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Store.Reachable.finalized_ancestor_or_accountable` (checkpoint ancestry), and `Execution.rootViable_of_checked_call`, `Execution.observedRestart_covers_or_evidence`, `Execution.finalized_ancestor_of_heads_or_evidence`, `Execution.rootInFilteredTree_of_checked_or_evidence`, `Execution.honestTargetVotes_signed_of_checked_or_evidence` and `Execution.mem_supportersOf_of_duty_epoch_or_accountable` (fast confirmation).
+- **Cross-family (GPT) review pending.**
+  `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.finalized_read_or_accountable` and `Execution.held_finalized_read_or_accountable` drop `keys` and end in `(old conclusion) ∨ LegacyKeyCollision pre.legacyKeys`.
+  The old conclusion is parenthesized as one alternative, so `A ∨ evidence` becomes `A ∨ (evidence) ∨ LegacyKeyCollision pre.legacyKeys` and `first = second ∨ evidence` becomes `first = second ∨ (evidence) ∨ LegacyKeyCollision pre.legacyKeys`.
+  They keep `early`, the premise of each headline above, that no upgrade is due at a held slot: it says the store stays in its fork, and the headlines keep it too.
+  The private lemmas under them keep `keys`.
+  Their callers `Execution.finalizedFamily_or_historical_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.heldFinality_or_evidence`, `Execution.crossStoreFinality_or_evidence` and `Execution.isAncestor_getHead_of_duty_epoch_or_accountable` keep `keys` and discharge the new alternative with it.
+  The headline `Execution.mem_supportersOf_of_duty_epoch_or_accountable` passes the alternative on.
 - The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`, as upstream `8c63b62c4` and `9da3be19` do.
   Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.callInvariant_of_run`, `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
 
@@ -213,9 +235,9 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
 
 ### Public theorems that still take `keys`, `PqUncrossed`, `early` or `upgraded`
 
-- `upgraded`: `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed`, `accountable_safety_signed_third`.
-- `keys` and `PqUncrossed`: the lemmas of the two sections above, and `NoLegacyKeyCollision.append`, `PqSettledFrom.of_append`, `PqSettledFrom.uncrossed_of_vote`, `PqInSharedPrefix.pqUncrossed`, `Run.legacyKeys_eq_nil_of_uncrossed`, `Run.pqUncrossed_prefix`, `keys_chainStep`, `within_pq_split`, `processUpgrades_induction_within`.
-- `keys` in fast confirmation and checkpoint ancestry: `Store.ForwardReachableWith.pubkeysDistinct_of_blockState`, `Store.ForwardReachableWith.countedRun_enoughStake`, `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.finalized_read_or_accountable`, `Execution.held_finalized_read_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `segmentMembers_cover`, `walkMembers_cover`, `walk_holds`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.finalizedFamily_or_historical_evidence`, `Execution.heldFinality_or_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`.
+- `upgraded`: `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed`, `accountable_safety_signed_third`, `accountable_safety_justified`, `accountable_justified_unique`.
+- `keys` and `PqUncrossed`: the lemmas of the two sections above (`DirectSafety.Internal.*`, `accountableKeys_subset_signedConflictKeys` and `signedConflict_of_accountable` among them), and `NoLegacyKeyCollision.append`, `PqSettledFrom.of_append`, `PqSettledFrom.uncrossed_of_vote`, `PqInSharedPrefix.pqUncrossed`, `Run.legacyKeys_eq_nil_of_uncrossed`, `Run.pqUncrossed_prefix`, `keys_chainStep`, `within_pq_split`, `processUpgrades_induction_within`.
+- `keys` in fast confirmation and checkpoint ancestry: `Store.ForwardReachableWith.pubkeysDistinct_of_blockState`, `Store.ForwardReachableWith.countedRun_enoughStake`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `segmentMembers_cover`, `walkMembers_cover`, `walk_holds`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.finalizedFamily_or_historical_evidence`, `Execution.heldFinality_or_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`.
 - `early : _ < .pq`: `Run.pubkeysDistinct`, `EpochCall.pubkeysDistinct`, `validatorKeys_prefix_and_distinct_of_genesis_chainSteps`, `Run.depositsWitnessed`, and the `_of_lt_pq` forms.
 
 ## Heze registration removal moves the last entry into the slot

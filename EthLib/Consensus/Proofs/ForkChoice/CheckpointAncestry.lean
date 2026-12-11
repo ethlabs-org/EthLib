@@ -746,7 +746,7 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {confi
       rw [← fieldA]
       simpa only [DirectSafety.Conflict, UInt64.min_def, ite_eq_left ordered] using paths
     exact .inr ⟨stateA, left, va, ⟨rootA, heldA⟩, fieldA.symm,
-      DirectSafety.accountable_safety_justified_terminal pre left right va vb parameters genesis
+      DirectSafety.Internal.accountable_safety_justified_terminal pre left right va vb parameters genesis
         (PqUncrossed.refl _) (PqUncrossed.refl _) keys j (enough (.inl heldA) left)
         (enough (.inr heldB) right) terminalA terminalB (.inr fieldB) (fieldA ▸ ordered) conflict⟩
 
@@ -1090,9 +1090,9 @@ Both stores start at the same epoch-boundary anchor with a nonzero state root.
 
 The evidence is accountable stake relative to the anchor, or hash evidence of the two runs.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -1103,7 +1103,6 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
     (parameters : DirectSafety.Parameters preset)
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1132,7 +1131,7 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
         2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     store.getCheckpointBlock j.root
       earlier.finalizedCheckpoint.epoch = .ok earlier.finalizedCheckpoint.root ∨
-    ∃ (stateA stateB : BeaconState preset fork)
+    (∃ (stateA stateB : BeaconState preset fork)
       (left : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateA⟩)
       (right : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateB⟩)
       (va : DirectSafety.TerminalView ⟨fork, stateA⟩)
@@ -1142,7 +1141,12 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
       va.state.finalizedCheckpoint = earlier.finalizedCheckpoint ∧
       vb.state.currentJustifiedCheckpoint = j ∧
       DirectSafety.AccountableOrHashEvidence pre left right
-        j.epoch.toNat := by
+        j.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr (.inr collision)
+  have keys : NoLegacyKeyCollision pre := collision
   rcases reachable.finalized_ancestor_or_accountable_between reachableEarlier parameters genesis
       pre keys (UInt64.le_of_eq anchorSlot) unknownParent unknownEarlier imported importedEarlier
       early earlyEarlier selected ordered enough heldEnough with atAnchor | ⟨-, read⟩ | evidence
@@ -1167,7 +1171,7 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
     exact .inl (epoch ▸ reachable.getCheckpointBlock_anchor anchorSlot boundary unknownParent
       found hashed)
   · exact .inl read
-  · exact .inr evidence
+  · exact .inr (.inl evidence)
 
 /-- Two stores' justified checkpoints of one epoch are equal, or the two stores give evidence.
 
@@ -1175,9 +1179,9 @@ Each checkpoint is the justified or unrealized justified checkpoint of its store
 
 The evidence is runs to held states that bound accountable stake, or hash evidence.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -1187,7 +1191,6 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     (parameters : DirectSafety.Parameters preset)
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
     (unknownParent : store.blocks[anchorBlock.parentRoot]? = none)
@@ -1218,7 +1221,7 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
       3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
         2 * Models.stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)) :
     first = second ∨
-    ∃ (stateA stateB : BeaconState preset fork)
+    (∃ (stateA stateB : BeaconState preset fork)
       (left : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateA⟩)
       (right : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateB⟩)
       (va : DirectSafety.TerminalView ⟨fork, stateA⟩)
@@ -1227,7 +1230,12 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
       (∃ rootB : Root, other.blockStates[rootB]? = some stateB) ∧
       va.state.currentJustifiedCheckpoint = first ∧
       vb.state.currentJustifiedCheckpoint = second ∧
-      DirectSafety.AccountableOrHashEvidence pre left right first.epoch.toNat := by
+      DirectSafety.AccountableOrHashEvidence pre left right first.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr (.inr collision)
+  have keys : NoLegacyKeyCollision pre := collision
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by have := parameters.slots; omega
   have window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
@@ -1277,14 +1285,14 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     have epochLt := UInt64.lt_iff_toNat_lt.mp afterA
     rw [getCurrentEpoch_toNat] at epochLt
     exact Nat.le_of_lt ((Nat.div_lt_iff_lt_mul positive).mp epochLt)
-  rcases DirectSafety.accountable_justified_unique_terminal pre left right va vb parameters
+  rcases DirectSafety.Internal.accountable_justified_unique_terminal pre left right va vb parameters
       genesis (PqUncrossed.refl _) (PqUncrossed.refl _) keys first second
       (enough (.inl heldA) left) (enough (.inr heldB) right) terminalA
       terminalB (.inr fieldA) (.inr fieldB) epoch starts with
     same | bound
   · exact .inl same
-  · exact .inr ⟨stateA, stateB, left, right, va, vb, ⟨rootA, heldA⟩, ⟨rootB, heldB⟩,
-      fieldA.symm, fieldB.symm, bound⟩
+  · exact .inr (.inl ⟨stateA, stateB, left, right, va, vb, ⟨rootA, heldA⟩, ⟨rootB, heldB⟩,
+      fieldA.symm, fieldB.symm, bound⟩)
 
 /-- A viable leaf of a reachable store descends from the finalized block, genesis epoch included.
 
@@ -1381,9 +1389,9 @@ private theorem Execution.held_floors {ν κ : Type*} [DecidableEq ν]
 
 That chain is of the realized or the unrealized justified checkpoint.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1395,7 +1403,6 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1431,7 +1438,7 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     ((e.world j).state b).getCheckpointBlock second.root
         ((e.world i).state a).finalizedCheckpoint.epoch =
       .ok ((e.world i).state a).finalizedCheckpoint.root ∨
-    ((e.world i).state a).finalizedCheckpoint.epoch ≤ second.epoch ∧
+    (((e.world i).state a).finalizedCheckpoint.epoch ≤ second.epoch ∧
       -- Otherwise the second root does not read the first finalized root at that epoch.
       ((e.world j).state b).getCheckpointBlock second.root
         ((e.world i).state a).finalizedCheckpoint.epoch ≠
@@ -1453,7 +1460,9 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
         -- The evidence is the direct-safety evidence on those runs.
         --
         -- Its drift counts from the anchor.
-        DirectSafety.AccountableOrHashEvidence pre left right second.epoch.toNat := by
+        DirectSafety.AccountableOrHashEvidence pre left right second.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
   by_cases readOk : ((e.world j).state b).getCheckpointBlock second.root
       ((e.world i).state a).finalizedCheckpoint.epoch =
         .ok ((e.world i).state a).finalizedCheckpoint.root
@@ -1463,22 +1472,23 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
   obtain ⟨calls, terminal⟩ := e.held_floors enough heldEnough honestA honestB timeA timeB
     inHorizon
   rcases (forward j b honestB).reachable.finalized_prefix_or_accountable
-      (forward i a honestA).reachable parameters genesis pre keys anchorSlot boundary nonzero
+      (forward i a honestA).reachable parameters genesis pre anchorSlot boundary nonzero
       (unknown b honestB j timeB) (unknown a honestA i timeA)
       (forward j b honestB).blockStatesFromParents (forward i a honestA).blockStatesFromParents
       (early b honestB j timeB) (early a honestA i timeA) selected ordered calls terminal with
-    read | ⟨stateA, stateB, left, right, va, vb, heldA, heldB, fieldA, fieldB, evidence⟩
+    read | ⟨stateA, stateB, left, right, va, vb, heldA, heldB, fieldA, fieldB, evidence⟩ | collision
   · exact absurd read readOk
-  · exact .inr ⟨ordered, readOk, stateA, stateB, left, right, va, vb, heldA, heldB, fieldA, fieldB,
-      evidence⟩
+  · exact .inr (.inl ⟨ordered, readOk, stateA, stateB, left, right, va, vb, heldA, heldB, fieldA,
+      fieldB, evidence⟩)
+  · exact .inr (.inr collision)
 
 /-- The earlier finalized checkpoint is on the later justified chain at every honest node.
 
 Otherwise a bounded pair of events gives accountable stake or hash evidence from held states.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1490,7 +1500,6 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1518,7 +1527,7 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
       ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
         ((e.world i).state w).finalizedCheckpoint.epoch =
           .ok ((e.world i).state w).finalizedCheckpoint.root) ∨
-    ∃ w ∈ J, ∃ i k, i ≤ k ∧ (e.world k).time ≤ time ∧
+    (∃ w ∈ J, ∃ i k, i ≤ k ∧ (e.world k).time ≤ time ∧
       ((e.world i).state w).finalizedCheckpoint.epoch ≤
         ((e.world k).state w).justifiedCheckpoint.epoch ∧
       -- At those events the later justified root does not read the earlier finalized root.
@@ -1544,7 +1553,9 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
         --
         -- With enough churn since the anchor, the evidence holds with no accountable key.
         DirectSafety.AccountableOrHashEvidence pre left right
-          ((e.world k).state w).justifiedCheckpoint.epoch.toNat := by
+          ((e.world k).state w).justifiedCheckpoint.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
   classical
   by_cases family : ∀ w ∈ J, ∀ i k, i ≤ k → (e.world k).time ≤ time →
       ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
@@ -1559,12 +1570,13 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have ordered := UInt64.le_trans (e.checkpointsAdvance_of_le w later).2.epoch_le
     (forward.reachable.finalized_le_justified sound)
-  rcases e.finalized_read_or_accountable anchored start parameters genesis pre keys anchorSlot
+  rcases e.finalized_read_or_accountable anchored start parameters genesis pre anchorSlot
       boundary nonzero unknown early enough heldEnough honest honest earlyTime inTime (.inl rfl)
       (bounded w honest k inTime) ordered with
-    read | ⟨-, -, evidence⟩
+    read | ⟨-, -, evidence⟩ | collision
   · exact absurd read failed
-  · exact .inr ⟨w, honest, i, k, later, inTime, ordered, failed, evidence⟩
+  · exact .inr (.inl ⟨w, honest, i, k, later, inTime, ordered, failed, evidence⟩)
+  · exact .inr (.inr collision)
 
 /-- Justified checkpoints of one epoch agree at honest nodes, or two held states give evidence.
 
@@ -1582,7 +1594,6 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
     (unknown : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
@@ -1614,7 +1625,7 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
     -- The common epoch is at most the horizon of the stake floors.
     (epoch : first.epoch = second.epoch) (inHorizon : first.epoch ≤ horizon) :
     first = second ∨
-    ∃ (stateA stateB : BeaconState preset fork)
+    (∃ (stateA stateB : BeaconState preset fork)
       (left : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateA⟩)
       (right : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateB⟩)
       (va : DirectSafety.TerminalView ⟨fork, stateA⟩)
@@ -1630,13 +1641,15 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
       -- That stake is the reference stake.
       --
       -- The drift counts from the anchor, up to one epoch past the common epoch.
-      DirectSafety.AccountableOrHashEvidence pre left right first.epoch.toNat := by
+      DirectSafety.AccountableOrHashEvidence pre left right first.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
   have forward (n : ℕ) (w : ν) (honest : w ∈ J) := e.forwardReachableWith
     (fun u hu => (start u hu) ▸ Store.ForwardReachableWith.anchor anchored) n w honest
   obtain ⟨calls, terminal⟩ := e.held_floors enough heldEnough honestA honestB timeA timeB
     inHorizon
   exact (forward i a honestA).reachable.justified_eq_or_accountable
-    (forward j b honestB).reachable parameters genesis pre keys anchorSlot nonzero
+    (forward j b honestB).reachable parameters genesis pre anchorSlot nonzero
     (unknown a honestA i timeA) (unknown b honestB j timeB)
     (forward i a honestA).blockStatesFromParents (forward j b honestB).blockStatesFromParents
     (early a honestA i timeA) (early b honestB j timeB) selectedFirst selectedSecond epoch
@@ -1646,9 +1659,9 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
 
 Otherwise runs from the anchor to held states of the two stores give evidence.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1660,7 +1673,6 @@ theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableE
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1697,7 +1709,7 @@ theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableE
     ((e.world j).state b).getCheckpointBlock st.currentJustifiedCheckpoint.root
         ((e.world i).state a).finalizedCheckpoint.epoch =
       .ok ((e.world i).state a).finalizedCheckpoint.root ∨
-    ∃ (stateA stateB : BeaconState preset fork)
+    (∃ (stateA stateB : BeaconState preset fork)
       (left : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateA⟩)
       (right : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateB⟩)
       (va : DirectSafety.TerminalView ⟨fork, stateA⟩)
@@ -1716,16 +1728,22 @@ theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableE
       --
       -- The drift counts from the anchor, up to one epoch past the held justified epoch.
       DirectSafety.AccountableOrHashEvidence pre left right
-        stateB.currentJustifiedCheckpoint.epoch.toNat := by
+        stateB.currentJustifiedCheckpoint.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr (.inr collision)
+  have keys : NoLegacyKeyCollision pre := collision
   have forward (n : ℕ) (w : ν) (honest : w ∈ J) := e.forwardReachableWith
     (fun u hu => (start u hu) ▸ Store.ForwardReachableWith.anchor anchored) n w honest
   obtain ⟨calls, terminal⟩ := e.held_floors enough heldEnough honestA honestB timeA timeB
     inHorizon
-  exact (forward j b honestB).reachable.held_finalized_read_or_accountable
+  exact ((forward j b honestB).reachable.held_finalized_read_or_accountable
     (forward i a honestA).reachable parameters genesis pre keys anchorSlot boundary nonzero
     (unknown b honestB j timeB) (unknown a honestA i timeA)
     (forward j b honestB).blockStatesFromParents (forward i a honestA).blockStatesFromParents
-    (early b honestB j timeB) (early a honestA i timeA) held after ordered calls terminal
+    (early b honestB j timeB) (early a honestA i timeA) held after ordered calls terminal).imp id
+    Or.inl
 
 end Models.Network
 

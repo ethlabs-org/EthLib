@@ -2200,6 +2200,9 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `accountable_safety_justified` and `accountable_justified_unique` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` in place of `uncrossedA`, `uncrossedB` and `keys`, and add the alternative `LegacyKeyCollision shared.legacyKeys` after a case split on it.
+  `accountable_safety_justified_terminal`, `accountable_justified_unique_terminal`, `accountable_safety_at_calls` and `accountable_safety_at_calls_reference` move to the namespace `DirectSafety.Internal` and keep their statements.
+- In Lean, `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.finalized_read_or_accountable` and `Execution.held_finalized_read_or_accountable` drop `keys : NoLegacyKeyCollision pre` and add the alternative `LegacyKeyCollision pre.legacyKeys` after the old conclusion.
 - In Lean, from PQ each validator record holds its XMSS key and VRF root, and each builder record its XMSS key (`Validator.xmssPubkey`, `Validator.vrfRoot`, `Builder.xmssPubkey`; ring `pq-orbit` `1747ff569`).
   The upgrade to PQ writes them (`upgradePqKeys`), and `getValidatorXmssPubkey`, `getValidatorVrfRoot` and `getBuilderXmssPubkey` read the record.
   `[LawfulSszType (BeaconState preset fork)]` hypotheses become `[LawfulSszProjection (BeaconState preset fork)]`.

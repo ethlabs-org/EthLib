@@ -276,6 +276,8 @@ theorem conflict_starts {g x a b : ForkedBeaconState preset}
   apply shared.slot_le_of_checkpointPath_ne left right
   simpa only [Conflict, UInt64.min_def, ite_eq_left ordered] using conflict
 
+namespace Internal
+
 open Classical in
 /-- The conflict's selected calls transfer a reference chosen from their target epochs. -/
 theorem accountable_safety_at_calls_reference {g x a b : ForkedBeaconState preset}
@@ -353,6 +355,8 @@ theorem accountable_safety_at_calls {g x a b : ForkedBeaconState preset}
   exact accountable_safety_at_calls_reference shared left right parameters genesis j enoughA enoughB
     field ordered conflict withinA withinB keys (fun _ _ => refKeys x.state)
     (fun _ _ => Finset.Subset.refl _)
+
+end Internal
 
 /-- The drift of a tail observes its last state when that state is within the horizon. -/
 private theorem stateDrift_le_derivedDrift {x z : ForkedBeaconState preset} {high : Nat}
@@ -482,7 +486,7 @@ theorem accountable_safety {g x a b : ForkedBeaconState preset}
       LegacyKeyCollision shared.legacyKeys := by
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_safety_at_calls shared left right parameters genesis
+  rcases Internal.accountable_safety_at_calls shared left right parameters genesis
     b.state.finalizedCheckpoint enoughA enoughB (.inr (.inr rfl)) ordered conflict
     (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inl late))
     (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inr late)) keys with
@@ -634,6 +638,8 @@ private theorem view_drift {g x a : ForkedBeaconState preset}
     exact stateDrift_le_derivedDrift tail
       (c.currentEpoch_le.trans (Nat.add_le_add_right upper 1))
 
+namespace Internal
+
 /-- A finalized field of the left view conflicts with a justified field of the right view.
 
 The justified field is at the finalized epoch or later.
@@ -686,6 +692,8 @@ theorem accountable_safety_justified_terminal {g x a b : ForkedBeaconState prese
     exact .inl (by omega)
   · exact .inr hashes
 
+end Internal
+
 /-- A finalized field of the left run conflicts with a justified field of the right run.
 
 The justified field is at the finalized epoch or later.
@@ -694,15 +702,17 @@ Then the direct-safety bound holds up to one epoch past the justified epoch.
 
 Otherwise the hashes of the runs show evidence.
 
-Neither tail may cross into PQ, whose upgrade rewrites the key of every validator.
+It assumes that a run that reaches PQ has the PQ upgrade in the shared prefix (`PqInSharedPrefix`).
 
-No two keys of the prefix may derive one legacy key at that upgrade. -/
+The upgrade rewrites every key from the registrations of its own branch.
+
+Otherwise two keys of the prefix derive one legacy key at that upgrade: SHAKE256 collides. -/
 theorem accountable_safety_justified {g x a b : ForkedBeaconState preset}
     -- The runs start at one genesis built from deposits, and the preset meets the parameters.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (uncrossedA : PqUncrossed x.fork a.fork) (uncrossedB : PqUncrossed x.fork b.fork)
-    (keys : NoLegacyKeyCollision shared)
+    -- A run that reaches PQ has the PQ upgrade in the shared prefix.
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (j : Checkpoint)
     -- Each run's FFG voter stake exceeds 1.5 increments at epoch calls after epoch 1.
     --
@@ -715,9 +725,17 @@ theorem accountable_safety_justified {g x a b : ForkedBeaconState preset}
     -- With that order, the conflict puts `x` no later than the first slot of the finalized epoch.
     (conflict : Conflict (shared.append left) (shared.append right) a.state.finalizedCheckpoint j) :
     -- The drift of a tail is the largest over its states up to one epoch past the justified epoch.
-    AccountableOrHashEvidence shared left right j.epoch.toNat :=
-  accountable_safety_justified_terminal shared left right .realized .realized parameters genesis
-    uncrossedA uncrossedB keys j enoughA enoughB trivial trivial field ordered conflict
+    AccountableOrHashEvidence shared left right j.epoch.toNat ∨
+      -- Otherwise two keys of the prefix derive one legacy key at the upgrade to PQ.
+      LegacyKeyCollision shared.legacyKeys := by
+  by_cases collision : LegacyKeyCollision shared.legacyKeys
+  · exact .inr collision
+  exact .inl (Internal.accountable_safety_justified_terminal shared left right .realized .realized
+    parameters genesis (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inl late))
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inr late)) collision j enoughA enoughB
+    trivial trivial field ordered conflict)
+
+namespace Internal
 
 /-- Two justified fields of the views at one epoch are equal, or they bound the accountable stake.
 
@@ -786,20 +804,24 @@ theorem accountable_justified_unique_terminal {g x a b : ForkedBeaconState prese
   have second := view_drift shared right parameters _ _ starts two withinB.ge withinB.le
   exact .inr (.inl (by omega))
 
+end Internal
+
 /-- Two justified fields of the runs at one epoch are equal, or they bound the accountable stake.
 
 The drift of a tail is the largest over its states up to one epoch past that epoch.
 
-Neither tail may cross into PQ, whose upgrade rewrites the key of every validator.
+It assumes that a run that reaches PQ has the PQ upgrade in the shared prefix (`PqInSharedPrefix`).
 
-No two keys of the prefix may derive one legacy key at that upgrade. -/
+The upgrade rewrites every key from the registrations of its own branch.
+
+Otherwise two keys of the prefix derive one legacy key at that upgrade: SHAKE256 collides. -/
 theorem accountable_justified_unique {g x a b : ForkedBeaconState preset}
     -- The runs start at one genesis built from deposits, and the preset meets the parameters.
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (parameters : Parameters preset)
     (genesis : Genesis config checks g)
-    (uncrossedA : PqUncrossed x.fork a.fork) (uncrossedB : PqUncrossed x.fork b.fork)
-    (keys : NoLegacyKeyCollision shared)
+    -- A run that reaches PQ has the PQ upgrade in the shared prefix.
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (j k : Checkpoint)
     -- Each run's FFG voter stake exceeds 1.5 increments at epoch calls after epoch 1.
     --
@@ -811,9 +833,15 @@ theorem accountable_justified_unique {g x a b : ForkedBeaconState preset}
     (epoch : j.epoch = k.epoch)
     -- `x` is no later than the first slot of that epoch.
     (starts : x.state.slot.toNat ≤ j.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat) :
-    j = k ∨ AccountableOrHashEvidence shared left right j.epoch.toNat :=
-  accountable_justified_unique_terminal shared left right .realized .realized parameters genesis
-    uncrossedA uncrossedB keys j k enoughA enoughB trivial trivial fieldA fieldB epoch starts
+    j = k ∨ AccountableOrHashEvidence shared left right j.epoch.toNat ∨
+      -- Otherwise two keys of the prefix derive one legacy key at the upgrade to PQ.
+      LegacyKeyCollision shared.legacyKeys := by
+  by_cases collision : LegacyKeyCollision shared.legacyKeys
+  · exact .inr (.inr collision)
+  exact (Internal.accountable_justified_unique_terminal shared left right .realized .realized
+    parameters genesis (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inl late))
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inr late)) collision j k enoughA enoughB
+    trivial trivial fieldA fieldB epoch starts).imp id Or.inl
 
 /-- Data that one of the two runs checked in an aggregate that names `key`. -/
 def VerifiedEither {g a b : ForkedBeaconState preset} (left : Run config checks g a)
