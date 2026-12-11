@@ -4158,7 +4158,7 @@ At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 
 `processPtcWindow_ok` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64.
 `processEpoch_total_of_electra` keeps `slotRoom` at most 2^64 and adds `gloasRoom`, which asks the strict bound from Gloas on, so Electra and Fulu keep their earlier hypothesis.
 The run conditions (`RunConditions.slotRoom`) already were strict.
-Cross-family (GPT) review pending.
+Cross-family (GPT) review clean at `77e741673` (r1172).
 
 ### PQ checks attester slashing structure before the slashable validator
 
@@ -4167,7 +4167,7 @@ For each indexed attestation, first one and then two, it rejects an attestation 
 `indexedAttestationStructure` states the three checks, and `validateAttesterSlashing` runs it from PQ.
 No signature is verified before it, and none changes.
 
-Statement changes (**cross-family (GPT) review pending**):
+Statement changes (cross-family (GPT) review by 9762; its findings are fixed, and its recheck of `2e1abaf3e` is clean, r1185):
 
 - `validateAttesterSlashing_eq` has the two structure checks in its PQ chain, after the second range and before the slashable validator.
   The old chain is false at PQ: for a first attestation with unsorted indices and no slashable validator in the intersection, the old chain rejects with "no slashable validators in intersection", and the new rule rejects for the order of the indices (`validateAttesterSlashing_structure_first`).
