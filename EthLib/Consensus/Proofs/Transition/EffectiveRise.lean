@@ -1235,9 +1235,7 @@ theorem effectiveRise_le
   have queueZ := run_queueFrom toZ altair early zEpoch withdrawDelay reachable
   -- Before PQ no attesting set is read.
   have wdP := Run.withdrawableKept_of_same_epoch tailP callEpoch invR.balancesMatch
-    (fun pq => absurd pq (Nat.not_le_of_lt earlyF)) (.of_lt earlyF _)
   have wdZ := Run.withdrawableKept_of_same_epoch toZ zEpoch invR.balancesMatch
-    (fun pq => absurd pq (Nat.not_le_of_lt earlyF)) (.of_lt earlyF _)
   -- The slot that ends the epoch.
   have nextZ : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch zs).toNat + 1 := by
     rw [z'Epoch, epochZ]; exact nextR

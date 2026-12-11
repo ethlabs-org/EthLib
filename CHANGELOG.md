@@ -2212,6 +2212,10 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
+  A block keeps every validator later without reading the attesting sets, and a slot inside one epoch changes no validator, so the withdrawn-kept projection of the credit tally needs neither premise. The tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep both premises.
+  The now unused `matched` argument stays, renamed `_matched`; `Run.withdrawableKept_of_same_epoch_of_lt` keeps its statement.
+  `livesStep_processBlock`, formerly private to `RegistryKept.lean`, is public in `BranchLedger.lean` and carries the block's registry lifecycle and slashed keys next to its later registries.
 - In Lean, from PQ the attesting-set update follows ring `pq-orbit` `fcf6be687` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
   `computeUpgradeAttestingSetWith` stores the upgrade core unfiltered; `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` take `getCurrentEpoch p ≤ epoch`; `mem_getAttestingCandidates` moves to `Consensus/Proofs/AttestingSetUpdate.lean`.
   `processAttestingSetUpdate` calls `computeCoreIndicesAndUpdateChurn` (`compute_core_indices_and_update_churn`, a ranked cut and an entry walk) and `computeOrbitIndices` (renamed from `computeOrbit`); `upgradeAttestingSets` ranks the upgrade core once (`computeUpgradeCore`).
