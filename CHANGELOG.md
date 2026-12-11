@@ -21,7 +21,7 @@ Not yet released.
   They read `remoteEphemeral_readMessage` and `transport_eq_ok_iff` (new, `Networking/Proofs/Noise.lean`).
   `chainingKey_mixKey` and `mixKey_cipher` move from private lemmas of `Noise/Handshake.lean` to public ones in `Networking/Proofs/Noise.lean`, with their statements unchanged.
   Each received message may be any bytes that reading accepts, so the keys hold whatever the other peer sent.
-  Secrecy and the libp2p suite stay open.
+  Secrecy stays open.
   No existing statement changes.
 
 - In Lean, `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_signedCalls_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds the probability that a header or aggregate call of two runs wins at the oracle's hashes, in one deposit game, for one forger (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
