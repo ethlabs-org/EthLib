@@ -300,6 +300,34 @@ example {n : ℕ} [NeZero n] (r : TwoRuns preset) (L : List (BLSPubkey × ByteAr
 def TwoRuns.headerCallList (r : TwoRuns preset) : List (BLSPubkey × ByteArray × BLSSignature) :=
   r.shared.headerCallList ++ r.left.headerCallList ++ r.right.headerCallList
 
+/-- Each header call of two runs is in their list. -/
+theorem TwoRuns.mem_headerCallList {r : TwoRuns preset}
+    {call : BLSPubkey × ByteArray × BLSSignature} (member : call ∈ r.headerCalls) :
+    call ∈ r.headerCallList := by
+  unfold TwoRuns.headerCallList
+  rcases member with left | right
+  · have listed := Run.mem_headerCallList left
+    rw [Run.headerCallList_append] at listed
+    rcases List.mem_append.mp listed with shared | left
+    · exact List.mem_append_left _ (List.mem_append_left _ shared)
+    · exact List.mem_append_left _ (List.mem_append_right _ left)
+  · have listed := Run.mem_headerCallList right
+    rw [Run.headerCallList_append] at listed
+    rcases List.mem_append.mp listed with shared | right
+    · exact List.mem_append_left _ (List.mem_append_left _ shared)
+    · exact List.mem_append_right _ right
+
+/-- The list of two runs has at most two calls for each proposer slashing that a block may hold. -/
+theorem TwoRuns.length_headerCallList_le (r : TwoRuns preset) :
+    r.headerCallList.length ≤
+      (r.shared.blockCount + r.left.blockCount + r.right.blockCount) *
+        (2 * preset.MAX_PROPOSER_SLASHINGS.toNat) := by
+  have sharedCalls := r.shared.length_headerCallList_le
+  have leftCalls := r.left.length_headerCallList_le
+  have rightCalls := r.right.length_headerCallList_le
+  simp only [TwoRuns.headerCallList, List.length_append, Nat.add_mul]
+  omega
+
 /-- **The single check rarely accepts an unsigned header call of two runs with at most `B` blocks.**
 
 The list has at most two calls for each proposer slashing that a block of the runs may hold. -/
@@ -314,29 +342,9 @@ theorem twoRunsFailProbability_le_coCdhAdvantage_of_blockCount_le [NeZero n]
         coCdhAdvantage Scalar g1 g2
           (reduction (F := Scalar) g2
             ((adversary.withCalls (·.headerCallList)).toMulti.toGroup.guess Scalar g1)
-            (q + B * (2 * preset.MAX_PROPOSER_SLASHINGS.toNat) + 1))) := by
-  refine twoRunsFailProbability_le_coCdhAdvantage adversary _ (fun _ z _ call member => ?_) hq
-    (fun a z hz => ?_)
-  · unfold TwoRuns.headerCallList
-    rcases member with left | right
-    · have listed := Run.mem_headerCallList left
-      rw [Run.headerCallList_append] at listed
-      rcases List.mem_append.mp listed with shared | left
-      · exact List.mem_append_left _ (List.mem_append_left _ shared)
-      · exact List.mem_append_left _ (List.mem_append_right _ left)
-    · have listed := Run.mem_headerCallList right
-      rw [Run.headerCallList_append] at listed
-      rcases List.mem_append.mp listed with shared | right
-      · exact List.mem_append_left _ (List.mem_append_left _ shared)
-      · exact List.mem_append_right _ right
-  · have blocks := hB a z hz
-    have sharedCalls := z.1.shared.length_headerCallList_le
-    have leftCalls := z.1.left.length_headerCallList_le
-    have rightCalls := z.1.right.length_headerCallList_le
-    unfold TwoRuns.headerCallList
-    simp only [List.length_append]
-    refine Nat.le_trans (Nat.add_le_add (Nat.add_le_add sharedCalls leftCalls) rightCalls) ?_
-    rw [← Nat.add_mul, ← Nat.add_mul]
-    exact Nat.mul_le_mul_right _ blocks
+            (q + B * (2 * preset.MAX_PROPOSER_SLASHINGS.toNat) + 1))) :=
+  twoRunsFailProbability_le_coCdhAdvantage adversary _
+    (fun _ _ _ _ member => TwoRuns.mem_headerCallList member) hq
+    (fun a z hz => z.1.length_headerCallList_le.trans (Nat.mul_le_mul_right _ (hB a z hz)))
 
 end EthLib.Consensus.DirectSafety

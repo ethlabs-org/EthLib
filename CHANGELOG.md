@@ -9,6 +9,16 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `DirectSafety.twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds the header and aggregate calls of two runs in one deposit game, for one forger (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It reads each header call as the aggregate call of its one key, among `DirectSafety.TwoRuns.signedCalls` (new, same file).
+  It assumes a bound `B` on the blocks of the shared, left and right runs of the forger's output.
+  Its key count takes each key every time a call lists it.
+  `DirectSafety.exists_winsOn_signedCalls_of_not_bls` (new, same file) shows that a failure of either assumption with EthLib's checks is a winning call at concrete hashes.
+  `byteFastAggregateVerify_singleton` (new, `Cryptography/Proofs/Bls/Security/PopRefinement.lean`) shows that the byte fast aggregate check of one key is the byte check under that key.
+  `DirectSafety.TwoRunsAggregateForgery.byteVerify_depositOf` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) is the deposit check of one key, which the aggregate case now reads.
+  The lists of a forger's output have their own membership and length lemmas, which the existing corollaries now read.
+  No existing statement changes.
+
 - In Lean, the bound on a forged aggregate call of two runs now holds for any set of calls of the runs (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Before, it held only for their aggregate calls.
   `DirectSafety.TwoRunsAggregateForgery.WinsOn` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) is the win among a set of calls `S`, and `DirectSafety.TwoRuns.aggregateCalls` (new, same file) is the set of aggregate calls of two runs.

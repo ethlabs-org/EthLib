@@ -11123,7 +11123,21 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   The bound covers no single check of the runs and no aggregate of sync committees or payload attestations.
   The signed form of direct safety reads none of those aggregates, and of the single checks only those of slashed headers.
   The header calls have their own bound, `DirectSafety.twoRunsFailProbability_le_coCdhAdvantage`, in a game without a deposit oracle.
-  No theorem bounds the failure of both assumptions for one forger in one game, which needs the header step in the deposit game.
+  `DirectSafety.twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le` (`Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds both in one deposit game, for one forger.
+  It reads each header call as the aggregate call of its one key.
+  `byteFastAggregateVerify_singleton` (`Cryptography/Proofs/Bls/Security/PopRefinement.lean`) shows that the byte fast aggregate check of one key is the byte check under that key.
+  The event is that some aggregate call or some header call of the runs wins at the oracle's hashes.
+  The listed calls replay the blocks of the shared, left and right runs, which the theorem assumes hold at most `B` blocks in all.
+  The bound is the deposit game's at `q + H + 1` message and `qD + 2 * K` deposit hash calls.
+  Here `H` is `B` times the sum of the most aggregate calls of a block and twice its limit on proposer slashings.
+  `K` counts each key every time a call lists it: an aggregate call lists at most `largestAttesters` keys, and a header call lists one.
+  `DirectSafety.exists_winsOn_signedCalls_of_not_bls` (same file) shows that a failure of either assumption on those calls is such a winning call.
+  It holds for EthLib's checks, with the hash to `G2` of the message in place of the oracle's message hash.
+  The deposit hash point of each key takes the place of the oracle's deposit hash.
+  The key of a header call has its accepted deposit by `DirectSafety.verifyCalls_deposited`, as an aggregate key has by `DirectSafety.aggregateCalls_deposited`.
+  What stays open for the aggregate bound stays open for this one.
+  That is the idealisation of the hash to `G2`, the classical win test and deposit choice, and the bound `B` on the forger's blocks.
+  It covers no single check other than those of slashed headers, and no aggregate of sync committees or payload attestations.
   No theorem proves the converse: that every win of `withCalls` is a winning aggregate call of the runs.
   The bound with a named call loses `log2 n + log2 q` bits against the co-Diffie-Hellman solver, and the runs-only bound loses `log2 n + log2 (q + H + 1)`.
   Applying that game to Ethereum still relies on two things outside the theorem.

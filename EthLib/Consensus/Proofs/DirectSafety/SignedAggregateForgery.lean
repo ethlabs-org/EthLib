@@ -232,6 +232,35 @@ private theorem byteVerify_depositHashPoint_of_isValid {config : Config} {key : 
       rw [horacle, Except.ok.injEq] at hval'
       simpa only [depositHashPoint, hd, hr, bind, Except.bind] using hval'
 
+/-- With the BLS checks, the deposit of a key with an accepted deposit passes the byte check.
+
+The check reads the deposit hash point of the key's deposit. -/
+theorem TwoRunsAggregateForgery.byteVerify_depositOf {f : TwoRunsAggregateForgery preset}
+    (hbls : f.checks = SignatureChecks.bls) {k : BLSPubkey} (hex : ∃ data, f.HasDeposit k data) :
+    byteVerify (f.depositOf k).1 (f.depositOf k).2.2
+      (depositHashPoint f.config k (f.depositOf k).2.1.2.1 (f.depositOf k).2.1.2.2) = true := by
+  have hspec := Classical.choose_spec hex
+  have hpk : (Classical.choose hex).pubkey = k := hspec.2.1
+  have hval : isValidDepositSignature f.config SignatureChecks.bls k
+      (Classical.choose hex).withdrawalCredentials (Classical.choose hex).amount
+      (Classical.choose hex).signature = .ok true := by
+    have h := hspec.2.2
+    rw [hpk] at h
+    exact (congrArg
+      (fun c => isValidDepositSignature f.config c k
+        (Classical.choose hex).withdrawalCredentials
+        (Classical.choose hex).amount (Classical.choose hex).signature)
+      hbls).symm.trans h
+  have hdep : f.depositOf k =
+      (bytesOfVector k.bytes,
+        (f.config.GENESIS_FORK_VERSION, (Classical.choose hex).withdrawalCredentials,
+          (Classical.choose hex).amount),
+        bytesOfVector (Classical.choose hex).signature) := by
+    unfold TwoRunsAggregateForgery.depositOf
+    rw [dite_eq_left hex]
+  rw [hdep]
+  exact byteVerify_depositHashPoint_of_isValid hval
+
 /-- When EthLib's aggregate check accepts a forgery on two runs, some call wins at concrete hashes.
 
 The message hash is the hash to `G2`; each key's deposit hash is its deposit hash point. -/
@@ -267,29 +296,7 @@ theorem exists_wins_of_not_bls_aggregateSoundOn (f : TwoRunsAggregateForgery pre
         simp only [List.map_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true]
         refine ⟨?_, ih fun k' hk' => hl k' (List.mem_cons_of_mem _ hk')⟩
         have hk_mem : k ∈ f'.call.1 := hl k (List.mem_cons_self ..)
-        have hex : ∃ data, f'.HasDeposit k data := f'.exists_hasDeposit hcall' hk_mem
-        have hspec := Classical.choose_spec hex
-        have hpk : (Classical.choose hex).pubkey = k := hspec.2.1
-        have hval : isValidDepositSignature f.config SignatureChecks.bls k
-            (Classical.choose hex).withdrawalCredentials (Classical.choose hex).amount
-            (Classical.choose hex).signature = .ok true := by
-          have h := hspec.2.2
-          dsimp only [f'] at h
-          rw [hpk] at h
-          exact (congrArg
-            (fun c => isValidDepositSignature f.config c k
-              (Classical.choose hex).withdrawalCredentials
-              (Classical.choose hex).amount (Classical.choose hex).signature)
-            hbls).symm.trans h
-        have hdep : f'.depositOf k =
-            (bytesOfVector k.bytes,
-              (f.config.GENESIS_FORK_VERSION, (Classical.choose hex).withdrawalCredentials,
-                (Classical.choose hex).amount),
-              bytesOfVector (Classical.choose hex).signature) := by
-          unfold TwoRunsAggregateForgery.depositOf
-          rw [dite_eq_left hex]
-        rw [hdep]
-        exact byteVerify_depositHashPoint_of_isValid hval
+        exact f'.byteVerify_depositOf hbls (f'.exists_hasDeposit hcall' hk_mem)
     exact hall keys.toList fun k hk => Array.mem_toList_iff.mp hk
   · -- Translate EthLib's aggregate check to the byte check at the message hash point.
     simpa only [SignatureChecks.bls, byteFastAggregateVerify_hashPoint] using haccept
