@@ -140,7 +140,7 @@ def getBuilderPaymentQuorumThreshold (state : BeaconState preset fork) :
   let quorum ← liftArith (mulChecked perSlot BUILDER_PAYMENT_THRESHOLD_NUMERATOR)
   return quorum / BUILDER_PAYMENT_THRESHOLD_DENOMINATOR
 
-/-- From Heze: the state without the PQ registration of a builder key, if it has one.
+/-- From Heze: the state without the first PQ registration of a builder key, if it has one.
 
 Before Heze the state has no registrations, and nothing changes. -/
 abbrev removeBuilderPqRegistration (state : BeaconState preset fork)
@@ -149,7 +149,8 @@ abbrev removeBuilderPqRegistration (state : BeaconState preset fork)
   { state with
     builderPqRegistrations := fun heze =>
       if .pq ≤ fork then state.builderPqRegistrations heze
-      else ⟨(state.builderPqRegistrations heze).data.filter (·.builderPubkey != builderPubkey)⟩ }
+      else ⟨swapRemoveRegistration (state.builderPqRegistrations heze).data
+        (·.builderPubkey == builderPubkey)⟩ }
 
 /-- The state in which a builder starts to exit.
 

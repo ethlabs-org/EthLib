@@ -1838,7 +1838,7 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     · rfl
     · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
       obtain ⟨u, read, far, -⟩ :=
-        eligible r (mergeConsolidationRegistrations_registrations merge r member)
+        eligible.eligible r (mergeConsolidationRegistrations_registrations merge r member)
       rw [named, found] at read
       cases read
       exact absurd far assigned
@@ -1871,7 +1871,7 @@ private theorem upgradeToPq_apart {pre : BeaconState preset .hegota}
     · exact ⟨by simpa [same] using distinct, by simpa [same, size] using inside⟩
     · refine ⟨fun equal => ?_, by rw [size]; exact within⟩
       obtain ⟨v, found, assigned⟩ := exited (by decide) c mem
-      obtain ⟨u, read, far, -⟩ := eligible r registered
+      obtain ⟨u, read, far, -⟩ := eligible.eligible r registered
       dsimp only at equal
       rw [named, ← equal, found] at read
       cases read

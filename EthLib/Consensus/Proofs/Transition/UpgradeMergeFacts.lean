@@ -552,7 +552,7 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
     all_goals
       rename_i sv _ _ _ _ _ inc _ zero set
       -- The source holds a registration, so it had no exit.
-      obtain ⟨u, uFound, far, -⟩ := registered registration (Array.mem_toList_iff.mp member)
+      obtain ⟨u, uFound, far, -⟩ := registered.eligible registration (Array.mem_toList_iff.mp member)
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
       obtain ⟨_, rfl⟩ := setBalance_ok zero
       obtain ⟨inside, rfl⟩ := setValidator_ok set

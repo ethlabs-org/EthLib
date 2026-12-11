@@ -46,6 +46,40 @@ At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectiv
 Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
 These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
 
+## Heze registration removal moves the last entry into the slot
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+[consensus-specs#5978](https://github.com/ethereum/consensus-specs/pull/5978) changes Heze `remove_validator_pq_registration` and `remove_builder_pq_registration` (`pq-orbit` `bd3d40b82`, `specs/heze/beacon-chain.md:308–326`).
+Each removes only the first registration of its owner: the last registration moves into that slot, and the list drops its last element.
+Before, Lean removed every registration of the owner and kept the order of the others.
+`swapRemoveRegistration` (`Mutators.lean`) mirrors the new rule, and `removeValidatorPqRegistration` and `removeBuilderPqRegistration` call it.
+
+The old preservation theorem for exits fails without a uniqueness invariant.
+Take two registrations for the same eligible validator.
+An exit removes only the first, so the second registration names a validator whose exit epoch is now finite.
+Kernel controls in `review/pq-ring-heze-swap-remove/Controls.lean` evaluate the rule on lists of owners: `#[1, 2, 3, 2, 4]` without owner 2 becomes `#[1, 4, 3, 2]`, and `#[7, 7]` without owner 7 becomes `#[7]`.
+These are constructed lists, not states of a run.
+[Ruling r1076](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7605536162) therefore adds owner uniqueness to the predicate itself.
+
+- `RegisteredValidatorsEligible` (`PqRegistrations.lean`) is now a conjunction of two parts.
+  The first is the old clause: each registration names a validator with execution credentials and exit epoch `FAR_FUTURE_EPOCH`.
+  The second is new: no two registrations name the same validator index.
+  The projections `RegisteredValidatorsEligible.eligible` and `.ownersDistinct` give the two parts; a caller that applied the predicate as a function now applies `.eligible`.
+- The new part is an invariant, not a premise.
+  The upgrade to Heze starts with no registrations (`upgradeToHeze_registeredEligible`).
+  A registration request overwrites the registration of an owner that has one and appends only for an owner without one (`processValidatorPqRegistrationRequest_eligible`, through `processValidatorPqRegistrationRequest_indices_nodup`).
+  An exit and a consolidation remove a registration, which keeps the owners distinct (`initiateValidatorExit_registeredEligible`, `queueConsolidation_registeredEligible`).
+  Blocks, slots, upgrades and runs carry the predicate as before: `processBlock_registeredEligible`, `advanceSlot_registeredEligible`, `upgradeNext_registeredEligible` and `Run.registeredEligible` keep their statements and take no new premise.
+  `ChainHolds.registrations` and the matching `RunHolds` field keep their shape and now also carry uniqueness.
+- With distinct owners, an exit of validator `i` removes the only registration of `i`, and every other registration stays (`mem_swapRemoveRegistration`).
+- `removeValidatorPqRegistration_nodup` and `removeBuilderPqRegistration_nodup` keep their statements.
+  Their proofs now read that the swap-remove result, followed by the removed entry, is a permutation of the old list (`swapRemoveRegistration_nodup`).
+  `processBlock_ownersDistinct` and `Run.validatorPqOwnersDistinct` keep their statements and proofs.
+- No theorem stated the order of the registrations or the removal of every registration of an owner, so no statement is restated.
+- The builder registrations need no new invariant.
+  No proof reads which builder registrations survive a builder exit; the existing `PqRegistrationsDistinct` facts hold through the swap-remove for any key.
+
 ## PQ builder entry binds the name to an XMSS key
 
 The contract may preregister a builder key with withdrawal credentials.
