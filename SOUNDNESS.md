@@ -4685,13 +4685,17 @@ It reads the committees from the head state, and the range and those slots must 
 Only a last slot at the end of that epoch gives the slots still to come; a later one adds committees of the next epoch.
 Each validator active in the source of balances must also be active in the head state in that epoch.
 Each active validator outside the committees so far is then in one of those committees, since the committees of the epoch hold all its active validators (`Store.mem_getCommitteesBetweenSlots_of_not_mem`, `Consensus/Proofs/ForkChoice/FastConfirmation/Basic.lean`).
-This is an inclusion: no theorem yet shows that the committees still to come hold no member of those so far.
+No validator is in both the committees so far and those still to come, when the head state gives both, its registry stays within its limit, and its validators times a bound on the committees of an epoch fit in 64 bits (`Store.not_mem_getCommitteesBetweenSlots_of_mem`, same file).
 For the target of the current epoch the rule reads the balances from the pulled-up state of the head.
 That is the head state unless the head state is from an earlier epoch than the store.
 In a forward-reachable store no block state is after the current slot (`Store.ForwardReachable.slot_le_of_blockState_of_getCurrentSlot`, `Consensus/Proofs/ForkChoice/BlockStates.lean`).
 So when the pulled-up state is the head state, the head state is in the epoch of the store, and the hypothesis on the active validators holds outright.
-Otherwise the pulled-up state is the head state advanced to the current epoch, and no theorem yet shows that its active validators are active in the head state in that epoch.
-No theorem yet shows that the read of the committees still to come succeeds, and no theorem on the target uses the bound yet.
+Otherwise the pulled-up state is the head state advanced to the current epoch.
+Its active validators are then active in the head state in that epoch when the store's epoch is at most `MAX_SEED_LOOKAHEAD` epochs after the head state's (`Store.mem_getActiveValidatorIndices_of_getPulledUpHeadState`, `Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`).
+The slots in between keep the activity of each epoch up to that bound (`runKept_processSlots`).
+No theorem relates the two when the head state is further behind.
+The read of the committees still to come succeeds from a held head state when the parameter bounds hold, for a window that ends by the end of the current epoch and before the last 64-bit slot (`Store.getCommitteesBetweenSlots_exists_of_epoch_le`, `Consensus/Proofs/ForkChoice/FastConfirmation/Basic.lean`).
+`TargetCountBounds.of_committees_to_come` reads the bound, below.
 Each member of the committees must also be in the source of balances, or the rule fails; no theorem bounds the epochs between that source and the range.
 
 `Execution.equivocatingIndices_honest` (`Consensus/Proofs/ForkChoice/HonestEquivocators.lean`) proves, for the store of each honest validator in an execution of the network model, that no known equivocator is honest.
@@ -5010,10 +5014,26 @@ They hold a third of the margin on top of it.
 It asks that the honest unslashed validators outside the committees so far hold the honest share of the active stake outside them, with a third of the margin on top.
 Three parts of that stake count as not honest: the Byzantine validators, the slashed honest validators, and the excess of the total over the active stake.
 The rule rounds the weight still to vote down to a whole percent, which only lowers its count, so the rounding adds no term.
-A theorem places the active validators outside the committees so far in the committees of the slots still to come, under the conditions of the weight bound of the honest support above.
-The theorem described here does not use it.
+`TargetCountBounds.of_committees_to_come` (same file) derives the same second assumption from Assumption 2 on the committees still to come, read from the head.
+It asks that the honest unslashed members of those committees hold the honest share of the active stake in them, plus the excess of the total, with a third of the margin on top.
+It reads the weight bound by the slots still to come of the honest support above, with the pulled-up state as the source of balances.
+It also asks that the store's epoch be at most `MAX_SEED_LOOKAHEAD` epochs after the head state's.
+That premise fails when the head's block is further behind, for instance when no block lands on its chain for that long.
+Limitation: it says nothing when the head state is more than `MAX_SEED_LOOKAHEAD` epochs behind the store.
+A run keeps the committees of an epoch only up to `MIN_SEED_LOOKAHEAD` epochs after its start (`Consensus/Proofs/Transition/RunKept.lean`).
+When the head state is further behind, no theorem shows that its committees still to come are those of the pulled-up state.
+Limitation: the premise then bounds the committees of the head state, and no theorem derives it from Assumption 2 on the committees that attest.
+It also asks that the latest slot of a 64-bit time in milliseconds, plus one epoch, fit in 64 bits, so that the read of the committees still to come can name the slot after its last.
+The mainnet and minimal configurations meet that by arithmetic, with slots of 12000 and 6000 ms; no theorem states it.
+No theorem compares its premise with that of `TargetCountBounds.of_remaining`.
+Three facts relate them where both apply, `near` and two lemmas of `Consensus/Proofs/ForkChoice/FastConfirmation/Basic.lean`.
+`Store.mem_getCommitteesBetweenSlots_of_not_mem` places the active validators outside the committees so far in the committees still to come, when `near` lets the pulled-up state's active validators be read in the head state.
+`Store.not_mem_getCommitteesBetweenSlots_of_mem` shows that the committees still to come hold no member of the committees so far.
+Together they give that, where both apply, an active validator is outside the committees so far exactly when it is in those still to come.
+The two premises are then equivalent, by this argument; no theorem states the equivalence.
+`of_remaining` also applies when the head state is further behind.
 The rule checks none of these; they are assumptions on the run.
-The theorem takes an anchored store from an anchor state with `Invariant` and a positive slot duration, at every fork.
+`Execution.honestTargetVotes_of_byzantineStakeAtMost` takes an anchored store from an anchor state with `Invariant` and a positive slot duration, at every fork.
 It takes two seed lookaheads of at least one epoch, and a ring of mixes longer than the minimum lookahead plus one.
 It takes an increment that is a whole number of 100 Gwei, and `MaxEffectiveBalancesAligned`.
 From the second it derives the aligned balances of the head's pulled-up state.
@@ -7258,12 +7278,26 @@ The other state reads the fork version of the first at the target epoch of the d
 `processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys` (`DirectSafety/Includable.lean`) applies it to the two attestations of a slashing, each valid in its own state, as the state of an accepted check of a run is (`AttestationCheck.valid`).
 The slashing then fails at its last check exactly when no validator in both is slashable at the slashing state.
 `processAttesterSlashing_slashed_of_slashable` (`Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) shows that an accepted slashing slashes every validator in both that was slashable before it.
-No theorem proves the converse: that each validator that an accepted slashing leaves slashed was slashable before it, or slashed already.
 The condition on the keys is the caller's.
 It fails when the slashing state holds another key at a signer's position, as a branch that registered another validator there does, or when the position is past its registry.
 On one chain the registry keeps its keys as a prefix, so the condition holds for each signer inside the registry of the later state (`isValidIndexedAttestation_of_keys`).
 The three states must be at one fork, so a check at an earlier fork than the slashing state is not covered.
 For states of runs from one genesis, `Run.genesisValidatorsRoot` gives the root, and the fork windows of the single slashing above give the fork versions at the target epochs.
+
+`processAttesterSlashing_slashed_or_slashable` (`Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) proves the converse of `processAttesterSlashing_slashed_of_slashable`.
+A validator that an accepted slashing leaves slashed was slashed already, or it is in both attestations.
+In the second case it was slashable at the epoch of the state before the slashing.
+`processProposerSlashing_slashed_or_slashable` (`Consensus/Proofs/Transition/Block.lean`) gives the same for a proposer slashing, with the proposer of the two headers.
+
+Along a run, `Run.slashed_evidence` (`DirectSafety/Evidence.lean`) names the block whose slashing names a newly slashed key.
+`signedConflict_of_slashed` (`DirectSafety/Signatures.lean`) reads that slashing as signatures, as `signedConflict_of_accountable` does for accountable keys.
+Take a run from a genesis built from deposits to a state `x`, and a tail from `x`.
+Take a validator at `x` whose key no slashed validator holds at `x`, but a slashed validator holds at the end of the tail.
+Its key then signed two different roots of conflicting objects, or SHA-256 collides in the signing roots of the checks of the run.
+This holds only under the two assumptions of A4, on the accepted checks of the run from genesis through the tail.
+They say that every key of an accepted aggregate or header check of that run signed the message of the check.
+The theorem says nothing about a run whose checks accepted a forgery.
+
 Slashing can fail on checked arithmetic (exit queue, withdrawable epoch, slashings sum, balances) or on the proposer lookup.
 `slashValidator_total_of_room` (`Consensus/Proofs/Transition/Totality/SlashValidator.lean`) shows that it succeeds on a state with room for each of those steps (`SlashRoom`), with the proposer as whistleblower; the room is sufficient, not necessary.
 `slashValidator_total_of_block` (`Consensus/Proofs/Transition/Totality/ChainBlock.lean`) derives that room inside a block and returns the success of slashing.
@@ -11107,6 +11141,7 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   The accepted header checks of their proposer slashings accept only if the key signed the header (`SignatureChecks.VerifySoundOn`).
   For the relation of real signatures, these say that none of those calls accepted a forgery.
   That relation relates a key held by the adversary to every message the adversary chose to sign with it.
+  `signedConflict_of_slashed` (`Consensus/Proofs/DirectSafety/Signatures.lean`) takes the same two assumptions on the checks of one run from genesis, in place of two runs.
   `Security.byteForgeAdvantage_le_coCdhAdvantage_of_byteHashCallBound` (`Cryptography/Proofs/Bls/Security/Refinement.lean`) bounds a forger of one signature of one honest key on EthLib's bytes, under chosen messages, in the random oracle model.
   Its bound is `q` times the advantage of a named co-Diffie-Hellman solver, where `q` counts hash calls.
   `DirectSafety.twoRunsForgeAdvantage_le_coCdhAdvantage` (`Consensus/Proofs/DirectSafety/SignedForgery.lean`) extends it to `n` honest keys and to the header calls of two runs.
