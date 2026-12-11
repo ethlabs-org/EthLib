@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 /-!
 # Proofs: from PQ, the request rules read a key as the pin does
 
-At consensus-specs 3d396fa7a, `process_withdrawal_request` returns at once on a legacy key.
+At spec 3d396fa7a, `process_withdrawal_request` returns at once on a legacy key.
 
 So does `process_consolidation_request` (`beacon-chain.md:2864–2865`, `:2976–2979`).
 

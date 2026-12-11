@@ -288,9 +288,7 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   voteOutcome store statuses data
 
 /-- PQ: the head state that the attestation gossip checks start from, as
-`validate_beacon_attestation_gossip` at spec [0272625d3] reads it: the state of the head.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/p2p-interface.md#modified-beacon_attestation_subnet_id
+`validate_beacon_attestation_gossip` at spec 0272625d3 reads it: the state of the head.
 -/
 def gossipHeadState (config : Config) (store : Store preset fork) :
     Except ForkChoiceError (BeaconState preset fork) := do
@@ -350,7 +348,7 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
-  -- Ring PQ `compute_subnet_for_attestation` at `bc90a2e25` always gives subnet zero.
+  -- At ring PQ `bc90a2e25` every attestation is for subnet zero.
   (rejectUnless (subnetId == 0) "attestation is for wrong subnet").andThenM fun _ => do
   -- REJECT unless the attester is a member of the committee.
   let committee ← (getBeaconCommittee state data.slot index).mapError .accessor

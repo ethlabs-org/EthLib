@@ -5,7 +5,7 @@ public import EthLib.Consensus.Mutators
 /-!
 # PQ attesting sets: the core and the orbit
 
-WIP mirror of pq-fast/gloas-min-ring [0272625d3], with the core entry of [b46f3d41e].
+WIP mirror of pq-fast/gloas-min-ring 0272625d3, with the core entry of b46f3d41e.
 
 The attesting set of an epoch is its core and its orbit.
 
@@ -26,9 +26,6 @@ During an inactivity leak no validator enters unless the retained core is empty.
 The orbit is `ORBIT_SIZE` of the other candidates, drawn uniformly.
 
 Only the base reward counts all active stake, through `getTotalActiveStake`.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#new-update_core
-[b46f3d41e]: https://github.com/ethlabs-org/consensus-specs/blob/b46f3d41e616ac5375f90184a0a934905f3b2d86/specs/_features/pq/beacon-chain.md#new-update_core
 -/
 
 @[expose] public section
@@ -129,7 +126,7 @@ def canEnterCore (config : Config) (state : BeaconState preset fork) (epoch : Ep
 
 /-- PQ `enter_core`, at spec b46f3d41e: the core with the validator added.
 
-When the core is full (`len(core) >= CORE_SIZE`), the validator replaces the lowest-balance one.
+When the core holds `CORE_SIZE` validators or more, the validator replaces the lowest-balance one.
 
 The core is a list without repeats, standing for the spec's set. -/
 def enterCore (config : Config) (state : BeaconState preset fork) (epoch : Epoch)
@@ -197,7 +194,7 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   let left := (previous.data.toList.filter (!core.contains ·)).eraseDups
   let departed ← left.foldlM (fun sum index => do
     liftArith (addChecked sum (← effectiveBalanceAt state index))) 0
-  -- Ring PQ `update_core` at `bc90a2e25` lets entrants refill an empty core during a leak.
+  -- The ring's core update at `bc90a2e25` lets entrants refill an empty core during a leak.
   if (← inInactivityLeak state) && !core.isEmpty then
     let kept ← liftArith (addChecked (state.coreEntryBalance pq) departed)
     -- Since spec 56c37e91b the leak banks at most one seat's worth.
@@ -211,32 +208,26 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
 
 /-! ## The core update of spec 4f23e3e64
 
-[8dc82d0e2] writes `update_core` as a ranked cut and an entry walk.
+Spec 8dc82d0e2 writes `update_core` as a ranked cut and an entry walk.
 
-[a92addfb4] renames it `compute_core_indices_and_update_churn`, which reads its candidates.
+Spec a92addfb4 renames it `compute_core_indices_and_update_churn`, which reads its candidates.
 
 The core is the top `CORE_SIZE` by `get_core_rank` of the previous core and the entrants admitted.
 
 For a previous core of at most `CORE_SIZE` members this is the loop `updateCore` above.
 
 `computeCoreIndicesFrom_eq_updateCore` (`Proofs.CoreUpdateEquivalence`) proves it.
-
-[8dc82d0e2]: https://github.com/ethlabs-org/consensus-specs/commit/8dc82d0e2
-[a92addfb4]: https://github.com/ethlabs-org/consensus-specs/commit/a92addfb4
 -/
 
 /-- The indices in rank order for the core of the epoch, best first.
 
-It is the `sorted(..., key=lambda index: get_core_rank(state, epoch, index))` of spec [4f23e3e64].
+It is the `sorted(..., key=lambda index: get_core_rank(state, epoch, index))` of spec 4f23e3e64.
 
 The spec writes it in place in the core update and in `initialize_attesting_sets`.
 
-Spec [1ed9f6d20] inlined `sort_by_core_rank`.
+Spec 1ed9f6d20 inlined `sort_by_core_rank`.
 
 The spec sorts a set; the callers here pass lists without repeats.
-
-[4f23e3e64]: https://github.com/ethlabs-org/consensus-specs/blob/4f23e3e64/specs/_features/pq/beacon-chain.md#new-compute_core_indices_and_update_churn
-[1ed9f6d20]: https://github.com/ethlabs-org/consensus-specs/commit/1ed9f6d20
 -/
 def sortByCoreRank (state : BeaconState preset fork) (epoch : Epoch)
     (indices : List ValidatorIndex) : Except AccessorError (List ValidatorIndex) := do
@@ -278,19 +269,17 @@ The budget left is kept only while an entrant waits.
 
 The core is the top `CORE_SIZE` of the core and the entrants admitted, in rank order, best first.
 
-Since spec [6a19d9df1] it is stored in that order, not sorted by index.
+Since spec 6a19d9df1 it is stored in that order, not sorted by index.
 
 A sum past `2^64` is an overflow, where the spec's `Gwei` raises.
-
-[6a19d9df1]: https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1
 -/
 def computeCoreIndicesFrom (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (epoch : Epoch) (candidates : List ValidatorIndex) :
     Except AccessorError (BeaconState preset fork × List ValidatorIndex) := do
   let previous := (← getAttestingSet state pq (← liftArith (subChecked epoch 1))).core
-  -- `set(previous_core).intersection(candidates)`, a list without repeats.
+  -- The members of the previous core that are still candidates, a list without repeats.
   let core := (previous.data.toList.filter (candidates.contains ·)).eraseDups
-  -- `[index for index in previous_core if index not in core]`, a list as the spec writes it.
+  -- The members of the previous core outside the core, in its order, as the spec lists them.
   let departed := previous.data.toList.filter (!core.contains ·)
   let departedBalance ← departed.foldlM (fun sum index => do
     liftArith (addChecked sum (← effectiveBalanceAt state index))) 0
@@ -316,27 +305,24 @@ def computeCoreIndicesFrom (config : Config) (state : BeaconState preset fork) (
   -- The core in rank order, best first ([6a19d9df1]).
   return ({ state with coreEntryBalance := fun _ => kept }, ranked.take config.CORE_SIZE.toNat)
 
-/-- PQ `compute_core_indices_and_update_churn`, at spec [4f23e3e64].
+/-- PQ `compute_core_indices_and_update_churn`, at spec 4f23e3e64.
 
 It returns the core of an epoch, from the candidates it reads.
 
 It also returns the state with `core_entry_balance` written.
-
-[4f23e3e64]: https://github.com/ethlabs-org/consensus-specs/blob/4f23e3e64/specs/_features/pq/beacon-chain.md#new-compute_core_indices_and_update_churn
 -/
 def computeCoreIndicesAndUpdateChurn (config : Config) (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (BeaconState preset fork × List ValidatorIndex) := do
   computeCoreIndicesFrom config state pq epoch (← getAttestingCandidates state epoch)
 
-/-- PQ `compute_orbit_indices`, at spec [4f23e3e64], `compute_orbit` before [a92addfb4].
+/-- PQ `compute_orbit_indices`, at spec 4f23e3e64, `compute_orbit` before a92addfb4.
 
 It draws `ORBIT_SIZE` validators of the pool uniformly without replacement, sorted.
 
-Draw `i` is `pool[compute_shuffled_index(i, len(pool), seed)]`, with the seed of `DOMAIN_ORBIT`.
+Draw `i` is the pool's entry at `compute_shuffled_index(i, n, seed)`, for a pool of `n` validators.
 
-[4f23e3e64]: https://github.com/ethlabs-org/consensus-specs/blob/4f23e3e64/specs/_features/pq/beacon-chain.md#new-compute_orbit_indices
-[a92addfb4]: https://github.com/ethlabs-org/consensus-specs/commit/a92addfb4
+The seed is that of `DOMAIN_ORBIT`.
 -/
 def computeOrbitIndices (config : Config) (state : BeaconState preset fork) (epoch : Epoch)
     (pool : List ValidatorIndex) : Except AccessorError (List ValidatorIndex) := do
@@ -381,7 +367,7 @@ def toAttestingSetIndices (indices : List ValidatorIndex) :
 
 It records the number of those candidates.
 
-PQ `compute_attesting_set` built it before spec [a92addfb4], which removed the function.
+PQ `compute_attesting_set` built it before spec a92addfb4, which removed the function.
 
 At spec fcf6be687 two functions build the same `AttestingSet` in place, so both call this.
 
@@ -394,8 +380,6 @@ The container then checks the core and the orbit against `ATTESTING_SET_LIMIT`.
 That is where the spec checks `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`.
 
 Last it checks the count of the pool as a `Uint64`.
-
-[a92addfb4]: https://github.com/ethlabs-org/consensus-specs/commit/a92addfb4
 -/
 def computeAttestingSet (config : Config) (state : BeaconState preset fork) (epoch : Epoch)
     (core candidates : List ValidatorIndex) : Except AccessorError (AttestingSet preset) := do

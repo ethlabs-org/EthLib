@@ -55,9 +55,7 @@ def proposerPreferencesSigningRoot (config : Config) (state : BeaconState preset
 Before PQ a validator index outside the registry is an error.
 
 From PQ the leanXMSS signature verifies under the XMSS key of the validator, as the PQ
-`proposer_preferences` gossip check at spec [71f90794f] specifies.
-
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/p2p-interface.md#modified-proposer_preferences
+`proposer_preferences` gossip check at spec 71f90794f specifies.
 -/
 def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedProposerPreferences fork) :

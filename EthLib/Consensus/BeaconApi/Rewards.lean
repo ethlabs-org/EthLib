@@ -242,7 +242,7 @@ def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair 
     flagIndex.val.toUInt64 (getPreviousEpoch state))
   let participatingBalance ← liftAccessor (getTotalBalance state participating)
   let total ← liftAccessor (flagRewardBalance state)
-  -- From PQ the base reward reads all active stake, `get_total_active_stake`, as the transition.
+  -- From PQ the base reward reads all active stake, `getTotalActiveStake`, as the transition does.
   let baseTotal ← liftAccessor (getBaseRewardTotal config state)
   let increment := preset.EFFECTIVE_BALANCE_INCREMENT
   let zeros : Array Gwei := Array.replicate size 0
