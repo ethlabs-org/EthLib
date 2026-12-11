@@ -193,11 +193,11 @@ The chain starts at a state `x` from Electra, and the bound is that of the form 
 
 It counts the stake of those that are unslashed at `x`.
 
-A prefix of a run from `x` to the last state reaches each state whose weights the bound reads.
+It assumes a run from `x` to the last state of the chain.
 
-That holds when no two states of the chains from `x` to the last state share a root.
+It assumes that no two states of the chains from `x` to the last state share a root.
 
-That assumption is a modelling assumption: SHA-256 has no collision among those states. -/
+A prefix of that run then reaches each state whose weights the bound reads. -/
 theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root → β}
     {g x last : ForkedBeaconState preset} {genesisBlock : β}
     {votes : Set (Models.Ffg.Vote ValidatorIndex β)} {c₁ c₂ : Models.Ffg.Checkpoint β}
@@ -223,7 +223,7 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
     -- Assume both checkpoints lie from the current epoch of `x` to `high`.
     (from_x : (getCurrentEpoch x.state).toNat ≤ min c₁.epoch c₂.epoch)
     (to_high : max c₁.epoch c₂.epoch ≤ high)
-    -- A run from `x` reaches the last state of the chain.
+    -- Assume a run from `x` to the last state of the chain.
     (run : Run config checks x last)
     -- Assume no two states of the chains from `x` to the last state share a root.
     (distinct : ChainRootsDistinct config checks x last)
