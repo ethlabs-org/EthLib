@@ -153,7 +153,7 @@ theorem validateBeaconBlock_eq (gloas : ¬ .glamsterdam ≤ fork)
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -203,7 +203,7 @@ theorem validateBeaconBlock_ignored (gloas : ¬ .glamsterdam ≤ fork)
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -234,7 +234,7 @@ theorem validateBeaconBlock_eq_accept (gloas : ¬ .glamsterdam ≤ fork)
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -294,7 +294,7 @@ theorem validateGloasBeaconBlock_eq
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -344,7 +344,7 @@ theorem validateGloasBeaconBlock_eq_accept
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex

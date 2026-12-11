@@ -705,13 +705,16 @@ theorem Linked.getHead_eq_ghost_of_onInvalidPayload {config : Config} {orphanPar
     (linked : store.Linked orphanParent)
     (invalidated : store.onInvalidPayload block latestValidHash = .ok after)
     (before : fork < .glamsterdam) (noBoost : after.proposerBoostRoot = Vector.replicate 32 0)
-    (justifiedState : after.checkpointState after.justifiedCheckpoint = .ok state)
+    (justifiedState : after.getCheckpointState config after.justifiedCheckpoint = .ok state)
     (tree : after.getFilteredNodeTree config = .ok nodes)
     (found : after.getHead config = .ok head) :
     Models.ForkChoice.ghost (voters state) (balanceAt state)
       (view (linked.onInvalidPayload invalidated).parentsBelow nodes) rootValue
       (some after.justifiedCheckpoint.root) = some head.root :=
-  Store.getHead_eq_ghost _ before noBoost justifiedState tree found
+  -- Before PQ the lazy read of the justified state is the held one.
+  Store.getHead_eq_ghost _ before noBoost
+    ((Store.getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))).symm.trans
+      justifiedState) tree found
 
 /-- Before Gloas, an invalid payload leaves the head of LMD-GHOST with the boost.
 
@@ -727,14 +730,17 @@ theorem Linked.getHead_eq_ghost_withBoost_of_onInvalidPayload {config : Config}
     (linked : store.Linked orphanParent)
     (invalidated : store.onInvalidPayload block latestValidHash = .ok after)
     (before : fork < .glamsterdam)
-    (justifiedState : after.checkpointState after.justifiedCheckpoint = .ok state)
+    (justifiedState : after.getCheckpointState config after.justifiedCheckpoint = .ok state)
     (tree : after.getFilteredNodeTree config = .ok nodes)
     (found : after.getHead config = .ok head) :
     Models.ForkChoice.ghost (voters state).insertNone
       (Models.ForkChoice.boostStake (balanceAt state) (after.boostScore config))
       ((view (linked.onInvalidPayload invalidated).parentsBelow nodes).withBoost after.boostedRoot)
       rootValue (some after.justifiedCheckpoint.root) = some head.root :=
-  Store.getHead_eq_ghost_withBoost _ before justifiedState tree found
+  -- Before PQ the lazy read of the justified state is the held one.
+  Store.getHead_eq_ghost_withBoost _ before
+    ((Store.getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))).symm.trans
+      justifiedState) tree found
 
 /-- A known block sits in the chain of a root only when that root is known. -/
 theorem known_of_ancestor {first root : Root} {firstBlock : BeaconBlock preset fork}

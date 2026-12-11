@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.HonestAggregation
 import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
@@ -579,8 +580,12 @@ theorem Execution.honestHeadsExist_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     -- The head follows from the stake ceiling and the boost's fit.
     --
     -- The stake ceiling and the fit of the proposer boost keep every weight below `2^64`.
+    --
+    -- Before PQ the rule's lazy read of the justified state is the held one.
+    have lazyRead := (Store.getCheckpointState_of_lt_pq (config := config)
+      (Nat.lt_trans preGloas (by decide))).trans stateOk
     exact Store.getHead_exists preGloas forward (UInt64.le_of_eq anchorSlot) (absent w hw k inTime)
-      parameters.slots scoreFits tree stateOk (ceiling w hw k _ state inTime stateOk)
+      parameters.slots scoreFits tree lazyRead (ceiling w hw k _ state inTime stateOk)
   · exact .inr alternative
 
 /-! ## From Gloas: active equivocators are registered or evidence holds -/
@@ -929,8 +934,13 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     stateOk
   have balancesOk := forward.reachable.forkChoiceBalances_of_checkpointState window
     (fun _ => anchor) stateOk
+  -- From PQ the anchor, reached from genesis, is at the upgrade epoch or later.
+  --
+  -- So the rule's lazy read of the justified state is the held one.
+  have lazyRead := (forward.reachable.getCheckpointState_justified
+    (pre.pqForkEpoch_le genesis)).trans stateOk
   exact Store.getHead_exists_of_gloas gloas forward (UInt64.le_of_eq anchorSlot)
-    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held ring
+    (absent w hw k inTime) fit scoreFits weights tree lazyRead (within state stateOk) held ring
     lookahead window anchor anchorHeld balancesOk
     (heads w hw k state inTime stateOk) (registered w hw k state inTime stateOk)
 

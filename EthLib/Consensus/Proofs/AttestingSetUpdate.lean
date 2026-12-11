@@ -23,6 +23,8 @@ The orbit is drawn from candidates outside the core, and the shuffle draws each 
 
 So the update keeps `AttestingSetsNodup`, `AttestingSetsInRange` and `AttestingSetsActive`.
 
+The mainnet and minimal parameters also fit the bound of the set's lists (`AttestingSetFits`).
+
 The proofs follow lane E's membership lemmas (`review/pq-ring`, M1–M4) and L8's orbit lemma (M5).
 -/
 
@@ -1137,5 +1139,11 @@ theorem AttestingSetsActive.of_processAttestingSetUpdate {state after : BeaconSt
     rw [found, Option.some.injEq] at read'
     exact read' ▸ isActive
   · exact active late read attestingSet old index member validator found
+
+/-- The mainnet parameters fit: `6144 + 2048 ≤ 16384`. -/
+theorem attestingSetFits_mainnet : AttestingSetFits Preset.mainnet Config.mainnet := by decide
+
+/-- The minimal parameters fit: `6144 + 2048 ≤ 16384`. -/
+theorem attestingSetFits_minimal : AttestingSetFits Preset.minimal Config.minimal := by decide
 
 end EthLib.Consensus

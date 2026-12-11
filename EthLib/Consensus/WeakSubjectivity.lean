@@ -189,7 +189,7 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
   let consolidation ← (getConsolidationChurnLimit config state).mapError .accessor
   -- The churn is `floor(2 * E / 3) + floor(A / 3) + C`, as EIP-8061 specifies.
   --
-  -- From PQ the exit churn weighs 1, as PQ `compute_weak_subjectivity_period` says (b46f3d41e).
+  -- From PQ the exit churn weighs 1, as the PQ weak subjectivity period at b46f3d41e says.
   --
   -- An exit also frees a core seat, which its effective balance refills.
   let exitPart ← if .pq ≤ fork then pure exit else do
@@ -197,8 +197,9 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
     pure (twoExit / 3)
   let sum ← (addChecked exitPart (activation / 3)).mapError .arith
   let sum ← (addChecked sum consolidation).mapError .arith
-  -- From PQ the core entry churn adds at weight 1, as PQ `compute_weak_subjectivity_period` at
-  -- spec 0272625d3 says (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+  -- From PQ the core entry churn adds at weight 1, as the PQ period at spec 0272625d3 says.
+  --
+  -- That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
   if .pq ≤ fork then
     let coreEntry ← (getCoreEntryChurnLimit config state).mapError .accessor
     (addChecked sum coreEntry).mapError .arith
@@ -207,7 +208,7 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
 /-- From Gloas: the weak subjectivity period of a state, with the weighted churn. -/
 def computeWeakSubjectivityPeriodGloas (config : Config) (state : BeaconState preset fork) :
     Except WeakSubjectivityError Epoch := do
-  -- Ring PQ `compute_weak_subjectivity_period` at `bc90a2e25` weighs the core.
+  -- At ring PQ `bc90a2e25` the weak subjectivity period weighs the core.
   let total ← (if pq : .pq ≤ fork then getTotalCoreBalance state pq
     else getTotalActiveBalance state).mapError .accessor
   let churn ← gloasWeightedChurn config state
