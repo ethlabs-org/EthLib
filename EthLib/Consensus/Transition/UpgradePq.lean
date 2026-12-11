@@ -305,7 +305,9 @@ Each deposit derives at most one key, that of the validator it names.
 
 Here `firstKeyPositions` holds that position for every key, built once.
 
-So the pass takes `O((V + D) log V)` steps.
+Building it and looking up all `D` deposit keys takes `O((V + D) log(V + 2))` key comparisons.
+
+A matched deposit also reads `data[index]?`, whose cost depends on the `data` given.
 
 `computePendingDepositsWith_eq_scan` states the scan of the specification. -/
 def computePendingDepositsWith (data : Std.TreeMap Nat (Vector UInt8 72))

@@ -383,7 +383,8 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
   Two lookups are indexed (r1189).
   `upgradeValidatorRegistrations` puts the derived keys in a search tree, in place of a scan of the derived keys for each registration.
   `computePendingDepositsWith` reads each deposit's validator from `firstKeyPositions`, the first position of each key, built once with `insertIfNew` so that the first match wins, in place of a scan of the registry for each deposit, as `validator_pubkeys.index` does.
-  So the upgrade takes `O((V + D) log V)` steps for `V` validators and `D` pending deposits, where the scans took `D · V` comparisons, `V²` when `D = V`; the queue of pending deposits is not bounded by the 16 deposits that an epoch processes.
+  Building the first-position index and looking up all `D` deposit keys takes `O((V + D) log(V + 2))` key comparisons, for `V` validators; filtering `R` validator registrations against derived keys takes `O((V + R) log(V + 2))`.
+  The scans took `D · V` and `R · V` comparisons, `V²` when `D = V`; the queue of pending deposits is not bounded by the 16 deposits that an epoch processes.
   Every statement keeps its form.
   The lemmas `upgradeValidatorRegistrations_eq_filter` and `computePendingDepositsWith_eq_scan` state the two scans of the specification, and `firstKeyPositions_getElem?` gives `(firstKeyPositions validators)[key]? = (validators.findFinIdx? (·.pubkey == key)).map (·.val)`; the proofs that unfolded the scans rewrite with them.
   The builder registrations still scan the derived keys of the builders, which are few.
