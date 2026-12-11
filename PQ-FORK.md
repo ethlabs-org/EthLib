@@ -7,20 +7,55 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
+## The PQ quorum reserve reads the PQ cap, the next core and the orbit scale
 
-`quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.
-A retained PQ validator can have an 8,192 ETH cap.
-At an effective balance of 2,048 ETH its calculated headroom is zero.
-On mainnet, an actual balance of 2,049.25 ETH leaves its effective balance unchanged.
-One more Gwei raises its effective balance to 2,049 ETH.
-If all 6,144 seats make this step and voter stake stays fixed, the drift inequality needs 12,288 ETH of reserve: twice the 6,144 ETH core gain.
-This is a threshold calculation, not a reachable-chain failure of the whole reserve.
+**Status: statement step of leaf L11; cross-family review pending.**
+`quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ in three terms, by the integrator's ruling on L11.
+Before PQ every term is unchanged, so `quorumDrift_le_quorumReserve`, the pin proofs and the theorem before Gloas keep their statements.
+`QuorumDriftWithin` still has [no producer from PQ](#open-quorumdriftwithin-has-no-producer-from-pq).
 
-PQ fast confirmation still requires the caller to supply `QuorumDriftWithin`.
-It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
-Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
-Ruling r1056a keeps the reserve and the caller hypothesis unchanged.
+```text
+old: capMax := if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+new: capMax := if .pq ≤ fork then MAX_EFFECTIVE_BALANCE_PQ
+               else if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+
+old: gain := joining + min headroom (crossing + …)
+new: gain := joining + (coreJoining state + min headroom (crossing + …))
+
+old: credit i := (if .altair ≤ fork then base i * flagWeight * num / … else …) + …
+     penalty i := (if .altair ≤ fork then base i else 3 * base i) + …
+new: credit i := (if .altair ≤ fork then base i * orbitScaleAt state i * flagWeight * num / … else …) + …
+     penalty i := (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + …
+```
+
+- **The cap.** A retained PQ validator can have an 8,192 ETH cap, and the old headroom was zero at an effective balance of 2,048 ETH.
+  On mainnet, an actual balance of 2,049.25 ETH and one Gwei raises such an effective balance by 1 ETH.
+  If all 6,144 seats take this step with voter stake fixed, the drift inequality needs 12,288 ETH of reserve.
+  At the old cap the reserve of that state is 166 ETH; at the PQ cap it is 23,513 ETH.
+- **`coreJoining`.** The epoch transition fixes each core two epochs ahead (`processAttestingSetUpdate`), so the call's state at epoch E already holds core(E+1).
+  A counting state at E+1 sums core(E+1), and the call sums core(E).
+  An active validator that `updateCore` admits raises the counting total by its effective balance, and `joiningStake` counts only activations.
+  `coreJoining` is the core(E+1) balance less the core(E) balance, both read at the call's state, and `0` before PQ.
+  Threshold: 6,143 core seats of 160 ETH with a banked `coreEntryBalance` of 8,192 ETH give a reserve of 2,726 ETH without it.
+  If an 8,192 ETH validator takes the free seat, the inequality needs 16,384 ETH; with `coreJoining` the reserve is 19,110 ETH.
+- **`orbitScaleAt`.** The reserve sums `credit` over every validator active in the next epoch and `penalty` over every validator active now, orbit members included.
+  At the E→E+1 transition `scaleOrbitDeltas` scales the flag rewards and penalties of orbit(E−1) by `C / K`, rounded down.
+  The quorum reads only core(E), the voters, and core(E+1), the next total.
+  The pool of orbit(E−1) is the candidates outside core(E−1), and core(E) admits its entrants from the same candidates.
+  So an orbit(E−1) member can sit in core(E) or core(E+1).
+  `orbitScaleAt state i` is `max 1 ⌈C / K⌉` for a member of orbit(E−1) in core(E) or core(E+1), read at the call's state, and `1` for every other validator and before PQ.
+
+These are threshold calculations on the definition, not reachable-chain witnesses.
+On mainnet, with a full epoch of blocks and nothing queued, every reserve stays below the vote margin `(3p − 2) · C0`:
+
+| State | Reserve | Margin at 80% | Margin at 90% |
+|---|---:|---:|---:|
+| Threshold: 6,144 seats at 2,048 ETH (C0 12,582,912 ETH) | 23,513 ETH | 5,033,165 ETH | 8,808,038 ETH |
+| Quiet: 34M ETH in 32 ETH validators (C0 196,608 ETH) | 19,505 ETH | 78,643 ETH | 137,626 ETH |
+| The same, with 512 compounding orbit(E−1) members in core(E) or core(E+1), C/K = 516 | 35,541 ETH | 78,643 ETH | 137,626 ETH |
+| One free seat, 8,192 ETH entrant (C0 982,880 ETH) | 19,110 ETH | 393,152 ETH | 688,016 ETH |
+
+The reserve, `QuorumDriftWithin` and `CallObligations` (through `pinReserve`) read the new terms from PQ only.
 
 **Historical illustration (r1056).**
 Ruling r1056 adopts none of the illustrative caller caps as premises or hypotheses.
@@ -186,10 +221,15 @@ Their other preset and configuration facts stay premises, as in the theorem befo
 
 The PQ headline takes `QuorumDriftWithin (e := e) horizon limit` as a premise, and so do `callInvariant_of_run` and `confirmedRoot_covers` from PQ (`pqDrift`).
 Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.lean`), takes `fork < .pq`.
-A producer from PQ needs `quorumReserve`'s headroom restated at the fork's own cap: `MAX_EFFECTIVE_BALANCE_PQ` from PQ, Electra's 2,048 ETH before.
-[The entry above](#open-the-pq-quorum-reserve-clips-retained-gains-above-2048-eth) gives the threshold calculation at the present cap.
-This is leaf L11 of the plan, which reports the mainnet reserve before it lands.
-If the wider headroom leaves the reserve no useful margin, the bound stays an open premise.
+[The reserve now reads the PQ cap, `coreJoining` and the orbit scale](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), and its mainnet values stay below the vote margin.
+A producer from PQ (the rest of leaf L11) still needs these:
+- a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
+- a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`) and of the run builders in `QuorumDrift.lean`, which take `fork < .pq`;
+- a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
+Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them, from Electra to before Gloas only.
 
 ### OPEN: `JustifiedPinned` has no producer from PQ
 

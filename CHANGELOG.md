@@ -2231,6 +2231,12 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
+  Its headroom reads `MAX_EFFECTIVE_BALANCE_PQ`.
+  Its gain adds `coreJoining`, the core(E+1) balance less the core(E) balance at the call's state.
+  `orbitScaleAt` scales the base reward in the credits and penalties of the previous epoch's orbit members that sit in core(E) or core(E+1).
+  `QuorumDriftWithin`, and `CallObligations` through `pinReserve`, read the new reserve from PQ; PQ-FORK "The PQ quorum reserve reads the PQ cap, the next core and the orbit scale" gives the reasons and the mainnet values.
+  `QuorumDriftWithin` still has no producer from PQ.
 - In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) takes both vote arrays and returns `Except ForkChoiceError` with both of them, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.
   It writes the timeliness and then the availability at each position, so the first failing write is the first that the order of the source meets.
   A position past the end of an array, which the function skipped before, fails with the new `ForkChoiceError.ptcPositionOutOfRange position size`, code 55.

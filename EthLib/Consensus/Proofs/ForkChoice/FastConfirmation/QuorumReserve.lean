@@ -39,10 +39,61 @@ def joiningStake (state : BeaconState preset fork) : ℕ :=
         isActiveAt state (getCurrentEpoch state + 1) i = true,
     balanceAt state i
 
+/-- The stake that the next epoch's core adds to the quorum total of a state, from PQ.
+
+Both cores are read at the state: the epoch transition fixes each core two epochs ahead.
+
+It is the next core's balance less the current core's balance, and `0` before PQ. -/
+def coreJoining (state : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then
+    let next := (getAttestingSet state pq (getCurrentEpoch state + 1)).toOption.bind fun set =>
+      (getTotalBalance state set.core.data.toList).toOption
+    (next.map (·.toNat)).getD 0 - ((getTotalCoreBalance state pq).toOption.map (·.toNat)).getD 0
+  else 0
+
+/-- Before PQ no core joins. -/
+theorem coreJoining_of_lt_pq (early : fork < .pq) (state : BeaconState preset fork) :
+    coreJoining state = 0 :=
+  dite_eq_right (Nat.not_le_of_lt early)
+
+/-- The factor by which the epoch transition can scale a validator's flag deltas, from PQ.
+
+It is `max 1 ⌈C / K⌉` for a member of the previous orbit in the current or next core, else `1`. -/
+def orbitScaleAt (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+  -- The transition scales the previous orbit's deltas by `C / K`, rounded down.
+  --
+  -- `C` is that orbit's candidate count and `K` its size.
+  --
+  -- The quorum reads only the cores of the state's epoch and the next, so only their members count.
+  if pq : .pq ≤ fork then
+    match getAttestingSet state pq (getPreviousEpoch state),
+      getAttestingSet state pq (getCurrentEpoch state),
+      getAttestingSet state pq (getCurrentEpoch state + 1) with
+    | .ok previous, .ok current, .ok next =>
+      if previous.orbit.data.contains (UInt64.ofNat i) &&
+          (current.core.data.contains (UInt64.ofNat i) ||
+            next.core.data.contains (UInt64.ofNat i)) then
+        max 1 ((previous.orbitCandidateCount.toNat + previous.orbit.data.size - 1) /
+          previous.orbit.data.size)
+      else 1
+    | _, _, _ => 1
+  else 1
+
+/-- Before PQ no flag delta is scaled. -/
+theorem orbitScaleAt_of_lt_pq (early : fork < .pq) (state : BeaconState preset fork) (i : ℕ) :
+    orbitScaleAt state i = 1 :=
+  dite_eq_right (Nat.not_le_of_lt early)
+
 /-- The stake by which the quorum of a call can drift from its state to a later state of its chain.
 
 It bounds the drift from Altair. -/
 def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) : ℕ :=
+  -- From PQ the quorum total is the core's balance.
+  --
+  -- So the headroom reads the PQ cap, and the gain adds the stake that joins the core.
+  --
+  -- The orbit's scaled deltas scale its members' base rewards.
+  --
   -- The state is the call's pulled-up head state.
   --
   -- The ancestor is the state of the call's target block.
@@ -60,7 +111,9 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
     ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
-  let capMax := if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+  let capMax := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+    else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
   let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
@@ -92,11 +145,15 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
       4 * base i + effective i * delay / p.INACTIVITY_PENALTY_QUOTIENT.toNat
     else 0
   -- The rewards and penalties of an epoch enter as upper bounds on those of its end.
+  --
+  -- From PQ the orbit's flag deltas are scaled, so its members' base rewards are too.
   let credit (i : ℕ) :=
-    (if .altair ≤ fork then base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den)
+    (if .altair ≤ fork then
+       base i * orbitScaleAt state i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den)
      else 3 * (base i * max num den / den) + base i) + slots * sync i
   let penalty (i : ℕ) :=
-    (if .altair ≤ fork then base i else 3 * base i) + inactivity i + slots * sync i
+    (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + inactivity i +
+      slots * sync i
   -- The proposer share of the sync rewards of a full epoch, paid per seat as in the sync step.
   let syncProposer := if .altair ≤ fork then
       slots * preset.SYNC_COMMITTEE_SIZE.toNat *
@@ -142,8 +199,10 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
     else (if preset.upwardBand < credit i then credit i else 0)
   let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
   -- The gain counts validators that join the active set, and the band-crossing rises of the others.
-  let gain := joining + min headroom (crossing + (recipients + debited) * preset.upwardBand +
-    debited * creditMax + transfers + depositGain)
+  --
+  -- From PQ it also counts the validators that join the core.
+  let gain := joining + (coreJoining state + min headroom (crossing +
+    (recipients + debited) * preset.upwardBand + debited * creditMax + transfers + depositGain))
   let partials (i : ℕ) := if electra : .pectra ≤ fork then
       (((ancestor.pendingPartialWithdrawals electra).data.toList.filter fun w =>
         w.validatorIndex.toNat = i ∧ w.withdrawableEpoch ≤ epoch).map (·.amount.toNat)).sum

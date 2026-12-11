@@ -211,6 +211,10 @@ theorem quorumDrift_le_quorumReserve
     rw [Run.blockCount_append]; exact counted
   -- The reserve, term by term.
   unfold quorumReserve
+  -- Before PQ the cap is Electra's or earlier, no core joins and no delta is scaled.
+  simp (config := { zeta := false }) only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
+    ↓reduceIte, coreJoining_of_lt_pq early, orbitScaleAt_of_lt_pq early, Nat.mul_one,
+    Nat.zero_add]
   extract_lets epoch inc slots p positions validator effective actual cap capMax current upcoming
     before recent slashed totalGwei' total' base num den flagWeight seatReward seats sync
     depositChurn score delay inactivity credit penalty syncProposer proposerCredit
