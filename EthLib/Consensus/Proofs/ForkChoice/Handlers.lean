@@ -38,92 +38,122 @@ theorem lookaheadState_slot {config : Config} {checks : SignatureChecks}
     cases computed
     exact UInt64.le_antisymm early (UInt64.not_lt.mp notBelow)
 
-/-- Setting the votes at some positions keeps the number of votes. -/
-theorem size_setPtcVotes {n : Nat} {votes after : Array (Option Bool)} {positions : List (Fin n)}
-    {value : Bool} (set : setPtcVotes votes positions value = .ok after) :
-    after.size = votes.size := by
-  unfold setPtcVotes at set
-  induction positions generalizing votes with
-  | nil => simp [pure, Except.pure] at set; rw [← set]
-  | cons p rest ih =>
-    rw [List.foldlM_cons] at set
-    split at set
-    · simp only [pure, Except.pure, bind, Except.bind] at set
-      rw [ih set, Array.size_set]
-    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at set
+/-- Setting a vote at a position that holds a seat succeeds, and writes the value there. -/
+theorem setPtcVote_of_inside {votes : Array (Option Bool)} {position : Nat} (value : Bool)
+    (inside : position < votes.size) :
+    setPtcVote votes position value = .ok (votes.set position (some value) inside) := by
+  simp [setPtcVote, inside, pure, Except.pure]
 
-/-- Setting the votes at some positions leaves every other position as it was. -/
-theorem setPtcVotes_get_of_not_mem {n : Nat} {votes after : Array (Option Bool)}
-    {positions : List (Fin n)} {value : Bool} {position : Fin n}
-    (set : setPtcVotes votes positions value = .ok after) (notMem : position ∉ positions) :
-    after[position.val]? = votes[position.val]? := by
-  unfold setPtcVotes at set
-  induction positions generalizing votes with
-  | nil => simp [pure, Except.pure] at set; rw [← set]
-  | cons p rest ih =>
-    rw [List.foldlM_cons] at set
-    split at set
-    · simp only [pure, Except.pure, bind, Except.bind] at set
-      rw [ih set (fun h => notMem (List.mem_cons_of_mem _ h))]
-      have other : p.val ≠ position.val := fun same => notMem (by simp [Fin.ext same])
-      simp [other]
-    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at set
+/-- Setting a vote at a position that holds no seat fails. -/
+theorem setPtcVote_of_outside {votes : Array (Option Bool)} {position : Nat} (value : Bool)
+    (outside : votes.size ≤ position) :
+    ∃ error, setPtcVote votes position value = .error error := by
+  have not : ¬ position < votes.size := Nat.not_lt_of_le outside
+  exact ⟨.ptcPositionOutOfRange position votes.size, by
+    simp [setPtcVote, not, throw, throwThe, MonadExceptOf.throw]⟩
 
-/-- Setting the votes at some positions puts the value at each of them. -/
-theorem setPtcVotes_get_of_mem {n : Nat} {votes after : Array (Option Bool)}
-    {positions : List (Fin n)} {value : Bool} {position : Fin n}
-    (set : setPtcVotes votes positions value = .ok after) (mem : position ∈ positions) :
-    after[position.val]? = some (some value) := by
+/-- A vote that is set succeeds only at a seat, and then writes the value there. -/
+theorem setPtcVote_ok {votes after : Array (Option Bool)} {position : Nat} {value : Bool}
+    (set : setPtcVote votes position value = .ok after) :
+    ∃ inside : position < votes.size, after = votes.set position (some value) inside := by
+  unfold setPtcVote at set
+  split at set
+  · rename_i inside
+    simp only [pure, Except.pure, Except.ok.injEq] at set
+    exact ⟨inside, set.symm⟩
+  · simp [throw, throwThe, MonadExceptOf.throw] at set
+
+/-- Setting the votes at some positions keeps the sizes and sets each position of the committee.
+
+Every other position keeps its vote, in both arrays. -/
+theorem setPtcVotes_spec {n : Nat} {timeliness availability timely available : Array (Option Bool)}
+    {positions : List (Fin n)} {present value : Bool}
+    (set : setPtcVotes timeliness availability positions present value =
+      .ok (timely, available)) :
+    timely.size = timeliness.size ∧ available.size = availability.size ∧
+      (∀ position : Fin n, position ∉ positions →
+        timely[position.val]? = timeliness[position.val]? ∧
+          available[position.val]? = availability[position.val]?) ∧
+      ∀ position ∈ positions, timely[position.val]? = some (some present) ∧
+        available[position.val]? = some (some value) := by
   unfold setPtcVotes at set
-  induction positions generalizing votes with
-  | nil => cases mem
+  induction positions generalizing timeliness availability with
+  | nil =>
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at set
+    obtain ⟨rfl, rfl⟩ := set
+    simp
   | cons first rest ih =>
     rw [List.foldlM_cons] at set
-    split at set
-    · rename_i inside
-      simp only [pure, Except.pure, bind, Except.bind] at set
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at set
+    obtain ⟨_, ⟨t1, tOk, a1, aOk, rfl⟩, restOk⟩ := set
+    obtain ⟨tInside, rfl⟩ := setPtcVote_ok tOk
+    obtain ⟨aInside, rfl⟩ := setPtcVote_ok aOk
+    obtain ⟨tSize, aSize, same, put⟩ := ih restOk
+    refine ⟨by rw [tSize, Array.size_set], by rw [aSize, Array.size_set], ?_, ?_⟩
+    · intro position notMem
+      have other : first.val ≠ position.val := fun h => notMem (by simp [Fin.ext h])
+      obtain ⟨t, a⟩ := same position (fun h => notMem (List.mem_cons_of_mem _ h))
+      exact ⟨by rw [t]; simp [other], by rw [a]; simp [other]⟩
+    · intro position mem
       by_cases later : position ∈ rest
-      · exact ih set later
+      · exact put position later
       · obtain rfl : position = first := by simpa [later] using mem
-        -- No later position writes this one again.
-        rw [setPtcVotes_get_of_not_mem (positions := rest) (votes := votes.set position.val
-          (some value) inside) (by unfold setPtcVotes; exact set) later]
-        simp [inside]
-    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at set
+        obtain ⟨t, a⟩ := same position later
+        exact ⟨by rw [t]; simp [tInside], by rw [a]; simp [aInside]⟩
 
-/-- Setting the votes at positions that each hold a seat succeeds. -/
-theorem setPtcVotes_ok_of_inside {n : Nat} {votes : Array (Option Bool)}
-    {positions : List (Fin n)} (value : Bool)
-    (inside : ∀ position ∈ positions, position.val < votes.size) :
-    ∃ after, setPtcVotes votes positions value = .ok after := by
+/-- Setting the votes at positions that each hold a seat in both arrays succeeds. -/
+theorem setPtcVotes_ok_of_inside {n : Nat} {timeliness availability : Array (Option Bool)}
+    {positions : List (Fin n)} (present value : Bool)
+    (inside : ∀ position ∈ positions,
+      position.val < timeliness.size ∧ position.val < availability.size) :
+    ∃ timely available,
+      setPtcVotes timeliness availability positions present value = .ok (timely, available) := by
   unfold setPtcVotes
-  induction positions generalizing votes with
-  | nil => exact ⟨votes, rfl⟩
+  induction positions generalizing timeliness availability with
+  | nil => exact ⟨_, _, rfl⟩
   | cons first rest ih =>
+    obtain ⟨tSeat, aSeat⟩ := inside first (List.mem_cons_self ..)
     rw [List.foldlM_cons]
-    have seat := inside first (List.mem_cons_self ..)
-    simp only [seat, ↓reduceDIte, pure, Except.pure, bind, Except.bind]
+    simp only [setPtcVote_of_inside present tSeat, setPtcVote_of_inside value aSeat, bind,
+      Except.bind, pure, Except.pure]
     exact ih fun position mem => by
-      rw [Array.size_set]; exact inside position (List.mem_cons_of_mem _ mem)
+      simpa only [Array.size_set] using inside position (List.mem_cons_of_mem _ mem)
 
-/-- A position that the votes hold no seat at makes setting the votes fail. -/
-theorem setPtcVotes_error_of_outside {n : Nat} {votes : Array (Option Bool)}
-    {positions : List (Fin n)} {value : Bool} {position : Fin n} (mem : position ∈ positions)
-    (outside : votes.size ≤ position.val) :
-    ∃ error, setPtcVotes votes positions value = .error error := by
+/-- A position that an array holds no seat at makes setting the votes fail. -/
+theorem setPtcVotes_error_of_outside {n : Nat} {timeliness availability : Array (Option Bool)}
+    {positions : List (Fin n)} {present value : Bool} {position : Fin n}
+    (mem : position ∈ positions)
+    (outside : timeliness.size ≤ position.val ∨ availability.size ≤ position.val) :
+    ∃ error,
+      setPtcVotes timeliness availability positions present value = .error error := by
   unfold setPtcVotes
-  induction positions generalizing votes with
+  induction positions generalizing timeliness availability with
   | nil => cases mem
   | cons first rest ih =>
     rw [List.foldlM_cons]
-    by_cases seat : first.val < votes.size
-    · have later : position ∈ rest := by
-        rcases List.mem_cons.mp mem with same | later
-        · subst same; omega
-        · exact later
-      simp only [seat, ↓reduceDIte, pure, Except.pure, bind, Except.bind]
-      exact ih later (by rw [Array.size_set]; exact outside)
-    · simp [seat, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+    by_cases tSeat : first.val < timeliness.size
+    · by_cases aSeat : first.val < availability.size
+      · have later : position ∈ rest := by
+          rcases List.mem_cons.mp mem with same | later
+          · subst same; omega
+          · exact later
+        simp only [setPtcVote_of_inside present tSeat, setPtcVote_of_inside value aSeat, bind,
+          Except.bind, pure, Except.pure]
+        exact ih later (by simpa only [Array.size_set] using outside)
+      · obtain ⟨error, failed⟩ := setPtcVote_of_outside value (Nat.not_lt.mp aSeat)
+        exact ⟨error, by
+          simp only [setPtcVote_of_inside present tSeat, failed, bind, Except.bind]⟩
+    · obtain ⟨error, failed⟩ := setPtcVote_of_outside present (Nat.not_lt.mp tSeat)
+      exact ⟨error, by simp only [failed, bind, Except.bind]⟩
+
+/-- Positions 0 and 2, with room for two timeliness seats and none for availability, fail at 0.
+
+The first position is written in both arrays before the second.
+
+So the error is the availability write at position 0, not the timeliness write at position 2. -/
+theorem setPtcVotes_error_order :
+    setPtcVotes #[none, none] #[] [(⟨0, by decide⟩ : Fin 3), ⟨2, by decide⟩] true true =
+      .error (.ptcPositionOutOfRange 0 0) := rfl
 
 /-- The positions of a validator in a committee are the positions that hold it. -/
 theorem mem_ptcPositions {committee : PayloadTimelinessCommittee preset fork}
@@ -916,7 +946,7 @@ theorem recordPtcVotes_onlyPtcVotes {gloas : .glamsterdam ≤ fork}
     OnlyPtcVotes store after := by
   unfold recordPtcVotes at recorded
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at recorded
-  obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := recorded
+  obtain ⟨_, _, _, _, ⟨_, _⟩, _, rfl⟩ := recorded
   exact ⟨_, _, rfl⟩
 
 /-- A vote of the payload committee changes only the vote maps. -/
@@ -2039,11 +2069,10 @@ theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
       exact accepted
   unfold recordPtcVotes at accepted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at accepted
-  obtain ⟨timeliness, timelyOk, availability, availableOk, newTimeliness, timelySet,
-    newAvailability, availableSet, rfl⟩ := accepted
+  obtain ⟨timeliness, timelyOk, availability, availableOk, ⟨newTimeliness, newAvailability⟩,
+    recorded, rfl⟩ := accepted
   refine ⟨ptc, newTimeliness, newAvailability, same ▸ ptcOk, nonempty, by simp, by simp,
-    fun position mem => ⟨setPtcVotes_get_of_mem timelySet mem,
-      setPtcVotes_get_of_mem availableSet mem⟩⟩
+    fun position mem => (setPtcVotes_spec recorded).2.2.2 position mem⟩
 
 /-- Before PQ, the votes of the payload committee in a block change nothing at slot 0. -/
 theorem notifyPtcMessages_of_zero {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}

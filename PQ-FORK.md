@@ -1647,14 +1647,18 @@ Both declarations used only the standard axioms; no direct callers were found.
 This check did not build the later `HistoricalTransport` and `SiblingCap` caller repairs at `3cd8e984e`.
 
 `setPtcVotes` now returns `Except ForkChoiceError`, and `recordPtcVotes` propagates it.
-A vote at a position past the end of a stored array fails with the new `ForkChoiceError.ptcPositionOutOfRange position size` (code 55).
+It folds once over the positions of the message, with both arrays, and at each position writes the timeliness and then the availability.
+A write at a position past the end of an array fails with the new `ForkChoiceError.ptcPositionOutOfRange position size` (code 55).
 The earlier `setIfInBounds` and `mapIdx` forms skipped such a position without a word.
-The spec writes `payload_timeliness_vote[ptc_index]` by index, so such a store makes it raise an `IndexError`; the Python rejection table records that.
+The spec writes both lists by index, position by position, so such a store makes it raise an `IndexError` at the first failing write; the Python rejection table records that.
+The error carries the position and the size of that array, so the order matters.
+With positions 0 and 2, and arrays of sizes 2 and 0, the first failure is the availability write at position 0, and `setPtcVotes_error_order` pins it.
 `emptyPtcVotes` sizes each array to the committee at the fork of its block.
 The new failure needs a store whose array is shorter than the committee of the message's fork, so a store built by EthLib's handlers behaves as before whenever the committee does not grow across forks.
-`size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem` take the premise `setPtcVotes votes positions value = .ok after` and no longer need `position.val < votes.size`, which success implies.
-`setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when it succeeds and when it fails.
-The statements of `recordPtcVotes_onlyPtcVotes`, `onPayloadAttestationMessage_onlyPtcVotes` and `Store.onPayloadAttestationMessage_votes` keep their conclusions.
+`setPtcVotes_spec` replaces `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem`.
+It takes the premise that the call succeeds, and gives the sizes, the unselected positions and the selected positions of both arrays.
+`setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when the call succeeds and when it fails, and `setPtcVote_of_inside`, `setPtcVote_of_outside` and `setPtcVote_ok` do so for one write.
+The statements of `recordPtcVotes_onlyPtcVotes` and `onPayloadAttestationMessage_onlyPtcVotes` keep their conclusions.
 `onPayloadAttestationMessage_votes` drops its two premises, old → new:
 
 ```text
@@ -1664,9 +1668,10 @@ old: (timelySized : ∀ votes, (store.payloadTimelinessVote gloas)[root]? = some
 new: no premise on the vote arrays; the conclusion is unchanged
 ```
 
-The premises are redundant because an accepted vote now implies them.
-`recordPtcVotes` fails when `setPtcVotes` meets a position at or past the end of an array.
-Each position of the committee is below `(ptcSize preset fork).toNat`, so an `.ok` result puts every such position inside both arrays.
+The conclusion speaks only of the positions that the message selects, and an accepted vote has written each of them.
+A write succeeds only at a seat, so the success of those writes puts each selected position inside both arrays.
+The old premises asked for a seat at every position of the committee, which the conclusion does not use.
+For example, with only position 0 selected and arrays of length 1 in a larger committee, the new theorem applies and the old one did not.
 The old statement is an instance of the new one, so no caller loses a fact.
 The theorem has no callers in the repository.
 

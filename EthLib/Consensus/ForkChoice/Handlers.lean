@@ -245,15 +245,29 @@ def ptcPositions (committee : PayloadTimelinessCommittee preset fork)
   -- Each position whose member is the validator.
   (List.finRange _).filter (committee[·] = validator)
 
-/-- The votes of a payload committee on one payload, with a value at the given positions.
+/-- The votes with the vote at a position set to a value.
 
 A position that the votes hold no seat at is an error. -/
-def setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
-    (value : Bool) : Except ForkChoiceError (Array (Option Bool)) :=
-  -- The vote at each position becomes the value, and a position past the last seat fails.
-  positions.foldlM (init := votes) fun votes position =>
-    if inside : position.val < votes.size then pure (votes.set position.val (some value) inside)
-    else throw (.ptcPositionOutOfRange position.val votes.size)
+def setPtcVote (votes : Array (Option Bool)) (position : Nat) (value : Bool) :
+    Except ForkChoiceError (Array (Option Bool)) :=
+  if inside : position < votes.size then pure (votes.set position (some value) inside)
+  else throw (.ptcPositionOutOfRange position votes.size)
+
+/-- The two votes of a payload committee on one payload, with a value at the given positions.
+
+The first array holds whether the payload is present.
+
+The second holds whether its blob data is available.
+
+The first write that finds no seat fails, in the order of the positions, timeliness first. -/
+def setPtcVotes {n : Nat} (timeliness availability : Array (Option Bool))
+    (positions : List (Fin n)) (present available : Bool) :
+    Except ForkChoiceError (Array (Option Bool) × Array (Option Bool)) :=
+  -- At each position in turn, the timeliness is set, then the availability.
+  positions.foldlM (init := (timeliness, availability)) fun votes position => do
+    let timeliness ← setPtcVote votes.1 position.val present
+    let availability ← setPtcVote votes.2 position.val available
+    pure (timeliness, availability)
 
 /-- The state of a dependent block at the first slot of a lookahead.
 
@@ -603,8 +617,8 @@ def recordPtcVotes (gloas : .glamsterdam ≤ fork) (data : PayloadAttestationDat
   -- The second records whether its blob data is available.
   let timeliness ← ptcVotes (store.payloadTimelinessVote gloas) data.beaconBlockRoot
   let availability ← ptcVotes (store.payloadDataAvailabilityVote gloas) data.beaconBlockRoot
-  let newTimeliness ← setPtcVotes timeliness positions data.payloadPresent
-  let newAvailability ← setPtcVotes availability positions data.blobDataAvailable
+  let (newTimeliness, newAvailability) ←
+    setPtcVotes timeliness availability positions data.payloadPresent data.blobDataAvailable
   -- The new maps are built here, once, so that a read of a field does not insert again.
   let timelinessVotes := (store.payloadTimelinessVote gloas).insert
     data.beaconBlockRoot newTimeliness
