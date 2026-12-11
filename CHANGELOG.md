@@ -2200,6 +2200,13 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `validateAttesterSlashing_eq` (`Consensus/Proofs/Gossip/Operations.lean`) and `validateAttesterSlashingCheapFirst_eq` (`Consensus/Proofs/Gossip/AttesterSlashingOrder.lean`) state a different chain from PQ.
+  The chain of `validateAttesterSlashing_eq` has the structure checks of the first and then the second attestation, from `indexedAttestationStructure`, after the second range check and before the slashable validator.
+  `validateAttesterSlashingCheapFirst_eq` takes its shape checks from `attestationShapes`: the structure checks from PQ, `indicesWellShaped` before.
+  The old statement of `validateAttesterSlashing_eq` is false at PQ: for unsorted indices in the first attestation and no slashable validator, it gives "no slashable validators in intersection", and the topic rejects for the order of the indices.
+  A proof that rewrites with either theorem and then simplifies the chain must now handle the two structure checks.
+  `validateAttesterSlashingCheapFirst_withoutReason`, `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements.
+  `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` (`Consensus/Proofs/Gossip/AttesterSlashingFailures.lean`) state which reason wins when several checks fail.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.
