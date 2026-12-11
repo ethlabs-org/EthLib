@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Accounting
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.History
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Survivors
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold
 
 /-!
 # Proofs about mass consolidation at the PQ fork
