@@ -1655,8 +1655,20 @@ The new failure needs a store whose array is shorter than the committee of the m
 `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem` take the premise `setPtcVotes votes positions value = .ok after` and no longer need `position.val < votes.size`, which success implies.
 `setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when it succeeds and when it fails.
 The statements of `recordPtcVotes_onlyPtcVotes`, `onPayloadAttestationMessage_onlyPtcVotes` and `Store.onPayloadAttestationMessage_votes` keep their conclusions.
-`onPayloadAttestationMessage_votes` loses its two premises on the sizes of the arrays, since an accepted vote now implies them.
-The old statement is an instance of the new one.
+`onPayloadAttestationMessage_votes` drops its two premises, old → new:
+
+```text
+old: (timelySized : ∀ votes, (store.payloadTimelinessVote gloas)[root]? = some votes →
+        (ptcSize preset fork).toNat ≤ votes.size)
+     (availableSized : the same for payloadDataAvailabilityVote)
+new: no premise on the vote arrays; the conclusion is unchanged
+```
+
+The premises are redundant because an accepted vote now implies them.
+`recordPtcVotes` fails when `setPtcVotes` meets a position at or past the end of an array.
+Each position of the committee is below `(ptcSize preset fork).toNat`, so an `.ok` result puts every such position inside both arrays.
+The old statement is an instance of the new one, so no caller loses a fact.
+The theorem has no callers in the repository.
 
 `Store.counts` uses `isActiveValidatorAtFork fork` in place of `isActiveValidator` to match `unslashedActiveBalances`.
 A replaced PQ signer can still have a supporting vote but contributes no weight to the attestation score; before PQ the predicates agree.
