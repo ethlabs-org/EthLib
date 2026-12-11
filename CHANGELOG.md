@@ -13,7 +13,9 @@ Not yet released.
   `Base.Json.exists_read_eq_some_of_jsonText` (new, same file) shows that the reader returns a value for each text of the model, whatever value the model derives it with, and that its fuel of twice the number of characters of the text, plus one, is enough.
   `Base.Json.jsonText_unique` (new, same file) shows that the model derives a text with at most one value.
   `Base.Json.exists_number_eq_some_of_number` (new, same file) shows that the number reader, which is greedy, reads the characters of the number rule of the model and stops after them when the next character continues no number: `Base.Json.EndsNumber` (new, `Base/Proofs/Json/Number.lean`) asks for no digit, no decimal point and no exponent letter, or the end of the text.
-  The proof that a printed document reads back (`Base/Proofs/Json/Document.lean`) now reads this theorem for its numbers, in place of a second proof on the number reader; its statements are unchanged.
+  The proof that a printed document reads back (`Base/Proofs/Json/Document.lean`) now shows that the model derives each printed text, and reads `Base.Json.read_eq_some_iff`, in place of a second proof on the readers; its statements are unchanged.
+  That module no longer imports `Base/Proofs/Json/Escape.lean`.
+  `Base.Json.ws_nil` (`Base/Proofs/Json/Rfc8259.lean`) is public; it was private, and its statement is unchanged.
   `Base.Json.Value.toModel_injective` (new, same file) shows that two values of the reader that are one value of the model are equal, with `Base.Json.toModelItems_injective` and `Base.Json.toModelMembers_injective` (new, same file) for lists of items and of members.
   `Base.Json.exists_string_eq_some_of_chars` (`Base/Proofs/Json/Escape.lean`) is public; it was the private `string_of_chars`, and its statement is unchanged.
   `Base.Json.decimal_eq_ofDigitChars` (`Base/Proofs/Json/Rfc8259.lean`) is public; it was the private `decimal_eq`, and its statement is unchanged.
