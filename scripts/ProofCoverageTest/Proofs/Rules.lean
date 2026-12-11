@@ -56,6 +56,18 @@ theorem guardedDep_split (t : Tagged) (n : Nat) :
   unfold guardedDep whenPq
   split <;> omega
 
+/-- A generic helper takes the guard as its implicit proposition: still a threshold. -/
+theorem guardedAudit_split (t : Tagged) (n : Nat) :
+    guardedAudit (if h : t.fork = .pq then auditUse h n else 0) ≤ n := by
+  unfold guardedAudit auditUse
+  split <;> omega
+
+/-- The same with a disequality as the guard. -/
+theorem guardedAuditNe_split (t : Tagged) (n : Nat) :
+    guardedAuditNe (if h : t.fork ≠ .pq then auditUse h n else 0) ≤ n := by
+  unfold guardedAuditNe auditUse
+  split <;> omega
+
 /-- A fork constructor that a branch names is a real pin: Glamsterdam only. -/
 theorem forkTag_branch (t : Tagged) (n : Nat) :
     (if _h : t.fork = .pq then forkTag .glamsterdam n else n) = n := by
