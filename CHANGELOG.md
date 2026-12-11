@@ -15,6 +15,48 @@ Not yet released.
   `CommitteesKept.attestationCommitteesSize` and `CommitteesKept.checkAttestationCommittees` (new, `Consensus/Proofs/Transition/Committees.lean`) carry the walk over the committees and, from Electra, the committee check between two states with the same committees.
   No existing statement changes.
 
+- In Lean, `finality_after_leakRun` (new, `Consensus/Proofs/PlausibleLivenessLeak.lean`) shows that finality can resume after an inactivity leak that stays within one fork, at every fork from Altair (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Either some epoch of the leak run does not leak or raises the finalized epoch, or an honest run of the voters from its end finalizes the next epoch.
+  No voter becomes slashable in that run.
+  It assumes that the voters' stake at the end covers twice the number of absent validators times the threshold, the margin of plausible liveness and three times `removed`.
+  Here `removed` bounds the voters' stake in any removal of `bound` validators.
+  It also assumes that the voters meet the other premises of plausible liveness at the end.
+  The leak does not supply them, and two of them can fail.
+  Each earlier vote of a voter needs a source at most the justified epoch and a target at most the epoch at the end.
+  With two slots or more in an epoch, the last slot of each of the next two epochs needs an honest proposer.
+  `AbsentLeakRun` (new, `Consensus/Proofs/Transition/InactivityLeakRun.lean`) bundles the premises of a leak run on its absent validators.
+  `absents_effectiveBalance_le_of_leakRun` (new, same file) bounds the effective balance of each absent validator by the threshold, unless the leak stops or finality rises, and `twoThirdsMargin_of_leakRun` (new, same file) gives the margin after the leak.
+  `activeStake_le_of_effectiveBalance_le` (new, `Consensus/Proofs/Transition/InactivityLeakStake.lean`) bounds the active stake, and `Models.two_mul_stake_add_le_three_mul_stake_sdiff` (new, `Consensus/Proofs/Models/Stake.lean`) keeps the margin under a removal.
+  `twoThirds_of_leakRun` keeps its statement.
+
+- In Lean, `shuffleRoom_of_size_le` and `committees_of_size_le` (new, `Consensus/Proofs/PlausibleLiveness.lean`) show that, under bounds on the preset, a state with at most `2^40` keys meets the two committee conditions of the plausible liveness continuation (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The active validators times the committees of its epoch fit in 64 bits, and every committee of each slot of that epoch has a value.
+  `getBeaconCommittees_exists` (new, `Consensus/Proofs/Accessors.lean`) gives the committees of one slot, from the bounds of a single committee.
+  `Preset.ContinuationCommitteesFit` (new, same file as the first) names the bounds on the preset beyond `DirectSafety.Parameters`; `Preset.continuationCommitteesFit_mainnet` and `Preset.continuationCommitteesFit_minimal` (new, same file) prove them for mainnet and minimal.
+  `ContinuationSteps` and `ForkContinuationSteps` (new, same file) are the conditions of the continuation without the two committee conditions, and their `toConditions` (new) add them back.
+  `plausible_liveness_beacon_of_steps` and `plausible_liveness_beacon_fork_of_steps` (new, same file) restate the two plausible liveness theorems with those conditions and the bounds on the preset.
+  No existing statement changes.
+
+- In Lean, `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_signedCalls_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds the probability that a header or aggregate call of two runs wins at the oracle's hashes, in one deposit game, for one forger (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It reads each header call as the aggregate call of its one key, among `DirectSafety.TwoRuns.signedCalls` (new, same file).
+  It assumes a bound `B` on the blocks of the shared, left and right runs of the forger's output.
+  Its key count takes each key every time a call lists it.
+  Applying it to Ethereum relies on the deposit game's two assumptions in SOUNDNESS.md, A4.
+  An honest key signs only its own deposits and only Ethereum signing roots, and the hash to `G2` of a deposit signing root stands for the oracle.
+  `DirectSafety.exists_winsOn_signedCalls_of_not_bls` (new, same file) shows that a forgery that EthLib's aggregate check accepts on an aggregate call, or its single check on a header call, is a winning call at concrete hashes.
+  `byteFastAggregateVerify_singleton` (new, `Cryptography/Proofs/Bls/Security/PopRefinement.lean`) shows that the byte fast aggregate check of one key is the byte check under that key.
+  `DirectSafety.TwoRunsAggregateForgery.byteVerify_depositOf` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) shows that, with the BLS checks, the accepted deposit of a key passes the byte check, which the aggregate case now reads.
+  `DirectSafety.TwoRunsAggregateForgery.keyCount_aggregateCallList_le` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgeryStep.lean`) bounds the keys of the list of a forger's output, and the existing corollary now reads it.
+  No existing statement changes.
+
+- In Lean, the bound on a forged aggregate call of two runs now holds for any set of calls of the runs (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Before, it held only for their aggregate calls.
+  `DirectSafety.TwoRunsAggregateForgery.WinsOn` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) is the win among a set of calls `S`, and `DirectSafety.TwoRuns.aggregateCalls` (new, same file) is the set of aggregate calls of two runs.
+  `DirectSafety.twoRunsAggregateForgeAdvantageOn_le_coCdhAdvantage` (new, same file), `DirectSafety.twoRunsAggregateFailProbabilityOn_le_coCdhAdvantage` and `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_le_coCdhAdvantage` (both new, `Consensus/Proofs/DirectSafety/SignedAggregateForgeryStep.lean`) state the bounds for any `S`.
+  The win only reads `S` for the membership of the call, so the proofs are those of the aggregate calls.
+  Each existing declaration that reads the win keeps its statement and is now the form at the aggregate calls of the runs.
+  No existing statement changes.
+
 - In Lean, `ciphInv_eq_spec` (new, `Cryptography/Proofs/Aes/Block.lean`) proves that the inverse ciphers of AES-128 and AES-256 equal a model of FIPS 197 §5.3, Algorithm 3, for every key and every block (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The model builds its inverse S-box from the inverse of the affine map (5.3) and `b^254`, with no table.
   `invSbox_eq_spec` (new, same file) checks Table 6 against it, entry by entry, with the kernel.

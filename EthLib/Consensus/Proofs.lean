@@ -86,6 +86,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.SlashedRise
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.DirectSafety.SignedAggregateForgery
 public import EthLib.Consensus.Proofs.DirectSafety.SignedAggregateForgeryStep
+public import EthLib.Consensus.Proofs.DirectSafety.SignedCallsForgeryStep
 public import EthLib.Consensus.Proofs.DirectSafety.SignedForgery
 public import EthLib.Consensus.Proofs.DirectSafety.SignedForgeryStep
 public import EthLib.Consensus.Proofs.DirectSafety.Signatures
@@ -107,6 +108,7 @@ public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.PlausibleLiveness
+public import EthLib.Consensus.Proofs.PlausibleLivenessLeak
 public import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 public import EthLib.Consensus.Proofs.Preset
 public import EthLib.Consensus.Proofs.Proposers

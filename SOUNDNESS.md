@@ -4629,6 +4629,38 @@ A switch from a balance at most the activation balance queues nothing.
 Either some epoch of the run does not leak or raises the finalized epoch, or the voters hold two thirds of the active stake at the end.
 The first case is the expected one on mainnet when the voters vote: they should reach two thirds before the bound, and finality should resume; no theorem shows this.
 It reads the balance of the voters in the final state.
+`PlausibleLivenessLeak.lean` covers the second case, from Altair (`finality_after_leakRun`).
+Either some epoch of the run does not leak or raises the finalized epoch, or an honest run of the voters from its end finalizes the next epoch.
+No voter becomes slashable in that honest run.
+This is plausible liveness: some honest run finalizes, not every run.
+It applies `plausible_liveness_beacon_fork`, so it holds at every fork from Altair, Gloas included, for a leak run that stays within one fork.
+It assumes that the voters' stake at the end covers twice the number of absent validators times the threshold, the margin of plausible liveness and three times `removed`.
+Here `removed` bounds the voters' stake in any set of `bound` validators.
+Each removal of plausible liveness takes at most `bound` validators.
+Plausible liveness needs `bound` at least one more than the active count divided by the slots of an epoch.
+So `removed` must cover the `bound` largest voters.
+A cap on every balance gives `bound` times the cap as `removed`.
+With one compounding validator that cap is 2048 ETH, and then three times the product exceeds the voters' stake when most validators hold 32 ETH.
+The premise on `removed` can hold with compounding voters.
+Take 1,000,000 validators at 32 ETH and 2,000 at 2048 ETH, so 36,096,000 ETH, and a threshold of 16 ETH.
+Then `bound` is 31,313, and `removed` is 5,034,016 ETH if the voters include the 2,000.
+Let the absent validators be among those at 32 ETH, and let the voters keep their effective balances.
+The premise holds with up to 328,030 absent validators, about 29% of the stake, less one for each 64 ETH of margin.
+With a threshold of 8 ETH it holds with up to 437,374, about 39% of the stake, less one for each 48 ETH of margin.
+That threshold needs a longer run.
+So in this registry one third offline needs a threshold below 16 ETH.
+It also assumes the other premises of plausible liveness at the end of the run, with the voters as the honest set.
+The leak run does not supply them.
+The preset premises are those of plausible liveness, listed with `plausible_liveness_beacon` below.
+When the window reaches Gloas, the block roots must also reach back two epochs.
+The voters can be active and unslashed at the end, with earlier votes that are not slashable together, but no theorem derives this from the run.
+It assumes that each earlier vote of a voter has a source at most the justified epoch at the end, and a target at most the epoch at the end.
+The source half can fail, for example as follows.
+Say the run ends at epoch 100 on a chain whose justified epoch is 97.
+A voter that voted in epoch 99 from the head of another branch, whose state had already justified epoch 98, has a vote with source 98.
+The run ends on a chain that has not justified epoch 98, so the assumption fails at the end.
+With two slots or more in an epoch, the proposer premise asks an honest proposer at the last slot of each of the next two epochs, whatever the gap.
+The continuation conditions constrain the states of the honest run after the leak, which the leak run does not supply.
 `InactivityLeakVoterRun.lean` bounds the effective balance of a voter at the end from below by values read at the start of the run, from Altair (`effectiveBalance_ge_of_voterRun`).
 It assumes that every epoch of the run leaks, that the finalized epoch does not rise, and that the registry stays within its limit.
 The voter stays unslashed and is the source of no pending consolidation.
@@ -7130,7 +7162,13 @@ The last one implies that the secret keys of those members do not sum to zero.
 It also needs the hash of the signing root of each vote to differ from the point at infinity, a fact about one hash for each vote.
 The stake hypothesis is on `x` alone, as the decision on #3571 asks; the margin pays for the movement of the stake in the window and for the committees of the last slot of each tested epoch.
 The conditions on the continuation quantify over the runs that it may take, since it is not known at `x`; before Fulu the proposers of `e + 2` depend on effective balances that the run moves, so the slots of proposals must suit every such run.
-They are not derived from bounds at `x`: no theorem yet gives the slot steps from the totality lemmas of `Transition/Totality/` along an honest run, and the proposal conditions are expected to hold on bounded states.
+Two of them follow from bounds on the preset, on every state with at most `2^40` keys (`shuffleRoom_of_size_le` and `committees_of_size_le`, `Consensus/Proofs/PlausibleLiveness.lean`): the active validators times the committees of the epoch fit in 64 bits, and every committee of each slot of the epoch has a value.
+Before Gloas the type of the registry bounds its keys by the registry limit, which the preset bounds by `2^40`, so no bound on the deposits that the run adds is needed.
+From Gloas the conditions at every fork assume the bound of `2^40` keys at each state of the continuation; Gloas builders join a registry of their own.
+The bounds on the preset are those of `DirectSafety.Parameters` (`Consensus/Proofs/DirectSafety/Execution.lean`) and of `Preset.ContinuationCommitteesFit` (`Consensus/Proofs/PlausibleLiveness.lean`), which adds three: the epoch of the latest slot plus the history of mixes, and `2^40` keys times a bound on the committees of an epoch, fit in 64 bits, and the registry limit is at most `2^40`.
+`Preset.continuationCommitteesFit_mainnet` and `Preset.continuationCommitteesFit_minimal` (same file) show that the mainnet and minimal presets meet them.
+`plausible_liveness_beacon_of_steps` and `plausible_liveness_beacon_fork_of_steps` (same file) take the conditions without those two, as `ContinuationSteps` and `ForkContinuationSteps`.
+The other conditions are not derived from bounds at `x`: no theorem yet gives the slot steps from the totality lemmas of `Transition/Totality/` along an honest run, and the proposal conditions are expected to hold on bounded states.
 With two slots or more in an epoch, the last slot of each tested epoch must have an honest proposer.
 Satisfiability was checked by argument, not by a Lean witness, since a concrete beacon state would be a kernel known-answer computation.
 At a genesis state itself the theorem does not apply, since its epoch is not past the first: the specification skips the justification test at the end of epoch 1.
@@ -11336,7 +11374,7 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   The bound covers no single check of the runs and no aggregate of sync committees or payload attestations.
   The signed form of direct safety reads none of those aggregates, and of the single checks only those of slashed headers.
   The header calls have their own bound, `DirectSafety.twoRunsFailProbability_le_coCdhAdvantage`, in a game without a deposit oracle.
-  No theorem bounds the failure of both assumptions for one forger in one game, which needs the header step in the deposit game.
+  The signed-call bound below also covers them, with the aggregate calls, in the deposit game.
   No theorem proves the converse: that every win of `withCalls` is a winning aggregate call of the runs.
   The bound with a named call loses `log2 n + log2 q` bits against the co-Diffie-Hellman solver, and the runs-only bound loses `log2 n + log2 (q + H + 1)`.
   Applying that game to Ethereum still relies on two things outside the theorem.
@@ -11344,6 +11382,30 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   That assumption covers both deposit domains: the deposit messages of validators, and of the builders that the Gloas upgrade takes from the queue, are signed under `DOMAIN_DEPOSIT`, while a builder deposit request after the upgrade is signed under `DOMAIN_BUILDER_DEPOSIT`.
   Second, applying the bound treats the hash to `G2` of a deposit signing root as the oracle on its tagged pair, an idealisation that no theorem justifies.
   Reading any such probability as the absence of forgery in one pair of runs also stays informal, since the runs use the concrete hash and the bound the random oracle.
+  One deposit game can cover the checks of slashed headers, since a header call is the aggregate call of its one key.
+  `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_signedCalls_le_coCdhAdvantage_of_blockCount_le` (`Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds both kinds of call in that game, for one forger.
+  `byteFastAggregateVerify_singleton` (`Cryptography/Proofs/Bls/Security/PopRefinement.lean`) shows that the byte fast aggregate check of one key is the byte check under that key.
+  The event is that some aggregate call or some header call of the runs wins at the oracle's hashes.
+  The listed calls replay the blocks of the shared, left and right runs, which the theorem assumes hold at most `B` blocks in all.
+  The bound is the deposit game's at `q + H + 1` message and `qD + 2 * K` deposit hash calls.
+  Here `H` is `B` times the sum of the most aggregate calls of a block and twice its limit on proposer slashings.
+  `K` counts each key every time a call lists it: an aggregate call lists at most `largestAttesters` keys, and a header call lists one.
+  `DirectSafety.exists_winsOn_signedCalls_of_not_bls` (`Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) turns a failure of a check into a winning call at concrete hashes.
+  The failed check is `SignatureChecks.bls.AggregateSoundOn` on the aggregate calls, or `SignatureChecks.bls.VerifySoundOn` on the header calls.
+  It holds for EthLib's checks, with the hash to `G2` of the message in place of the oracle's message hash.
+  The deposit hash point of each key takes the place of the oracle's deposit hash.
+  The key of a header call has its accepted deposit by `DirectSafety.verifyCalls_deposited`, as an aggregate key has by `DirectSafety.aggregateCalls_deposited`.
+  Applying this bound to Ethereum relies on the same two assumptions as the aggregate bound.
+  An honest key signs a deposit message only for its own key, and signs nothing but signing roots of Ethereum domain types.
+  Those types include the proposer domain under which a header is signed.
+  The hash to `G2` of a deposit signing root is treated as the oracle on its tagged pair.
+  Its solver is that of the bound for any set of calls, at the signed calls and their list.
+  Its forger makes at most `H` more message and `K` more deposit hash calls than the given forger.
+  The game's verification adds at most one message and `K` deposit hash calls.
+  Its win test and deposit choice are classical, as above, so it is not an algorithm and has no running time to bound.
+  `Run.blocks_le_slots` bounds the blocks of the forger's runs only at `B = 3 * 2^64`, and no theorem gives a smaller `B`.
+  At that `B` on the mainnet preset, `H` is about `2^73`, so the bound loses about `log2 n + 73` bits.
+  The signed-call bound covers no single check other than those of slashed headers, and no aggregate of sync committees or payload attestations.
 - ECDSA: the bijection in the middle of the conversion `x_R mod n` is a uniform permutation, which the adversary evaluates in both directions.
   In ECDSA that bijection is the identity on integers below `2^256`, so the model idealises the conversion, as §4 of [Fersch, Kiltz and Poettering](https://doi.org/10.1145/2976749.2978413) does.
   The model draws the deterministic nonces of RFC 6979 as a random function of the message, so each message has one signature.
