@@ -67,6 +67,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.Cohorts
 public import EthLib.Consensus.Proofs.DirectSafety.ConsolidationPool
 public import EthLib.Consensus.Proofs.DirectSafety.CoreDrift
 public import EthLib.Consensus.Proofs.DirectSafety.CoreDriftGain
+public import EthLib.Consensus.Proofs.DirectSafety.CoreReserves
 public import EthLib.Consensus.Proofs.DirectSafety.CoreRise
 public import EthLib.Consensus.Proofs.DirectSafety.CoreSafety
 public import EthLib.Consensus.Proofs.DirectSafety.CoreStateBound
