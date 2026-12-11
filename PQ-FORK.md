@@ -7,6 +7,31 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Effective-balance hysteresis at every fork
+
+**Status: non-GPT cross-family review pending.**
+This entry addresses [pq-orbit-swarm#146](https://github.com/ethlabs-org/pq-orbit-swarm/issues/146) and supersedes the six pre-PQ restrictions recorded under effective-balance statements.
+The ring's update cap is the withdrawal cap at every fork; it does not freeze at an exit epoch.
+The epoch transition establishes the bands, and the later stages and slot increment keep the validators and balances.
+No transition rule changes.
+
+Each declaration below is in `Consensus/Proofs/Transition/EffectiveKept.lean`.
+The remaining hypotheses and conclusions are unchanged unless stated otherwise.
+
+| Declaration | Old premise → new premise | Proof |
+| --- | --- | --- |
+| `updateHysteresisAt_of_advanceSlot` | `fork < .pq` → none | `updateHysteresisAt_of_epochTransition` establishes the bands at every fork; `updateHysteresisAt_of_validators` carries them through the slot increment. |
+| `hysteresis_of_advanceSlot` | `fork < .pq` → none | `hysteresis_of_updateHysteresisAt` converts the all-fork update bands to full hysteresis. |
+| `updateHysteresisAt_of_processSlots` | `fork < .pq` → none | Induction on the positive slot count applies the all-fork one-slot result to the last step. |
+| `hysteresis_of_processSlots` | `fork < .pq` → none | `hysteresis_of_updateHysteresisAt` converts the all-fork last-slot result. |
+| `hysteresis_of_crossing_slot` | `m.fork < .pq` → none | The retained `stable` premise makes `processUpgrades_eq_of_window` identify the result with the slot update, whose bands hold at every fork. |
+| `hysteresis_of_run_slot` | `middle.fork < .pq` and `unraised : .pq ≤ last.fork → ...` → only `unraised : middle.fork < .pq → .pq ≤ last.fork → ...` | Split on the starting fork. Before PQ, `hysteresisUnraised_of_run_slot` and the guarded premise give full hysteresis. From PQ, `processUpgrades_eq_of_pq` removes the upgrade and the one-slot theorem gives full hysteresis. |
+
+A PQ start therefore needs no evidence that caps stayed unraised: the antecedent `middle.fork < .pq` is false.
+A step that starts before PQ and ends at PQ still needs the unraised-cap condition, because the upgrade can raise a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+The `stable` premise of the crossing theorem is retained; the theorem does not assert that an arbitrary upgrade keeps the bands.
+The direct callers remove only the discarded arguments or add the unused antecedent of the guarded condition.
+
 ## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
 
 `quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.

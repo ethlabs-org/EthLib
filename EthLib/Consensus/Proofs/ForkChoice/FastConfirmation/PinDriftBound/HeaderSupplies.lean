@@ -2451,8 +2451,6 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
       (Nat.le_trans aFork (fork_le_of_chainSteps pre0.chainSteps))
   have hyst : Hysteresis cc.state :=
     EthLib.Consensus.hysteresis_of_crossing_slot ok h.bands (.inl back) (by omega)
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok : Step config checks z cc).chainStep.fork_le
-        ccEarly) (by decide))
   -- the key is in the registry at the first state of the epoch of the charge
   have fixedC : getCurrentEpoch p.state ≤ activityFixedEpoch cc.state := by
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]

@@ -9,6 +9,14 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `updateHysteresisAt_of_advanceSlot` drops `fork < .pq`: an epoch-boundary slot establishes the update bands at every fork.
+- In Lean, `hysteresis_of_advanceSlot` drops `fork < .pq`: the update bands imply full hysteresis at every fork.
+- In Lean, `updateHysteresisAt_of_processSlots` drops `fork < .pq`: the last slot establishes the update bands at every fork.
+- In Lean, `hysteresis_of_processSlots` drops `fork < .pq`: slot processing to an epoch boundary establishes full hysteresis at every fork.
+- In Lean, `hysteresis_of_crossing_slot` drops `m.fork < .pq`, retaining its stable-fork and epoch-crossing premises.
+- In Lean, `hysteresis_of_run_slot` drops `middle.fork < .pq` and guards `unraised` by both a pre-PQ start and a PQ end; a PQ start needs no unraised-cap evidence.
+  These six declarations are in `Consensus/Proofs/Transition/EffectiveKept.lean`; callers remove the discarded arguments and supply the extra antecedent of `unraised` where needed.
+
 - In Lean, `computeCoreIndicesFrom_eq_updateCore` (`Consensus/Proofs/CoreUpdateEquivalence.lean`) shows that the core update of ring `pq-orbit` `4f23e3e64` keeps the same `core_entry_balance` and a core with the same members as the earlier entry loop `updateCore`, when the previous core has at most `CORE_SIZE` members, the stored sets repeat none and `CORE_SIZE` is not 0.
   `Run.attestingSetsNodup_of_lt` shows that the sets repeat no member on every run from before PQ.
   `upgradeAttestingSets_eq` shows that the upgrade, which ranks its core once, writes the sets of the earlier per-epoch ranking, and `computeUpgradeCore_spec` that the upgrade core has at most `CORE_SIZE` validators.
