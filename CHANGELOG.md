@@ -2200,6 +2200,15 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean and Python, the move of the payload timeliness window fails when the slot after the epoch it draws does not fit in 64 bits.
+  The spec's range of slots has that slot as its exclusive end.
+  This holds from Gloas (`processPtcWindow`, the epoch step `ptc_window`), so also at PQ.
+  Spec `process_ptc_window` fills the new epoch with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`, and computes that end in 64 bits.
+  Before, each slot was checked alone, so a drawn epoch whose last slot is 2^64 - 1 was accepted.
+  `processPtcWindow_eq` restates the new check, and `processPtcWindow_eq_error_of_end` (new) states the overflow when the slot after the drawn epoch is 2^64 or more.
+  `initializePtcWindow` keeps its check: spec `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot, so a last slot of 2^64 - 1 is accepted there.
+  The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_electra` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
+  Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

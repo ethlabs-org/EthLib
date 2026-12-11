@@ -392,9 +392,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The current epoch plus the seed lookahead, one and the length of the mixes fits in 64 bits.
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    -- The first slot of the epoch two past the seed lookahead is at most `2^64`.
+    -- The first slot of the epoch two past the seed lookahead is below `2^64`.
     (slotRoom : ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
-      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The validators plus the pending deposits are within the limit of the registry.
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- There is one balance, one flag set and one score per validator.
@@ -827,7 +827,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           omega
       _ ≤ ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
           preset.SLOTS_PER_EPOCH.toNat := Nat.mul_le_mul_right _ (by omega)
-      _ ≤ 2 ^ 64 := slotRoom
+      _ ≤ 2 ^ 64 := slotRoom.le
   -- The pending deposits move amounts from the queue to the balances or drop them.
   have load6 : registryLoad reset = registryLoad state := by
     rw [frame6, frame5]
@@ -1106,7 +1106,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         omega
       obtain ⟨moved, ok, same⟩ := processProposerLookahead_ok fulu
         (by rw [currentEpochSynced]; exact seedRoom) lookahead
-        (by rw [currentEpochSynced]; exact slotRoom)
+        (by rw [currentEpochSynced]; exact slotRoom.le)
         (by
           rw [currentEpochSynced]
           exact ⟨fewSynced, proposersEnd fulu synced (run_ok_iff.mpr syncedTrace)
@@ -1312,9 +1312,9 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- The current epoch plus the seed lookahead, one and the length of the mixes fits in 64 bits.
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    -- The first slot of the epoch two past the seed lookahead is at most `2^64`.
+    -- The first slot of the epoch two past the seed lookahead is below `2^64`.
     (slotRoom : ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
-      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The validators plus the pending deposits are within the limit of the registry.
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- There is one balance, one flag set and one score per validator.
@@ -1487,9 +1487,9 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- The current epoch plus the seed lookahead, one and the length of the mixes fits in 64 bits.
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    -- The first slot of the epoch two past the seed lookahead is at most `2^64`.
+    -- The first slot of the epoch two past the seed lookahead is below `2^64`.
     (slotRoom : ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
-      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The validators plus the pending deposits are within the limit of the registry.
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- There is one balance, one flag set and one score per validator.
