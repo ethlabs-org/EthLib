@@ -1647,10 +1647,7 @@ private theorem processSeatUpdates_cursorCarry {config : Config} {pq : .pq ≤ f
         have entrant := held.2.1.starts (by
           have member := List.mem_of_mem_drop newcomer
           rw [List.mem_filter] at member
-          have candidate : isSeatCandidate s pq pair.1 = true := by
-            have := List.mem_of_mem_take member.1
-            rw [List.mem_mergeSort, List.mem_filter] at this
-            exact this.2
+          have candidate : isSeatCandidate s pq pair.1 = true := isSeatCandidate_of_top member.1
           exact AttestingKept.starts_of_newcomer follow far candidate (by simpa using member.2))
         -- The displaced holder's first record ends after the epoch.
         have holder : ∀ k (h : k < (records u pq).length),
@@ -1707,10 +1704,11 @@ private theorem processSeatUpdates_cursorCarry {config : Config} {pq : .pq ≤ f
   have topLength : (getTopSeatCandidates config s pq).length ≤
       min config.MAX_ACTIVE_VALIDATORS.toNat s.validators.data.size := by
     unfold getTopSeatCandidates
-    simp only [List.length_take, List.length_mergeSort]
-    have := List.length_filter_le (isSeatCandidate s pq)
-      ((List.range s.validators.data.size).map (·.toUInt64))
-    simp only [List.length_map, List.length_range] at this
+    simp only [List.length_map, List.length_take, List.length_mergeSort]
+    have := List.length_filter_le
+      (fun entry : Validator × Nat => isSeatCandidate s pq entry.2.toUInt64)
+      s.validators.data.toList.zipIdx
+    simp only [List.length_zipIdx, Array.length_toList] at this
     omega
   have newcomersLength := List.length_filter_le (fun index =>
     !(getSeatHolders s pq).contains index) (getTopSeatCandidates config s pq)

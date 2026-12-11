@@ -3038,11 +3038,7 @@ private theorem processSeatUpdates {f : Fork} {s t : BeaconState preset f} {pq :
       ∀ v, getValidator a index = .ok v → v.exitEpoch = FAR_FUTURE_EPOCH := by
     intro v found
     have candidate : isSeatCandidate s pq index = true := by
-      unfold getTopSeatCandidates at member
-      dsimp only at member
-      have := List.mem_of_mem_take member
-      rw [List.mem_mergeSort, List.mem_filter] at this
-      exact this.2
+      exact isSeatCandidate_of_top member
     unfold isSeatCandidate at candidate
     split at candidate
     · cases candidate

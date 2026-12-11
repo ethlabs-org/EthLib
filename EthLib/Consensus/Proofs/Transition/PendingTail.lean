@@ -352,8 +352,7 @@ private theorem pendingTail_processSeatUpdates {config : Config} {pq : .pq ≤ f
     intro v found far
     obtain ⟨top, outside⟩ := List.mem_filter.mp member
     simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at outside
-    unfold getTopSeatCandidates at top
-    have candidate := (List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take top))).2
+    have candidate := isSeatCandidate_of_top top
     obtain ⟨u, read, uFar, uElig⟩ := unbooked _ v (getValidator_eq_ok_iff.mp found) far
     unfold isSeatCandidate at candidate
     rw [read] at candidate

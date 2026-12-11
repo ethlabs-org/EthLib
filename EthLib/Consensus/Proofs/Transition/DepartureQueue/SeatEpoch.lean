@@ -470,13 +470,14 @@ private theorem replaces_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ 
 
 /-- A seat holder outside the top seat candidates weighs at most each of them. -/
 private theorem holder_le_top {f : Fork} {pq : .pq ≤ f} {w : BeaconState preset f}
-    {index x : ValidatorIndex} {v : Validator}
+    {index x : ValidatorIndex} {v : Validator} (indexable : w.validators.data.size ≤ 2 ^ 64)
     (top : index ∈ getTopSeatCandidates config w pq) (notTop : x ∉ getTopSeatCandidates config w pq)
     (seated : hasSeat w pq x = true) (found : w.validators.data[x.toNat]? = some v)
     (far : v.exitEpoch = FAR_FUTURE_EPOCH) :
     effectiveAtIndex w x ≤ effectiveAtIndex w index := by
   by_cases candidate : isSeatCandidate w pq x = true
-  · exact effectiveAtIndex_le_of_top top (Array.getElem?_eq_some_iff.mp found).1 candidate notTop
+  · exact effectiveAtIndex_le_of_top indexable top (Array.getElem?_eq_some_iff.mp found).1 candidate
+      notTop
   · -- A holder that is not a candidate is below the activation balance, which the top reaches.
     have low : v.effectiveBalance < preset.MIN_ACTIVATION_BALANCE := by
       simp only [isSeatCandidate, found, far, beq_self_eq_true, seated, Bool.true_or,
@@ -597,7 +598,8 @@ private theorem seats_run {f : Fork} {electra : .pectra ≤ f} {pq : .pq ≤ f}
         · exact ⟨_, ‹_›⟩
       have same := keep.effectiveAtIndex uFound
       refine ⟨UInt64.le_trans (low _ ((holderIff _).mp heldIn).2)
-        (UInt64.le_trans (holder_le_top top notTop ((holderIff _).mp heldIn).2 found far) ?_),
+        (UInt64.le_trans
+          (holder_le_top indexable top notTop ((holderIff _).mp heldIn).2 found far) ?_),
         (same ▸ seat_le caps seatOk).trans (max_le (high p.1) (Nat.le_max_right _ _))⟩
       obtain ⟨wv, wOk, wLe⟩ := effectiveBalance_le_getSeatEffectiveBalance seatOk
       have atW : effectiveAtIndex x p.1 = wv.effectiveBalance := by

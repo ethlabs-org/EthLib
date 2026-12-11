@@ -47,17 +47,17 @@ def effectiveAtIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
 
 It orders by effective balance from the largest, then holders first, then the lowest index first.
 -/
-private def rankLe (effective : ValidatorIndex → Gwei) (holder : ValidatorIndex → Bool)
-    (i j : ValidatorIndex) : Bool :=
+private def rankLe {α : Type} (effective : α → Gwei) (holder : α → Bool)
+    (index : α → ValidatorIndex) (i j : α) : Bool :=
   if effective i != effective j then effective j < effective i
   else if holder i != holder j then holder i
-  else i ≤ j
+  else index i ≤ index j
 
-private theorem rankLe_iff {effective : ValidatorIndex → Gwei} {holder : ValidatorIndex → Bool}
-    {i j : ValidatorIndex} :
-    rankLe effective holder i j = true ↔ ((effective j).toNat < (effective i).toNat ∨
+private theorem rankLe_iff {α : Type} {effective : α → Gwei} {holder : α → Bool}
+    {index : α → ValidatorIndex} {i j : α} :
+    rankLe effective holder index i j = true ↔ ((effective j).toNat < (effective i).toNat ∨
       (effective i).toNat = (effective j).toNat ∧ (holder i = true ∧ holder j = false ∨
-        holder i = holder j ∧ i.toNat ≤ j.toNat)) := by
+        holder i = holder j ∧ (index i).toNat ≤ (index j).toNat)) := by
   unfold rankLe
   by_cases e : (effective i).toNat = (effective j).toNat
   · have e' : effective i = effective j := UInt64.toNat_inj.mp e
@@ -65,54 +65,86 @@ private theorem rankLe_iff {effective : ValidatorIndex → Gwei} {holder : Valid
   · have e' : effective i ≠ effective j := fun h => e (congrArg _ h)
     simp [e', e, UInt64.lt_iff_toNat_lt]
 
-private theorem rankLe_trans {effective : ValidatorIndex → Gwei} {holder : ValidatorIndex → Bool}
-    (a b c : ValidatorIndex) (one : rankLe effective holder a b = true)
-    (two : rankLe effective holder b c = true) : rankLe effective holder a c = true := by
+private theorem rankLe_trans {α : Type} {effective : α → Gwei} {holder : α → Bool}
+    {index : α → ValidatorIndex} (a b c : α) (one : rankLe effective holder index a b = true)
+    (two : rankLe effective holder index b c = true) :
+    rankLe effective holder index a c = true := by
   rw [rankLe_iff] at one two ⊢
   cases ha : holder a <;> cases hb : holder b <;> cases hc : holder c <;>
     simp only [ha, hb, hc, Bool.true_eq_false, Bool.false_eq_true, false_and, and_false,
       true_and, and_true, false_or, or_false] at one two ⊢ <;> omega
 
-private theorem rankLe_total {effective : ValidatorIndex → Gwei} {holder : ValidatorIndex → Bool}
-    (a b : ValidatorIndex) :
-    (rankLe effective holder a b || rankLe effective holder b a) = true := by
+private theorem rankLe_total {α : Type} {effective : α → Gwei} {holder : α → Bool}
+    {index : α → ValidatorIndex} (a b : α) :
+    (rankLe effective holder index a b || rankLe effective holder index b a) = true := by
   rw [Bool.or_eq_true, rankLe_iff, rankLe_iff]
   cases ha : holder a <;> cases hb : holder b <;> simp <;> omega
 
-/-- The top seat candidates are a prefix of the seat candidates in the order of `rankLe`. -/
+/-- The top seat candidates are a prefix of the seat candidates in the order of `rankLe`.
+
+Each candidate is a validator of the registry with its position. -/
 private theorem getTopSeatCandidates_eq {pq : .pq ≤ fork} (state : BeaconState preset fork) :
     ∃ seats, getTopSeatCandidates config state pq =
-      ((((List.range state.validators.data.size).map (·.toUInt64)).filter
-        (isSeatCandidate state pq)).mergeSort
-          (rankLe (effectiveAtIndex state) (getSeatHolders state pq).contains)).take seats :=
+      (((state.validators.data.toList.zipIdx.filter fun entry =>
+        isSeatCandidate state pq entry.2.toUInt64).mergeSort
+          (rankLe (·.1.effectiveBalance) ((getSeatHolders state pq).contains ·.2.toUInt64)
+            (·.2.toUInt64))).take seats).map (·.2.toUInt64) :=
   ⟨_, rfl⟩
 
-/-- A seat candidate outside the top set has at most the effective balance of each top member. -/
+/-- A seat candidate outside the top set has at most the effective balance of each top member.
+
+The registry has at most `2 ^ 64` validators, so each position is an index. -/
 theorem effectiveAtIndex_le_of_top {pq : .pq ≤ fork} {state : BeaconState preset fork}
-    {a b : ValidatorIndex} (top : a ∈ getTopSeatCandidates config state pq)
+    {a b : ValidatorIndex} (indexable : state.validators.data.size ≤ 2 ^ 64)
+    (top : a ∈ getTopSeatCandidates config state pq)
     (inside : b.toNat < state.validators.data.size)
     (candidate : isSeatCandidate state pq b = true)
     (outside : b ∉ getTopSeatCandidates config state pq) :
     effectiveAtIndex state b ≤ effectiveAtIndex state a := by
   obtain ⟨seats, eq⟩ := getTopSeatCandidates_eq (config := config) (pq := pq) state
   rw [eq] at top outside
-  set ranked := (((List.range state.validators.data.size).map (·.toUInt64)).filter
-    (isSeatCandidate state pq)).mergeSort
-      (rankLe (effectiveAtIndex state) (getSeatHolders state pq).contains)
-  have inRanked : b ∈ ranked := by
-    refine (List.mergeSort_perm _ _).mem_iff.mpr (List.mem_filter.mpr ⟨?_, candidate⟩)
-    exact List.mem_map.mpr ⟨b.toNat, List.mem_range.mpr inside, by simp⟩
-  have dropped : b ∈ ranked.drop seats := by
+  set ranked := (state.validators.data.toList.zipIdx.filter fun entry =>
+        isSeatCandidate state pq entry.2.toUInt64).mergeSort
+          (rankLe (·.1.effectiveBalance) ((getSeatHolders state pq).contains ·.2.toUInt64)
+            (·.2.toUInt64))
+  obtain ⟨⟨va, na⟩, takenA, sameA⟩ := List.mem_map.mp top
+  -- The entry of `b` is a candidate that the top set leaves out.
+  have bRead : state.validators.data[b.toNat]? = some state.validators.data[b.toNat] :=
+    Array.getElem?_eq_getElem inside
+  let entryB : Validator × Nat := (state.validators.data[b.toNat], b.toNat)
+  have bIdx : b.toNat.toUInt64 = b := by simp
+  have inRanked : entryB ∈ ranked := by
+    refine (List.mergeSort_perm _ _).mem_iff.mpr (List.mem_filter.mpr ⟨?_, ?_⟩)
+    · rw [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList]
+      exact bRead
+    · simpa [entryB, bIdx] using candidate
+  have dropped : entryB ∈ ranked.drop seats := by
     rw [← List.take_append_drop seats ranked] at inRanked
-    exact (List.mem_append.mp inRanked).resolve_left outside
-  have sorted := List.pairwise_mergeSort (le := rankLe (effectiveAtIndex state)
-    (getSeatHolders state pq).contains) rankLe_trans rankLe_total
-    (((List.range state.validators.data.size).map (·.toUInt64)).filter (isSeatCandidate state pq))
+    refine (List.mem_append.mp inRanked).resolve_left fun taken => outside ?_
+    exact List.mem_map.mpr ⟨entryB, taken, bIdx⟩
+  have sorted := List.pairwise_mergeSort (le := rankLe (·.1.effectiveBalance)
+    ((getSeatHolders state pq).contains ·.2.toUInt64) (·.2.toUInt64)) rankLe_trans rankLe_total
+    (state.validators.data.toList.zipIdx.filter fun entry =>
+      isSeatCandidate state pq entry.2.toUInt64)
   change List.Pairwise _ ranked at sorted
   rw [← List.take_append_drop seats ranked] at sorted
-  have ordered := (List.pairwise_append.mp sorted).2.2 a top b dropped
+  have ordered := (List.pairwise_append.mp sorted).2.2 _ takenA _ dropped
   rw [rankLe_iff] at ordered
-  rw [UInt64.le_iff_toNat_le]
+  -- Read both effective balances from the registry.
+  have aMem := (List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take takenA))).1
+  rw [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] at aMem
+  have aInside := (Array.getElem?_eq_some_iff.mp aMem).1
+  have aNat : a.toNat = na := by
+    rw [← sameA]
+    simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat']
+    exact Nat.mod_eq_of_lt (by omega)
+  have aEff : effectiveAtIndex state a = va.effectiveBalance := by
+    simp only [effectiveAtIndex, aNat]
+    simp only [aMem, Option.map_some, Option.getD_some]
+  have bEff : effectiveAtIndex state b = state.validators.data[b.toNat].effectiveBalance := by
+    simp only [effectiveAtIndex, bRead, Option.map_some, Option.getD_some]
+  rw [aEff, bEff, UInt64.le_iff_toNat_le]
+  simp only [entryB] at ordered
   omega
 
 /-! ## Effective balances across the seat writes -/
@@ -159,6 +191,7 @@ theorem processSeatUpdates_of_booked
       effectiveAtIndex s replaced ≤ effectiveBalance →
       replaceAttestingValidator config s pq replaced index effectiveBalance = .ok t → R s t)
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (indexable : state.validators.data.size ≤ 2 ^ 64)
     (computed : processSeatUpdates config state pq = .ok after) :
     R state after := by
   unfold processSeatUpdates at computed
@@ -215,7 +248,7 @@ theorem processSeatUpdates_of_booked
     refine UInt64.le_trans ?_ (atW ▸ wLe)
     have indexCandidate := isSeatCandidate_of_top top
     by_cases candidate : isSeatCandidate state pq x = true
-    · exact effectiveAtIndex_le_of_top top (Array.getElem?_eq_some_iff.mp found).1
+    · exact effectiveAtIndex_le_of_top indexable top (Array.getElem?_eq_some_iff.mp found).1
         candidate notTop'
     · -- A holder that is not a candidate is below the activation balance, which the top reaches.
       have low : v.effectiveBalance < preset.MIN_ACTIVATION_BALANCE := by

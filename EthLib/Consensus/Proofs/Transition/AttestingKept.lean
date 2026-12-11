@@ -474,10 +474,7 @@ theorem agree_processSeatUpdates {s t : BeaconState preset fork} {pq : .pq ≤ f
   have entrant := held.2.starts (by
     have member := List.mem_of_mem_drop newcomer
     rw [List.mem_filter] at member
-    have candidate : isSeatCandidate s pq pair.1 = true := by
-      have := List.mem_of_mem_take member.1
-      rw [List.mem_mergeSort, List.mem_filter] at this
-      exact this.2
+    have candidate : isSeatCandidate s pq pair.1 = true := isSeatCandidate_of_top member.1
     exact starts_of_newcomer follow far candidate (by simpa using member.2))
   -- The displaced holder's first record ends after the epoch.
   have holder : ∀ k (h : k < (records u pq).length),

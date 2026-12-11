@@ -503,23 +503,12 @@ private theorem newcomers_nodup {config : Config} {u : BeaconState preset fork} 
     (indexable : u.validators.data.size ≤ 2 ^ 64) :
     (newcomers config u pq).Nodup ∧
       ∀ n ∈ newcomers config u pq, n.toNat < u.validators.data.size := by
-  unfold newcomers getTopSeatCandidates
-  dsimp only
-  refine ⟨List.Nodup.filter _ (List.Nodup.sublist (List.take_sublist _ _) ?_), fun n member => ?_⟩
-  · refine (List.mergeSort_perm _ _).nodup_iff.mpr (List.Nodup.filter _ ?_)
-    refine List.Nodup.map_on (fun i hi j hj same => ?_) List.nodup_range
-    have hi' := List.mem_range.mp hi
-    have hj' := List.mem_range.mp hj
-    have := congrArg UInt64.toNat same
-    simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : j < 2 ^ 64)] at this
-    exact this
-  · have := List.mem_of_mem_take (List.mem_filter.mp member).1
-    rw [List.mem_mergeSort, List.mem_filter, List.mem_map] at this
-    obtain ⟨⟨i, hi, rfl⟩, -⟩ := this
-    have hi' := List.mem_range.mp hi
-    simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : i < 2 ^ 64)]
-    exact hi'
+  refine ⟨(getTopSeatCandidates_nodup indexable).filter _, fun n member => ?_⟩
+  obtain ⟨⟨validator, position⟩, inZip, rfl, -⟩ :=
+    mem_getTopSeatCandidates (List.mem_filter.mp member).1
+  have hi' : position < u.validators.data.size := by simpa using (List.mem_zipIdx' inZip).1
+  simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : position < 2 ^ 64)]
+  exact hi'
 
 /-- When the records follow activation, a newcomer has no record. -/
 private theorem newcomers_fresh {config : Config} {u : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -537,12 +526,7 @@ private theorem newcomers_fresh {config : Config} {u : BeaconState preset fork} 
     have holder : hasSeat u pq n = true → n ∈ getSeatHolders u pq := fun seat => by
       unfold getSeatHolders
       exact List.mem_filter.mpr ⟨inIdx, seat⟩
-    have cand : isSeatCandidate u pq n = true := by
-      unfold getTopSeatCandidates at top
-      dsimp only at top
-      have := List.mem_of_mem_take top
-      rw [List.mem_mergeSort, List.mem_filter] at this
-      exact this.2
+    have cand : isSeatCandidate u pq n = true := isSeatCandidate_of_top top
     unfold isSeatCandidate at cand
     split at cand
     · simp at cand
@@ -1124,7 +1108,9 @@ theorem seatPass_total_of_pq {config : Config}
     refine Nat.le_min.mpr ⟨?_, ?_⟩
     · unfold newcomers getTopSeatCandidates
       dsimp only
-      exact (List.length_filter_le _ _).trans ((List.length_take_le _ _).trans (Nat.sub_le _ _))
+      refine (List.length_filter_le _ _).trans ?_
+      rw [List.length_map]
+      exact (List.length_take_le _ _).trans (Nat.sub_le _ _)
     · rw [← size1]
       have := (List.subperm_of_subset nodupNat (fun x m => by
         obtain ⟨i, mi, rfl⟩ := List.mem_map.mp m

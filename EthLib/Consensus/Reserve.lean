@@ -102,20 +102,23 @@ They rank by effective balance, largest first, then holders before newcomers, th
 def getTopSeatCandidates (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork) :
     List ValidatorIndex :=
   let holders := getSeatHolders state pq
-  let effective (index : ValidatorIndex) : Gwei :=
-    (state.validators.data[index.toNat]?.map (·.effectiveBalance)).getD 0
   -- An exiting holder keeps its seat until its exit epoch.
-  let exiting := holders.countP fun index =>
-    (state.validators.data[index.toNat]?.map (·.exitEpoch != FAR_FUTURE_EPOCH)).getD false
+  --
+  -- A holder is in the registry, since `hasSeat` reads its validator.
+  let exiting := (holders.filterMap fun index => state.validators.data[index.toNat]?).countP
+    (·.exitEpoch != FAR_FUTURE_EPOCH)
   let seats := config.MAX_ACTIVE_VALIDATORS.toNat - min exiting config.MAX_ACTIVE_VALIDATORS.toNat
-  let candidates := ((List.range state.validators.data.size).map (·.toUInt64)).filter
-    (isSeatCandidate state pq)
+  -- The candidates, each with its validator, in the order of the registry.
+  let candidates := state.validators.data.toList.zipIdx.filter fun (_, position) =>
+    isSeatCandidate state pq position.toUInt64
   -- The spec sorts by `MAX_EFFECTIVE_BALANCE_PQ - b`, which orders by `b` from the largest.
-  let ranked := candidates.mergeSort fun i j =>
-    if effective i != effective j then effective j < effective i
-    else if holders.contains i != holders.contains j then holders.contains i
-    else i ≤ j
-  ranked.take seats
+  let ranked := candidates.mergeSort fun (one, i) (other, j) =>
+    if one.effectiveBalance != other.effectiveBalance then
+      other.effectiveBalance < one.effectiveBalance
+    else if holders.contains i.toUInt64 != holders.contains j.toUInt64 then
+      holders.contains i.toUInt64
+    else i.toUInt64 ≤ j.toUInt64
+  (ranked.take seats).map (·.2.toUInt64)
 
 /-- The body of PQ `get_effective_balance_cap`, at spec [03c95d358], for a validator already read.
 

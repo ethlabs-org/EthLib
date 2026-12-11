@@ -924,25 +924,42 @@ theorem getTopSeatCandidates_nodup {config : Config} {u : BeaconState preset for
     (getTopSeatCandidates config u pq).Nodup := by
   unfold getTopSeatCandidates
   dsimp only
-  refine List.Nodup.sublist (List.take_sublist _ _) ?_
-  refine (List.mergeSort_perm _ _).nodup_iff.mpr (List.Nodup.filter _ ?_)
-  refine List.Nodup.map_on (fun i hi j hj same => ?_) List.nodup_range
-  have hi' := List.mem_range.mp hi
-  have hj' := List.mem_range.mp hj
-  have := congrArg UInt64.toNat same
-  simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : i < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : j < 2 ^ 64)] at this
-  exact this
+  have base : (u.validators.data.toList.zipIdx.map (·.2.toUInt64)).Nodup := by
+    have mapped : u.validators.data.toList.zipIdx.map (·.2.toUInt64) =
+        (u.validators.data.toList.zipIdx.map (·.2)).map Nat.toUInt64 := by
+      rw [List.map_map]; rfl
+    rw [mapped, List.zipIdx_map_snd]
+    refine List.Nodup.map_on (fun i hi j hj same => ?_) List.nodup_range'
+    have hi' := List.mem_range'_1.mp hi
+    have hj' := List.mem_range'_1.mp hj
+    have := congrArg UInt64.toNat same
+    simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat'] at this
+    simp only [Array.length_toList] at hi' hj'
+    rwa [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64), Nat.mod_eq_of_lt (by omega : j < 2 ^ 64)] at this
+  have filtered := List.Nodup.sublist
+    ((List.filter_sublist (p := fun x : Validator × Nat => isSeatCandidate u pq x.2.toUInt64)
+      (l := u.validators.data.toList.zipIdx)).map (·.2.toUInt64)) base
+  refine List.Nodup.sublist ((List.take_sublist _ _).map (fun x : Validator × Nat => x.2.toUInt64))
+    (((List.mergeSort_perm _ _).map (fun x : Validator × Nat => x.2.toUInt64)).nodup_iff.mpr
+      filtered)
+
+/-- A top seat candidate is a position of the registry, and a seat candidate. -/
+theorem mem_getTopSeatCandidates {config : Config} {u : BeaconState preset fork}
+    {pq : .pq ≤ fork} {n : ValidatorIndex} (top : n ∈ getTopSeatCandidates config u pq) :
+    ∃ entry ∈ u.validators.data.toList.zipIdx,
+      entry.2.toUInt64 = n ∧ isSeatCandidate u pq n = true := by
+  unfold getTopSeatCandidates at top
+  dsimp only at top
+  obtain ⟨entry, taken, same⟩ := List.mem_map.mp top
+  have := List.mem_of_mem_take taken
+  rw [List.mem_mergeSort, List.mem_filter] at this
+  exact ⟨entry, this.1, same, same ▸ this.2⟩
 
 /-- A top seat candidate is a seat candidate. -/
 theorem isSeatCandidate_of_top {config : Config} {u : BeaconState preset fork}
     {pq : .pq ≤ fork} {n : ValidatorIndex} (top : n ∈ getTopSeatCandidates config u pq) :
-    isSeatCandidate u pq n = true := by
-  unfold getTopSeatCandidates at top
-  dsimp only at top
-  have := List.mem_of_mem_take top
-  rw [List.mem_mergeSort, List.mem_filter] at this
-  exact this.2
+    isSeatCandidate u pq n = true :=
+  (mem_getTopSeatCandidates top).choose_spec.2.2
 
 /-- The seat updates keep the records unique and following activation, ceiling-free. -/
 theorem processSeatUpdates_follow {config : Config} {u t : BeaconState preset fork}

@@ -417,10 +417,7 @@ private theorem seatWritten_moveToAttestingSet {pq : .pq ≤ fork} {u s t : Beac
 private theorem candidate_of_top {pq : .pq ≤ fork} {u : BeaconState preset fork}
     {index : ValidatorIndex} (member : index ∈ getTopSeatCandidates config u pq) :
     isSeatCandidate u pq index = true := by
-  unfold getTopSeatCandidates at member
-  have := List.mem_of_mem_take member
-  rw [List.mem_mergeSort] at this
-  exact (List.mem_filter.mp this).2
+  exact isSeatCandidate_of_top member
 
 /-- From PQ, each write of the seat updates books a seat candidate whose activation epoch was
 `FAR_FUTURE_EPOCH`, past the seed lookahead. -/

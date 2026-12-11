@@ -1083,8 +1083,7 @@ private theorem processSeatUpdates (pq : .pq ≤ fork)
     obtain ⟨top, outside⟩ := List.mem_filter.mp member
     simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at outside
     refine ⟨?_, outside⟩
-    unfold getTopSeatCandidates at top
-    exact (List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_mem_take top))).2
+    exact isSeatCandidate_of_top top
   let P := fun mid : BeaconState preset fork => Kept config state mid ∧ Unbooked state mid
   have unbookedRefl : Unbooked state state :=
     fun _ v read far => ⟨v, read, far, rfl, rfl⟩
