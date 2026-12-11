@@ -2976,6 +2976,12 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, `getLcExecutionRoot_payloadHeaderRoot` (`Consensus/Proofs/LightClient/Execution.lean`) drops the premise `full` that the header is not the empty one (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  From Gloas, a valid header at a slot from Capella and before Gloas is never the empty header: the empty header's zero block hash does not climb by its zero branch to its zero body root, at the Capella or the Deneb index.
+  The kernel checks both climbs, 17 SHA-256 steps.
+
+  Migration: drop the `full` argument.
+
 - In Lean, `DirectSafety.verifyCalls` (`Consensus/Proofs/DirectSafety/Signatures.lean`) now holds the calls that `DirectSafety.headerCall` (new, same file) gives for the two headers of its accepted checks, so the reads of a header call are written once (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `DirectSafety.headerCall_eq_some_iff` (new, same file) gives the old form: the domain and the signing root compute, and the call holds the key, the root and the signature.
   So the set is the same, but a proof that builds or takes apart a member with the old anonymous constructor now goes through that lemma.

@@ -6614,7 +6614,7 @@ The slice has the 5 nodes before them from Deneb, and the 4 before them before D
 These two are rewrite lemmas.
 
 `getLcExecutionRoot_payloadHeaderRoot` (`Consensus/Proofs/LightClient/Execution.lean`) binds the rebuilt root to the payload of a body.
-Take a valid header from Gloas at a slot from Capella and before Gloas, other than the empty header, and a body from Capella to Fulu whose root is the body root of the header.
+Take a valid header from Gloas at a slot from Capella and before Gloas, and a body from Capella to Fulu whose root is the body root of the header.
 Then the rebuilt execution root is the root of the header of the payload of that body.
 Otherwise a search over the climbs of the last four nodes of the two branches, from node 25 to the body root, names a SHA-256 collision.
 The proof splits the block hash branch that the header check verifies: its front climbs from the block hash to node 25.
@@ -6623,12 +6623,11 @@ The rebuild reads the front by the index of the block hash in the payload header
 These are the steps of `get_lc_execution_root` in the Gloas light client sync protocol for a slot before Gloas, and of the block hash check of `is_valid_light_client_header`.
 The body need not be of the fork of the slot: the bound is at node 25, the same from Capella to Fulu.
 
-The theorem takes the premise that the header is not the empty header, for which the rebuild returns the root of the empty payload header whatever the body.
-The other premises should imply it, by the argument below, which no theorem states.
-The empty header has slot zero, so the premise that the slot is from Capella rules it out when `CAPELLA_FORK_EPOCH` is above zero, as in `Config.mainnet`.
-When Capella starts at genesis, the header check rules it out: the zero block hash would climb by all-zero nodes to the zero body root, through 8 nodes at the Capella index and 9 at the Deneb index.
-That climb ends at the root of a zero subtree of depth 8 or 9, and neither of these roots is zero.
-That last fact is a computation of 9 SHA-256 steps, which no theorem in the library states, so the theorem keeps the premise.
+For the empty header the rebuild returns the root of the empty payload header, whatever the body, but such a valid header is never the empty one.
+The empty header has a zero block hash, zero branch nodes and a zero body root.
+The header check climbs that block hash by 8 of those nodes at the Capella index, or by 9 at the Deneb index.
+Each level hashes the node with a zero node, on the side that the bit of the index names, and neither climb ends at the zero body root.
+The kernel checks both climbs, 17 SHA-256 steps that add about 29 seconds to the build.
 
 No theorem proves the converse: that a header whose rebuilt root is the root of the payload header of a body is valid, or that its block hash is that of the payload.
 The other fields of the header, and the nodes of the branch in front of the climb, which the check requires to be zero, are not read.

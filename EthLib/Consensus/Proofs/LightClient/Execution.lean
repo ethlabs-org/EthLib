@@ -1044,23 +1044,79 @@ private theorem executionBranch_length_of_gloas (gloas : .glamsterdam ≤ fork)
 omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
   [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat]
   [NeZero preset.INCLUSION_LIST_COMMITTEE_SIZE.toNat] in
+/-- From Gloas, a valid header at a slot from Capella and before Gloas is not the empty header.
+
+The zero block hash of the empty header does not climb by its zero branch to its zero body root. -/
+private theorem sameSszValue_empty_of_valid {config : Config} (gloas : .glamsterdam ≤ fork)
+    {header : LightClientHeader preset fork}
+    (valid : isValidLightClientHeader config header = .ok true)
+    (earlier : computeEpochAtSlot preset header.beacon.slot < config.GLOAS_FORK_EPOCH)
+    (started : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot) :
+    sameSszValue header (LightClientHeader.empty preset fork) = false := by
+  cases same : sameSszValue header (LightClientHeader.empty preset fork) with
+  | false => rfl
+  | true =>
+    exfalso
+    have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
+    have late : ¬fork < Fork.glamsterdam := Nat.not_lt_of_le gloas
+    -- The same SSZ value as the empty header has a zero body root, block hash and branch.
+    unfold sameSszValue at same
+    rw [beq_iff_eq] at same
+    simp [SszType.toValue, SszFields.toValues, LightClientHeader.empty, gloas, capella,
+      late] at same
+    obtain ⟨⟨-, -, -, -, bodyZero⟩, hashZero, branchValues⟩ := same
+    have length := executionBranch_length_of_gloas gloas header
+    have branchZero : (header.executionBranch (Nat.le_trans (by decide) gloas)).toList =
+        List.replicate 11 ZERO_HASH := by
+      refine List.eq_replicate_iff.mpr ⟨length, fun node member => ?_⟩
+      have mapped := congrArg (fun values => (Value.bytes ⟨node.toArray⟩) ∈ values) branchValues
+      simp only [List.mem_map, List.mem_replicate, eq_iff_iff] at mapped
+      obtain ⟨-, same⟩ := mapped.mp ⟨node, member, rfl⟩
+      simpa [Vector.toArray_inj] using same
+    have notGloas : ¬ config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot :=
+      UInt64.not_le.mpr earlier
+    have climbs := isValidLightClientHeader_blockHashBranch gloas valid (.inr (.inr started))
+    simp only [executionBlockHashGindexAtSlot, notGloas, ↓reduceIte] at climbs
+    rw [hashZero, branchZero, bodyZero] at climbs
+    -- A zero block hash with 11 zero nodes climbs to no zero root, at the Deneb or Capella index.
+    --
+    -- The kernel hashes the 9 levels of the Deneb index and the 8 of the Capella index.
+    by_cases deneb : config.DENEB_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot
+    · simp only [deneb, ↓reduceIte] at climbs
+      have climbsNot : (isValidNormalizedMerkleBranch ZERO_HASH (List.replicate 11 ZERO_HASH)
+          EXECUTION_BLOCK_HASH_GINDEX_DENEB ZERO_HASH).toOption = some false := by
+        unfold ZERO_HASH EXECUTION_BLOCK_HASH_GINDEX_DENEB
+        decide +kernel
+      rw [climbs] at climbsNot
+      cases climbsNot
+    · simp only [deneb, ↓reduceIte] at climbs
+      have climbsNot : (isValidNormalizedMerkleBranch ZERO_HASH (List.replicate 11 ZERO_HASH)
+          EXECUTION_BLOCK_HASH_GINDEX ZERO_HASH).toOption = some false := by
+        unfold ZERO_HASH EXECUTION_BLOCK_HASH_GINDEX
+        decide +kernel
+      rw [climbs] at climbsNot
+      cases climbsNot
+
+omit [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+  [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] [NeZero preset.PTC_SIZE.toNat]
+  [NeZero preset.INCLUSION_LIST_COMMITTEE_SIZE.toNat] in
 /-- From Gloas, the rebuilt execution root of a valid header climbs to its body root from node 25.
 
-The header is not the empty one, and its slot is from Capella and before Gloas.
+Its slot is from Capella and before Gloas.
 
 The climb is by the last four nodes of the branch. -/
 private theorem getLcExecutionRoot_climbs {config : Config} (gloas : .glamsterdam ≤ fork)
     {header : LightClientHeader preset fork}
     (valid : isValidLightClientHeader config header = .ok true)
     (earlier : computeEpochAtSlot preset header.beacon.slot < config.GLOAS_FORK_EPOCH)
-    (started : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot)
-    (full : sameSszValue header (LightClientHeader.empty preset fork) = false) :
+    (started : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot) :
     ∃ leaf, getLcExecutionRoot config header = .ok leaf ∧
       isValidNormalizedMerkleBranch leaf
         ((header.executionBranch (Nat.le_trans (by decide) gloas)).toList.drop
           ((header.executionBranch (Nat.le_trans (by decide) gloas)).toList.length -
             Nat.log2 EXECUTION_PAYLOAD_GINDEX))
         EXECUTION_PAYLOAD_GINDEX header.beacon.bodyRoot = .ok true := by
+  have full := sameSszValue_empty_of_valid gloas valid earlier started
   set branch := (header.executionBranch (Nat.le_trans (by decide) gloas)).toList
   set blockHash := header.executionBlockHash gloas
   have notGloas : ¬ config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot :=
@@ -1152,8 +1208,6 @@ private theorem getLcExecutionRoot_climbs {config : Config} (gloas : .glamsterda
 
 /-- From Gloas, a valid header of a block from Capella to Fulu rebuilds the root of its payload.
 
-The header is not the empty one.
-
 Take a body from Capella to Fulu whose root is the body root, with the header of its payload.
 
 The rebuilt execution root is the root of that payload header, or a search names a collision. -/
@@ -1162,10 +1216,6 @@ theorem getLcExecutionRoot_payloadHeaderRoot {config : Config} (gloas : .glamste
     (valid : isValidLightClientHeader config header = .ok true)
     (earlier : computeEpochAtSlot preset header.beacon.slot < config.GLOAS_FORK_EPOCH)
     (started : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot)
-    -- The rebuilt root of the empty header ignores the body.
-    --
-    -- The other premises should rule it out, but no theorem shows it.
-    (full : sameSszValue header (LightClientHeader.empty preset fork) = false)
     {bodyFork : Fork} (bodyCapella : .shapella ≤ bodyFork) (bodyBefore : bodyFork < .glamsterdam)
     (body : BeaconBlockBody preset bodyFork)
     (rooted : SszType.hashTreeRoot body = .ok header.beacon.bodyRoot)
@@ -1185,7 +1235,7 @@ theorem getLcExecutionRoot_payloadHeaderRoot {config : Config} (gloas : .glamste
               fun node => ⟨node.toArray⟩) = some (a, b) ∧
         MessageCollision a b) := by
   -- The rebuilt root climbs from node 25 to the body root.
-  obtain ⟨leaf, rebuilt, climbs⟩ := getLcExecutionRoot_climbs gloas valid earlier started full
+  obtain ⟨leaf, rebuilt, climbs⟩ := getLcExecutionRoot_climbs gloas valid earlier started
   -- Node 25 of the body is the root of its payload, which is the root of the payload header.
   obtain ⟨payloadRoot, payloadRooted⟩ := SszType.hashTreeRoot_total
     (ExecutionPayload.sized_of_lt bodyBefore
