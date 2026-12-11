@@ -2212,6 +2212,9 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Execution.windowMarginDriftNear_of_runDriftReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) drops its premise `voterReads`.
+  From PQ the proposer score of the receiver's justified state, which the proof already reads, gives the read of that state's voters.
+  Migration: remove the `voterReads` argument.
 - In Lean, from PQ the attesting-set update follows ring `pq-orbit` `fcf6be687` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
   `computeUpgradeAttestingSetWith` stores the upgrade core unfiltered; `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` take `getCurrentEpoch p ≤ epoch`; `mem_getAttestingCandidates` moves to `Consensus/Proofs/AttestingSetUpdate.lean`.
   `processAttestingSetUpdate` calls `computeCoreIndicesAndUpdateChurn` (`compute_core_indices_and_update_churn`, a ranked cut and an entry walk) and `computeOrbitIndices` (renamed from `computeOrbit`); `upgradeAttestingSets` ranks the upgrade core once (`computeUpgradeCore`).
