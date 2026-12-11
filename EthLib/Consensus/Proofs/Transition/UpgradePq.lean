@@ -4,6 +4,7 @@ public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Mutators
 import Std.Data.TreeSet.Lemmas
+import Std.Data.TreeMap.Lemmas
 
 /-!
 # Validators at the Heze to PQ boundary
@@ -21,6 +22,28 @@ their payments and withdrawals follow `computeBuilders` and its two companions.
 namespace EthLib.Consensus
 
 open Base Uint64
+
+/-- The dictionary of `compute_validators` holds, at each index, the data of its last registration.
+-/
+theorem upgradePqDataMap_getElem? (pre : BeaconState preset .hegota) (index : Nat) :
+    (upgradePqDataMap pre)[index]? = upgradePqData pre index := by
+  unfold upgradePqDataMap upgradePqData
+  rw [Array.findRev?_eq_find?_reverse, ← Array.find?_toList, Array.toList_reverse]
+  -- Each insertion overwrites the data of its index, so the last registration of it is read.
+  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (Vector UInt8 72)),
+      (l.foldl (fun data r => data.insert r.validatorIndex.toNat r.pqData) m)[index]? =
+        ((l.reverse.find? (·.validatorIndex.toNat == index)).map (·.pqData)).or m[index]? by
+    simpa [← Array.foldl_toList] using step (upgradeValidatorRegistrations pre).toList {}
+  intro l
+  induction l with
+  | nil => intro m; simp
+  | cons r rest ih =>
+    intro m
+    rw [List.foldl_cons, ih, List.reverse_cons, List.find?_append]
+    by_cases hit : r.validatorIndex.toNat = index
+    · cases found : rest.reverse.find? (·.validatorIndex.toNat == index) <;> simp [hit]
+    · cases found : rest.reverse.find? (·.validatorIndex.toNat == index) <;>
+        simp [Std.TreeMap.getElem?_insert, hit]
 
 /-- Each index of the old registry maps to the validator assigned that index's role.
 
@@ -41,7 +64,8 @@ theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array V
   split at atIndex
   · cases atIndex
   · rename_i w computed
-    exact ⟨w, by simpa using computed, by simpa using (Except.ok.inj atIndex).symm⟩
+    exact ⟨w, by simpa using computed,
+      by simpa [upgradePqDataMap_getElem?] using (Except.ok.inj atIndex).symm⟩
 
 /-- The keys are the only fields that `upgradePqKeys` writes. -/
 @[simp] theorem upgradePqKeys_withdrawalCredentials (data : Option (Vector UInt8 72))
@@ -861,11 +885,13 @@ theorem upgradeToPqMerged_pubkey {config : Config} {pre : BeaconState preset .he
 It is the 48-byte key of the validator at that index after the upgrade, which the spec reads. -/
 theorem upgradeToPqMerged_pendingKey {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) {i : Nat}
-    (inPre : i < pre.validators.data.size) (inside : i < post.validators.data.size) :
+    (inPre : i < pre.validators.data.size) :
     (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]).pubkey =
-      post.validators.data[i].pubkey := by
-  obtain ⟨-, each⟩ := computeValidators_spec (upgradeToPqMerged_validators ok)
-  obtain ⟨w, computed, eq⟩ := each i inPre inside
+      -- The upgrade keeps the size of the registry, so `i` is in range after it too.
+      (post.validators.data[i]'((computeValidators_spec (upgradeToPqMerged_validators ok)).1 ▸
+        inPre)).pubkey := by
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPqMerged_validators ok)
+  obtain ⟨w, computed, eq⟩ := each i inPre (size ▸ inPre)
   rw [eq, upgradePqValidator_eq computed]
   -- The epochs change, and the keys read only the BLS key.
   split <;> rfl

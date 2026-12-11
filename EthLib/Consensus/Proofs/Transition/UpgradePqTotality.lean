@@ -49,7 +49,8 @@ theorem computeValidators_exists_ok_iff {delay : Epoch}
     rintro ⟨v, i⟩ mem
     obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp (Array.mk_mem_zipIdx_iff_getElem?.mp mem)
     obtain ⟨w, role⟩ := upgradePqValidator_exists_ok_iff.mpr (fits i hi)
-    exact ⟨upgradePqKeys (upgradePqData pre i) w, by simp only [role, Functor.map, Except.map]⟩
+    exact ⟨upgradePqKeys (upgradePqData pre i) w,
+      by simp only [role, Functor.map, Except.map, upgradePqDataMap_getElem?]⟩
 
 /-- The registry upgrade succeeds when the current epoch plus the delay fits in 64 bits. -/
 theorem computeValidators_exists_ok_of_lt {delay : Epoch}

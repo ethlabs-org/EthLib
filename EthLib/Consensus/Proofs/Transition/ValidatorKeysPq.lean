@@ -395,8 +395,8 @@ theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
     ?_, rfl, ?_⟩
   · rw [upgradeToPqMerged_pendingDeposits ok]
     simp only [computePendingDeposits, Array.getElem?_map, queued, Option.map_some, firstFin,
-      Fin.getElem_fin]
-    rw [upgradeToPqMerged_pendingKey ok inPre inside, upgradeToPqMerged_pubkey ok inside]
+      Fin.getElem_fin, upgradePqDataMap_getElem?]
+    rw [upgradeToPqMerged_pendingKey ok inPre, upgradeToPqMerged_pubkey ok inside]
   · rw [← upgradeToPqMerged_pubkey ok inside]
     refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩
     -- Distinct keys put the key at one position only.

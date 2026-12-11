@@ -52,6 +52,17 @@ A later registration of the index overwrites an earlier one. -/
 def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vector UInt8 72) :=
   ((upgradeValidatorRegistrations pre).findRev? (·.validatorIndex.toNat == index)).map (·.pqData)
 
+/-- The dictionary of `compute_validators`: the PQ data of each registered index.
+
+It filters the registrations once, so a caller that reads many indices derives each BLS key once.
+
+It holds `upgradePqData pre index` at each index (`upgradePqDataMap_getElem?`). -/
+def upgradePqDataMap (pre : BeaconState preset .hegota) : Std.TreeMap Nat (Vector UInt8 72) :=
+  (upgradeValidatorRegistrations pre).foldl
+    (fun (data : Std.TreeMap Nat (Vector UInt8 72)) r =>
+      data.insert r.validatorIndex.toNat r.pqData)
+    {}
+
 /-- The keys of a validator after the PQ upgrade, as `compute_validators` assigns them.
 
 A registered validator takes the XMSS key and the VRF root of its PQ data.
@@ -95,8 +106,9 @@ They are in registry order, with their XMSS keys and VRF roots.
 def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .hegota) :
     Except TransitionError (Array Validator) := do
   let registered := pqRegisteredIndices pre
+  let data := upgradePqDataMap pre
   pre.validators.data.zipIdx.mapM fun (v, i) =>
-    upgradePqKeys (upgradePqData pre i) <$>
+    upgradePqKeys data[i]? <$>
       upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay (registered.contains i) v
 
 /-- The PQ data of a builder key, as `compute_builders` reads it from its dictionary.
@@ -233,16 +245,21 @@ That validator holds the key that `upgradePqKeys` gives the old validator at `in
 
 So the key is read from `pre`, and every index found is in range.
 
+The dictionary of registrations is built once, with one key derivation per validator.
+
+Each deposit then derives at most one more key, that of the validator it names.
+
 [1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_pending_deposits
 -/
 def computePendingDeposits (pre : BeaconState preset .hegota) : Array PendingDeposit :=
+  let data := upgradePqDataMap pre
   (pre.pendingDeposits (by decide)).data.map fun deposit =>
     -- `validator_pubkeys.index(deposit.pubkey)`: the first validator with the key.
     match pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
     -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
     | some index =>
       { deposit with pubkey :=
-          (upgradePqKeys (upgradePqData pre index) pre.validators.data[index]).pubkey }
+          (upgradePqKeys data[index.val]? pre.validators.data[index]).pubkey }
     | none => deposit
 
 /-- Upgrade a Heze state whose consolidation entries are merged, applying the validator

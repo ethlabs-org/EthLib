@@ -5540,7 +5540,7 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
     (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
-      RegisteredValidatorsEligible s.state ⟨heze, before⟩)
+      RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t)
     (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStepR config s.state t.val.state ∧
@@ -5729,7 +5729,7 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim⟩
     exact CapStepR.upgradeToPq caps (registered rfl
-      (by change Fork.hegota ≤ .hegota; decide) (by change Fork.hegota < .pq; decide)).eligible
+      (by change Fork.hegota ≤ .hegota; decide) (by change Fork.hegota < .pq; decide))
       upgraded
       (due rfl) frame.slot
 
@@ -5831,7 +5831,7 @@ private theorem CapStep.upgrades {s t : ForkedBeaconState preset}
       processUpgrades_fork_le (forked := next.val) rest
     obtain ⟨first, partials, funded, scheduled⟩ :=
       CapStepR.upgrade caps
-        (fun pq => registered (pq ▸ reaches)) nextOk
+        (fun pq heze before => (registered (pq ▸ reaches) heze before).eligible) nextOk
         (upgradeDue_pq_epoch due nextOk)
     obtain ⟨last, assigned, retained, charge, reserve⟩ :=
       ih next (fun _ => RegAt.upgradeNext nextOk) rest
@@ -6703,7 +6703,8 @@ theorem CapStep.upgrade {s : ForkedBeaconState preset}
           v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset s.fork v) →
         UnassignedEligibleBalance s.state → UnassignedEligibleBalance t.val.state) ∧
       (ScheduledEligibleBalance s.state → ScheduledEligibleBalance t.val.state) := by
-  obtain ⟨step, partials, funded, scheduled⟩ := CapStepR.upgrade caps registered ok due
+  obtain ⟨step, partials, funded, scheduled⟩ :=
+    CapStepR.upgrade caps (fun pq heze before => (registered pq heze before).eligible) ok due
   exact ⟨step.toCapStep, fun early held => (partials early False held.at).old, funded,
     fun held early =>
       scheduled (Nat.lt_trans early (by decide))

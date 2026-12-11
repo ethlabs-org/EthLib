@@ -1026,11 +1026,11 @@ It keeps each activation epoch, and changes an exit only from the far future to 
 epoch, since a consolidation source holds a registration and has no exit. -/
 private theorem departs_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) {y p : Nat}
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   have positions := mergeConsolidationRegistrations_positions ok
-  have exits := mergeConsolidationRegistrations_exits ok registered.eligible
+  have exits := mergeConsolidationRegistrations_exits ok registered
   unfold departs isActiveAt
   cases found : pre.validators.data[p]? with
   | none =>
@@ -1089,7 +1089,7 @@ private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
   rw [departingAt_eq_countP, departingAt_eq_countP, size]
   congr 1
   funext p
-  exact departs_merge ok registered (by omega)
+  exact departs_merge ok registered.eligible (by omega)
 
 /-- The upgrades due at a slot keep the count of departures since an epoch.
 

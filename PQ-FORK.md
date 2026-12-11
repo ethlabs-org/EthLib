@@ -86,7 +86,8 @@ Under the new model an unregistered original builder signs with a key derived fr
 **Status: cross-family (GPT) review pending.**
 
 Commits `e2864e459` and `a1f55239c` add `LawfulSszProjection` and `LawfulSszFieldsProjection`, which drop the read-back law of `LawfulSszType` and `LawfulSszFields`.
-Every `LawfulSszType` gives a `LawfulSszProjection` (a low-priority instance), so a premise that becomes a projection is weaker, and every caller keeps working.
+Every `LawfulSszType` gives a `LawfulSszProjection` (a low-priority instance), so a premise that becomes a projection is weaker, and its callers keep working.
+A caller of the two renamed theorems below must change the name it cites.
 Every `LawfulSszType` and `LawfulSszFields` instance keeps its statement, except the rooted fork list instance below; each projection instance is new.
 The lists below compare the elaborated statements at `e2864e459^` and `a1f55239c`, including the binders that come from `variable` lines.
 
@@ -102,14 +103,16 @@ Ten declarations change their own text:
 - `encodeElementsOnto_eq` and `encodeFixedElements_eq`: `[LawfulSszType α]` → `[LawfulSszProjection α]`.
 - `RootedForkList.data_ofData`, `RootedForkList.data_ofForkList` and `RootedForkList.toForkList_ofForkList`: `[SszType α]` → `{codec : SszType α}`.
 
-Forty-six declarations change only a binder that a `variable` line gives:
+Forty declarations change only a binder that a `variable` line gives:
 
-- `[LawfulSszType α]` → `[LawfulSszProjection α]` (36): `SszType.deserialize_eq`, `SszType.hashTreeRoot_eq`, `SszType.serialize_deserialize`, `SszType.serialize_eq`, `SszType.serialize_ok_iff`, `SszType.serialize_ok_or_overflow`, `SszType.serialize_size` (`Class.lean`); `SszType.forall_fits_map`, `SszType.map_toValue_of_ofElements`, `SszType.ofElements_ok` (`Collections.lean`); `SszType.buildProof_isValidMerkleBranch` (`Gindex.lean`); `SszType.AlwaysSized`, `SszType.AlwaysSized.of_countsBounded`, `SszType.hashTreeRoot_bytes32`, `SszType.hashTreeRoot_ok_iff`, `SszType.hashTreeRoot_total`, `SszType.sized_of_countsBounded`, `SszType.sized_of_hashTreeRoot` (`Root.lean`); `RootedVector.root_eq`, `extract_concatParts_run`, `hashTreeRoot_vector_leafRoots`, `hashTreeRoot_vector_packed`, `itemLength_mul_perChunk`, `mapM_hashTreeRoot_toValue`, `packElements_elementBytes`, `root_eq_leafRoot`, `serializeEach_elementBytes`, `serialize_elementBytes` (`Rooted.lean`); `hashTreeRoot_list_leafRoots`, `hashTreeRoot_list_packed`, `hashTreeRoot_progressiveList_leaves`, `size_packedChunks_le`, `size_sequenceLeaves_le`, `spineRoot_cons`, `spineRoot_nil`, `spineRoot_spineLevels` (`RootedList.lean`).
+- `[LawfulSszType α]` → `[LawfulSszProjection α]` (30): `SszType.deserialize_eq`, `SszType.hashTreeRoot_eq`, `SszType.serialize_deserialize`, `SszType.serialize_eq`, `SszType.serialize_ok_iff`, `SszType.serialize_ok_or_overflow`, `SszType.serialize_size` (`Class.lean`); `SszType.forall_fits_map`, `SszType.map_toValue_of_ofElements`, `SszType.ofElements_ok` (`Collections.lean`); `SszType.buildProof_isValidMerkleBranch` (`Gindex.lean`); `SszType.AlwaysSized.of_countsBounded`, `SszType.hashTreeRoot_ok_iff`, `SszType.hashTreeRoot_total`, `SszType.sized_of_countsBounded`, `SszType.sized_of_hashTreeRoot` (`Root.lean`); `RootedVector.root_eq`, `hashTreeRoot_vector_leafRoots`, `hashTreeRoot_vector_packed`, `itemLength_mul_perChunk`, `mapM_hashTreeRoot_toValue`, `packElements_elementBytes`, `root_eq_leafRoot`, `serializeEach_elementBytes`, `serialize_elementBytes` (`Rooted.lean`); `hashTreeRoot_list_leafRoots`, `hashTreeRoot_list_packed`, `hashTreeRoot_progressiveList_leaves`, `size_packedChunks_le`, `size_sequenceLeaves_le` (`RootedList.lean`).
 - `[SszType α]` → `{codec : SszType α}` (9), all in `RootedList.lean`: `RootedForkList.data_push`, `.data_set`, `.ext`, `.ofData`, `.ofForkList`, `.push`, `.set`, `.toForkList` and the `DecidableEq (RootedForkList …)` instance.
 - Both changes (1): `RootedForkList.root_eq` takes `{codec : SszType α} [LawfulSszProjection α]` in place of `[SszType α] [LawfulSszType α]`.
 
 The r1091 report counted 10 direct and 53 binder changes.
-Its 53 counted the three simp lemmas and the rooted fork list instance of the first list again, and three declarations whose elaborated statements do not change: `SszType.ofElements_map` now writes its `[LawfulSszType α]` binder itself, `SszType.ofElements_map_of` binds its own `α`, and `SszType.hashTreeRoot_binding` still takes `[LawfulSszType α]`.
+Its 53 counted the three simp lemmas and the rooted fork list instance of the first list again, and nine declarations whose elaborated statements do not change.
+Three of them are `SszType.ofElements_map`, which now writes its `[LawfulSszType α]` binder itself, `SszType.ofElements_map_of`, which binds its own `α`, and `SszType.hashTreeRoot_binding`, which still takes `[LawfulSszType α]`.
+The other six never took the binder, as `#check` shows: `SszType.AlwaysSized`, `SszType.hashTreeRoot_bytes32`, `extract_concatParts_run`, `spineRoot_cons`, `spineRoot_nil` and `spineRoot_spineLevels`.
 
 ### What the upgrade assigns
 
@@ -367,6 +370,13 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
   `upgradeToPqMerged` keeps its statement.
   `upgradeToPqMerged_pendingDeposits` concludes `… = computePendingDeposits pre` in place of `… = computePendingDeposits pre post.validators.data`, and `computePendingDeposits_size` loses its `validators` argument.
   New: `upgradeToPqMerged_pendingKey`, the key read from `pre` is the 48-byte key of the upgraded validator at that index, as the specification reads it.
+  It takes the bound `i < pre.validators.data.size` only, and the bound after the upgrade follows from `computeValidators_spec`; the earlier form of r1177 also took `i < post.validators.data.size` (r1181).
+- **Cost: the dictionary of registrations is built once (r1181; cross-family (GPT) review pending).**
+  `upgradePqData pre index` filters the registrations, which derives the legacy key of every validator, on each call.
+  `computeValidators` called it for each validator, and the r1177 form of `computePendingDeposits` for each deposit that names a validator, so both passes were quadratic in the registry.
+  `upgradePqDataMap pre` folds the filtered registrations once into a `Std.TreeMap` by index, and both passes read it, so each derives one legacy key per validator plus at most one per deposit.
+  `upgradePqDataMap_getElem?` proves that the map holds `upgradePqData pre index` at each index, the last registration of the index, as the dictionary of `compute_validators` keeps it.
+  `computeValidators`, `computePendingDeposits` and `upgradeToPqMerged` keep their statements; `computeValidators_spec` and `upgradeToPqMerged_pendingKey` still read `upgradePqData`.
   `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPqMerged_pendingAmounts` keep their statements.
 - `upgradeToPq_merged`: before, the merged upgrade gave `mid` and `restartDepartureQueues config mid = .ok post`.
   Now its last conjunct is `mid = post`.
@@ -455,9 +465,11 @@ These are constructed lists, not states of a run.
 - Run invariance and input premises differ (r1180).
   Along a run from the upgrade to Heze, the stronger predicate costs no premise: every run theorem discharges it, as the next bullet shows.
   A theorem that takes the predicate for an arbitrary input state, such as a preservation step `processBlock_registeredEligible` or a field of `ChainHolds` given by a caller, now asks that caller for owner uniqueness as well.
-  A theorem that reads only the first part takes `RegisteredValidatorsEligible.Eligible`, the premise it took before this change, and its callers pass `.eligible`: the public `mergeConsolidationRegistrations_exits`, `registryLifecycleTo_upgradeToPq` and `upgradeToPq_reachedExitsKept`, and the private `mergeCap_merge` and `CapStepR.upgradeToPq` (`ValidatorStep.lean`).
+  A theorem that reads only the first part takes `RegisteredValidatorsEligible.Eligible`, the premise it took before this change, and its callers pass `.eligible`.
+  They are the public `mergeConsolidationRegistrations_exits`, `registryLifecycleTo_upgradeToPq`, `upgradeToPq_reachedExitsKept` and `upgradeNext_reachedExitsKept`, and the private `mergeCap_merge`, `CapStepR.upgradeToPq`, `CapStepR.upgrade` (`ValidatorStep.lean`) and `departs_merge` (`Totality/ChainHolds.lean`).
   So their statements match the ones before the swap-remove.
-- The new part is an invariant, not a premise.
+- For the results of a run from genesis the new part is an invariant, not a premise.
+  A preservation theorem for an arbitrary input state, as in the bullet above, still takes it as a premise.
   The upgrade to Heze starts with no registrations (`upgradeToHeze_registeredEligible`).
   A registration request overwrites the registration of an owner that has one and appends only for an owner without one (`processValidatorPqRegistrationRequest_eligible`, through `processValidatorPqRegistrationRequest_indices_nodup`).
   An exit and a consolidation remove a registration, which keeps the owners distinct (`initiateValidatorExit_registeredEligible`, `queueConsolidation_registeredEligible`).

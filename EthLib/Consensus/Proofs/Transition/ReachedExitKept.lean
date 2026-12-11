@@ -259,7 +259,7 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     (computed : upgradeNext config checks pre = .ok post)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
     (registered : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
-      RegisteredValidatorsEligible pre.state ⟨heze, before⟩) :
+      RegisteredValidatorsEligible.Eligible pre.state ⟨heze, before⟩) :
     ReachedExitsKeptAcross pre post.val := by
   have slot := (upgradeFrame_upgradeNext computed).slot
   refine ⟨Nat.le_of_eq (by rw [slot]), ?_⟩
@@ -277,8 +277,7 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     intro index validator found _ reached
     exact upgradeToPq_reachedExitsKept upgraded
-      (registered (Nat.le_refl _) (show Fork.hegota < .pq by decide)).eligible index validator
-        found reached
+      (registered (Nat.le_refl _) (show Fork.hegota < .pq by decide)) index validator found reached
   all_goals
     obtain ⟨_, _, rfl⟩ := computed
     exact (beforePq (by dsimp only; decide)).elim
@@ -297,7 +296,8 @@ theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}
         ∀ (heze : .hegota ≤ post.fork) (before : post.fork < .pq),
           RegisteredValidatorsEligible post.state ⟨heze, before⟩)
       (fun {_ _} ⟨before, held⟩ stepOk =>
-        ⟨before.trans (upgradeNext_reachedExitsKept stepOk held),
+        ⟨before.trans (upgradeNext_reachedExitsKept stepOk fun heze early =>
+          (held heze early).eligible),
           fun heze early => upgradeNext_registeredEligible stepOk heze early⟩)
       ⟨.refl _, fun heze early =>
         advanceSlot_registeredEligible early slotOk (registered heze early)⟩
