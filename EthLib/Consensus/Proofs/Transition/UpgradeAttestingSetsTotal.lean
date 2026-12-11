@@ -42,17 +42,17 @@ theorem toAttestingSetIndices_exists_ok {indices : List ValidatorIndex}
 /-- The orbit is drawn when the seed exists and the pool fits the shuffle.
 
 It has at most `ORBIT_SIZE` validators. -/
-theorem computeOrbit_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
+theorem computeOrbitIndices_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
     {pool : List ValidatorIndex}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (small : pool.length ≤ 2 ^ 40) :
-    ∃ orbit, computeOrbit config state epoch pool = .ok orbit ∧
+    ∃ orbit, computeOrbitIndices config state epoch pool = .ok orbit ∧
       orbit.length ≤ config.ORBIT_SIZE.toNat := by
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) DOMAIN_ORBIT epochRoom lookahead
   have lengthFits : pool.length < 2 ^ 64 := Nat.lt_of_le_of_lt small (by decide)
   have count := Uint64.toNat_toUInt64 lengthFits
-  unfold computeOrbit
+  unfold computeOrbitIndices
   simp only [seedOk, liftArith, Uint64.ofNatChecked_of_lt lengthFits, Except.mapError, bind,
     Except.bind]
   split
@@ -103,7 +103,7 @@ theorem computeAttestingSet_exists_ok {state : BeaconState preset .pq} {epoch : 
   have poolSmall : (candidates.filter (!core.contains ·)).length ≤ 2 ^ 40 :=
     Nat.le_trans (List.length_filter_le _ _) small
   obtain ⟨orbit, orbitOk, orbitLength⟩ :=
-    computeOrbit_exists_ok (config := config) (state := state) epochRoom lookahead poolSmall
+    computeOrbitIndices_exists_ok (config := config) (state := state) epochRoom lookahead poolSmall
   obtain ⟨storedCore, coreOk⟩ := toAttestingSetIndices_exists_ok (preset := preset) coreFits
   obtain ⟨storedOrbit, storedOrbitOk⟩ :=
     toAttestingSetIndices_exists_ok (preset := preset) (Nat.le_trans orbitLength orbitFits)
@@ -174,6 +174,68 @@ theorem getCoreEntrants_exists_ok {state : BeaconState preset .pq}
       · simp [held, read, eligible, bind, Except.bind, pure, Except.pure]
   exact ⟨_, by rw [foundOk]; rfl⟩
 
+/-- The rank of a validator of the registry is read when the seed is.
+
+Its effective balance must be within the PQ cap. -/
+theorem getCoreRank_exists_ok {fork : Fork} {state : BeaconState preset fork} {epoch : Epoch}
+    {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    {index : ValidatorIndex} (inside : index.toNat < state.validators.data.size) :
+    ∃ rank, getCoreRank state epoch index = .ok rank := by
+  have fits := cap state.validators.data[index.toNat] (Array.getElem_mem inside)
+  simp [getCoreRank, effectiveBalanceAt, getValidator, Array.getElem?_eq_getElem inside,
+    coreRank, seedOk, liftArith, Uint64.subChecked, fits, Except.mapError, bind, Except.bind,
+    pure, Except.pure]
+
+/-- Validators of the registry are sorted by rank when the seed is read.
+
+Their effective balances must be within the PQ cap. -/
+theorem sortByCoreRank_exists_ok {fork : Fork} {state : BeaconState preset fork} {epoch : Epoch}
+    {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    {indices : List ValidatorIndex}
+    (inside : ∀ index ∈ indices, index.toNat < state.validators.data.size) :
+    ∃ sorted, sortByCoreRank state epoch indices = .ok sorted := by
+  obtain ⟨ranked, rankedOk⟩ := mapM_exists_ok (xs := indices) (f := getCoreRank state epoch)
+    fun index member => getCoreRank_exists_ok seedOk cap (inside index member)
+  exact ⟨_, by unfold sortByCoreRank; rw [rankedOk]; rfl⟩
+
+/-- The candidates that are not exiting are read for validators of the registry. -/
+theorem nonExiting_exists_ok {fork : Fork} {state : BeaconState preset fork}
+    {candidates : List ValidatorIndex}
+    (inside : ∀ index ∈ candidates, index.toNat < state.validators.data.size) :
+    ∃ nonExiting, candidates.filterMapM (fun index => do
+      return if (← getValidator state index).exitEpoch == FAR_FUTURE_EPOCH then some index
+        else none : ValidatorIndex → Except AccessorError (Option ValidatorIndex)) =
+      .ok nonExiting :=
+  filterMapM_ok_of_forall fun index member =>
+    ⟨if (state.validators.data[index.toNat]'(inside index member)).exitEpoch == FAR_FUTURE_EPOCH
+      then some index else none,
+      by simp [getValidator, Array.getElem?_eq_getElem (inside index member), bind, Except.bind,
+        pure, Except.pure]⟩
+
+/-- The upgrade core is ranked when the seed of the upgrade epoch exists.
+
+Each effective balance must be within the PQ cap. -/
+theorem computeUpgradeCore_exists_ok {post : BeaconState preset .pq}
+    (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (few : post.validators.data.size ≤ 2 ^ 40) :
+    ∃ upgradeCore, computeUpgradeCore config post = .ok upgradeCore := by
+  obtain ⟨candidates, candidatesOk, _, inside⟩ :=
+    getAttestingCandidates_exists_ok (state := post) (epoch := getCurrentEpoch post)
+      (Nat.le_trans few (by decide))
+  obtain ⟨_, seedOk⟩ := getSeed_ok (state := post) DOMAIN_ORBIT rankRoom lookahead
+  obtain ⟨eligible, eligibleOk⟩ := nonExiting_exists_ok inside
+  obtain ⟨sorted, sortedOk⟩ := sortByCoreRank_exists_ok seedOk cap
+    fun index member => inside index ((nonExiting_sublist eligibleOk).subset member)
+  refine ⟨sorted.take config.CORE_SIZE.toNat, ?_⟩
+  unfold computeUpgradeCore
+  dsimp only
+  rw [candidatesOk, ok_bind, eligibleOk, ok_bind, sortedOk]
+  rfl
+
 /-- The upgrade's attesting set of an epoch is computed when the seed exists, the registry fits the
 shuffle and a full core and orbit fit their lists. -/
 theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
@@ -183,22 +245,15 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config) :
     ∃ attestingSet, computeUpgradeAttestingSet config post epoch = .ok attestingSet := by
-  obtain ⟨upgradeCandidates, upgradeCandidatesOk, _, inside⟩ :=
-    getAttestingCandidates_exists_ok (state := post) (epoch := getCurrentEpoch post)
-      (Nat.le_trans few (by decide))
+  obtain ⟨upgradeCore, coreOk⟩ :=
+    computeUpgradeCore_exists_ok (config := config) rankRoom cap lookahead few
   obtain ⟨candidates, candidatesOk, length, _⟩ :=
     getAttestingCandidates_exists_ok (state := post) (epoch := epoch)
       (Nat.le_trans few (by decide))
-  -- Both initial cores use the upgrade epoch, including the set written for the next epoch.
-  obtain ⟨_, seedOk⟩ := getSeed_ok (state := post) DOMAIN_ORBIT rankRoom lookahead
-  obtain ⟨entrants, entrantsOk⟩ := getCoreEntrants_exists_ok (core := []) inside seedOk
-    (fun _ _ _ v read _ => cap v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp read)))
-  let core := (entrants.take config.CORE_SIZE.toNat).filter (candidates.contains ·)
-  have coreFits : core.mergeSort.length ≤ preset.ATTESTING_SET_LIMIT.toNat := by
-    rw [List.length_mergeSort]
-    have filtered := List.length_filter_le (l := entrants.take config.CORE_SIZE.toNat)
-      (p := (candidates.contains ·))
-    rw [List.length_take] at filtered
+  let core := upgradeCore.filter (candidates.contains ·)
+  have coreFits : core.length ≤ preset.ATTESTING_SET_LIMIT.toNat := by
+    have filtered := List.length_filter_le (l := upgradeCore) (p := (candidates.contains ·))
+    have := (computeUpgradeCore_spec coreOk).1
     unfold AttestingSetFits at fits
     change core.length ≤ _ at filtered
     omega
@@ -206,8 +261,8 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
     (epoch := epoch) (candidates := candidates) epochRoom lookahead (Nat.le_trans length few)
     coreFits (by unfold AttestingSetFits at fits; omega)
   refine ⟨attestingSet, ?_⟩
-  unfold computeUpgradeAttestingSet
-  simp only [upgradeCandidatesOk, candidatesOk, entrantsOk, bind, Except.bind]
+  unfold computeUpgradeAttestingSet computeUpgradeAttestingSetWith
+  simp only [coreOk, candidatesOk, bind, Except.bind]
   exact setOk
 
 /-- The upgrade writes the attesting set of an epoch when it is computed and the ring has a
@@ -271,7 +326,7 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
     (by rw [frame, midValidators]; exact cap) lookahead
     (by rw [frame, midValidators]; exact few) fits ring
   refine ⟨second, ?_⟩
-  unfold upgradeAttestingSets
+  rw [upgradeAttestingSets_eq (by omega)]
   simp only [midOk, liftArith, Uint64.addChecked_of_lt nextFits, Except.mapError, bind,
     Except.bind, List.foldlM_cons, firstOk, secondOk, List.foldlM_nil, pure, Except.pure]
 

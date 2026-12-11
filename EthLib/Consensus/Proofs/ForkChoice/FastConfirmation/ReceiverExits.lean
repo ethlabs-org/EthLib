@@ -485,6 +485,7 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
     (churns : RunCoreChurnWithin config checks source churn)
     (departs : RunCoreDepartedWithin config checks source departed)
     (falls : RunUpdateFallWithin config checks source fall)
+    (sized : AttestingSetsSized config source)
     (near : ∀ (epoch : Epoch) (start : Slot) (reference : BeaconState preset fork),
       first.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat →
       (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ last.toNat + 1 →
@@ -547,7 +548,7 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
   refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
     (T := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices reference epoch}) ?_)
     (Run.windowOmittedAt_le_nonExitOmitted lookahead three pq run nextHeld atReference lowEpoch
-      highEpoch room openings churns departs falls)
+      highEpoch room openings churns departs falls sized)
   -- A counted member that the prefix lacks is a window voter outside the reference's set.
   intro v member
   rw [Finset.mem_sdiff, Store.mem_countedMembers, Store.mem_countedMembers] at member
@@ -791,6 +792,31 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain
     omega
   exact ⟨low, high, (run.activeIndices fixed fun pq => absurd pq (Nat.not_le_of_lt before)).1⟩
 
+/-- From PQ, a checkpoint state of an honest store has sized sets.
+
+This holds when the anchor state follows from before PQ by a run.
+
+The run's upgrade writes sized sets (`Run.attestingSetsSized_of_lt`). -/
+theorem Execution.attestingSetsSized_of_checkpointState {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) {g : ForkedBeaconState preset}
+    (pre : Run config checks g ⟨fork, anchorState⟩) (early : g.fork < .pq) (pq : .pq ≤ fork)
+    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} {checkpoint : Checkpoint}
+    {source : BeaconState preset fork}
+    (sourceOk : ((e.world n).state u).checkpointState checkpoint = .ok source) :
+    AttestingSetsSized config source := by
+  have last : config.nextFork fork = none := by
+    cases fork <;> first | rfl | exact absurd pq (by decide)
+  obtain ⟨base, slot, baseFound, -, sourceComputed⟩ :=
+    e.checkpointStates_fixedChecks anchored start caller (Store.checkpointState_ok_iff.mp sourceOk)
+  have forward := e.forwardReachableWith
+    (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
+  obtain ⟨toBase⟩ := forward.reachable.nonempty_run_of_blockState forward.blockStatesFromParents
+    (fun next member => by simp [last] at member) baseFound
+  obtain ⟨toSource⟩ := (RunsTo.ofReach (checks := checks) (reach_of_lookahead sourceComputed)).2
+    (by simp [last])
+  exact ((pre.append toBase).append toSource).attestingSetsSized_of_lt early
+
 /-- **The near exit bound of a call from PQ, from the call's source on the parent's chain.**
 
 Past a whole epoch, a near receiver's window omits at most `nonExitOmitted` of counted members.
@@ -831,7 +857,9 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
     (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall) :
+    (falls : RunUpdateFallWithin config checks source fall)
+    -- The source's sets are within `CORE_SIZE` and `ORBIT_SIZE`, as on every run from before PQ.
+    (sourceSized : AttestingSetsSized config source) :
     ReceiverWindowExitsNearWith (e := e) (computeEpochAtSlot preset parent.slot) source first
         (e.world n).time time (nonExitOmitted source opening churn departed fall) ∨
       HonestCollision (e := e) time := by
@@ -868,7 +896,7 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
       rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by rw [sourceEpoch]; omega)]
     exact (sourceRing pq _).mpr ⟨by omega, by omega⟩
   refine windowExitBoundWith_of_pq _ source head.root first finish pq window.lookahead window.three
-    positive nextHeld (by rw [sourceEpoch]; omega) openings churns departs falls ?_
+    positive nextHeld (by rw [sourceEpoch]; omega) openings churns departs falls sourceSized ?_
   intro epoch epochStart reference firstLe lastLe startOk referenceOk
   have firstNat := (addChecked_ok_iff.mp firstOk).2
   have finishNat := subChecked_ok_iff.mp finishOk

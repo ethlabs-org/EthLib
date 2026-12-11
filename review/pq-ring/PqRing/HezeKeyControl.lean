@@ -207,14 +207,27 @@ theorem mergeA : mergeConsolidationRegistrations (hezeWith keyA) = .ok (hezeWith
 theorem mergeB : mergeConsolidationRegistrations (hezeWith keyB) = .ok (hezeWith keyB) := by
   with_unfolding_all rfl
 
+/-- The candidates of the upgrade epoch, on the common state, that are not exiting. -/
+def hezeEligible : Except AccessorError (List ValidatorIndex) := do
+  let upgradeCandidates ← getAttestingCandidates heze (getCurrentEpoch heze)
+  upgradeCandidates.filterMapM fun index => do
+    return if (← getValidator heze index).exitEpoch == FAR_FUTURE_EPOCH then some index else none
+
+/-- The upgrade core on the common state.
+
+Spec 4f23e3e64 ranks the upgrade epoch's candidates once. -/
+def hezeCore : Except AccessorError (List ValidatorIndex) := do
+  return (← sortByCoreRank heze (getCurrentEpoch heze) (← hezeEligible)).take config.CORE_SIZE.toNat
+
 /-- The upgrade's attesting set of an epoch, read on the common state. -/
 def hezeUpgradeSet (e : Epoch) : Except AccessorError (AttestingSet Preset.minimal) := do
-  -- Spec 5c920fa96 ranks the upgrade epoch's candidates before filtering for epoch `e`.
-  let upgradeCandidates ← getAttestingCandidates heze (getCurrentEpoch heze)
-  let core := (← getCoreEntrants heze (getCurrentEpoch heze) [] upgradeCandidates).take
-    config.CORE_SIZE.toNat
+  let core ← hezeCore
   let candidates ← getAttestingCandidates heze e
-  computeAttestingSet config heze e (core.filter (candidates.contains ·)).mergeSort candidates
+  -- Since spec 6a19d9df1 the core keeps the rank order.
+  computeAttestingSet config heze e (core.filter (candidates.contains ·)) candidates
+
+/-- Neither validator is exiting at the upgrade epoch. -/
+theorem heze_eligible : hezeEligible = .ok [0, 1] := rfl
 
 /-- Both validators are candidates at epochs 10 and 11. -/
 theorem heze_candidates (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
@@ -223,35 +236,35 @@ theorem heze_candidates (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
   rcases member with rfl | rfl <;> rfl
 
 /-- The 8192 ETH validator outranks the 32 ETH validator at the upgrade epoch. -/
-theorem heze_entrants : getCoreEntrants heze (getCurrentEpoch heze) [] [0, 1] = .ok [0, 1] := by
+theorem heze_ranked : sortByCoreRank heze (getCurrentEpoch heze) [0, 1] = .ok [0, 1] := by
   -- The deficits differ, so neither hash is needed to compare the two ranks.
-  have listed : ∃ h k : Nat, ([0, 1] : List ValidatorIndex).filterMapM (m := Except AccessorError)
-      (fun index => do
-        if ([] : List ValidatorIndex).contains index then return none
-        let validator ← getValidator heze index
-        if validator.exitEpoch != FAR_FUTURE_EPOCH then return none
-        return some (← coreRank heze (getCurrentEpoch heze) index validator.effectiveBalance)) =
-      .ok [(0, h, 0), (8160000000000, k, 1)] := ⟨_, _, rfl⟩
+  have listed : ∃ h k : Nat, ([0, 1] : List ValidatorIndex).mapM
+      (getCoreRank heze (getCurrentEpoch heze)) = .ok [(0, h, 0), (8160000000000, k, 1)] :=
+    ⟨_, _, rfl⟩
   obtain ⟨h, k, ranked⟩ := listed
-  unfold getCoreEntrants
+  unfold sortByCoreRank
   rw [ranked]
   simp only [bind, Except.bind, pure, Except.pure]
   rw [List.mergeSort_of_pairwise (by simp [List.pairwise_cons, coreRankBefore])]
+  rfl
+
+/-- The upgrade core holds both validators, the 8192 ETH one first. -/
+theorem heze_core : hezeCore = .ok [0, 1] := by
+  unfold hezeCore
+  rw [heze_eligible]
+  show (sortByCoreRank heze (getCurrentEpoch heze) [0, 1] >>= fun s =>
+    pure (s.take config.CORE_SIZE.toNat) : Except AccessorError _) = _
+  rw [heze_ranked]
   rfl
 
 /-- The upgrade's attesting sets of epochs 10 and 11 are computed on the common state. -/
 theorem hezeUpgradeSet_ok (e : Epoch) (member : e ∈ [(10 : Epoch), 11]) :
     ∃ attestingSet, hezeUpgradeSet e = .ok attestingSet := by
   unfold hezeUpgradeSet
-  rw [show getAttestingCandidates heze (getCurrentEpoch heze) = .ok [0, 1] from rfl]
-  rw [heze_candidates e member]
+  rw [heze_core, heze_candidates e member]
   simp only [bind, Except.bind]
-  rw [heze_entrants]
-  have taken : List.take config.CORE_SIZE.toNat ([0, 1] : List ValidatorIndex) = [0, 1] := rfl
-  simp only [taken]
   rw [show ([0, 1] : List ValidatorIndex).filter (([0, 1] : List ValidatorIndex).contains ·) =
     [0, 1] from rfl]
-  rw [List.mergeSort_of_pairwise (by decide)]
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl
   · exact exists_ok_of_isOk (by decide +kernel)
@@ -270,19 +283,25 @@ theorem computeUpgradeAttestingSet_eq {post : BeaconState Preset.minimal .pq} (e
       getAttestingCandidates post target = getAttestingCandidates heze target := by
     unfold getAttestingCandidates
     rw [validators]
-  have entrants : ∀ core candidates, getCoreEntrants post (getCurrentEpoch post) core candidates =
-      getCoreEntrants heze (getCurrentEpoch heze) core candidates := by
-    intro core candidates
-    unfold getCoreEntrants getValidator coreRank getSeed getRandaoMix
+  have read : ∀ index, getValidator post index = getValidator heze index := by
+    intro index
+    unfold getValidator
+    rw [validators]
+  have sorted : ∀ indices, sortByCoreRank post (getCurrentEpoch post) indices =
+      sortByCoreRank heze (getCurrentEpoch heze) indices := by
+    intro indices
+    unfold sortByCoreRank getCoreRank effectiveBalanceAt getValidator coreRank getSeed
+      getRandaoMix
     rw [epoch, validators, mixes]
-  rw [epoch] at entrants
   have computed : ∀ core candidates, computeAttestingSet config post e core candidates =
       computeAttestingSet config heze e core candidates := by
     intro core candidates
-    unfold computeAttestingSet computeOrbit getSeed getRandaoMix
+    unfold computeAttestingSet computeOrbitIndices getSeed getRandaoMix
     rw [mixes]
-  unfold computeUpgradeAttestingSet hezeUpgradeSet
-  simp only [candidates, entrants, epoch, computed]
+  unfold computeUpgradeAttestingSet computeUpgradeAttestingSetWith computeUpgradeCore
+    hezeUpgradeSet hezeCore hezeEligible
+  simp only [candidates, read, sorted, computed]
+  simp only [epoch, bind_assoc, pure_bind]
 
 /-- The upgrade's sets are written on a PQ state at slot 80 with the registry of the common
 state (`upgradeAttestingSets_exists_ok`). -/

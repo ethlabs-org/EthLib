@@ -9,6 +9,9 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `computeCoreIndicesFrom_eq_updateCore` (`Consensus/Proofs/CoreUpdateEquivalence.lean`) shows that the core update of ring `pq-orbit` `4f23e3e64` keeps the same `core_entry_balance` and a core with the same members as the earlier entry loop `updateCore`, when the previous core has at most `CORE_SIZE` members and `CORE_SIZE` is not 0.
+  `upgradeAttestingSets_eq` shows that the upgrade, which ranks its core once, writes the sets of the earlier per-epoch ranking, and `computeUpgradeCore_spec` that the upgrade core has at most `CORE_SIZE` validators.
+
 - In Lean, `Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` (`Consensus/Proofs/ForkChoice/FastConfirmation/ExitReserveBound.lean`) bound the near exit reserve without the PQ term `capMaxAt + epochs * exitCapAt T`.
   The upgrade to PQ carries the exit queue, so the exit calls before and after it form one queue trace.
   `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` keep their statements and follow from the tight forms.
@@ -2207,6 +2210,12 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, from PQ the attesting-set update follows ring `pq-orbit` `4f23e3e64` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
+  `processAttestingSetUpdate` calls `computeCoreIndicesAndUpdateChurn` (`compute_core_indices_and_update_churn`, a ranked cut and an entry walk) and `computeOrbitIndices` (renamed from `computeOrbit`); `upgradeAttestingSets` ranks the upgrade core once (`computeUpgradeCore`).
+  The stored core is in core rank order, best first; the orbit stays sorted by index. This changes the state root.
+  `computeOrbit_spec` and `computeOrbit_exists_ok` are renamed `computeOrbitIndices_spec` and `computeOrbitIndices_exists_ok`.
+  `processAttestingSetUpdate_spec` gives `AttestingSetsNodup state → written.members.Nodup`; `processAttestingSetUpdate_exists_ok` drops `coreSize`.
+  `processAttestingSetUpdate_removed`, `UpdateInputWithin.removed_le`, `UpdateInputUpTo.removed_carry_le`, the `Run.*Omitted*` window bounds of `CoreWindow`, `runFallWithin_of_pq`, `runDriftReserve_of_pq` and `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` take `AttestingSetsSized` of the state or source they read.
 - In Lean, `accountable_safety_justified` and `accountable_justified_unique` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` in place of `uncrossedA`, `uncrossedB` and `keys`, and add the alternative `LegacyKeyCollision shared.legacyKeys` after a case split on it.
   `accountable_safety_justified_terminal`, `accountable_justified_unique_terminal`, `accountable_safety_at_calls` and `accountable_safety_at_calls_reference` move to the namespace `DirectSafety.Internal` and keep their statements.
 - In Lean, 23 lemmas of fast confirmation drop `keys : NoLegacyKeyCollision pre` and add the alternative `LegacyKeyCollision pre.legacyKeys` after the old conclusion: `Execution.finalizedFamily_or_historical_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.heldFinality_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`, `segmentMembers_cover`, `walkMembers_cover` and `walk_holds`.

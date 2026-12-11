@@ -1200,7 +1200,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           intro v member
           apply UInt64.le_iff_toNat_le.mpr
           simpa only [drawCap_eq_capMaxAt, capMaxAt, pq, ↓reduceIte] using capped10 v member)
-        inputs.coreSize churnOk (by omega)
+        churnOk (by omega)
       obtain ⟨validatorsU, -⟩ := processAttestingSetUpdate_spec updOk
       have setOk : action config checks .attestingSetUpdate moved = .ok upd :=
         action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]; exact updOk)

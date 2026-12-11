@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
+public import EthLib.Consensus.Proofs.CoreUpdateEquivalence
 public import EthLib.Consensus.Proofs.Models.Stake
 import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
@@ -320,6 +321,59 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
   have := widen S
   have := widen previousSet.core.data.toList.toFinset
   omega
+
+/-- What leaves the core in one `compute_core_indices_and_update_churn` left the candidates.
+
+Or its budget pays for it, when the core it reads has at most `CORE_SIZE` members.
+
+This is `updateCore_removed_left` through `computeCoreIndicesFrom_eq_updateCore`.
+
+With no seat that core is empty, so nothing leaves it and no budget is kept. -/
+theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fork}
+    {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
+    {candidates core : List ValidatorIndex}
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
+    (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
+    (small : previousSet.core.data.size ≤ config.CORE_SIZE.toNat)
+    (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
+      limit.toNat ≤ churn) :
+    stake (effectiveBalanceNat state) (S.filter (· ∉ core)) + (after.coreEntryBalance pq).toNat ≤
+      stake (effectiveBalanceNat state) (S.filter (leftCandidates state epoch · = true)) +
+        ((state.coreEntryBalance pq).toNat + churn +
+          stake (effectiveBalanceNat state)
+            (previousSet.core.data.toList.toFinset.filter
+              (leftCandidates state epoch · = true))) := by
+  have within : ∀ previousEpoch' previous, liftArith (Uint64.subChecked epoch 1) =
+      .ok previousEpoch' → getAttestingSet state pq previousEpoch' = .ok previous →
+        previous.core.data.size ≤ config.CORE_SIZE.toNat := fun previousEpoch' previous epochOk
+      setOk => by
+    obtain rfl : previousEpoch' = previousEpoch :=
+      Except.ok.inj (epochOk.symm.trans previousEpochOk)
+    obtain rfl : previous = previousSet := Except.ok.inj (setOk.symm.trans previousOk)
+    exact small
+  by_cases seats : 0 < config.CORE_SIZE.toNat
+  · obtain ⟨loopCore, loopOk, same⟩ := computeCoreIndicesFrom_eq_updateCore
+      (getAttestingCandidates_spec candidatesOk).1 seats within computed
+    have bound := updateCore_removed_left candidatesOk loopOk previousEpochOk previousOk S inside
+      churnLe
+    rwa [show S.filter (· ∉ loopCore) = S.filter (· ∉ core) from
+      Finset.filter_congr fun v _ => by rw [same v]] at bound
+  · -- No seat: the core read is empty, so `S` is, and the update keeps no budget.
+    have noSeats : config.CORE_SIZE.toNat = 0 := by omega
+    have kept := computeCoreIndicesFrom_no_seats noSeats within computed
+    have empty : S = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
+      have := inside v member
+      have size := small
+      rw [noSeats] at size
+      have nil : previousSet.core.data.toList = [] :=
+        List.eq_nil_of_length_eq_zero (by simpa using size)
+      rw [nil] at this
+      exact List.not_mem_nil this
+    subst empty
+    simp [stake, kept]
 
 /-- A registered validator activated by the epoch that left the candidates was slashed or exited.
 

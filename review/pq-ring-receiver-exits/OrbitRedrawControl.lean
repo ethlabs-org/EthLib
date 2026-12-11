@@ -22,10 +22,10 @@ slots holds the sets of epochs 10, 11 and the stale tag 12 in the slot of 9:
 - `source_cannot_read_ahead`: the source reads epoch 12, two after its own, as `[]`, since the
   ring slot of 12 holds another epoch (obstruction 1).
 
-- `draws`: the library's own `computeOrbit`, with `ORBIT_SIZE = 1` and the candidates `[1, 2]`
-  on `source`, draws `[2]` for epoch 12 and `[1]` for epoch 13. The per-epoch seed alone moves
-  the draw, with every mix equal and nothing else changed, so redraws like the one written into
-  the ring above are what the spec's draw produces.
+- `draws`: the library's own `computeOrbitIndices` draws `[2]` for epoch 12 and `[1]` for 13.
+  It has `ORBIT_SIZE = 1` and the candidates `[1, 2]` on `source`.
+  The per-epoch seed alone moves the draw, with every mix equal and nothing else changed.
+  So redraws like the one written into the ring above are what the spec's draw produces.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
@@ -156,8 +156,8 @@ def orbitOfOne : Config := { Config.minimal with ORBIT_SIZE := 1 }
 
 /-- The orbit draw over the candidates `[1, 2]` takes 2 at epoch 12 and 1 at epoch 13. -/
 theorem draws :
-    (computeOrbit orbitOfOne source 12 [1, 2]).toOption = some [2] ∧
-      (computeOrbit orbitOfOne source 13 [1, 2]).toOption = some [1] := by
+    (computeOrbitIndices orbitOfOne source 12 [1, 2]).toOption = some [2] ∧
+      (computeOrbitIndices orbitOfOne source 13 [1, 2]).toOption = some [1] := by
   decide +kernel
 
 #print axioms draws

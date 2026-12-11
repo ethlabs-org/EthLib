@@ -12,12 +12,15 @@ import EthLib.Base.Proofs.Except
 Every attesting set that a state reads has a core of at most `CORE_SIZE` validators and an orbit of
 at most `ORBIT_SIZE`.
 
-The upgrade writes sets of that size: it takes `CORE_SIZE` entrants, and `compute_orbit` draws
-`min ORBIT_SIZE (size of the pool)`.
+The upgrade writes sets of that size.
 
-The update keeps the core of the set before, less the validators that left, and adds entrants.
+Its core is the top `CORE_SIZE` of the upgrade epoch's candidates (`computeUpgradeCore_spec`).
 
-An entrant takes a free seat, or the place of the lowest-balance validator of a full core.
+`compute_orbit_indices` draws `min ORBIT_SIZE (size of the pool)`.
+
+The update cuts its core to the top `CORE_SIZE`.
+
+During a leak it keeps the core of the set before, less the validators that left.
 
 So the core of the set that it writes is at most `max CORE_SIZE (core before)`.
 
@@ -166,7 +169,7 @@ theorem computeAttestingSet_sizes {state : BeaconState preset fork} {epoch : Epo
     simp only [Array.length_toList] at stored
     rw [stored]
     -- The orbit has `min ORBIT_SIZE (size of the pool)` draws.
-    unfold computeOrbit at orbitOk
+    unfold computeOrbitIndices at orbitOk
     obtain ⟨seed, -, orbitOk⟩ := bind_ok_iff.mp orbitOk
     obtain ⟨count, -, orbitOk⟩ := bind_ok_iff.mp orbitOk
     obtain ⟨drawn, drawnOk, orbitOk⟩ := bind_ok_iff.mp orbitOk
@@ -182,7 +185,7 @@ The set that it writes takes the core that `updateCore` returns, which the set b
 theorem AttestingSetsSized.of_processAttestingSetUpdate {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config state pq = .ok after)
     (sized : AttestingSetsSized config state) : AttestingSetsSized config after := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -190,11 +193,12 @@ theorem AttestingSetsSized.of_processAttestingSetUpdate {state after : BeaconSta
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
   obtain ⟨writtenCore, writtenOrbit⟩ := computeAttestingSet_sizes writtenOk
   -- The core that is written is bounded by the set before it, which the state bounds.
-  obtain ⟨previousEpoch, previousSet, previousOk, coreLength⟩ := updateCore_length_le coreOk
+  obtain ⟨previousEpoch, previousSet, -, previousOk, coreLength, -⟩ :=
+    computeCoreIndicesFrom_bounds coreOk
   have previousSized := sized pq previousEpoch previousSet previousOk
   intro late read attestingSet readOk
   rcases getAttestingSet_of_writeCircular
@@ -248,16 +252,14 @@ theorem computeUpgradeAttestingSet_sizes {post : BeaconState preset .pq} {epoch 
     (computed : computeUpgradeAttestingSet config post epoch = .ok attestingSet) :
     attestingSet.core.data.size ≤ config.CORE_SIZE.toNat ∧
       attestingSet.orbit.data.size ≤ config.ORBIT_SIZE.toNat := by
-  unfold computeUpgradeAttestingSet at computed
-  dsimp only at computed
-  obtain ⟨upgradeCandidates, -, computed⟩ := bind_ok_iff.mp computed
-  obtain ⟨entrants, -, computed⟩ := bind_ok_iff.mp computed
+  unfold computeUpgradeAttestingSet computeUpgradeAttestingSetWith at computed
+  obtain ⟨upgradeCore, coreOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨core, orbit⟩ := computeAttestingSet_sizes computed
   refine ⟨?_, orbit⟩
-  -- The core keeps the upgrade's entrants that are still candidates at the epoch.
-  rw [core, List.length_mergeSort]
-  exact (List.length_filter_le _ _).trans (List.length_take_le _ _)
+  -- The core keeps the members of the upgrade core, of at most `CORE_SIZE`, that are candidates.
+  rw [core]
+  exact (List.length_filter_le _ _).trans (computeUpgradeCore_spec coreOk).1
 
 /-- The upgrade's writes of the attesting sets give sets within the sizes.
 
@@ -266,7 +268,7 @@ theorem upgradeAttestingSets_sized {p q : BeaconState preset .pq}
     (ok : upgradeAttestingSets config p = .ok q)
     (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default) :
     AttestingSetsSized config q := by
-  unfold upgradeAttestingSets at ok
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
   obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
   -- The empty set of the epoch before the upgrade keeps the sets within the sizes.
@@ -345,6 +347,23 @@ theorem AttestingSetsSized.of_processEpoch (pq : .pq ≤ fork)
         subst same; exact absurd member (by decide)) ok
   exact (AttestingSetsSized.of_processAttestingSetUpdate edge (sized.of_kept headSets)).of_kept
     tailSets
+
+/-- The stages of a slot's epoch before the attesting-set update keep the sets within the sizes.
+
+So the update reads a core of at most `CORE_SIZE` members when the slot's state holds one. -/
+theorem AttestingSetsSized.of_stagesBefore {state update : BeaconState preset fork}
+    (slotRun : AdvanceSlotRun config checks state)
+    (trace : EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .attestingSetUpdate) slotRun.cached update)
+    (sized : AttestingSetsSized config state) : AttestingSetsSized config update := by
+  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
+  have cached : AttestingSetsSized config slotRun.cached :=
+    sized.of_kept (by rw [cachedEq]; exact .of_eq)
+  have headSets : SetsKept slotRun.cached update :=
+    trace.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  exact cached.of_kept headSets
 
 /-- From PQ, a slot keeps the sets within the sizes. -/
 theorem AttestingSetsSized.of_advanceSlot (pq : .pq ≤ fork)

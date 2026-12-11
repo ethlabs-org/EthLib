@@ -2865,7 +2865,7 @@ include laws
 theorem processAttestingSetUpdate {pq : .pq ≤ fork}
     (computed : Consensus.processAttestingSetUpdate config state pq = .ok after) :
     R state after := by
-  unfold Consensus.processAttestingSetUpdate at computed
+  rw [Consensus.processAttestingSetUpdate_eq] at computed
   obtain ⟨_, _, rest⟩ := bind_ok_iff.mp computed
   obtain ⟨_, _, rest⟩ := bind_ok_iff.mp rest
   obtain ⟨⟨updated, _⟩, cored, rest⟩ := bind_ok_iff.mp rest
@@ -2874,7 +2874,7 @@ theorem processAttestingSetUpdate {pq : .pq ≤ fork}
   simp only [pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   -- `update_core` writes only the core entry balance, in a leak or not (spec b46f3d41e).
-  obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec cored
+  obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec cored
   exact laws.trans (laws.coreEntryBalance _ _) (laws.attestingSets _ _)
 
 end EpochBaseLaws

@@ -3,6 +3,7 @@ module
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Mutators
+public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 import Std.Data.TreeSet.Lemmas
 import Std.Data.TreeMap.Lemmas
 
@@ -219,7 +220,7 @@ private theorem foldlM_writeUpgradeAttestingSet_frame {config : Config} :
 theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .pq}
     (ok : upgradeAttestingSets config p = .ok q) :
     q = { p with attestingSets := q.attestingSets } := by
-  unfold upgradeAttestingSets at ok
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
   obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, folded⟩ := bind_ok_iff.mp ok
   -- The empty set of the epoch before the upgrade (spec 48c8fb1c7) writes only the ring.
@@ -799,15 +800,6 @@ theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegot
     Option.map_none, Array.map_id_fun', id_eq]
   -- Every entry holds a key, so the filter keeps them all.
   rw [Array.filter_eq_self.mpr (fun r member => by simp [keys r member])]
-
-/-- The upgrade writes the set of the epoch after its own, so that epoch fits in 64 bits. -/
-theorem upgradeAttestingSets_next {config : Config} {p q : BeaconState preset .pq}
-    (ok : upgradeAttestingSets config p = .ok q) : (getCurrentEpoch p).toNat + 1 < 2 ^ 64 := by
-  unfold upgradeAttestingSets at ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, nextOk, -⟩ := bind_ok_iff.mp ok
-  rw [liftArith, mapError_ok_iff] at nextOk
-  simpa using (Uint64.addChecked_ok_iff.mp nextOk).1
 
 /-- A successful upgrade to PQ is at an epoch whose successor fits in 64 bits. -/
 theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota}
