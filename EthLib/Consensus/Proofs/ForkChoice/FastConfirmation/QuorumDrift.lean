@@ -76,8 +76,8 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
       --
       -- An upgrade keeps them, since every effective balance is at most its cap.
       · exact ⟨last.state, fun _ => rfl, rfl,
-          hysteresis_of_run_slot genesis bands caps activation pre ok first earlyMiddle
-            fun pq => absurd pq (Nat.not_le_of_lt early),
+          hysteresis_of_run_slot genesis bands caps activation pre ok first
+            fun _ pq => absurd pq (Nat.not_le_of_lt early),
           ⟨pre.snoc (.slot ok)⟩, ⟨.nil⟩⟩
       -- Any other state is in the epoch of the state before its last step, at the same fork.
       · have next := (advanceSlotAcross_cases ok).1
@@ -233,7 +233,7 @@ private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
       exact mapError_ok_iff.mp lookOk
     have atSlot := (processSlots_slot processed).2
     obtain ⟨slotRun⟩ := run_of_processSlots processed startBefore
-    exact ⟨atSlot, middle, atSlot, hysteresis_of_processSlots bands processed atStart early,
+    exact ⟨atSlot, middle, atSlot, hysteresis_of_processSlots bands processed atStart,
       ⟨(history.append baseRun).append slotRun⟩, .nil, Nat.zero_le _,
       processSlots_pendingPartialWithdrawals
         altair processed⟩
