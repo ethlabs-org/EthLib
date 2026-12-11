@@ -458,6 +458,18 @@ theorem upgradeLegacy_complete {merged : BeaconState preset .hegota} {i : Valida
   | true => rfl
   | false => exact absurd ⟨inside, named⟩ notLegacy
 
+/-- Outside `L₀`, a validator keeps the key the upgrade reads from the Heze state.
+
+That is U4.2 (`upgradeToPqRing_keyOf`) read through `upgradeLegacy_complete`.
+
+The index is registered, so `hezeKeyOf` reads its registered data. -/
+theorem upgradeLegacy_keyOf {config : Config} {rc : RingConfig}
+    {pre merged : BeaconState preset .hegota} {r : RingState preset} {i : ValidatorIndex}
+    (ok : upgradeToPqRing config rc pre = .ok r)
+    (_merge : mergeConsolidationRegistrations pre = .ok merged)
+    (_notLegacy : ¬ upgradeLegacy merged i) : keyOf r.beacon i = hezeKeyOf pre i :=
+  upgradeToPqRing_keyOf ok i
+
 /-- **The base of K0.** At the upgrade epoch `F`, every validator of `L₀` has exited by `F`. -/
 theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
     {pre merged : BeaconState preset .hegota} {r : RingState preset}
@@ -559,6 +571,7 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
 #print axioms cohortKey_kept
 #print axioms upgradeLegacy_complete
 #print axioms upgrade_legacy_not_active
+#print axioms upgradeLegacy_keyOf
 #print axioms upgrade_depositKey
 
 end EthLib.Consensus.Ring
