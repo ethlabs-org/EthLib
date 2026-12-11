@@ -9,6 +9,20 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Models.Rfc9380Iso.isoMap` (new, `Cryptography/Proofs/Models/Rfc9380Iso.lean`) is a model of the 3-isogeny of RFC 9380 Appendix E.3, with the 13 constants as the RFC prints them (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The model imports nothing from the implementation, and it returns no point where a denominator is `0`, which §6.6.3 reads as the identity point.
+  `Models.Rfc9380Iso.isoMap_curve` (new, same file) shows that, in a field of the characteristic `p` of §8.8.2 with `I^2 = -1`, the model sends a point of `E'` to a point of `E`, unless `x' = -6 + 6 I`.
+  `Models.Rfc9380Iso.isoMap_eq_none_iff` (new, same file) shows that the model returns no point exactly at that abscissa.
+  `Models.Rfc9380Iso.ne_pole_of_not_isSquare` (new, same file) shows that no point of `E'` has that abscissa when `4 (1 + I)` is not a square.
+  `Models.Rfc9380Iso.xDen_eq`, `Models.Rfc9380Iso.yDen_eq`, `Models.Rfc9380Iso.nine_mul_xNum` and `Models.Rfc9380Iso.twentySeven_mul_yNum` (new, same file) give the four polynomials of the model with small coefficients.
+  `Bls.HashToCurve.k10_eq_spec` to `Bls.HashToCurve.k42_eq_spec` (new, `Cryptography/Proofs/Bls/Isogeny.lean`) show that the 13 constants of the implementation are those of the model.
+  `Bls.HashToCurve.Affine.isoMapG2_eq_spec` (new, same file) shows that the isogeny as written is the model's map over `Fp2`, through `Bls.HashToCurve.Affine.pointOfModel` (new, same file), which reads the model's missing point as the point at infinity.
+  `Bls.HashToCurve.charP_fp2` (new, same file) shows that `Fp2` has the characteristic `p` of §8.8.2.
+  The proof of `Bls.HashToCurve.Affine.isoMapG2_curve_eq` now reads `Models.Rfc9380Iso.isoMap_curve`, in place of its own proof of the same identity of polynomials.
+  `Bls.HashToCurve.toPoint_isoMapG2_simpleSwu_eq_spec` (new, `Cryptography/Proofs/Bls/SimpleSwuModel.lean`) joins the two models: the specification's map before cofactor clearing gives the point of the model's isogeny at the point of the model's SWU map, for every choice of square root.
+  No theorem shows that the model's map is a group homomorphism, or that its degree is 3.
+  No existing public statement changes.
+
 - In Lean, `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_signedSyncCalls_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds the probability that an aggregate, header, payload attestation or sync aggregate call of two runs wins at the oracle's hashes, in one deposit game, for one forger (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   It reads the calls among `DirectSafety.TwoRuns.signedSyncCalls` (new, same file), the signed and payload attestation calls with the sync aggregate calls from Altair.
   A sync aggregate call lists the keys of the members whose bit is set, and each count takes a key every time a call lists it.
