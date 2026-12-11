@@ -308,7 +308,10 @@ When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its
 |---|---|---|
 | `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
 | `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: depends on the hashes only, as `DrawsEnd` |
-| `chain` | each held state has a `ChainWitness`: `ChainHolds` at a spend within the allowance, with epochs reaching the horizon | by the Run → `ChainReaches` bridge, pq-orbit-swarm #184, which replaces it with three fields: `PqBlocksCharged` (open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor`), `ChainHolds` at the anchor, and `DepositBudget` |
+| `anchorChain` | the anchor state keeps `ChainHolds` at an epoch whose chain reaches the horizon | open: an assumption on the anchor, like `room` |
+| `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
+| `charged` | on each such run, each block's orbit charge is within the step's orbit bound (`Run.PqBlocksCharged`) | open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor` |
+| `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet |
 | `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
 | `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
 | `epochsOpen` | `PqEpochsOpen` from each held state of a chain up to the horizon | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)) |
@@ -317,6 +320,9 @@ When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its
 | `delays : config.UpgradeDelayFits` | an input of the chain law | `Config.upgradeDelayFits_mainnet`, `_minimal` |
 | `projection`, `rootsNonzero`, `mixesNonzero`, `slashingsNonzero` | the instances the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
 
+`HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness`, which the field `chain` assumed before.
+It builds the store's own ancestry run from the anchor state, block by block, and passes it to `Run.chainHolds_of_inputs` (`ForkChoice/HeldChainHolds.lean`).
+At each block, the parent's witness and `epochsOpen` give the open supply inputs of the slots before the block, so `Run.PqSupplyOpenAtEnds` is derived, not assumed.
 The other inputs of the chain law are derived, not assumed.
 From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
 `DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
@@ -343,9 +349,7 @@ The signers' bound before PQ (`Run.SignersAtEnds`) holds on every run from a PQ 
 `PqEpochSupplyOpenAt` is open already ([the PQ run supply bound is open](#the-pq-run-supply-bound-is-open)); `PqEpochsOpen` implies it at the step's epoch orbit term.
 The orbit charge has no producer from the run; `PqBlockCharge.of_floor` gives it under `TotalActiveFloor`.
 
-L12 (task #168 in ethlabs-org/pq-orbit-swarm) is to carry `ChainHolds` as a field of a structure premise on the PQ headline.
-That premise is not on `work/fradamt/pq-ring` yet, so the field is not dropped here.
-Once it lands, the field can be replaced by these four inputs through `Store.Reachable.chainHolds_of_blockState`.
+`HeldHeadAdvanceInputs` ([above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)) uses the bridge: its field `chain` is replaced by `anchorChain`, `depositBudget` and `charged`, and the open supply inputs come from its field `epochsOpen`.
 
 ### The PQ headline takes no premise on the upgrade epoch
 

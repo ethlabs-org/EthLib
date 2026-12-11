@@ -47,6 +47,43 @@ def Run.PqSupplyOpenAtEnds (budget extra : Nat) {x : ForkedBeaconState preset} :
     run.PqSupplyOpenAtEnds budget extra ∧ PqSupplyOpenAtEnd config checks budget extra m
   | _, .snoc run (.block ..) => run.PqSupplyOpenAtEnds budget extra
 
+/-- Appending two runs whose epoch ends meet the open inputs gives such a run. -/
+theorem Run.pqSupplyOpenAtEnds_append {budget extra : Nat} {x m : ForkedBeaconState preset}
+    (pre : Run config checks x m) (opened : pre.PqSupplyOpenAtEnds budget extra) :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks m y),
+      tail.PqSupplyOpenAtEnds budget extra → (pre.append tail).PqSupplyOpenAtEnds budget extra
+  | _, .nil, _ => opened
+  | _, .snoc tail (.slot _), tailOpened =>
+    ⟨Run.pqSupplyOpenAtEnds_append pre opened tail tailOpened.1, tailOpened.2⟩
+  | _, .snoc tail (.block ..), tailOpened =>
+    Run.pqSupplyOpenAtEnds_append pre opened tail tailOpened
+
+/-- A run of slots is a run whose epoch ends meet the open inputs that the slots meet. -/
+theorem exists_run_of_advanceSlotsAcross_open {budget extra : Nat} :
+    ∀ (count : Nat) {x y : ForkedBeaconState preset},
+      advanceSlotsAcross config checks count x = .ok y →
+      PqEpochSupplyOpen config checks budget extra x count →
+      ∃ run : Run config checks x y, run.PqSupplyOpenAtEnds budget extra
+  | 0, x, y, computed, _ => by
+    simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨.nil, trivial⟩
+  | count + 1, x, y, computed, opened => by
+    simp only [advanceSlotsAcross, bind_ok_iff] at computed
+    obtain ⟨middle, middleOk, rest⟩ := computed
+    -- The first slot reads the open inputs at the state it starts from.
+    have first : PqSupplyOpenAtEnd config checks budget extra x :=
+      fun boundary cached cachedOk pq => opened 0 (Nat.succ_pos _) x rfl boundary cached cachedOk pq
+    -- The other slots read them one step later.
+    have later : PqEpochSupplyOpen config checks budget extra middle count :=
+      fun steps below reached reachedOk => opened (steps + 1) (by omega) reached (by
+        simp only [advanceSlotsAcross, bind_ok_iff]
+        exact ⟨middle, middleOk, reachedOk⟩)
+    obtain ⟨tail, tailOpened⟩ := exists_run_of_advanceSlotsAcross_open count rest later
+    have head : (Run.nil.snoc (.slot middleOk) :
+        Run config checks x middle).PqSupplyOpenAtEnds budget extra := ⟨trivial, first⟩
+    exact ⟨_, Run.pqSupplyOpenAtEnds_append _ head tail tailOpened⟩
+
 /-- From PQ, the orbit's charge before and after a block step is within `orbit`.
 
 A slot step asks nothing. -/
