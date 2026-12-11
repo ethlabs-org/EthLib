@@ -9,6 +9,8 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `KeySplitStake` (`Consensus/Proofs/DirectSafety/KeySplit.lean`) states the direct-safety bound with validators matched by registry position, and each of the six theorems that take `upgraded` has a companion `…_or_keySplit` that drops that premise and adds this alternative.
+
 - In Lean, `computeCoreIndicesFrom_eq_updateCore` (`Consensus/Proofs/CoreUpdateEquivalence.lean`) shows that the core update of ring `pq-orbit` `4f23e3e64` keeps the same `core_entry_balance` and a core with the same members as the earlier entry loop `updateCore`, when the previous core has at most `CORE_SIZE` members, the stored sets repeat none and `CORE_SIZE` is not 0.
   `Run.attestingSetsNodup_of_lt` shows that the sets repeat no member on every run from before PQ.
   `upgradeAttestingSets_eq` shows that the upgrade, which ranks its core once, writes the sets of the earlier per-epoch ranking, and `computeUpgradeCore_spec` that the upgrade core has at most `CORE_SIZE` validators.

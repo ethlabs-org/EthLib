@@ -270,7 +270,7 @@ Two different BLS keys of the run could derive one XMSS key, so from PQ the regi
 
 **Ruling r1098: accepted.** fradamt chose option (a), the shared-prefix premise: "This is fine, we are accepting this at the upgrade."
 The narrowing of the six direct-safety theorems below is accepted, not pending, as the ring's design notes record (ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`).
-A stake-form companion, option (b), may follow in a separate lane; it would add a theorem, not change these.
+The stake-form companions, option (b), are in [the entry after this one](#stake-form-companions-for-branches-that-split-before-pq-r1171-b); they add theorems and change none of these.
 
 `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed` and `accountable_safety_signed_third` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` in place of the bounds before PQ.
 They add the alternative `LegacyKeyCollision shared.legacyKeys`.
@@ -303,6 +303,90 @@ They are internal-grade, and no public theorem states a safety result under `key
 - `accountableKeys_subset_signedConflictKeys` and `signedConflict_of_accountable` stay public with `uncrossedA`, `uncrossedB` and `keys`.
   They conclude a set inclusion and a conflict of signed keys, not an accountability or safety statement about the runs.
   They are internal-grade, and `accountable_safety_signed` and `accountable_safety_signed_third` consume them.
+
+### Stake-form companions for branches that split before PQ (r1171 b)
+
+**Status: cross-family review pending.** This entry cannot land until that review is clean.
+The form departs from the sketch of r1171(b) in four points, marked **(form)** below, and the integrator has not ruled on them.
+
+This entry adds theorems and changes no statement.
+The six theorems of the entry above keep their statements and their premise `upgraded`, and `Safety.lean` and `Signatures.lean` are unchanged.
+`DirectSafety/KeySplit.lean` gives each of them a companion that takes every other premise, drops `upgraded` and gains one alternative, `KeySplitStake`.
+No companion takes a new premise.
+
+**The predicate.**
+`KeySplitStake shared left right epoch` is the direct-safety bound with the validators matched by registry position:
+
+```text
+stake(refKeys x) <= 3 * (stake(evidenceKeys) + stake(keySplitKeys))
+                    + 2 * max(derivedPositionDrift epoch left, derivedPositionDrift epoch right)
+```
+
+The three stakes are effective balances at `x`, read by `effectiveWeight x.state`, where `AccountableOrHashEvidence` reads its stakes.
+A vote is read at its registry position, with the key that the registry holds there before the block of the vote (`Run.AcceptedAt`).
+`SlashableAt left right i first second` says that position `i` cast two votes whose data a slashing would punish, the first under the key `first` and the second under `second`.
+- `evidenceKeys` holds the reference keys whose position at `x` cast such votes under one key (`EvidenceAt`), or that a state of a tail holds slashed (`SlashedOnTail`).
+  `slashable_of_slashableAt` gives `Slashable left right key` from `SlashableAt left right i key key`, so the first case is the slashable evidence of the six theorems.
+- `keySplitKeys` holds the reference keys whose position cast such votes under two different keys (`KeySplitAt`).
+- **(form)** The two sets are stated together, as r1171(b) allows.
+  The proof takes two conflicting quorums, finds the positions that both count and splits each on its two keys, so neither set reaches the threshold alone.
+
+**Why the validators are matched by position.**
+**(form)** The drift of the six theorems (`derivedDrift`) matches a validator of `x` to a validator of a later state by its key.
+The upgrade to PQ rewrites the keys, so after a tail upgrades that drift charges each rewritten reference key as lost and each new key as gained.
+The bound by key then holds for the drift alone and says nothing about the conflict.
+The upgrade keeps every registry position, so `derivedPositionDrift` matches by position, with the coefficients of `stateDrift`: twice the loss, once the gain and twice the boundary stake.
+A validator that stays an FFG voter with the same effective balance across the upgrade then costs no drift.
+A validator of `x` that is outside the core after the upgrade is charged as lost, so this drift is still an observed quantity, not a bound in closed form.
+
+**The companions.**
+Each concludes the alternatives of its theorem, then the collision alternative, then `KeySplitStake`:
+
+| Theorem | Companion | Alternatives before the collision |
+| --- | --- | --- |
+| `accountable_safety` | `accountable_safety_or_keySplit` | `AccountableOrHashEvidence` |
+| `accountable_safety_third` | `accountable_safety_third_or_keySplit` | the one-third bound, `HashEvidence` |
+| `accountable_safety_signed` | `accountable_safety_signed_or_keySplit` | the signed bound, `HashEvidence`, `SigningEvidence` |
+| `accountable_safety_signed_third` | `accountable_safety_signed_third_or_keySplit` | the signed one-third bound, `HashEvidence`, `SigningEvidence` |
+| `accountable_safety_justified` | `accountable_safety_justified_or_keySplit` | `AccountableOrHashEvidence` |
+| `accountable_justified_unique` | `accountable_justified_unique_or_keySplit` | `j = k`, `AccountableOrHashEvidence` |
+
+**(form)** The collision alternative is `LegacyKeyCollision (shared.append left).legacyKeys ∨ LegacyKeyCollision (shared.append right).legacyKeys`, in place of `LegacyKeyCollision shared.legacyKeys`.
+When the branches split before PQ the upgrades lie in the tails, so `shared.legacyKeys` is empty.
+The keys of a state of a tail are then distinct only if no two keys collide at the upgrade of that tail, and `EnoughStake` and the quorum counts are stated by key.
+`LegacyKeyCollision shared.legacyKeys` implies both alternatives (`LegacyKeyCollision.mono`).
+
+Each companion is a case split on `upgraded`.
+Where it holds, the theorem itself gives the first alternatives.
+Where it fails, one of two new theorems gives `KeySplitStake`; they take no hypothesis on the forks, so the stake form holds at every fork:
+- `keySplitStake_of_conflict`: a finalized field of the left run conflicts with a justified or finalized field of the right run at its epoch or later.
+  It concludes `KeySplitStake … ∨ HashEvidence … ∨ LegacyKeyCollision (shared.append left).legacyKeys ∨ LegacyKeyCollision (shared.append right).legacyKeys`.
+- `keySplitStake_of_justified_ne`: two justified fields at one epoch are equal, or `KeySplitStake` holds, or one of the two collisions does.
+
+In the split case the one-third and the signed companions give the same `KeySplitStake`, with its drift and for the votes that the runs accepted.
+A form by position with no drift, or for signed votes, would need a stability or a signature premise by position, which is a new premise.
+
+**What a key in `keySplitKeys` shows.**
+It is no evidence of a fault of the protocol, but of a key split that Heze allows.
+Heze authorizes a registration by the withdrawal address alone, so one index may hold the key `kA` on one branch and `kB` on the other.
+No attester slashing can carry two votes under two keys.
+**(form)** `KeySplitAt` holds in a second case too: one vote is cast before an upgrade, under the BLS key, and the other after it, under the XMSS key, on one branch or on two.
+The upgrade leaves that pair unslashable as well, and no premise of the theorems separates the two cases.
+
+**Controls.**
+`keySplitKeys_eq_empty_of_lt_pq` proves that `keySplitKeys` is empty when both runs end before PQ: a position of `x` keeps its key along a run that does not reach PQ.
+So before PQ the stake form holds for slashable evidence alone.
+The two general theorems and the six companions depend on `propext`, `Classical.choice` and `Quot.sound` only.
+
+**Example.**
+Take four validators of 32 ETH at `x`, in Heze, so the reference stake is 128 ETH.
+Validators 0, 1 and 2 register one XMSS key on branch A and another on branch B, and validator 3 registers the same key on both.
+Both branches upgrade, all four validators stay FFG voters with 32 ETH, and validators 0, 1 and 2 finalize conflicting checkpoints, each with 96 of 128 ETH.
+No two of their votes share a key, so `accountableKeys` is empty.
+No key of `x` has the request form of an XMSS key, so `derivedDrift` charges the four keys of `x` as lost and the four new keys as gained: at least 2 · 128 + 128 = 384 ETH.
+The bound by key then reads 128 ≤ 3 · 0 + 2 · 384 or weaker, and holds for the drift alone.
+By position the drift is 0, and `keySplitKeys` holds the keys of validators 0, 1 and 2, so `KeySplitStake` reads 128 ≤ 3 · (0 + 96) + 0.
+The validators that voted on both branches under two keys hold 96 ETH, more than a third of 128 ETH.
 
 ### Checkpoint ancestry and fast confirmation end in the collision alternative
 
