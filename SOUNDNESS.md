@@ -1369,7 +1369,7 @@ The state then stores that remote, and completion returns it without reading a m
 A caller that edits the state can therefore complete with a remote whose signature does not verify.
 `Produced.complete_isOk` says that completion of such a state after message 3 succeeds.
 These are acceptance theorems, not a proof of protocol security or confidentiality.
-They relate the identity to the transport keys only through the shared handshake state.
+They relate the identity to the transport keys only through the shared handshake state; the transport theorems below give that relation.
 The transcript of Noise §5.2 has its own theorems (`Networking/Proofs/Noise.lean`).
 `chainingKey_foldl_mixHash` and `cipher_foldl_mixHash` prove that a run of transcript mixes leaves the chaining key and the cipher unchanged.
 `eq_or_collision_of_hash_mixHash_eq` proves that two mixes that end at one handshake hash started at one handshake hash and mixed the same bytes, or else names the two different SHA-256 inputs that hash alike.
@@ -1405,8 +1405,8 @@ After message 3, each peer's transport succeeds, with keys the HKDF outputs of t
 In them `re` is the first 32 bytes of the other peer's first message.
 Each theorem takes the other peer's messages as any bytes that reading accepts, so it holds against a deviating peer too; only `handshake_complete` and `libp2p_complete` assume both peers honest.
 `libp2p_transport_initiator` and `libp2p_transport_responder` (`Networking/Proofs/Noise/Libp2pHandshake.lean`) lift these keys to the libp2p suite, with no premise on the other peer.
-After a peer's own three libp2p steps, `complete` succeeds and returns the remote that the read of message 2 or 3 authenticated, with the transport ciphers above.
-The remote static key that `es` and `se` mix is the static key of that remote, and the remote's identity key signed it.
+After a peer's own three libp2p steps, the ciphers that `complete` returns are the HKDF outputs above.
+The `rs` in `es` and `se` is the static key of the returned remote, the one that the read of message 2 or 3 stored, whose identity key signed it.
 They bind the transport keys to an identity key, and say nothing of secrecy.
 Only the libp2p read verifies an identity, and completion checks that the stored remote has the remote static key of the handshake.
 The raw transport split of an XX state checks neither.
