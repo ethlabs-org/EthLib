@@ -4884,7 +4884,7 @@ The theorem bounds the drift by the reserve, but whether the reserve is small en
 `Execution.rootViable_of_checked_call` and `Execution.honestHeadsCover_of_checked_call` take `QuorumDriftWithin` as a premise at every fork.
 From Altair until PQ a caller with BLS checks discharges it with `Execution.quorumDriftWithin`, passing `room` from Gloas.
 `Execution.heldStatesBeforeUpgrade_of_bounded` likewise discharges `HeldStatesBeforeUpgrade` from the horizon and `HonestStoreEpochsBounded`.
-`Execution.confirmedRoot_covers` derives quorum drift from Altair up to PQ and assumes it before Altair and from PQ; it does not assume `HeldStatesBeforeUpgrade`.
+`Execution.confirmedRoot_covers` derives quorum drift from Altair until PQ and assumes it before Altair and from PQ; it does not assume `HeldStatesBeforeUpgrade`.
 The model's genesis time must be the anchor state's (`secondsToMilliseconds anchorState.genesisTime = genesisTimeMs`), a fact of the configuration that holds for every real anchor.
 
 `JustifiedPinned` is a further premise, absent from the signed-justification headline.
@@ -4948,10 +4948,11 @@ The rule does not check this; it is an assumption on the run, and runs whose fir
 After the last call, the confirmed root is on every up-to-date honest head from the next slot to the horizon.
 The alternatives are a collision between blocks held by honest stores, or accountable-safety evidence.
 That evidence is `HistoricalDirectSafetyEvidence`, `CrossStoreDirectSafetyEvidence`, `CrossStoreJustifiedEvidence` or `HeldStateFinalityEvidence`.
+From PQ a further alternative is `LegacyKeyCollision pre.legacyKeys`, described below.
 Each evidence alternative is relative to the anchor, so with enough churn since the anchor it holds with no accountable key.
 The theorem covers executions whose honest stores verify signatures with BLS (`checks = .bls`).
 The specification's pulled-up head state processes slots with BLS checks, and a run under other checks can differ from it.
-From Altair it derives `QuorumDriftWithin`; before Altair it takes it as an assumption that no theorem discharges.
+From Altair until PQ it derives `QuorumDriftWithin`; before Altair and from PQ it takes it as an assumption that no theorem discharges.
 It assumes `JustifiedPinned` only outside Electra up to Gloas.
 From Electra up to Gloas it assumes the pin, or `PinGuarded` and `PinPresetFacts`.
 From the guard and the preset facts, `justifiedPinned_of_setting` derives the pin with the endpoint's other premises, once the evidence alternatives are excluded.
@@ -5137,7 +5138,7 @@ All three assume `CallObligations` of each call of the run.
 They are the target count bounds with the pin reserve and the realized guards.
 The step derives the source reads of later windows (`Execution.sourceWindowReadsAbove_of_sourceOnParentChain`), up to a collision of two honest stores.
 For each walked member they include the run drift reserve, the near exit reserve and the late and newly active voters.
-`Execution.confirmedRoot_covers` and `Execution.callInvariant_of_run` assume the quorum drift bound before Altair and from PQ, and derive it from Altair up to PQ.
+`Execution.confirmedRoot_covers` and `Execution.callInvariant_of_run` assume the quorum drift bound before Altair and from PQ, and derive it from Altair until PQ.
 `Execution.confirmedWalk_end_on_honest_heads` holds before Gloas, so it assumes the bound only before Altair.
 That premise is itself a disjunction: the bound, or a collision of two honest stores.
 
