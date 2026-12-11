@@ -161,7 +161,7 @@ private theorem mem_supportersOf_iff {state : BeaconState preset fork} {node : F
         simp [pq, unslashedActiveBalances, bind, Except.bind, pure, Except.pure, Except.mapError]
     have listed : (v, validator.effectiveBalance) ∈ unslashedBalancesOf state voters := by
       have small : v.toNat < 2 ^ 64 := v.toNat_lt
-      simp only [unslashedBalancesOf, List.mem_filterMap]
+      simp only [unslashedBalancesOf_eq, List.mem_filterMap]
       refine ⟨(validator, v.toNat), List.mem_zipIdx_iff_getElem?.mpr (by simpa using found), ?_⟩
       cases voters with
       | none => simp [slashed, marked, UInt64.ofNat_toNat]

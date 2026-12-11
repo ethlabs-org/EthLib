@@ -1137,7 +1137,7 @@ private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
     (member : v ∈ indices) :
     v ∈ (unslashedBalancesOf state (some indices)).map (·.1) := by
   have lt := (Array.getElem?_eq_some_iff.mp found).1
-  simp only [List.mem_map, unslashedBalancesOf, List.mem_filterMap,
+  simp only [List.mem_map, unslashedBalancesOf_eq, List.mem_filterMap,
     Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
   refine ⟨v, validator.effectiveBalance, ⟨validator, v.toNat, ?_, ?_, ?_⟩, rfl⟩
   · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)

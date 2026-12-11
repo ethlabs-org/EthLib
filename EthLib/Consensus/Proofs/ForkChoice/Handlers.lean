@@ -41,39 +41,29 @@ theorem lookaheadState_slot {config : Config} {checks : SignatureChecks}
 /-- Setting the votes at some positions keeps the number of votes. -/
 theorem size_setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
     (value : Bool) : (setPtcVotes votes positions value).size = votes.size := by
-  unfold setPtcVotes
-  induction positions generalizing votes with
-  | nil => rfl
-  | cons p rest ih => rw [List.foldl_cons, ih, Array.size_setIfInBounds]
+  simp [setPtcVotes]
 
 /-- Setting the votes at some positions leaves every other position as it was. -/
 theorem setPtcVotes_get_of_not_mem {n : Nat} {votes : Array (Option Bool)}
     {positions : List (Fin n)} {value : Bool} {position : Fin n} (notMem : position ∉ positions) :
     (setPtcVotes votes positions value)[position.val]? = votes[position.val]? := by
-  unfold setPtcVotes
-  induction positions generalizing votes with
-  | nil => rfl
-  | cons p rest ih =>
-    rw [List.foldl_cons, ih (fun h => notMem (List.mem_cons_of_mem _ h))]
-    have other : p.val ≠ position.val := fun same => notMem (by simp [Fin.ext same])
-    simp [other]
+  have unnamed : positions.any (·.val == position.val) = false := by
+    rw [Bool.eq_false_iff]
+    simp only [ne_eq, List.any_eq_true, beq_iff_eq, not_exists, not_and]
+    intro p mem same
+    exact notMem (Fin.ext same ▸ mem)
+  simp only [setPtcVotes, Array.getElem?_mapIdx, unnamed, Bool.false_eq_true, ↓reduceIte,
+    Option.map_id']
 
 /-- Setting the votes at some positions puts the value at each of them inside the votes. -/
 theorem setPtcVotes_get_of_mem {n : Nat} {votes : Array (Option Bool)}
     {positions : List (Fin n)} {value : Bool} {position : Fin n} (mem : position ∈ positions)
     (inside : position.val < votes.size) :
     (setPtcVotes votes positions value)[position.val]? = some (some value) := by
-  induction positions generalizing votes with
-  | nil => cases mem
-  | cons first rest ih =>
-    by_cases later : position ∈ rest
-    · exact ih later (by rw [Array.size_setIfInBounds]; exact inside)
-    · obtain rfl : position = first := by simpa [later] using mem
-      -- No later position writes this one again.
-      have step : setPtcVotes votes (position :: rest) value =
-          setPtcVotes (votes.setIfInBounds position.val (some value)) rest value := rfl
-      rw [step, setPtcVotes_get_of_not_mem later]
-      simp [inside]
+  have named : positions.any (·.val == position.val) = true :=
+    List.any_eq_true.mpr ⟨position, mem, by simp⟩
+  simp only [setPtcVotes, Array.getElem?_mapIdx, named, ↓reduceIte,
+    Array.getElem?_eq_getElem inside, Option.map_some]
 
 /-- The positions of a validator in a committee are the positions that hold it. -/
 theorem mem_ptcPositions {committee : PayloadTimelinessCommittee preset fork}

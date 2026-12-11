@@ -249,7 +249,7 @@ def ptcPositions (committee : PayloadTimelinessCommittee preset fork)
 def setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
     (value : Bool) : Array (Option Bool) :=
   -- The vote at each position becomes the value.
-  positions.foldl (fun votes position => votes.setIfInBounds position.val (some value)) votes
+  votes.mapIdx fun index vote => if positions.any (·.val == index) then some value else vote
 
 /-- The state of a dependent block at the first slot of a lookahead.
 
