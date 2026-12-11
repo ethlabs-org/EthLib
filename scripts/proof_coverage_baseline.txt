@@ -14212,6 +14212,16 @@ touched fusaka EthLib.Consensus.setOrAppendRooted
 touched glamsterdam EthLib.Consensus.setOrAppendRooted
 touched hegota EthLib.Consensus.setOrAppendRooted
 touched pq EthLib.Consensus.setOrAppendRooted
+touched phase0 EthLib.Consensus.setPtcVote
+touched altair EthLib.Consensus.setPtcVote
+touched bellatrix EthLib.Consensus.setPtcVote
+touched shapella EthLib.Consensus.setPtcVote
+touched dencun EthLib.Consensus.setPtcVote
+touched pectra EthLib.Consensus.setPtcVote
+touched fusaka EthLib.Consensus.setPtcVote
+touched glamsterdam EthLib.Consensus.setPtcVote
+touched hegota EthLib.Consensus.setPtcVote
+touched pq EthLib.Consensus.setPtcVote
 touched phase0 EthLib.Consensus.setPtcVotes
 touched altair EthLib.Consensus.setPtcVotes
 touched bellatrix EthLib.Consensus.setPtcVotes
