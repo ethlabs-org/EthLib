@@ -46,6 +46,13 @@ def isRegisteredValidator (state : BeaconState preset .pq) (index : ValidatorInd
   -- `index in [registration.validator_index for registration in ...]`
   ((regsOf state).map (·.validatorIndex)).contains index
 
+/-- The registered PQ data of a validator in orbit-v2, which reads keys from the registrations: the
+first registration that names it (f5eee2265 `get_validator_xmss_pubkey`). The ring reads the
+record instead (`Ring.keyOf`). -/
+def regKeyOf (state : BeaconState preset .pq) (index : ValidatorIndex) :
+    Option (Vector UInt8 72) :=
+  ((regsOf state).find? (·.validatorIndex == index)).map (·.pqData)
+
 /-- `get_validator_preregistration` (f5eee2265 :1614–1623): the first preregistration of the key. -/
 def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : XMSSPubkey) :
     Option ValidatorPreregistration :=
@@ -142,13 +149,13 @@ def address : ExecutionAddress := Vector.replicate 20 10
 /-- Validator 0: registered, in the core through its record. -/
 def coreValidator : Validator :=
   ⟨⟨Vector.replicate 48 9⟩, credentials, 2048000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 /-- Validator 1: active from epoch 0 before the upgrade, not exiting, `0x01` credentials, not
 registered. -/
 def late : Validator :=
   ⟨⟨Vector.replicate 48 8⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -252,14 +259,14 @@ accept it, `eligibility ≤ finalized`. -/
 def reads (result : Except TransitionError (BeaconState Preset.minimal .pq)) :
     Option (Option (Vector UInt8 72) × Epoch × Checkpoint × Bool × Bool) :=
   match result with
-  | .ok s => some (keyOf s 1, eligibilityOf s 1, s.finalizedCheckpoint,
+  | .ok s => some (regKeyOf s 1, eligibilityOf s 1, s.finalizedCheckpoint,
       (getOrbitCandidateIndices records s 14).contains 1,
       decide (eligibilityOf s 1 ≤ s.finalizedCheckpoint.epoch))
   | .error _ => none
 
 /-- Validator 1 is unregistered and no orbit candidate of epoch 14 in the common state. -/
 theorem common_reads :
-    keyOf common 1 = none ∧ (getOrbitCandidateIndices records common 14).contains 1 = false := by
+    regKeyOf common 1 = none ∧ (getOrbitCandidateIndices records common 14).contains 1 = false := by
   decide +kernel
 
 /-- Branch A: key A, eligibility 13, finalized 10, a candidate of epoch 14, refused by the
@@ -277,7 +284,7 @@ branches, under two different keys, and neither registration is finalized. -/
 theorem late_keys_split : ∃ a b,
     branchA = .ok a ∧ branchB = .ok b ∧
     1 ∈ getOrbitCandidateIndices records a 14 ∧ 1 ∈ getOrbitCandidateIndices records b 14 ∧
-    keyOf a 1 = some keyA ∧ keyOf b 1 = some keyB ∧ keyA ≠ keyB ∧
+    regKeyOf a 1 = some keyA ∧ regKeyOf b 1 = some keyB ∧ keyA ≠ keyB ∧
     a.finalizedCheckpoint = common.finalizedCheckpoint ∧
     b.finalizedCheckpoint = common.finalizedCheckpoint ∧
     a.finalizedCheckpoint.epoch < eligibilityOf a 1 ∧

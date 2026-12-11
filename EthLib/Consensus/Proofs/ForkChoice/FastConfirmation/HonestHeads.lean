@@ -1018,10 +1018,14 @@ Otherwise two honest stores collide, or evidence holds.
 
 The evidence is historical direct-safety, held-state or cross-store.
 
-The caller's head read at each rollover is derived, not assumed. -/
+The caller's head read at each rollover is derived, not assumed.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· ∈ J)]
     {anchor : Store preset fork} {Δ time T : ℕ} {anchorEpoch horizon : Epoch} {margin : ℕ}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (admitted : BlocksAdmitted e 0 Δ time) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e time) (votes : ValidatedDutyVotes (e := e) time)
@@ -1096,7 +1100,7 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
       anchorSlot anchorBoundary (anchorOk ▸ signed) roots anchorParent inHorizon params genesis pre
       upgrade enough floor ceiling scoreFits fit.seeds caller n head.root room weights supply
       lookahead window (fun _ => fit) with rollover | collision | historical
-  · rcases e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes windows fit
+  · rcases e.rootInFilteredTree_of_checked pre keys sync slots admitted fits prompt votes windows fit
         window windowsRead ring anchorStore sound anchorSlot anchorBoundary anchored anchorOk
         inHorizon room roots anchorParent pinned signed drift unslashed floor anchorGenesis params
         genesis upgrade enough included caller upToDate atSlot headOk rollover inputs walk realized

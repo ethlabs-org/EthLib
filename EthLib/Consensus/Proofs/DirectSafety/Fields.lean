@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Provenance
 public import EthLib.Consensus.Proofs.DirectSafety.Hashes
+public import EthLib.Consensus.Proofs.DirectSafety.Settled
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 public import EthLib.Consensus.Proofs.Transition.FfgJustification
@@ -66,23 +67,44 @@ theorem EpochCall.selected_prefix {g a : ForkedBeaconState preset}
 
 The run starts at a genesis built from deposits.
 
-The upgrade to PQ derives no XMSS key from two different BLS keys (`NoLegacyKeyCollision`). -/
-theorem _root_.EthLib.Consensus.Run.pubkeysDistinct {g a : ForkedBeaconState preset}
+No two keys of the run may derive one legacy key at the upgrade to PQ. -/
+theorem _root_.EthLib.Consensus.Run.pubkeysDistinct_of_keys {g a : ForkedBeaconState preset}
     (run : Run config checks g a) (genesis : Genesis config checks g)
-    (clear : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
-  run.pubkeysDistinct_of_noLegacyKeyCollision genesis clear
+    (keys : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
+  run.pubkeysDistinct_of_noLegacyKeyCollision genesis keys
+
+/-- The keys of the registry at the end of a run are distinct.
+
+The run starts at a genesis built from deposits.
+
+It must end before PQ, whose upgrade rewrites the key of every validator. -/
+theorem _root_.EthLib.Consensus.Run.pubkeysDistinct {g a : ForkedBeaconState preset}
+    (run : Run config checks g a) (genesis : Genesis config checks g) (early : a.fork < .pq) :
+    PubkeysDistinct a.state :=
+  run.pubkeysDistinct_of_keys genesis (.of_lt_pq run early)
 
 /-- The keys of the registry at an epoch call are distinct.
 
-The run starts at a genesis built from deposits, and derives no colliding keys. -/
+The run starts at a genesis built from deposits.
+
+No two keys of the run may derive one legacy key at the upgrade to PQ. -/
+theorem EpochCall.pubkeysDistinct_of_keys {g a : ForkedBeaconState preset}
+    {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
+    (keys : NoLegacyKeyCollision run) : PubkeysDistinct call.cached := by
+  obtain ⟨pre, post, same, _, validators, _⟩ := call.selected_prefix
+  rw [same] at keys
+  simpa [PubkeysDistinct, validatorKeys, validators] using
+    pre.pubkeysDistinct_of_keys genesis keys.of_append
+
+/-- The keys of the registry at an epoch call are distinct.
+
+The run starts at a genesis built from deposits.
+
+It must end before PQ, whose upgrade rewrites the key of every validator. -/
 theorem EpochCall.pubkeysDistinct {g a : ForkedBeaconState preset}
     {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
-    (clear : NoLegacyKeyCollision run) : PubkeysDistinct call.cached := by
-  obtain ⟨pre, post, same, _, validators, _⟩ := call.selected_prefix
-  have prefixClear : NoLegacyKeyCollision pre := by
-    subst same
-    exact NoLegacyKeyCollision.of_append clear
-  simpa [PubkeysDistinct, validatorKeys, validators] using pre.pubkeysDistinct genesis prefixClear
+    (early : a.fork < .pq) : PubkeysDistinct call.cached :=
+  call.pubkeysDistinct_of_keys genesis (.of_lt_pq run early)
 
 /-- Keys whose balance funds the FFG denominator: current core at PQ, current active set before PQ. -/
 noncomputable def justificationKeys {fork : Fork} (state : BeaconState preset fork) :=
@@ -276,10 +298,12 @@ theorem quorum_count {g a : ForkedBeaconState preset} (run : Run config checks g
     -- The stake floor covers epoch calls through the epoch after `high`.
     {high : Nat} (enough : EnoughStake run high) (call : QuorumCall run)
     -- The target is at most `high`.
-    (within : call.target.epoch.toNat ≤ high) :
+    (within : call.target.epoch.toNat ≤ high)
+    -- No two keys of the run derive one legacy key at the upgrade to PQ.
+    (keys : NoLegacyKeyCollision run) :
     2 * Models.stake (effectiveWeight call.cached) (justificationKeys call.cached) ≤
       3 * Models.stake (effectiveWeight call.cached) call.voters :=
-  call.passes.stake_le (call.toEpochCall.pubkeysDistinct genesis) (enough call.toEpochCall
+  call.passes.stake_le (call.toEpochCall.pubkeysDistinct_of_keys genesis keys) (enough call.toEpochCall
     (call.currentEpoch_le.trans (Nat.add_le_add_right within 1)))
 
 /-- At the state of an epoch call, the pending attestations and target flags hold votes of the run.
@@ -308,7 +332,7 @@ private theorem counted_accepted {g a : ForkedBeaconState preset} (run : Run con
     {indices : List ValidatorIndex} (counted : justificationTargetIndices state target.epoch = .ok indices)
     (accept : ∀ (index : ValidatorIndex) (data : AttestationData) (validator : Validator),
       state.validators.data[index.toNat]? = some validator → (index, data) ∈ run.votes →
-        run.Accepted validator.pubkey data) :
+        data.target.epoch = target.epoch → run.Accepted validator.pubkey data) :
     ∀ key ∈ keysAt state indices, ∃ data, run.Accepted key data ∧
       data.source = (if current then state.currentJustifiedCheckpoint
         else state.previousJustifiedCheckpoint) ∧ data.target = target := by
@@ -328,10 +352,11 @@ private theorem counted_accepted {g a : ForkedBeaconState preset} (run : Run con
   obtain ⟨vote, link, cast⟩ := voted
   obtain ⟨position, epoch, source, root⟩ := link
   have indexEq : vote.1 = index := UInt64.toNat_inj.mp position
+  have epochEq := epoch.trans targetEpoch.symm
   refine ⟨vote.2, ?_, source, ?_⟩
   · rw [← keyEq]
-    exact accept index vote.2 validator validatorFound (by simpa [← indexEq] using cast)
-  · have epochEq := epoch.trans targetEpoch.symm
+    exact accept index vote.2 validator validatorFound (by simpa [← indexEq] using cast) epochEq
+  · 
     have rootEq : vote.2.target.root = target.root := by
       rw [epochEq, targetRoot, Except.ok.injEq] at root
       exact root.symm
@@ -341,25 +366,41 @@ private theorem counted_accepted {g a : ForkedBeaconState preset} (run : Run con
 
 /-- Each key that a test counts has a vote of the run with the source and target of the test.
 
-The run starts at a genesis built from deposits, and the preset meets the parameters. -/
+The run starts at a genesis built from deposits, and the preset meets the parameters.
+
+The run is settled on one side of PQ from an epoch no later than the target. -/
 theorem quorum_attestations {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (call : QuorumCall run) :
+    (call : QuorumCall run) {epoch : Nat} (settled : PqSettledFrom run epoch)
+    (late : epoch ≤ call.target.epoch.toNat) :
     ∀ key ∈ call.voters, ∃ data, run.Accepted key data ∧
       data.source = call.source ∧ data.target = call.target := by
-  obtain ⟨pre, tail, same, _, validators, _⟩ := call.toEpochCall.selected_prefix
+  obtain ⟨pre, tail, same, frame, validators, _⟩ := call.toEpochCall.selected_prefix
   refine counted_accepted run (cached_participation run parameters genesis call.toEpochCall)
     call.later call.current call.target call.targetEpoch call.targetRoot call.counted ?_
-  intro index data validator found voted
+  intro index data validator found voted targetEq
+  -- The call runs in an epoch no earlier than its target, so in the settled part of the run.
+  have afterCall : epoch * preset.SLOTS_PER_EPOCH.toNat ≤ call.before.state.slot.toNat := by
+    have target := call.targetEpoch
+    have epochs : (getCurrentEpoch call.cached).toNat = (getCurrentEpoch call.before.state).toNat :=
+      by simp only [getCurrentEpoch, frame.slot]
+    have bound : call.target.epoch.toNat ≤ (getCurrentEpoch call.cached).toNat := by
+      rw [target]
+      cases call.current <;> simp [getPreviousEpoch_toNat]
+    rw [epochs, getCurrentEpoch_toNat] at bound
+    rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+    · simp [zero]
+    · exact (Nat.le_div_iff_mul_le positive).mp (Nat.le_trans late bound)
   -- The validator keeps its key from the cached state to the end of the run.
   have atBefore : call.before.state.validators.data[index.toNat]? = some validator := by
     simpa [validators] using found
   obtain ⟨last, atLast, keyLast⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 atBefore
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps
+      (settled (.slot call.advanced) call.member afterCall)).1 atBefore
   rw [← keyLast]
   -- Genesis is at Phase 0, before PQ, so its attesting sets are well formed.
-  exact selected_vote_key run (.of_lt (Nat.lt_trans genesis.before (by decide)) _) index data last
-    atLast voted
+  exact settled_vote_key run (.of_lt (Nat.lt_trans genesis.before (by decide)) _)
+    parameters.lookahead settled index data last atLast voted (by rw [targetEq]; exact late)
 
 /-- One passing test of justification at a state, for its previous or its current epoch.
 
@@ -1432,17 +1473,20 @@ theorem view_finalized_quorums {g a : ForkedBeaconState preset} (run : Run confi
 The run starts at a genesis built from deposits, and the preset meets the parameters. -/
 theorem view_quorum_attestations {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    {view : TerminalView a} (call : ViewQuorum run view) :
+    {view : TerminalView a} (call : ViewQuorum run view) {epoch : Nat}
+    (settled : PqSettledFrom run epoch) (late : epoch ≤ call.target.epoch.toNat) :
     ∀ key ∈ call.voters, ∃ data, run.Accepted key data ∧
       data.source = call.source ∧ data.target = call.target := by
   cases call with
-  | inl c => exact quorum_attestations run parameters genesis c
+  | inl c => exact quorum_attestations run parameters genesis c settled late
   | inr c =>
     -- The step counts at the last state, whose votes are those of the whole run.
     exact counted_accepted run (inherited_participation run .nil parameters genesis) c.later
       c.current c.target c.targetEpoch c.targetRoot c.counted
-      fun index data validator found voted => selected_vote_key run
-        (.of_lt (Nat.lt_trans genesis.before (by decide)) _) index data validator found voted
+      fun index data validator found voted targetEq =>
+        settled_vote_key run (.of_lt (Nat.lt_trans genesis.before (by decide)) _)
+          parameters.lookahead settled index data validator found voted
+          (by rw [targetEq]; exact late)
 
 /-- The keys that a quorum counts hold two thirds of the active stake at its state.
 
@@ -1450,22 +1494,23 @@ The stake floors cover the run's epoch calls and the step's count up to one epoc
 
 The target of the quorum is at most `high`.
 
-The run starts at a genesis built from deposits. -/
+The run starts at a genesis built from deposits, and no two keys of the run derive one legacy key
+at the upgrade to PQ. -/
 theorem view_quorum_count {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (genesis : Genesis config checks g)
     {high : Nat} (enough : EnoughStake run high) {view : TerminalView a}
     (terminal : view.enough high) (call : ViewQuorum run view)
-    (within : call.target.epoch.toNat ≤ high) :
+    (within : call.target.epoch.toNat ≤ high) (keys : NoLegacyKeyCollision run) :
     2 * Models.stake (effectiveWeight call.state.state) (justificationKeys call.state.state) ≤
       3 * Models.stake (effectiveWeight call.state.state) call.voters := by
   cases call with
-  | inl c => exact quorum_count run genesis enough c within
+  | inl c => exact quorum_count run genesis enough c within keys
   | inr c =>
     rw [c.selected] at terminal
     -- The step counts at most one epoch past its target, so within the horizon of the floor.
     have horizon : (getCurrentEpoch a.state).toNat ≤ high + 1 :=
       c.currentEpoch_le.trans (Nat.add_le_add_right within 1)
-    exact c.passes.stake_le (run.pubkeysDistinct genesis) (terminal horizon c.later)
+    exact c.passes.stake_le (run.pubkeysDistinct_of_keys genesis keys) (terminal horizon c.later)
 
 /-- A quorum's target root is read at the end of a prefix of its run, after the epoch starts. -/
 private theorem view_target_prefix {g a : ForkedBeaconState preset}

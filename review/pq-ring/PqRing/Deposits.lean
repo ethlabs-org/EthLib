@@ -593,7 +593,8 @@ open EnterCoreControl (s0)
 `MIN_ACTIVATION_BALANCE`, so it may not join the activation queue. -/
 def low : Validator :=
   ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 16000000000, false, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH,
+    Validator.zeroKey, Validator.zeroKey⟩
 
 /-- The constructed state of `EnterCoreControl` with `low` alone and the finalized epoch at
 `FAR_FUTURE_EPOCH`. -/

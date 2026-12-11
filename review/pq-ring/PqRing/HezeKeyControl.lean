@@ -64,12 +64,14 @@ def signerKey : Vector UInt8 72 := Vector.replicate 72 7
 /-- A registered validator at the cap of the draw, active from epoch 0. -/
 def signer : Validator :=
   ⟨⟨Vector.replicate 48 9⟩, Vector.replicate 32 2, 8192000000000, false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH,
+    Validator.zeroKey, Validator.zeroKey⟩
 
 /-- An unregistered validator, active from epoch 0, with an execution address and no exit. -/
 def reserve : Validator :=
   ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 1, 32000000000, false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH,
+    Validator.zeroKey, Validator.zeroKey⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -289,22 +291,46 @@ theorem upgradeAttestingSets_ok {post : BeaconState Preset.minimal .pq}
 
 /-! ## The upgrade from `hezeWith key` -/
 
-/-- Both validators of `hezeWith key` are registered, so the upgrade keeps the registry. -/
+/-- The registry after the upgrade of `hezeWith key`: the validators of the common state, each
+with the XMSS key and VRF root of its registration. -/
+def registryWith (key : Vector UInt8 72) : Array Validator :=
+  #[upgradePqKeys (some signerKey) signer, upgradePqKeys (some key) reserve]
+
+/-- The registry after the upgrade has two validators. -/
+theorem registryWith_size (key : Vector UInt8 72) : (registryWith key).size = 2 := rfl
+
+/-- The registry after the upgrade, as a list. -/
+theorem registryWith_toList (key : Vector UInt8 72) : (registryWith key).toList =
+    [upgradePqKeys (some signerKey) signer, upgradePqKeys (some key) reserve] := rfl
+
+/-- Both validators of `hezeWith key` are registered, so the upgrade keeps their records and
+writes the keys of their registrations. -/
 theorem computeValidators_eq {key : Vector UInt8 72}
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
+    (data : upgradeValidatorRegistrations (hezeWith key) = #[⟨0, signerKey⟩, ⟨1, key⟩])
     {delay : Epoch} {out : Array Validator}
-    (ok : computeValidators delay (hezeWith key) = .ok out) : out = heze.validators.data := by
+    (ok : computeValidators delay (hezeWith key) = .ok out) : out = registryWith key := by
   have size : out.size = 2 := (computeValidators_spec ok).1
-  have first : out[0]? = some signer := computeValidators_registered ok rfl registered₀
-  have second : out[1]? = some reserve := computeValidators_registered ok rfl registered₁
+  have data₀ : upgradePqData (hezeWith key) 0 = some signerKey := by
+    unfold upgradePqData
+    rw [data]
+    rfl
+  have data₁ : upgradePqData (hezeWith key) 1 = some key := by
+    unfold upgradePqData
+    rw [data]
+    rfl
+  have first := computeValidators_registered (v := signer) ok rfl registered₀
+  have second := computeValidators_registered (v := reserve) ok rfl registered₁
+  rw [data₀] at first
+  rw [data₁] at second
   apply Array.ext_getElem?
   intro i
   match i with
   | 0 => exact first
   | 1 => exact second
   | i + 2 =>
-    have long : heze.validators.data.size = 2 := rfl
+    have long : (registryWith key).size = 2 := rfl
     rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
 
 /-- The merged upgrade holds the window of its epoch, as the upgrade to PQ does
@@ -336,11 +362,12 @@ theorem ringHolds_of_upgradeToPqMerged {pre : BeaconState Preset.minimal .hegota
 theorem restart_ok {key : Vector UInt8 72}
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
+    (data : upgradeValidatorRegistrations (hezeWith key) = #[⟨0, signerKey⟩, ⟨1, key⟩])
     {mid : BeaconState Preset.minimal .pq}
     (ok : upgradeToPqMerged config (hezeWith key) = .ok mid) :
     ∃ post, restartDepartureQueues config mid = .ok post := by
   obtain ⟨_, _, computed, -, -, -, slot, -⟩ := upgradeToPqMerged_steps ok
-  have validators := computeValidators_eq registered₀ registered₁ computed
+  have validators := computeValidators_eq registered₀ registered₁ data computed
   have wellFormed := upgradeToPqMerged_attestingSetsWellFormed ok
   have hold := ringHolds_of_upgradeToPqMerged ok
   have epoch : getCurrentEpoch mid = 10 := by
@@ -356,11 +383,14 @@ theorem restart_ok {key : Vector UInt8 72}
   obtain ⟨total, totalOk, -⟩ := getTotalActiveBalance_exists_ok (state := queued)
     (by
       show mid.validators.data.size ≤ _
-      rw [validators]
+      rw [validators, registryWith_size]
       decide)
     (by
       show (mid.validators.data.toList.map (·.effectiveBalance.toNat)).sum < _
-      rw [validators]
+      -- The upgrade writes only keys, so the balances are those of the common state.
+      rw [validators, registryWith_toList]
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+        upgradePqKeys_effectiveBalance]
       decide +kernel)
     wellFormed.inRange
     (by
@@ -389,6 +419,7 @@ theorem upgrade_ok {key : Vector UInt8 72}
     (merged : mergeConsolidationRegistrations (hezeWith key) = .ok (hezeWith key))
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
+    (data : upgradeValidatorRegistrations (hezeWith key) = #[⟨0, signerKey⟩, ⟨1, key⟩])
     (inRegistry : ∀ r ∈ ((hezeWith key).validatorPqRegistrations (by decide)).data,
       r.validatorIndex.toNat < (hezeWith key).validators.data.size) :
     ∃ post, upgradeToPq config (hezeWith key) = .ok post := by
@@ -414,26 +445,41 @@ theorem upgrade_ok {key : Vector UInt8 72}
       exists_ok_of_isOk (show (getBuilderPaymentQuorumThreshold heze).isOk = true by
         decide +kernel), ?_⟩
     · intro delay out outOk post validators mixes _ offset within
-      have registry : post.validators.data = heze.validators.data :=
-        validators.trans (computeValidators_eq registered₀ registered₁ outOk)
-      have few : post.validators.data.size ≤ 2 ^ 40 := by rw [registry]; decide
+      have registry : post.validators.data = registryWith key :=
+        validators.trans (computeValidators_eq registered₀ registered₁ data outOk)
+      have few : post.validators.data.size ≤ 2 ^ 40 := by
+        rw [registry, registryWith_size]
+        decide
+      -- The upgrade writes only keys, so each validator keeps its effective balance.
+      have cappedPost : ∀ v ∈ post.validators.data,
+          v.effectiveBalance.toNat ≤ drawCap Preset.minimal .pq := by
+        intro v member
+        rw [← Array.mem_toList_iff, registry, registryWith_toList] at member
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+        rcases member with rfl | rfl
+        · rw [upgradePqKeys_effectiveBalance]
+          exact capped signer (by simp [heze])
+        · rw [upgradePqKeys_effectiveBalance]
+          exact capped reserve (by simp [heze])
       have offsetLe : offset ≤ 1 := within
       rw [epoch]
-      refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 (registry ▸ capped)
-        ⟨signer, registry ▸ (by simp [heze] : signer ∈ heze.validators.data), ?_, fun _ => rfl,
-          by decide⟩ few⟩
+      refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 cappedPost
+        ⟨upgradePqKeys (some signerKey) signer,
+          by rw [← Array.mem_toList_iff, registry, registryWith_toList]; simp, ?_,
+          fun _ => by rw [upgradePqKeys_slashed]; rfl,
+          by rw [upgradePqKeys_effectiveBalance]; decide⟩ few⟩
       have cases : offset = 0 ∨ offset = 1 := by omega
       rcases cases with rfl | rfl <;> decide +kernel
   · intro m mid mergeOk upgraded
     rw [merged, Except.ok.injEq] at mergeOk
     subst mergeOk
-    exact restart_ok registered₀ registered₁ upgraded
+    exact restart_ok registered₀ registered₁ data upgraded
 
 theorem upgrade_okA : ∃ post, upgradeToPq config (hezeWith keyA) = .ok post :=
-  upgrade_ok mergeA (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  upgrade_ok mergeA (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 theorem upgrade_okB : ∃ post, upgradeToPq config (hezeWith keyB) = .ok post :=
-  upgrade_ok mergeB (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  upgrade_ok mergeB (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 /-- After the upgrade of `hezeWith key`, validator 1 holds `key`, the finalized checkpoint is the
 common one, and both validators are the attesting candidates of epochs 10 and 11. -/
@@ -441,25 +487,40 @@ theorem candidate_after_upgrade {key : Vector UInt8 72}
     (merged : mergeConsolidationRegistrations (hezeWith key) = .ok (hezeWith key))
     (registered₀ : (pqRegisteredIndices (hezeWith key)).contains 0 = true)
     (registered₁ : (pqRegisteredIndices (hezeWith key)).contains 1 = true)
-    (filtered : ((hezeWith key).validatorPqRegistrations (by decide)).data.filter
-      (!isPqConsolidation ·.pqData) = #[⟨0, signerKey⟩, ⟨1, key⟩])
+    (data : upgradeValidatorRegistrations (hezeWith key) = #[⟨0, signerKey⟩, ⟨1, key⟩])
     {post : BeaconState Preset.minimal .pq} (ok : upgradeToPq config (hezeWith key) = .ok post) :
     keyOf post 1 = some key ∧ post.finalizedCheckpoint = heze.finalizedCheckpoint ∧
       ∀ e ∈ [(10 : Epoch), 11], getAttestingCandidates post e = .ok [0, 1] := by
-  obtain ⟨regs, finalized⟩ := upgradeToPq_carries ok
+  obtain ⟨-, finalized⟩ := upgradeToPq_carries ok
   obtain ⟨m, mid, mergeOk, upgraded, restarted⟩ := upgradeToPq_merged ok
   rw [merged, Except.ok.injEq] at mergeOk
   subst mergeOk
   obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
   obtain ⟨_, _, computed, -⟩ := upgradeToPqMerged_steps upgraded
-  have registry := computeValidators_eq registered₀ registered₁ computed
+  have registry := computeValidators_eq registered₀ registered₁ data computed
   refine ⟨?_, finalized, fun e member => ?_⟩
-  · unfold keyOf regsOf
-    rw [regs, filtered]
-    rfl
-  · rw [← heze_candidates e member]
+  · -- The record of validator 1 holds the XMSS key and the VRF root of `key`.
+    have record : mid.validators.data[1]? = some (upgradePqKeys (some key) reserve) := by
+      rw [registry, ← Array.getElem?_toList, registryWith_toList]
+      rfl
+    unfold keyOf
+    show (mid.validators.data[(1 : ValidatorIndex).toNat]?).map _ = _
+    rw [show ((1 : ValidatorIndex).toNat) = 1 from rfl, record, Option.map_some]
+    refine congrArg some (Vector.ext fun i hi => ?_)
+    simp only [upgradePqKeys, pqKey]
+    by_cases low : i < 36
+    · rw [Vector.getElem_append_left low, Vector.getElem_ofFn]
+    · rw [Vector.getElem_append_right hi (by omega), Vector.getElem_extract]
+      have back : 36 + (i - 36) = i := by omega
+      simp only [back]
+  · -- The upgrade writes only keys, so the candidates are those of the common state.
     unfold getAttestingCandidates
-    exact congrArg _ (by rw [show _ = heze.validators.data from registry])
+    rw [registry, registryWith_toList]
+    simp only [List.zipIdx_cons, List.zipIdx_nil, List.filterMap_cons, List.filterMap_nil,
+      isActiveValidator, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch,
+      upgradePqKeys_slashed]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> rfl
 
 /-- **The control.** From one Heze state finalized at epoch 5, before the upgrade epoch 10,
 validator 1 registers key A on one branch and key B on the other under the Heze rule. Both

@@ -736,7 +736,7 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     exact .of_carried forward validators fun _ =>
       ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
   · obtain ⟨_, -, rfl⟩ := computed
-    exact absurd early (by decide)
+    exact absurd early (Nat.lt_irrefl _)
 
 /-! ## Runs -/
 

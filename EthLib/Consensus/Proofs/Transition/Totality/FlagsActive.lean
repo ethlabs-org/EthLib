@@ -881,7 +881,8 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     mergeConsolidationRegistrations_epoch merge] at stepped
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
   rw [previousEq, keys]
-  exact isActiveValidator_upgradePqValidator stepped below mActive
+  -- The keys are fields that activity does not read.
+  exact (isActiveValidator_upgradePqValidator stepped below mActive :)
 
 /-- The upgrade to PQ keeps the flags set only at active validators.
 
@@ -903,7 +904,7 @@ theorem FlagsActive.of_upgradeToPq {pre : BeaconState preset .hegota}
 /-- An unregistered validator with the given credentials, active from genesis with no exit. -/
 private abbrev controlValidator (credentials : Bytes32) : Validator :=
   ⟨⟨Vector.replicate 48 0⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 -- Before the upgrade, the validator with BLS credentials is active at epochs 0 and 10.
 example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true := by decide

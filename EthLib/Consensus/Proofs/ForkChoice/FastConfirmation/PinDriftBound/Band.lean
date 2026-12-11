@@ -55,14 +55,16 @@ private theorem slashingEvidence_key {x y : ForkedBeaconState preset} (st : Step
 /-- A validator that first appears in a step, at a position the first state lacks, is unslashed. -/
 theorem fresh_unslashed {g m n : ForkedBeaconState preset}
     (toM : Run config checks g m) (step : Step config checks m n)
-    (genesis : Genesis config checks g) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
+    (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
+    (within : PqUncrossed m.fork n.fork) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
     {w : Validator} (found : n.state.validators.data[i]? = some w) : w.slashed = false := by
   by_contra not
   have slashed : w.slashed = true := by simpa using not
   -- The keys of a run from genesis are distinct.
-  have unique : PubkeysDistinct n.state := (toM.snoc step).pubkeysDistinct genesis
+  have unique : PubkeysDistinct n.state := (toM.snoc step).pubkeysDistinct_of_keys genesis
+    (keys.append (Run.nil.snoc step) within)
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps
-    (Relation.ReflTransGen.single step.chainStep)).1
+    (Relation.ReflTransGen.single step.chainStep) within).1
   have taken : ∀ (j : ℕ) (v : Validator), m.state.validators.data[j]? = some v →
       v.pubkey = w.pubkey → False := by
     intro j v read key
@@ -78,7 +80,7 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
   -- Otherwise the step carries a slashing that names its key.
   --
   -- Either way a validator of the first state holds that key.
-  rcases (Run.nil.snoc step).slashed_evidence w member slashed with
+  rcases (Run.nil.snoc step).slashed_evidence w member slashed within with
     ⟨v, memberV, key, -⟩ | ⟨a, b, st, contained, evidence⟩
   · obtain ⟨j, read⟩ := List.mem_iff_getElem?.mp memberV
     exact taken j v (by simpa using read) key
@@ -102,6 +104,7 @@ theorem slashedStart {g x : ForkedBeaconState preset} (run : Run config checks g
 theorem slashed_waits {g : ForkedBeaconState preset}
     {split pulled counted : BeaconState preset fork}
     (toSplit : Run config checks g ⟨fork, split⟩) (genesis : Genesis config checks g)
+    (keys : NoLegacyKeyCollision toSplit)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
     (caps : CapOrder preset)
@@ -135,8 +138,12 @@ theorem slashed_waits {g : ForkedBeaconState preset}
       (Array.getElem?_eq_some_iff.mp found).1
     obtain ⟨w, arrivedFound⟩ : ∃ w, n.state.validators.data[i]? = some w :=
       ⟨_, Array.getElem?_eq_getElem arrived⟩
+    have nLe : n.fork ≤ fork := fork_le_of_chainSteps post.chainSteps
+    have mLe : m.fork ≤ n.fork := step.chainStep.fork_le
+    have geM : fork ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
     have unslashedAtN := PinDrift.Internal.fresh_unslashed (toSplit.append pre) step genesis
-      (Nat.le_of_not_lt notYet) arrivedFound
+      (keys.append pre ((PqUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)))
+      (((PqUncrossed.refl fork).suffix geM).prefix nLe) (Nat.le_of_not_lt notYet) arrivedFound
     have delayed := (post.newly_slashed_withdrawableEpoch caps withdrawDelay
       (slashedStart ((toSplit.append pre).snoc step) genesis caps withdrawDelay) i w validator
       arrivedFound found unslashedAtN slashed).2
@@ -778,7 +785,7 @@ PQ form, pending review (#14/7576764870). -/
 theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high : ℕ}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (aligned : MaxEffectiveBalancesAligned preset)
+    (keys : NoLegacyKeyCollision shared) (aligned : MaxEffectiveBalancesAligned preset)
     (electra : .pectra ≤ x.fork) (guard : aprioriGuardAt config x high)
     (facts : PinPresetFacts preset) :
     -- The window is shorter than the slashings vector, and an increment is at least 900 vectors.
@@ -789,7 +796,7 @@ theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high
       9 * (EthLib.Consensus.parameters preset .fusaka).MIN_SLASHING_PENALTY_QUOTIENT.toNat ≤
         stakeFloorAt config x high 0 :=
   first_floor_of_unit electra guard
-    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis aligned electra guard) facts
+    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis keys aligned electra guard) facts
 
 end PinDrift.Internal
 

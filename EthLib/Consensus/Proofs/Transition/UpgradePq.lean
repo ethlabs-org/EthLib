@@ -163,7 +163,8 @@ theorem computeValidators_step {pre : BeaconState preset .hegota} {out : Array V
 /-- A builder is registered exactly when `compute_builders` finds PQ data for its key. -/
 theorem isRegisteredBuilder_eq_isSome (pre : BeaconState preset .hegota) (builder : Builder) :
     isRegisteredBuilder pre builder = (upgradeBuilderPqData pre builder.pubkey).isSome := by
-  simp [isRegisteredBuilder, upgradeBuilderPqData, Array.find?_isSome, Array.any_reverse]
+  simp only [isRegisteredBuilder, upgradeBuilderPqData, Array.findRev?_eq_find?_reverse,
+    Option.isSome_map, Array.isSome_find?, Array.any_reverse]
 
 /-- Writing the upgrade's attesting set of an epoch changes only the attesting sets. -/
 theorem writeUpgradeAttestingSet_frame {config : Config} {p q : BeaconState preset .pq}

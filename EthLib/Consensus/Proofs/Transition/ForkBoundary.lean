@@ -511,6 +511,78 @@ theorem processUpgrades_induction {property : ForkedBeaconState preset → Prop}
     (computed : processUpgrades config checks forked = .ok after) : property after :=
   processUpgrades_induction_due (fun _ => step) holds computed
 
+/-- No upgrade starts at PQ, the last fork. -/
+theorem fork_lt_pq_of_upgradeNext {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (_ok : upgradeNext config checks s = .ok t) : s.fork < .pq := by
+  have bound := t.property
+  generalize t.val.fork = later at bound
+  obtain ⟨fork, _⟩ := s
+  dsimp only at bound ⊢
+  cases fork <;> cases later <;> first | decide | exact absurd bound (by decide)
+
+/-- A span from fork `first` to fork `last` does not cross into PQ.
+
+It ends before PQ, or it starts at PQ.
+
+For forks in order, both ends are then on the same side of PQ. -/
+abbrev PqUncrossed (first last : Fork) : Prop := last < .pq ∨ .pq ≤ first
+
+/-- A span that ends before PQ does not cross into PQ. -/
+theorem PqUncrossed.of_lt_pq {first last : Fork} (early : last < .pq) : PqUncrossed first last :=
+  .inl early
+
+/-- A span that starts at PQ does not cross into PQ. -/
+theorem PqUncrossed.of_pq_le {first last : Fork} (late : .pq ≤ first) : PqUncrossed first last :=
+  .inr late
+
+/-- A span inside one fork does not cross into PQ. -/
+theorem PqUncrossed.refl (fork : Fork) : PqUncrossed fork fork :=
+  Nat.lt_or_ge _ _
+
+/-- The end of a span that does not cross into PQ does not cross into PQ. -/
+theorem PqUncrossed.suffix {first middle last : Fork} (within : PqUncrossed first last)
+    (one : first ≤ middle) : PqUncrossed middle last := by
+  rcases within with early | late
+  · exact .inl early
+  · exact .inr (Nat.le_trans late one)
+
+/-- The start of a span that does not cross into PQ does not cross into PQ. -/
+theorem PqUncrossed.prefix {first middle last : Fork} (within : PqUncrossed first last)
+    (two : middle ≤ last) : PqUncrossed first middle := by
+  rcases within with early | late
+  · exact .inl (Nat.lt_of_le_of_lt two early)
+  · exact .inr late
+
+/-- Two forks in order split a span that does not cross into PQ into two such spans. -/
+theorem within_pq_split {first middle last : Fork} (one : first ≤ middle) (two : middle ≤ last)
+    (within : PqUncrossed first last) : PqUncrossed first middle ∧ PqUncrossed middle last :=
+  ⟨within.prefix two, within.suffix one⟩
+
+/-- A property that each upgrade to a fork before PQ keeps holds after the upgrades of a slot.
+
+The upgrades must not cross into PQ: they end before PQ, or start at PQ and so do nothing. -/
+theorem processUpgrades_induction_within {property : ForkedBeaconState preset → Prop}
+    (step : ∀ {pre : ForkedBeaconState preset}
+      {post : {post : ForkedBeaconState preset // pre.fork < post.fork}},
+      property pre → upgradeNext config checks pre = .ok post → post.val.fork < .pq →
+        property post.val)
+    {forked after : ForkedBeaconState preset} (holds : property forked)
+    (computed : processUpgrades config checks forked = .ok after)
+    (within : PqUncrossed forked.fork after.fork) : property after := by
+  -- Each upgrade starts before PQ, so none runs from a state at PQ.
+  obtain ⟨-, carried⟩ := processUpgrades_induction
+    (property := fun upgraded => forked.fork ≤ upgraded.fork ∧
+      (PqUncrossed forked.fork upgraded.fork → property upgraded))
+    (fun {pre post} ⟨forward, held⟩ (stepOk : upgradeNext config checks pre = .ok post) => by
+      have start := fork_lt_pq_of_upgradeNext stepOk
+      refine ⟨Nat.le_trans forward (Nat.le_of_lt post.property), fun early => ?_⟩
+      rcases early with early | late
+      · exact step (held (.inl (Nat.lt_trans post.property early))) stepOk early
+      · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans late forward) start) (Nat.lt_irrefl _))
+    ⟨Nat.le_refl _, fun _ => holds⟩ computed
+  exact carried within
+
 /-- The upgrades due at a slot keep the slot. -/
 theorem processUpgrades_slot {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) :

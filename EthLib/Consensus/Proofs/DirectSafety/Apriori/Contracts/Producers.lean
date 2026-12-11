@@ -95,14 +95,15 @@ theorem funded_le_ceiling_initial {x : ForkedBeaconState preset} {high : Nat}
   omega
 private theorem reference_le_ceiling_initial
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (keys : NoLegacyKeyCollision shared) (electra : .pectra ≤ x.fork)
     -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
     (sets : AttestingSetsWellFormed x.state) :
     referenceStake x ≤ stakeCeilingAt config x high 0 := by
   -- Each current member is a registry position, and active at the current epoch.
   have indexable := (run_justified_separated shared genesis).1.registryIndexable
   refine (funding_active_le x (fun i member v found => ?_)
-    (shared.pubkeysDistinct genesis)).trans (funded_le_ceiling_initial electra)
+    (shared.pubkeysDistinct_of_keys genesis keys)).trans (funded_le_ceiling_initial electra)
   obtain ⟨w, read, listed⟩ :=
     (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp member
   rw [read] at found
@@ -120,19 +121,22 @@ theorem floor_le_ceiling
     (before : x.fork < .pq) (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
-    ((reference_le_ceiling_initial shared genesis electra (.of_lt before _)).trans
+    ((reference_le_ceiling_initial shared genesis (.of_lt_pq shared before) electra
+      (.of_lt before _)).trans
       (ceilingAt_mono electra high (Nat.zero_le t))))
 /-- `floor_le_ceiling` at every fork, when the seed lookahead keeps the attesting sets well formed.
 
-PQ form, pending review (#14/7576764870). -/
+PQ form, pending review (#14/7576764870). No two keys of the run may derive one legacy key at the
+upgrade to PQ. -/
 theorem floor_le_ceiling_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (keys : NoLegacyKeyCollision shared) (electra : .pectra ≤ x.fork)
     (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
-    ((reference_le_ceiling_initial shared genesis electra
+    ((reference_le_ceiling_initial shared genesis keys electra
       (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _))).trans
       (ceilingAt_mono electra high (Nat.zero_le t))))
 theorem total_same_epoch {x y : ForkedBeaconState preset}
@@ -147,6 +151,7 @@ theorem total_same_epoch {x y : ForkedBeaconState preset}
 theorem increment_le_reference
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
+    (keys : NoLegacyKeyCollision shared)
     (aligned : MaxEffectiveBalancesAligned preset)
     (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ referenceStake x := by
@@ -154,7 +159,7 @@ theorem increment_le_reference
     exact guard.2.2.2.2.2.2.2.2.2.2.2.1 0 (by omega)
   have positiveStake : 0 < referenceStake x :=
     positiveFloor.trans_le (floor_initial_le_reference x high)
-  have unique := (shared.pubkeysDistinct genesis)
+  have unique := shared.pubkeysDistinct_of_keys genesis keys
   have inRange := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun i member =>
@@ -184,21 +189,23 @@ theorem ceiling_unit_of_guard
     (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
     (before : x.fork < .pq) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
-  (increment_le_reference shared genesis aligned guard).trans
-    (reference_le_ceiling_initial shared genesis electra (.of_lt before _))
+  (increment_le_reference shared genesis (.of_lt_pq shared before) aligned guard).trans
+    (reference_le_ceiling_initial shared genesis (.of_lt_pq shared before) electra
+      (.of_lt before _))
 /-- `ceiling_unit_of_guard` at every fork, when the seed lookahead keeps the attesting sets well
 formed.
 
-PQ form, pending review (#14/7576764870). -/
+PQ form, pending review (#14/7576764870). No two keys of the run may derive one legacy key at the
+upgrade to PQ. -/
 theorem ceiling_unit_of_guard_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g)
+    (genesis : Genesis (config := config) (checks := checks) g) (keys : NoLegacyKeyCollision shared)
     (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
     (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
-  (increment_le_reference shared genesis aligned guard).trans
-    (reference_le_ceiling_initial shared genesis electra
+  (increment_le_reference shared genesis keys aligned guard).trans
+    (reference_le_ceiling_initial shared genesis keys electra
       (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)))
 def retainedFundingPotential {fork : Fork} (x : ForkedBeaconState preset)
     (s : BeaconState preset fork) (queue : List PendingConsolidation) (cutoff : Epoch) : Nat :=
@@ -690,6 +697,7 @@ def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
 def ReducedTransferProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Parameters preset → Genesis (config := config) (checks := checks) g →
+  a.fork < .pq → b.fork < .pq →
   EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat →
   EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat →
   a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch →
