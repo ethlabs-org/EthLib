@@ -1474,7 +1474,11 @@ With 1 to 33 content octets per INTEGER and three two-octet headers, the complet
 All three lengths use the short form (X.690 §§8.1.3.4 and 10.1).
 `decodeEcdsaScalars_eq_some_iff_isEcdsaSignature` proves that the reader returns (r, s) exactly when the entire input has this encoding for the pair.
 `IsEcdsaSignature.unique` proves that one byte string encodes at most one pair.
-This byte specification is written for ECDSA signatures alone, and no theorem relates it to the general DER reader of the same module.
+This byte specification is written for ECDSA signatures alone.
+`isEcdsaSignature_iff_exact` relates it to the general DER reader of the same module.
+For r and s in [1, 2 ^ 256), an input is a signature of `(r, s)` exactly when `exact 0x30` reads all of it as one SEQUENCE.
+`children` must then read the contents of that SEQUENCE as two values, and `natural` must read them as r and s.
+Without the range the two differ: the general reader also reads an INTEGER of 0, or of 2 ^ 256 or more, which the byte specification excludes.
 `decodeSignature_eq_ok_iff` (`Networking/Proofs/Libp2p/PeerId.lean`) proves that the identity decoder accepts exactly the encodings of r in [1, N) and s in [1, N/2], where N is the order of the secp256k1 group, and returns r and s.
 So each accepted pair r, s has exactly one byte encoding.
 `verify_sign` (`Networking/Proofs/Libp2p/PeerId.lean`) proves that a signature that a secret makes verifies under the key protobuf of that secret, since signing returns a low s that the strict decoder accepts.
@@ -1594,7 +1598,16 @@ It applies to any 128 bytes of a byte array, from any offset.
 It takes no bound on the length, since the code and the model compute the same length field.
 On a message of 2^128 bits or more, past the limit of FIPS 180-4 §1, both keep the low 128 bits of the length.
 The model takes the initial hash value as its own literal, and `interpret_initial` shows that the code's value equals it.
-The padding and the parsing are modelled on bytes; no theorem relates them to the bit strings of §5.1.2 and §5.2.2, as `padded_bits` does for SHA-256.
+`pad_bits` proves that the padding, read as bits, is the padding of §5.1.2 on the bit string of the message.
+That padding appends a 1 bit, then the fewest zero bits that bring the length to 896 modulo 1024, then the low 128 bits of the bit length.
+It needs no bound on the message, since the code also writes the low 128 bits of the bit length.
+`padded_bits` proves the same of the model.
+`inputWords_bits` reads a block of 128 bytes that starts at byte `start` of a byte array, as §5.2.2 parses a block.
+It proves that bit `i` from the left of word `t` is bit `8 start + 64 t + i` of the array.
+`inputWord_bits` states the same of one word of 8 bytes, from any byte of the array.
+SHA-256 and SHA-512 read bytes as bits with one definition (`Cryptography/Proofs/Hash/Padding.lean`).
+Their padding on bits is one definition of that file, taken at their block and length sizes.
+`Padding.pad_bits` proves the padding on bits once for both hashes, given length bytes that hold the low bits of the bit length.
 The Python suite checks SHA-512 against the short-message, long-message and Monte Carlo files of NIST CAVP.
 It checks HMAC-SHA-512 and PBKDF2-HMAC-SHA-512 against Wycheproof, and the seed against the 288 vectors that BIP-39 links.
 It checks the sentence of an entropy and its reverse against the 24 English vectors that BIP-39 links.
