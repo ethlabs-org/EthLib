@@ -1829,7 +1829,8 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   obtain ⟨x, atMerged, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v found
-  obtain ⟨x', atMerged', exits⟩ := mergeConsolidationRegistrations_exits merge eligible i v found
+  obtain ⟨x', atMerged', exits⟩ := mergeConsolidationRegistrations_exits merge eligible.eligible i v
+    found
   obtain rfl : x' = x := Option.some.inj (atMerged'.symm.trans atMerged)
   have kept : x'.exitEpoch = v.exitEpoch ∧ x'.withdrawableEpoch = v.withdrawableEpoch :=
     exits.resolve_right fun moved => assigned moved.1

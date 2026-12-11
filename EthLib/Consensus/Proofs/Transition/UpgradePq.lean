@@ -394,9 +394,8 @@ theorem lt_of_mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index 
   · exact r.validatorIndex.toNat_lt
 
 /-- The upgrade keeps the count of pending deposits. -/
-theorem computePendingDeposits_size (pre : BeaconState preset .hegota)
-    (validators : Array Validator) :
-    (computePendingDeposits pre validators).size = (pre.pendingDeposits (by decide)).data.size :=
+theorem computePendingDeposits_size (pre : BeaconState preset .hegota) :
+    (computePendingDeposits pre).size = (pre.pendingDeposits (by decide)).data.size :=
   Array.size_map ..
 
 /-! ## The upgrade to PQ: the merge of consolidation entries, then the merged upgrade -/
@@ -810,10 +809,10 @@ theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota
 
 /-- The upgrade of a merged Heze state rewrites its pending deposits with `computePendingDeposits`.
 
-It reads the validators after the upgrade. -/
+It reads the keys of the validators after the upgrade from `pre`. -/
 theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
-    (post.pendingDeposits (by decide)).data = computePendingDeposits pre post.validators.data := by
+    (post.pendingDeposits (by decide)).data = computePendingDeposits pre := by
   unfold upgradeToPqMerged at ok
   obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
@@ -831,7 +830,6 @@ theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState p
   subst ok
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [upgradeAttestingSets_frame setsOk]
-  rfl
 
 /-- The upgrade of a merged Heze state keeps the amount of each pending deposit.
 
@@ -846,9 +844,7 @@ theorem upgradeToPqMerged_pendingAmounts {config : Config} {pre : BeaconState pr
   simp only [Array.toList_map, List.map_map]
   refine List.map_congr_left fun deposit _ => ?_
   simp only [Function.comp]
-  split
-  · split <;> rfl
-  · rfl
+  split <;> rfl
 
 /-- After the upgrade, a validator's 48-byte key is the request form of its XMSS key. -/
 theorem upgradeToPqMerged_pubkey {config : Config} {pre : BeaconState preset .hegota}
@@ -859,5 +855,19 @@ theorem upgradeToPqMerged_pubkey {config : Config} {pre : BeaconState preset .he
   obtain ⟨w, -, eq⟩ := each i (size ▸ inside) inside
   rw [eq]
   rfl
+
+/-- The key that `computePendingDeposits` reads from `pre` at an index is the upgraded key there.
+
+It is the 48-byte key of the validator at that index after the upgrade, which the spec reads. -/
+theorem upgradeToPqMerged_pendingKey {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) {i : Nat}
+    (inPre : i < pre.validators.data.size) (inside : i < post.validators.data.size) :
+    (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]).pubkey =
+      post.validators.data[i].pubkey := by
+  obtain ⟨-, each⟩ := computeValidators_spec (upgradeToPqMerged_validators ok)
+  obtain ⟨w, computed, eq⟩ := each i inPre inside
+  rw [eq, upgradePqValidator_eq computed]
+  -- The epochs change, and the keys read only the BLS key.
+  split <;> rfl
 
 end EthLib.Consensus

@@ -386,13 +386,17 @@ theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
       after.amount = deposit.amount ∧
       post.validators.data.findIdx? (·.pubkey == after.pubkey) = some position := by
   have size := (computeValidators_spec (upgradeToPqMerged_validators ok)).1
-  obtain ⟨inPre, -, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
+  obtain ⟨inPre, found, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
   have inside : position < post.validators.data.size := size ▸ inPre
+  have firstFin : pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) =
+      some ⟨position, inPre⟩ :=
+    Array.findFinIdx?_eq_some_iff.mpr ⟨found, fun j earlier => by simpa using before j earlier⟩
   refine ⟨{ deposit with pubkey := requestPubkey post.validators.data[position].xmssPubkey },
     ?_, rfl, ?_⟩
   · rw [upgradeToPqMerged_pendingDeposits ok]
-    simp only [computePendingDeposits, Array.getElem?_map, queued, Option.map_some, first,
-      Array.getElem?_eq_getElem inside]
+    simp only [computePendingDeposits, Array.getElem?_map, queued, Option.map_some, firstFin,
+      Fin.getElem_fin]
+    rw [upgradeToPqMerged_pendingKey ok inPre inside, upgradeToPqMerged_pubkey ok inside]
   · rw [← upgradeToPqMerged_pubkey ok inside]
     refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩
     -- Distinct keys put the key at one position only.

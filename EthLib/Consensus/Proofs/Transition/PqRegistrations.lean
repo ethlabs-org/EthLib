@@ -393,6 +393,19 @@ theorem mem_swapRemoveRegistration {α β : Type} [BEq β] [LawfulBEq β] {entri
   exact (List.nodup_append.mp whole).2.2 _ (List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
     _ (List.mem_singleton_self _) (by rw [equal]; exact (beq_iff_eq.mp hit).symm)
 
+/-- Swap-remove by a key keeps every entry with another key. -/
+theorem mem_swapRemoveRegistration_of_ne {α β : Type} [BEq β] [LawfulBEq β] {entries : Array α}
+    {keys : α → β} {key : β} {r : α} (inside : r ∈ entries) (other : keys r ≠ key) :
+    r ∈ swapRemoveRegistration entries (keys · == key) := by
+  obtain ⟨same, _⟩ | ⟨x, hit, perm⟩ := swapRemoveRegistration_cases entries (keys · == key)
+  · rwa [same]
+  -- The removed entry has the key, so `r` is among the entries that stay.
+  have moved := perm.mem_iff.mpr (Array.mem_toList_iff.mpr inside)
+  rcases List.mem_append.mp moved with kept | removed
+  · exact Array.mem_toList_iff.mp kept
+  · rw [List.mem_singleton.mp removed] at other
+    exact absurd (beq_iff_eq.mp hit) other
+
 /-- Removing the registration of a validator keeps the keys and the owners distinct. -/
 theorem removeValidatorPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {index : ValidatorIndex}
@@ -470,6 +483,15 @@ theorem processParentPqRegistrations_distinct {requests : ExecutionRequests pres
       processBuilderPqRegistrationRequest_pubkeys_nodup step pubkeys⟩) builders
   exact second (first distinct)
 
+/-- Each registration names a validator with execution credentials and no assigned exit.
+
+A theorem that reads only this projection takes it, not the run invariant. -/
+def RegisteredValidatorsEligible.Eligible (state : BeaconState preset fork)
+    (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
+  ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
+    state.validators.data[r.validatorIndex.toNat]? = some v ∧
+    v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true
+
 /-- Each registration names a validator with execution credentials and no assigned exit, and no
 two registrations name the same validator.
 
@@ -477,16 +499,12 @@ An exit removes only the first registration of its validator, so a second regist
 survive the exit. -/
 def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork <
   .pq) : Prop :=
-  (∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
-    state.validators.data[r.validatorIndex.toNat]? = some v ∧
-    v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true) ∧
+  RegisteredValidatorsEligible.Eligible state heze ∧
   ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
 
 /-- Each registration names a validator with execution credentials and no assigned exit. -/
 theorem RegisteredValidatorsEligible.eligible (held : RegisteredValidatorsEligible state heze) :
-    ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,
-      state.validators.data[r.validatorIndex.toNat]? = some v ∧
-      v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true :=
+    RegisteredValidatorsEligible.Eligible state heze :=
   held.1
 
 /-- No two registrations name the same validator. -/

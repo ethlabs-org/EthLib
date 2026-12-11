@@ -5248,7 +5248,7 @@ private theorem mergeCap_target {Q : Prop} {e : Epoch} {pre b b' : BeaconState p
 /-- With every registration naming a validator that does not exit, the merge keeps `MergeCap`
 at each position, at the current epoch. -/
 private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hegota}
-    (registered : Q → RegisteredValidatorsEligible pre (by decide))
+    (registered : Q → RegisteredValidatorsEligible.Eligible pre (by decide))
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeCapAt Q (getCurrentEpoch pre) pre merged := by
   obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
@@ -5268,7 +5268,7 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
         v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
       obtain ⟨u, read, exit, -⟩ :=
-        (registered q).eligible r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
+        registered q r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
       dsimp only at named
       rw [named, found] at read
       obtain rfl := Option.some.inj read
@@ -5412,7 +5412,7 @@ with no exit, a source had none, and the upgrade's own activation epoch keeps th
 FAR, so a retired or slashed exit stays. -/
 private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (registered : RegisteredValidatorsEligible pre (by decide))
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
     (ok : upgradeToPq config pre = .ok post)
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) (slot : post.slot = pre.slot) :
     CapStepR config pre post := by
@@ -5729,7 +5729,8 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim⟩
     exact CapStepR.upgradeToPq caps (registered rfl
-      (by change Fork.hegota ≤ .hegota; decide) (by change Fork.hegota < .pq; decide)) upgraded
+      (by change Fork.hegota ≤ .hegota; decide) (by change Fork.hegota < .pq; decide)).eligible
+      upgraded
       (due rfl) frame.slot
 
 private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}

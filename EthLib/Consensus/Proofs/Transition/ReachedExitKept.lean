@@ -216,7 +216,7 @@ Each registered validator must have no exit, so that the merge raises no reached
 A consolidation source then had no exit, and a reached far exit makes the epoch the far one. -/
 theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post)
-    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     ∀ (index : Nat) (validator : Validator), pre.validators.data[index]? = some validator →
       validator.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat →
         ∃ later, post.validators.data[index]? = some later ∧
@@ -277,7 +277,8 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     intro index validator found _ reached
     exact upgradeToPq_reachedExitsKept upgraded
-      (registered (Nat.le_refl _) (show Fork.hegota < .pq by decide)) index validator found reached
+      (registered (Nat.le_refl _) (show Fork.hegota < .pq by decide)).eligible index validator
+        found reached
   all_goals
     obtain ⟨_, _, rfl⟩ := computed
     exact (beforePq (by dsimp only; decide)).elim

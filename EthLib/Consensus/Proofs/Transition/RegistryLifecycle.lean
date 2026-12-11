@@ -1664,7 +1664,7 @@ Each registered validator must have no exit.
 The merge overwrites a consolidation source's exit with the current epoch, raising a past exit. -/
 theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
@@ -1737,7 +1737,7 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
           rw [reached]
           exact before.trans
             (epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
-              (held (Nat.le_refl _) (show Fork.hegota < .pq by decide)))
+              (held (Nat.le_refl _) (show Fork.hegota < .pq by decide)).eligible)
         · exact before.trans
             ((registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).lifecycleTo _))
       ⟨(RegistryLifecycle.refl advanced).lifecycleTo _, fun heze early =>

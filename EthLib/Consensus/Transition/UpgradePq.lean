@@ -227,20 +227,22 @@ A deposit for a validator of the Heze state names that validator's XMSS key in r
 
 Any other deposit keeps its key.
 
-`validators` are the validators after the upgrade, in the order of `pre`'s registry.
+The specification reads the key from `validators[index]`, the output of `compute_validators`.
+
+That validator holds the key that `upgradePqKeys` gives the old validator at `index`.
+
+So the key is read from `pre`, and every index found is in range.
 
 [1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_pending_deposits
 -/
-def computePendingDeposits (pre : BeaconState preset .hegota) (validators : Array Validator) :
-    Array PendingDeposit :=
+def computePendingDeposits (pre : BeaconState preset .hegota) : Array PendingDeposit :=
   (pre.pendingDeposits (by decide)).data.map fun deposit =>
     -- `validator_pubkeys.index(deposit.pubkey)`: the first validator with the key.
-    match pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+    match pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+    -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
     | some index =>
-      match validators[index]? with
-      -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
-      | some validator => { deposit with pubkey := requestPubkey validator.xmssPubkey }
-      | none => deposit
+      { deposit with pubkey :=
+          (upgradePqKeys (upgradePqData pre index) pre.validators.data[index]).pubkey }
     | none => deposit
 
 /-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
@@ -303,7 +305,7 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
     earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
     pendingDeposits := fun _ =>
-      ⟨computePendingDeposits pre validators, fun before => absurd before (by decide)⟩
+      ⟨computePendingDeposits pre, fun before => absurd before (by decide)⟩
     pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
     pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
     -- The lookahead is drawn below, on the upgraded registry.

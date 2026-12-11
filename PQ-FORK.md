@@ -73,12 +73,43 @@ Under the new model an unregistered original builder signs with a key derived fr
 
 - `LawfulSszType Validator`, `LawfulSszType Builder` and `LawfulSszType (BeaconState preset fork)` no longer hold.
   Hypotheses of the form `[LawfulSszType (BeaconState preset fork)]` become `[LawfulSszProjection (BeaconState preset fork)]`; the theorems that took them read only the root and admissibility laws.
+  The Serialization statements that change with the projections are listed in [Serialization statements that change with the projections](#serialization-statements-that-change-with-the-projections).
 - `computeValidators_spec`: before, the output at each index was the result of `upgradePqValidator`.
   Now each index gives some `w` with `upgradePqValidator … = .ok w` and `out[i] = upgradePqKeys (upgradePqData pre i) w`: the epochs are assigned as before, then the keys.
 - `computeValidators_kept`: before, the BLS key, credentials, effective balance and slashing flag were kept.
   Now only the last three are kept; the key fields take the assigned XMSS key and VRF root.
 - `isValidIndexedAttestation_validators_of_pq`: before, a PQ attestation's validity did not read the registry, which is false once keys live in the records.
   Now it takes `keys`, the same XMSS key at every index, and concludes the same validity.
+
+### Serialization statements that change with the projections
+
+**Status: cross-family (GPT) review pending.**
+
+Commits `e2864e459` and `a1f55239c` add `LawfulSszProjection` and `LawfulSszFieldsProjection`, which drop the read-back law of `LawfulSszType` and `LawfulSszFields`.
+Every `LawfulSszType` gives a `LawfulSszProjection` (a low-priority instance), so a premise that becomes a projection is weaker, and every caller keeps working.
+Every `LawfulSszType` and `LawfulSszFields` instance keeps its statement, except the rooted fork list instance below; each projection instance is new.
+The lists below compare the elaborated statements at `e2864e459^` and `a1f55239c`, including the binders that come from `variable` lines.
+
+Ten declarations change their own text:
+
+- `LawfulSszFields.roots_total {β} [SszFields β] [LawfulSszFields β] (b : β) …` → `LawfulSszFieldsProjection.roots_total {β} [SszFields β] [LawfulSszFieldsProjection β] (b : β) …`, with the same conclusion.
+- `LawfulSszType.decode_cases {α} [SszType α] [LawfulSszType α] (data) …` → `LawfulSszProjection.decode_cases {α} [SszType α] [LawfulSszProjection α] (data) …`, with the same conclusion.
+- `structure RootedForkList (switch fork) (α) [SszType α] (limit)` → `abbrev RootedForkList (switch fork) (α) [codec : SszType α] (limit) := RootedForkListWith switch fork α codec limit`.
+  The structure is now `RootedForkListWith (switch fork) (α) (codec : SszType α) (limit)`, with the same fields, so a list can name a codec other than the instance.
+- The `SszType (RootedForkList switch fork α limit)` instance: `[SszType α]` → `{codec : SszType α}`.
+- The `LawfulSszType (RootedForkList switch fork α limit)` instance: `[SszType α] [LawfulSszType α] [AlwaysSized α]` → `{codec : SszType α} [LawfulSszType α] [AlwaysSized α]`.
+  A `LawfulSszProjection` instance with `[LawfulSszProjection α]` is new beside it.
+- `encodeElementsOnto_eq` and `encodeFixedElements_eq`: `[LawfulSszType α]` → `[LawfulSszProjection α]`.
+- `RootedForkList.data_ofData`, `RootedForkList.data_ofForkList` and `RootedForkList.toForkList_ofForkList`: `[SszType α]` → `{codec : SszType α}`.
+
+Forty-six declarations change only a binder that a `variable` line gives:
+
+- `[LawfulSszType α]` → `[LawfulSszProjection α]` (36): `SszType.deserialize_eq`, `SszType.hashTreeRoot_eq`, `SszType.serialize_deserialize`, `SszType.serialize_eq`, `SszType.serialize_ok_iff`, `SszType.serialize_ok_or_overflow`, `SszType.serialize_size` (`Class.lean`); `SszType.forall_fits_map`, `SszType.map_toValue_of_ofElements`, `SszType.ofElements_ok` (`Collections.lean`); `SszType.buildProof_isValidMerkleBranch` (`Gindex.lean`); `SszType.AlwaysSized`, `SszType.AlwaysSized.of_countsBounded`, `SszType.hashTreeRoot_bytes32`, `SszType.hashTreeRoot_ok_iff`, `SszType.hashTreeRoot_total`, `SszType.sized_of_countsBounded`, `SszType.sized_of_hashTreeRoot` (`Root.lean`); `RootedVector.root_eq`, `extract_concatParts_run`, `hashTreeRoot_vector_leafRoots`, `hashTreeRoot_vector_packed`, `itemLength_mul_perChunk`, `mapM_hashTreeRoot_toValue`, `packElements_elementBytes`, `root_eq_leafRoot`, `serializeEach_elementBytes`, `serialize_elementBytes` (`Rooted.lean`); `hashTreeRoot_list_leafRoots`, `hashTreeRoot_list_packed`, `hashTreeRoot_progressiveList_leaves`, `size_packedChunks_le`, `size_sequenceLeaves_le`, `spineRoot_cons`, `spineRoot_nil`, `spineRoot_spineLevels` (`RootedList.lean`).
+- `[SszType α]` → `{codec : SszType α}` (9), all in `RootedList.lean`: `RootedForkList.data_push`, `.data_set`, `.ext`, `.ofData`, `.ofForkList`, `.push`, `.set`, `.toForkList` and the `DecidableEq (RootedForkList …)` instance.
+- Both changes (1): `RootedForkList.root_eq` takes `{codec : SszType α} [LawfulSszProjection α]` in place of `[SszType α] [LawfulSszType α]`.
+
+The r1091 report counted 10 direct and 53 binder changes.
+Its 53 counted the three simp lemmas and the rooted fork list instance of the first list again, and three declarations whose elaborated statements do not change: `SszType.ofElements_map` now writes its `[LawfulSszType α]` binder itself, `SszType.ofElements_map_of` binds its own `α`, and `SszType.hashTreeRoot_binding` still takes `[LawfulSszType α]`.
 
 ### What the upgrade assigns
 
@@ -112,7 +143,11 @@ No deposit writes a registration any more.
   - `applyPendingDeposit_of` loses its `register` premise, and its `add` and `exitAtOnce` premises are for any keys.
   - `DepositDroppable` reads `depositTargetPosition`.
   - `applyPendingDeposit_absent_balances` (DirectSafety `Apriori/Reserved/Operations.lean`) takes `depositTargetPosition u deposit.pubkey = none` in place of `u.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none`; before PQ the two are equal.
-  - `depositTargetStatus_applyPendingDeposit`: the exception is `.pq ≤ fork ∧ depositTargetPosition state pubkey = none` in place of `.pq ≤ fork ∧ pubkey = deposit.pubkey ∧ pubkey ∉ validatorKeys state`; from PQ two keys can name one validator.
+  - `depositTargetStatus_applyPendingDeposit`: the exception is `.pq ≤ fork ∧ depositTargetPosition state pubkey = none ∧ depositRecordPubkey fork pubkey = depositRecordPubkey fork deposit.pubkey` in place of `.pq ≤ fork ∧ pubkey = deposit.pubkey ∧ pubkey ∉ validatorKeys state`.
+    The key is compared in its normalized form, the 48-byte record key, since from PQ two deposit keys can name one validator.
+    So only a key whose record key is that of the new validator, a key that reached no validator before, can change its tests when that validator exits at once.
+    The earlier cut-3c form dropped the record-key equality, so it let every key that reached no validator change its tests; the equality makes it stronger (r1178).
+    `processPendingDeposits_postponed` and `depositTargetStatus_applyPendingDeposit_of_lt_pq` drop the equality and keep their statements.
     `depositTargetStatus_of_not_mem` takes `depositTargetPosition state pubkey = none`, and `depositTargetStatus_eq` and `depositTargetStatus_of_ok` read `find? (·.pubkey == depositRecordPubkey fork pubkey)`.
     New: `depositTargetPosition_applyPendingDeposit`.
   - `processPendingDeposits_postponed`: its status exception is `.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none` in place of `.pq ≤ fork ∧ p.1.pubkey ∉ validatorKeys state`.
@@ -176,8 +211,11 @@ At `3d396fa7a` the PQ `BeaconState` removes `validator_pq_registrations` and `bu
 EthLib's two fields become `During .hegota .pq`, `names` uses `duringNames`, and the PQ `activeFields` leaves 46 and 47 empty, so the PQ state root changes.
 PQ still carries the two request lists in `ExecutionRequests` (`:639–640`) and ignores them.
 
-- `processValidatorPqRegistrationRequest`, `processBuilderPqRegistrationRequest` and `processParentPqRegistrations` take `heze : .hegota ≤ fork ∧ fork < .pq`, the proof that reads the lists.
+- `processValidatorPqRegistrationRequest` and `processBuilderPqRegistrationRequest` take `heze : .hegota ≤ fork ∧ fork < .pq`, the proof that reads the lists.
+  `processParentPqRegistrations` keeps its signature: it tests `.hegota ≤ fork ∧ fork < .pq` itself (`ParentPayload.lean:150–160`) and returns `.ok state` outside that interval, so from PQ it ignores the requests.
+- The typed operation dispatch (`Exports/Transition.lean:160–169`) runs `validator_pq_registration_request` and `builder_pq_registration_request` only under the same test, so from PQ `runOperation` rejects both operation names, as before Heze.
 - Every predicate and lemma that reads a list takes that proof in place of `.hegota ≤ fork`: `validatorPqKeys`, `PqRegistrationsDistinct`, `RegisteredValidatorsEligible`, `OwnersDistinct`, `PqKeysDistinct`, `regsNaming`, `mergeSources`, the request and removal lemmas of `PqRegistrations`, and their callers.
+  Among them are `processParentPqRegistrations_eligible` (`PqRegistrations.lean`) and the ring's `processValidatorPqRegistrationRequest_regsNaming` and `processBuilderPqRegistrationRequest_keeps` (`PqRing/HezeKeys.lean`).
   Run statements of the form `∀ heze : .hegota ≤ x.fork, x.fork < .pq → P x.state heze` become `∀ heze before, P x.state ⟨heze, before⟩`, with the same content.
   They are `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct`, `ChainStep.registeredEligible`, `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.reachedExitsKept`, `Run.reachedExitsKept`, `upgradeNext_reachedExitsKept`, `Run.retired_validator`, `Run.slashedActivated_of`, the `Run.newly_slashed_withdrawableEpoch*`, `Run.slashed_withdrawableEpoch_mono_epoch*` and `Run.slashed_withdrawable_eq*` theorems, `RegisteredUnslashed.of_eligible`, `UpgradeReady.of_run`, `CapStep.processUpgrades`, `CapStep.run`, `CapStep.upgrade`, the field `ChainHolds.registrations`, and their private helpers.
   `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct` and `upgradeNext_pqKeysDistinct` conclude for `⟨late, before⟩`; `Hysteresis.upgrade` and `upgradeNext_pubkeysDistinct_of_pq` take their premise for the pair.
@@ -244,13 +282,14 @@ After their upgrades the index signs under `kA` on one branch and `kB` on the ot
 The PQ upgrade reads the registrations of each branch with no finality check: [`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md` at `1747ff569`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators).
 The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
 
-**Status: cross-family (GPT) review pending.**
+**Ruling r1098, accepted for all six theorems (r1171).** Cross-family (GPT) review of the theorem changes: clean (8a4e, r1176).
 `accountable_safety_justified` and `accountable_justified_unique` take `upgraded` in place of `uncrossedA`, `uncrossedB` and `keys`, and add the alternative `LegacyKeyCollision shared.legacyKeys` after a case split on it.
-The conclusion is now `(old conclusion) ∨ LegacyKeyCollision shared.legacyKeys`, so for `accountable_justified_unique` it is `j = k ∨ AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`.
+The old alternatives remain, and the collision alternative is added after them; the grouping of the disjunction follows each statement.
+`accountable_safety_justified` concludes `AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`, and `accountable_justified_unique` concludes `j = k ∨ AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`, which Lean reads as `j = k ∨ (AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys)`.
 They carry `upgraded` for the reason above, which makes six theorems with that premise in place of four.
 They had a bound on the tails before (`uncrossedA`, `uncrossedB`), and the argument cannot drop it: a tail that crosses into PQ on its own reads keys from its own registrations.
 No other direct-safety headline has a narrowing.
-They share the r1098 entry above and its ruling: fradamt accepted option (a), the premise, over (b) a stake-form disjunct and (c) a protocol fix.
+They share the r1098 entry above and its ruling: fradamt accepted option (a), the premise, over (b) a stake-form disjunct and (c) a protocol fix, and r1171 records that the acceptance covers `upgraded` on all six theorems.
 
 The building blocks move to `DirectSafety.Internal`, where they keep `uncrossedA`, `uncrossedB` (or `withinA`, `withinB`) and `keys`.
 They are internal-grade, and no public theorem states a safety result under `keys` or `PqUncrossed`.
@@ -268,17 +307,17 @@ Every state of a store is in the fork of the store, so no run from the anchor to
 Only a collision of legacy keys in the run to the anchor can then break distinct keys.
 
 - The headlines take no new premise and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Store.Reachable.finalized_ancestor_or_accountable` (checkpoint ancestry), and `Execution.rootViable_of_checked_call`, `Execution.observedRestart_covers_or_evidence`, `Execution.finalized_ancestor_of_heads_or_evidence`, `Execution.rootInFilteredTree_of_checked_or_evidence`, `Execution.honestTargetVotes_signed_of_checked_or_evidence` and `Execution.mem_supportersOf_of_duty_epoch_or_accountable` (fast confirmation).
-- **Cross-family (GPT) review pending.**
-  `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.finalized_read_or_accountable` and `Execution.held_finalized_read_or_accountable` drop `keys` and end in `(old conclusion) ∨ LegacyKeyCollision pre.legacyKeys`.
-  The old conclusion is parenthesized as one alternative, so `A ∨ evidence` becomes `A ∨ (evidence) ∨ LegacyKeyCollision pre.legacyKeys` and `first = second ∨ evidence` becomes `first = second ∨ (evidence) ∨ LegacyKeyCollision pre.legacyKeys`.
+- **Cross-family (GPT) review: clean (8a4e, r1176).**
+  `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.finalized_read_or_accountable` and `Execution.held_finalized_read_or_accountable` drop `keys` and add the alternative `LegacyKeyCollision pre.legacyKeys`.
+  The old alternatives remain, and the collision alternative is added after them; the grouping of the disjunction follows each statement, so a caller does not remove the collision with one top-level `.resolve_right`.
   They keep `early`, the premise of each headline above, that no upgrade is due at a held slot: it says the store stays in its fork, and the headlines keep it too.
   The private lemmas under them keep `keys`.
   Their callers below, which had kept `keys`, are converted in the same way (next bullet).
   The headline `Execution.mem_supportersOf_of_duty_epoch_or_accountable` passes the alternative on.
-- **Cross-family (GPT) review pending.**
-  These 23 lemmas, which took `keys : NoLegacyKeyCollision pre`, drop it and end in `(old conclusion) ∨ LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Execution.finalizedFamily_or_historical_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.heldFinality_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`, `segmentMembers_cover`, `walkMembers_cover` and `walk_holds`.
-  The old conclusion is one parenthesized alternative, as above, and no other premise changes.
-  A caller that still holds `keys` reads the old conclusion with `.resolve_right keys`; a caller with a bound before Gloas or PQ reads it with `.resolve_right (NoLegacyKeyCollision.of_lt_pq …)`, so the theorems with a bound before Gloas or PQ keep their statements.
+- **Cross-family (GPT) review: clean (8a4e, r1176).**
+  These 23 lemmas, which took `keys : NoLegacyKeyCollision pre`, drop it and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Execution.finalizedFamily_or_historical_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.heldFinality_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`, `segmentMembers_cover`, `walkMembers_cover` and `walk_holds`.
+  The old alternatives remain and the collision alternative is added, as above, and no other premise changes.
+  A caller that still holds `keys`, or a bound before Gloas or PQ (`NoLegacyKeyCollision.of_lt_pq …`), discards the collision alternative where it sits, so the theorems with a bound before Gloas or PQ keep their statements.
 - `Store.ForwardReachableWith.pubkeysDistinct_of_blockState` and `Store.ForwardReachableWith.countedRun_enoughStake` move to `Store.ForwardReachableWith.Internal` and keep `keys`.
   Their conclusions are the distinct keys of a held state and a stake floor on its counted run, not accountability statements.
   `Execution.justifiedSigned_at` is their one consumer, through `counted_stake_large`, and `Execution.justifiedHonestlySigned` consumes that.
@@ -320,6 +359,15 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
 
 - `restartDepartureQueues` is removed, and `upgradeToPq` is `mergeConsolidationRegistrations`, then `upgradeToPqMerged`.
   `computePendingDeposits` (`Transition/UpgradePq.lean`) mirrors `compute_pending_deposits`, and `upgradeToPqMerged` writes the pending deposits with it.
+- **`computePendingDeposits pre validators` → `computePendingDeposits pre` (r1177; cross-family (GPT) review pending).**
+  The specification indexes the output of `compute_validators` at the first old index with the deposit's key (`fork.md:369–372` at `1747ff569`), and raises if that index is out of range.
+  The old helper took that output as an argument and kept the deposit unchanged when the array was too short: with one old validator, its pending top-up and `validators := #[]`, it returned the deposit with its BLS key, where the specification raises.
+  `upgradeToPqMerged` never passed a short array, since `computeValidators` keeps the size of the registry, but the public helper diverged.
+  The helper now reads the key from `pre`: the validator at that index after the upgrade holds the key of `upgradePqKeys (upgradePqData pre index)`, and `findFinIdx?` gives an index in range, so no short-array case remains.
+  `upgradeToPqMerged` keeps its statement.
+  `upgradeToPqMerged_pendingDeposits` concludes `… = computePendingDeposits pre` in place of `… = computePendingDeposits pre post.validators.data`, and `computePendingDeposits_size` loses its `validators` argument.
+  New: `upgradeToPqMerged_pendingKey`, the key read from `pre` is the 48-byte key of the upgraded validator at that index, as the specification reads it.
+  `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPqMerged_pendingAmounts` keep their statements.
 - `upgradeToPq_merged`: before, the merged upgrade gave `mid` and `restartDepartureQueues config mid = .ok post`.
   Now its last conjunct is `mid = post`.
 - `upgradeToPq_departureQueues` moves to `UpgradeMergeFacts`.
@@ -403,14 +451,21 @@ These are constructed lists, not states of a run.
 - `RegisteredValidatorsEligible` (`PqRegistrations.lean`) is now a conjunction of two parts.
   The first is the old clause: each registration names a validator with execution credentials and exit epoch `FAR_FUTURE_EPOCH`.
   The second is new: no two registrations name the same validator index.
-  The projections `RegisteredValidatorsEligible.eligible` and `.ownersDistinct` give the two parts; a caller that applied the predicate as a function now applies `.eligible`.
+  The first part is named `RegisteredValidatorsEligible.Eligible`, and the projections `RegisteredValidatorsEligible.eligible` and `.ownersDistinct` give the two parts.
+- Run invariance and input premises differ (r1180).
+  Along a run from the upgrade to Heze, the stronger predicate costs no premise: every run theorem discharges it, as the next bullet shows.
+  A theorem that takes the predicate for an arbitrary input state, such as a preservation step `processBlock_registeredEligible` or a field of `ChainHolds` given by a caller, now asks that caller for owner uniqueness as well.
+  A theorem that reads only the first part takes `RegisteredValidatorsEligible.Eligible`, the premise it took before this change, and its callers pass `.eligible`: the public `mergeConsolidationRegistrations_exits`, `registryLifecycleTo_upgradeToPq` and `upgradeToPq_reachedExitsKept`, and the private `mergeCap_merge` and `CapStepR.upgradeToPq` (`ValidatorStep.lean`).
+  So their statements match the ones before the swap-remove.
 - The new part is an invariant, not a premise.
   The upgrade to Heze starts with no registrations (`upgradeToHeze_registeredEligible`).
   A registration request overwrites the registration of an owner that has one and appends only for an owner without one (`processValidatorPqRegistrationRequest_eligible`, through `processValidatorPqRegistrationRequest_indices_nodup`).
   An exit and a consolidation remove a registration, which keeps the owners distinct (`initiateValidatorExit_registeredEligible`, `queueConsolidation_registeredEligible`).
   Blocks, slots, upgrades and runs carry the predicate as before: `processBlock_registeredEligible`, `advanceSlot_registeredEligible`, `upgradeNext_registeredEligible` and `Run.registeredEligible` keep their statements and take no new premise.
   `ChainHolds.registrations` and the matching `RunHolds` field keep their shape and now also carry uniqueness.
-- With distinct owners, an exit of validator `i` removes the only registration of `i`, and every other registration stays (`mem_swapRemoveRegistration`).
+- With distinct owners, an exit of validator `i` removes the only registration of `i`, and every other registration stays.
+  `mem_swapRemoveRegistration` gives one direction: an entry after the removal was an entry before, with another owner.
+  The new `mem_swapRemoveRegistration_of_ne` gives the converse, from the permutation of `swapRemoveRegistration_cases`: every entry with another owner stays, with no uniqueness premise.
 - `removeValidatorPqRegistration_nodup` and `removeBuilderPqRegistration_nodup` keep their statements.
   Their proofs now read that the swap-remove result, followed by the removed entry, is a permutation of the old list (`swapRemoveRegistration_nodup`).
   `processBlock_ownersDistinct` and `Run.validatorPqOwnersDistinct` keep their statements and proofs.
@@ -2977,6 +3032,7 @@ Cross-family review pending.
 - **Stamped steps (public statement change).** `KStep before after` becomes `KStep before after L L'` and `KChain x s` becomes `KChain x s L L'`.
   `KStep` replaces `exited : ∀ F, Exited F before → Exited F after` with `exited : ∀ F, LegacyExited L F before → LegacyExited L' F after`.
   A `KStep` of a whole segment composes (`KStep.trans`, `KChain.keeps`), so the exact law and the one-validator bound are on each `KChain.step`: `KStep a b L₁ (legacyNext a b L₁) → |b.validators| ≤ |a.validators| + 1 → KChain b c (legacyNext a b L₁) L₃ → KChain a c L₁ L₃`.
+  `KChain.refl s : KChain s s` → `KChain.refl s L : KChain s s L L`.
   `KStep.refl`, `.trans`, `KChain.keeps`, `.append` and `.registrationsKept` take the sets; `KStep.of_frame`, `.of_processRegistryUpdates` and `.of_addValidatorPq` conclude `KStep before after L (legacyNext before after L)`.
   New: `LegacyCreated`, `legacyNext`, `legacyNext_of_size`, `KChain.legacy_lt_size_iff`, `addValidatorPq_size`, `addValidatorPq_legacyCreated` and `EpochsMoved.exited`, an exit or an activation keeps the K0 clause of one validator.
 - **The base at the upgrade (`PqRing.Upgrade`).** `L₀ = upgradeLegacy merged := {i | i < |merged.validators| ∧ (pqRegisteredIndices merged).contains i = false}`, read from the registrations that `get_validator_pq_registrations` keeps on the merged Heze state.

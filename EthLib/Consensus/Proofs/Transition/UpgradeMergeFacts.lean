@@ -443,7 +443,7 @@ It then sets the exit and the withdrawable epoch to the current epoch.
 A consolidation source holds a registration, so it had no exit. -/
 theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ ExitsFromFar (getCurrentEpoch pre) v w := by
   obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
@@ -457,7 +457,7 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
     -- The source holds a registration, so it had no exit.
     obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
     obtain ⟨u, uFound, far, -⟩ :=
-      registered.eligible r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
+      registered r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
     dsimp only at named
     rw [named] at uFound
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc

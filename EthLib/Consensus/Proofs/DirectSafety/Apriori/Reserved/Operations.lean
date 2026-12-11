@@ -1826,7 +1826,7 @@ private theorem pass_deposit_shape_appended {fork : Fork} {stop : PendingDeposit
         unfold depositTargetPosition at hp ⊢
         rw [grownRegistry, Array.findIdx?_append, hp]
         rfl
-      rcases depositTargetStatus_applyPendingDeposit ok epoch key with same | ⟨_, absent⟩
+      rcases depositTargetStatus_applyPendingDeposit ok epoch key with same | ⟨_, absent, -⟩
       · exact same.trans (status epoch key known)
       · rw [inU] at absent
         cases absent

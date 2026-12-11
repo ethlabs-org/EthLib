@@ -387,7 +387,7 @@ private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     subst upgraded
     rw [liftAccessor, mapError_ok_iff] at setsOk
     rw [upgradeAttestingSets_frame setsOk]
-    exact computePendingDeposits_size _ _
+    exact computePendingDeposits_size _
   unfold registryLoad
   rw [dite_eq_left (by decide), dite_eq_left (by decide), pending, size]
 

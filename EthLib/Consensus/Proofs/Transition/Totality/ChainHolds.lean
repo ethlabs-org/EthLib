@@ -1030,7 +1030,7 @@ private theorem departs_merge {pre merged : BeaconState preset .hegota}
     (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   have positions := mergeConsolidationRegistrations_positions ok
-  have exits := mergeConsolidationRegistrations_exits ok registered
+  have exits := mergeConsolidationRegistrations_exits ok registered.eligible
   unfold departs isActiveAt
   cases found : pre.validators.data[p]? with
   | none =>

@@ -2230,10 +2230,12 @@ Not yet released.
   `Run.departureCallTraces_seats` states the carried exit queue in place of the restarted one.
   `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeObligations.of_run` drop their restart premises.
   `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPq_pendingDeposit_topUp` show that a pending top-up still tops up its validator after the upgrade.
+  `computePendingDeposits pre` reads the new keys from `pre` and takes no `validators` array, so no short array can keep a deposit that the specification rejects; `upgradeToPqMerged_pendingDeposits` and `computePendingDeposits_size` follow.
 - In Lean, from PQ a pending deposit reaches its validator by `compute_deposit_pubkey` (`depositRecordPubkey`, `depositTargetPosition`; ring `pq-orbit` `1747ff569`).
   A deposit to a new key adds a validator with the XMSS key and VRF root it names, and a legacy deposit exits that validator at once; no deposit writes a registration.
   `getValidatorFromDeposit` and `addValidatorToRegistry` take the new validator's keys, by default the zero keys, and their lemmas hold for any keys.
   `applyPendingDeposit_cases` and the related deposit lemmas lose their registration arm and read `depositTargetPosition`; `PQ-FORK.md` lists each statement.
+  `depositTargetStatus_applyPendingDeposit` lets a key change its tests only when its record key is that of the deposit.
   The module `PqDepositIdentity` is removed, with its helpers `createsValidator`, `mayEnter`, `registerDepositIdentity`, `isXmssPubkey` and `xmssPubkeyOf`.
 - In Lean, from PQ the builder, preregistration and voluntary exit requests follow ring `pq-orbit` `3d396fa7a`.
   A builder deposit reads its key through `compute_deposit_pubkey`, uses up a matching preregistration, and a legacy deposit exits its new builder at once; a builder exit request reads `pubkey[12:]`.
@@ -2251,6 +2253,7 @@ Not yet released.
   Before, they removed every registration of the owner and kept the order of the others.
   `RegisteredValidatorsEligible` (`Consensus/Proofs/Transition/PqRegistrations.lean`) also states that no two registrations name the same validator, since an exit now removes only one.
   A caller that applied it to a registration now applies `RegisteredValidatorsEligible.eligible`; `.ownersDistinct` gives the new part.
+  The old clause is `RegisteredValidatorsEligible.Eligible`, which `mergeConsolidationRegistrations_exits`, `registryLifecycleTo_upgradeToPq` and `upgradeToPq_reachedExitsKept` take, as before.
   `Run.registeredEligible` and the step theorems prove both parts with no new premise.
 - In Lean, `Preset.upgradeExitRewards` (`Consensus/Proofs/Transition/Totality/ReservePotential.lean`) is removed, and `Preset.reserveStart` no longer adds it.
   From spec 0c2ecc651 the attesting set starts at the upgrade epoch, so the epoch before the upgrade pays no flag reward after it.

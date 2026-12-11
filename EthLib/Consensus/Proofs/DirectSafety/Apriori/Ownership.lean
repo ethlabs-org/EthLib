@@ -1284,7 +1284,7 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     intro index validator found set
     -- The merge moves an exit only from the far future, and this one is assigned.
     obtain ⟨mid, midFound, moved⟩ := mergeConsolidationRegistrations_exits merge
-      (eligible (by dsimp only; decide) (by dsimp only; decide)) index validator found
+      (eligible (by dsimp only; decide) (by dsimp only; decide)).eligible index validator found
     have same : mid.exitEpoch = validator.exitEpoch := by
       rcases moved with ⟨kept, -⟩ | ⟨far, -⟩
       · exact kept

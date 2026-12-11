@@ -2127,7 +2127,7 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
       rw [reached]
       exact epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
         (registered (show Fork.hegota ≤ Fork.hegota from Nat.le_refl _)
-          (show Fork.hegota < Fork.pq by decide))
+          (show Fork.hegota < Fork.pq by decide)).eligible
     · exact (registryLifecycle_upgradeNext ok (Nat.lt_of_not_le late)).lifecycleTo _
   refine ⟨Nat.le_of_eq (upgradeNext_validators_size_eq ok).symm,
     registryLifecycle_upgradeNext ok, ?_, frame.balancesMatch, frame.exitsOrdered,
