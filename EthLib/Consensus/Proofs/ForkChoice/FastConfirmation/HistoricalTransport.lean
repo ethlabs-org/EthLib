@@ -304,6 +304,56 @@ public theorem _root_.EthLib.Consensus.Store.VoterTotalRead.windowTotalRead
     (fun v member => by simpa using (List.mem_filter.mp member).2)
   exact ⟨indices, result, indicesOk, resultOk⟩
 
+/-- From PQ a checkpoint state of a reachable store reads its voters of fork choice and their total.
+
+The voters are the core of the state's current attesting set, which the state holds.
+
+The core is among the active validators, so its members are registry positions and its stake is at
+most the active stake, which must be below `2^64`. -/
+public theorem _root_.EthLib.Consensus.Store.Reachable.voterTotalRead_of_checkpointState
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {store : Store preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset)
+    -- The anchor state holds the window of its epoch, and its sets' members are registry positions.
+    (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
+    (anchorInRange : AttestingSetsInRange anchorState)
+    {checkpoint : Checkpoint} {state : BeaconState preset fork}
+    (stateOk : store.checkpointState checkpoint = .ok state)
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset < 2 ^ 64) :
+    store.VoterTotalRead config state := by
+  intro pq
+  have found := Store.checkpointState_ok_iff.mp stateOk
+  obtain ⟨current, currentOk⟩ :=
+    (reachable.ringHolds_of_checkpointState (window pq) anchor found).held_current pq
+  -- The checkpoint state is a block state, or one with its slots processed.
+  have inRange : AttestingSetsInRange state := by
+    obtain ⟨base, start, baseFound, -, same | ⟨-, checks, -, processed⟩⟩ :=
+      reachable.checkpointStatesFromBlocks found
+    · rw [same.2]
+      exact reachable.attestingSetsInRange_of_blockState anchorInRange baseFound
+    · exact (reachable.attestingSetsInRange_of_blockState anchorInRange baseFound).of_processSlots
+        processed
+  -- From PQ the active validators are the members of the set, the core among them.
+  have active : ∀ v ∈ current.core.data.toList,
+      v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
+    intro v member
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, currentOk, AttestingSet.members]
+    exact List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member))
+  have stakeLt : stake (fun v => balanceAt state v.toNat) current.core.data.toList.toFinset <
+      2 ^ 64 :=
+    Nat.lt_of_le_of_lt (stake_mono fun v member =>
+      List.mem_toFinset.mpr (active v (List.mem_toFinset.mp member))) bounded
+  let value := max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    (stake (fun v => balanceAt state v.toNat) current.core.data.toList.toFinset)
+  have fits : value < 2 ^ 64 := max_lt preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt stakeLt
+  refine ⟨current.core.data.toList, value.toUInt64, ?_, getTotalBalance_ok_iff_stake.mpr
+    ⟨fun v member => lt_size_of_mem_getActiveValidatorIndices inRange (active v member), stakeLt,
+      UInt64.toNat_ofNat_of_lt' fits⟩⟩
+  simp [getForkChoiceIndices, currentOk, Except.mapError, bind, Except.bind, pure, Except.pure]
+
 /-- The maximum succeeds when its arithmetic, committee, registry and total reads succeed. -/
 private theorem maximum_exists_of_total {store : Store preset fork} {head : Root}
     {state : BeaconState preset fork} {first last : Slot}
@@ -2726,12 +2776,38 @@ public theorem Execution.latest_eq_of_rank_eq (slots : 0 < config.SLOT_DURATION_
 /-- From PQ each honest store's justified state up to `time` has its voters of fork choice and
 their total read in that store.
 
-It is an open assumption on the run: the voters read by `balancesOk` (HeadTotality), and their
-total by the held sets in the registry and a cap on the effective balances (PQ-FORK). -/
+`Execution.checkpointVoterTotalsRead` derives it from the run and the stake ceiling. -/
 @[expose] public def CheckpointVoterTotalsRead (time : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ time →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).VoterTotalRead config state
+
+/-- **From PQ each honest justified state up to `time` reads its voters of fork choice and their
+total.**
+
+The run from genesis keeps the anchor state's ring and attesting sets, which each honest store's
+checkpoint states inherit. The stake ceiling keeps the total below `2^64`. -/
+public theorem Execution.checkpointVoterTotalsRead {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) {runChecks : SignatureChecks}
+    {g : ForkedBeaconState preset} (genesis : Genesis config runChecks g)
+    (pre : Run config runChecks g ⟨fork, anchorState⟩)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (ringWindow : .pq ≤ fork → RingWindow preset) {time : ℕ}
+    (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time) :
+    CheckpointVoterTotalsRead (e := e) time := by
+  -- The run starts at genesis, before PQ.
+  have early : g.fork < .pq := by rw [genesis.phase0]; decide
+  intro w receiver k state inTime cached
+  have reached := e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored) k w
+    receiver
+  refine reached.voterTotalRead_of_checkpointState ringWindow
+    (fun pq => pre.ringHolds (ringWindow pq).lookahead (ringWindow pq).three (.of_lt early _ _) pq)
+    (fun pq => (pre.attestingSetsWellFormed (ringWindow pq).seedRoom (.of_lt early _)).inRange pq)
+    cached ?_
+  have bound := ceiling w receiver k _ state inTime cached
+  change _ ≤ _ at bound
+  omega
 
 /-- A nonempty caller range supplies arithmetic for the receiver's full-window maximum.
 
@@ -2845,7 +2921,8 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (nonempty : first ≤ last)
     (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots config callerHead source
       first last = .ok maximum)
-    -- From PQ the honest justified states' voters and their total read: an open premise.
+    -- From PQ the honest justified states' voters and their total read
+    -- (`Execution.checkpointVoterTotalsRead`).
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state
       first finish = .ok result) ∨

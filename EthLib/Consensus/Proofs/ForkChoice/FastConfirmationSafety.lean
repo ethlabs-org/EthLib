@@ -281,10 +281,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     --
     -- That window also covers the active validators of the epoch.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
-    -- An assumption on the run: each honest store reads the voters of its justified state.
-    --
-    -- It also reads their total.
-    (voterTotals : CheckpointVoterTotalsRead (e := e) limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -336,7 +332,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
       (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
-      (fun _ => windowsRead) callerWindows (fun _ => voterTotals) (fun _ => counts)
+      (fun _ => windowsRead) callerWindows (fun _ => e.checkpointVoterTotalsRead anchored initial
+        genesis pre (fun _ => ringWindow) ceiling) (fun _ => counts)
       admitted half long maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
@@ -454,10 +451,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     --
     -- That window also covers the active validators of the epoch.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
-    -- An assumption on the run: each honest store reads the voters of its justified state.
-    --
-    -- It also reads their total.
-    (voterTotals : CheckpointVoterTotalsRead (e := e) limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot Config.mainnet = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -505,7 +498,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
+    scoreFits enough terminal pinned byzantine included windowsRead callerWindows
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
@@ -608,10 +601,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     --
     -- That window also covers the active validators of the epoch.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
-    -- An assumption on the run: each honest store reads the voters of its justified state.
-    --
-    -- It also reads their total.
-    (voterTotals : CheckpointVoterTotalsRead (e := e) limit)
     -- An honest store is up to date at or after the limit, and its slot has a checked predecessor.
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot Config.minimal = .ok ref ∧ subChecked ref 1 = .ok finish)
@@ -659,7 +648,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
+    scoreFits enough terminal pinned byzantine included windowsRead callerWindows
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
