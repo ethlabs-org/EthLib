@@ -308,8 +308,9 @@ public theorem _root_.EthLib.Consensus.Store.VoterTotalRead.windowTotalRead
 
 The voters are the core of the state's current attesting set, which the state holds.
 
-The core is among the active validators, so its members are registry positions and its stake is at
-most the active stake, which must be below `2^64`. -/
+The core is among the active validators, so its members are registry positions.
+
+Its stake is at most the active stake, which must be below `2^64`. -/
 public theorem _root_.EthLib.Consensus.Store.Reachable.voterTotalRead_of_checkpointState
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
@@ -2782,11 +2783,11 @@ their total read in that store.
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).VoterTotalRead config state
 
-/-- **From PQ each honest justified state up to `time` reads its voters of fork choice and their
-total.**
+/-- **From PQ each honest justified state up to `time` reads its voters and their total.**
 
-The run from genesis keeps the anchor state's ring and attesting sets, which each honest store's
-checkpoint states inherit. The stake ceiling keeps the total below `2^64`. -/
+The run from genesis keeps the anchor state's ring and sets, which honest checkpoint states inherit.
+
+The stake ceiling keeps the total below `2^64`. -/
 public theorem Execution.checkpointVoterTotalsRead {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) {runChecks : SignatureChecks}
@@ -2921,8 +2922,9 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (nonempty : first ≤ last)
     (read : ((e.world n).state u).computeCommitteeWeightBetweenSlots config callerHead source
       first last = .ok maximum)
-    -- From PQ the honest justified states' voters and their total read
-    -- (`Execution.checkpointVoterTotalsRead`).
+    -- From PQ the honest justified states' voters and their total read.
+    --
+    -- `Execution.checkpointVoterTotalsRead` proves it from the run.
     (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) time) :
     (∃ result, ((e.world k).state w).computeCommitteeWeightBetweenSlots config head.root state
       first finish = .ok result) ∨
