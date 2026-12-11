@@ -111,6 +111,8 @@ The `xmss_verify` cases and the three cases signed at leaf 32,767 use `2a84dcf61
 That commit is `bda788d4083c74cf06d86acf4c46eed105f319e9` with the lines of the `pq-orbit` commit "Accept any XMSS leaf, as in upstream pq" that drop `XMSS_RESERVED_LEAVES` and the leaf test of `xmss_verify`.
 The state layout of these fixtures is that of `bda788d40`, and that `pq-orbit` commit is not a descendant of it.
 At `bda788d40` before that change, the generator writes every case of `general/pq/xmss/verify` and `minimal/pq/signatures` byte for byte.
+This pin is interim, and the key-model landing regenerates these cases at the final ring pin.
+The test key starts at leaf 32,256, so no case signs below that leaf.
 For orbit scaling, yield `pre` and `post` around the existing reward step without changing the assertions, then place the vector under `rewards_and_penalties`.
 The plain SSZ generators run at that pin for the current state and envelope layouts.
 Earlier reference states use their original values, re-encoded with an empty builder preregistration list.

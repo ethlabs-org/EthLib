@@ -4102,6 +4102,9 @@ Statement changes (**cross-family (GPT) review pending**):
   The generator writes them from `bda788d40` with the lines of `f7f5bf997` that drop the leaf test, pinned as consensus-specs `2a84dcf61`.
   The state layout of the fixtures is that of `bda788d40`, which `f7f5bf997` does not descend from, so the cases are not generated at `f7f5bf997` itself.
   The four `xmss_verify` cases have the same bytes at `f7f5bf997`, and no other file of the fixtures changes.
+  `2a84dcf61` is an interim pin, kept on consensus-specs branch `work/fradamt/ring-any-leaf-bda788d40`.
+  The key-model landing regenerates these cases at the final ring pin and removes it.
+  The test key starts at leaf 32,256, so no fixture signs below that leaf.
 
 ### PQ checks attester slashing ranges before signatures
 

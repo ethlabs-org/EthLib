@@ -79,6 +79,8 @@ directories = ["tests/consensus/pq"]
 commit = "bda788d4083c74cf06d86acf4c46eed105f319e9"
 directories = ["tests/consensus/pq"]
 
+# Interim pin: bda788d40 plus the any-leaf change of f7f5bf997, on branch work/fradamt/ring-any-leaf-bda788d40.
+# The key-model landing regenerates these cases at the final ring pin and removes this entry.
 [repositories."ethlabs-org/consensus-specs (PQ ring any-leaf signature tests)"]
 commit = "2a84dcf61ebfbb196b4e82d2d5686323075f03dc"
 directories = ["tests/consensus/pq"]
