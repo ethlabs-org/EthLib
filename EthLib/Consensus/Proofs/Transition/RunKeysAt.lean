@@ -92,24 +92,6 @@ theorem Run.findValidatorByPubkey_legacy (run : Run config checks g ⟨fork, sta
     (legacy : isLegacyPubkey pubkey.bytes = true) : findValidatorByPubkey state pubkey = none :=
   Consensus.findValidatorByPubkey_legacy pq (run.validators_keysAt genesis pq) legacy
 
-/-- On a PQ state of a run from genesis, a withdrawal request with a legacy key changes nothing. -/
-theorem Run.processWithdrawalRequest_legacy {electra : .pectra ≤ fork}
-    {request : WithdrawalRequest} (run : Run config checks g ⟨fork, state⟩)
-    (genesis : Genesis config checks g) (pq : .pq ≤ fork)
-    (legacy : isLegacyPubkey request.validatorPubkey.bytes = true) :
-    processWithdrawalRequest config state electra request = .ok state :=
-  Consensus.processWithdrawalRequest_legacy pq (run.validators_keysAt genesis pq) legacy
-
-/-- On a PQ state of a run from genesis, a consolidation request with a legacy key does nothing. -/
-theorem Run.processConsolidationRequest_legacy {electra : .pectra ≤ fork}
-    {request : ConsolidationRequest} (run : Run config checks g ⟨fork, state⟩)
-    (genesis : Genesis config checks g) (pq : .pq ≤ fork)
-    (legacy : isLegacyPubkey request.sourcePubkey.bytes = true ∨
-      isLegacyPubkey request.targetPubkey.bytes = true)
-    (computed : processConsolidationRequest config state electra request = .ok after) :
-    after = state :=
-  Consensus.processConsolidationRequest_legacy pq (run.validators_keysAt genesis pq) legacy computed
-
 /-- On a PQ state of a run from genesis, a key that is not legacy names a validator by its tail.
 
 The tail is `pubkey[12:]`. -/
