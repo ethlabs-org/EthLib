@@ -19,7 +19,7 @@ Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `
 It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
-`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `update_core`.
+`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `compute_core_indices_and_update_churn`, which stores the core in core rank order.
 The entry budget gains the effective balance of the core validators that left.
 The cost of filling a freed core seat comes out of that budget.
 During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
@@ -83,6 +83,8 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `fork`: `fork_unregistered_exited_validator_keeps_exit` and `fork_orbits_drawn_per_epoch` pin the preserved exit and separate orbit draws.
 - `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
 - `epoch_processing`: `tie_rotates_by_seed_within_budget` and `tie_without_budget_keeps_core` pin entry at equal balance.
+- `epoch_processing`: `attesting_set_update/larger_candidate_replaces_smallest_core_validator` pins the ranked cut: a 40 ETH candidate takes the seat of the last-ranked validator of a full core.
+- `epoch_processing`: `attesting_set_update/no_core_entry_during_inactivity_leak` keeps the previous core, in its order, during a leak.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
@@ -116,6 +118,10 @@ The two `fork_next_epoch_keeps_core` cases and the payload attestation and propo
 The three reward reference cases use `6a1619b433320f25002455f1b5e4faad15f01ecb`.
 The stored cap reference case uses `30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8`.
 The inactivity leak case is the unmodified reference output at `a04235c400846a5032011160afabd641892332a3`.
+The seven attesting set cases above, and the reference cases `exiting_candidate_does_not_enter_core`, `leak_refills_emptied_core`, `tie_rotates_by_seed_within_budget`, `tie_without_budget_keeps_core`, `larger_candidate_replaces_smallest_core_validator`, `no_core_entry_during_inactivity_leak`, `fork_rank_cut_with_ties` and the two `fork_next_epoch_keeps_core` cases use `4f23e3e64ac8de2f2222257263b59bb4205b8315`.
+There the stored core is in core rank order.
+For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
+The spec test's `outside_core` does the same at that pin.
 
 The consolidation merge case uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
 
