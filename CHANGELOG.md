@@ -11,7 +11,7 @@ Not yet released.
 
 - In Lean, `committeeSizes_of_length_le` (new, `Consensus/Proofs/PlausibleLiveness.lean`) shows that every committee of the current epoch of a state has at most `MAX_VALIDATORS_PER_COMMITTEE` members, when at most `SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * MAX_VALIDATORS_PER_COMMITTEE` validators are active in that epoch (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   That is the `committeeSizes` condition of `ProposalConditions`, the conditions of an honest proposal in the plausible liveness continuation, whose statement is unchanged.
-  The count bound is an assumption, since no rule caps the active validators below the registry limit; it is false in some executions that the model reaches.
+  The count bound is an assumption, since no rule caps the active validators below the registry limit before Gloas, and from Gloas the registry has no limit in its type; it is false in some executions that the model reaches.
   `Preset.CommitteeSizesFit` (new, same file) names the two bounds on the preset: the target size of a committee is not zero, and twice that target is at most the largest size.
   `Preset.committeeSizesFit_mainnet` and `Preset.committeeSizesFit_minimal` (new, same file) prove them for mainnet and minimal.
   `size_le_of_getBeaconCommittee_of_length_le` (new, `Consensus/Proofs/Accessors.lean`) states the bound for a committee of any slot, with any bound of at least twice the target size in place of the largest size.

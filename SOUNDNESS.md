@@ -7194,7 +7194,7 @@ The gap times the attestations of one slot must fit in a block.
 On mainnet that allows a gap of two slots before Electra, when a slot has 64 committees, and of eight slots from Electra.
 Each committee of the epoch must fit the largest committee size.
 `committeeSizes_of_length_le` (`Consensus/Proofs/PlausibleLiveness.lean`) gives that condition when at most `SLOTS_PER_EPOCH * MAX_COMMITTEES_PER_SLOT * MAX_VALIDATORS_PER_COMMITTEE` validators are active in the current epoch of the state.
-That count bound is an assumption, and it is false in some executions that the model reaches: no rule caps the active validators below the registry limit, which is `2^40` on mainnet.
+That count bound is an assumption, and it is false in some executions that the model reaches: no rule caps the active validators below the registry limit, `2^40` on mainnet before Gloas; from Gloas the registry has no limit in its type.
 A genesis state takes any list of fewer than `2^64` deposits that pass and that the registry has room for, and each of its validators with an effective balance of `MAX_EFFECTIVE_BALANCE` is active at genesis.
 On mainnet the bound is `32 * 64 * 2048 = 4,194,304` validators, and with 4,194,305 active validators the last of the 2048 committees of an epoch has 2049 members.
 That run was checked by argument, not by a Lean witness.
