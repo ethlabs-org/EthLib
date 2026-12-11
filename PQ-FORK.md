@@ -2194,12 +2194,11 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The `HezeKeyControl` review fixture ranks both cores at upgrade epoch 10 with balances of 8192 and 32 ETH; the same validator carries different keys on its two branches.
   With no matching registration the lookup returns zero.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
-- **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
-  The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
-- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
+- **Leaf:** `leanXmssVerify` checks the signature at the leaf it carries, whatever the leaf ([entry](#pq-accepts-a-signature-at-any-xmss-leaf)).
+- **Cryptography:** that `xmss_sign` at a leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
   The proofs-side model discharges this premise with `SingleTree.verify_sign`.
   `honestXmssBlockSignature_of_honestSigner` in `Proofs/HonestXmssSigner` discharges the premise for a block that `honestSignerBlockSignature` signs.
-  That theorem still takes the registered key, the unreserved leaf and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
+  That theorem still takes the registered key and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
 - **Not translated: the PQ `get_block_signature`.**
   The specification layer has no PQ `get_block_signature`.
   `honestSignerBlockSignature` takes a seed and derives the full-range key in the proof model.
@@ -2242,7 +2241,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   - `pqRoom`: `BaseRewardRoom.of_deficit`, from a bound on the sum of the effective balances.
 - **Premises assumed:**
   - `inTree`: the slot is below `2^VRF_TREE_DEPTH`, the bound that `processBlock_honestBlock` also takes, since the honest reveal of a later slot opens no leaf.
-  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at an unreserved leaf.
+  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at a leaf of its own.
     The honest-signer model finds its signature of each honest block.
     `honestXmssBlockSignature_of_honestSigner` proves that the found signature verifies.
   - `xmssVotes`: the leanXMSS signature of each honest voter of the gap on its vote root verifies under its registered key, the attester analogue of Model B.
@@ -4083,6 +4082,23 @@ The live payload thresholds read the length of the stored vote list, as Gloas do
 `payloadThresholds_follow_votes_size` checks this with lists of 5 and 8 votes, where the preset threshold would give no winner, and where 4 of 8 votes sit on the boundary of the data availability threshold.
 The only readers of `ptcThreshold`, a fixed half of `PTC_SIZE`, are `payloadTimeliness_of_verified_of_size` and `payloadDataAvailability_of_verified_of_size`.
 Both require `votes.size = PTC_SIZE`, so they apply before PQ and nowhere else, and `ptcMajority_not_both` keeps its statement.
+
+### PQ accepts a signature at any XMSS leaf
+
+Ring spec `f7f5bf997` drops `XMSS_RESERVED_LEAVES`, so `xmss_verify` accepts a signature at any leaf that its key verifies.
+`leanXmssVerify` decodes the key and the signature and returns `SingleTree.verify`, with no test of the leaf.
+The `XMSSLeafCounter` example in validator.md is guidance for a signer, so it is not an apply-time rule and Lean does not model it.
+The guide's leaf 0 for the proof of possession of EIP-8483 stays a signer convention, not a check.
+
+Statement changes (**cross-family (GPT) review pending**):
+
+- `honestXmssBlockSignature_of_honestSigner` drops its premise `XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
+  The premise was needed while the verifier rejected leaves below `2^15`: a block signed at leaf 0 did not verify.
+  The theorem now holds at every leaf, as `verify_sign` gives, and the proof reads no leaf.
+- The `xmssSigns` premises of `exists_signed_of_processBlock`'s PQ arm and of `exists_honestBlock_gathersVotesPq` drop the same conjunct.
+  Both premises are weaker, so the theorems cover more signers.
+- The known-answer cases `general/pq/xmss/verify/verify_leaf_32256` and `verify_leaf_32767`, and the signature cases at reserved leaves, expect `false` and now give `true`.
+  The fixtures are not regenerated; they wait for the final pin.
 
 ### PQ checks attester slashing ranges before signatures
 
