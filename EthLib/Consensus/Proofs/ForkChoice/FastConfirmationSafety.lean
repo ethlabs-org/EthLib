@@ -368,13 +368,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
   rotate_left
   · exact .inr (.inl slashedCore)
   · exact .inr (.inr collision)
+  -- From PQ the run caps the active stake of honest checkpoint states.
+  have ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit :=
+    .of_run_of_pq anchored initial genesis pre pq caps stakeFits
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
       (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
       (fun _ => windowsRead) callerWindows (fun _ => voterTotals) (fun _ => counts)
       admitted half long maxAligned votes fits prompt windows
-      fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed
-      (CheckpointStakeCeiling.of_run_of_pq anchored initial genesis pre pq caps stakeFits)
+      fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
       (fun _ gloas => absurd pq (Nat.not_le_of_lt (Nat.lt_trans gloas (by decide))))
       anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => drift) (fun _ => pqFits)
