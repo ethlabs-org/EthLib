@@ -17,6 +17,9 @@ This module moves the cheaper checks, and the shape of the indices, before both 
 The order then gives the same outcome: accept, ignore or reject.
 
 The theorem compares outcomes without their reasons, and an error stays the same error.
+
+From PQ the topic itself checks the structure of both attestations before the slashable validator,
+so the two orders are the same function there, reasons included.
 -/
 
 @[expose] public section
@@ -39,14 +42,31 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {seen : Seen} {store : Store preset fork} {state : BeaconState preset fork}
   {slashing : AttesterSlashing preset fork}
 
+/-- The checks of the shape of both attestations of a slashing, before the slashable validator.
+
+From PQ they are the structure checks of the topic: the indices are nonempty, sorted and unique,
+and the signature holds one XMSS signature for each, first for the first attestation.
+
+Before PQ they are the shape of the indices alone, since only the validity check reads a signature.
+-/
+def attestationShapes (slashing : AttesterSlashing preset fork) : ValidationResult :=
+  if pq : Fork.pq ≤ fork then
+    (indexedAttestationStructure pq 1 slashing.attestation1).andThen fun _ =>
+    indexedAttestationStructure pq 2 slashing.attestation2
+  else
+    (rejectUnless (indicesWellShaped slashing.attestation1)
+      "invalid attesting indices in indexed attestation 1").andThen fun _ =>
+    rejectUnless (indicesWellShaped slashing.attestation2)
+      "invalid attesting indices in indexed attestation 2"
+
 /-- A reordering of the checks of an attester slashing on its topic, cheapest first.
 
 It is a proof-side order, not the rule of the topic, and it keeps the first checks in place.
 
 From PQ the first of them rejects a slashing with more signatures than a block can carry.
 
-Then the ranges, the index shape and the slashable validator run before the validity checks.
--/
+Then the ranges, the shape of the attestations and the slashable validator run before the validity
+checks. From PQ that is the order of the topic. -/
 def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork) :
     Except ForkChoiceError ValidationResult :=
@@ -68,11 +88,8 @@ def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChec
     "validator index out of range in indexed attestation 1").andThenM fun _ =>
   (rejectUnless (indicesInRange state slashing.attestation2)
     "validator index out of range in indexed attestation 2").andThenM fun _ =>
-  -- REJECT unless the indices of each attestation are nonempty, sorted, unique and few enough.
-  (rejectUnless (indicesWellShaped slashing.attestation1)
-    "invalid attesting indices in indexed attestation 1").andThenM fun _ =>
-  (rejectUnless (indicesWellShaped slashing.attestation2)
-    "invalid attesting indices in indexed attestation 2").andThenM fun _ =>
+  -- REJECT unless the indices of each attestation have their shape.
+  (attestationShapes slashing).andThenM fun _ =>
   -- REJECT unless one validator that both name is slashable at the current epoch.
   (rejectUnless (slashable.any (isSlashableIndex state))
     "no slashable validators in intersection").andThenM fun _ => do
@@ -112,10 +129,7 @@ theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 : Bool}
           "validator index out of range in indexed attestation 1").andThen fun _ =>
         (rejectUnless (indicesInRange state slashing.attestation2)
           "validator index out of range in indexed attestation 2").andThen fun _ =>
-        (rejectUnless (indicesWellShaped slashing.attestation1)
-          "invalid attesting indices in indexed attestation 1").andThen fun _ =>
-        (rejectUnless (indicesWellShaped slashing.attestation2)
-          "invalid attesting indices in indexed attestation 2").andThen fun _ =>
+        (attestationShapes slashing).andThen fun _ =>
         (rejectUnless ((slashableIndices slashing).any (isSlashableIndex state))
           "no slashable validators in intersection").andThen fun _ =>
         (rejectUnless valid1 "invalid indexed attestation 1").andThen fun _ =>
@@ -125,6 +139,19 @@ theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 : Bool}
     Except.mapError,
     ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
     apply_ite (Except.ok (ε := ForkChoiceError))]
+  -- The shape checks are the only checks whose outcome is not a boolean test.
+  generalize attestationShapes slashing = shapes
+  cases shapes <;> simp [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+    apply_ite (Except.ok (ε := ForkChoiceError))]
+
+/-- From PQ the cheapest order is the order of the topic, so the two outcomes are equal.
+
+The reasons are equal too: the topic checks the structure of both attestations itself. -/
+theorem validateAttesterSlashingCheapFirst_eq_of_pq (pq : Fork.pq ≤ fork) :
+    validateAttesterSlashingCheapFirst config checks seen store slashing =
+      validateAttesterSlashing config checks seen store slashing := by
+  unfold validateAttesterSlashingCheapFirst validateAttesterSlashing attestationShapes
+  simp only [pq, ↓reduceDIte, ValidationResult.andThen_andThenM]
 
 /-- The cheapest order gives the outcome of the topic, up to the reason, with the same errors.
 
@@ -132,6 +159,8 @@ It accepts, ignores and rejects the same attester slashings, at every fork. -/
 theorem validateAttesterSlashingCheapFirst_withoutReason :
     (validateAttesterSlashingCheapFirst config checks seen store slashing).map withoutReason =
       (validateAttesterSlashing config checks seen store slashing).map withoutReason := by
+  by_cases pq : Fork.pq ≤ fork
+  · rw [validateAttesterSlashingCheapFirst_eq_of_pq pq]
   cases head : store.headState config with
   | error e =>
     -- Both orders read the head state after the same two checks, so they fail alike.
@@ -157,8 +186,9 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
             (isValidIndexedAttestation_of_indicesWellShaped_eq_false bad))
         rw [validateAttesterSlashingCheapFirst_eq head attestation1 attestation2,
           validateAttesterSlashing_eq head attestation1 attestation2, range1, range2]
+        simp only [attestationShapes, pq, ↓reduceDIte, decide_false, Bool.not_false,
+          Bool.true_or]
         -- What is left is a chain of boolean checks, the same checks in both orders.
-        generalize (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing) = fits
         generalize (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) =
           fresh
         generalize isSlashableAttestationData slashing.attestation1.data
@@ -166,8 +196,8 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
         generalize (slashableIndices slashing).any (isSlashableIndex state) = slashable
         generalize indicesWellShaped slashing.attestation1 = well1 at shape1 ⊢
         generalize indicesWellShaped slashing.attestation2 = well2 at shape2 ⊢
-        cases fits <;> cases fresh <;> cases data <;> cases slashable <;> cases well1 <;> cases well2 <;>
-          cases valid1 <;> cases valid2 <;> by_cases pq : Fork.pq ≤ fork <;> simp only [pq, ↓reduceIte]
+        cases fresh <;> cases data <;> cases slashable <;> cases well1 <;> cases well2 <;>
+          cases valid1 <;> cases valid2 <;> simp only [rejectUnless, ignoreUnless]
         all_goals first | rfl | exact absurd (shape1 rfl) (by decide) |
           exact absurd (shape2 rfl) (by decide)
       · -- The second range rejects, after a first validity check that cannot fail.

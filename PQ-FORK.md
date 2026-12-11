@@ -4091,6 +4091,30 @@ Ring spec `eff870613` checks both index ranges and finds a slashable validator b
 Its `_eq_accept` and `_ignored` readers keep their statements.
 See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7589327603).
 
+### PQ checks attester slashing structure before the slashable validator
+
+Ring spec `536d5326b` adds a loop to `validate_attester_slashing_gossip`, between the index ranges and the slashable validator.
+For each indexed attestation, first one and then two, it rejects an attestation with no indices, with indices that are not sorted and unique, and with a signature whose length is not one `XMSS_SIGNATURE_SIZE` for each index.
+`indexedAttestationStructure` states the three checks, and `validateAttesterSlashing` runs it from PQ.
+No signature is verified before it, and none changes.
+
+Statement changes (**cross-family (GPT) review pending**):
+
+- `validateAttesterSlashing_eq` has the two structure checks in its PQ chain, after the second range and before the slashable validator.
+  The old chain is false at PQ: for a first attestation with unsorted indices and no slashable validator in the intersection, the old chain rejects with "no slashable validators in intersection", and the new rule rejects for the order of the indices (`validateAttesterSlashing_structure_first`).
+- `validateAttesterSlashingCheapFirst` takes its shape checks from `attestationShapes`: the structure checks from PQ, `indicesWellShaped` before.
+  `validateAttesterSlashingCheapFirst_eq` states that chain.
+  At PQ the cheapest order is now the topic itself, reasons included (`validateAttesterSlashingCheapFirst_eq_of_pq`).
+  Before PQ the old reasons stay, so `validateAttesterSlashingCheapFirst_withoutReason` is the comparison there, and it keeps its statement for every fork.
+  `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements: an attestation that checks as valid passes the structure checks (`structure_of_valid`).
+
+Competing failures (kernel-checked, `Proofs/Gossip/AttesterSlashingFailures`):
+
+- Within one attestation the first failing check names the reason: no indices, then order, then signature length.
+- A structure failure of the first attestation beats one of the second, and either beats a missing slashable validator and an invalid signature.
+- An attestation with no indices is never rejected for it: the slashing names no common validator, so the topic ignores it first (`validateAttesterSlashing_of_empty`).
+  The reject for no indices is unreachable in the topic.
+
 ## The orbit v2 control reads the 144-bit wire
 
 `OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.

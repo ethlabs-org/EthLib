@@ -269,9 +269,59 @@ theorem validateAttesterSlashing_recordAttesterSlashing
   validateAttesterSlashing_of_seen fits fun index mem => by
     simp [Seen.recordAttesterSlashing, mem]
 
+/-- At PQ, an indexed attestation that checks as valid has the structure that the topic asks.
+
+Its indices are nonempty and strictly increasing, and one XMSS signature stands for each index. -/
+theorem structure_of_valid (pq : Fork.pq ≤ fork) {attestation : IndexedAttestation preset fork}
+    (valid : isValidIndexedAttestation config checks state attestation = .ok true) :
+    attestation.attestingIndices.data.toList ≠ [] ∧
+      attestation.attestingIndices.data.toList = sortedSet attestation.attestingIndices.data.toList ∧
+      (attestation.signature.xmss pq).data.size =
+        attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat := by
+  unfold isValidIndexedAttestation at valid
+  try dsimp only at valid
+  by_cases bad : (attestation.attestingIndices.data.toList = [] ∨
+      attestation.attestingIndices.data.toList ≠ sortedSet attestation.attestingIndices.data.toList)
+  · rw [ite_eq_left bad] at valid
+    simp [pure, Except.pure] at valid
+  · rw [ite_eq_right bad, dite_eq_left pq] at valid
+    refine ⟨fun empty => bad (.inl empty), Classical.byContradiction fun h => bad (.inr h), ?_⟩
+    by_cases size : (attestation.signature.xmss pq).data.size =
+        attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat
+    · exact size
+    · rw [dite_eq_right size] at valid
+      simp [pure, Except.pure] at valid
+
+/-- The structure checks of the topic accept exactly when each of the three holds. -/
+theorem indexedAttestationStructure_eq_accept_iff {pq : Fork.pq ≤ fork} {number : Nat}
+    {attestation : IndexedAttestation preset fork} :
+    indexedAttestationStructure pq number attestation = .accept ↔
+      (attestation.attestingIndices.data.toList ≠ [] ∧
+        attestation.attestingIndices.data.toList =
+          sortedSet attestation.attestingIndices.data.toList ∧
+        (attestation.signature.xmss pq).data.size =
+          attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat) := by
+  simp only [indexedAttestationStructure, ValidationResult.andThen_eq_accept,
+    rejectUnless_eq_accept, decide_eq_true_eq]
+
+/-- The structure checks of the topic reject or accept, and never ignore. -/
+theorem indexedAttestationStructure_ne_ignore {pq : Fork.pq ≤ fork} {number : Nat}
+    {attestation : IndexedAttestation preset fork} {reason : String} :
+    indexedAttestationStructure pq number attestation ≠ .ignore reason := by
+  intro h
+  unfold indexedAttestationStructure at h
+  rcases ValidationResult.andThen_eq_ignore.mp h with h | ⟨-, h⟩
+  · exact rejectUnless_ne_ignore h
+  · rcases ValidationResult.andThen_eq_ignore.mp h with h | ⟨-, h⟩
+    · exact rejectUnless_ne_ignore h
+    · exact rejectUnless_ne_ignore h
+
 /-- The outcome of an attester slashing is its chain of checks, in order.
 
 From PQ the first check rejects a slashing with more signatures than a block can carry.
+
+From PQ the structure of the first attestation, then of the second, comes before the check of the
+slashable validator.
 
 This holds once the head state and the validity of both attestations are computed. -/
 theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
@@ -289,9 +339,11 @@ theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
           slashing.attestation2.data) "attestation data is not slashable").andThen fun _ =>
         (rejectUnless (indicesInRange state slashing.attestation1)
           "validator index out of range in indexed attestation 1").andThen fun _ =>
-        if Fork.pq ≤ fork then
+        if pq : Fork.pq ≤ fork then
           (rejectUnless (indicesInRange state slashing.attestation2)
             "validator index out of range in indexed attestation 2").andThen fun _ =>
+          (indexedAttestationStructure pq 1 slashing.attestation1).andThen fun _ =>
+          (indexedAttestationStructure pq 2 slashing.attestation2).andThen fun _ =>
           (rejectUnless ((slashableIndices slashing).any (isSlashableIndex state))
             "no slashable validators in intersection").andThen fun _ =>
           (rejectUnless valid1 "invalid indexed attestation 1").andThen fun _ =>
@@ -304,11 +356,19 @@ theorem validateAttesterSlashing_eq (head : store.headState config = .ok state)
         rejectUnless ((slashableIndices slashing).any (isSlashableIndex state))
           "no slashable validators in intersection") := by
   unfold validateAttesterSlashing
-  by_cases pq : Fork.pq ≤ fork <;>
-  simp only [pq, ↓reduceIte, head, attestation1, attestation2, bind, Except.bind, pure, Except.pure,
-    Except.mapError,
-    ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
-    apply_ite (Except.ok (ε := ForkChoiceError))]
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, ↓reduceDIte, head, attestation1, attestation2, bind, Except.bind,
+      pure, Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
+      rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
+    -- The structure checks are the only checks whose outcome is not a boolean test.
+    generalize indexedAttestationStructure pq 1 slashing.attestation1 = r1
+    generalize indexedAttestationStructure pq 2 slashing.attestation2 = r2
+    cases r1 <;> cases r2 <;>
+      simp [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+        apply_ite (Except.ok (ε := ForkChoiceError))]
+  · simp only [pq, ↓reduceDIte, head, attestation1, attestation2, bind, Except.bind,
+      pure, Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
+      rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- An attester slashing is ignored only when it names no new validator.
 
@@ -325,10 +385,26 @@ theorem validateAttesterSlashing_ignored (head : store.headState config = .ok st
       (Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) ∧
         ∀ index ∈ slashableIndices slashing, index ∈ seen.attesterSlashingIndices := by
   rw [validateAttesterSlashing_eq head attestation1 attestation2]
-  by_cases pq : Fork.pq ≤ fork <;>
-    simp only [pq, ↓reduceIte, Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
-  repeat' split
-  all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
+  by_cases pq : Fork.pq ≤ fork
+  · have none1 := fun r => indexedAttestationStructure_ne_ignore (pq := pq) (number := 1)
+      (attestation := slashing.attestation1) (reason := r)
+    have none2 := fun r => indexedAttestationStructure_ne_ignore (pq := pq) (number := 2)
+      (attestation := slashing.attestation2) (reason := r)
+    simp only [pq, ↓reduceDIte, Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
+    generalize indexedAttestationStructure pq 1 slashing.attestation1 = r1 at none1 ⊢
+    generalize indexedAttestationStructure pq 2 slashing.attestation2 = r2 at none2 ⊢
+    cases r1 <;> cases r2 <;> simp only [ValidationResult.andThen] <;>
+      first
+      | exact absurd rfl (none1 _)
+      | exact absurd rfl (none2 _)
+      | skip
+    all_goals
+      repeat' split
+      all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
+  · simp only [pq, ↓reduceDIte, Except.ok.injEq, ignoreUnless_andThen,
+      rejectUnless_andThen]
+    repeat' split
+    all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 
 /-- Once its inputs are computed, an attester slashing is valid exactly when each check passes. -/
 theorem validateAttesterSlashing_eq_accept (head : store.headState config = .ok state)
@@ -345,10 +421,25 @@ theorem validateAttesterSlashing_eq_accept (head : store.headState config = .ok 
         indicesInRange state slashing.attestation2 = true ∧ valid2 = true ∧
         ∃ index ∈ slashableIndices slashing, isSlashableIndex state index = true := by
   rw [validateAttesterSlashing_eq head attestation1 attestation2]
-  by_cases pq : Fork.pq ≤ fork <;>
-    simp only [pq, ↓reduceIte, Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
-  repeat' split
-  all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
+  by_cases pq : Fork.pq ≤ fork
+  · -- A valid attestation passes the structure checks, so they add no condition to the iff.
+    have shape1 : valid1 = true → indexedAttestationStructure pq 1 slashing.attestation1 =
+        .accept := fun v => indexedAttestationStructure_eq_accept_iff.mpr
+          (structure_of_valid pq (v ▸ attestation1))
+    have shape2 : valid2 = true → indexedAttestationStructure pq 2 slashing.attestation2 =
+        .accept := fun v => indexedAttestationStructure_eq_accept_iff.mpr
+          (structure_of_valid pq (v ▸ attestation2))
+    simp only [pq, ↓reduceDIte, Except.ok.injEq, ignoreUnless_andThen, rejectUnless_andThen]
+    generalize indexedAttestationStructure pq 1 slashing.attestation1 = r1 at shape1 ⊢
+    generalize indexedAttestationStructure pq 2 slashing.attestation2 = r2 at shape2 ⊢
+    cases r1 <;> cases r2 <;> simp only [ValidationResult.andThen]
+    all_goals
+      repeat' split
+      all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
+  · simp only [pq, ↓reduceDIte, Except.ok.injEq, ignoreUnless_andThen,
+      rejectUnless_andThen]
+    repeat' split
+    all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 
 end AttesterSlashing
 
