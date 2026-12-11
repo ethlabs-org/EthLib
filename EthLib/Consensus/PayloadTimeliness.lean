@@ -302,8 +302,9 @@ def processPtcWindow (state : BeaconState preset fork) (gloas : .glamsterdam ≤
   -- The epoch `e + MIN_SEED_LOOKAHEAD + 1`, for the current epoch `e`.
   let nextEpoch ← liftArith do
     let next ← addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
-    -- The spec draws `range(start_slot, start_slot + SLOTS_PER_EPOCH)`, whose end, the slot after
-    -- the epoch, is computed in 64 bits.
+    -- The spec draws `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
+    --
+    -- The end of that range, the slot after the epoch, is computed in 64 bits.
     discard <| addChecked (← computeStartSlotAtEpoch preset next) preset.SLOTS_PER_EPOCH
     return next
   -- The new committees read the same two seeds, shuffle and count, so these are computed once.

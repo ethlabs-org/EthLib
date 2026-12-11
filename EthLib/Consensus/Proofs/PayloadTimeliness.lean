@@ -482,8 +482,9 @@ The move is refused. -/
 theorem processPtcWindow_minimal_last_slot {state : BeaconState Preset.minimal fork}
     {gloas : .glamsterdam ≤ fork} (edge : (getCurrentEpoch state).toNat = 2 ^ 61 - 3) :
     processPtcWindow state gloas = .error (.arith .overflow) := by
-  -- With 8 slots per epoch and a lookahead of 1, the slot after the drawn epoch is
-  -- `(2^61 - 3 + 1 + 2) * 8 = 2^64`.
+  -- With 8 slots per epoch and a lookahead of 1, the slot after the drawn epoch is `2^64`.
+  --
+  -- It is `(2^61 - 3 + 1 + 2) * 8`.
   have lookahead : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat = 1 := rfl
   have slots : Preset.minimal.SLOTS_PER_EPOCH.toNat = 8 := rfl
   exact processPtcWindow_eq_error_of_end (by rw [edge, lookahead, slots]; decide)
@@ -494,8 +495,9 @@ The move is refused. -/
 theorem processPtcWindow_mainnet_last_slot {state : BeaconState Preset.mainnet fork}
     {gloas : .glamsterdam ≤ fork} (edge : (getCurrentEpoch state).toNat = 2 ^ 59 - 3) :
     processPtcWindow state gloas = .error (.arith .overflow) := by
-  -- With 32 slots per epoch and a lookahead of 1, the slot after the drawn epoch is
-  -- `(2^59 - 3 + 1 + 2) * 32 = 2^64`.
+  -- With 32 slots per epoch and a lookahead of 1, the slot after the drawn epoch is `2^64`.
+  --
+  -- It is `(2^59 - 3 + 1 + 2) * 32`.
   have lookahead : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := rfl
   have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := rfl
   exact processPtcWindow_eq_error_of_end (by rw [edge, lookahead, slots]; decide)
