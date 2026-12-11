@@ -235,7 +235,7 @@ theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config 
       · -- The block follows the first state.
         subst same
         exact ⟨.nil, pre.append after, by rw [Run.nil_append, preEq]⟩
-      rcases last.slot_or_header with ok | ⟨-, -, -, spent⟩
+      rcases last.slot_or_header with ok | ⟨zSlot, -, -, -⟩
       · -- The block follows a slot step from `z`, which records the root of `z`.
         obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
         have zLow := slot_le_of_chainSteps toZ
@@ -253,8 +253,9 @@ theorem Run.of_chainSteps {x last : ForkedBeaconState preset} (run : Run config 
         -- The slot step is a function, so the state after it is the state of the run.
         cases ok.symm.trans yOk
         exact toRun second secondPre
-      · -- Two blocks at one slot: the second needs an earlier header, which the first leaves at it.
-        rw [spent] at fresh
-        exact absurd fresh (UInt64.lt_irrefl _)
+      · -- A slot takes at most one block, so the step after the block of `z` is a slot step.
+        have := (advanceSlotAcross_stateRoots (last.slot_of_block step zSlot)).1
+        rw [slot] at this
+        omega
 
 end EthLib.Consensus
