@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
@@ -300,11 +301,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
@@ -370,7 +366,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
       (fun _ => heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre
         genesis anchored initial anchorSlot bounded room absent)
-      callerWindows (fun _ => voterTotals) (fun _ => counts)
+      callerWindows (fun _ => voterTotals)
+      (fun _ parentRoot parent n callerHead _ =>
+        heldAdvance.nearWindowCounts forkWindow bounded caller parentRoot parent n callerHead)
       admitted half long maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
@@ -499,11 +497,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot Config.mainnet = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
@@ -546,7 +539,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed ceiling supply
     scoreFits enough terminal ledger exits balance byzantine included heldAdvance callerWindows
     voterTotals
-    reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
+    reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
 
@@ -659,11 +652,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (reference : ∃ x ∈ J, ∃ m, ∃ ref finish : Slot, limit ≤ T m ∧ Ready m x ∧
       (S m x).getCurrentSlot Config.minimal = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
-    -- An assumption on the run: the caller's shuffling sources advance through each near window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
-      NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
@@ -706,7 +694,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed ceiling supply
     scoreFits enough terminal ledger exits balance byzantine included heldAdvance callerWindows
     voterTotals
-    reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
+    reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
 
