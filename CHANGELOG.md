@@ -9,7 +9,8 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `Run.sharedNextCore_difference` proves that comparing the same next epoch on two PQ branches adds no turnover charge for core changes already fixed at their split.
+- In Lean, `Run.sharedNextCore_eq` proves that two PQ branches read the same attesting set for the epoch after their split.
+  Its corollary `Run.sharedNextCore_difference` gives zero stake in the difference of those cores.
 
 - In Lean, `updateHysteresisAt_of_advanceSlot` drops `fork < .pq`: an epoch-boundary slot establishes the update bands at every fork.
 - In Lean, `hysteresis_of_advanceSlot` drops `fork < .pq`: the update bands imply full hysteresis at every fork.

@@ -18,12 +18,7 @@ namespace EthLib.Consensus.Models.Network
 
 open Base Uint64 Models
 
-/-- Successful reads of the split state's next epoch on two branches have zero core difference.
-
-The reads may be at any prefix of the two branches, including the split state itself.
-
-The weight may come from either branch. -/
-theorem Run.sharedNextCore_difference {preset : Preset} {fork : Fork}
+variable {preset : Preset} {fork : Fork}
     {config : Config} {checks : SignatureChecks} (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -33,8 +28,13 @@ theorem Run.sharedNextCore_difference {preset : Preset} {fork : Fork}
     {a b : AttestingSet preset}
     (readL : getAttestingSet left pq (getCurrentEpoch split + 1) = .ok a)
     (readR : getAttestingSet right pq (getCurrentEpoch split + 1) = .ok b)
-    (weight : ValidatorIndex → ℕ) :
-    stake weight (a.core.data.toList.toFinset \ b.core.data.toList.toFinset) = 0 := by
+
+include window twoSlots genesis pre runL runR readL readR
+
+/-- Successful reads of the split state's next epoch on two branches return the same attesting set.
+
+The reads may be at any prefix of the two branches, including the split state itself. -/
+theorem Run.sharedNextCore_eq : a = b := by
   have room := getCurrentEpoch_succ_lt_farFuture twoSlots split
   have next : (getCurrentEpoch split + 1).toNat = (getCurrentEpoch split).toNat + 1 := by
     rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (room.trans FAR_FUTURE_EPOCH.toNat_lt)]
@@ -52,7 +52,12 @@ theorem Run.sharedNextCore_difference {preset : Preset} {fork : Fork}
     exact (Run.getAttestingSet_next window.lookahead window.three run pq pq next high).symm.trans
       read
   -- Both branches read the same set, including any omissions fixed before the split.
-  obtain rfl := Except.ok.inj ((shared runL readL).symm.trans (shared runR readR))
+  exact Except.ok.inj ((shared runL readL).symm.trans (shared runR readR))
+
+/-- The two cores differ by zero stake, even with weights taken from either branch. -/
+theorem Run.sharedNextCore_difference (weight : ValidatorIndex → ℕ) :
+    stake weight (a.core.data.toList.toFinset \ b.core.data.toList.toFinset) = 0 := by
+  obtain rfl := Run.sharedNextCore_eq window twoSlots pq genesis pre runL runR readL readR
   simp [stake]
 
 end EthLib.Consensus.Models.Network

@@ -9,7 +9,8 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The shared next core at a split
 
-`Run.sharedNextCore_difference`: no two-branch law → two successful reads of the split state's next epoch on its branches have zero stake in their core difference, for any weights.
+Before this there was no two-branch law; now two successful reads of the split state's next epoch on its branches return the same attesting set (`Run.sharedNextCore_eq`).
+Its corollary `Run.sharedNextCore_difference` gives zero stake in the difference of their cores, for any weights.
 The split state already holds that set, and `Run.getAttestingSet_next` preserves it until the ring overwrites it.
 The proof uses `Run.ringHolds` to derive the retention window from each read.
 Use the historical read on each branch, even if a later endpoint no longer holds the set.
