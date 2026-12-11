@@ -10,9 +10,11 @@ Not yet released.
 ### Proof additions
 
 - In Lean, `versionAt_of_genesis_chainSteps` (new, `Consensus/Proofs/Transition/ForkVersions.lean`) shows that a state of a chain from the genesis state of deposits reads, at each epoch, the version of its fork or that of the fork before it in the schedule (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
-  `versionAt_ne_of_genesis_chainSteps` (new, same file) states the consequence for a fork window: such a state reads a version that is neither of those two at no epoch.
+  `Run.versionAt_of_genesis` (new, `Consensus/Proofs/DirectSafety/Signatures.lean`) states the same for each state of a run from a genesis of deposits.
+  `versionAt_ne_of_genesis_chainSteps` (new, `ForkVersions.lean`) states the consequence for a fork window: such a state of a chain reads a version that is neither of those two at no epoch.
   `ForkVersions.versionAt_eq_or_eq` (new, same file) shows that the fork version of an epoch is one of the two stored versions, for any fork versions.
   The theorems compare versions, and none assumes that two forks of the config have different versions.
+  No existing statement changes.
 
 - In Lean, `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) show that each peer's Noise XX transport succeeds after message 3 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Their keys are the two HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
