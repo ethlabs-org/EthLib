@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.scheduledCap_kept` proves that a PQ validator with an assigned exit keeps its effective-balance cap.
+- `nearExitCore` reads the members of a core scheduled to exit in the next `d` epochs.
+- `Run.splitCore_exitWeights_le` bounds distinct departing members of the current split core by the cohort's cap sum for `d <= 4`.
+
 - In Lean, `updateHysteresisAt_of_advanceSlot` drops `fork < .pq`: an epoch-boundary slot establishes the update bands at every fork.
 - In Lean, `hysteresis_of_advanceSlot` drops `fork < .pq`: the update bands imply full hysteresis at every fork.
 - In Lean, `updateHysteresisAt_of_processSlots` drops `fork < .pq`: the last slot establishes the update bands at every fork.

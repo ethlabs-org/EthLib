@@ -5427,3 +5427,13 @@ From PQ, `scoreBalances` reads the current core with `getForkChoiceIndices` and 
 Membership in the next epoch's attesting set does not enter the score.
 Before PQ the score counts unslashed active validators.
 The rise inequality and reserve are unchanged; the PQ rise is still a caller assumption.
+
+## The split core's scheduled exits
+
+- No cap persistence law → `Run.scheduledCap_kept` proves that an assigned exit keeps its credential cap along a PQ run.
+  A validator with an assigned exit cannot switch to compounding.
+- No split cohort → `nearExitCore` selects the supplied core's members whose assigned exit falls in `(epoch(S), epoch(S) + d]` at S.
+  The state read requires no minimum booking weight.
+- No cohort weight bound → `Run.splitCore_exitWeights_le` charges distinct departing members of the current split core at their caps at S for `d <= 4`.
+  Each member may be weighed in a different reached state, so a later consolidation credit needs no growth allowance.
+  Applying the bound to a branch ledger still requires proving membership and counting each departure only once.
