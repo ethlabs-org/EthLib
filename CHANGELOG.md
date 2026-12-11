@@ -3406,6 +3406,23 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, two public theorems of the KZG proofs are removed, and `Bls.G1.compress_congr` and `Bls.G2.compress_congr` move to the files of their compression (part of [#3635](https://github.com/ethereum/EthLib/issues/3635)).
+  `Kzg.compress_eq_of_toPoint_eq` proved the statement of `Bls.G1.compress_congr` a second time: two valid points of `G1` with the same group element compress to the same 48 bytes.
+  `Kzg.compressG1_eq_of_toPoint_eq` restated the first with `compressG1` for `G1.compress`.
+  A caller of a removed name calls `Bls.G1.compress_congr`.
+  It takes the same arguments in the same order: the two points, implicit, then their two validity proofs, then the equation of their `G1.toPoint`.
+  A caller that passes the arguments by position is unaffected.
+  A caller that passes them by name changes the names: `p₁`, `p₂`, `hv₁`, `hv₂` and `heq` become `P`, `P'`, `hP`, `hP'` and `h`.
+  Each removed statement follows from `Bls.G1.compress_congr hv₁ hv₂ heq`, which a module that imports `Cryptography/Proofs/Kzg/Fk20Proofs.lean` still reaches by that import.
+  - `Kzg.compress_eq_of_toPoint_eq` (`Cryptography/Proofs/Kzg/Fk20Proofs.lean`) becomes `Bls.G1.compress_congr`.
+  - `Kzg.compressG1_eq_of_toPoint_eq` (same file) becomes `Bls.G1.compress_congr`.
+    The conclusion of the replacement is about `G1.compress`, and `compressG1 p` is `G1.compress p` by definition.
+    A term that gives the replacement to a goal stated with `compressG1` is accepted, but a `rw` with it needs `unfold compressG1` first.
+  `Bls.G1.compress_congr` moves from `Cryptography/Proofs/Bls/SignaturesCorrect.lean` to `Cryptography/Proofs/Bls/Compress.lean`, and `Bls.G2.compress_congr` moves from the same file to `Cryptography/Proofs/Bls/G2Compress.lean`.
+  Both keep their names, statements and docstrings.
+  The G2 theorem moves only to stay beside the G1 theorem, and nothing of G2 is removed.
+  A module that imported `SignaturesCorrect.lean` still reaches both theorems.
+
 - In Lean, `SyncCommittee.participantKeys` now takes the bits of a sync aggregate, not the aggregate, and is defined in `Consensus/Containers/SyncCommittee.lean` ([#6083](https://github.com/ethereum/EthLib/pull/6083), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   It returns the keys of the members whose bit is set, in committee order, as before.
   `SyncCommittee.participantKeys_eq_filterMap_zip` (new, `Consensus/Proofs/Containers/SyncCommittee.lean`) proves that its value is the list of the old body, the bits zipped with the keys and kept on the bit.
