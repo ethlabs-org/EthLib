@@ -2217,7 +2217,7 @@ Not yet released.
   `upgradeToPq_departureQueues` (now in `Consensus/Proofs/Transition/UpgradeMergeFacts.lean`) states that each queue field equals that of the Heze state.
   `Run.departureCallTraces_seats` states the carried exit queue in place of the restarted one.
   `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeObligations.of_run` drop their restart premises.
-  `upgradeToPqMerged_pendingDeposit_topUp` shows that a pending top-up still tops up its validator after the upgrade.
+  `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPq_pendingDeposit_topUp` show that a pending top-up still tops up its validator after the upgrade.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

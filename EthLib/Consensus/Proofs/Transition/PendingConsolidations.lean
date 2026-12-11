@@ -1682,16 +1682,22 @@ private theorem contains_foldl_insert {α : Type} (key : α → Nat) :
       · exact .inl found
     · exact .inr ⟨y, List.mem_cons_of_mem _ mem, named⟩
 
-/-- An index registered before the PQ upgrade is named by a registration. -/
-private theorem pqRegisteredIndices_named {pre : BeaconState preset .hegota} {i : Nat}
+/-- An index that the PQ upgrade registers is named by a registration that the upgrade reads.
+
+That registration is one of `upgradeValidatorRegistrations pre`.
+
+Those are the registrations that `get_validator_pq_registrations` keeps.
+
+It is the converse of `pqRegisteredIndices_contains`. -/
+theorem pqRegisteredIndices_named {pre : BeaconState preset .hegota} {i : Nat}
     (found : (pqRegisteredIndices pre).contains i) :
-    ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex.toNat = i := by
+    ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i := by
   unfold pqRegisteredIndices at found
   rw [← Array.foldl_toList] at found
   rcases contains_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ _ i
     found with empty | ⟨r, mem, named⟩
   · simp at empty
-  · exact ⟨r, (Array.mem_filter.mp (Array.mem_def.mpr mem)).1, named⟩
+  · exact ⟨r, Array.mem_def.mpr mem, named⟩
 
 private theorem toNat_min (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
   rw [UInt64.min_def]
@@ -1836,7 +1842,8 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     · rfl
     · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
       obtain ⟨u, read, far, -⟩ :=
-        eligible.eligible r (mergeConsolidationRegistrations_registrations merge r member)
+        eligible.eligible r (mergeConsolidationRegistrations_registrations merge r
+          (Array.mem_filter.mp member).1)
       rw [named, found] at read
       cases read
       exact absurd far assigned

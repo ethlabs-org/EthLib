@@ -381,4 +381,43 @@ theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
       (Array.getElem?_eq_getElem inside) (by simpa using same)
     omega
 
+/-- **After the upgrade to PQ a pending top-up still tops up its validator.**
+
+Take a pending deposit of the Heze state whose key is first held by validator `position`.
+
+The merge keeps the pending deposits and the keys of the validators.
+
+The upgrade then rewrites the key of the deposit at the same place and keeps its amount.
+
+If the keys after the upgrade are distinct, `applyPendingDeposit` adds that amount to `position`.
+-/
+theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureChecks}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToPq config pre = .ok post) (distinct : PubkeysDistinct post)
+    {index position : Nat} {deposit : PendingDeposit}
+    (queued : (pre.pendingDeposits (by decide)).data[index]? = some deposit)
+    (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
+    ∃ after : PendingDeposit, (post.pendingDeposits (by decide)).data[index]? = some after ∧
+      after.amount = deposit.amount ∧
+      applyPendingDeposit config checks post after = liftAccessor (do
+        increaseBalance post (← liftArith (Uint64.ofNatChecked position)) deposit.amount) := by
+  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
+  -- The merge keeps the pending deposits.
+  have pending :
+      (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
+    obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
+    rw [shape]
+  -- The merge keeps the key of each validator, so the first holder of the key stays.
+  have firstMerged :
+      merged.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position := by
+    have keys : merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) :=
+      Array.toList_inj.mp (by simpa using mergeConsolidationRegistrations_pubkeys merge)
+    have found := congrArg (Array.findIdx? (· == deposit.pubkey)) keys
+    simp only [Array.findIdx?_map, Function.comp_def] at found
+    exact found.trans first
+  obtain ⟨after, found, amount, holder⟩ :=
+    upgradeToPqMerged_pendingDeposit_topUp upgraded distinct (pending ▸ queued) firstMerged
+  refine ⟨after, found, amount, ?_⟩
+  simp only [applyPendingDeposit, holder, amount]
+
 end EthLib.Consensus
