@@ -276,7 +276,7 @@ The premises that were gated on a fork are stated without the gate.
 | `exits : PinExitEnvelopeLaw (fork := fork) config .bls g` | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(iii) |
 | `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, within the pin's named terms | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8, balance side |
 | `callerWindows : CallerEpochWindowsRead (e := e) limit` | each caller's window of an epoch reads and covers the epoch's active validators | open | L2 |
-| `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
+| `heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit` | held honest states advance through the epochs up to the horizon; it replaces `windowsRead`, [which is now proved](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance) | [open fields](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor) | L3, L12 |
 | `counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot → NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window, for the same parents | open | L4 |
 | `voterTotals : CheckpointVoterTotalsRead (e := e) limit` | each honest store reads the fork-choice voters of its justified state, and their total | open | L5 |
 | `supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit` | honest justified states bound each weight of the weak-head test | open | L6 |
@@ -616,7 +616,7 @@ A committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committee
 `HeldHeadAdvanceInputs start step budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
 `HeldHeadAdvanceInputs.advance` proves that such a state advances to the start of each later epoch up to the horizon, within the registry limit, when the horizon precedes the next fork.
 `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives `ShufflingSourcesAdvance` for any honest store up to the limit: the receiver's read for L3, and the caller's for L4.
-When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its corollaries take this structure in place of `windowsRead`, and L4 drops `counts` through the same theorem.
+The headline and its corollaries take this structure in place of `windowsRead` ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)), and L4 drops `counts` through the same theorem.
 
 | Field | What it says | How it is discharged |
 |---|---|---|
@@ -634,6 +634,29 @@ The other inputs of the chain law are derived, not assumed.
 `ChainConditions.advanceFacts` reads the nonempty vectors of roots and mixes, `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH` from `conditions.run` (`roots`, `apart`, `ring.seedRoom`).
 From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
 `DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
+
+### The receiver's committee window read is proved from the held-head advance
+
+Leaf L3 (pq-orbit-swarm #160) removes the premise `windowsRead` from `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal`.
+They take `HeldHeadAdvanceInputs` in its place, with its parameters as implicit arguments.
+The conclusions do not change.
+
+```text
+old: (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
+       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+new: {start : RunStart} {step : BlockStep} {budget epochs lastEpoch : ℕ}
+     (heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
+```
+
+`HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` (`FastConfirmation/ReceiverWindowsRead.lean`, new) proves the old premise from the structure and from premises that the headline already takes: `forkWindow`, `ringWindow`, `fit`, `slots`, `pre`, `genesis`, `anchored`, `initial`, `anchorSlot`, `bounded`, `room` and `absent`.
+The receiver's window ends at the slot before its current slot, so its last epoch is at most the receiver's store epoch, which `bounded` keeps within the horizon.
+`HeldHeadAdvanceInputs.shufflingSourcesAdvance` then advances each shuffling source of the window.
+`Store.Reachable.getCommitteesBetweenSlots_exists_of_pq` reads the window from those advances, the anchor's ring and well-formed sets (the run to the anchor starts before PQ), and the held registries within the limit (`room` and `bounded`).
+
+The new premise implies the old one under the headline's other premises, so the headline may assume more of a run than before.
+In exchange, each part of the new premise is a field with its own route ([the entry above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)), and leaf L4 reads the same structure for `counts`.
+No counterexample to the old premise was found.
+The call invariant and `StepCtx` keep the hypothesis `windowsRead`; only the headlines discharge it.
 
 ### The PQ headline takes no premise on the upgrade epoch
 

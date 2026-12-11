@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 
 /-!
@@ -209,6 +210,7 @@ They are the core laws of each branch since the split, and the balance drift of 
 -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
+    {start : RunStart} {step : BlockStep} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
     -- An assumption on the run: its quorum drift is within each call's reserve.
@@ -284,11 +286,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: each near honest receiver reads its committee window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
-      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
+    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
     -- An assumption on the run: each caller's window of an epoch reads.
     --
     -- That window also covers the active validators of the epoch.
@@ -369,7 +368,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
       (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
-      (fun _ => windowsRead) callerWindows (fun _ => voterTotals) (fun _ => counts)
+      (fun _ => heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre
+        genesis anchored initial anchorSlot bounded room absent)
+      callerWindows (fun _ => voterTotals) (fun _ => counts)
       admitted half long maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
@@ -413,6 +414,7 @@ The other premises and the alternatives are those of the theorem at every preset
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
+    {start : RunStart} {step : BlockStep} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
     -- An assumption on the run: its quorum drift is within each call's reserve.
@@ -483,11 +485,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: each near honest receiver reads its committee window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
-      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
+    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
     -- An assumption on the run: each caller's window of an epoch reads.
     --
     -- That window also covers the active validators of the epoch.
@@ -545,7 +544,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal ledger exits balance byzantine included windowsRead callerWindows
+    scoreFits enough terminal ledger exits balance byzantine included heldAdvance callerWindows
     voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
@@ -575,6 +574,7 @@ The other premises and the alternatives are those of the theorem at every preset
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
+    {start : RunStart} {step : BlockStep} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
     -- An assumption on the run: its quorum drift is within each call's reserve.
@@ -645,11 +645,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- From PQ the total is the balance of the core.
     (byzantine : ByzantineCountedStake (e := e) anchor.justifiedCheckpoint.epoch 0 limit)
     (included : TargetIncluded (e := e) limit)
-    -- An assumption on the run: each near honest receiver reads its committee window.
-    --
-    -- It is asked only for a parent at or after the slot of the anchor block.
-    (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
-      ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
+    -- An assumption on the run: held honest states advance through the epochs up to the horizon.
+    (heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
     -- An assumption on the run: each caller's window of an epoch reads.
     --
     -- That window also covers the active validators of the epoch.
@@ -707,7 +704,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed ceiling supply
-    scoreFits enough terminal ledger exits balance byzantine included windowsRead callerWindows
+    scoreFits enough terminal ledger exits balance byzantine included heldAdvance callerWindows
     voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
