@@ -19,6 +19,24 @@ The [L8(ii) control](https://github.com/ethlabs-org/pq-orbit-swarm/issues/191) d
 That omission costs 0 ETH on both branches together at depths 4 and 5, or 0% of the 4,920,000 ETH margin for a 12.3M ETH core at 80% participation.
 The law compares only the already fixed core; later updates, including branch-specific slashings, remain separate obligations of the pin.
 
+## The finalized epoch stays at most the current epoch on runs
+
+Before this, EthLib had the bound only for stores (`Store.finalized_le_currentJustified` and the anchor cases); now each state that a run reaches has its finalized epoch at most its current epoch (`Run.finalized_le_currentEpoch`, [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233)).
+The proof needs no new induction: the transition invariant already orders the finalized, previous justified and current justified epochs, and keeps the current justified epoch at most the previous epoch.
+`Run.invariant` carries that invariant along every step of a run, and the upgrade frame carries it through each upgrade, the upgrade to PQ included.
+
+| Declaration | Old → new | Proof |
+| --- | --- | --- |
+| `Invariant.finalized_le_currentEpoch` | none → the bound under the invariant | Finalized ≤ previous justified ≤ current justified ≤ previous epoch ≤ current epoch. |
+| `Invariant.finalizedSlot_lt` | none → finalized epoch × `SLOTS_PER_EPOCH` < 2^64 | The first slot of the current epoch is at most the slot, which is a `UInt64`. |
+| `Run.finalized_le_currentEpoch` | none → the bound at the end of a run whose first state holds the invariant | `Run.invariant`. |
+| `reachable_finalized_le_currentEpoch` | none → the bound at each state reached from genesis | `Genesis.invariant`. |
+| `UpgradesPass.invariant` | none → the upgrades of a slot keep the invariant | `upgradeNext_invariant` at each upgrade. |
+| `finalized_le_currentEpoch_of_upgradesPass` | none → both bounds at each state that an upgrade of a run's slot reads | The three lemmas above. |
+
+A run that starts from an arbitrary state needs the invariant there, as the other run invariants do.
+The last lemma reads the state that the upgrade to PQ reads with the quantifier of `PqUpgradesDrawEnd`, so it is the producer of the finalized-slot premise of the upgrade once [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210) lands.
+
 ## Effective-balance hysteresis at every fork
 
 **Status: non-GPT Lean review CLEAN; maintainer gating pending.**
