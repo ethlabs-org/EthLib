@@ -55,18 +55,18 @@ HANDLERS = {
         "voluntary_exit",
         ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"),
     ),
-    "voluntary_exit_churn": ("voluntary_exit", ("gloas")),
+    "voluntary_exit_churn": ("voluntary_exit", ("gloas",)),
     "execution_payload": ("body", ("bellatrix", "capella", "deneb", "electra", "fulu")),
     "withdrawals": ("execution_payload", ("capella", "deneb", "electra", "fulu", "gloas")),
     "bls_to_execution_change": (
         "address_change",
         ("capella", "deneb", "electra", "fulu", "gloas"),
     ),
-    "payload_attestation": ("payload_attestation", ("gloas")),
-    "execution_payload_bid": ("execution_payload_bid", ("gloas")),
-    "builder_deposit_request": ("builder_deposit_request", ("gloas")),
-    "builder_exit_request": ("builder_exit_request", ("gloas")),
-    "parent_execution_payload": ("block", ("gloas")),
+    "payload_attestation": ("payload_attestation", ("gloas",)),
+    "execution_payload_bid": ("execution_payload_bid", ("gloas",)),
+    "builder_deposit_request": ("builder_deposit_request", ("gloas",)),
+    "builder_exit_request": ("builder_exit_request", ("gloas",)),
+    "parent_execution_payload": ("block", ("gloas",)),
 }
 
 # The release archives, and the forks whose archived cases this file runs.
@@ -109,7 +109,7 @@ def over_limit(preset: str, slashing: bytes) -> str:
 def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
     """Run one case: the state after the operation, or a rejection when the case has no post."""
     pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
-    if handler == "withdrawals" and fork in ("gloas"):
+    if handler == "withdrawals" and fork == "gloas":
         operation = b""
     else:
         operation = snappy.decompress((case / f"{HANDLERS[handler][0]}.ssz_snappy").read_bytes())

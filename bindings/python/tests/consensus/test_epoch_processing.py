@@ -130,11 +130,11 @@ HANDLERS = {
         "fulu",
         "gloas",
     ),
-    "ptc_window": ("gloas"),
-    "builder_pending_payments": ("gloas"),
+    "ptc_window": ("gloas",),
+    "builder_pending_payments": ("gloas",),
     "proposer_lookahead": ("fulu", "gloas"),
     "pending_deposits": ("electra", "fulu", "gloas"),
-    "pending_deposits_churn": ("gloas"),
+    "pending_deposits_churn": ("gloas",),
     "pending_consolidations": ("electra", "fulu", "gloas"),
 }
 
