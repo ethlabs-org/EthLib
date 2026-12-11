@@ -366,11 +366,11 @@ local notation "Ready" i:arg x:arg =>
 
 /-- On mainnet, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
-The Preset.mainnet gives the ring window and the fit of four attesting sets at the PQ cap.
+The preset gives the ring window and the fit of four attesting sets at the PQ cap.
 
 The configuration gives the fit of the head weights.
 
-The other premises and the alternatives are those of the theorem at every Preset.mainnet. -/
+The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
@@ -516,11 +516,11 @@ local notation "Ready" i:arg x:arg =>
 
 /-- On minimal, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
-The Preset.minimal gives the ring window and the fit of four attesting sets at the PQ cap.
+The preset gives the ring window and the fit of four attesting sets at the PQ cap.
 
 The configuration gives the fit of the head weights.
 
-The other premises and the alternatives are those of the theorem at every Preset.minimal. -/
+The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}

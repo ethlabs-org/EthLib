@@ -108,6 +108,11 @@ The build checks this at both readers:
 
 `FastConfirmation/ConfirmedCalls.lean` does not change: `StepCtx.pqFits` and the ring window of `walk_inputs` already had their PQ forms.
 
+**`SOUNDNESS.md` is not updated.**
+Its lines 4887, 5125, 5128 and 5138 still describe these theorems as they were before PQ: the quorum drift bound assumed only before Altair, and no collision alternative.
+What they say holds before PQ, and is stale for `callInvariant_of_run` and `confirmedRoot_covers` from PQ.
+The update is left to the integrator.
+
 ### The premises of the PQ headline
 
 The headline takes `pq : .pq ≤ fork` in place of `before : fork < .glamsterdam`.
@@ -449,7 +454,8 @@ Only a collision of legacy keys in the run to the anchor can then break distinct
   Their conclusions are the distinct keys of a held state and a stake floor on its counted run, not accountability statements.
   `Execution.justifiedSigned_at` is their one consumer, through `counted_stake_large`, and `Execution.justifiedHonestlySigned` consumes that.
 - The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`, as upstream `8c63b62c4` and `9da3be19` do.
-  Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.callInvariant_of_run`, `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
+  Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
+  `Execution.callInvariant_of_run` kept its statement in the same way until [it dropped its bound before PQ](#the-call-invariant-no-longer-stops-before-pq), and now ends in the collision alternative.
 
 ### Frames keep all three key fields
 
