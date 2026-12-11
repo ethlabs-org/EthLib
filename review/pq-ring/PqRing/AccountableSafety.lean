@@ -600,25 +600,11 @@ theorem double_vote {s₁ s₂ : RingState preset} {e₁ e₂ : Epoch} {w : Vali
 
 /-- On a PQ segment from `X`, a validator that existed at `X` has its key of `X`.
 
-A registration appended on the segment names an index past the registry of `X` (`KStep.fresh`).
+Each step keeps the key of every validator of the registry before it (`KStep.kept`).
 -/
 theorem keyOf_eq_of_lt_size {x s : BeaconState preset .pq} (segment : KChain x s)
-    {i : ValidatorIndex} (inX : i.toNat < x.validators.data.size) : keyOf s i = keyOf x i := by
-  have keeps := segment.keeps
-  obtain ⟨rest, whole⟩ := keeps.kept
-  unfold keyOf
-  rw [← whole, List.find?_append]
-  cases found : (regsOf x).find? (·.validatorIndex == i) with
-  | some r => simp
-  | none =>
-    -- No appended registration names `i`.
-    have later : rest.find? (·.validatorIndex == i) = none := by
-      rw [List.find?_eq_none]
-      intro r member same
-      have past := keeps.fresh rest whole.symm r member
-      rw [beq_iff_eq.mp same] at past
-      omega
-    simp [later]
+    {i : ValidatorIndex} (inX : i.toNat < x.validators.data.size) : keyOf s i = keyOf x i :=
+  segment.keeps.kept i inX
 
 /-- The quorum bound of two certificates, from the certificates alone.
 

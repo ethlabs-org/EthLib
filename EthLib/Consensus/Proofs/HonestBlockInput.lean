@@ -761,8 +761,8 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     · have pq : .pq ≤ fork := Nat.le_of_not_lt before
       obtain ⟨seed, root, reveal⟩ := honest.vrfReveal pq
       refine randaoRevealValid_honest_vrf pq (seed := seed) ?_ ?_ ?_
-      · unfold getValidatorVrfRoot
-        rw [congrFun registrationsE _]
+      · unfold getValidatorVrfRoot at root ⊢
+        rw [validatorsE]
         exact root
       · rw [reveal, slotE, honest.slot]
       · rw [slotE]

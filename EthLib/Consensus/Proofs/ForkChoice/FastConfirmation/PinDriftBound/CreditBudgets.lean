@@ -1927,7 +1927,8 @@ private theorem block_idle_step {g : ForkedBeaconState preset}
   · have run := shared.snoc (Step.block engine signed due ok)
     obtain ⟨j, w', found', keyed, assigned, late⟩ :=
       (run.syncCommittee_activation_bounded genesis altair).1 w.pubkey seat
-    obtain rfl := (run.pubkeysDistinct genesis).index_eq found found' keyed.symm
+    obtain rfl := (run.pubkeysDistinct genesis (Nat.lt_trans early (by decide))).index_eq found
+        found' keyed.symm
     obtain rfl := Option.some.inj (found.symm.trans found')
     rcases notSeated w found with far | later
     · exact assigned far

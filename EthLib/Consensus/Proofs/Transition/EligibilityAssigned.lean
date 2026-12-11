@@ -782,7 +782,11 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
   have held := assignedEligible_of_marks keep.2.2.1 keep.2.2.2.1 held
   have outside : i < post.validators.data.size := size ▸ inside
   refine ⟨_, Array.getElem?_eq_getElem outside, ?_⟩
-  rw [upgradePqValidator_eq (each i inside outside)]
+  obtain ⟨w, computed, eq⟩ := each i inside outside
+  rw [eq]
+  -- The keys are fields that Q does not read.
+  show AssignedEligible w
+  rw [upgradePqValidator_eq computed]
   split
   · exact held
   · exact assignedEligible_of_marks rfl rfl held

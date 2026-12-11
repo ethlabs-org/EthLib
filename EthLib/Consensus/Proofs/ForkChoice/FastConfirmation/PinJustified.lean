@@ -254,7 +254,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
   have signed := Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
     start anchorSlot anchorHeader anchorZero slots parameters
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans preGloas (by decide)))) delay genesis
-    pre roots absent
+    pre (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) roots absent
     heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
     (· ∈ voters)
     fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by
@@ -473,8 +473,8 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
   exact Execution.justified_eq_currentTarget_of_noConflictingCheckpoint anchored start anchorSlot
     anchorBoundary slots fits windows params roots absent genesis pre storeBound enough terminal
     caller receiver headOk check targetOk reserved afterAnchor callOk callBeginOk atCall
-    originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch early
-    pins
+    originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch
+    (.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) early pins
 
 end
 

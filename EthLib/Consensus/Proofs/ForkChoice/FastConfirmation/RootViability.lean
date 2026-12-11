@@ -2143,10 +2143,15 @@ private theorem root_mem_filtered_of_reads {anchor : Store preset fork} {Δ time
 
 The store is up to date, and the root strictly descends from its justified block.
 
-Otherwise two honest stores collide, or accountable-safety evidence holds. -/
+Otherwise two honest stores collide, or accountable-safety evidence holds.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
     {anchor : Store preset fork} {Δ time T : ℕ} {anchorEpoch horizon : Epoch} {margin : ℕ}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (admitted : BlocksAdmitted e 0 Δ time) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e time) (votes : ValidatedDutyVotes (e := e) time)
@@ -2215,10 +2220,10 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
   swap
   · exact .inr (.inl collision)
   rcases e.selectedCheckpointsAgree_or_evidence anchorStore anchored anchorSlot roots anchorParent
-      params genesis pre upgrade enough floor with selected | crossEvidence
+      params genesis pre keys upgrade enough floor with selected | crossEvidence
   swap
   · exact .inr (.inr (.inr crossEvidence))
-  rcases Execution.heldFinality_or_evidence pre anchorStore anchored sound anchorSlot
+  rcases Execution.heldFinality_or_evidence pre keys anchorStore anchored sound anchorSlot
       anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor with
     heldReads | evidence
   · exact .inl (root_mem_filtered_of_reads sync slots positive registries admitted fits prompt votes

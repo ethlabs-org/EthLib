@@ -3553,7 +3553,7 @@ private theorem Ctx.ratio {g x : ForkedBeaconState preset} {high : ℕ}
   have first : stakeFloorAt config x high 0 ≤ stakeCeilingAt config x high 0 :=
     (floor_initial_le_reference x high).trans
       ((funding_active_le x (activeMembers_present c.beforeGloas)
-        (c.shared.pubkeysDistinct c.genesis)).trans
+        (c.shared.pubkeysDistinct c.genesis (Nat.lt_trans c.beforeGloas (by decide)))).trans
         (funded_le_ceiling_initial c.electra))
   have anti : stakeFloorAt config x high (high + 1 - (getCurrentEpoch x.state).toNat) ≤
       stakeFloorAt config x high s := PinDrift.Internal.stakeFloorAt_anti inside

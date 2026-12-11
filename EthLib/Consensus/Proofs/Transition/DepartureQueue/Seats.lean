@@ -167,13 +167,14 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
   refine ⟨post.validators.data[i], Array.getElem?_eq_getElem inPost, ?_⟩
-  have written := upgradePqValidator_eq (roles i inMerged inPost)
+  obtain ⟨u, role, keys⟩ := roles i inMerged inPost
+  have written := upgradePqValidator_eq role
   rw [readEq, mergedEpoch] at written
   have merge : m.exitEpoch = v.exitEpoch ∨ m.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
     · exact .inl same
     · exact .inr (by rw [atEpoch])
-  rw [written]
+  rw [keys, upgradePqKeys_exitEpoch, written]
   split
   · exact merge
   · exact .inr (UInt64.le_iff_toNat_le.mp Std.min_le_right)

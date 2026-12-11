@@ -406,7 +406,8 @@ def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPu
   let validator : Validator :=
     { pubkey, withdrawalCredentials, effectiveBalance := 0, slashed := false
       activationEligibilityEpoch := FAR_FUTURE_EPOCH, activationEpoch := FAR_FUTURE_EPOCH
-      exitEpoch := FAR_FUTURE_EPOCH, withdrawableEpoch := FAR_FUTURE_EPOCH }
+      exitEpoch := FAR_FUTURE_EPOCH, withdrawableEpoch := FAR_FUTURE_EPOCH
+      xmssPubkey := Validator.zeroKey, vrfRoot := Validator.zeroKey }
   -- Its effective balance is `min(a - a mod EFFECTIVE_BALANCE_INCREMENT, M)`.
   --
   -- Here `a` is the amount and `M` the largest effective balance.

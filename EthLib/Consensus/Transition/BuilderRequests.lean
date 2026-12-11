@@ -92,7 +92,7 @@ def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam
   -- Its deposit epoch is the epoch of the slot, and its withdrawable epoch `FAR_FUTURE_EPOCH`.
   let builder : Builder :=
     ⟨pubkey, version, executionAddress, amount, computeEpochAtSlot preset slot,
-      FAR_FUTURE_EPOCH⟩
+      FAR_FUTURE_EPOCH, Validator.zeroKey⟩
   let builders := (state.builders gloas).data
   let index := getIndexForNewBuilder state gloas
   let _ ← liftAccessor (liftArith (ofNatChecked index))
@@ -100,7 +100,8 @@ def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam
   if inside : index < builders.size then return state.putBuilder gloas index inside builder
   -- Else the builder is appended.
   else
-    let builders : Builders := ⟨builders.push builder⟩
+    let builders : Builders fork :=
+      (⟨builders.push builder⟩ : Serialization.Ssz.ProgressiveList Builder)
     return { state with builders := fun _ => builders }
 
 /-- The position of the first builder with a key in the registry, if any. -/

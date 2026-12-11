@@ -2200,6 +2200,18 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, from PQ each validator record holds its XMSS key and VRF root, and each builder record its XMSS key (`Validator.xmssPubkey`, `Validator.vrfRoot`, `Builder.xmssPubkey`; ring `pq-orbit` `1747ff569`).
+  The upgrade to PQ writes them (`upgradePqKeys`), and `getValidatorXmssPubkey`, `getValidatorVrfRoot` and `getBuilderXmssPubkey` read the record.
+  `[LawfulSszType (BeaconState preset fork)]` hypotheses become `[LawfulSszProjection (BeaconState preset fork)]`.
+  The premise `validator.pubkey = old.pubkey` of `EpochCoreLaws.setValidatorAt` and the `frame_setValidator` family becomes `validator.keyFields = old.keyFields`.
+  `PQ-FORK.md` lists every statement that changes.
+- In Lean, distinct registry keys from PQ assume that no two keys of the run derive one legacy key (`NoLegacyKeyCollision`, `Consensus/Proofs/Transition/ValidatorKeysPq.lean`).
+  `Run.pubkeysDistinct` and `EpochCall.pubkeysDistinct` take `early : a.fork < .pq`; the `_of_keys` forms hold at every fork.
+  `validatorKeys_prefix_and_distinct_of_chainSteps` takes `within : PqUncrossed x.fork a.fork`.
+- In Lean, `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed` and `accountable_safety_signed_third` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` and add the alternative `LegacyKeyCollision shared.legacyKeys`.
+  The `_of_lt_pq` and `_of_beforePq` forms keep the old statements.
+- In Lean, `Store.Reachable.finalized_ancestor_or_accountable` and the fast-confirmation headlines `Execution.rootViable_of_checked_call`, `Execution.observedRestart_covers_or_evidence`, `Execution.finalized_ancestor_of_heads_or_evidence`, `Execution.rootInFilteredTree_of_checked_or_evidence`, `Execution.honestTargetVotes_signed_of_checked_or_evidence` and `Execution.mem_supportersOf_of_duty_epoch_or_accountable` add the alternative `LegacyKeyCollision pre.legacyKeys`.
+  The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`; `NoLegacyKeyCollision.of_lt_pq` gives it before PQ.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

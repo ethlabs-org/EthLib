@@ -39,6 +39,33 @@ theorem validators_getElem?_of_validatorKeys_prefix {post : Fork}
   have same := kept.getElem small
   simpa [validatorKeys, oldEq] using same.symm
 
+/-- A validator keeps its key fields at its position when those of the registry grow by suffix.
+
+The two states may be at different forks. -/
+theorem validators_getElem?_of_validatorKeyFields_prefix {post : Fork}
+    {state : BeaconState preset fork} {after : BeaconState preset post}
+    (kept : validatorKeyFields state <+: validatorKeyFields after) {i : Nat} {old : Validator}
+    (found : state.validators.data[i]? = some old) :
+    ∃ current, after.validators.data[i]? = some current ∧ current.keyFields = old.keyFields := by
+  obtain ⟨inside, oldEq⟩ := Array.getElem?_eq_some_iff.mp found
+  have small : i < (validatorKeyFields state).length := by simpa [validatorKeyFields] using inside
+  have afterSmall : i < after.validators.data.size := by
+    simpa [validatorKeyFields] using Nat.lt_of_lt_of_le small kept.length_le
+  refine ⟨after.validators.data[i], by simp [afterSmall], ?_⟩
+  have same := kept.getElem small
+  simpa [validatorKeyFields, oldEq] using same.symm
+
+/-- From Heze, a validator keeps its XMSS key when the key fields of the registry grow by suffix. -/
+theorem getValidatorXmssPubkey_eq_of_keyFields_prefix {state after : BeaconState preset fork}
+    (kept : validatorKeyFields state <+: validatorKeyFields after) (heze : .hegota ≤ fork)
+    {index : ValidatorIndex} (inside : index.toNat < state.validators.data.size) :
+    getValidatorXmssPubkey after heze index = getValidatorXmssPubkey state heze index := by
+  obtain ⟨current, found, same⟩ := validators_getElem?_of_validatorKeyFields_prefix kept
+    (Array.getElem?_eq_getElem inside)
+  unfold getValidatorXmssPubkey
+  rw [found, Array.getElem?_eq_getElem inside]
+  exact congrArg (fun fields => fields.2.1) same
+
 /-- An indexed attestation valid in one state is valid in another state.
 
 The check reads only the keys of the signers, the fork versions and the genesis validators root.
@@ -137,26 +164,49 @@ theorem keys_advanceSlot {state after : BeaconState preset fork}
       exact ⟨List.prefix_refl _, id⟩
   exact ⟨first.pubkeysPrefix.trans second.1, second.2 ∘ first.pubkeysDistinct⟩
 
-/-- One step of a chain keeps the public keys as a prefix, and keeps distinct keys distinct. -/
-private theorem keys_chainStep {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) :
+/-- One slot keeps the key fields of the registry as a prefix. -/
+theorem keyFields_advanceSlot {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after) :
+    validatorKeyFields state <+: validatorKeyFields after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have first := frame_processSlot run.cachedOk
+  -- The epoch step is justification, which keeps the registry, then an epoch frame.
+  have second : validatorKeyFields run.cached <+: validatorKeyFields run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, unchanged⟩ := epochIfLast_cases run.epochedOk
+    · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
+      have same : validatorKeyFields justified = validatorKeyFields run.cached := by
+        unfold validatorKeyFields
+        rw [(processJustificationAndFinalization_keeps justifiedOk).2.2.2.2.2.1]
+      rw [← same]
+      exact frame.toFrame.keyFieldsPrefix
+    · rw [unchanged]
+      exact List.prefix_refl _
+  exact first.keyFieldsPrefix.trans second
+
+/-- One step of a chain that does not cross into PQ keeps the public keys as a prefix.
+
+It keeps distinct keys distinct.
+
+A step that reaches PQ rewrites every key field, so it keeps neither. -/
+theorem keys_chainStep {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (within : PqUncrossed forked.fork after.fork) :
     validatorKeys forked.state <+: validatorKeys after.state ∧
       (PubkeysDistinct forked.state → PubkeysDistinct after.state) := by
-  -- The prefix and the distinct keys hold at every fork that the specification covers.
-  --
-  -- They hold for slots, epochs, blocks and upgrades.
+  -- The prefix and the distinct keys hold for slots, epochs, blocks and upgrades before PQ.
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    -- Each upgrade is an upgrade frame, which carries the keys.
-    obtain ⟨kept, distinct⟩ := processUpgrades_induction
+    -- Each upgrade before PQ is an upgrade frame that carries the keys.
+    --
+    -- The upgrades only move the fork forward.
+    obtain ⟨kept, distinct⟩ := processUpgrades_induction_within (forked := ⟨forked.fork, advanced⟩)
       (property := fun upgraded =>
         validatorKeys advanced <+: validatorKeys upgraded.state ∧
           (PubkeysDistinct advanced → PubkeysDistinct upgraded.state))
-      (fun holds stepOk =>
+      (fun holds stepOk early =>
         have frame := upgradeFrame_upgradeNext stepOk
-        ⟨holds.1.trans frame.pubkeysPrefix, frame.pubkeysDistinct ∘ holds.2⟩)
-      ⟨List.prefix_refl _, id⟩ upgraded
+        ⟨holds.1.trans (frame.pubkeysPrefix early), frame.pubkeysDistinct early ∘ holds.2⟩)
+      ⟨List.prefix_refl _, id⟩ upgraded within
     obtain ⟨first, firstDistinct⟩ := keys_advanceSlot advancedOk
     exact ⟨first.trans kept, distinct ∘ firstDistinct⟩
   | block engine signed validateResult computed =>
@@ -184,16 +234,23 @@ private theorem keys_chainStep {forked after : ForkedBeaconState preset}
 
 Keys that are distinct in the first state are distinct in the last.
 
-So a chain from a later state keeps its keys distinct when they are distinct in that state. -/
+So a chain from a later state keeps its keys distinct when they are distinct in that state.
+
+The run must not cross into PQ: it ends before PQ or starts at PQ. -/
 theorem validatorKeys_prefix_and_distinct_of_chainSteps {first last : ForkedBeaconState preset}
-    (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    (within : PqUncrossed first.fork last.fork) :
     validatorKeys first.state <+: validatorKeys last.state ∧
       (PubkeysDistinct first.state → PubkeysDistinct last.state) := by
   induction steps with
   | refl => exact ⟨List.prefix_refl _, id⟩
-  | tail _ step more =>
-    obtain ⟨kept, distinct⟩ := keys_chainStep step
-    exact ⟨more.1.trans kept, distinct ∘ more.2⟩
+  | @tail middle last steps step more =>
+    -- The fork never goes back along the run, so each step stays on one side of PQ.
+    obtain ⟨before, stepWithin⟩ :=
+      within_pq_split (fork_le_of_chainSteps steps) step.fork_le within
+    obtain ⟨kept, distinct⟩ := keys_chainStep step stepWithin
+    obtain ⟨keptBefore, distinctBefore⟩ := more before
+    exact ⟨keptBefore.trans kept, distinct ∘ distinctBefore⟩
 
 /-- Along a chain from genesis, the public keys of the validators stay a prefix and stay distinct.
 
@@ -209,7 +266,8 @@ theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
     (initialized :
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok genesis)
-    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, genesis⟩ last) :
+    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, genesis⟩ last)
+    (early : last.fork < .pq) :
     validatorKeys genesis <+: validatorKeys last.state ∧ PubkeysDistinct last.state := by
   have before := lt_altair_of_phase0 phase0
   obtain ⟨genesisTime, bodyRoot, _, root, frame, rfl⟩ :=
@@ -220,7 +278,7 @@ theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
     simp [PubkeysDistinct, validatorKeys, emptyGenesisState]
   -- The genesis state has distinct keys, since it is built from the empty registry by deposits.
   have distinct := frame.pubkeysDistinct empty
-  obtain ⟨kept, carried⟩ := validatorKeys_prefix_and_distinct_of_chainSteps steps
+  obtain ⟨kept, carried⟩ := validatorKeys_prefix_and_distinct_of_chainSteps steps (.inl early)
   exact ⟨kept, carried distinct⟩
 
 /-- The key at a registry position, or the default key past the end. -/

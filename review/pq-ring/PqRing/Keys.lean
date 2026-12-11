@@ -4,6 +4,7 @@ import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Accessors
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Transition.PqDepositIdentity
+import EthLib.Consensus.DepositPubkey
 
 /-!
 # Every validator active from the upgrade holds a registered key, fixed for its life
@@ -11,23 +12,27 @@ import EthLib.Consensus.Transition.PqDepositIdentity
 Ring lane R2, rows K0–K2 (#13 r640, a5f9's scoping, r667's separator). Spec: consensus-specs
 `pq-fast/gloas-min-ring` at ff6b25d3e, `specs/_features/pq/`.
 
-At ff6b25d3e a registration is written at PQ only by the new-validator branch of
-`apply_pending_deposit` (beacon-chain.md:1777–1797, `addValidatorPq` below): an XMSS deposit
-registers its new validator unless its key is registered already, and every new validator left
-unregistered is exited at once (EIP-8530). Late registration is removed (:1928), so is the
-finality gate, and no PQ step removes a registration (:1411, :1440).
+At pq-orbit 1747ff569 (`specs/_features/pq/`) no PQ step writes or removes a registration.
+
+The new-validator branch of `apply_pending_deposit` (beacon-chain.md:2142–2177) writes the keys.
+
+It is `addValidatorPq` below.
+
+The new validator holds the key of `compute_deposit_pubkey`.
+
+Its VRF root is that of `compute_deposit_vrf_root`.
+
+A validator from a legacy deposit, whose key field names a BLS key, exits at once (EIP-8530).
 
 The statements, over `KChain r s`, a PQ segment of stamped steps from the upgrade output `r`:
 - **K0** `KChain.registered_of_active`: a validator active at an epoch `e ≥ F`, the upgrade epoch,
   is registered. The invariant is `Exited F`: an unregistered validator has exited by the current
   epoch, and either was never activated, activates only after its exit, or exited by `F`.
-- **K2** `addValidatorPq_new` and `KChain.depositKey_kept`: a validator created at PQ either holds
-  the key its deposit registered, in the one registration that names its index, or is
-  unregistered and exited; later steps keep both. It needs only that no registration names the
-  new index (r667's separator, weakest form); otherwise an older registration naming that index
-  gives the new validator its key. `InRange`, kept by every step (`KStep.inRange`), implies it
-  (`InRange.unnamed`). That the key bytes are unique across indices is not claimed: a `KStep` may
-  append the same bytes for a fresh index.
+- **K2** `upgrade_depositKey` in `PqRing.Upgrade`: a validator created at PQ keeps its record key.
+
+  `addValidatorPq_summary` gives that key, and whether the deposit was legacy.
+
+  That the key bytes are unique across indices is not claimed.
 - **Proposers are covered by composition, not by a ring corollary proved here.** A drawn proposer
   is in the draw's candidate list (EthLib `mem_of_computeProposerIndices`, Proofs/Proposers.lean:
   36–48). The ring's `getBeaconProposerIndices` lists only validators active at the epoch and not
@@ -57,10 +62,13 @@ variable {preset : Preset}
 def regsOf (state : BeaconState preset .pq) : List ValidatorPQRegistration :=
   (state.validatorPqRegistrations (by decide)).data.toList
 
-/-- The registered PQ data of a validator: the first registration that names it, as
-`get_validator_xmss_pubkey` and `get_validator_vrf_root` read it. -/
+/-- The PQ key of a validator, its XMSS key then its VRF root, as the record holds them.
+
+They are `state.validators[index].pubkey` and `.vrf_root` from the upgrade on (ring spec 1747ff569).
+
+It is `none` past the registry. -/
 def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Vector UInt8 72) :=
-  ((regsOf state).find? (·.validatorIndex == index)).map (·.pqData)
+  (state.validators.data[index.toNat]?).map fun v => v.xmssPubkey ++ v.vrfRoot
 
 /-- The activation eligibility epoch of a validator, `FAR_FUTURE_EPOCH` past the registry. -/
 def eligibilityOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Epoch :=
@@ -69,10 +77,6 @@ def eligibilityOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Ep
 /-- `is_registered_validator`. -/
 def isRegistered (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
   ((regsOf state).map (·.validatorIndex)).contains index
-
-/-- Registrations name only validators of the registry. -/
-def InRange (state : BeaconState preset .pq) : Prop :=
-  ∀ r ∈ regsOf state, r.validatorIndex.toNat < state.validators.data.size
 
 /-- The K0 invariant: every unregistered validator has exited by the current epoch, and was never
 activated, activates only after its exit, or exited by `F`. -/
@@ -83,39 +87,18 @@ def Exited (F : Epoch) (state : BeaconState preset .pq) : Prop :=
       (v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch.toNat < v.activationEpoch.toNat ∨
         v.exitEpoch.toNat ≤ F.toNat)
 
-/-- `keyOf` finds a registration exactly when one names the index. -/
+/-- `keyOf` finds a key exactly for a validator of the registry. -/
 theorem keyOf_isSome_iff {s : BeaconState preset .pq} {i : ValidatorIndex} :
-    (keyOf s i).isSome ↔ ∃ r ∈ regsOf s, r.validatorIndex = i := by
+    (keyOf s i).isSome ↔ i.toNat < s.validators.data.size := by
   unfold keyOf
-  rw [Option.isSome_map, List.find?_isSome]
-  simp
-
-/-- `isRegistered` is `keyOf` finding a registration. -/
-theorem isRegistered_iff {s : BeaconState preset .pq} {i : ValidatorIndex} :
-    isRegistered s i = true ↔ (keyOf s i).isSome := by
-  rw [keyOf_isSome_iff]
-  unfold isRegistered
-  simp
-
-/-- A registration found in a prefix is found, unchanged, in the whole list. -/
-theorem keyOf_of_prefix {a b : BeaconState preset .pq} {i : ValidatorIndex}
-    (kept : regsOf a <+: regsOf b) (registered : (keyOf a i).isSome) : keyOf b i = keyOf a i := by
-  obtain ⟨rest, whole⟩ := kept
-  unfold keyOf at registered ⊢
-  rw [← whole, List.find?_append]
-  cases found : (regsOf a).find? (·.validatorIndex == i) with
-  | none => simp [found] at registered
-  | some r => simp
-
-/-- An index unregistered after a prefix extension was unregistered before. -/
-theorem keyOf_none_of_prefix {a b : BeaconState preset .pq} {i : ValidatorIndex}
-    (kept : regsOf a <+: regsOf b) (absent : keyOf b i = none) : keyOf a i = none := by
-  cases h : keyOf a i with
-  | none => rfl
-  | some k =>
-    have := keyOf_of_prefix (i := i) kept (by rw [h]; rfl)
-    rw [absent, h] at this
-    cases this
+  rw [Option.isSome_map]
+  constructor
+  · intro present
+    obtain ⟨v, found⟩ := Option.isSome_iff_exists.mp present
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  · intro inside
+    rw [Array.getElem?_eq_getElem inside]
+    rfl
 
 /-- **K0 at one state.** Under `Exited F`, a validator active at an epoch `e ≥ F` is
 registered. -/
@@ -142,45 +125,31 @@ theorem registered_of_active {F e : Epoch} {s : BeaconState preset .pq} (exited 
 
 /-! ## Stamped steps -/
 
-/-- One PQ step: the registrations of `before` are a prefix of those of `after`, any appended one
-names a validator past the old registry, the registry does not shrink, the clock does not go
-back, and `InRange` and `Exited` are kept. -/
+/-- One PQ step: the key of every validator of `before` is unchanged.
+
+The registry does not shrink, the clock does not go back, and `Exited` is kept.
+
+From the upgrade on, no PQ step writes the key fields of an existing validator. -/
 structure KStep (before after : BeaconState preset .pq) : Prop where
   clock : (getCurrentEpoch before).toNat ≤ (getCurrentEpoch after).toNat
-  kept : regsOf before <+: regsOf after
-  fresh : ∀ rest, regsOf after = regsOf before ++ rest →
-    ∀ r ∈ rest, before.validators.data.size ≤ r.validatorIndex.toNat
+  kept : ∀ i : ValidatorIndex, i.toNat < before.validators.data.size →
+    keyOf after i = keyOf before i
   grows : before.validators.data.size ≤ after.validators.data.size
-  inRange : InRange before → InRange after
   exited : ∀ F, Exited F before → Exited F after
 
 /-- The state itself. -/
 theorem KStep.refl (s : BeaconState preset .pq) : KStep s s where
   clock := Nat.le_refl _
-  kept := List.prefix_refl _
-  fresh rest same r member := by
-    have : rest = [] := by simpa using same
-    subst this; cases member
+  kept _ _ := rfl
   grows := Nat.le_refl _
-  inRange := id
   exited _ := id
 
 /-- Stamped steps compose. -/
 theorem KStep.trans {a b c : BeaconState preset .pq} (ab : KStep a b) (bc : KStep b c) :
     KStep a c where
   clock := Nat.le_trans ab.clock bc.clock
-  kept := ab.kept.trans bc.kept
-  fresh rest whole r member := by
-    obtain ⟨one, first⟩ := ab.kept
-    obtain ⟨two, second⟩ := bc.kept
-    rw [← second, ← first, List.append_assoc] at whole
-    have rest_eq := List.append_cancel_left whole
-    subst rest_eq
-    rcases List.mem_append.mp member with inOne | inTwo
-    · exact ab.fresh one first.symm r inOne
-    · exact Nat.le_trans ab.grows (bc.fresh two (by rw [← second]) r inTwo)
+  kept i inside := (bc.kept i (Nat.lt_of_lt_of_le inside ab.grows)).trans (ab.kept i inside)
   grows := Nat.le_trans ab.grows bc.grows
-  inRange := bc.inRange ∘ ab.inRange
   exited F ex := bc.exited F (ab.exited F ex)
 
 /-- The PQ segment of a branch: a sequence of stamped steps. -/
@@ -202,7 +171,7 @@ theorem KChain.append {a b c : BeaconState preset .pq} : KChain a b → KChain b
 end, exit initiation included. -/
 theorem KChain.registrationsKept {x s : BeaconState preset .pq} {i : ValidatorIndex}
     (segment : KChain x s) (registered : (keyOf x i).isSome) : keyOf s i = keyOf x i :=
-  keyOf_of_prefix segment.keeps.kept registered
+  segment.keeps.kept i (keyOf_isSome_iff.mp registered)
 
 /-- **K0.** On a PQ segment from `r` with `Exited F r`, every validator active at
 an epoch `e ≥ F` is registered. -/
@@ -212,47 +181,29 @@ theorem KChain.registered_of_active {F e : Epoch} {r s : BeaconState preset .pq}
     (active : isActiveValidator v e = true) (late : F.toNat ≤ e.toNat) : (keyOf s i).isSome :=
   Ring.registered_of_active (segment.keeps.exited F exited) found active late
 
-/-- **K2, after creation.** A validator named by exactly one registration keeps that registration,
-and stays named by it alone, along a segment. -/
-theorem KChain.depositKey_kept {t s : BeaconState preset .pq} {i : ValidatorIndex}
-    {reg : ValidatorPQRegistration} (segment : KChain t s)
-    (inside : i.toNat < t.validators.data.size)
-    (only : (regsOf t).filter (·.validatorIndex == i) = [reg]) :
-    (regsOf s).filter (·.validatorIndex == i) = [reg] ∧ keyOf s i = keyOf t i := by
-  have keeps := segment.keeps
-  obtain ⟨rest, whole⟩ := keeps.kept
-  have fresh := keeps.fresh rest whole.symm
-  have empty : rest.filter (·.validatorIndex == i) = [] := by
-    rw [List.filter_eq_nil_iff]
-    intro r member named
-    have := fresh r member
-    simp only [beq_iff_eq] at named
-    rw [named] at this
-    omega
-  refine ⟨by rw [← whole, List.filter_append, only, empty]; rfl, ?_⟩
-  apply keyOf_of_prefix keeps.kept
-  rw [keyOf_isSome_iff]
-  have : reg ∈ (regsOf t).filter (·.validatorIndex == i) := by rw [only]; simp
-  exact ⟨reg, (List.mem_filter.mp this).1, by simpa using (List.mem_filter.mp this).2⟩
-
 /-! ## Steps that change epochs only as an exit or an activation does -/
 
-/-- How an exit or an activation may move one validator's epochs: the activation epoch stays, or
-it was `FAR_FUTURE_EPOCH` and becomes later than `cur`; the exit epoch stays, or it was
-`FAR_FUTURE_EPOCH`. -/
+/-- How an exit or an activation may move one validator's epochs.
+
+The activation epoch stays, or it was `FAR_FUTURE_EPOCH` and becomes later than `cur`.
+
+The exit epoch stays, or it was `FAR_FUTURE_EPOCH`.
+
+The key fields stay. -/
 def EpochsMoved (cur : Nat) (v w : Validator) : Prop :=
   (w.activationEpoch = v.activationEpoch ∨
       (v.activationEpoch = FAR_FUTURE_EPOCH ∧ cur < w.activationEpoch.toNat)) ∧
-    (w.exitEpoch = v.exitEpoch ∨ v.exitEpoch = FAR_FUTURE_EPOCH)
+    (w.exitEpoch = v.exitEpoch ∨ v.exitEpoch = FAR_FUTURE_EPOCH) ∧
+    w.xmssPubkey = v.xmssPubkey ∧ w.vrfRoot = v.vrfRoot
 
 theorem EpochsMoved.refl (cur : Nat) (v : Validator) : EpochsMoved cur v v :=
-  ⟨.inl rfl, .inl rfl⟩
+  ⟨.inl rfl, .inl rfl, rfl, rfl⟩
 
 theorem EpochsMoved.trans {cur : Nat} {u v w : Validator} (uv : EpochsMoved cur u v)
     (vw : EpochsMoved cur v w) : EpochsMoved cur u w := by
-  obtain ⟨a₁, e₁⟩ := uv
-  obtain ⟨a₂, e₂⟩ := vw
-  refine ⟨?_, ?_⟩
+  obtain ⟨a₁, e₁, k₁, r₁⟩ := uv
+  obtain ⟨a₂, e₂, k₂, r₂⟩ := vw
+  refine ⟨?_, ?_, k₂.trans k₁, r₂.trans r₁⟩
   · rcases a₂ with same | ⟨far, later⟩
     · rcases a₁ with same' | moved
       · exact .inl (same.trans same')
@@ -278,44 +229,29 @@ theorem currentEpoch_lt_far (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     ne (UInt64.toNat_inj.mp (h.trans far.symm))
   omega
 
-/-- **A step that changes no registration, keeps the size of the registry, and moves epochs only
-as an exit or an activation does, is a stamped step.** -/
-theorem KStep.of_frame (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {before after : BeaconState preset .pq}
+/-- **A step that keeps the size of the registry, and every key, is a stamped step.**
+
+It may move epochs only as an exit or an activation does. -/
+theorem KStep.of_frame {before after : BeaconState preset .pq}
     (clock : (getCurrentEpoch before).toNat ≤ (getCurrentEpoch after).toNat)
-    (regs : regsOf after = regsOf before)
     (size : after.validators.data.size = before.validators.data.size)
     (moved : ∀ (j : Nat) (w : Validator), after.validators.data[j]? = some w →
       ∃ v, before.validators.data[j]? = some v ∧
         EpochsMoved (getCurrentEpoch before).toNat v w) :
     KStep before after where
   clock := clock
-  kept := regs ▸ List.prefix_refl _
-  fresh rest whole r member := by
-    rw [regs] at whole
-    have : rest = [] := by simpa using whole
-    subst this; cases member
+  kept i inside := by
+    have inAfter : i.toNat < after.validators.data.size := size ▸ inside
+    obtain ⟨v, found, -, -, key, root⟩ := moved _ _ (Array.getElem?_eq_getElem inAfter)
+    unfold keyOf
+    rw [Array.getElem?_eq_getElem inAfter, found]
+    simp [key, root]
   grows := Nat.le_of_eq size.symm
-  inRange range r member := by
-    rw [regs] at member
-    rw [size]
-    exact range r member
   exited F ex i w found absent := by
-    have absentBefore : keyOf before i = none := by
-      unfold keyOf at absent ⊢; rw [regs] at absent; exact absent
-    obtain ⟨v, foundBefore, ⟨act, exit⟩⟩ := moved _ w found
-    obtain ⟨exitLe, disj⟩ := ex i v foundBefore absentBefore
-    have notFar : v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-      intro far
-      have := currentEpoch_lt_far twoSlots before
-      rw [far] at exitLe
-      omega
-    have sameExit : w.exitEpoch = v.exitEpoch := exit.resolve_right notFar
-    rw [sameExit]
-    refine ⟨Nat.le_trans exitLe clock, ?_⟩
-    rcases act with sameAct | ⟨_, later⟩
-    · rw [sameAct]; exact disj
-    · exact .inr (.inl (Nat.lt_of_le_of_lt exitLe later))
+    -- A validator of the registry has a key, so `absent` names no validator.
+    unfold keyOf at absent
+    rw [found] at absent
+    cases absent
 
 /-! ## The ring's `process_registry_updates` -/
 
@@ -389,7 +325,7 @@ theorem UpdatesFrame.initiateValidatorExit {config : Config} {s₀ s t : RingSta
   exact UpdatesFrame.put (s := { s with beacon := { s.beacon with
       exitBalanceToConsume := _, earliestExitEpoch := _ } })
     ⟨frame.1, frame.2.1, frame.2.2.1, frame.2.2.2.1, frame.2.2.2.2⟩ found
-    ⟨.inl rfl, .inr far⟩
+    ⟨.inl rfl, .inr far, rfl, rfl⟩
 
 /-- A fold in `Except` keeps an invariant that each successful step keeps. -/
 theorem foldlM_invariant {α β ε : Type} {f : β → α → Except ε β} {P : β → Prop}
@@ -435,7 +371,7 @@ theorem processRegistryUpdates_frame {config : Config} {s t : RingState preset}
     next beacon setOk =>
     cases step
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok (mapError_ok_iff.mp setOk)
-    exact frame.put found ⟨.inl rfl, .inl rfl⟩
+    exact frame.put found ⟨.inl rfl, .inl rfl, rfl, rfl⟩
   · split at step
     · -- Ejection.
       split at step
@@ -453,56 +389,64 @@ theorem processRegistryUpdates_frame {config : Config} {s t : RingState preset}
           unfold isEligibleForActivation at eligible
           simp at eligible
           exact eligible.2
-        exact frame.put found ⟨.inr ⟨far, later⟩, .inl rfl⟩
+        exact frame.put found ⟨.inr ⟨far, later⟩, .inl rfl, rfl, rfl⟩
       · cases step; exact frame
 
 /-- **The ring's `processRegistryUpdates` is a stamped step.** -/
-theorem KStep.of_processRegistryUpdates (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {config : Config} {s t : RingState preset} (ok : processRegistryUpdates config s = .ok t) :
+theorem KStep.of_processRegistryUpdates {config : Config} {s t : RingState preset}
+    (ok : processRegistryUpdates config s = .ok t) :
     KStep s.beacon t.beacon := by
-  obtain ⟨regs, size, slot, -, moved⟩ := processRegistryUpdates_frame ok
+  obtain ⟨-, size, slot, -, moved⟩ := processRegistryUpdates_frame ok
   have clock : getCurrentEpoch t.beacon = getCurrentEpoch s.beacon := by
     unfold getCurrentEpoch; rw [slot]
-  exact .of_frame twoSlots (Nat.le_of_eq (by rw [clock])) regs size moved
+  exact .of_frame (Nat.le_of_eq (by rw [clock])) size moved
 
-/-! ## The new-validator branch of `apply_pending_deposit` at ff6b25d3e (beacon-chain.md:1777–1797) -/
+/-! ## The new-validator branch of `apply_pending_deposit` at 1747ff569 (beacon-chain.md:2142) -/
 
-/-- The XMSS key of a deposit's 48-byte key field, bytes 12 to 47. -/
-def depositXmssKey (deposit : PendingDeposit) : XMSSPubkey :=
-  PqDepositIdentity.xmssPubkeyOf deposit.pubkey
+/-- PQ `is_legacy_pubkey` of a deposit: its key field names a BLS key.
 
-/-- `Bytes72(xmss_pubkey + deposit.signature[:36])`: the key, then the VRF root. -/
-def depositPqData (deposit : PendingDeposit) : Vector UInt8 72 :=
-  PqDepositIdentity.depositPqData deposit
+The validator it creates holds keys derived from that BLS key, and exits at once. -/
+def depositIsLegacy (deposit : PendingDeposit) : Bool :=
+  isLegacyPubkey deposit.pubkey.bytes
 
-/-- `if is_xmss_deposit: ...`: the registration of the new validator, unless its key is
-registered. -/
-def registerDepositKey (state : BeaconState preset .pq) (index : ValidatorIndex)
-    (deposit : PendingDeposit) : BeaconState preset .pq :=
-  if PqDepositIdentity.isXmssPubkey deposit.pubkey then
-    let registrations := (state.validatorPqRegistrations (by decide)).data
-    if registrations.any (pqKey ·.pqData == depositXmssKey deposit) then state
-    else { state with validatorPqRegistrations := fun _ =>
-      ⟨registrations.push ⟨index, depositPqData deposit⟩⟩ }
-  else state
+/-- The validator that `add_validator_to_registry` appends for a deposit at 1747ff569.
 
-/-- The new-validator branch of `apply_pending_deposit` [Modified in PQ] (ff6b25d3e :1777–1797),
-from `index = get_index_for_new_validator(state)` on, after the checks that precede it: the new
-validator, its registration if its deposit names a key not registered yet, and, if it is not
-registered then, its exit at once (EIP-8530). -/
+It is the deposit's validator, with the key of `compute_deposit_pubkey`.
+
+Its VRF root is that of `compute_deposit_vrf_root`.
+
+The 48-byte key field takes the request form of the XMSS key. -/
+def depositValidatorPq (preset : Preset) (deposit : PendingDeposit) : Validator :=
+  let key := computeDepositPubkey deposit.pubkey.bytes
+  { getValidatorFromDeposit preset .pq (requestPubkey key) deposit.withdrawalCredentials
+      deposit.amount with
+    xmssPubkey := key, vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature }
+
+/-- The new-validator branch of `apply_pending_deposit` [Modified in PQ:EIP8530] (1747ff569).
+
+It runs from `index = get_index_for_new_validator(state)` on (:2142–2177), after the checks.
+
+It appends the new validator with the keys its deposit names.
+
+For a legacy deposit it exits the validator at once, without exit churn. -/
 def addValidatorPq (config : Config) (state : BeaconState preset .pq) (deposit : PendingDeposit) :
     Except TransitionError (BeaconState preset .pq) := do
   let index ← liftAccessor (getIndexForNewValidator state)
-  let state ← addValidatorToRegistry state deposit.pubkey deposit.withdrawalCredentials
+  let state ← addValidatorToRegistry state
+    (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) deposit.withdrawalCredentials
     deposit.amount
-  let state := registerDepositKey state index deposit
-  -- `if not is_registered_validator(state, index)`
-  if isRegistered state index then return state
-  let epoch := getCurrentEpoch state
   let validator ← liftAccessor (getValidator state index)
+  -- `add_validator_to_registry(state, pubkey, compute_deposit_vrf_root(deposit), ...)`
+  let keyed := { validator with
+    xmssPubkey := computeDepositPubkey deposit.pubkey.bytes
+    vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature }
+  if !depositIsLegacy deposit then
+    return ← liftAccessor (state.setValidator index keyed)
+  -- `if is_legacy_pubkey(deposit.pubkey)`: the validator exits at once.
+  let epoch := getCurrentEpoch state
   let withdrawableEpoch ← liftAccessor (liftArith
     (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
-  liftAccessor (state.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
+  liftAccessor (state.setValidator index { keyed with exitEpoch := epoch, withdrawableEpoch })
 
 /-- A new validator keeps the registrations. -/
 theorem addValidatorToRegistry_regsOf {s t : BeaconState preset .pq}
@@ -516,234 +460,157 @@ theorem addValidatorToRegistry_regsOf {s t : BeaconState preset .pq}
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
   rfl
 
-/-- The registration of a deposit keeps the registry and appends at most its own entry. -/
-theorem registerDepositKey_spec (s : BeaconState preset .pq) (index : ValidatorIndex)
-    (deposit : PendingDeposit) :
-    (registerDepositKey s index deposit).validators = s.validators ∧
-      (registerDepositKey s index deposit).slot = s.slot ∧
-      (regsOf (registerDepositKey s index deposit) = regsOf s ∨
-        regsOf (registerDepositKey s index deposit) =
-          regsOf s ++ [⟨index, depositPqData deposit⟩]) := by
-  unfold registerDepositKey
-  by_cases x : PqDepositIdentity.isXmssPubkey deposit.pubkey = true
-  · by_cases k : ((s.validatorPqRegistrations (by decide)).data.any
-        (pqKey ·.pqData == depositXmssKey deposit)) = true
-    · simp [x, k]
-    · simp [x, k, regsOf]
-  · simp [x]
+/-- What a successful `addValidatorPq` does: the deposit's validator at index `n`, the old size.
 
-/-- What a successful `addValidatorPq` does: the new validator at index `n`, the old size; its
-registration if any; and its exit at once if it is not registered then. -/
+It holds the keys its deposit names; for a legacy deposit, it exits at once. -/
 theorem addValidatorPq_cases {config : Config} {s t : BeaconState preset .pq}
     {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t) :
-    ∃ (index : ValidatorIndex) (u : BeaconState preset .pq),
+    ∃ (index : ValidatorIndex) (u : BeaconState preset .pq)
+      (inside : index.toNat < u.validators.data.size),
       index.toNat = s.validators.data.size ∧
       u.validators.data = s.validators.data.push
-        (getValidatorFromDeposit preset .pq deposit.pubkey deposit.withdrawalCredentials
-          deposit.amount) ∧
-      u.slot = s.slot ∧
-      (regsOf u = regsOf s ∨ regsOf u = regsOf s ++ [⟨index, depositPqData deposit⟩]) ∧
-      ((isRegistered u index = true ∧ t = u) ∨
-        (isRegistered u index = false ∧ ∃ (v : Validator) (w : Epoch)
-          (inside : index.toNat < u.validators.data.size),
-          u.validators.data[index.toNat]? = some v ∧
+        (getValidatorFromDeposit preset .pq
+          (requestPubkey (computeDepositPubkey deposit.pubkey.bytes))
+          deposit.withdrawalCredentials deposit.amount) ∧
+      u.slot = s.slot ∧ regsOf u = regsOf s ∧
+      ((depositIsLegacy deposit = false ∧
+          t = u.putValidator index.toNat inside (depositValidatorPq preset deposit)) ∨
+        (depositIsLegacy deposit = true ∧ ∃ w : Epoch,
           t = u.putValidator index.toNat inside
-            { v with exitEpoch := getCurrentEpoch u, withdrawableEpoch := w })) := by
+            { (depositValidatorPq preset deposit) with
+              exitEpoch := getCurrentEpoch u, withdrawableEpoch := w })) := by
   unfold addValidatorPq at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
+  simp only [bind, Except.bind] at ok
   split at ok
   · cases ok
   next index indexOk =>
   split at ok
   · cases ok
   next added addedOk =>
-  have indexAt := (getIndexForNewValidator_ok_iff.mp (liftAccessor_ok.mp indexOk)).2
-  obtain ⟨validators, slot, regs⟩ := registerDepositKey_spec added index deposit
-  refine ⟨index, registerDepositKey added index deposit, indexAt, ?_, ?_, ?_, ?_⟩
-  · rw [validators]; exact addValidatorToRegistry_validators_eq_push addedOk
-  · rw [slot]; exact addValidatorToRegistry_slot addedOk
-  · rw [← addValidatorToRegistry_regsOf addedOk]; exact regs
-  by_cases registered : isRegistered (registerDepositKey added index deposit) index = true
-  · simp only [registered, ↓reduceIte, Except.ok.injEq] at ok
-    exact .inl ⟨registered, ok.symm⟩
-  have unregistered : isRegistered (registerDepositKey added index deposit) index = false := by
-    simpa using registered
-  simp only [unregistered, Bool.false_eq_true, ↓reduceIte] at ok
   split at ok
   · cases ok
   next v readOk =>
-  split at ok
-  · cases ok
-  next w _ =>
-  obtain ⟨inside, rfl⟩ := setValidator_ok (liftAccessor_ok.mp ok)
-  exact .inr ⟨unregistered, v, w, inside,
-    getValidator_eq_ok_iff.mp (liftAccessor_ok.mp readOk), rfl⟩
+  have indexAt := (getIndexForNewValidator_ok_iff.mp (liftAccessor_ok.mp indexOk)).2
+  have pushed := addValidatorToRegistry_validators_eq_push addedOk
+  have found := getValidator_eq_ok_iff.mp (liftAccessor_ok.mp readOk)
+  -- The validator read back is the one appended.
+  have read : v = getValidatorFromDeposit preset .pq
+      (requestPubkey (computeDepositPubkey deposit.pubkey.bytes))
+      deposit.withdrawalCredentials deposit.amount := by
+    rw [pushed, indexAt, Array.getElem?_push_size] at found
+    exact (Option.some.inj found).symm
+  subst read
+  by_cases legacy : depositIsLegacy deposit = true
+  · simp only [legacy, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ok
+    split at ok
+    · cases ok
+    next w _ =>
+    obtain ⟨inside, rfl⟩ := setValidator_ok (liftAccessor_ok.mp ok)
+    exact ⟨index, added, inside, indexAt, pushed, addValidatorToRegistry_slot addedOk,
+      addValidatorToRegistry_regsOf addedOk, .inr ⟨legacy, w, rfl⟩⟩
+  · have fresh : depositIsLegacy deposit = false := by simpa using legacy
+    simp only [fresh, Bool.not_false, ↓reduceIte] at ok
+    obtain ⟨inside, rfl⟩ := setValidator_ok (liftAccessor_ok.mp ok)
+    exact ⟨index, added, inside, indexAt, pushed, addValidatorToRegistry_slot addedOk,
+      addValidatorToRegistry_regsOf addedOk, .inl ⟨fresh, rfl⟩⟩
 
-/-- Everything the stamped-step laws read of a successful `addValidatorPq`. -/
+/-- Everything the stamped-step laws read of a successful `addValidatorPq`.
+
+The new validator is at the old size `n`.
+
+It holds the XMSS key and VRF root its deposit names, and is not activated.
+
+It has exited at once exactly when its deposit is legacy. -/
 theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
     {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t) :
     ∃ index : ValidatorIndex, index.toNat = s.validators.data.size ∧
       t.validators.data.size = s.validators.data.size + 1 ∧
-      getCurrentEpoch t = getCurrentEpoch s ∧
-      (regsOf t = regsOf s ∨ regsOf t = regsOf s ++ [⟨index, depositPqData deposit⟩]) ∧
+      getCurrentEpoch t = getCurrentEpoch s ∧ regsOf t = regsOf s ∧
       (∀ j < s.validators.data.size, t.validators.data[j]? = s.validators.data[j]?) ∧
-      ∃ w, t.validators.data[index.toNat]? = some w ∧ w.activationEpoch = FAR_FUTURE_EPOCH ∧
-        (isRegistered t index = true ∨ w.exitEpoch = getCurrentEpoch s) := by
-  obtain ⟨index, u, indexAt, uvals, uslot, uregs, branch⟩ := addValidatorPq_cases ok
+      ∃ w, t.validators.data[index.toNat]? = some w ∧
+        w.xmssPubkey = computeDepositPubkey deposit.pubkey.bytes ∧
+        w.vrfRoot = computeDepositVrfRoot deposit.pubkey.bytes deposit.signature ∧
+        w.activationEpoch = FAR_FUTURE_EPOCH ∧
+        (depositIsLegacy deposit = true → w.exitEpoch = getCurrentEpoch s) ∧
+        (depositIsLegacy deposit = false → w.exitEpoch = FAR_FUTURE_EPOCH) := by
+  obtain ⟨index, u, inside, indexAt, uvals, uslot, uregs, branch⟩ := addValidatorPq_cases ok
   have uclock : getCurrentEpoch u = getCurrentEpoch s := by
     unfold getCurrentEpoch; rw [uslot]
   have usize : u.validators.data.size = s.validators.data.size + 1 := by rw [uvals]; simp
-  have uold : ∀ j < s.validators.data.size, u.validators.data[j]? = s.validators.data[j]? := by
-    intro j below
-    rw [uvals, Array.getElem?_push, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
-  have unew : u.validators.data[index.toNat]? =
-      some (getValidatorFromDeposit preset .pq deposit.pubkey deposit.withdrawalCredentials
-        deposit.amount) := by
-    rw [uvals, indexAt, Array.getElem?_push_size]
-  refine ⟨index, indexAt, ?_⟩
-  rcases branch with ⟨registered, rfl⟩ | ⟨unregistered, v, w, inside, found, rfl⟩
-  · exact ⟨usize, uclock, uregs, uold, _, unew, rfl, .inl registered⟩
-  · have read : ∀ j, (u.putValidator index.toNat inside
-          { v with exitEpoch := getCurrentEpoch u, withdrawableEpoch := w }).validators.data[j]? =
-        if index.toNat = j then some { v with exitEpoch := getCurrentEpoch u, withdrawableEpoch := w }
-        else u.validators.data[j]? := by
+  -- Writing the new index keeps the other validators, the clock and the registrations.
+  have put : ∀ x : Validator, (u.putValidator index.toNat inside x).validators.data.size =
+        s.validators.data.size + 1 ∧
+      getCurrentEpoch (u.putValidator index.toNat inside x) = getCurrentEpoch s ∧
+      regsOf (u.putValidator index.toNat inside x) = regsOf s ∧
+      (∀ j < s.validators.data.size,
+        (u.putValidator index.toNat inside x).validators.data[j]? = s.validators.data[j]?) ∧
+      (u.putValidator index.toNat inside x).validators.data[index.toNat]? = some x := by
+    intro x
+    have read : ∀ j, (u.putValidator index.toNat inside x).validators.data[j]? =
+        if index.toNat = j then some x else u.validators.data[j]? := by
       intro j
       simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.set,
         Array.getElem?_set]
-    have clockT : getCurrentEpoch (u.putValidator index.toNat inside
-        { v with exitEpoch := getCurrentEpoch u, withdrawableEpoch := w }) = getCurrentEpoch s :=
-      uclock
-    refine ⟨by simpa [BeaconState.putValidator] using usize, clockT,
-      uregs, fun j below => ?_, { v with exitEpoch := getCurrentEpoch u, withdrawableEpoch := w },
-      by rw [read]; simp, ?_, .inr uclock⟩
-    · rw [read, uold j below]
-      simp only [ite_eq_right_iff]
-      omega
-    · rw [unew] at found
-      cases found
-      rfl
+    refine ⟨by simpa [BeaconState.putValidator] using usize, uclock, uregs,
+      fun j below => ?_, by rw [read]; simp⟩
+    rw [read, uvals, Array.getElem?_push, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
+    simp only [ite_eq_right_iff]
+    omega
+  have far : (getValidatorFromDeposit preset .pq
+      (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) deposit.withdrawalCredentials
+      deposit.amount).exitEpoch = FAR_FUTURE_EPOCH := rfl
+  rcases branch with ⟨fresh, rfl⟩ | ⟨legacy, w, rfl⟩
+  · obtain ⟨size, clock, regs, old, new⟩ := put (depositValidatorPq preset deposit)
+    refine ⟨index, indexAt, size, clock, regs, old, _, new, rfl, rfl, rfl, ?_, fun _ => far⟩
+    intro legacy
+    rw [fresh] at legacy
+    cases legacy
+  · obtain ⟨size, clock, regs, old, new⟩ := put
+      { (depositValidatorPq preset deposit) with
+        exitEpoch := getCurrentEpoch u, withdrawableEpoch := w }
+    refine ⟨index, indexAt, size, clock, regs, old, _, new, rfl, rfl, rfl, fun _ => uclock, ?_⟩
+    intro fresh
+    rw [legacy] at fresh
+    cases fresh
+
+/-- A deposit that is not legacy gives its new validator the XMSS key its key field names.
+
+It gives the VRF root of its signature field, and does not exit the validator.
+
+So the new validator holds a key of its own, not one derived from a BLS key. -/
+theorem addValidatorPq_notLegacy {config : Config} {s t : BeaconState preset .pq}
+    {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t)
+    (fresh : depositIsLegacy deposit = false) :
+    ∃ (index : ValidatorIndex) (w : Validator), index.toNat = s.validators.data.size ∧
+      t.validators.data[index.toNat]? = some w ∧
+      w.xmssPubkey = requestXmssPubkey deposit.pubkey.bytes ∧
+      w.vrfRoot = deposit.signature.extract 0 36 ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨index, indexAt, -, -, -, -, w, found, key, root, -, -, far⟩ := addValidatorPq_summary ok
+  have notLegacy : isLegacyPubkey deposit.pubkey.bytes = false := fresh
+  refine ⟨index, w, indexAt, found, ?_, ?_, far fresh⟩
+  · rw [key, computeDepositPubkey, notLegacy]
+    rfl
+  · rw [root, computeDepositVrfRoot, notLegacy]
+    rfl
 
 /-- **The new validator of a deposit is a stamped step.** -/
 theorem KStep.of_addValidatorPq {config : Config} {s t : BeaconState preset .pq}
     {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t) : KStep s t := by
-  obtain ⟨index, indexAt, size, clock, regs, old, w, found, never, exits⟩ := addValidatorPq_summary ok
-  have kept : regsOf s <+: regsOf t := by
-    rcases regs with same | appended
-    · rw [same]; exact List.prefix_refl _
-    · rw [appended]; exact List.prefix_append _ _
-  refine ⟨Nat.le_of_eq (by rw [clock]), kept, ?_, by omega, ?_, ?_⟩
-  · intro rest whole r member
-    rcases regs with same | appended
-    · rw [same] at whole
-      have : rest = [] := by simpa using whole
-      subst this; cases member
-    · rw [appended] at whole
-      have := List.append_cancel_left whole
-      subst this
-      simp only [List.mem_singleton] at member
-      subst member
-      exact Nat.le_of_eq indexAt.symm
-  · intro range r member
-    rw [size]
-    rcases regs with same | appended
-    · rw [same] at member; have := range r member; omega
-    · rw [appended] at member
-      rcases List.mem_append.mp member with old' | new
-      · have := range r old'; omega
-      · simp only [List.mem_singleton] at new
-        subst new; simp only; omega
+  obtain ⟨-, -, size, clock, -, old, -⟩ := addValidatorPq_summary ok
+  refine ⟨Nat.le_of_eq (by rw [clock]), fun i inside => ?_, by omega, ?_⟩
+  · unfold keyOf
+    rw [old _ inside]
   · intro F ex i v read absent
-    have absentBefore := keyOf_none_of_prefix kept absent
-    by_cases below : i.toNat < s.validators.data.size
-    · rw [old _ below] at read
-      rw [clock]
-      exact ex i v read absentBefore
-    · have atIndex : i.toNat < t.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
-      have same : i = index := by
-        apply UInt64.toNat_inj.mp
-        omega
-      subst same
-      rw [found] at read
-      cases read
-      rcases exits with registered | exitNow
-      · rw [isRegistered_iff, absent] at registered
-        cases registered
-      · rw [exitNow, clock]
-        exact ⟨Nat.le_refl _, .inl never⟩
-
-/-- **K2 at creation.** On a state where no registration names index `n`, the old size of the
-registry, the new validator of a deposit at `n` either holds the key its deposit registered, in
-the one registration that names `n`, or is unregistered, not activated and exited at the current
-epoch. Uniqueness of the key bytes across indices is not claimed. -/
-theorem addValidatorPq_new {config : Config} {s t : BeaconState preset .pq}
-    {deposit : PendingDeposit}
-    (unnamed : ∀ r ∈ regsOf s, r.validatorIndex.toNat ≠ s.validators.data.size)
-    (ok : addValidatorPq config s deposit = .ok t) :
-    ∃ index : ValidatorIndex, index.toNat = s.validators.data.size ∧
-      ((keyOf t index = some (depositPqData deposit) ∧
-          (regsOf t).filter (·.validatorIndex == index) = [⟨index, depositPqData deposit⟩]) ∨
-        (keyOf t index = none ∧ ∃ w, t.validators.data[index.toNat]? = some w ∧
-          w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = getCurrentEpoch s)) := by
-  obtain ⟨index, indexAt, -, -, regs, -, w, found, never, exits⟩ := addValidatorPq_summary ok
-  -- No old registration names the new index.
-  have unnamed : (regsOf s).filter (·.validatorIndex == index) = [] := by
-    rw [List.filter_eq_nil_iff]
-    intro r member named
-    simp only [beq_iff_eq] at named
-    exact unnamed r member (by rw [named, indexAt])
-  have unnamedFind : (regsOf s).find? (·.validatorIndex == index) = none := by
-    rw [List.find?_eq_none]
-    intro r member named
-    have : r ∈ (regsOf s).filter (·.validatorIndex == index) := List.mem_filter.mpr ⟨member, named⟩
-    rw [unnamed] at this; cases this
-  refine ⟨index, indexAt, ?_⟩
-  rcases regs with same | appended
-  · -- No registration: the new validator is unregistered, so it exited.
-    have absent : keyOf t index = none := by
-      unfold keyOf; rw [same, unnamedFind]; rfl
-    rcases exits with registered | exitNow
-    · rw [isRegistered_iff, absent] at registered; cases registered
-    · exact .inr ⟨absent, w, found, never, exitNow⟩
-  · left
-    refine ⟨?_, ?_⟩
-    · unfold keyOf
-      rw [appended, List.find?_append, unnamedFind]
-      simp
-    · rw [appended, List.filter_append, unnamed]
-      simp
-
-/-- Registrations that name only existing validators do not name the next index. -/
-theorem InRange.unnamed {s : BeaconState preset .pq} (range : InRange s) :
-    ∀ r ∈ regsOf s, r.validatorIndex.toNat ≠ s.validators.data.size :=
-  fun r member same => absurd (range r member) (by omega)
-
-/-- **K2, an unregistered validator stays unregistered.** Later registrations name only
-validators past the registry at their step, so no later step names an existing validator. -/
-theorem KChain.unregistered_kept {t s : BeaconState preset .pq} {i : ValidatorIndex}
-    (segment : KChain t s) (inside : i.toNat < t.validators.data.size) (absent : keyOf t i = none) :
-    keyOf s i = none := by
-  have keeps := segment.keeps
-  obtain ⟨rest, whole⟩ := keeps.kept
-  have fresh := keeps.fresh rest whole.symm
-  have absentRest : rest.find? (·.validatorIndex == i) = none := by
-    rw [List.find?_eq_none]
-    intro r member named
-    have := fresh r member
-    simp only [beq_iff_eq] at named
-    rw [named] at this
-    omega
-  unfold keyOf at absent ⊢
-  rw [Option.map_eq_none_iff] at absent
-  rw [← whole, List.find?_append, absent, absentRest]
-  rfl
+    -- A validator of the registry has a key, so `absent` names no validator.
+    unfold keyOf at absent
+    rw [read] at absent
+    cases absent
 
 #print axioms KChain.registered_of_active
 #print axioms KChain.registrationsKept
-#print axioms KChain.depositKey_kept
-#print axioms KChain.unregistered_kept
 #print axioms KStep.of_frame
 #print axioms KStep.of_processRegistryUpdates
 #print axioms KStep.of_addValidatorPq
-#print axioms addValidatorPq_new
+#print axioms addValidatorPq_notLegacy
 
 end EthLib.Consensus.Ring

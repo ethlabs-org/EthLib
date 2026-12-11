@@ -105,10 +105,10 @@ theorem PqUpgradePreset.mainnet : PqUpgradePreset Preset.mainnet Config.mainnet 
 theorem PqUpgradePreset.minimal : PqUpgradePreset Preset.minimal Config.minimal :=
   ⟨paymentQuorumPositive_presets.2, storedPq_minimal, attestingSetFits_minimal⟩
 
-/-- The index of each registration is a registered index. -/
+/-- The index of each registration that the upgrade reads is a registered index. -/
 theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
     {r : ValidatorPQRegistration}
-    (member : r ∈ (pre.validatorPqRegistrations (by decide)).data) :
+    (member : r ∈ upgradeValidatorRegistrations pre) :
     (pqRegisteredIndices pre).contains r.validatorIndex.toNat = true := by
   -- A fold of insertions holds its start and the key of each item.
   have grows : ∀ (items : List ValidatorPQRegistration) (start : Std.TreeSet Nat),
@@ -135,15 +135,16 @@ theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
 
 /-- A sufficient condition on the Heze state for the witness of `PqUpgradeDrawsEnd`.
 
-For each epoch that the upgrade draws for, some validator is active and unslashed, holds a key
-entry, and no consolidation entry names it.
+For each epoch that the upgrade draws for, some validator is active and unslashed.
+
+It holds a key entry that the upgrade reads, and no consolidation entry names it.
 
 The merge keeps its key entry, its activation, its slashing and its exit. -/
 theorem PqUpgradeReady.of_keyOnly {pre m : BeaconState preset .hegota}
     (merge : mergeConsolidationRegistrations pre = .ok m)
     (witness : ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ (i : Nat) (v : Validator),
       pre.validators.data[i]? = some v ∧
-      (∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      (∃ r ∈ upgradeValidatorRegistrations pre,
         r.validatorIndex.toNat = i ∧ isPqConsolidation r.pqData = false) ∧
       (∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
         r.validatorIndex.toNat = i → isPqConsolidation r.pqData = false) ∧
@@ -158,8 +159,8 @@ theorem PqUpgradeReady.of_keyOnly {pre m : BeaconState preset .hegota}
   obtain rfl := Option.some.inj (wFound.symm.trans wFound')
   refine ⟨i, w, wFound, ?_, keep.2.1.trans unslashed, ?_⟩
   · -- The merge keeps the key entry.
-    have kept : r ∈ (m.validatorPqRegistrations (by decide)).data := by
-      rw [(mergeConsolidationRegistrations_keeps merge).2.1]
+    have kept : r ∈ upgradeValidatorRegistrations m := by
+      rw [upgradeValidatorRegistrations_merge merge]
       exact Array.mem_filter.mpr ⟨member, by simp [key]⟩
     exact named ▸ pqRegisteredIndices_contains kept
   · rw [mergeConsolidationRegistrations_epoch merge]
@@ -206,14 +207,16 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
   obtain ⟨size, each⟩ := computeValidators_spec computed
   obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have hi : i < m.validators.data.size := size ▸ ho
-  have same := upgradePqValidator_eq (each i hi ho)
+  obtain ⟨u, role, keys⟩ := each i hi ho
+  have same := keys.trans (congrArg _ (upgradePqValidator_eq role))
   refine ⟨i, m.validators.data[i], Array.getElem?_eq_getElem hi, ?_⟩
   cases registered : (pqRegisteredIndices m).contains i
   · -- An unregistered validator exits at the upgrade epoch at the latest.
     rw [registered] at same
     simp only [Bool.false_eq_true, ↓reduceIte] at same
     rw [same] at active
-    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    simp only [isActiveValidator, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch,
+      Bool.and_eq_true, decide_eq_true_eq] at active
     have before := active.2
     rw [UInt64.min_def] at before
     split at before
@@ -224,7 +227,9 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
     · exact absurd (UInt64.lt_iff_toNat_lt.mp before) (Nat.lt_irrefl _)
   · rw [registered] at same
     simp only [↓reduceIte] at same
-    rw [same] at active unslashed
+    rw [same, upgradePqKeys_slashed] at unslashed
+    rw [same] at active
+    -- The keys are fields that activity does not read.
     exact ⟨rfl, unslashed, active⟩
 
 /-- The upgrade to PQ fails when, after the merge, no registered, unslashed validator is active at
@@ -389,7 +394,7 @@ theorem restartDepartureQueues_exists_ok_of_merged {m : BeaconState preset .hego
     · have ho : i < mid.validators.data.size := size ▸ inside
       rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem inside]
       simp only [Option.map_some, Option.getD_some]
-      rw [(computeValidators_kept computed i inside ho).2.2.1]
+      rw [(computeValidators_kept computed i inside ho).2.1]
     · rw [Array.getElem?_eq_none (Nat.le_of_not_lt inside),
         Array.getElem?_eq_none (by omega : mid.validators.data.size ≤ i)]
   have sameSum := effectiveBalanceSum_eq_of_reads size reads
@@ -460,7 +465,7 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
     intro validator member
     obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
     have hi : i < m.validators.data.size := size ▸ ho
-    rw [(computeValidators_kept outOk i hi ho).2.2.1]
+    rw [(computeValidators_kept outOk i hi ho).2.1]
     have := UInt64.le_iff_toNat_le.mp (mergedCapped cap _ (Array.getElem_mem hi))
     simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte, drawMax,
       (by decide : Fork.pq ≤ Fork.pq)]

@@ -774,30 +774,36 @@ def initializeProposerLookahead (s : RingState preset) :
 
 /-! ## The fork upgrade (fork.md, `compute_validators` and `upgrade_to_pq`) -/
 
-/-- `compute_validators` [New in PQ:EIP8530] (fork.md): the validators of the merged Heze state.
-A registered one is unchanged; an unregistered one exits at the upgrade epoch and, unless
-slashed, is withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later, or sooner. -/
+/-- `compute_validators` [New in PQ:EIP8530] (fork.md at 1747ff569).
+
+It gives the validators of the merged Heze state their XMSS keys and VRF roots (`upgradePqKeys`).
+
+A validator registered in `get_validator_pq_registrations` keeps its epochs and its registered key.
+
+Any other one takes the key derived from its BLS key, and exits at the upgrade epoch.
+
+Unless slashed, it is withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later. -/
 def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
     Except RingError (Array Validator) := do
   let epoch := getCurrentEpoch pre
-  let registered := (pre.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)
+  let registered := pqRegisteredIndices pre
   pre.validators.data.toList.zipIdx.toArray.mapM fun (validator, index) => do
-    if registered.contains index.toUInt64 then return validator
+    let keyed := upgradePqKeys (upgradePqData pre index) validator
+    if registered.contains index then return keyed
     let exitEpoch := min validator.exitEpoch epoch
     let withdrawableEpoch ← if validator.slashed then pure validator.withdrawableEpoch
       else do
         let late ← arith (addChecked epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
         pure (min validator.withdrawableEpoch late)
-    return { validator with exitEpoch, withdrawableEpoch }
+    return { keyed with exitEpoch, withdrawableEpoch }
 
-/-- `compute_builders` [New in PQ:EIP8530] (fork.md): the builders of the merged Heze state. A
-registered one is unchanged; an unregistered one is withdrawable at the upgrade epoch, or sooner. -/
-def computeBuilders (pre : BeaconState preset .hegota) : Builders :=
-  let epoch := getCurrentEpoch pre
-  let registered := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
-  ⟨(pre.builders (by decide)).data.map fun builder =>
-    if registered.contains builder.pubkey then builder
-    else { builder with withdrawableEpoch := min builder.withdrawableEpoch epoch }⟩
+/-- `compute_builders` [New in PQ:EIP8530] (fork.md at 1747ff569), as EthLib computes it.
+
+It gives the builders of the merged Heze state their XMSS keys.
+
+A registered one keeps its epochs; any other one is withdrawable at the upgrade epoch, or sooner. -/
+def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
+  EthLib.Consensus.computeBuilders pre
 
 /-- The builder that pays a pending payment, `pre.builders[payment.withdrawal.builder_index]`. -/
 def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) :

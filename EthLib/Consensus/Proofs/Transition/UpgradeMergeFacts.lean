@@ -433,7 +433,8 @@ theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .heg
   obtain ⟨x, found, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i u before
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp later
-  have role := each i inMerged inPost
+  obtain ⟨_, role, eq⟩ := each i inMerged inPost
+  rw [eq, upgradePqKeys_exitEpoch]
   rw [mergeConsolidationRegistrations_epoch merge] at role
   have exit := upgradePqValidator_exit role
   rcases keep.2.2.2.2.2.1 with ⟨kept, -⟩ | ⟨source, -⟩
@@ -488,6 +489,85 @@ theorem mergeConsolidationRegistrations_registrations {pre merged : BeaconState 
   obtain ⟨vs, bs, rfl⟩ := one.trans two
   intro r member
   exact (Array.mem_filter.mp member).1
+
+/-- The merge keeps exactly the entries that hold a key, in their order. -/
+theorem mergeConsolidationRegistrations_registrations_eq {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    (merged.validatorPqRegistrations (by decide)).data =
+      (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData) := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨epoch, -, ok⟩ := ok
+  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
+  obtain ⟨second, secondFold, ok⟩ := ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  have one : MergeShape pre first := by
+    refine foldlM_ok_invariant
+      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
+        MergeShape pre bt.1) ?_ (b := (pre, [])) (.refl pre) firstFold
+    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
+    unfold mergeConsolidationEntry at step
+    dsimp only at held step ⊢
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals try
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
+      obtain ⟨rfl, -⟩ := step
+    all_goals first
+      | exact held
+      | exact held.trans (.source_step (by assumption) (by assumption) (by assumption))
+  have two : MergeShape first second := by
+    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
+    intro b target b' held step
+    unfold setTargetEffectiveBalance at step
+    repeat' first
+      | (simp only [bind_ok_iff] at step)
+      | (split at step)
+      | (obtain ⟨_, _, step⟩ := step)
+    all_goals first
+      | (obtain ⟨_, rfl⟩ := setValidator_ok step
+         exact held.trans (.putValidator _ _ _ _))
+      | (simp [throw, throwThe, MonadExceptOf.throw] at step; done)
+  obtain ⟨vs, bs, rfl⟩ := one.trans two
+  rfl
+
+
+/-- The merge keeps the public key at every position. -/
+theorem mergeConsolidationRegistrations_pubkeys {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    merged.validators.data.toList.map (·.pubkey) = pre.validators.data.toList.map (·.pubkey) := by
+  have positions := mergeConsolidationRegistrations_positions ok
+  refine List.ext_getElem (by simp [positions.1]) fun i inMerged inPre => ?_
+  simp only [List.length_map, Array.length_toList] at inMerged inPre
+  obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
+  simp only [List.getElem_map, Array.getElem_toList,
+    Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)]
+  exact keep.1
+
+/-- After the merge the upgrade reads the registrations it read before, less consolidation entries.
+
+The merge keeps the keys, so the same keys derive the legacy XMSS keys. -/
+theorem upgradeValidatorRegistrations_merge {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    upgradeValidatorRegistrations merged =
+      (upgradeValidatorRegistrations pre).filter (!isPqConsolidation ·.pqData) := by
+  have legacy : merged.validators.data.map (fun v => computeLegacyXmssPubkey v.pubkey.bytes) =
+      pre.validators.data.map (fun v => computeLegacyXmssPubkey v.pubkey.bytes) := by
+    apply Array.toList_inj.mp
+    have same := congrArg
+      (List.map fun k : Cryptography.Bls.BLSPubkey => computeLegacyXmssPubkey k.bytes)
+      (mergeConsolidationRegistrations_pubkeys ok)
+    simpa [List.map_map, Function.comp_def] using same
+  show ((merged.validatorPqRegistrations (by decide)).data.filter fun r =>
+      !(merged.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+        (pqKey r.pqData)) = _
+  rw [legacy, mergeConsolidationRegistrations_registrations_eq ok]
+  apply Array.toList_inj.mp
+  simp only [Array.toList_filter, upgradeValidatorRegistrations, List.filter_filter]
+  exact List.filter_congr fun r _ => Bool.and_comm _ _
 
 /-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
 def ExitsFromFar (e : Epoch) (v w : Validator) : Prop :=
@@ -889,7 +969,7 @@ private theorem ebAt_upgradeToPq_cases {config : Config} {pre : BeaconState pres
   -- The upgrade carries the effective balances and the balances of the merged state.
   have effective : ebAt (post) i = ebAt (merged) i := by
     by_cases inside : i < merged.validators.data.size
-    · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
+    · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.1
       simp [ebAt, Array.getElem?_eq_getElem inside,
         Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
     · have outside : post.validators.data.size ≤ i := by omega
@@ -939,7 +1019,7 @@ theorem upgradeToPq_effectiveBalance_of_mergeKeepsAt {config : Config}
   -- The upgrade carries the effective balances of the merged state.
   have effective : ebAt post i = ebAt merged i := by
     by_cases inside : i < merged.validators.data.size
-    · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.2.1
+    · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.1
       simp [ebAt, Array.getElem?_eq_getElem inside,
         Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
     · have outside : post.validators.data.size ≤ i := by omega

@@ -1416,7 +1416,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
                 setsEq, validatorsI]
             domain := fun _ => by
               simp only [getDomain, kept.forkVersions, kept.genesisValidatorsRoot, Option.getD_some]
-            registrations := kept.registrations }
+            keys := by unfold XmssKeysKept validatorKeyFields; rw [kept.validators] }
       have collectedI : CollectedGroups config .bls input singles groups
           block.body.attestations.data :=
         ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2
@@ -1490,7 +1490,7 @@ From Gloas that state must also be sized.
 From PQ the proposer signs its block with leanXMSS instead.
 
 See `applySignedBlock_of_processBlock_pq`. -/
-theorem applySignedBlock_of_processBlock [LawfulSszType (BeaconState preset fork)]
+theorem applySignedBlock_of_processBlock [LawfulSszProjection (BeaconState preset fork)]
     {state after : BeaconState preset fork} {key : Signatures.SecretKey}
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     (before : fork < .pq) (slot : block.slot = state.slot)
@@ -1555,7 +1555,7 @@ The proposer sets its state root to the root of the state after it, then signs i
 That its signature verifies is an assumption about the honest signer, not a proof.
 
 The encoding of a beacon state must be lawful, and the state after the block must be sized. -/
-theorem applySignedBlock_of_processBlock_pq [LawfulSszType (BeaconState preset fork)]
+theorem applySignedBlock_of_processBlock_pq [LawfulSszProjection (BeaconState preset fork)]
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     {engine : ExecutionEngine preset fork} (pq : .pq ≤ fork)
     (processed : processBlock config .bls engine state block = .ok after)

@@ -980,9 +980,9 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
               · exact .inr (by rw [atEpoch])
             obtain rfl : merged.validators.data[i] = m :=
               Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mFound)
-            have written := upgradePqValidator_eq (each i insideMerged inside)
+            obtain ⟨w', role, keys⟩ := each i insideMerged inside
             obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp found
-            rw [written]
+            rw [keys, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
             split
             · exact mExit
             · right

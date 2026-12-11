@@ -969,7 +969,8 @@ private theorem source_resource_budgets
         (.of_lt (Nat.lt_trans startEarly (by decide)) _) active
         (absurd · startPq) (fun i => floorPenaltyDebit i e)) ih
   refine ⟨?_, ?_, initial_active_carrier_card_le carrier
-    (shared.pubkeysDistinct supported.1) startEarly activeOnly⟩
+    (shared.pubkeysDistinct supported.1 (Nat.lt_trans startEarly (by decide))) startEarly
+    activeOnly⟩
   · calc
       (∑ i ∈ carrier, a i) = ∑ i ∈ carrier,
           ((effectiveAt x i - actualBalanceAt x i) + ((parts i).map (floorPenaltyDebit i)).sum) :=

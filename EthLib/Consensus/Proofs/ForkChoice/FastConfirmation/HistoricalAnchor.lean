@@ -27,7 +27,11 @@ The caller's window reserve and the receiver's exit bound read one reserve value
 
 The alternatives are a block collision of honest stores and historical direct-safety evidence.
 
-From Gloas, honest registries must stay within the limit through `time`. -/
+From Gloas, honest registries must stay within the limit through `time`.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 public theorem Execution.isAncestor_getHead_of_historical_anchor_with [DecidablePred (· ∈ J)]
     {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
@@ -96,6 +100,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -159,7 +164,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
     parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
     aligned increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve
-    bounded roots unslashed ceiling parameters genesis pre heldEarly enough terminal
+    bounded roots unslashed ceiling parameters genesis pre keys heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk
@@ -315,7 +320,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
     aligned increment supportOk discountOk adversaryOk (by omega) callerTime sourceReads drift
     reads
-    reserve bounded roots unslashed ceiling parameters genesis pre heldEarly enough terminal
+    reserve bounded roots unslashed ceiling parameters genesis pre
+    (.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk scoreOk

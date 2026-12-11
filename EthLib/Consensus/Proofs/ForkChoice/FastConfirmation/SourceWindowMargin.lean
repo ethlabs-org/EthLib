@@ -3142,7 +3142,11 @@ private theorem window_reserves_and_weight [DecidablePred (· ∈ J)] {n : ℕ}
 
 The receiver's justified block may instead descend from the block.
 
-Bounded honest stores may instead collide, or historical direct-safety evidence holds. -/
+Bounded honest stores may instead collide, or historical direct-safety evidence holds.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePred (· ∈ J)]
     {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
@@ -3202,6 +3206,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -3290,7 +3295,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     exact pre.pqForkEpoch_le genesis pq
   -- The finalized prefixes form one family, or the runs from the anchor give evidence.
   rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
-      slots bounded roots absent parameters genesis pre heldEarly enough terminal caller
+      slots bounded roots absent parameters genesis pre keys heldEarly enough terminal caller
       callerTime with family | evidence
   swap
   · exact .inr (.inr (.inr evidence))
@@ -3852,7 +3857,8 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
     discountOk adversaryOk margin callerTime sourceReads reserve bounded roots unslashed ceiling
-    parameters genesis pre heldEarly enough terminal rootCovers headDescends historicalBelow
+    parameters genesis pre (.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) heldEarly enough
+    terminal rootCovers headDescends historicalBelow
     callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers receiver
     atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk receiverEpochOk
     receiverNear receiverLastOk windowOk participantsOk exit absent

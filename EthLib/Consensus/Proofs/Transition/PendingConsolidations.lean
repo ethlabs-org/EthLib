@@ -1691,7 +1691,7 @@ private theorem pqRegisteredIndices_named {pre : BeaconState preset .hegota} {i 
   rcases contains_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ _ i
     found with empty | ⟨r, mem, named⟩
   · simp at empty
-  · exact ⟨r, Array.mem_def.mpr mem, named⟩
+  · exact ⟨r, (Array.mem_filter.mp (Array.mem_def.mpr mem)).1, named⟩
 
 private theorem toNat_min (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
   rw [UInt64.min_def]
@@ -1842,10 +1842,12 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
       rw [named, found] at read
       cases read
       exact absurd far assigned
-  have computed := spec i inMerged inPost
+  have computed := computeValidators_step (upgradeToPq_validators ok merge) i inMerged inPost
   rw [unregistered, (Array.getElem?_eq_some_iff.mp atMerged).2,
     mergeConsolidationRegistrations_epoch merge] at computed
   obtain ⟨activation, flag, exit, slashed, unslashed⟩ := upgradePqValidator_assigned computed
+  simp only [upgradePqKeys_activationEpoch, upgradePqKeys_slashed, upgradePqKeys_exitEpoch,
+    upgradePqKeys_withdrawableEpoch] at activation flag exit slashed unslashed
   refine ⟨_, Array.getElem?_eq_getElem inPost, activation.trans keep.2.2.1, flag.trans keep.2.1,
     by rw [exit, kept.1], fun flagged => ?_, fun flagged => ?_⟩
   · rw [slashed (keep.2.1.trans flagged), kept.2]

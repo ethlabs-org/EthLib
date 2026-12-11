@@ -2,6 +2,7 @@ module
 
 public import EthLib.Base.Hash32
 public import EthLib.Consensus.Constants
+public import EthLib.Consensus.DepositPubkey
 public import EthLib.Consensus.Preset
 public import EthLib.Cryptography.Bls.Signatures
 public import EthLib.Serialization.Ssz.Typed.Basic
@@ -17,7 +18,11 @@ The small containers of the beacon chain, from Phase 0 on.
 
 They name forks, checkpoints, validators, deposits and block headers.
 
-Each one encodes as an SSZ container of its fields, in declaration order.
+Each one but a validator encodes as an SSZ container of its fields, in declaration order.
+
+A validator takes the layout of its fork, which the ring [PQ beacon chain] changes.
+
+[PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/beacon-chain.md#validator
 -/
 
 @[expose] public section
@@ -57,9 +62,11 @@ instance : SszType Checkpoint :=
   .container ["epoch", "root"] (fun c => (c.epoch, c.root))
     (fun (epoch, root) => ⟨epoch, root⟩)
 
-/-- A validator in the registry, with its key, its balance and the epochs of its life. -/
+/-- A validator; the fork picks its layout, and the fields that layout omits are fixed. -/
 structure Validator where
-  /-- The public key that signs for the validator. -/
+  /-- Before PQ: the BLS public key that signs for the validator.
+
+  From PQ: the 48 bytes that requests name the validator by, 12 zero bytes then its XMSS key. -/
   pubkey : BLSPubkey
   /-- The commitment to the key or address that may withdraw the balance. -/
   withdrawalCredentials : Bytes32
@@ -75,17 +82,63 @@ structure Validator where
   exitEpoch : Epoch
   /-- The epoch from which the balance can be withdrawn. -/
   withdrawableEpoch : Epoch
+  /-- From PQ: the XMSS public key that signs for the validator. -/
+  xmssPubkey : Vector UInt8 36
+  /-- From PQ: the root of a Merkle tree with one leaf per slot, each committing to a secret. -/
+  vrfRoot : Vector UInt8 36
   deriving DecidableEq, Repr
 
-instance : SszType Validator :=
+namespace Validator
+
+/-- The zero XMSS key or VRF root, which the layout before PQ reads back. -/
+def zeroKey : Vector UInt8 36 := Vector.replicate 36 0
+
+/-- Before PQ: the eight fields of Phase 0, with the BLS key; the PQ fields read back as zero. -/
+@[instance_reducible] def sszPhase0 : SszType Validator :=
   .container ["pubkey", "withdrawal_credentials", "effective_balance", "slashed",
       "activation_eligibility_epoch", "activation_epoch", "exit_epoch", "withdrawable_epoch"]
     (fun v => (v.pubkey, v.withdrawalCredentials, v.effectiveBalance, v.slashed,
       v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch))
     (fun (pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch) =>
-      ⟨pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
-        activationEpoch, exitEpoch, withdrawableEpoch⟩)
+      { pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
+        activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey := zeroKey, vrfRoot := zeroKey })
+
+/-- From PQ: the nine fields of PQ, with the XMSS key in place of the BLS key, then the VRF root.
+
+The 48-byte key field reads back as the request form of the XMSS key. -/
+@[instance_reducible] def sszPq : SszType Validator :=
+  .container ["pubkey", "vrf_root", "withdrawal_credentials", "effective_balance", "slashed",
+      "activation_eligibility_epoch", "activation_epoch", "exit_epoch", "withdrawable_epoch"]
+    (fun v => (v.xmssPubkey, v.vrfRoot, v.withdrawalCredentials, v.effectiveBalance, v.slashed,
+      v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch))
+    (fun (xmssPubkey, vrfRoot, withdrawalCredentials, effectiveBalance, slashed,
+        activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch) =>
+      { pubkey := requestPubkey xmssPubkey, withdrawalCredentials, effectiveBalance, slashed,
+        activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey,
+        vrfRoot })
+
+/-- The layout of a validator in the registry: the PQ one from PQ, the Phase 0 one before. -/
+@[instance_reducible] def sszAt (fork : Fork) : SszType Validator :=
+  if .pq ≤ fork then sszPq else sszPhase0
+
+/-- Outside the registry a validator has the layout of Phase 0. -/
+instance : SszType Validator := sszPhase0
+
+/-- The fields that the layout at a fork omits are the ones its decoding gives back.
+
+From PQ the 48-byte key is the request form of the XMSS key.
+
+Before PQ, the XMSS key and the VRF root are zero. -/
+def KeysAt (fork : Fork) (validator : Validator) : Prop :=
+  if .pq ≤ fork then validator.pubkey = requestPubkey validator.xmssPubkey
+  else validator.xmssPubkey = zeroKey ∧ validator.vrfRoot = zeroKey
+
+instance {fork : Fork} {validator : Validator} : Decidable (KeysAt fork validator) := by
+  unfold KeysAt
+  infer_instance
+
+end Validator
 
 /-- From PQ: `AttestingSetIndices`, the indices of the validators of the core or of the orbit of an
 attesting set, at most `ATTESTING_SET_LIMIT` (WIP mirror of pq-fast/gloas-min-ring 0272625d3). -/

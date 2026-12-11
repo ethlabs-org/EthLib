@@ -1513,7 +1513,7 @@ private theorem processUpgrades_credentials {forked after : ForkedBeaconState pr
     have ho : i < post.val.state.validators.data.size := by
       simp only at size
       omega
-    obtain ⟨-, credentials, -⟩ := computeValidators_kept upgradedOk i him ho
+    obtain ⟨credentials, -⟩ := computeValidators_kept upgradedOk i him ho
     have mOld : merged.validators.data[i] = m :=
       Option.some.inj ((Array.getElem?_eq_getElem him).symm.trans mRead)
     refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
@@ -2286,7 +2286,8 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
         · exact .inl unslashed
         · right
           have slashed : w.slashed = true := by simpa using unslashed
-          have delayed := Internal.slashed_waits (rf.append rs) h.genesis rp rc h.caps
+          have delayed := Internal.slashed_waits (rf.append rs) h.genesis
+            (.of_lt_pq (rf.append rs) (Setting.beforePq h)) rp rc h.caps
             (Internal.Setting.delay h)
             found slashed (by simp [foundU, uUnslashed])
           omega
@@ -2463,7 +2464,8 @@ theorem exit_charged (h : Setting config checks g split fin pulled anc counted V
         preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤ w.withdrawableEpoch.toNat := by
       cases slashed : w.slashed
       · exact .inl rfl
-      · have delayed := Internal.slashed_waits (shared.append fromFin) h.genesis toPulled tailC
+      · have delayed := Internal.slashed_waits (shared.append fromFin) h.genesis
+          (.of_lt_pq (shared.append fromFin) (Setting.beforePq h)) toPulled tailC
           h.caps (Internal.Setting.delay h) foundW slashed (by simp [foundU, unslashedC])
         have := UInt64.le_iff_toNat_le.mp h.finalized
         exact .inr (Nat.le_trans (Nat.add_le_add_right this _) delayed)
@@ -3179,7 +3181,11 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
   obtain ⟨bm, foundM⟩ : ∃ bm, m.state.validators.data[i]? = some bm := by
     by_cases inside : i < m.state.validators.data.size
     · exact ⟨_, Array.getElem?_eq_getElem inside⟩
-    · have := Internal.fresh_unslashed toM step h.genesis (Nat.le_of_not_lt inside) foundN
+    · have nEarly : n.fork < .pq :=
+        Nat.lt_of_le_of_lt (fork_le_of_chainSteps postR.chainSteps) (Setting.beforePq h)
+      have := Internal.fresh_unslashed toM step h.genesis
+        (.of_lt_pq toM (Nat.lt_of_le_of_lt step.chainStep.fork_le nEarly)) (.of_lt_pq nEarly)
+        (Nat.le_of_not_lt inside) foundN
       simp [this] at slashedN
   have cleanM : bm.slashed = false := by
     cases flag : bm.slashed

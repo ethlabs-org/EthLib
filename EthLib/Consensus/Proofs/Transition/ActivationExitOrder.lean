@@ -1454,7 +1454,8 @@ private theorem mergeKept_eq {e : Epoch} {v m : Validator}
     (keep : MergeKeep (preset := preset) e v m)
     (exits : m.exitEpoch = v.exitEpoch ∧ m.withdrawableEpoch = v.withdrawableEpoch) :
     m = ⟨v.pubkey, m.withdrawalCredentials, m.effectiveBalance, v.slashed,
-      v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch⟩ := by
+      v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch,
+      m.xmssPubkey, m.vrfRoot⟩ := by
   obtain ⟨key, slashed, activation, eligibility, -, -, -⟩ := keep
   obtain ⟨exit, withdrawable⟩ := exits
   cases m
@@ -1486,8 +1487,9 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
   -- Each validator after the upgrade comes from one of `pre`, through the merge.
   have pull : ∀ w ∈ post.validators.data, ∃ v ∈ pre.validators.data, ∃ m,
       MergeKeep (preset := preset) (getCurrentEpoch pre) v m ∧
-      ∃ registered, upgradePqValidator (getCurrentEpoch pre)
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w := by
+      ∃ registered data u, upgradePqValidator (getCurrentEpoch pre)
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok u ∧
+        w = upgradePqKeys data u := by
     intro w member
     obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
     have insideMerged : i < merged.validators.data.size := size ▸ inside
@@ -1495,9 +1497,10 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     obtain ⟨m, found, keep⟩ := positions i _ (Array.getElem?_eq_getElem insidePre)
     have read : merged.validators.data[i] = m :=
       Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans found)
-    have role := each i insideMerged inside
+    -- The keys the upgrade places are fields that no property here reads.
+    obtain ⟨u, role, keys⟩ := each i insideMerged inside
     rw [mergedEpoch, read] at role
-    exact ⟨_, Array.getElem_mem insidePre, m, keep, _, role⟩
+    exact ⟨_, Array.getElem_mem insidePre, m, keep, _, _, u, role, keys⟩
   -- A merge source exits at the upgrade epoch, the PQ fork epoch, outside the queue.
   have sourceUnq : ∀ {m w : Validator} {registered : Bool},
       m.exitEpoch = getCurrentEpoch pre →
@@ -1532,18 +1535,18 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     by rw [frame.finalized]; exact UInt64.le_refl _,
     fun _ _ => by rw [epochEq, due]; exact UInt64.le_refl _,
     fun _ h w member => ?_, fun _ h w member => ?_, fun g h w member => ?_⟩ <;>
-    obtain ⟨v, old, m, keep, _, one⟩ := pull w member <;>
+    obtain ⟨v, old, m, keep, _, _, _, one, rfl⟩ := pull w member <;>
     rcases keep.2.2.2.2.2.1 with kept | ⟨exit, withdrawable⟩
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).1 (h v old)
-  · exact .inr (sourceUnq exit one)
+  · exact .inr (sourceUnq exit one :)
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).2.1
       (fits (by decide) (Nat.le_refl _)) (h v old)
-  · exact .inr (sourceUnq exit one)
+  · exact .inr (sourceUnq exit one :)
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
-  · exact .inr (sourceUnq exit one)
+  · exact .inr (sourceUnq exit one :)
   -- The eligibility reads the activation epochs, which the merge keeps.
   · rw [frame.finalized]
     refine (upgradePqOne (preset := preset) due one).2.2.2.1 _ ?_
@@ -1566,12 +1569,12 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
       exact (upgradePqOne (preset := preset) due one).2.2.2.2.2 (h v old).1
     · -- An exit already before the fork epoch stays, after the activation by the pre-PQ gap.
       rw [epochEq]
-      exact upgradePqOne_pin due one fun assigned => by
+      exact (upgradePqOne_pin due one fun assigned => by
         have gap := ((g v old).resolve_right (noUnq (by decide))) assigned
         apply UInt64.le_iff_toNat_le.mpr
         dsimp only at gap ⊢
-        omega
-  · exact ⟨.inr (sourceUnq exit one), fun _ => sourcePin exit one⟩
+        omega :)
+  · exact ⟨.inr (sourceUnq exit one :), fun _ => (sourcePin exit one :)⟩
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -1604,7 +1607,7 @@ private theorem upgradeNext {pre : ForkedBeaconState preset}
       (fun _ member _ found => by
         obtain ⟨w, read, far⟩ := preActivation_waiting
           (BeaconState.RegistryWithinLimit.indexable
-            (by exact Serialization.Ssz.RootedForkList.bound _ (by decide))) member
+            (by exact Serialization.Ssz.RootedForkListWith.bound _ (by decide))) member
         simp only [getValidator, read, Except.ok.injEq] at found
         subst found
         exact far) queued

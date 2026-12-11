@@ -56,7 +56,11 @@ Otherwise two runs from the anchor give direct-safety evidence.
 
 That evidence is relative to the anchor, and its drift counts from the anchor.
 
-With enough churn since the anchor, it holds with no accountable key. -/
+With enough churn since the anchor, it holds with no accountable key.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -69,6 +73,7 @@ public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store 
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last)
@@ -79,12 +84,17 @@ public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store 
           .ok ((e.world i).state w).finalizedCheckpoint.root) ∨
     HistoricalDirectSafetyEvidence (e := e) pre last := by
   exact e.finalized_prefix_or_accountable anchorStore anchored parameters genesis pre
-    anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honest inTime) absent
+    keys anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honest inTime)
+        absent
     (fun w member k time =>
       (e.justified_epoch_le_horizon anchorStore anchored sound anchorSlot slots bounded w member k
         time).1) early enough terminal
 
-/-- Honest justified checkpoints agree at each epoch up to the horizon, or evidence holds. -/
+/-- Honest justified checkpoints agree at each epoch up to the horizon, or evidence holds.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -94,6 +104,7 @@ public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store pr
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
@@ -114,16 +125,21 @@ public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store pr
     selectedSecond, epoch, inHorizon, different⟩ := agree
   have nonzero := e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA
   rcases e.justified_eq_or_accountable anchorStore anchored parameters genesis pre
-      anchorSlot nonzero absent early enough terminal honestA honestB timeA timeB selectedFirst
+      keys anchorSlot nonzero absent early enough terminal honestA honestB timeA timeB selectedFirst
       selectedSecond epoch inHorizon with same | evidence
   · exact absurd same different
   · exact .inr ⟨a, honestA, b, honestB, i, j, timeA, timeB, first, second, selectedFirst,
       selectedSecond, epoch, different, evidence⟩
 
-/-- A held state's justified checkpoint reads every honest finalized checkpoint up to its epoch. -/
+/-- A held state's justified checkpoint reads every honest finalized checkpoint up to its epoch.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
     {horizon : Epoch} {last : Nat} {g : ForkedBeaconState preset}
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -186,13 +202,17 @@ public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
         (UInt64.le_of_eq anchorSlot) epochOk r st held)
         (bounded b honestB j _ timeB epochOk))
   have result := e.held_finalized_read_or_accountable anchorStore anchored parameters genesis pre
-    anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA)
+    keys anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA)
     absent early enough terminal honestA honestB timeA timeB held after ordered inHorizon
   exact .inr ⟨a, honestA, b, honestB, i, j, timeA, timeB, result.resolve_left failed⟩
 
 /-- Each honest finalized checkpoint is on every honest justified chain at its epoch or later.
 
-That chain is of the realized or the unrealized justified checkpoint. -/
+That chain is of the realized or the unrealized justified checkpoint.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -205,6 +225,7 @@ public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset f
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
@@ -245,7 +266,7 @@ public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset f
     · exact within.1
     · exact within.2
   have result := e.finalized_read_or_accountable anchorStore anchored parameters genesis pre
-    anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA)
+    keys anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA)
     absent early enough terminal honestA honestB timeA timeB selected inHorizon ordered
   exact .inr ⟨a, honestA, b, honestB, i, j, timeA, timeB, second, selected,
     result.resolve_left failed⟩
@@ -540,7 +561,11 @@ public theorem Execution.finalized_ancestor_of_heads {Δ last : ℕ} {anchor : S
 
 Otherwise two honest stores collide, or cross-store direct-safety evidence holds.
 
-That evidence counts drift from the anchor, so enough churn since then makes it hold. -/
+That evidence counts drift from the anchor, so enough churn since then makes it hold.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+That would be a collision of SHAKE256. -/
 public theorem Execution.finalized_ancestor_of_heads_or_evidence
     {Δ last : ℕ} {anchor : Store preset fork} {horizon : Epoch} {g : ForkedBeaconState preset}
     -- The anchor state is reached by a run from genesis.
@@ -571,9 +596,15 @@ public theorem Execution.finalized_ancestor_of_heads_or_evidence
     (ready : UpToDate config checks sources (e.world k).time ((e.world k).view w)
       ((e.world k).state w))
     {head : ForkChoiceNode} (headOk : ((e.world k).state w).getHead config = .ok head) :
-    ((e.world k).state w).isAncestor head
+    (((e.world k).state w).isAncestor head
         ⟨((e.world n).state u).finalizedCheckpoint.root, .pending⟩ = .ok true ∨
-      HonestCollision (e := e) last ∨ CrossStoreDirectSafetyEvidence (e := e) pre last := by
+      HonestCollision (e := e) last ∨ CrossStoreDirectSafetyEvidence (e := e) pre last) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have sound := (DirectSafety.run_justified_separated pre genesis).1
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by have := parameters.slots; omega
   have window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
@@ -584,7 +615,7 @@ public theorem Execution.finalized_ancestor_of_heads_or_evidence
   swap
   · exact .inr (.inl collision)
   rcases e.crossStoreFinality_or_evidence anchored start anchorSlot boundary slots bounded roots
-      absent parameters genesis pre early enough terminal with crossFinal | direct
+      absent parameters genesis pre keys early enough terminal with crossFinal | direct
   swap
   · exact .inr (.inr direct)
   exact .inl (e.finalized_ancestor_of_heads sync slots positive window admitted fits anchored sound

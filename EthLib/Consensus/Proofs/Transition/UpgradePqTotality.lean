@@ -40,14 +40,16 @@ theorem computeValidators_exists_ok_iff {delay : Epoch}
   · -- A successful map succeeded at every index, with the role that the index was assigned.
     rintro ⟨out, ok⟩ i hi
     have ho : i < out.size := (computeValidators_spec ok).1 ▸ hi
-    exact upgradePqValidator_exists_ok_iff.mp ⟨_, (computeValidators_spec ok).2 i hi ho⟩
+    obtain ⟨w, role, -⟩ := (computeValidators_spec ok).2 i hi ho
+    exact upgradePqValidator_exists_ok_iff.mp ⟨w, role⟩
   · -- Each entry of the indexed registry is a validator at its own index.
     intro fits
     unfold computeValidators
     apply array_mapM_exists_ok
     rintro ⟨v, i⟩ mem
     obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp (Array.mk_mem_zipIdx_iff_getElem?.mp mem)
-    exact upgradePqValidator_exists_ok_iff.mpr (fits i hi)
+    obtain ⟨w, role⟩ := upgradePqValidator_exists_ok_iff.mpr (fits i hi)
+    exact ⟨upgradePqKeys (upgradePqData pre i) w, by simp only [role, Functor.map, Except.map]⟩
 
 /-- The registry upgrade succeeds when the current epoch plus the delay fits in 64 bits. -/
 theorem computeValidators_exists_ok_of_lt {delay : Epoch}

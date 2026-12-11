@@ -421,6 +421,24 @@ theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork}
   simp only [ite_eq_right pq]
   exact swapRemoveRegistration_nodup distinct
 
+/-- Removing the registration of a validator keeps the registered keys distinct.
+
+The keys are those of the entries that are not consolidation entries. -/
+theorem removeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork} {index : ValidatorIndex}
+    (distinct : (validatorPqKeys state heze).Nodup) :
+    (validatorPqKeys (removeValidatorPqRegistration state index) heze).Nodup := by
+  by_cases pq : .pq ≤ fork
+  · simpa [validatorPqKeys, removeValidatorPqRegistration, pq] using distinct
+  unfold validatorPqKeys at distinct ⊢
+  simp only [ite_eq_right pq]
+  obtain ⟨same, _⟩ | ⟨x, _, perm⟩ := swapRemoveRegistration_cases
+    (state.validatorPqRegistrations heze).data (·.validatorIndex == index)
+  · rwa [same]
+  -- The registered keys after it, then possibly that of the removed entry, reorder the old ones.
+  have whole := ((perm.filter _).map _).nodup_iff.mpr distinct
+  rw [List.filter_append, List.map_append] at whole
+  exact (List.nodup_append.mp whole).1
+
 /-- The registrations from Heze hold distinct keys and distinct owners.
 
 For validators the key is the first 32 bytes of the data, and for builders it is all of it. -/

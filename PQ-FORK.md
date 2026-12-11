@@ -46,6 +46,123 @@ At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectiv
 Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
 These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
 
+## Validators and builders hold their XMSS keys from PQ
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+Ring `pq-orbit` [`d42ababda`](https://github.com/ethlabs-org/consensus-specs/commit/d42ababda50e8a054778f65c9714fd32e3cf49ea) follows upstream PQ's EIP-8530 key model; the mirror reads it at `1747ff569`.
+From PQ, `Validator.pubkey` and `Builder.pubkey` are XMSS public keys, and `Validator` gains `vrf_root`.
+The upgrade puts each key registered in Heze in place of the BLS key and gives every other validator and builder a key derived from its BLS key.
+Every signature and VRF check reads the record, not the registration lists.
+
+### One record at every fork, with the layout of the fork
+
+`Validator` and `Builder` stay one Lean type at every fork, as in upstream EthLib `b7dcce8e9` and `fc8459a0`.
+`Validator` gains `xmssPubkey` and `vrfRoot`, and `Builder` gains `xmssPubkey`.
+The registry names its element codec: before PQ the Phase 0 (or Gloas) layout with the BLS key, from PQ the PQ layout with the XMSS key under the name `pubkey`, and `vrf_root` second for a validator.
+From PQ the 48-byte `pubkey` field holds the request form, `XMSS_DEPOSIT_PREFIX` followed by the XMSS key; `Validator.KeysAt` and `Builder.KeysAt` say that the fields a layout omits are the ones its decoding gives back.
+A record may hold fields that its layout omits, so the record and the state are lawful projections (`LawfulSszProjection`, upstream `eeb388d3a`), not lawful types.
+`BeaconState.ofValue_toValue_of_keys` reads a state back when every validator and builder meets `KeysAt`.
+
+The readers `getValidatorXmssPubkey`, `getValidatorVrfRoot` and `getBuilderXmssPubkey` keep their names and arguments and now read the record.
+So the statements that name them keep their text, including the envelope backfill theorems.
+Under the new model an unregistered original builder signs with a key derived from its BLS key, not with the zero key.
+`DepositPubkey.lean` mirrors `XMSS_DEPOSIT_PREFIX`, the two legacy domains, `shake256`, `is_legacy_pubkey`, `compute_legacy_xmss_pubkey`, `compute_legacy_vrf_root`, `compute_deposit_pubkey` and `compute_deposit_vrf_root`.
+
+### Statements that change with the representation
+
+- `LawfulSszType Validator`, `LawfulSszType Builder` and `LawfulSszType (BeaconState preset fork)` no longer hold.
+  Hypotheses of the form `[LawfulSszType (BeaconState preset fork)]` become `[LawfulSszProjection (BeaconState preset fork)]`; the theorems that took them read only the root and admissibility laws.
+- `computeValidators_spec`: before, the output at each index was the result of `upgradePqValidator`.
+  Now each index gives some `w` with `upgradePqValidator … = .ok w` and `out[i] = upgradePqKeys (upgradePqData pre i) w`: the epochs are assigned as before, then the keys.
+- `computeValidators_kept`: before, the BLS key, credentials, effective balance and slashing flag were kept.
+  Now only the last three are kept; the key fields take the assigned XMSS key and VRF root.
+- `isValidIndexedAttestation_validators_of_pq`: before, a PQ attestation's validity did not read the registry, which is false once keys live in the records.
+  Now it takes `keys`, the same XMSS key at every index, and concludes the same validity.
+
+### What the upgrade assigns
+
+`compute_validators` at `1747ff569` reads `get_validator_pq_registrations`, which drops a registration whose key is derived from the BLS key of any validator, and `get_builder_pq_registrations` likewise for builders.
+`upgradeValidatorRegistrations`, `upgradeBuilderRegistrations` and `pqRegisteredIndices` read the filtered lists.
+For an index with several registrations the dictionary of `compute_validators` keeps the last one (`upgradePqData`, `upgradeBuilderPqData`); unit 1 proves owners distinct along Heze runs, but the mirror does not rely on it.
+
+### Distinct keys from PQ assume no collision of legacy keys
+
+The upgrade gives every validator that did not register a key derived from its BLS key, by SHAKE256.
+Two different BLS keys of the run could derive one XMSS key, so from PQ the registry keys are distinct only if no such collision occurs.
+`NoLegacyKeyCollision run` (`ValidatorKeysPq.lean`) says that no two different keys of `run.legacyKeys` derive one legacy key, and `NoLegacyKeyCollision.of_lt_pq` proves it for a run that ends before PQ.
+
+- `Run.pubkeysDistinct` and `EpochCall.pubkeysDistinct` take `early : a.fork < .pq`.
+  `Run.pubkeysDistinct_of_keys` and `EpochCall.pubkeysDistinct_of_keys` take `keys : NoLegacyKeyCollision run` at every fork.
+- `validatorKeys_prefix_and_distinct_of_chainSteps` takes `within : PqUncrossed x.fork a.fork`: the run does not cross into PQ, whose upgrade rewrites every key.
+  `validatorKeys_prefix_and_distinct_of_genesis_chainSteps` takes `early`.
+- These lemmas take `within` or `uncrossed`: `Run.slashed_evidence`, `slashedAt_forward`, `ScheduledAllocation.ofReads`, `HeaderCheck.proposerIndex_eq`, `fresh_unslashed`, `stake_le_add_referenceLoss`.
+- These take `keys`: `quorum_count`, `view_quorum_count`, `quorum_voters_recent`, `view_voters_recent`, `activeCount_le_refCount` with its `_of_lookahead`, `_mainnet` and `_minimal` forms, `reservedFrame_initial`, `cachedAbsence_of_lookahead`, `initialOwnership_exists`, `initialOwnership_endpointCover`, `increment_le_reference`, `ceiling_unit_of_guard_of_lookahead`, `floor_le_ceiling_of_lookahead`, `first_floor_of_guard_of_lookahead`, `slashed_waits`, `stake_le_add_referenceLoss`.
+- `ReducedTransferProducer` takes `a.fork < .pq` and `b.fork < .pq`, as upstream does; its only producer reads the reference keys before PQ.
+- `quorum_attestations` and `view_quorum_attestations` take `settled` and `late`, and `view_same_epoch`, `view_conflicting_fields_quorums` and `conflicting_fields_quorums` take `settledA` and `settledB`: a vote cast after the upgrade is read under the key of the record (`PqSettledFrom`, `Settled.lean`).
+- `Run.depositsWitnessed`'s upgrade step takes `early : next.val.fork < .pq`.
+  The upgrade to PQ rewrites every key, so no key after it is the key of a deposit.
+- `selected_vote_key` is removed; `vote_key_of_uncrossed` gives it under `within`.
+
+### Direct accountable safety when the upgrade lies in the shared prefix
+
+`accountable_safety`, `accountable_safety_third`, `accountable_safety_signed` and `accountable_safety_signed_third` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` in place of the bounds before PQ.
+They add the alternative `LegacyKeyCollision shared.legacyKeys`.
+`PqInSharedPrefix x` (`Settled.lean`) says that the shared prefix already reached PQ, so both tails read the keys that the shared upgrade wrote.
+The forms `accountable_safety_of_lt_pq`, `accountable_safety_third_of_lt_pq` and the `_of_beforePq` signed forms keep the old statements with no new premise.
+
+The premise is needed, and is not a gap of the proof.
+Heze authorizes a registration only by the withdrawal address of the validator ([heze/beacon-chain.md:623–678 at `bd3d40b82`](https://github.com/ethlabs-org/consensus-specs/blob/bd3d40b82/specs/heze/beacon-chain.md)).
+So two branches that split before PQ can register keys `kA` and `kB` for one index, with no slashable message.
+After their upgrades the index signs under `kA` on one branch and `kB` on the other, so its double votes name no single key, and no two keys collide.
+`HezeKeyControl.heze_keys_split` builds this case in the kernel.
+The PQ upgrade reads the registrations of each branch with no finality check: [`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md` at `1747ff569`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators).
+The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
+
+These lemmas take `uncrossedA`, `uncrossedB` (or `withinA`, `withinB`) and `keys`: `accountable_safety_justified`, `accountable_safety_justified_terminal`, `accountable_justified_unique`, `accountable_justified_unique_terminal`, `accountable_safety_at_calls`, `accountable_safety_at_calls_reference`, `accountableKeys_subset_signedConflictKeys`, `signedConflict_of_accountable`.
+
+### Checkpoint ancestry and fast confirmation end in the collision alternative
+
+Every state of a store is in the fork of the store, so no run from the anchor to a held state crosses into PQ.
+Only a collision of legacy keys in the run to the anchor can then break distinct keys.
+
+- The headlines take no new premise and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Store.Reachable.finalized_ancestor_or_accountable` (checkpoint ancestry), and `Execution.rootViable_of_checked_call`, `Execution.observedRestart_covers_or_evidence`, `Execution.finalized_ancestor_of_heads_or_evidence`, `Execution.rootInFilteredTree_of_checked_or_evidence`, `Execution.honestTargetVotes_signed_of_checked_or_evidence` and `Execution.mem_supportersOf_of_duty_epoch_or_accountable` (fast confirmation).
+- The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`, as upstream `8c63b62c4` and `9da3be19` do.
+  Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.callInvariant_of_run`, `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
+
+### Frames keep all three key fields
+
+From PQ the record holds the XMSS key and the VRF root as well as the 48-byte key, so a frame keeps all three.
+`Frame.keyFieldsPrefix` is new: the key fields of the validators before a step are a prefix of those after it.
+The premise of `EpochCoreLaws.setValidatorAt`, and of `frame_setValidator`, `frame_setValidatorAt_of_whole`, `frame_setValidator_of_whole`, `setValidatorAt_of_sameBalance` and `setValidator_of_sameBalance`, is now `validator.keyFields = old.keyFields` in place of `validator.pubkey = old.pubkey`.
+Every write of the form `{v with …}` that leaves the keys alone discharges it by `rfl`.
+`PqRegistrationsKept` is replaced by `XmssKeysKept`, the equality of the key fields; `AttesterReadsKept.of_frames` takes `keys`.
+`RegistrationsAppend.xmssPubkey_eq` and `upgradeToPq_validatorKeys` are removed: no PQ reader reads the registration lists any more.
+
+### The ring model
+
+- `computeValidators` places the keys as EthLib does, and `computeBuilders` is EthLib's.
+  `computeValidators_ring_spec` adds that the key fields are those of `upgradePqKeys`, and reads `pqRegisteredIndices` of the filtered registrations.
+- U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` gives from the Heze state, its registered key or the key derived from its BLS key.
+- The K2 range facts are retired: `InRange`, `InRange.unnamed`, `KeyEntriesInRange`, `HezeInRange` with its lemmas, `upgradeToPqRing_inRange`, `upgradeToPqRing_inRange_iff`, `KChain.depositKey_kept`, `KChain.unregistered_kept`, `upgrade_depositKey_of_keyEntries`, `upgrade_depositKey_of_hezeInRange` and `upgrade_depositKey_of_run`.
+  InRange is trivial once every index has a record key.
+- `upgrade_depositKey` now says that a created validator keeps the key of its record; it no longer takes `unnamed`.
+- `addValidatorPq` mirrors `apply_pending_deposit` at `1747ff569` (`beacon-chain.md:2142–2177`).
+  The new validator holds the XMSS key of `compute_deposit_pubkey` and the VRF root of `compute_deposit_vrf_root`, and a legacy deposit exits it at once.
+  `addValidatorPq_summary` reads `depositIsLegacy`, and `addValidatorPq_notLegacy` gives a non-legacy validator the key its deposit names.
+  `registerDepositKey`, `addValidatorPq_new` and the registration lemmas of the old deposit are removed.
+- `upgradeLegacy merged` is the legacy set `L₀` at the upgrade, the validators that no registration kept by `get_validator_pq_registrations` names; `upgradeLegacy_computeValidators` reads their keys and exits from `computeValidators`.
+- `HezeKeyControl`: `computeValidators_eq`, `restart_ok`, `upgrade_ok` and `candidate_after_upgrade` take `data`, the registrations the upgrade reads, and the registry after the upgrade is `registryWith key`.
+  `heze_keys_split` keeps its statement.
+- `upgradeToPqRing_exited` is a placeholder that b306 restates with the legacy set.
+
+### Public theorems that still take `keys`, `PqUncrossed`, `early` or `upgraded`
+
+- `upgraded`: `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed`, `accountable_safety_signed_third`.
+- `keys` and `PqUncrossed`: the lemmas of the two sections above, and `NoLegacyKeyCollision.append`, `PqSettledFrom.of_append`, `PqSettledFrom.uncrossed_of_vote`, `PqInSharedPrefix.pqUncrossed`, `Run.legacyKeys_eq_nil_of_uncrossed`, `Run.pqUncrossed_prefix`, `keys_chainStep`, `within_pq_split`, `processUpgrades_induction_within`.
+- `keys` in fast confirmation and checkpoint ancestry: `Store.ForwardReachableWith.pubkeysDistinct_of_blockState`, `Store.ForwardReachableWith.countedRun_enoughStake`, `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.finalized_read_or_accountable`, `Execution.held_finalized_read_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `segmentMembers_cover`, `walkMembers_cover`, `walk_holds`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.finalizedFamily_or_historical_evidence`, `Execution.heldFinality_or_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`.
+- `early : _ < .pq`: `Run.pubkeysDistinct`, `EpochCall.pubkeysDistinct`, `validatorKeys_prefix_and_distinct_of_genesis_chainSteps`, `Run.depositsWitnessed`, and the `_of_lt_pq` forms.
+
 ## Heze registration removal moves the last entry into the slot
 
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.

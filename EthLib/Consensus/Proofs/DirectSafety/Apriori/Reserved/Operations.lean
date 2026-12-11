@@ -321,7 +321,7 @@ private theorem initialOwnership_potential {x : ForkedBeaconState preset} {high 
 /-- An unslashed key active at the start is supported at its effective balance. -/
 private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    {i : Nat} {v : Validator}
+    (keys : NoLegacyKeyCollision shared) {i : Nat} {v : Validator}
     (found : x.state.validators.data[i]? = some v)
     (now : isActiveValidator v (getCurrentEpoch x.state) = true) (clean : v.slashed = false)
     -- From PQ the key attests at the current epoch.
@@ -333,7 +333,7 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
   -- The run starts at genesis, before PQ, so its attesting sets stay in the registry.
   have inRange := shared.attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
-  have unique := shared.pubkeysDistinct genesis
+  have unique := shared.pubkeysDistinct_of_keys genesis keys
   have member := Array.mem_toList_iff.mpr (Array.mem_of_getElem? found)
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have back := toNat_toUInt64_of_indexable indexable inside
@@ -355,7 +355,7 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
 It meets the initial ownership facts and the reserve cut at `x` itself. -/
 theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat)
+    (keys : NoLegacyKeyCollision shared) (high : Nat)
     -- From PQ each key active at `x` in the current or previous epoch attests then.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
@@ -376,7 +376,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
   -- The run starts at genesis, before PQ, so its attesting sets stay in the registry.
   have inRange := shared.attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
-  have unique := shared.pubkeysDistinct genesis
+  have unique := shared.pubkeysDistinct_of_keys genesis keys
   -- The capped excess of an active key is held at its endpoint.
   have excess : ∀ i v, x.state.validators.data[i]? = some v →
       isActiveValidator v (getCurrentEpoch x.state) = true →
@@ -531,7 +531,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
       · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
         exact active
     by_cases now : isActiveValidator v (getCurrentEpoch x.state) = true
-    · have weight := initialOwnership_weight shared genesis found now supp.1
+    · have weight := initialOwnership_weight shared genesis keys found now supp.1
         fun pq => atPq pq i v found _ (.inl rfl) now
       rw [weight, effective found]
       omega
@@ -2140,7 +2140,7 @@ An active key is supported at its effective balance and holds its capped excess 
 A key still to activate holds its potential at the endpoint. -/
 theorem initialOwnership_endpointCover {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat)
+    (keys : NoLegacyKeyCollision shared) (high : Nat)
     -- From PQ each key active at `x` attests.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       isActiveValidator v (getCurrentEpoch x.state) = true →
@@ -2148,7 +2148,7 @@ theorem initialOwnership_endpointCover {g x : ForkedBeaconState preset}
     EndpointCoverAll x x (initialOwnership x high) := by
   intro i v found clean notExited _
   by_cases now : isActiveValidator v (getCurrentEpoch x.state) = true
-  · have weight := initialOwnership_weight shared genesis found now clean
+  · have weight := initialOwnership_weight shared genesis keys found now clean
       fun pq => atPq pq i v found now
     have kept := initialOwnership_excess (high := high) found now
     simp only [potential, found, Option.map_some, Option.getD_some] at kept

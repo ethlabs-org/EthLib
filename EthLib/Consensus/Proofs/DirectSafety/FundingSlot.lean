@@ -450,10 +450,10 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
   intro i member
   have inside := Finset.mem_range.mp member
   have outside : i < t.validators.data.size := by rw [size]; exact inside
-  obtain ⟨-, -, effective, -⟩ := computeValidators_kept computed i inside outside
-  have upgraded := upgradePqValidator_eq ((computeValidators_spec computed).2 i inside outside)
+  obtain ⟨-, effective, -⟩ := computeValidators_kept computed i inside outside
+  obtain ⟨w, role, keys⟩ := (computeValidators_spec computed).2 i inside outside
   have exitLe : t.validators.data[i].exitEpoch ≤ merged.validators.data[i].exitEpoch := by
-    rw [upgraded]
+    rw [keys, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
     -- A registered validator keeps its exit, and any other keeps it or brings it forward.
     split
     · exact UInt64.le_refl _

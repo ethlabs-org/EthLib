@@ -681,7 +681,7 @@ private theorem attesterSlashing_accepted_of_lifetime {config : Config} {checks 
     ((advanceSlotsAcross_invariant holds.invariant advancedOk).1.exitsOrdered)
   -- The validator keeps its key at the turn.
   have prefixTurn : validatorKeys x.state <+: validatorKeys turn :=
-    ((validatorKeys_prefix_and_distinct_of_chainSteps slotsSteps).1.trans
+    ((validatorKeys_prefix_and_distinct_of_chainSteps slotsSteps (PqUncrossed.refl _)).1.trans
       frameTurn.pubkeysPrefix)
   obtain ⟨current, currentFound, currentKey⟩ :=
     validators_getElem?_of_validatorKeys_prefix prefixTurn found
