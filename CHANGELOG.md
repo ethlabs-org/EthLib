@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `verifyBackfilledExecutionPayloadEnvelope` and `verifyBackfilledExecutionPayloadEnvelopeSignature` (`Consensus/ReqResp/Serving.lean`) check a backfilled envelope as in consensus-specs #5771.
+  `verifyBackfilledExecutionPayloadEnvelope_ok_iff` states the canonical-child commitment, the match with the block and its bid, and the block hash check of the execution layer.
+  The signature check applies only when the signer is known: `..._of_unknown`, `..._of_signer_error`, `..._ok_iff_of_not_pq`, and, for the PQ override, `..._of_before_pq` and `..._ok_iff_of_pq`.
+  `executionPayloadEnvelopeMatchesBlock_ok_iff` (`Consensus/Proofs/Transition/Payload.lean`) states the shared check of an envelope against its block and bid.
+
 - In Lean, `funding_block_gloas` and `funding_block_extra_gloas` (`Consensus/Proofs/DirectSafety/FundingBlock.lean`) state that a block from Gloas raises the funded stake plus the deposit carry by at most the funding credits of its replay.
   The payload of the parent runs first, and its switches only lower balances (`consolidationRequest_balance`, new and public, formerly a private lemma of `IntervalBounds.lean`).
   `funding_block_events_gloas` (`IntervalFunding.lean`) states that the deposit events of such a block carry no credit.
@@ -2195,6 +2200,9 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
+  The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
+  `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.
 - In Lean, `Preset.upgradeExitRewards` (`Consensus/Proofs/Transition/Totality/ReservePotential.lean`) is removed, and `Preset.reserveStart` no longer adds it.
   From spec 0c2ecc651 the attesting set starts at the upgrade epoch, so the epoch before the upgrade pays no flag reward after it.
   `Preset.reserveAllowance` reads `capMaxAt preset .pq` in its booking and chained terms, and the pending lift and the chain rise read `withdrawalMaxEffectiveBalance`, so the potential and its start bound are larger from spec d296c473b.

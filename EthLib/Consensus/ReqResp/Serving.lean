@@ -4,6 +4,7 @@ public import EthLib.Consensus.Accessors
 public import EthLib.Consensus.ForkSchedule
 public import EthLib.Consensus.ReqResp.Validity
 public import EthLib.Consensus.Transition.Basic
+public import EthLib.Consensus.Transition.Payload
 public import EthLib.Consensus.Xmss
 
 /-!
@@ -20,6 +21,10 @@ It must hold the blocks of the recent epochs of block requests, and those from i
 A node that starts from a checkpoint backfills the blocks before it, down from the anchor block.
 
 Each backfilled block is the parent of the block after it, and carries its proposer's signature.
+
+A node that backfills their envelopes checks each against its block and the block after it.
+
+It checks the signature of an envelope only when it knows the key of the signer.
 
 From Fulu, the status of a node gives the earliest slot that it serves.
 -/
@@ -143,6 +148,121 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
   unless valid do
     throw (.invalidSignature block.root)
   return block
+
+/-! ## Backfill of envelopes -/
+
+/-- Why a backfilled envelope is rejected. -/
+inductive BackfillEnvelopeError where
+  /-- A root or a list of requests cannot be computed. -/
+  | ssz (error : Err)
+  /-- The signer of the envelope has no entry in its registry. -/
+  | accessor (error : AccessorError)
+  /-- The block after the block of the envelope does not name its block hash as the parent hash.
+
+  The error gives the parent hash of that block, then the block hash of the payload. -/
+  | notCanonicalChild (parentBlockHash blockHash : Hash32)
+  /-- The envelope disagrees with its block or the bid of its block. -/
+  | mismatch (error : TransitionError)
+  /-- The execution layer rejects the block hash of the payload. -/
+  | invalidBlockHash (blockHash : Hash32)
+  /-- The signature of the envelope does not verify.
+
+  The error gives the builder of the envelope, then the root of its block. -/
+  | invalidSignature (builder : BuilderIndex) (blockRoot : Root)
+  deriving Repr
+
+/-- Gloas `verify_backfilled_execution_payload_envelope`.
+
+The envelope of a block is checked against that block and its child in the canonical chain.
+
+The child names the block hash of the payload as its parent hash.
+
+The envelope agrees with the block and with the bid of the block.
+
+The execution layer accepts the block hash of the payload. -/
+def verifyBackfilledExecutionPayloadEnvelope {nextFork : Base.Fork} (gloas : .glamsterdam ≤ fork)
+    (nextGloas : .glamsterdam ≤ nextFork) (block : BeaconBlock preset fork)
+    (nextBlock : BeaconBlock preset nextFork) (envelope : ExecutionPayloadEnvelope preset fork)
+    (engine : ExecutionEngine preset fork) : Except BackfillEnvelopeError Unit := do
+  -- The child of the block in the canonical chain builds on the payload of the envelope.
+  let nextBid := (nextBlock.body.signedExecutionPayloadBid nextGloas).message
+  ensure (nextBid.parentBlockHash = envelope.payload.blockHash)
+    (.notCanonicalChild nextBid.parentBlockHash envelope.payload.blockHash)
+  -- The envelope agrees with its block and the bid of that block.
+  let bid := (block.body.signedExecutionPayloadBid gloas).message
+  let blockRoot ← (SszType.hashTreeRoot block).mapError .ssz
+  (executionPayloadEnvelopeMatchesBlock gloas envelope blockRoot block.slot block.parentRoot
+    bid.parentBlockHash bid).mapError .mismatch
+  -- The execution layer accepts the block hash of the payload.
+  let requests ← (getExecutionRequestsList envelope.executionRequests).mapError .ssz
+  ensure (engine.isValidBlockHash envelope.payload (fun _ => envelope.parentBeaconBlockRoot)
+    (fun _ => requests) = true) (.invalidBlockHash envelope.payload.blockHash)
+
+/-- Gloas `is_original_builder`.
+
+It holds when the builder at the index in the state already held that index at the slot.
+
+An index past the registry is not an original builder. -/
+def isOriginalBuilder (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (builderIndex : BuilderIndex) (slot : Slot) : Bool :=
+  match (state.builders gloas).data[builderIndex.toNat]? with
+  | some builder => decide (builder.depositEpoch < computeEpochAtSlot preset slot)
+  | none => false
+
+/-- Gloas `verify_backfilled_execution_payload_envelope_signature`, with the PQ override.
+
+The state is any state at or after the block, so the fork of the block is at most its fork. -/
+def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (config : Config)
+    (checks : SignatureChecks) (state : BeaconState preset fork) (later : blockFork ≤ fork)
+    (gloas : .glamsterdam ≤ blockFork) (block : BeaconBlock preset blockFork)
+    (signed : SignedExecutionPayloadEnvelope preset blockFork) :
+    Except BackfillEnvelopeError Unit := do
+  let envelope := signed.message
+  let stateGloas : .glamsterdam ≤ fork := Nat.le_trans gloas later
+  -- A signer whose key the state does not know is not checked.
+  --
+  -- A self-build is signed by the proposer.
+  --
+  -- Any other envelope is signed by its builder, known when it already held its index.
+  let invalid :=
+    BackfillEnvelopeError.invalidSignature envelope.builderIndex envelope.beaconBlockRoot
+  let original := isOriginalBuilder state stateGloas envelope.builderIndex block.slot
+  -- The domain is that of builders at the fork version of the epoch of the block.
+  let domain : Except BackfillEnvelopeError Domain := (computeDomain config DOMAIN_BEACON_BUILDER
+    (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+    state.genesisValidatorsRoot).mapError .ssz
+  if pq : .pq ≤ fork then
+    -- [New in PQ] A block before the fork has a BLS signature, and the state holds no BLS key.
+    --
+    -- So it is not checked.
+    if computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH then return
+    let heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+    let key? : Option XMSSPubkey ←
+      if envelope.builderIndex = BUILDER_INDEX_SELF_BUILD then
+        pure (some (getValidatorXmssPubkey state heze block.proposerIndex))
+      else if original then
+        (getBuilderXmssPubkey state heze envelope.builderIndex).mapError .accessor |>.map some
+      else pure none
+    let some key := key? | return
+    let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
+    -- A block from the fork has an XMSS signature, so one of an earlier fork has none to check.
+    let valid := if xmss : .pq ≤ blockFork then
+      checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature xmss)
+      else false
+    unless valid do throw invalid
+  else
+    let key? : Option Cryptography.Bls.BLSPubkey ←
+      if envelope.builderIndex = BUILDER_INDEX_SELF_BUILD then
+        (getValidator state block.proposerIndex).mapError .accessor |>.map (some ·.pubkey)
+      else if original then
+        (getBuilder state stateGloas envelope.builderIndex).mapError .accessor
+          |>.map (some ·.pubkey)
+      else pure none
+    let some key := key? | return
+    let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
+    let before : blockFork < .pq := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq)
+    unless checks.verify key (packBytes signingRoot) (signed.signature before) = true do
+      throw invalid
 
 /-- The backfill of blocks, newest first, below a block with a parent root and a slot.
 

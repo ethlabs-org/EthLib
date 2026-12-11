@@ -113,9 +113,43 @@ def ExecutionPayloadEnvelope.newPayloadRequest (envelope : ExecutionPayloadEnvel
   parentBeaconBlockRoot _ := envelope.parentBeaconBlockRoot
   executionRequests _ := envelope.executionRequests
 
+/-- Gloas `execution_payload_envelope_matches_block`.
+
+The live check of an envelope and the backfill of an envelope both run it.
+
+It checks the fields in this order, so the first mismatch is the error. -/
+def executionPayloadEnvelopeMatchesBlock (gloas : .glamsterdam ≤ fork)
+    (envelope : ExecutionPayloadEnvelope preset fork) (blockRoot : Root) (slot : Slot)
+    (parentRoot : Root) (parentHash : Hash32) (bid : ExecutionPayloadBid preset fork) :
+    Except TransitionError Unit := do
+  let payload := envelope.payload
+  ensure (envelope.builderIndex = bid.builderIndex)
+    (.envelopeWrongBuilder envelope.builderIndex bid.builderIndex)
+  ensure (payload.gasLimit = bid.gasLimit) (.wrongPayloadGasLimit payload.gasLimit bid.gasLimit)
+  ensure (payload.slotNumber gloas = slot) (.wrongPayloadSlot (payload.slotNumber gloas) slot)
+  ensure (envelope.beaconBlockRoot = blockRoot)
+    (.envelopeWrongBlockRoot envelope.beaconBlockRoot blockRoot)
+  ensure (envelope.parentBeaconBlockRoot = parentRoot)
+    (.envelopeWrongParentRoot envelope.parentBeaconBlockRoot parentRoot)
+  ensure (payload.prevRandao = bid.prevRandao)
+    (.wrongPayloadRandao payload.prevRandao bid.prevRandao)
+  ensure (payload.blockHash = bid.blockHash)
+    (.wrongPayloadBlockHash payload.blockHash bid.blockHash)
+  ensure (payload.parentHash = parentHash)
+    (.wrongPayloadParentHash payload.parentHash parentHash)
+  let requestsRoot ← liftSsz (hashTreeRoot envelope.executionRequests)
+  ensure (requestsRoot = bid.executionRequestsRoot)
+    (.wrongPayloadRequestsRoot requestsRoot bid.executionRequestsRoot)
+
 /-- From Gloas: check an envelope against the state after its block.
 
 [EIP-7732] makes this a pure check: the beacon state changes only at the next block.
+
+The checks run in the order of the specification.
+
+First the fields of the envelope, then the timestamp and the withdrawals.
+
+Then the signature, and last the execution layer.
 
 [EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
 -/
@@ -125,36 +159,13 @@ def verifyExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)
     Except TransitionError Unit := do
   let envelope := signed.message
   let payload := envelope.payload
-  -- The signature of its signer verifies.
-  let signatureValid ← verifyExecutionPayloadEnvelopeSignature config checks state gloas signed
-  ensure (signatureValid = true)
-    (.invalidEnvelopeSignature envelope.builderIndex envelope.beaconBlockRoot)
   -- It names the latest block, whose header takes the root of the state as its state root.
   let stateRoot ← liftSsz (hashTreeRoot state)
   let blockRoot ← liftSsz (hashTreeRoot { state.latestBlockHeader with stateRoot })
-  ensure (envelope.beaconBlockRoot = blockRoot)
-    (.envelopeWrongBlockRoot envelope.beaconBlockRoot blockRoot)
-  -- It names the parent of that block.
-  ensure (envelope.parentBeaconBlockRoot = state.latestBlockHeader.parentRoot)
-    (.envelopeWrongParentRoot envelope.parentBeaconBlockRoot state.latestBlockHeader.parentRoot)
-  -- It agrees with the bid of that block on the builder, the RANDAO mix and the gas limit.
   let bid := state.latestExecutionPayloadBid gloas
-  ensure (envelope.builderIndex = bid.builderIndex)
-    (.envelopeWrongBuilder envelope.builderIndex bid.builderIndex)
-  ensure (payload.prevRandao = bid.prevRandao)
-    (.wrongPayloadRandao payload.prevRandao bid.prevRandao)
-  ensure (payload.gasLimit = bid.gasLimit) (.wrongPayloadGasLimit payload.gasLimit bid.gasLimit)
-  -- It agrees on the block hash and on the root of the requests.
-  ensure (payload.blockHash = bid.blockHash)
-    (.wrongPayloadBlockHash payload.blockHash bid.blockHash)
-  let requestsRoot ← liftSsz (hashTreeRoot envelope.executionRequests)
-  ensure (requestsRoot = bid.executionRequestsRoot)
-    (.wrongPayloadRequestsRoot requestsRoot bid.executionRequestsRoot)
-  -- The payload is for the slot of the state, and extends the latest block hash.
-  ensure (payload.slotNumber gloas = state.slot)
-    (.wrongPayloadSlot (payload.slotNumber gloas) state.slot)
-  ensure (payload.parentHash = state.latestBlockHash gloas)
-    (.wrongPayloadParentHash payload.parentHash (state.latestBlockHash gloas))
+  -- It matches that block and its bid.
+  executionPayloadEnvelopeMatchesBlock gloas envelope blockRoot state.slot
+    state.latestBlockHeader.parentRoot (state.latestBlockHash gloas) bid
   -- Its timestamp is the time of the slot.
   let time ← liftAccessor (liftArith (computeTimeAtSlot config state.genesisTime state.slot))
   ensure (payload.timestamp = time) (.wrongPayloadTimestamp payload.timestamp time)
@@ -166,6 +177,12 @@ def verifyExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)
   let expected := (state.payloadExpectedWithdrawals gloas).data
   ensure (withdrawalsRoot = expectedRoot)
     (.wrongWithdrawals (firstDifference carried expected) carried.size expected.size)
+  -- The signature of its signer verifies.
+  --
+  -- The specification checks it after the withdrawals, so any other mismatch is reported first.
+  let signatureValid ← verifyExecutionPayloadEnvelopeSignature config checks state gloas signed
+  ensure (signatureValid = true)
+    (.invalidEnvelopeSignature envelope.builderIndex envelope.beaconBlockRoot)
   -- The versioned hashes come from the commitments of the bid.
   --
   -- A request holds at most `MAX_BLOB_COMMITMENTS_PER_BLOCK` of them.

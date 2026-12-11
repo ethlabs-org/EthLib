@@ -69,6 +69,47 @@ The [statement form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 `processBuilderDepositRequest_of_binding_mismatch` leaves the entire state unchanged.
 The exact known-key and new-key balance laws before PQ retain their conclusions and take the pre-PQ bound.
 
+## Envelope backfill checks the block, the child and the signer
+
+Upstream consensus-specs #5771, read at `1747ff569` (integrator rulings r1077 and r1079), adds the backfill of execution payload envelopes.
+The spec pin of this file does not move.
+Cross-family (GPT) review pending.
+
+`executionPayloadEnvelopeMatchesBlock` is the shared check of an envelope against its block and bid.
+The live check and the backfill both use it.
+`verifyBackfilledExecutionPayloadEnvelope` adds the canonical-child commitment: the next block names the block hash of the payload as its parent hash.
+It also asks the execution layer for the block hash of the payload.
+`verifyBackfilledExecutionPayloadEnvelope_ok_iff` states these three checks.
+
+`verifyBackfilledExecutionPayloadEnvelopeSignature` checks a signature only when the key of the signer is known.
+The signer of a self-build is the proposer of the block.
+Any other signer is known only if `isOriginalBuilder` holds: the registry holds the index, with a deposit epoch below the epoch of the block.
+Otherwise the envelope is stored as received.
+`..._of_unknown` states this at every fork.
+Before PQ the key is the BLS key of the state, and `..._ok_iff_of_not_pq` and `..._of_signer_error` state that case.
+`..._ok_iff_of_pq` states the PQ override.
+A block before `PQ_FORK_EPOCH` returns without a check (`..._of_before_pq`), because the state holds no BLS key for it.
+A block from `PQ_FORK_EPOCH` is checked with `xmss_verify` against the XMSS key of the state.
+No branch checks a pre-PQ envelope against a migrated XMSS key.
+`backfillBlock_ok` is a theorem of blocks and does not change.
+
+**Changed error priority, no changed statement.**
+`verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the accepted envelopes are the same.
+Spec `1747ff569` moves the signature check after the timestamp and the withdrawals.
+It checks the fields in the order of the matcher: builder, gas limit, slot, block root, parent root, RANDAO, block hash, parent hash, requests root.
+The Lean check now follows that order.
+An envelope with a wrong builder and a wrong beacon block root used to fail with `envelopeWrongBlockRoot`, and now fails with `envelopeWrongBuilder`.
+An envelope with an unregistered builder index and a wrong beacon block root used to fail with the accessor error of the signature check.
+It now fails with `envelopeWrongBlockRoot`.
+The reason is that Lean mirrors the order of the assertions in the spec.
+Only the first error of a rejected envelope differs.
+
+**Keys of the PQ branch.**
+The PQ branch reads the Heze-registration readers `getValidatorXmssPubkey` and `getBuilderXmssPubkey`, as `verifyExecutionPayloadEnvelopeSignature` does.
+Spec `1747ff569` reads `state.validators[i].pubkey` and `state.builders[i].pubkey`.
+The statements name the readers, so the key-model landing changes the reader and not the statements.
+An original builder with no registration reads the zero key, so its envelope fails the check.
+
 ## Stored PQ caps can only raise the Electra maximum
 
 Spec `30c8fc45e` accepts PQ compounding caps from 2,048 through 8,192 ETH.
