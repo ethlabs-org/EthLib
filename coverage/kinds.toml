@@ -17,6 +17,8 @@ models = [
   "EthLib.Consensus.Proofs.ForkChoiceNetworkModel",
   # Keccak-f[1600] over bit vectors, and ChaCha20-Poly1305 as RFC 8439 writes it.
   "EthLib.Cryptography.Proofs.Models",
+  # The grammar of JSON as RFC 8259 writes it.
+  "EthLib.Base.Proofs.Models",
 ]
 
 refinement = [
@@ -58,4 +60,6 @@ refinement = [
   "EthLib.Cryptography.Proofs.Exports.Keccak",
   # ChaCha20-Poly1305 of the specification against the model of RFC 8439.
   "EthLib.Cryptography.Proofs.ChaCha20Poly1305.Rfc8439",
+  # The JSON reader of the specification against the model of RFC 8259.
+  "EthLib.Base.Proofs.Json.Rfc8259",
 ]

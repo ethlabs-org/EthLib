@@ -9,6 +9,14 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Base.Json.jsonText_of_read` (new, `Base/Proofs/Json/Rfc8259.lean`) shows that a value that the JSON reader returns for a text is the value that a model of the grammar of RFC 8259 §§2 to 7 gives that text (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  So the reader returns a value for no text outside that grammar; no theorem shows that it returns one for every text of the model.
+  `Base.Models.Rfc8259.JsonText` (new, `Base/Proofs/Models/Rfc8259.lean`) is that model, with `Json`, `Value`, `Values`, `Members`, `Number` and `Chars`: it imports nothing from the reader, and it has no lone surrogate escape, which the grammar of §7 admits.
+  `Base.Json.Value.toModel` (new, same file as the first) reads a value of the reader as a value of the model.
+  `Base.Json.exists_number_of_number_eq_some` (new, same file) shows that a number that the number reader returns is a number of the model, with the mantissa and the exponent that its digits write.
+  `Base.Json.unescapes_iff_chars` (new, same file) shows that `Unescapes`, the relation of `string_eq_some_iff`, is the string rule of the model; `Base.Json.ws_iff` and `Base.Json.ws_takeWhile` (new, same file) relate the whitespace of the reader and of the model.
+  No existing statement changes.
+
 - In Lean, `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) show that each peer's Noise XX transport succeeds after message 3 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Their keys are the two HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
   The remote ephemeral key in them is the first 32 bytes of message 2 for the initiator and of message 1 for the responder.
