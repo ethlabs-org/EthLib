@@ -2655,6 +2655,10 @@ Cross-family review pending.
 - **A3 (`PqRing.AccountableSafety`, the form of #14/7610743055).** `branch₁ : KChain x s₁.beacon L₀ L₁`, `branch₂ : KChain x s₂.beacon L₀ L₂` and `exited : LegacyExited L₀ F x` replace `Exited F x`; the key conjunct `(keyOf x i).isSome` becomes `(keyOf x i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i`.
   A common signer is active at `e₁ ≥ F`, so K0 holds it off `L₁`, and `KChain.legacy_lt_size_iff` gives the same on the second branch, since it is in the registry of `X`.
   `keyOf_eq_of_lt_size` takes the sets; `accountable_safety_next` and `no_conflict_of_byzantine` take no `KChain` since r1023.
+- **The reader-facing headline is `accountable_safety_from_upgrade` (r1116).** Readers take it, not the generic A3.
+  It takes `ok : upgradeToPqRing config rc pre = .ok r`, `merge : mergeConsolidationRegistrations pre = .ok merged` and branches `KChain r.beacon sᵢ.beacon (upgradeLegacy merged) Lᵢ`, discharges `LegacyExited` with `upgradeToPqRing_exited`, and concludes A3's conclusion at `X = r.beacon`, `L₀ = upgradeLegacy merged` and `F = get_current_epoch(pre)`.
+  `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies such a `merged`, and the merge is a function, so it is unique; the same holds for `upgrade_legacy_not_active`.
+  A3's other premises, `late`, `inX` and `conflict`, are unchanged, read at `X = r.beacon`.
 - **Builders.** The upgrade also gives every unregistered builder a derived key and exits it (pq/fork.md `compute_builders`); K0 has no analogue for legacy builders.
 
 ## Ring: accountable safety counts the core only

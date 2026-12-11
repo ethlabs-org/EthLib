@@ -495,7 +495,12 @@ That holds on a PQ segment from the upgrade, from `L₀ = upgradeLegacy merged`.
 
 `L₀` is the merged Heze state's, and each step fixes the set after it (`legacyNext`).
 
-So no caller chooses the legacy set. -/
+So no caller chooses the legacy set.
+
+The premise `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies such a `merged`.
+
+The merge is a function, so that `merged` is unique.
+-/
 theorem upgrade_legacy_not_active {config : Config} {rc : RingConfig}
     {pre merged : BeaconState preset .hegota} {r : RingState preset} {s : BeaconState preset .pq}
     {L : ValidatorIndex → Prop} (ok : upgradeToPqRing config rc pre = .ok r)
