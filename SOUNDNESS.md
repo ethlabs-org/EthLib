@@ -6866,7 +6866,7 @@ Each block step of the chain after `x` must also be validated with no upgrade du
 `accountable_safety_slack_of_run` (same file) takes a chain that starts at `x`, a run from `x` to its last state and `ChainRootsDistinct`, and discharges that premise by `Run.exists_prefix_of_chainSteps`.
 It needs no premise that the blocks of the chain are validated: under the assumption, each state of the window is a state of the run.
 The part of the run premise that stays assumed is `ChainRootsDistinct`, a modelling assumption that no theorem derives.
-It assumes the bounds on the churns, the charges and the rise of each prefix of the run that ends at a weight state, since `Run.exists_prefix_of_chainSteps` gives such a prefix but does not say which.
+It assumes the bounds on the churns, the charges and the rise of each prefix of the run that ends at the state of a weight, since `Run.exists_prefix_of_chainSteps` gives such a prefix but does not say which.
 For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so the bound counts that stake twice more.
 
 `accountable_safety_dynamic` (`AccountableSafety.lean`) is Gasper Theorem 8.3.
