@@ -29,7 +29,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-- A beacon committee holds the gap between the bounds of its place among those of the epoch.
 
 Its place counts the committees of the earlier slots of the epoch, then its index. -/
-private theorem size_of_getBeaconCommittee {fork : Base.Fork} {state : BeaconState preset fork}
+theorem size_of_getBeaconCommittee {fork : Base.Fork} {state : BeaconState preset fork}
     {slot : Slot} {index : CommitteeIndex} {committee : Array ValidatorIndex}
     (computed : getBeaconCommittee state slot index = .ok committee) :
     committee.size =

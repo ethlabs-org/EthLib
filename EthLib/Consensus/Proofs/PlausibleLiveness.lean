@@ -164,6 +164,137 @@ theorem committees_of_size_le {fork : Base.Fork} (state : BeaconState preset for
   rw [← epochEq]
   exact getBeaconCommittees_exists seedRoom lookahead few room parameters.slots
 
+/-- The bounds on the preset under which a count of active validators bounds each committee. -/
+structure Preset.CommitteeSizesFit (preset : Preset) : Prop where
+  /-- An epoch has a slot. -/
+  slots : 0 < preset.SLOTS_PER_EPOCH.toNat
+  /-- The target size of a committee is positive. -/
+  target : 0 < preset.TARGET_COMMITTEE_SIZE.toNat
+  /-- Twice the target size of a committee is at most the largest size. -/
+  twice : 2 * preset.TARGET_COMMITTEE_SIZE.toNat ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat
+  /-- The slots of an epoch, times the most committees of a slot and their largest size, fit. -/
+  room : preset.SLOTS_PER_EPOCH.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat *
+    preset.MAX_VALIDATORS_PER_COMMITTEE.toNat < 2 ^ 64
+
+/-- The committee sizes of mainnet fit. -/
+theorem Preset.committeeSizesFit_mainnet : Preset.mainnet.CommitteeSizesFit := by
+  constructor <;> decide
+
+/-- The committee sizes of minimal fit. -/
+theorem Preset.committeeSizesFit_minimal : Preset.minimal.CommitteeSizesFit := by
+  constructor <;> decide
+
+/-- One of `count` parts of a range of `size` positions holds at most `size / count`, rounded up.
+
+The part `index` spans `floor(size * index / count)` up to `floor(size * (index + 1) / count)`. -/
+private theorem part_le {size index count : Nat} (positive : 0 < count) :
+    size * (index + 1) / count - size * index / count ≤ (size + count - 1) / count := by
+  -- The upper bound adds `size` to the lower one, whose remainder is below `count`.
+  have split : size * (index + 1) = count * (size * index / count) +
+      (size * index % count + size) := by
+    rw [Nat.mul_succ, ← Nat.add_assoc, Nat.div_add_mod]
+  have remainder := Nat.mod_lt (size * index) positive
+  rw [split, Nat.mul_add_div positive]
+  have := Nat.div_le_div_right (c := count)
+    (show size * index % count + size ≤ size + count - 1 by omega)
+  omega
+
+/-- At most the slots of an epoch times the most committees and their largest size fill them.
+
+That count of active validators is at most the committees of the epoch times the largest size. -/
+private theorem active_le_committees_mul (fit : preset.CommitteeSizesFit) {active : Nat}
+    (few : active ≤ preset.SLOTS_PER_EPOCH.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat *
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat) :
+    active ≤ (committeeCountOf preset active.toUInt64).toNat * preset.SLOTS_PER_EPOCH.toNat *
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
+  have small : active < 2 ^ 64 := Nat.lt_of_le_of_lt few fit.room
+  -- Let `q = floor(floor(n / SLOTS_PER_EPOCH) / TARGET_COMMITTEE_SIZE)`.
+  have quotient : (active.toUInt64 / preset.SLOTS_PER_EPOCH / preset.TARGET_COMMITTEE_SIZE).toNat =
+      active / preset.SLOTS_PER_EPOCH.toNat / preset.TARGET_COMMITTEE_SIZE.toNat := by
+    simp [UInt64.toNat_div, Nat.toNat_toUInt64, Nat.mod_eq_of_lt small]
+  have count : (committeeCountOf preset active.toUInt64).toNat =
+      max 1 (min preset.MAX_COMMITTEES_PER_SLOT.toNat
+        (active / preset.SLOTS_PER_EPOCH.toNat / preset.TARGET_COMMITTEE_SIZE.toNat)) := by
+    simp only [committeeCountOf, UInt64.toNat_max, UInt64.toNat_min, quotient]
+    rfl
+  rw [count]
+  -- The count is below `q + 1` committees of the target size in each slot.
+  have below : active < (active / preset.SLOTS_PER_EPOCH.toNat /
+      preset.TARGET_COMMITTEE_SIZE.toNat + 1) * preset.TARGET_COMMITTEE_SIZE.toNat *
+        preset.SLOTS_PER_EPOCH.toNat := by
+    have slot := Nat.lt_mul_div_succ active fit.slots
+    have target := Nat.lt_mul_div_succ (active / preset.SLOTS_PER_EPOCH.toNat) fit.target
+    have : active / preset.SLOTS_PER_EPOCH.toNat + 1 ≤
+        preset.TARGET_COMMITTEE_SIZE.toNat * (active / preset.SLOTS_PER_EPOCH.toNat /
+          preset.TARGET_COMMITTEE_SIZE.toNat + 1) := target
+    calc active < preset.SLOTS_PER_EPOCH.toNat * (active / preset.SLOTS_PER_EPOCH.toNat + 1) :=
+          slot
+      _ ≤ preset.SLOTS_PER_EPOCH.toNat * (preset.TARGET_COMMITTEE_SIZE.toNat *
+          (active / preset.SLOTS_PER_EPOCH.toNat / preset.TARGET_COMMITTEE_SIZE.toNat + 1)) :=
+          Nat.mul_le_mul_left _ this
+      _ = _ := by rw [Nat.mul_comm, Nat.mul_comm preset.TARGET_COMMITTEE_SIZE.toNat]
+  generalize active / preset.SLOTS_PER_EPOCH.toNat / preset.TARGET_COMMITTEE_SIZE.toNat = q
+    at below
+  have twice := fit.twice
+  rcases Nat.lt_or_ge q preset.MAX_COMMITTEES_PER_SLOT.toNat with fewer | capped
+  · rcases Nat.eq_zero_or_pos q with zero | positive
+    -- With no full committee of the target size, one committee of each slot holds them all.
+    · subst zero
+      rw [show max 1 (min preset.MAX_COMMITTEES_PER_SLOT.toNat 0) = 1 by simp]
+      calc active ≤ preset.TARGET_COMMITTEE_SIZE.toNat * preset.SLOTS_PER_EPOCH.toNat := by
+            simpa using Nat.le_of_lt below
+        _ ≤ 1 * preset.SLOTS_PER_EPOCH.toNat * preset.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
+            rw [Nat.one_mul, Nat.mul_comm]
+            exact Nat.mul_le_mul_left _ (by omega)
+    -- Otherwise each of the `q` committees of a slot holds less than twice the target size.
+    · rw [show max 1 (min preset.MAX_COMMITTEES_PER_SLOT.toNat q) = q by omega]
+      calc active ≤ (q + 1) * preset.TARGET_COMMITTEE_SIZE.toNat * preset.SLOTS_PER_EPOCH.toNat :=
+            Nat.le_of_lt below
+        _ ≤ q * (2 * preset.TARGET_COMMITTEE_SIZE.toNat) * preset.SLOTS_PER_EPOCH.toNat := by
+            apply Nat.mul_le_mul_right
+            rw [Nat.mul_comm 2, ← Nat.mul_assoc, Nat.mul_two (q * _), Nat.add_mul, Nat.one_mul]
+            exact Nat.add_le_add_left (Nat.le_mul_of_pos_left _ positive) _
+        _ ≤ q * preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.SLOTS_PER_EPOCH.toNat :=
+            Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ twice)
+        _ = _ := by rw [Nat.mul_right_comm]
+  -- At the most committees of a slot, the assumption on the count bounds them directly.
+  · rcases Nat.eq_zero_or_pos preset.MAX_COMMITTEES_PER_SLOT.toNat with zero | positive
+    · rw [zero, Nat.mul_zero, Nat.zero_mul] at few
+      omega
+    · rw [show max 1 (min preset.MAX_COMMITTEES_PER_SLOT.toNat q) =
+        preset.MAX_COMMITTEES_PER_SLOT.toNat by omega]
+      calc active ≤ _ := few
+        _ = _ := by rw [Nat.mul_comm preset.SLOTS_PER_EPOCH.toNat]
+
+/-- A committee of an epoch has at most the largest size, when few validators are active in it.
+
+Few means at most the slots of an epoch times the most committees of a slot and their largest size.
+
+It needs bounds on the preset, which mainnet and minimal meet. -/
+theorem size_le_of_getBeaconCommittee {fork : Base.Fork} {state : BeaconState preset fork}
+    -- Assume the preset meets the committee size bounds.
+    (fit : preset.CommitteeSizesFit) {slot : Slot} {index : CommitteeIndex}
+    -- Assume few validators are active in the epoch of the slot.
+    (few : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length ≤
+      preset.SLOTS_PER_EPOCH.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat *
+        preset.MAX_VALIDATORS_PER_COMMITTEE.toNat)
+    {committee : Array ValidatorIndex} (computed : getBeaconCommittee state slot index = .ok committee) :
+    committee.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
+  rw [size_of_getBeaconCommittee computed]
+  have filled := active_le_committees_mul fit few
+  simp only [getCommitteeCountPerSlot]
+  generalize (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length = active
+    at filled ⊢
+  -- A slot has at least one committee.
+  have perSlot : 1 ≤ (committeeCountOf preset active.toUInt64).toNat := by
+    simp only [committeeCountOf, UInt64.toNat_max]
+    exact Nat.le_max_left _ _
+  generalize (committeeCountOf preset active.toUInt64).toNat = perSlot at perSlot filled ⊢
+  have positive : 0 < perSlot * preset.SLOTS_PER_EPOCH.toNat := Nat.mul_pos perSlot fit.slots
+  -- The committee is one of the parts of the epoch, at most the count over them rounded up.
+  refine Nat.le_trans (part_le positive) ((Nat.div_le_iff_le_mul_add_pred positive).mpr ?_)
+  omega
+
 /-- The conditions on a state of the continuation other than its committees, before Gloas. -/
 structure ContinuationSteps (config : Config) (honest : Finset ValidatorIndex)
     (payloadVote : Slot → UInt64)
