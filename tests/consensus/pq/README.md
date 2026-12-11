@@ -149,3 +149,92 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 Copy `$REF/minimal/pq/{operations,epoch_processing,fork}` under `minimal/pq/`.
 The XMSS signatures come from the specification's own leanXMSS library, with the test key `privkeys[0]`.
 The generator does not import EthLib.
+
+## The request handler reference tests
+
+`generator/request_vectors.py` writes the reference tests of the seven request handlers of PQ.
+The handlers are `validator_preregistration_request`, `builder_preregistration_request`, `voluntary_exit_request`, `withdrawal_request`, `consolidation_request`, `builder_deposit_request` and `builder_exit_request`.
+This directory does not hold the output of the script, and `lake exe known-answers` does not run these cases.
+
+Each case is the output of one test that runs on the executable specification with `--reftests`.
+It holds the state before the request in `pre.ssz_snappy`, the request in `<handler>.ssz_snappy` and the state after it in `post.ssz_snappy`.
+It also holds the `config.yaml` and the `manifest.yaml` of the test.
+A request that a handler refuses leaves the state unchanged, so every case has a post state.
+
+- Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
+- Branch: `pq-orbit`
+- Commit: `3d396fa7aa211340a13948141768e13859c0d17e`
+- leanXMSS: `py-lean-pq` `0.23.0b3`
+
+The script stops when the specification is at another commit.
+
+The script runs the modules `test_process_<handler>.py` of every fork directory of the specification, at the PQ fork.
+At this commit the specification has no such module for `builder_preregistration_request`.
+Its tests of that step are in `test/pq/block_processing/test_process_builder_deposit_request.py`, and they yield no state.
+So `generator/pq_request_vectors/block_processing/test_process_builder_preregistration_request.py` holds six tests of the step, which run inside the specification like its own tests.
+Each one builds its state with the helpers of those tests, and calls `process_builder_preregistration_request` of the specification once.
+It yields the state on both sides of the call.
+
+| Handler | Minimal | Mainnet |
+|---|---|---|
+| `validator_preregistration_request` | 5 | 1 |
+| `builder_preregistration_request` | 6 | 1 |
+| `voluntary_exit_request` | 11 | 1 |
+| `withdrawal_request` | 9 | 1 |
+| `consolidation_request` | 10 | 1 |
+| `builder_deposit_request` | 28 | 1 |
+| `builder_exit_request` | 7 | 1 |
+| Total | 76 | 7 |
+
+The mainnet cases are a slice: for each handler, the first case in name order that has a post state.
+
+Eight of the minimal cases have the path of a case that this directory holds from an earlier commit: `consolidation_request/switch_from_compounding_is_ignored` and seven `builder_deposit_request` cases.
+Their bytes differ from the cases held here.
+
+### The tests that give no case
+
+`generator/request_vectors_skipped.txt` lists 55 inherited tests that the script does not run.
+They are 28 tests of `electra/block_processing/test_process_consolidation_request.py` and 27 of `electra/block_processing/test_process_withdrawal_request.py`.
+They are the entries, in these two modules, of the inherited failing list of the finding `notes/findings/2026-12-11-pq-tests-fail-at-head.md` of `ethlabs-org/pq-orbit-swarm`.
+At this commit each one fails under PQ on the minimal preset, and gives no case.
+It fails at the assertion of `get_attesting_set` on the epoch of the stored attesting set.
+The finding gives the cause.
+The test sets the slot of the state directly, so the state never writes the attesting set of the epoch that the test reads.
+On the mainnet preset 19 of them fail in the same way, and the specification skips the other 36.
+The other tests of the two modules pass.
+On the minimal preset they give 9 of the `consolidation_request` cases and 2 of the `withdrawal_request` cases.
+
+Three tests of the builder deposit module pass and yield no state: `test_builder_preregistration_stored`, `test_builder_preregistration_refuses_taken_keys` and `test_builder_preregistration_expires`.
+The script writes no case for them.
+The run skips 14 tests on the minimal preset and 17 on the mainnet preset, each for a reason that the test states.
+The script prints each skipped test with that reason.
+
+### The check before the cases are written
+
+The script runs `generator/check_request_vectors.py` in the environment of the specification before it writes a case.
+The check does two things for each case.
+
+- It decodes the state and the request from the files of the case, and runs `process_<handler>` of the specification on them.
+  The result must be the post state of the case.
+- It calls the test of the case directly, outside the reference-test plugin.
+  The SSZ values that the test yields must be those of the files of the case.
+
+One difference stops the script, and it then writes nothing.
+
+### The commands
+
+Below, `$SPECS` is a checkout of the commit above, `$ETHLIB` the root of an EthLib checkout, and `$OUT` an empty directory.
+The specification needs uv 0.13.4 or later.
+
+```bash
+ln -s "$ETHLIB/tests/consensus/pq/generator/pq_request_vectors" \
+  "$SPECS/tests/core/pyspec/eth_consensus_specs/test/pq_request_vectors"
+make -C "$SPECS" build
+python3 "$ETHLIB/tests/consensus/pq/generator/request_vectors.py" --specs "$SPECS" --out "$OUT"
+```
+
+The script writes `$OUT/minimal`, `$OUT/mainnet` and `$OUT/SHA256SUMS`.
+`SHA256SUMS` starts with a `# Source:` line and lists the sha256 of each of the 415 files.
+Two runs give the same bytes.
+The sha256 of `SHA256SUMS` itself is `20591b896f79cc06e6e258059fffddce6d0c4fd1ccead68a2f1db95f25409b93`.
+The script also prints the count of cases of each handler, and each test that gives no case.
