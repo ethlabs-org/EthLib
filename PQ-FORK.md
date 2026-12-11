@@ -403,7 +403,7 @@ d > 4:  3 * stake(P's current core)
 The ruled term was `6 * (o + d * c) + 3 * envelope(d) + 3 * cohort`.
 It does not follow from the premise shapes that the rulings give, for two reasons.
 
-**The departures cost seven times, not three.**
+**Seven times the departures suffices after charging turnover.**
 Per index, the pin's drift at one weight `ω` is
 
 ```text
@@ -441,7 +441,7 @@ It is an arithmetic separation, not a reachable run:
 
 Here `β_X = o + d * c + U` on each branch, since the departures fund both branches' admissions.
 It refutes the ruled three times on raw `Ψ`, but it says nothing about the coefficient once the turnover pays for `K \ cur_P`.
-Recovering three times would need a premise on where the departures sit, and no such premise is proposed.
+Whether three times suffices after charging turnover is open.
 
 **The call's own turnover was not charged, and entry churn cannot bound it.**
 A receiver counts the previous core's unslashed voters (`quorumVoters`), and the core of an epoch up to `epoch(split) + 1` was written before the split.
