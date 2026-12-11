@@ -65,7 +65,7 @@ Most of these theorems are about correctness: an honest run gives the expected a
 Some of them state a security property.
 The unforgeability of BLS signatures holds for a scheme that EthLib's signing and verification compute.
 The accountable safety and the plausible liveness of Casper FFG hold for an abstract model of votes.
-Plausible liveness also holds on the beacon chain from Altair to Fulu, outside the epochs just before the Electra upgrade, under conditions on the states of the continuation.
+Plausible liveness also holds on the beacon chain from Altair, Gloas included, outside the epochs just before the Electra upgrade, under conditions on the states of the continuation.
 The evaluation binding of single KZG proofs reduces to the strong Diffie–Hellman problem.
 The binding of the batch check of KZG openings reduces to the same problem, or to a challenge that is a root of a nonzero polynomial.
 The binding of the batch check of KZG cells reduces to the bilinear variant of that problem, or to such a root.
@@ -4631,7 +4631,9 @@ The first case is the expected one on mainnet when the voters vote: they should 
 It reads the balance of the voters in the final state.
 `PlausibleLivenessLeak.lean` shows that finality can then resume, from Altair to Fulu (`finality_after_leakRun`).
 From Gloas the theorem says nothing: it applies `plausible_liveness_beacon`, whose continuation premise asks for states before Gloas.
-`plausible_liveness_beacon_fork` covers every fork, and no theorem composes the leak run with it.
+`finality_after_leakRun_fork` (same file) composes the leak run with `plausible_liveness_beacon_fork` instead, so it covers every fork from Altair.
+It takes the guard `forkGuardAt`, the margin `forkStakeMargin` in its stake premise, and the continuation conditions at every fork.
+When the window reaches Gloas it also asks that the preset keep the block roots of two epochs.
 Either some epoch of the run does not leak or raises the finalized epoch, or an honest run from its end finalizes the next epoch.
 No voter becomes slashable in that honest run.
 It assumes that the voters' stake at the end covers twice the absent bound, the margin of plausible liveness and three times `removed`.
@@ -6947,7 +6949,7 @@ The two steps may be at different forks, so the second epoch may start a new for
 Each step caches the roots of its slot before the epoch transition, which keeps the registry, the flags and the slot, and it applies the upgrades now due after it.
 When the two steps are slot steps of a run, every state in the statement is a state of that run: the vote hypotheses read the states at the last slot of each epoch, and the conclusion reads the states after the two steps.
 The epoch transition after justification, and the upgrades, keep the checkpoints and the bits.
-That form starts at Altair because plausible liveness covers Altair to Fulu; before Altair it would also need the target root to stay in the buffer of block roots.
+That form starts at Altair because plausible liveness starts at Altair; before Altair it would also need the target root to stay in the buffer of block roots.
 `plausible_liveness_beacon` derives the hypotheses of the two steps from an honest run.
 
 `quorum_of_stakeMargin` (`Consensus/Proofs/StakeMovement.lean`) moves the two-thirds hypothesis of those steps to a starting state `x`.
@@ -7128,7 +7130,11 @@ It needs the ring of RANDAO mixes to span more than the seed lookahead plus two 
 These are the facts that `not_slashableIn_union_of_fresh` and the stake margin of `quorum_without_slot_of_stakeMargin` need along the continuation.
 
 `plausible_liveness_beacon` (`Consensus/Proofs/PlausibleLiveness.lean`) is Theorem 2 of Casper FFG on the beacon chain, from Altair to Fulu.
-It stops before Gloas because its stake margin rests on the a priori drift of the stake, which is proved only before Gloas; the honest block of the gathering theorem holds from Altair, Gloas and Heze included.
+It stops before Gloas because its guard and stake margin take the a priori drift without the churns of Gloas; the honest block of the gathering theorem holds from Altair, Gloas and Heze included.
+`plausible_liveness_beacon_fork` (same file) states Theorem 2 at every fork from Altair.
+Its guard `forkGuardAt` and margin `forkStakeMargin` take the churns of Gloas when the window may reach Gloas, and its continuation conditions `ForkContinuationConditions` drop the premise that the state is before Gloas.
+From Gloas those conditions ask that the registry has at most `2^40` keys, and when the window reaches Gloas the preset must keep the block roots of two epochs.
+Its other hypotheses are those listed below.
 A run from a genesis state built from deposits reaches a state `x` of epoch `e`, past the first epoch, from Altair.
 Then a run from `x`, whose steps are honest, finalizes epoch `e + 1`, so above the current justified epoch of `x`.
 Its votes are votes of honest validators, and no honest validator is slashable among the old votes and the new ones.
@@ -7141,7 +7147,7 @@ Its hypotheses are these.
 - For `e + 1` and `e + 2`, three times the honest stake outside any set of at most one slot's share of the active validators covers twice the active stake plus the stake margin at `x`.
 - No honest validator is slashable among the old votes, and each old vote of an honest validator has a source at most the current justified epoch of `x` and a target at most `e`.
 - Every slot of `e + 1` and `e + 2` but the last of its epoch has a slot of a proposal after it in its epoch, within a gap.
-- Every honest run from `x` that applies blocks only at the slots of proposals meets the conditions of the continuation on its states up to `e + 2`: the state is before Gloas, its slot step succeeds, the active validators times the committees fit in 64 bits, the committees of each slot of its epoch have values, and at a slot of a proposal after its latest block header the proposer is honest and the state meets the conditions of its proposal.
+- Every honest run from `x` that applies blocks only at the slots of proposals meets the conditions of the continuation on its states up to `e + 2`: the state is before Gloas (at most `2^40` keys from Gloas on, in the form at every fork), its slot step succeeds, the active validators times the committees fit in 64 bits, the committees of each slot of its epoch have values, and at a slot of a proposal after its latest block header the proposer is honest and the state meets the conditions of its proposal.
 Those proposal conditions hold three assumptions: the execution layer accepts the honest payload, the deposits due have Merkle proofs to the deposit root, and the signatures of the vote of each committee by its honest members (from Electra, also of each slot) do not aggregate to the point at infinity.
 The last one implies that the secret keys of those members do not sum to zero.
 It also needs the hash of the signing root of each vote to differ from the point at infinity, a fact about one hash for each vote.

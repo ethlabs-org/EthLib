@@ -14,6 +14,7 @@ Not yet released.
   Each earlier vote of a voter needs a source at most the justified epoch at the end, and the last slot of each of the next two epochs needs an honest proposer.
   Either some epoch of the leak run does not leak or raises the finalized epoch, or an honest run from its end finalizes the next epoch and no voter becomes slashable.
   It assumes that the voters' stake at the end covers twice the absent bound, the margin of plausible liveness and three times the voters' stake in any removal.
+  `finality_after_leakRun_fork` (new, same file) states the same at every fork from Altair, Gloas included, through `plausible_liveness_beacon_fork`; when the window reaches Gloas, the preset must keep the block roots of two epochs.
   `twoThirdsMargin_of_leakRun` and `absentLow_of_leakRun` (new, `Consensus/Proofs/Transition/InactivityLeakRun.lean`) give the margin after the leak.
   `activeStake_le_of_effectiveBalance_le` (new, `InactivityLeakStake.lean`) bounds the active stake, and `Models.twoThirdsMargin_sdiff` (new, `Consensus/Proofs/Models/Stake.lean`) keeps the margin under a removal.
 
@@ -71,8 +72,6 @@ Not yet released.
   `AggregateChecksPass.checkAttestationCommittees` (new, `OnChainAggregate.lean`) gives the committee check from those checks, from Electra.
   `AggregateChecksPass.length_mul_lt` (new, same file) gives the 64-bit bound from those checks, for such a preset.
   `getCommitteeCountPerSlotChecked_of_attesterShuffle` and `length_getActiveValidatorIndices_le_of_attesterShuffle` (new, `Consensus/Proofs/Accessors.lean`) give the checked committee count and at most `2^40` active validators from a successful shuffle.
-
-  `getCommitteeCountPerSlotChecked_of_attesterShuffle` (new, `Consensus/Proofs/Accessors.lean`) gives the checked committee count from a successful shuffle.
 
 - In Lean, an accepted slashing slashes only validators that were slashable before it (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `processAttesterSlashing_slashed_or_slashable` (new, `Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) shows that a validator an accepted attester slashing leaves slashed was slashed already, or is in both attestations and was slashable at the epoch of the state before it.
