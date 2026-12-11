@@ -89,7 +89,7 @@ Each known block must sit at a later slot than its known parent.
 The validators that count, their stakes and the score come from the justified state. -/
 theorem ancestor_getHead_of_boost {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     {root : Root} {score : Gwei} (before : fork < .glamsterdam)
-    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
     (boosted : store.proposerBoostRoot = root) (nonzero : root ≠ Vector.replicate 32 0)
     (proposerScore : store.getProposerScore config = .ok score)
@@ -122,7 +122,7 @@ Each known block must sit at a later slot than its known parent.
 The validators that count, their stakes and the score come from the justified state. -/
 theorem getHead_eq_of_boost {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     {root : Root} {score : Gwei} (before : fork < .glamsterdam)
-    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
     (boosted : store.proposerBoostRoot = root) (nonzero : root ≠ Vector.replicate 32 0)
     (proposerScore : store.getProposerScore config = .ok score)
