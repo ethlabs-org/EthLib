@@ -4119,7 +4119,7 @@ Competing failures (kernel-checked, `Proofs/Gossip/AttesterSlashingFailures`):
   The reject for no indices is unreachable in the topic.
 - The four lemmas that stop at a failure before any signature is verified take no validity premise.
   `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` no longer assume `isValidIndexedAttestation … = .ok valid1` and `… = .ok valid2`: the topic returns before it calls either one.
-  Each is proved by simplifying `validateAttesterSlashing` directly, so each holds for more slashings than a statement with those two premises.
+  Each holds for more slashings than a statement with those two premises.
 
 ## The orbit v2 control reads the 144-bit wire
 
