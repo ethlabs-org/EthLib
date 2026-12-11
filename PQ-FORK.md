@@ -7,6 +7,17 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The shared next core at a split
+
+`Run.sharedNextCore_difference`: no two-branch law → two successful reads of the split state's next epoch on its branches have zero stake in their core difference, for any weights.
+The split state already holds that set, and `Run.getAttestingSet_next` preserves it until the ring overwrites it.
+The proof uses `Run.ringHolds` to derive the retention window from each read.
+Use the historical read on each branch, even if a later endpoint no longer holds the set.
+
+The [L8(ii) control](https://github.com/ethlabs-org/pq-orbit-swarm/issues/191) drops 640 members of 8,192 ETH each from the common next core.
+That omission costs 0 ETH on both branches together at depths 4 and 5, or 0% of the 4,920,000 ETH margin for a 12.3M ETH core at 80% participation.
+The law compares only the already fixed core; later updates, including branch-specific slashings, remain separate obligations of the pin.
+
 ## Effective-balance hysteresis at every fork
 
 **Status: non-GPT Lean review CLEAN; maintainer gating pending.**
