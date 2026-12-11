@@ -5,6 +5,8 @@ The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
+`DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
 ## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
 
 `quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.

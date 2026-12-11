@@ -15,6 +15,7 @@ from json_values import as_bool, as_int, as_list, as_object, as_str
 from raising import raises
 
 from .containers import FORKS
+from .ssz_bytes import split
 from .test_data_column import replacements
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "gossip"
@@ -226,6 +227,181 @@ def gossip_meta(case: Path) -> GossipMeta:
     return meta
 
 
+PRESETS = FILES.parent / "parameters" / "presets"
+
+# A container of Gloas as SSZ lays it out: each field with its size, or None when it varies.
+Layout = list[tuple[str, int | None]]
+# A message holds its signed container, so the layouts of the signed block and envelope.
+SIGNED_MESSAGE: Layout = [("message", None), ("signature", 96)]
+BLOCK: Layout = [
+    ("slot", 8),
+    ("proposer_index", 8),
+    ("parent_root", 32),
+    ("state_root", 32),
+    ("body", None),
+]
+EXECUTION_REQUESTS: Layout = [
+    ("deposits", None),
+    ("withdrawals", None),
+    ("consolidations", None),
+    ("builder_deposits", None),
+    ("builder_exits", None),
+]
+ENVELOPE: Layout = [
+    ("payload", None),
+    ("execution_requests", None),
+    ("builder_index", 8),
+    ("beacon_block_root", 32),
+    ("parent_beacon_block_root", 32),
+]
+PAYLOAD: Layout = [
+    ("parent_hash", 32),
+    ("fee_recipient", 20),
+    ("state_root", 32),
+    ("receipts_root", 32),
+    ("logs_bloom", 256),
+    ("prev_randao", 32),
+    ("block_number", 8),
+    ("gas_limit", 8),
+    ("gas_used", 8),
+    ("timestamp", 8),
+    ("extra_data", None),
+    ("base_fee_per_gas", 32),
+    ("block_hash", 32),
+    ("transactions", None),
+    ("withdrawals", None),
+    ("blob_gas_used", 8),
+    ("excess_blob_gas", 8),
+    ("block_access_list", None),
+    ("slot_number", 8),
+]
+
+
+def _preset_int(preset: str, fork: str, name: str) -> int:
+    """A constant of the vendored preset, from the file of the fork that defines it."""
+    return as_int(yaml_values.load(PRESETS / preset / f"{fork}.yaml"), name)
+
+
+def _block_body(preset: str) -> Layout:
+    """The layout of the block body of Gloas, whose sync aggregate depends on the preset."""
+    sync_aggregate = (_preset_int(preset, "altair", "SYNC_COMMITTEE_SIZE") + 7) // 8 + 96
+    return [
+        ("randao_reveal", 96),
+        ("eth1_data", 72),
+        ("graffiti", 32),
+        ("proposer_slashings", None),
+        ("attester_slashings", None),
+        ("attestations", None),
+        ("deposits", None),
+        ("voluntary_exits", None),
+        ("sync_aggregate", sync_aggregate),
+        ("bls_to_execution_changes", None),
+        ("signed_execution_payload_bid", None),
+        ("payload_attestations", None),
+        ("parent_execution_requests", None),
+    ]
+
+
+def _limited_lists(preset: str) -> dict[tuple[str, str], tuple[list[Layout], list[str], int, int]]:
+    """
+    The list that the reason of each gossip rule on a count names, by topic and reason.
+
+    An entry gives the layouts and the field names that lead from the signed message to the list.
+    It then gives the size of an element and the limit of the list.
+    Each limit is a constant of the preset, except the one on the deposits of a block.
+    Gloas sets that limit to 0, so no block within the limits holds a deposit.
+    """
+    # The payload attestation holds the participation bits of the committee, its data and a
+    # signature: 2 bytes for 16 members, 42 bytes of data and 96 bytes of signature.
+    attestation = (_preset_int(preset, "gloas", "PTC_SIZE") + 7) // 8 + 42 + 96
+    body = [BLOCK, _block_body(preset)]
+    requests = [ENVELOPE, EXECUTION_REQUESTS]
+    return {
+        # A deposit holds 33 hashes of proof, then a public key, credentials, an amount and a
+        # signature.
+        ("beacon_block", "block must not contain deposits"): (
+            body,
+            ["body", "deposits"],
+            33 * 32 + 48 + 32 + 8 + 96,
+            0,
+        ),
+        ("beacon_block", "too many payload attestations"): (
+            body,
+            ["body", "payload_attestations"],
+            attestation,
+            _preset_int(preset, "gloas", "MAX_PAYLOAD_ATTESTATIONS"),
+        ),
+        # The parent execution requests of a block hold the builder exits in their last list.
+        ("beacon_block", "too many builder exit requests"): (
+            [*body, EXECUTION_REQUESTS],
+            ["body", "parent_execution_requests", "builder_exits"],
+            20 + 48,
+            _preset_int(preset, "gloas", "MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD"),
+        ),
+        ("execution_payload", "too many withdrawal requests"): (
+            requests,
+            ["execution_requests", "withdrawals"],
+            20 + 48 + 8,
+            _preset_int(preset, "electra", "MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD"),
+        ),
+        ("execution_payload", "too many consolidation requests"): (
+            requests,
+            ["execution_requests", "consolidations"],
+            20 + 48 + 48,
+            _preset_int(preset, "electra", "MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD"),
+        ),
+        ("execution_payload", "too many builder deposit requests"): (
+            requests,
+            ["execution_requests", "builder_deposits"],
+            48 + 32 + 8 + 96,
+            _preset_int(preset, "gloas", "MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD"),
+        ),
+        ("execution_payload", "too many builder exit requests"): (
+            requests,
+            ["execution_requests", "builder_exits"],
+            20 + 48,
+            _preset_int(preset, "gloas", "MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD"),
+        ),
+        # A withdrawal holds an index, a validator index, an address and an amount.
+        ("execution_payload", "too many withdrawals"): (
+            [ENVELOPE, PAYLOAD],
+            ["payload", "withdrawals"],
+            8 + 8 + 20 + 8,
+            _preset_int(preset, "capella", "MAX_WITHDRAWALS_PER_PAYLOAD"),
+        ),
+    }
+
+
+def over_limit_error(preset: str, fork: str, case: Path, meta: GossipMeta) -> str | None:
+    """
+    The SSZ error that a Gloas case must get, when its message holds a list above its limit.
+
+    Gloas gives each of these lists a limit that SSZ checks when it decodes the message.
+    A rule of gossip says the same, and it allows a client to check it while it decodes.
+    So a message above the limit is rejected as SSZ rejects it, before any other rule runs.
+    The limit comes from the preset, and the length from the bytes of the message.
+    """
+    if fork != "gloas" or len(meta["messages"]) != 1:
+        return None
+    message = meta["messages"][0]
+    entry = _limited_lists(preset).get((meta["topic"], message.get("reason", "")))
+    if entry is None:
+        return None
+    layouts, fields, element, limit = entry
+    # Both topics send a signed container, whose message is its first field.
+    data = split(SIGNED_MESSAGE, read(case, message["message"]))["message"]
+    for layout, field in zip(layouts, fields, strict=True):
+        data = split(layout, data)[field]
+    # The elements have a fixed size, so the bytes of the list divide into whole elements.
+    assert len(data) % element == 0
+    count = len(data) // element
+    if count <= limit:
+        return None
+    # A case whose rule rejects it is the only one that can exceed a limit.
+    assert message["expected"] == "reject"
+    return f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {count}"
+
+
 def _partial_messages(case: Path, meta: GossipMeta) -> list[tuple[int, int, bytes]]:
     """
     The partial messages of a case, after the headers that the node validated before it.
@@ -324,6 +500,18 @@ def run_case(preset: str, fork: str, case: Path) -> None:
             )
             for message in meta["messages"]
         ]
+    error = over_limit_error(preset, fork, case, meta)
+    if error is not None:
+        # SSZ rejects the list above its limit before the rule of gossip runs.
+        with raises(consensus.ForkChoiceError, error):
+            consensus.gossip_validation(
+                name=preset,
+                fork=FORKS[fork],
+                topic=meta["topic"],
+                messages=messages,
+                **case_store(preset, fork, case, meta),
+            )
+        return
     outcomes = consensus.gossip_validation(
         name=preset,
         fork=FORKS[fork],

@@ -177,19 +177,66 @@ def test_unscheduled_digest(exchange: str) -> None:
     assert info.value.code == 306
 
 
+LAST_FORKS_CONFIG = {"GLOAS_FORK_EPOCH": 500000, "HEZE_FORK_EPOCH": 600000, "PQ_FORK_EPOCH": 700000}
+
+
 def test_digest_of_the_last_scheduled_fork() -> None:
     # On a chain that schedules every fork, the far future epoch has the digest of the last one.
-    config = {"GLOAS_FORK_EPOCH": 500000, "HEZE_FORK_EPOCH": 600000, "PQ_FORK_EPOCH": 700000}
+    config = LAST_FORKS_CONFIG
     heze = consensus.compute_fork_digest("mainnet", ROOT, 600000, config)
     assert consensus.fork_of_digest("mainnet", ROOT, heze, config) == (600000, "hegota")
     digest = consensus.compute_fork_digest("mainnet", ROOT, FAR_FUTURE_EPOCH, config)
     assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
-    protocol = _id("data_column_sidecars_by_root", 1)
+
+
+def test_scheduled_pq_digest_is_not_a_beacon_block_type() -> None:
+    config = LAST_FORKS_CONFIG
+    digest = consensus.compute_fork_digest("mainnet", ROOT, config["PQ_FORK_EPOCH"], config)
+    protocol = _id("beacon_blocks_by_root", 2)
     low, _ = consensus.reqresp_response_bounds("hegota", protocol)
-    for context, fork in [(heze, "hegota"), (digest, "pq")]:
-        data = _success(context, bytes(low))
-        decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
-        assert decoded == (fork, ResponseChunk(0, context, bytes(low)))
+    data = _success(digest, bytes(low))
+    with raises(ConsensusError, "message types are not specified for pq") as info:
+        consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
+    assert info.value.code == 307
+
+
+# Fulu p2p-interface.md:775–779 lists fulu.DataColumnSidecar for by-root responses from Fulu on.
+# Gloas p2p-interface.md:135–156 replaces that layout; Heze and PQ inherit the Gloas container.
+@pytest.mark.parametrize("name", ["data_column_sidecars_by_root", "data_column_sidecars_by_range"])
+@pytest.mark.parametrize(
+    ("epoch", "fork"), [(500000, "glamsterdam"), (600000, "hegota"), (FAR_FUTURE_EPOCH, "pq")]
+)
+def test_data_column_sidecar_under_the_digest_of_a_later_fork(
+    name: str, epoch: int, fork: str
+) -> None:
+    config = LAST_FORKS_CONFIG
+    context = consensus.compute_fork_digest("mainnet", ROOT, epoch, config)
+    protocol = _id(name, 1)
+    # Gloas has an index, two offsets, a slot and a block root.
+    low = 8 + 8 + 8 + 32
+    gloas_low, high = consensus.reqresp_response_bounds("glamsterdam", protocol)
+    assert gloas_low == low
+    data = _success(context, bytes(low))
+    decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
+    assert decoded == (fork, ResponseChunk(0, context, bytes(low)))
+    too_long = bytes([0]) + context + uvarint.encode(high + 1)
+    with raises(ConsensusError, f"declared length {high + 1} is above {high}") as info:
+        consensus.reqresp_decode_chunk("hegota", protocol, ROOT, too_long, config=config)
+    assert info.value.code == 2
+
+
+@pytest.mark.parametrize("name", ["data_column_sidecars_by_root", "data_column_sidecars_by_range"])
+def test_data_column_sidecar_fulu_minimum(name: str) -> None:
+    protocol = _id(name, 1)
+    context = consensus.compute_fork_digest("mainnet", ROOT, 411392)
+    # Fulu has an index, three offsets, a signed block header and a four-root proof.
+    low = 8 + 12 + 208 + 128
+    data = _success(context, bytes(low))
+    decoded = consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data)
+    assert decoded == ("fusaka", ResponseChunk(0, context, bytes(low)))
+    with raises(ConsensusError, f"declared length {low - 1} is below {low}") as info:
+        consensus.reqresp_decode_chunk("hegota", protocol, ROOT, _success(context, bytes(low - 1)))
+    assert info.value.code == 9
 
 
 def test_unknown_digest() -> None:
