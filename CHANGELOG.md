@@ -2256,8 +2256,8 @@ Not yet released.
 
 ### Changes that break callers
 - In Lean, `pinReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinCoreReserve`, which is `0` before PQ (`pinReserve_of_lt_pq`).
-  From PQ, within depth 4, it charges `6 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 9 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
-  On mainnet at depth 4 the charge is 319,488 ETH with an empty cohort.
+  From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
+  On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.
   `CallObligations` and `JustifiedPinned` read the new reserve through `pinReserve`; PQ-FORK "The PQ pin has a core term and an assembly from three named premises" gives the reasons.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …`, `exits : PinExitEnvelopeLaw …` and `balance : PinBalanceDriftWithin …`.
   Their conclusion gains the alternative `PinCoreSlashed (e := e) g limit` before `LegacyKeyCollision pre.legacyKeys`.

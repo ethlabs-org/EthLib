@@ -384,7 +384,7 @@ The depth is `d = epoch(P) + 2 - epoch(fin)`, the depth that `pinTerms` already 
 
 ```text
 d ≤ 4:  pinCoreCharge(d, cohort) + pinTurnover(P)
-        pinCoreCharge(d, cohort) = 6 * (o + d * c) + 9 * (envelope(d) + cohort)
+        pinCoreCharge(d, cohort) = 5 * (o + d * c) + 7 * (envelope(d) + cohort)
 d > 4:  3 * stake(P's current core)
 ```
 
@@ -399,10 +399,11 @@ d > 4:  3 * stake(P's current core)
 
 #### Two deviations from the ruled term
 
+**Status: revised after the GPT cross-family review of `d4477ec16` (rulings r181b on #181).**
 The ruled term was `6 * (o + d * c) + 3 * envelope(d) + 3 * cohort`.
 It does not follow from the premise shapes that the rulings give, for two reasons.
 
-**The departures cost nine times, not three.**
+**The departures cost seven times, not three.**
 Per index, the pin's drift at one weight `ω` is
 
 ```text
@@ -410,11 +411,25 @@ Per index, the pin's drift at one weight `ω` is
 ```
 
 where `cur_P` is the call's core, and `cur_C` and `prev_C` are the counted state's current and previous cores (`PinPq.quorum_le_turnover`).
-With the ledgers of both branches, `Ψ ≤ adm_B + rem_A + 2 * adm_A + 2 * rem_B` (`PinPq.turnover_le_ledgers`).
-The premises bound `adm_X` and `disp_X` each by `o + d * c + U_X`, and `rem_X` is `disp_X + U_X`.
-So `Ψ ≤ 6 * (o + d * c) + 4 * U_A + 5 * U_B ≤ 6 * (o + d * c) + 9 * (envelope + cohort)`.
+Write `K` for the split's next core, `b = o + d * c`, and `U_X` for branch `X`'s departures.
+Within depth 4 the call is two epochs after the split at most.
+When it is two epochs after, its previous core is `K`, so `pinTurnover` already pays `3 * ω(K \ cur_P)`.
+The three regions of `Ψ` then charge disjointly (`pinMembership`):
 
-Sets that meet every premise reach `6 * (o + d * c) + 9 * U` (an arithmetic separation, not a reachable run):
+```text
+cur_C \ cur_P             → K \ cur_P (turnover), or admitted on B
+cur_P \ cur_C             → admitted on A, or removed on B
+prev_C \ cur_C \ cur_P    → K \ cur_P (turnover), or admitted and removed on B
+```
+
+So `Ψ ≤ turnover + ω(adm_B) + 2 * ω(adm_A) + 2 * ω(rem_B)` (`PinPq.turnover_le_ledgers`), with no term for the call's removals.
+The premises bound `adm_X` and `disp_X` each by `b + U_X`, and `rem_B ≤ disp_B + U_B ≤ b + 2 * U_B`.
+So `Ψ ≤ turnover + 5 * b + 2 * U_A + 5 * U_B ≤ turnover + 5 * b + 7 * (envelope + cohort)`.
+It also covers the case where only the counted branch moves.
+This is a bound, not a claim that 5 or 7 is the least coefficient.
+
+Sets that meet every premise reach `6 * (o + d * c) + 9 * U` for raw `Ψ` *before* the turnover term, under the relaxed set ledger that charges the call's removals too.
+It is an arithmetic separation, not a reachable run:
 
 | Set | Stake | Cost each | Cost |
 |---|---:|---:|---:|
@@ -425,14 +440,20 @@ Sets that meet every premise reach `6 * (o + d * c) + 9 * U` (an arithmetic sepa
 | Both lose departures still in `prev_C` | `U` | 3 | `3 * U` |
 
 Here `β_X = o + d * c + U` on each branch, since the departures fund both branches' admissions.
-The total is `6 * (o + d * c) + 9 * U`, and the ruled term pays `6 * (o + d * c) + 3 * U`.
+It refutes the ruled three times on raw `Ψ`, but it says nothing about the coefficient once the turnover pays for `K \ cur_P`.
+Recovering three times would need a premise on where the departures sit, and no such premise is proposed.
 
-**The call's own turnover was not charged.**
+**The call's own turnover was not charged, and entry churn cannot bound it.**
 A receiver counts the previous core's unslashed voters (`quorumVoters`), and the core of an epoch up to `epoch(split) + 1` was written before the split.
 Take the receiver counting in the call's own state.
 The members of the previous core that the current core lacks then cost three times their stake.
-A displacement there was paid by an update before the split, which no premise bounds.
-`pinTurnover` reads them exactly at `P`.
+`pinTurnover` reads them exactly at `P`: `3 * |previous \ current| + 2 * |current \ next| + |next \ current|` of `P`'s cores.
+No law bounds it through the core update's entry churn.
+`updateCore` removes every member that is no longer a candidate, and adds its whole input balance to the opening bank and to the entry churn (`Consensus/AttestingSets.lean`, lines 193 to 209).
+So even with the split at `P`, at no distance, the previous and current cores can differ by any departures.
+Two labelled scenarios, not a typical value:
+- unchanged cores read 0;
+- one swap of equal weight, 512 ETH leaving from the previous core to the current one with the next core equal to the current, reads `3 * 512 = 1,536` ETH, 0.0312% of the 4.92M ETH margin.
 
 #### Mainnet numbers
 
@@ -442,19 +463,27 @@ At `p = 0.8` and today's 12.3M ETH of credentials it is 4,920,000 ETH.
 
 | Depth 4, before `pinTurnover` | This term | % of margin | Ruled term | % of margin |
 |---|---:|---:|---:|---:|
-| empty cohort | 319,488 ETH | 6.49% | 147,456 ETH | 3.00% |
-| 32 × 2,048 ETH cohort | 909,312 ETH | 18.48% | 344,064 ETH | 6.99% |
-| 32 × 8,192 ETH cohort | 2,678,784 ETH | 54.45% | 933,888 ETH | 18.98% |
+| empty cohort | 251,904 ETH | 5.12% | 147,456 ETH | 3.00% |
+| 32 × 2,048 ETH cohort | 710,656 ETH | 14.44% | 344,064 ETH | 6.99% |
+| 32 × 8,192 ETH cohort | 2,086,912 ETH | 42.42% | 933,888 ETH | 18.98% |
 
 `pinCoreChurn_mainnet` (512 ETH), `pinExitEnvelope_mainnet_four` (28,672 ETH), `pinCoreCharge_mainnet_four` and `pinCoreCharge_mainnet_control` check the first two rows of this term by `decide`.
 `pinCoreCharge_mainnet_control_lt_margin` checks that the control row is below the 4.92M ETH margin.
 The cohort rows are illustrations, not maxima: an adversarial cohort can make the charge exceed any margin.
 No live PQ core exists, so no mainnet cohort or turnover was read; today's near-exit validators are few.
 
+**The envelope stays.**
+Pricing departures at caps does not make it redundant.
+`PinDeparted` ranges over the split's cores and the branch's last cores, and reads the exit epoch at the last state.
+The cohort reads `P`, at the caps of `P`, while `pinPrice` is the larger of the cap at `P` and the balance at `S`.
+On the call's branch a departure is in the cohort at once.
+On the counted branch that needs the exit booked before the split, the same exit epoch on both branches, and the balance at `S` at most the cap at `P`, none of which is proved.
+A later change may charge the cohort at the larger of the two prices, if the call can bound the balance at `S`.
+
 **Where the theorem confirms nothing.**
 Below the depth guard a call meets its count only if `C0 > charge / 0.4` at 80% participation.
-At depth 4 that is 798,720 ETH with an empty cohort, 2,273,280 ETH with the 32 × 2,048 cohort and 6,696,960 ETH with the 32 × 8,192 cohort, plus `pinTurnover / 0.4`.
-The depth-0 part is `6 * 8,192 + 9 * 16,384 = 196,608` ETH, one opening and the two overshoots, and it does not shrink with a smaller core.
+At depth 4 that is 629,760 ETH with an empty cohort, 1,776,640 ETH with the 32 × 2,048 cohort and 5,217,280 ETH with the 32 × 8,192 cohort, plus `pinTurnover / 0.4`.
+The depth-0 part is `5 * 8,192 + 7 * 16,384 = 155,648` ETH, the opening and the two overshoots, and it does not shrink with a smaller core.
 So for the stress core of 6,144 × 32 ETH, a margin of 78,643.2 ETH, the theorem confirms nothing at any depth (`pinCoreCharge_mainnet_stress`).
 That is sound: such a call never meets its count.
 
@@ -478,20 +507,24 @@ So a consolidation that raises an exiting member after the split costs nothing m
   Every member of a written core is in `S`'s next core or admitted; a member missing from a written core was displaced, departed unslashed or slashed.
   To discharge it: EthLib PR #23's `Run.coreLedger_of_genesis`, whose sums price each index at its own update's input.
   Re-pricing them at `S` needs a fall bound for admitted and displaced members between `S` and their update, which is the balance side's.
+  Which form discharges it, an export at these prices or the fall bound, is to be settled on #190.
 - **`PinExitEnvelopeLaw` (L8(iii), [#192](https://github.com/ethlabs-org/pq-orbit-swarm/issues/192)).**
   A branch's unslashed departures are within `envelope(d) + pinCohort`.
   To discharge it: #192's `Run.splitCore_exitWeights_le` and `Run.scheduledCap_kept`, under `InheritedExitsWithin`.
   It also needs two facts that are not proved: that each departure from `S`'s next core is in the cohort, and that exit epochs set by `S` persist to `P`.
-  Once departures are priced at caps, the envelope is not needed: the cohort alone bounds them, and dropping it would remove `9 * envelope(d)`.
+  The envelope stays in the bound, for the reason under the mainnet numbers.
 - **`PinBalanceDriftWithin` (the balance side).**
   Moving the pin's sets from `S`'s prices to the effective balances of `P` and `C` costs at most `pinTerms … .total`.
   It also moves the call's turnover from `S`'s prices to `P`'s.
   It covers every pair of branches, including those that part before the target's epoch.
   To discharge it, a proof needs reserves charged over every epoch between the parting point and the target's epoch.
   `PinDriftBound` proves the analogue only from Electra to before Gloas.
-  `QuorumDriftWithin` does not discharge it, even for pairs that share the start of the target's epoch.
-  Its totals enter at weight 2 and the pin's at weight 1, so a net fall of the core's balance between `P` and `C` is not bounded by it.
+  `QuorumDriftWithin` does not discharge it, even for pairs that share the start of the target's epoch, and halving it does not help.
+  It gives `3 * (ω_P(V) - ω_C(V)) ≤ 2 * (T_P - T_C) + quorumReserve`, and the pin needs `(T_C - T_P) + 3 * (ω_P(V) - ω_C(V))` bounded.
+  Substituting leaves `(T_P - T_C) + quorumReserve`: a fall of the core's total between `P` and `C`, which it does not bound.
+  Halved, it bounds the voters' fall at weight 3/2, half the weight the pin needs.
   Its prices are also the call's, not the split's.
+  So the premise stays OPEN, and the producer route is L11 ([#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)): its PQ balance laws, extended to branches that part before the target's epoch and to a fall bound of the core's total.
 
 #### The slashed-core alternative
 
@@ -505,11 +538,22 @@ Honest validators are not slashed in counted states (`HonestCountedStatesUnslash
 ### OPEN: the PQ pin confirms nothing from depth 5
 
 The PQ pin's depth guard is 4: past it the reserve is three times the call's core.
-At depth 5 the half-open window `(S, S + d]` admits an exit booked later in `S`'s epoch, which can land at `+5`.
 Healthy finality is depth 4, so the useful case stays covered.
-From depth 5 to about 220 the specification keeps confirming, but this theorem confirms nothing at PQ.
-The two-envelope term of the rulings, `147,456 + 21,504 * d` ETH before the cohort, stays under the 4.92M ETH margin of a 12.3M ETH core up to depth 221.
-With this entry's coefficients the corresponding term is `6 * (o + d * c) + 9 * envelope(d) = 196,608 + 30,720 * d` ETH, under that margin up to depth 153.
+
+**Why the guard is 4.**
+A branch's last state is at most one epoch after the call: `epoch(last) ≤ epoch(P) + 1 = epoch(fin) + d - 1 ≤ epoch(S) + d - 1`.
+`PinDeparted` reads exits by the last state's epoch.
+At depth 5 a new exit at `epoch(S) + 5` still cannot be a `PinDeparted` departure.
+So depth 5 is the first depth that the implemented guard leaves uncovered.
+That is a choice of the guard, not a counterexample to the inherited exits.
+
+**What the specification confirms, and what the theorem guarantees.**
+From depth 5 on the specification may keep confirming, but this theorem guarantees nothing at PQ.
+Two formulas extrapolate the charge past depth 4, before the cohort, the turnover and the other terms:
+- the rulings' two-envelope term, `147,456 + 21,504 * d` ETH, is below the 4.92M ETH margin of a 12.3M ETH core up to depth 221;
+- this entry's charge, `5 * (o + d * c) + 7 * envelope(d) = 155,648 + 24,064 * d` ETH, is below it up to depth 197.
+
+Those are the last depths below the margin for each formula, not depths that a proof covers.
 The depth-extension leaf [pq-orbit-swarm#198](https://github.com/ethlabs-org/pq-orbit-swarm/issues/198) removes this entry.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor

@@ -1171,20 +1171,22 @@ def pinTurnover (state : BeaconState preset fork) (pq : .pq ≤ fork) : ℕ :=
 
 /-- The charge for both branches' core updates over `depth` epochs, with a cohort charge.
 
-Each branch admits at most the opening bank, the churn and its departures.
+Each branch admits at most `b`, the opening bank and the churn, and its departures `U`.
 
-It displaces at most as much.
+It displaces at most as much, so a branch removes at most `b + 2 * U`.
 
-An admission or displacement costs up to three times its stake.
+The call's turnover pays for the members of the split's next core that the call's core lacks.
 
-A departure costs up to three times its stake, once on each branch's admissions and once itself.
+Then the counted branch's admissions cost once, and the call's admissions twice.
 
-So `6 * (opening + depth * churn)` pays for the admissions and displacements without departures.
+The counted branch's removals cost twice.
 
-The departures cost `9 * (envelope + cohort)`. -/
+That is at most `5 * b + 2 * U_call + 5 * U_counted`, below `5 * b + 7 * (envelope + cohort)`.
+
+It is a bound, not a claim that the coefficients are the least possible. -/
 def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
-  6 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
-    9 * (pinExitEnvelope config preset depth + cohort)
+  5 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
+    7 * (pinExitEnvelope config preset depth + cohort)
 
 /-- The core term of the pin reserve: `0` before PQ.
 

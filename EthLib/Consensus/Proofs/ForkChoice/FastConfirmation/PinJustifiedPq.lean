@@ -211,26 +211,29 @@ theorem quorum_le_turnover (weight : ν → ℕ) {curC prevC curP V Q : Finset �
 
 /-- The change of the cores is at most what the two branches admitted and removed.
 
-A validator that joins the receiver's core was admitted on its branch, or removed on the call's.
+A validator that joins the receiver's core was admitted on its branch, or is in the call's turnover.
 
 A validator that leaves the call's core was admitted on the call's branch, or removed on the other.
 
-A validator counted only through the receiver's previous core was removed on the receiver's branch.
+A validator counted only through the receiver's previous core is in the call's turnover.
 
-The call's own turnover, read at its state, covers the cores that the split state already held. -/
+Otherwise the receiver's branch admitted and removed it.
+
+The call's own turnover, read at its state, covers the cores that the split state already held.
+
+The three regions are disjoint, so each validator pays for one of them. -/
 theorem turnover_le_ledgers (weight : ν → ℕ)
-    {curC prevC curP admA admB remA remB T1 T2 T3 : Finset ν}
-    (joined : ∀ v ∈ curC, v ∉ curP → v ∈ admB ∨ v ∈ remA ∨ v ∈ T1)
+    {curC prevC curP admA admB remB T1 T2 T3 : Finset ν}
+    (joined : ∀ v ∈ curC, v ∉ curP → v ∈ admB ∨ v ∈ T1 ∨ v ∈ T3)
     (lost : ∀ v ∈ curP, v ∉ curC → v ∈ admA ∨ v ∈ remB ∨ v ∈ T2)
-    (left : ∀ v ∈ prevC, v ∉ curC → v ∉ curP →
-      (v ∈ admB ∧ v ∈ remB) ∨ (v ∈ remA ∧ v ∈ remB) ∨ v ∈ T3) :
+    (left : ∀ v ∈ prevC, v ∉ curC → v ∉ curP → (v ∈ admB ∧ v ∈ remB) ∨ v ∈ T3) :
     stake weight (curC \ curP) + 2 * stake weight (curP \ curC) +
         3 * stake weight ((prevC \ curC) \ curP) ≤
-      stake weight admB + stake weight remA + 2 * stake weight admA + 2 * stake weight remB +
+      stake weight admB + 2 * stake weight admA + 2 * stake weight remB +
         (3 * stake weight T3 + 2 * stake weight T2 + stake weight T1) := by
-  set U := curC ∪ prevC ∪ curP ∪ admA ∪ admB ∪ remA ∪ remB ∪ T1 ∪ T2 ∪ T3
+  set U := curC ∪ prevC ∪ curP ∪ admA ∪ admB ∪ remB ∪ T1 ∪ T2 ∪ T3
   have sub : ∀ {X : Finset ν}, (∀ v ∈ X, v ∈ curC ∨ v ∈ prevC ∨ v ∈ curP ∨ v ∈ admA ∨
-      v ∈ admB ∨ v ∈ remA ∨ v ∈ remB ∨ v ∈ T1 ∨ v ∈ T2 ∨ v ∈ T3) → X ⊆ U := fun h v hv => by
+      v ∈ admB ∨ v ∈ remB ∨ v ∈ T1 ∨ v ∈ T2 ∨ v ∈ T3) → X ⊆ U := fun h v hv => by
     simp only [U, Finset.mem_union]
     have := h v hv
     tauto
@@ -238,7 +241,6 @@ theorem turnover_le_ledgers (weight : ν → ℕ)
     stake_eq_sum_ite weight (sub fun v hv => by simp only [Finset.mem_sdiff] at hv; tauto),
     stake_eq_sum_ite weight (sub fun v hv => by simp only [Finset.mem_sdiff] at hv; tauto),
     stake_eq_sum_ite weight (U := U) (X := admB) (sub fun v hv => by tauto),
-    stake_eq_sum_ite weight (U := U) (X := remA) (sub fun v hv => by tauto),
     stake_eq_sum_ite weight (U := U) (X := admA) (sub fun v hv => by tauto),
     stake_eq_sum_ite weight (U := U) (X := remB) (sub fun v hv => by tauto),
     stake_eq_sum_ite weight (U := U) (X := T3) (sub fun v hv => by tauto),
@@ -248,7 +250,7 @@ theorem turnover_le_ledgers (weight : ν → ℕ)
   apply Finset.sum_le_sum
   intro v _
   simp only [Finset.mem_sdiff]
-  -- The three regions are disjoint, so each validator pays for one of them.
+  -- Each validator lies in at most one region.
   by_cases a : v ∈ curC <;> by_cases c : v ∈ curP
   · simp only [a, c, not_true_eq_false, and_false, ite_false]
     omega
@@ -259,10 +261,8 @@ theorem turnover_le_ledgers (weight : ν → ℕ)
       simp only [a, c, h, not_true_eq_false, not_false_eq_true, and_true, and_false, ite_true,
         ite_false] <;> omega
   · by_cases b : v ∈ prevC
-    · -- A validator counted three times was removed on the receiver's branch, and once more.
-      rcases left v b a c with ⟨h, h'⟩ | ⟨h, h'⟩ | h
-      · simp only [a, b, c, h, h', not_false_eq_true, and_true, ite_true, ite_false]
-        omega
+    · -- A validator counted three times was admitted and removed on the receiver's branch.
+      rcases left v b a c with ⟨h, h'⟩ | h
       · simp only [a, b, c, h, h', not_false_eq_true, and_true, ite_true, ite_false]
         omega
       · simp only [a, b, c, h, not_false_eq_true, and_true, ite_true, ite_false]
@@ -343,17 +343,13 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
     (pq : .pq ≤ fork) {split pulled counted : BeaconState preset fork}
     (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
-    (heldA : ∃ set, getAttestingSet pulled pq (getCurrentEpoch pulled) = .ok set)
     (heldB : ∃ set, getAttestingSet counted pq (getCurrentEpoch counted) = .ok set)
     (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2)
     (later : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch counted).toNat)
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
-    {admA admB remA remB : Finset ValidatorIndex}
+    {admA admB remB : Finset ValidatorIndex}
     (coverA : ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
       ∀ v ∈ coreSetAt pulled pq t, v ∈ coreSetAt split pq (getCurrentEpoch split + 1) ∨ v ∈ admA)
-    (removedA : ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
-      (∃ set, getAttestingSet pulled pq t = .ok set) →
-      ∀ v ∈ coreSetAt split pq (getCurrentEpoch split + 1), v ∉ coreSetAt pulled pq t → v ∈ remA)
     (coverB : ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
       ∀ v ∈ coreSetAt counted pq t, v ∈ coreSetAt split pq (getCurrentEpoch split + 1) ∨ v ∈ admB)
     (removedB : ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
@@ -367,10 +363,9 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
     let curP := coreSetAt pulled pq (getCurrentEpoch pulled)
     let prevP := coreSetAt pulled pq (getPreviousEpoch pulled)
     let nextP := coreSetAt pulled pq (getCurrentEpoch pulled + 1)
-    (∀ v ∈ curC, v ∉ curP → v ∈ admB ∨ v ∈ remA ∨ v ∈ nextP \ curP) ∧
+    (∀ v ∈ curC, v ∉ curP → v ∈ admB ∨ v ∈ nextP \ curP ∨ v ∈ prevP \ curP) ∧
     (∀ v ∈ curP, v ∉ curC → v ∈ admA ∨ v ∈ remB ∨ v ∈ curP \ nextP) ∧
-    (∀ v ∈ prevC, v ∉ curC → v ∉ curP →
-      (v ∈ admB ∧ v ∈ remB) ∨ (v ∈ remA ∧ v ∈ remB) ∨ v ∈ prevP \ curP) := by
+    (∀ v ∈ prevC, v ∉ curC → v ∉ curP → (v ∈ admB ∧ v ∈ remB) ∨ v ∈ prevP \ curP) := by
   dsimp only
   set c := (getCurrentEpoch split).toNat with hc
   have low : c ≤ (getCurrentEpoch pulled).toNat :=
@@ -424,8 +419,8 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
       rw [hprevC, hprevP, keepPrev runB (by omega) (by rw [cP]; omega),
         keepPrev runA (by omega) (by rw [pP]; omega)]
     rw [eC, eP]
-    refine ⟨fun v a b => absurd a b, fun v a b => absurd a b, fun v a _ c => ?_⟩
-    exact .inr (.inr (Finset.mem_sdiff.mpr ⟨a, c⟩))
+    exact ⟨fun v a b => absurd a b, fun v a b => absurd a b,
+      fun v a _ c => .inr (Finset.mem_sdiff.mpr ⟨a, c⟩)⟩
   · -- The receiver one epoch on: it counts the call's next core, and the call's core as previous.
     have eC : curC = nextP := by
       rw [hcurC, hnextP, keepNext runB (by omega) (by omega),
@@ -434,7 +429,7 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
       rw [hprevC, hcurP, keepCur runB (by omega) (by rw [cP]; omega),
         keepCur runA (by omega) (by omega)]
     rw [eC, eP]
-    exact ⟨fun v a b => .inr (.inr (Finset.mem_sdiff.mpr ⟨a, b⟩)),
+    exact ⟨fun v a b => .inr (.inl (Finset.mem_sdiff.mpr ⟨a, b⟩)),
       fun v a b => .inr (.inr (Finset.mem_sdiff.mpr ⟨a, b⟩)), fun v a _ c => absurd a c⟩
   · -- Both one epoch after the split: they hold the split's next core and current core.
     have eC : curC = curP := by
@@ -443,8 +438,8 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
       rw [hprevC, hprevP, keepCur runB (by omega) (by rw [cP]; omega),
         keepCur runA (by omega) (by rw [pP]; omega)]
     rw [eC, eP]
-    refine ⟨fun v a b => absurd a b, fun v a b => absurd a b, fun v a _ c => ?_⟩
-    exact .inr (.inr (Finset.mem_sdiff.mpr ⟨a, c⟩))
+    exact ⟨fun v a b => absurd a b, fun v a b => absurd a b,
+      fun v a _ c => .inr (Finset.mem_sdiff.mpr ⟨a, c⟩)⟩
   · -- The call holds the split's next core, which is the receiver's previous core.
     have eP : curP = K := keepNext runA (by omega) (by omega)
     have eQ : prevC = K := keepNext runB (by omega) (by rw [cP]; omega)
@@ -459,27 +454,29 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
       rw [eP] at c
       exact absurd a c
   · -- Both two epochs after the split, on their own branches.
+    -- The call's previous core is the split's next core, so its turnover pays for that core.
+    have eK : prevP = K := keepNext runA (by omega) (by rw [pP]; omega)
     have eQ : prevC = K := keepNext runB (by omega) (by rw [cP]; omega)
     refine ⟨fun v a b => ?_, fun v a b => ?_, fun v a b c => ?_⟩
     · rcases coverB _ (by omega) v a with k | adm
-      · exact .inr (.inl (removedA _ (by omega) heldA v k b))
+      · exact .inr (.inr (Finset.mem_sdiff.mpr ⟨eK ▸ k, b⟩))
       · exact .inl adm
     · rcases coverA _ (by omega) v a with k | adm
       · exact .inr (.inl (removedB _ (by omega) heldB v k b))
       · exact .inl adm
     · rw [eQ] at a
-      have k := a
-      exact .inr (.inl ⟨removedA _ (by omega) heldA v k c, removedB _ (by omega) heldB v k b⟩)
+      exact .inr (Finset.mem_sdiff.mpr ⟨eK ▸ a, c⟩)
   · -- The receiver three epochs after the split, the call two.
+    have eK : prevP = K := keepNext runA (by omega) (by rw [pP]; omega)
     refine ⟨fun v a b => ?_, fun v a b => ?_, fun v a b c => ?_⟩
     · rcases coverB _ (by omega) v a with k | adm
-      · exact .inr (.inl (removedA _ (by omega) heldA v k b))
+      · exact .inr (.inr (Finset.mem_sdiff.mpr ⟨eK ▸ k, b⟩))
       · exact .inl adm
     · rcases coverA _ (by omega) v a with k | adm
       · exact .inr (.inl (removedB _ (by omega) heldB v k b))
       · exact .inl adm
     · rcases coverB _ (by rw [cP]; omega) v a with k | adm
-      · exact .inr (.inl ⟨removedA _ (by omega) heldA v k c, removedB _ (by omega) heldB v k b⟩)
+      · exact .inr (Finset.mem_sdiff.mpr ⟨eK ▸ k, c⟩)
       · -- An admitted member of the previous core that the current core lacks was removed there.
         have prior : getCurrentEpoch counted - 1 = getPreviousEpoch counted := by
           apply UInt64.toNat_inj.mp
@@ -546,7 +543,7 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     unfold pinDepth at shallow
     omega
   -- Each branch has a ledger and a bound on its departures.
-  obtain ⟨admA, dispA, depA, slA, coverA, keptA, -, departedA, slashedA, admLeA, dispLeA⟩ :=
+  obtain ⟨admA, dispA, depA, slA, coverA, -, -, departedA, slashedA, admLeA, -⟩ :=
     ledger pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩ shallow (by omega)
   obtain ⟨admB, dispB, depB, slB, coverB, keptB, stepB, departedB, slashedB, admLeB, dispLeB⟩ :=
     ledger pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ shallow near
@@ -567,23 +564,19 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     rw [cleanB v core] at flag
     exact Bool.false_ne_true flag
   subst noSlashA noSlashB
-  simp only [stake_empty, Nat.add_zero] at admLeA dispLeA admLeB dispLeB
+  simp only [stake_empty, Nat.add_zero] at admLeA admLeB dispLeB
   -- A removal is a displacement or an unslashed departure.
-  have remLeA := stake_union_le (w := price) dispA depA
   have remLeB := stake_union_le (w := price) dispB depB
   have intoRem {disp dep : Finset ValidatorIndex} {v : ValidatorIndex}
       (h : v ∈ disp ∨ v ∈ dep ∨ v ∈ (∅ : Finset ValidatorIndex)) : v ∈ disp ∪ dep := by
     simp only [Finset.mem_union]
     simp only [Finset.notMem_empty, or_false] at h
     exact h
-  have heldA := currentSet_held_of_run window pq genesis ((toFin.append fromFin).append toPulled)
   have heldB := currentSet_held_of_run window pq genesis ((toFin.append fromFin).append toCounted)
   -- The membership facts, case by case of the epochs.
-  obtain ⟨joined, lost, left⟩ := pinMembership window twoSlots pq toPulled toCounted heldA heldB
-    depthNat laterNat near (admA := admA) (admB := admB) (remA := dispA ∪ depA)
-    (remB := dispB ∪ depB)
-    coverA (fun t ht hold v hv hn => intoRem (keptA t ht hold v hv hn))
-    coverB (fun t ht hold v hv hn => intoRem (keptB t ht hold v hv hn))
+  obtain ⟨joined, lost, left⟩ := pinMembership window twoSlots pq toPulled toCounted heldB
+    depthNat laterNat near (admA := admA) (admB := admB) (remB := dispB ∪ depB)
+    coverA coverB (fun t ht hold v hv hn => intoRem (keptB t ht hold v hv hn))
     (fun t ht hold v hv hn => intoRem (stepB t ht hold v hv hn))
   have moved := PinPq.turnover_le_ledgers price joined lost left
   have split3 := PinPq.quorum_le_turnover price votersCore (quorumVoters_subset_pq pq counted)
@@ -600,8 +593,8 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
         pinTurnover pulled pq) := by
     simp only [pinReserve, pinCoreReserve, pq, shallow, ↓reduceDIte, ↓reduceIte]
   have chargeEq : pinCoreCharge config preset (pinDepth pulled fin) (pinCohort pulled fin) =
-      6 * budget +
-        9 * (pinExitEnvelope config preset (pinDepth pulled fin) + pinCohort pulled fin) :=
+      5 * budget +
+        7 * (pinExitEnvelope config preset (pinDepth pulled fin) + pinCohort pulled fin) :=
     rfl
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
@@ -907,23 +900,23 @@ theorem pinExitEnvelope_mainnet_four :
     pinExitEnvelope Config.mainnet Preset.mainnet 4 = 28672 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, with an empty cohort, the core charge is 319,488 ETH.
+/-- On mainnet at depth 4, with an empty cohort, the core charge is 251,904 ETH.
 
-That is `6 * (8,192 + 4 * 512) + 9 * 28,672` ETH, before the call's turnover. -/
+That is `5 * (8,192 + 4 * 512) + 7 * 28,672` ETH, before the call's turnover. -/
 theorem pinCoreCharge_mainnet_four :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 319488 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 251904 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, the control cohort of 32 members at the 2,048 ETH cap costs 909,312 ETH.
+/-- On mainnet at depth 4, the control cohort of 32 members at the 2,048 ETH cap costs 710,656 ETH.
 
-The cohort's caps sum to 65,536 ETH, charged nine times. -/
+The cohort's caps sum to 65,536 ETH, charged seven times. -/
 theorem pinCoreCharge_mainnet_control :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 909312 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 710656 * 10 ^ 9 := by
   decide
 
 /-- For a 12.3M ETH core at 80% participation, the control charge is below the margin.
 
-The margin is 4,920,000 ETH, and the charge is 18.5% of it. -/
+The margin is 4,920,000 ETH, and the charge is 14.4% of it. -/
 theorem pinCoreCharge_mainnet_control_lt_margin :
     5 * pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) <
       2 * (12300000 * 10 ^ 9) := by
@@ -931,7 +924,7 @@ theorem pinCoreCharge_mainnet_control_lt_margin :
 
 /-- For the stress core of 6,144 members at 32 ETH, the charge exceeds the margin even at depth 0.
 
-The margin at 80% participation is 78,643.2 ETH; the charge at depth 0 is 196,608 ETH.
+The margin at 80% participation is 78,643.2 ETH; the charge at depth 0 is 155,648 ETH.
 
 So a call there never meets its count, and the theorem confirms nothing. -/
 theorem pinCoreCharge_mainnet_stress :
