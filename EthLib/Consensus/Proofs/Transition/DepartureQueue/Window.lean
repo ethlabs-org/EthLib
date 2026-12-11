@@ -1427,6 +1427,18 @@ def _root_.EthLib.Consensus.Run.departureAllowance {x y : ForkedBeaconState pres
   -- The rise of the effective balances charged at that epoch.
   tail.departureRise (· = target)
 
+/-- The bound on the stake that a run lets exit at an epoch reads the queues at `x` and the rise.
+
+Each queue adds its cap and `big`, or the churn left in it at `x`, whichever is larger. -/
+theorem _root_.EthLib.Consensus.Run.departureAllowance_le {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (exitCap cap big target : Nat) :
+    tail.departureAllowance electra exitCap cap big target ≤
+      max (exitCap + big) (x.state.exitBalanceToConsume electra).toNat +
+        max (cap + big) (x.state.consolidationBalanceToConsume electra).toNat +
+        tail.departureRise (· = target) := by
+  unfold Run.departureAllowance
+  split_ifs <;> omega
+
 /-- Before Gloas, the exit churn at the start of each step of a run is at most its cap. -/
 theorem _root_.EthLib.Consensus.Run.exitChurn_le_of_lt_glamsterdam {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (early : y.fork < .glamsterdam) :
