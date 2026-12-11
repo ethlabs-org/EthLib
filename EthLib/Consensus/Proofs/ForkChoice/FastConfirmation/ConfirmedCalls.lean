@@ -2105,13 +2105,17 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
         have := Nat.div_le_div_left twoSlots (by omega : 0 < 2) (a := parent.slot.toNat)
         omega
       obtain ⟨o, c, d, f⟩ := omitted pq
+      -- The source follows from genesis, before PQ, so its sets are sized and repeat none.
+      have early : g.fork < .pq := by rw [ctx.genesis.phase0]; decide
+      have sourceRun := Execution.run_to_checkpointState ctx.anchored ctx.start pre pq ctx.caller
+        sourceOk
       rw [ite_eq_left pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
         ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
         (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
         parentOk firstOk onChain parentCovers room o c d f
-        (Execution.attestingSetsSized_of_checkpointState ctx.anchored ctx.start pre
-          (by rw [ctx.genesis.phase0]; decide) pq ctx.caller sourceOk)).resolve_right noCollision
+        (sourceRun.some.attestingSetsSized_of_lt early)
+        (sourceRun.some.attestingSetsNodup_of_lt early)).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       rw [ite_eq_right pq]
       exact (Execution.receiverWindowExitsNear_of_sourceOnParentChain ctx.anchored ctx.start

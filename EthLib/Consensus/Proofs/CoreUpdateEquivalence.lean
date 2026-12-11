@@ -809,6 +809,22 @@ theorem getCoreEntrants_eq {state : BeaconState preset fork} {core candidates : 
     simp [inCore, found, stays, notExiting, read, bind, Except.bind, pure, Except.pure]
   · simp [inCore, found, stays, notExiting, bind, Except.bind, pure, Except.pure]
 
+/-- A list without repeats keeps all its members through `eraseDups`. -/
+theorem eraseDups_of_nodup : ∀ {list : List ValidatorIndex}, list.Nodup → list.eraseDups = list
+  | [], _ => rfl
+  | a :: rest, nodup => by
+    rw [List.nodup_cons] at nodup
+    rw [List.eraseDups_cons, List.filter_eq_self.mpr fun b member => by
+      simp only [Bool.not_eq_eq_eq_not, Bool.not_true, beq_eq_false_iff_ne, ne_eq]
+      exact fun same => nodup.1 (same ▸ member)]
+    rw [eraseDups_of_nodup nodup.2]
+termination_by list => list.length
+
+/-- A filter of a list without repeats keeps all its members through `eraseDups`. -/
+theorem filter_eraseDups_of_nodup {list : List ValidatorIndex} (nodup : list.Nodup)
+    (keep : ValidatorIndex → Bool) : (list.filter keep).eraseDups = list.filter keep :=
+  eraseDups_of_nodup (nodup.filter _)
+
 /-- **The core update of spec 4f23e3e64 is the entry loop**, for a core within `CORE_SIZE`.
 
 When `computeCoreIndicesFrom` succeeds, `updateCore` succeeds with the same state.
@@ -821,6 +837,10 @@ During a leak the new core keeps the previous core's order.
 
 It needs candidates that repeat no index, as `get_attesting_candidates` returns.
 
+It needs stored sets that repeat none.
+
+The spec sums `departed` over the list, and the loop once per index.
+
 It needs a nonzero `CORE_SIZE`: with no seat, the loop raises on an entrant.
 
 The walk admits no one there. -/
@@ -830,6 +850,7 @@ theorem computeCoreIndicesFrom_eq_updateCore {state after : BeaconState preset f
     (small : ∀ previousEpoch previous, liftArith (subChecked epoch 1) = .ok previousEpoch →
       getAttestingSet state pq previousEpoch = .ok previous →
         previous.core.data.size ≤ config.CORE_SIZE.toNat)
+    (stored : AttestingSetsNodup state)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
     ∃ loopCore, updateCore config state pq epoch candidates = .ok (after, loopCore) ∧
       ∀ index, index ∈ loopCore ↔ index ∈ core := by
@@ -840,6 +861,11 @@ theorem computeCoreIndicesFrom_eq_updateCore {state after : BeaconState preset f
   have fits := small previousEpoch previous previousEpochOk previousOk
   rw [previousEpochOk, ok_bind, previousOk, ok_bind]
   dsimp only at computed ⊢
+  -- The loop sums the departed balance once per index; the stored core repeats none.
+  have previousNodup : previous.core.data.toList.Nodup :=
+    ((List.mergeSort_perm _ _).nodup_iff.mp (stored pq previousEpoch previous previousOk)).sublist
+      (List.sublist_append_left _ _)
+  rw [filter_eraseDups_of_nodup previousNodup]
   obtain ⟨departed, departedOk, computed⟩ := bind_ok_iff.mp computed
   rw [departedOk, ok_bind]
   obtain ⟨leak, leakOk, computed⟩ := bind_ok_iff.mp computed

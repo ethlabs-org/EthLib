@@ -280,10 +280,6 @@ The core is the top `CORE_SIZE` of the core and the entrants admitted, in rank o
 
 Since spec [6a19d9df1] it is stored in that order, not sorted by index.
 
-The spec sums `departed` over the list `previous_core`; here over that list without repeats.
-
-A stored core repeats no index (`AttestingSetsNodup`), so the two agree on every reachable state.
-
 A sum past `2^64` is an overflow, where the spec's `Gwei` raises.
 
 [6a19d9df1]: https://github.com/ethlabs-org/consensus-specs/commit/6a19d9df1
@@ -294,7 +290,8 @@ def computeCoreIndicesFrom (config : Config) (state : BeaconState preset fork) (
   let previous := (← getAttestingSet state pq (← liftArith (subChecked epoch 1))).core
   -- `set(previous_core).intersection(candidates)`, a list without repeats.
   let core := (previous.data.toList.filter (candidates.contains ·)).eraseDups
-  let departed := (previous.data.toList.filter (!core.contains ·)).eraseDups
+  -- `[index for index in previous_core if index not in core]`, a list as the spec writes it.
+  let departed := previous.data.toList.filter (!core.contains ·)
   let departedBalance ← departed.foldlM (fun sum index => do
     liftArith (addChecked sum (← effectiveBalanceAt state index))) 0
   if (← inInactivityLeak state) && !core.isEmpty then

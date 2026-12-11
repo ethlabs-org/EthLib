@@ -61,7 +61,6 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   nodup : AttestingSetsNodup state
   ring : RingHolds state (getCurrentEpoch state).toNat
   fits : AttestingSetFits preset config
-  coreSize : config.CORE_SIZE ≠ 0
   head : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity] state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
@@ -1198,7 +1197,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         rw [UInt64.toNat_div]
         exact Nat.div_le_self _ _
       obtain ⟨upd, updOk⟩ := processAttestingSetUpdate_exists_ok pq inputs.window ringMoved'
-        inRangeMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
+        inRangeMoved nodupMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
         finalizedMoved inputs.fits (by
           rw [validatorsMovedU]
           intro v member
