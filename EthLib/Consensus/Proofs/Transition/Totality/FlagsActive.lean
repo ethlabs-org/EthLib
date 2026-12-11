@@ -158,8 +158,10 @@ private theorem FlagsFrame.keep (frame : BlockFrame state after)
 
 /-- A new validator gets no flag, and keeps the flags at the other positions. -/
 private theorem flagsFrame_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     FlagsFrame state after := by
   have pushed := addValidatorToRegistry_validators_eq_push computed
   intro altair j flags nonzero inside
@@ -212,7 +214,6 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := .refl _
   attestingSets _ _ := .refl _
-  registerDepositIdentity _ _ _ _ _ _ _ := .refl _
 
 /-! ## Attestations -/
 
@@ -793,10 +794,10 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  obtain ⟨merged, mid, merge, upgraded, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   -- The merge writes neither list, nor do the upgrade's set writes or the queue restart.
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  subst midPost
   unfold upgradeToPqMerged at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -875,13 +876,14 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     rcases exits with ⟨exit, -⟩ | ⟨exit, -⟩
     · exact ⟨active.1, exit ▸ active.2⟩
     · exact ⟨active.1, exit ▸ below⟩
-  have stepped := spec j insideMerged insideNew
+  obtain ⟨u, stepped, keys⟩ := spec j insideMerged insideNew
   rw [show merged.validators.data[j] = m from
     Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mRead),
     mergeConsolidationRegistrations_epoch merge] at stepped
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
-  rw [previousEq]
-  exact isActiveValidator_upgradePqValidator stepped below mActive
+  rw [previousEq, keys]
+  -- The keys are fields that activity does not read.
+  exact (isActiveValidator_upgradePqValidator stepped below mActive :)
 
 /-- The upgrade to PQ keeps the flags set only at active validators.
 
@@ -903,7 +905,7 @@ theorem FlagsActive.of_upgradeToPq {pre : BeaconState preset .hegota}
 /-- An unregistered validator with the given credentials, active from genesis with no exit. -/
 private abbrev controlValidator (credentials : Bytes32) : Validator :=
   ⟨⟨Vector.replicate 48 0⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 -- Before the upgrade, the validator with BLS credentials is active at epochs 0 and 10.
 example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true := by decide

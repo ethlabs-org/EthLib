@@ -265,7 +265,9 @@ private theorem registryLoad_addPendingDeposit {electra : .pectra ≤ fork}
 
 /-- A new validator raises the count by one. -/
 private theorem registryLoad_addValidatorToRegistry {pubkey withdrawalCredentials amount}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     registryLoad after = registryLoad state + 1 := by
   have size : after.validators.data.size = state.validators.data.size + 1 := by
     rw [addValidatorToRegistry_validators_eq_push computed, Array.size_push]
@@ -441,7 +443,7 @@ private theorem processParentExecutionPayload_registryLoad_le {gloas : .glamster
     have three := foldlM_registryLoad_le
       (fun _ _ _ ok => processConsolidationRequest_registryLoad_le ok) _ consolidationsOk
     have four := (LoadKept.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact LoadKept.of_validators) buildersOk).registryLoad_eq
     have five := (LoadKept.foldlM (fun _ _ _ ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -460,14 +462,18 @@ private theorem processParentExecutionPayload_registryLoad_le {gloas : .glamster
     have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     have eight := six.registryLoad_eq
     omega
-  · obtain ⟨_, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, final⟩ :=
+  · obtain ⟨_, _, _, _, _, exited, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
+      requestedOk, -, final⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     -- From PQ the preregistrations write their own list, then the exit requests run.
     have six := (LoadKept.foldlM (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact LoadKept.of_validators) preregisteredOk).trans
+      exact LoadKept.of_validators) preregisteredOk).trans <|
+      (LoadKept.foldlM (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact LoadKept.of_validators) builderPreregisteredOk).trans
       ((LoadKept.foldlM (fun _ _ _ ok => loadKept_processVoluntaryExitRequest ok)
         requestedOk).trans (show LoadKept _ after by rw [final]; exact LoadKept.of_validators))
     have eight := six.registryLoad_eq

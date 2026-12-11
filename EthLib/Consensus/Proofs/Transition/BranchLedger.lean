@@ -304,7 +304,9 @@ private structure Tally (a s : BeaconState preset fork) (n : ℕ)
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv →
     a.validators.data[v.toNat]? = some validator →
     ∃ later, s.validators.data[v.toNat]? = some later ∧
-      hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator
+      hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
+      withdrawalMaxEffectiveBalance preset fork later =
+        withdrawalMaxEffectiveBalance preset fork validator
   pcZero : ∀ v, v ∉ props → pc v = 0
   budget : ∑ v ∈ props, pc v ≤ credits + shares + ∑ v ∈ sl, effectiveAt ⟨fork, s⟩ v.toNat /
     (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
@@ -343,7 +345,7 @@ private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMat
   down v _ := by simp
   up v := by simp
   converted v member := absurd member (Finset.notMem_empty v)
-  kept v validator _ found := ⟨validator, found, rfl⟩
+  kept v validator _ found := ⟨validator, found, rfl, rfl⟩
   pcZero _ _ := rfl
   budget := by simp
   potential _ _ _ _ _ _ := by simp
@@ -527,9 +529,9 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       omega
   · intro v validator notIn found
     simp only [Finset.mem_union, not_or] at notIn
-    obtain ⟨middle, middleFound, same⟩ := tally.kept v validator notIn.1 found
-    obtain ⟨later, laterFound, same'⟩ := ledger.kept v middle notIn.2 middleFound
-    exact ⟨later, laterFound, same'.trans same⟩
+    obtain ⟨middle, middleFound, same, cap⟩ := tally.kept v validator notIn.1 found
+    obtain ⟨later, laterFound, same', cap'⟩ := ledger.kept v middle notIn.2 middleFound
+    exact ⟨later, laterFound, same'.trans same, cap'.trans cap⟩
   · intro v notIn
     have notProps : v ∉ props := fun h => notIn (by split <;> simp [h])
     rw [tally.pcZero v notProps, Nat.zero_add]
@@ -652,6 +654,85 @@ private theorem recentFlagSum_le (s : BeaconState preset fork) (altair : .altair
 
 end Epoch
 
+section BlockLives
+
+/-- Later registries, a kept lifecycle and slashed keys kept slashed, as one step relation. -/
+private def LivesStep {fork : Fork} (s t : BeaconState preset fork) : Prop :=
+  Lives s t ∧ RegistryLifecycle s t ∧ SlashedPersistence s t
+
+private theorem LivesStep.refl {fork : Fork} (s : BeaconState preset fork) : LivesStep s s :=
+  ⟨Lives.refl s, .refl s, .refl s⟩
+
+private theorem LivesStep.trans {fork : Fork} {s u t : BeaconState preset fork}
+    (one : LivesStep s u) (two : LivesStep u t) : LivesStep s t :=
+  ⟨one.1.trans two.1 one.2.1 two.2.2, one.2.1.trans two.2.1, one.2.2.trans two.2.2⟩
+
+private theorem LivesStep.of_validators {fork : Fork} {s t : BeaconState preset fork}
+    (same : t.validators = s.validators) : LivesStep s t :=
+  ⟨Lives.of_data (congrArg (·.data) same), .of_data (congrArg (·.data) same),
+    .of_data (congrArg (·.data) same)⟩
+
+/-- A block's validators live on, at every fork.
+
+Each operation is a step of later registries; none reads the attesting sets for this.
+
+The registry lifecycle and the slashed keys of the same block come with the step. -/
+theorem livesStep_processBlock {fork : Fork} {a t : BeaconState preset fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine a block = .ok t) :
+    Lives a t ∧ RegistryLifecycle a t ∧ SlashedPersistence a t := by
+  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
+  have head : LivesStep a input := started.step_of LivesStep LivesStep.refl
+    (fun one two => one.trans two)
+    (fun _ paid => ⟨(livesLifecycle_processParentExecutionPayload paid).1,
+      (livesLifecycle_processParentExecutionPayload paid).2,
+      .of_frame (frame_processParentExecutionPayload paid).toFrame⟩)
+    (fun headed => by
+      obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
+      exact .of_validators rfl)
+    (fun _ executed => .of_validators (processBlockExecution_validators executed))
+    (fun revealed => by
+      obtain ⟨_, rfl⟩ := processRandao_eq revealed
+      exact .of_validators rfl)
+    (fun _ voted => by
+      obtain ⟨-, -, same⟩ := processEth1Data_eq voted
+      exact .of_validators (by rw [← same]))
+  obtain ⟨proposersDone, slashingsDone, attested, proposersOk, slashingsOk, attestedOk, rest⟩ :=
+    processOperations_folds_of LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun ok => ⟨lives_processDeposit ok, registryLifecycle_processDeposit ok,
+        .of_frame (frame_processDeposit ok).toFrame⟩)
+      (fun ok => ⟨lives_processVoluntaryExit ok, registryLifecycle_processVoluntaryExit ok,
+        .of_frame (frame_processVoluntaryExit ok).toFrame⟩)
+      (fun ok => by
+        refine ⟨?_, registryLifecycle_processBlsToExecutionChange ok,
+          .of_frame (frame_processBlsToExecutionChange ok).toFrame⟩
+        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+        exact Lives.setValidator run.validatorOk run.nextOk
+          ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩)
+      (fun ok => ⟨lives_processExecutionRequests ok, registryLifecycle_processExecutionRequests ok,
+        .of_frame (frame_processExecutionRequests ok).toFrame⟩)
+      operated
+  have folds := (foldlM_ok_rel LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => ⟨lives_processProposerSlashing ok,
+        registryLifecycle_processProposerSlashing ok,
+        .of_frame (frame_processProposerSlashing ok).toFrame⟩) proposersOk).trans <|
+    (foldlM_ok_rel LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => ⟨lives_processAttesterSlashing ok,
+        registryLifecycle_processAttesterSlashing ok,
+        .of_frame (frame_processAttesterSlashing ok).toFrame⟩) slashingsOk).trans <|
+    (foldlM_ok_rel LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => .of_validators (processAttestation_registry ok).1) attestedOk).trans rest
+  -- The sync aggregate keeps the registry.
+  have tail : LivesStep last t := by
+    split at synced
+    · obtain ⟨_, syncedEq⟩ := processSyncAggregate_eq synced
+      exact .of_validators (by rw [syncedEq])
+    · cases synced
+      exact .refl _
+  exact head.trans (folds.trans tail)
+
+end BlockLives
+
 /-- The tally of a run inside one epoch, read at its last state.
 
 From PQ the attesting sets of the start must be well formed, which the run keeps. -/
@@ -690,32 +771,48 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         exact ⟨_, rfl, _, _, _, _, _, _, _, _, _, tally.slot computed epoch⟩)
       tail same
 
+-- `matched` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- Inside one epoch, take each validator with an exit set.
 
 Its withdrawable epoch only rises, and moves only for a slashed validator.
 
-From PQ the attesting sets of the first state must be well formed, and
-`MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`. -/
+A block keeps every validator later without reading the attesting sets.
+
+A slot inside the epoch changes no validator, so the theorem takes no premise from PQ. -/
 theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state)
-    (lookahead : .pq ≤ x.fork →
-      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (wellFormed : AttestingSetsWellFormed x.state) :
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
+    (matched : BalancesMatch x.state) :
     WithdrawableKept x.state y.state := by
   obtain ⟨F, a⟩ := x
-  obtain ⟨b, rfl, _, _, _, _, _, _, _, _, _, tally⟩ :=
-    Run.tally tail same matched lookahead wellFormed
-  exact tally.lives.withdrawableKept
+  have lives := Run.induction_of_same_epoch
+    (fun z _ => ∃ s : BeaconState preset F, z = ⟨F, s⟩ ∧ LivesStep a s)
+    ⟨a, rfl, LivesStep.refl a⟩
+    (fun _ _ _ ok _ prior => by
+      obtain ⟨s, eq, livesPrior⟩ := prior
+      cases eq
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      have step : LivesStep _ _ := livesStep_processBlock blockRun.processedOk
+      exact ⟨_, rfl, livesPrior.trans step⟩)
+    (fun _ _ lastEq cachedOk _ prior => by
+      obtain ⟨s, rfl, livesPrior⟩ := prior
+      subst lastEq
+      obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+      exact ⟨_, rfl, livesPrior.trans (.of_validators rfl)⟩)
+    tail same
+  obtain ⟨_, rfl, livesAB, -⟩ := lives
+  exact livesAB.withdrawableKept
 
+-- `early` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- Before PQ, inside one epoch, the withdrawable epoch of each validator with an exit set only
 rises, and moves only for a slashed validator. -/
 theorem Run.withdrawableKept_of_same_epoch_of_lt {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state)
     (early : x.fork < .pq) : WithdrawableKept x.state y.state :=
-  tail.withdrawableKept_of_same_epoch same matched (fun pq => absurd pq (Nat.not_le_of_lt early))
-    (.of_lt early _)
+  tail.withdrawableKept_of_same_epoch same matched
 
 /-! ## The branch corrections -/
 
@@ -725,7 +822,7 @@ Read at the last state of the run:
 
 - Off the debited validators, a balance falls by at most its slashing and sync penalties.
 - Withdrawals and conversions debit validators, at most the payload limits in each block.
-- Before PQ, off the debited validators, the largest effective balance stays.
+- Off the debited validators, the largest effective balance stays.
 - A balance rises by at most the sync rewards of the blocks and its other credits.
 - The other credits go only to the proposers and the recipients of deposits.
 - From Electra, a block credits no deposit to a balance.
@@ -734,7 +831,7 @@ Read at the last state of the run:
 - The whistleblower rewards are those of the validators slashed at the last state.
 - The bound also holds with only the validators slashed within the run.
 - Those validators were slashable at the first state, whose exits must be ordered.
-- Before PQ, a validator whose largest effective balance changed was converted.
+- A validator whose largest effective balance changed was converted.
 - A converted balance ends within the activation balance above its later credits.
 - Effective balances stay.
 
@@ -823,12 +920,10 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
             getCurrentEpoch x.state < validator.withdrawableEpoch) ∧
         ∑ v ∈ creditedKeys, pc v ≤ (∑ i ∈ positions with recent i, base i) + syncProposer +
           (∑ v ∈ slashedNow, effective v.toNat) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat) ∧
-      -- Before PQ, a validator whose largest effective balance changed was converted.
+      -- A validator whose largest effective balance changed was converted.
       --
       -- A converted balance ends within the activation balance above its later credits.
-      --
-      -- A PQ re-switch raises the cap without a recorded conversion (r644, ring copy).
-      (y.fork < .pq → ∀ v validator later, x.state.validators.data[v.toNat]? = some validator →
+      (∀ v validator later, x.state.validators.data[v.toNat]? = some validator →
         y.state.validators.data[v.toNat]? = some later →
         withdrawalMaxEffectiveBalance preset y.fork later ≠
           withdrawalMaxEffectiveBalance preset x.fork validator →
@@ -841,8 +936,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
           positions.filter (slashed ·) = ∅ then 0 else blocks) ∧
         depositKeys.card ≤ blockDeposits ∧
         (∀ v, v ∉ proposerKeys → pc v = 0) ∧ (∀ v, v ∉ depositKeys → deposit v = 0)) ∧
-      -- Before PQ, off the debited validators, the largest effective balance stays.
-      (y.fork < .pq → ∀ v validator, v ∉ debitedKeys →
+      -- Off the debited validators, the largest effective balance stays.
+      (∀ v validator, v ∉ debitedKeys →
         x.state.validators.data[v.toNat]? = some validator →
         ∃ later, y.state.validators.data[v.toNat]? = some later ∧
           withdrawalMaxEffectiveBalance preset y.fork later =
@@ -1078,24 +1173,19 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       rw [far] at ordered
       exact UInt64.lt_of_lt_of_le below ordered
     · exact before
-  · intro early v validator later found foundB differ
-    have notPq : ¬Fork.pq ≤ F := Nat.not_le_of_lt early
+  · intro v validator later found foundB differ
     have member : v ∈ conv := by
       by_contra notConv
-      obtain ⟨later', found', same⟩ := tally.kept v validator notConv found
+      obtain ⟨later', found', -, cap⟩ := tally.kept v validator notConv found
       have : some later' = some later := found'.symm.trans foundB
       cases this
-      apply differ
-      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same, notPq,
-        decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      exact differ cap
     have := tally.converted v member
     rw [syncEq v] at this
     exact this
-  · intro early v validator notIn found
-    have notPq : ¬Fork.pq ≤ F := Nat.not_le_of_lt early
-    obtain ⟨later, foundB, same⟩ := tally.kept v validator (fun h => notIn (tally.convSub h)) found
-    exact ⟨later, foundB, by
-      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, same, notPq,
-        decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]⟩
+  · intro v validator notIn found
+    obtain ⟨later, foundB, -, cap⟩ :=
+      tally.kept v validator (fun h => notIn (tally.convSub h)) found
+    exact ⟨later, foundB, cap⟩
 
 end EthLib.Consensus

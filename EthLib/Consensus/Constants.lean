@@ -288,6 +288,9 @@ def PQ_CONSOLIDATION_PREFIX : Vector UInt8 24 := Vector.replicate 24 0
 /-- From PQ: the type byte of a validator preregistration request. -/
 def VALIDATOR_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x07]
 
+/-- From PQ spec `b98ed259c`: the type byte of a builder preregistration request. -/
+def BUILDER_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x08]
+
 /-- From PQ: the type byte of an execution-layer voluntary exit request. -/
 def VOLUNTARY_EXIT_REQUEST_TYPE : Vector UInt8 1 := #v[0x09]
 

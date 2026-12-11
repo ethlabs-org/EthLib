@@ -70,13 +70,16 @@ def carryList {fork post : Fork} {α : Type} {limit : Nat} (upgrade : fork < pos
   ⟨list.data, fun before => list.bound (Nat.lt_trans upgrade before)⟩
 
 /-- A rooted list of a state as the same list at a later fork, with its tree built again. -/
-def carryRooted {fork post : Fork} {α : Type} [SszType α] {limit : Nat} (upgrade : fork < post)
-    (list : RootedForkList .glamsterdam fork α limit) : RootedForkList .glamsterdam post α limit :=
-  .ofData list.data fun before => list.bound (Nat.lt_trans upgrade before)
+def carryRooted {fork post : Fork} {α : Type} {codec later : SszType α} {limit : Nat}
+    (upgrade : fork < post) (list : RootedForkListWith .glamsterdam fork α codec limit) :
+    RootedForkListWith .glamsterdam post α later limit :=
+  -- The later fork may encode the elements with another codec, so the tree is built with it.
+  RootedForkList.ofData list.data fun before => list.bound (Nat.lt_trans upgrade before)
 
 /-- A list with one zero for each validator of a state, at a later fork before Gloas. -/
 def zeroPerValidator {fork post : Fork} {α : Type} [OfNat α 0] {limit : Nat}
-    (upgrade : fork < post) (validators : RootedForkList .glamsterdam fork Validator limit) :
+    (upgrade : fork < post) {codec : SszType Validator}
+    (validators : RootedForkListWith .glamsterdam fork Validator codec limit) :
     ForkList .glamsterdam post α limit :=
   ⟨Array.replicate validators.data.size 0, fun before => by
     simpa using validators.bound (Nat.lt_trans upgrade before)⟩
@@ -197,10 +200,12 @@ def carryFields (config : Config) (post : Fork) {fork : Fork} (pre : BeaconState
     payloadExpectedWithdrawals := fun gloas => absurd gloas (Nat.not_le_of_lt before)
     ptcWindow := fun gloas => absurd gloas (Nat.not_le_of_lt before)
     validatorPqRegistrations := fun heze =>
-      absurd (Nat.le_trans (by decide) heze) (Nat.not_le_of_lt before)
+      absurd (Nat.le_trans (by decide) heze.1) (Nat.not_le_of_lt before)
     builderPqRegistrations := fun heze =>
-      absurd (Nat.le_trans (by decide) heze) (Nat.not_le_of_lt before)
+      absurd (Nat.le_trans (by decide) heze.1) (Nat.not_le_of_lt before)
     validatorPreregistrations := fun pq =>
+      absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt before)
+    builderPreregistrations := fun pq =>
       absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt before)
     attestingSets := fun pq =>
       absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt before)
@@ -503,6 +508,7 @@ def upgradeFields (config : Config) (pre : BeaconState preset .fusaka) (requests
     validatorPqRegistrations := fun heze => absurd heze (by decide)
     builderPqRegistrations := fun heze => absurd heze (by decide)
     validatorPreregistrations := fun pq => absurd pq (by decide)
+    builderPreregistrations := fun pq => absurd pq (by decide)
     attestingSets := fun pq => absurd pq (by decide)
     coreEntryBalance := fun pq => absurd pq (by decide) }
 
@@ -599,6 +605,7 @@ def upgradeHezeFields (config : Config) (pre : BeaconState preset .glamsterdam) 
     validatorPqRegistrations := fun _ => ⟨#[]⟩
     builderPqRegistrations := fun _ => ⟨#[]⟩
     validatorPreregistrations := fun pq => absurd pq (by decide)
+    builderPreregistrations := fun pq => absurd pq (by decide)
     attestingSets := fun pq => absurd pq (by decide)
     coreEntryBalance := fun pq => absurd pq (by decide) }
 

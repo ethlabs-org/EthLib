@@ -652,7 +652,6 @@ private theorem laws {fork : Fork} :
   syncCommittees _ _ _ := of_validators
   proposerLookahead _ _ := of_validators
   ptcWindow _ _ := of_validators
-  registerDepositIdentity _ _ _ _ _ _ _ := of_validators
   coreEntryBalance _ _ := of_validators
   attestingSets _ _ := of_validators
   preregistrationExpiry _ _ := of_validators

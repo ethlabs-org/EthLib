@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: epoch_processing
+handler: rewards_and_penalties
+suite: pyspec_tests
+case: orbit_inactivity_penalty_not_scaled_in_leak

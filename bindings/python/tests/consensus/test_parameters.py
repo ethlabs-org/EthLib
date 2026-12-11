@@ -27,6 +27,14 @@ FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu",
 # Heze dropped EIP-7805 after that release, so EthLib holds none of them.
 PRESET_FORKS = tuple(fork for fork in FORKS if fork != "heze")
 
+# These keys in the pinned release are absent from presets/{mainnet,minimal}/gloas.yaml
+# at the PQ spec pin 6a1619b43.
+OBSOLETE_GLOAS_PRESET = {
+    "MAX_ATTESTER_SLASHING_SIZE",
+    "MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE",
+    "MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE",
+}
+
 # The Heze preset values of EIP-8483, the same in both presets, which the pinned release lacks.
 HEZE_PRESET: dict[str, JsonValue] = {
     "MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": "1024",
@@ -42,19 +50,26 @@ def pq_config(name: str) -> dict[str, JsonValue]:
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
         "CORE_SIZE": "6144",
         "ORBIT_SIZE": "2048",
+        # From configs/{name}.yaml of the PQ spec at 2536cc1d6.
+        "SUBNETS_PER_NODE_PQ": "1",
     }
 
 
+# From presets/{name}/pq.yaml of the PQ spec at bda788d40, except PTC_SIZE_PQ on mainnet.
 def pq_preset(name: str) -> dict[str, JsonValue]:
     return {
-        "PTC_SIZE_PQ": {"mainnet": "128", "minimal": "8"}[name],
-        "ATTESTING_SET_EPOCHS": "4",
+        # PTC_SIZE_PQ is 32 on mainnet in the PQ spec at 50b6e6f2f.
+        "PTC_SIZE_PQ": {"mainnet": "32", "minimal": "8"}[name],
+        "ATTESTING_SET_EPOCHS": "3",
         "ATTESTING_SET_LIMIT": "16384",
         "MAX_EFFECTIVE_BALANCE_PQ": "8192000000000",
+        # From presets/{name}/pq.yaml of the PQ spec at a76ac920d.
+        "MAX_ATTESTATIONS_PQ": "16",
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
         "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",
-        "VALIDATOR_PREREGISTRATIONS_LIMIT": {"mainnet": "524288", "minimal": "64"}[name],
+        "MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "4",
+        "PREREGISTRATIONS_LIMIT": {"mainnet": "524288", "minimal": "64"}[name],
         "PREREGISTRATION_EXPIRY_EPOCHS": {"mainnet": "8192", "minimal": "8"}[name],
     }
 
@@ -135,7 +150,10 @@ def _canonical(value):
 
 
 def _preset_files(name: str) -> dict[str, dict[str, JsonValue]]:
-    return {fork: _load(f"presets/{name}/{fork}.yaml") for fork in PRESET_FORKS}
+    files = {fork: _load(f"presets/{name}/{fork}.yaml") for fork in PRESET_FORKS}
+    for key in OBSOLETE_GLOAS_PRESET:
+        del files["gloas"][key]
+    return files
 
 
 def test_files_match_their_digests() -> None:

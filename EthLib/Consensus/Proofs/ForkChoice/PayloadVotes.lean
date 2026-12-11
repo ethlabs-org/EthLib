@@ -144,6 +144,40 @@ theorem payloadDataAvailability_not_both {gloas : .glamsterdam ≤ fork} {root :
       subst presentOk missingOk
       exact ptcMajority_not_both votes
 
+/-- The live thresholds are half of each stored vote list, not half of the preset's committee.
+
+The timeliness list holds 5 votes and the data availability list holds 8, so the two thresholds
+differ from each other and from `ptcThreshold`, whatever the committee size of the preset. A side
+wins a list only with more than half of that list's own length.
+
+The data availability list puts the count of its winning side on the boundary: 4 of 8 votes do not
+exceed 4. The list holds three missing votes, so neither `≥`, nor `(size - 1) / 2`, nor half of the
+votes that were cast gives the same answer. -/
+theorem payloadThresholds_follow_votes_size {gloas : .glamsterdam ≤ fork} {root : Root}
+    (timelyFound : (store.payloadTimelinessVote gloas)[root]? =
+      some #[some true, some true, some true, none, some false])
+    (availableFound : (store.payloadDataAvailabilityVote gloas)[root]? =
+      some #[some true, some true, some true, some true, some false, none, none, none])
+    (verified : store.isPayloadVerified gloas root = true)
+    (large : 4 ≤ ptcThreshold preset) :
+    -- Three of five votes exceed half of five, which is 2.
+    store.payloadTimeliness gloas root true = .ok true ∧
+    -- One vote of five against does not.
+    store.payloadTimeliness gloas root false = .ok false ∧
+    -- Four of eight votes do not exceed half of eight, which is 4.
+    store.payloadDataAvailability gloas root true = .ok false ∧
+    -- A threshold from the preset would give no winner on either list.
+    ptcMajority (ptcThreshold preset) #[some true, some true, some true, none, some false] true =
+      false ∧
+    ptcMajority (ptcThreshold preset)
+      #[some true, some true, some true, some true, some false, none, none, none] true = false := by
+  rw [payloadTimeliness_of_verified timelyFound verified,
+    payloadTimeliness_of_verified timelyFound verified,
+    payloadDataAvailability_of_verified availableFound verified]
+  refine ⟨congrArg _ (by decide), congrArg _ (by decide), congrArg _ (by decide), ?_, ?_⟩ <;>
+    simp only [ptcMajority, decide_eq_false_iff_not, Nat.not_lt] <;>
+    exact Nat.le_trans (by decide) large
+
 /-- A proposer never asks the pending node of its head whether to build on the full node. -/
 theorem shouldBuildOnFull_of_pending {gloas : .glamsterdam ≤ fork} {head : ForkChoiceNode}
     {slot : Slot} (pending : head.payloadStatus = .pending) :

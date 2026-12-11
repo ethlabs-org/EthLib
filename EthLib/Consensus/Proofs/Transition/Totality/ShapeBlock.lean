@@ -239,7 +239,9 @@ private theorem Kept.blockExecution {body : BeaconBlockBody preset fork}
 
 /-- A new validator keeps the facts. -/
 private theorem listed_add {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount = .ok t)
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
+      = .ok t)
     (listed : Listed s) : Listed t := by
   obtain ⟨flags, scored, inside⟩ := listed
   obtain ⟨flags', scored'⟩ := addValidatorToRegistry_matches ok flags scored
@@ -387,7 +389,7 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
       trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
       trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
       trans (fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
       fold (fun _ _ _ ok => kept (by
         obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -398,15 +400,18 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
   · exact refl _
   · exact trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk)
       (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     refine trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk) <|
       trans (fold (fun _ _ _ ok => kept ?_) preregisteredOk) <|
+      trans (fold (fun _ _ _ ok => kept ?_) builderPreregisteredOk) <|
       trans (fold (fun _ _ _ ok => kept ?_) requestedOk)
         (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     · -- A preregistration writes only the list of preregistrations.
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · -- An exit request keeps the state or starts an exit.
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
@@ -551,7 +556,9 @@ private theorem kept_attestation {attestation : Attestation preset fork} {parent
 
 /-- A new validator keeps the history and the carry, and from Altair appends a zero score. -/
 private theorem kept_addValidator {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
+      = .ok t) :
     BlockKept s t := by
   unfold addValidatorToRegistry at ok
   split at ok

@@ -55,7 +55,8 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   flagged : FlagsActive state
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
-  registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq), RegisteredValidatorsEligible
+    state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed. -/
   sets : AttestingSetsWellFormed state
   /-- Each pool fits the registry and each orbit draws as many members as fit. -/
@@ -161,7 +162,7 @@ private theorem RunHolds.quiet_of_advanceSlotAcross {start : RunStart} {budget s
 
 /-- One slot of a bounded run succeeds, with the upgrades due at the slot it reaches. -/
 theorem RunHolds.advanceSlotAcross_exists_ok
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -294,7 +295,7 @@ theorem advanceSlotsAcross_of_step {Holds Ahead : ForkedBeaconState preset → P
 
 The hypotheses on the states it reaches read the first epoch of the run. -/
 private theorem advanceSlotsAcross_run
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -352,7 +353,7 @@ The run starts at the epoch of the state, and its last slot is at most that many
 
 The run takes its four hypotheses on the states it reaches. -/
 theorem advanceSlotsAcross_exists_ok_of_run
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -385,7 +386,7 @@ The run takes four hypotheses on the states it reaches.
 
 The state that the advance returns keeps the facts of the run. -/
 theorem processSlotsAcross_exists_ok_of_run
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]

@@ -86,15 +86,16 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1379 | 14 |
-| altair | 1398 | 14 |
-| bellatrix | 1409 | 14 |
-| shapella | 1419 | 14 |
-| dencun | 1432 | 14 |
-| pectra | 1456 | 14 |
-| fusaka | 1462 | 14 |
-| glamsterdam | 1575 | 16 |
-| hegota | 1556 | 16 |
+| phase0 | 1464 | 14 |
+| altair | 1483 | 14 |
+| bellatrix | 1493 | 14 |
+| shapella | 1503 | 14 |
+| dencun | 1514 | 14 |
+| pectra | 1539 | 14 |
+| fusaka | 1545 | 14 |
+| glamsterdam | 1669 | 16 |
+| hegota | 1675 | 16 |
+| pq | 1659 | 16 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4096,6 +4097,16 @@ A chain younger than the window of block requests needs that exception, since it
 So the backfilled part of the blocks of a node meets the hypotheses of `isValidBlocksByRangeResponse_of_serveBlocksByRange`; no theorem composes it with the blocks above the anchor.
 The key comes from the anchor state, which keeps every validator that ever joined, so an earlier proposer has its key there.
 
+A node that also backfills the envelopes of those blocks checks each one with `verifyBackfilledExecutionPayloadEnvelope`, as in consensus-specs #5771.
+The block after it, in the canonical chain, must name the block hash of the payload as its parent hash, and the envelope must match its block and the bid of its block, as the live check of an envelope does.
+The execution layer must accept the block hash of the payload.
+`verifyBackfilledExecutionPayloadEnvelope_ok_iff` states these three checks.
+The signature of an envelope adds no security for the node itself, so `verifyBackfilledExecutionPayloadEnvelopeSignature` checks it only when the key of the signer is known.
+The signer of a self-build is the proposer of the block, and any other signer is known only if its builder already held its index at the slot of the block (`isOriginalBuilder`); `..._of_unknown` states that no other envelope is checked.
+Before PQ the key is the BLS key of the state (`..._ok_iff_of_not_pq`).
+From PQ a block before `PQ_FORK_EPOCH` is not checked, since the state holds no BLS key for it (`..._of_before_pq`), and a later block is checked against the XMSS key of the state (`..._ok_iff_of_pq`).
+The PQ branch reads the Heze registration lists for that key until the key model changes, so an original builder with no registration reads the zero key and its envelope fails.
+
 From Fulu, the status of a node gives its earliest available slot: the slot of its earliest block.
 The source adds that a node that serves all blocks of the retention period of sidecars, but not all sidecars, gives the earliest slot from which it serves all sidecars.
 `advertisedEarliestSlot` takes that rule, with the start of the retention period as an input that the caller computes: the earlier first slot of the blob and column retention periods.
@@ -4616,6 +4627,16 @@ It asks this only of a receiver whose head descends from the parent.
 The window runs from the slot after the parent to the slot before the receiver's current slot.
 The source state's proposer score is not part of it: the confirming call computes its safety threshold, and that computation reads it on the same source state.
 A window that holds a whole epoch weighs the source's total active balance, which `CheckpointStakeCeiling` keeps within 64 bits.
+Before PQ, `CheckpointStakeCeiling.of_depositBudget` in `FastConfirmation/StakeCeiling.lean` gives the ceiling at `2 * 10 ^ 17` Gwei when each honest checkpoint state up to the time is `ReachedWithinDepositBudget` at a budget of at most `2 * 10 ^ 17` Gwei.
+Such a state ends a run before PQ, within the epochs of a chain, from a state where `ChainHolds` holds with no block yet, at a consensus fork and at the slot of its latest block header.
+The blocks of the run stay within the limits and spend at most the allowance (`Run.DepositBudget`), and the signers hold at most the active balance at each epoch end (`Run.SignersAtEnds`).
+The cumulative allowance is a caller assumption: the specification does not cap the Gwei of the deposits that blocks bring in.
+As an arithmetic illustration that separates the per-block limit from the cumulative one: on mainnet, 101 blocks that each carry 16 deposits of 625 ETH stay within the block limit of `10^13` Gwei, but together bring in `1.01·10^15` Gwei, more than the allowance of `10^15`.
+The illustration does not construct an accepted, reachable sequence of such blocks.
+The `2 * 10 ^ 17` ceiling is not derived for arbitrary pre-PQ checkpoint reads.
+The missing bridge is a run to each checkpoint state: `ForkChoice/StoreRuns.lean` gives only the outgoing lookahead runs.
+The caller also supplies the start of that run, since no theorem builds `ChainHolds` at a deposit genesis.
+On mainnet, `chainConditions_mainnet` gives a budget of `2^57` Gwei, at most `2 * 10 ^ 17`, for one run of at most 6500 epochs, with an allowance of `10^15` Gwei of deposits and `2^23` of load.
 A window that holds no whole epoch reads the validator record of each member in the source state.
 Such a window ends by the epoch after the parent's.
 When the source is on the parent's chain (`SourceOnParentChain`), that epoch is at most three epochs after the source.
@@ -4850,7 +4871,7 @@ In place of the read they take its premises: `CheckpointStakeCeiling`, `Config.P
 The headlines and `Execution.confirmedRoot_covers` derive it through `Execution.rootViableAt_of_checked_or_evidence`, so they do not take it.
 `QuorumDriftWithin` assumes that an honest voter set of a call keeps its stake in each counting state, up to the call's quorum reserve.
 Its alternative is a collision of two honest stores.
-`Execution.quorumDriftWithin` proves it for an honest fork choice with BLS checks, from Altair.
+`Execution.quorumDriftWithin` proves it for an honest fork choice with BLS checks, from Altair until PQ.
 From Gloas it takes `room`: the anchor's registry leaves room for the pending deposits of each epoch up to the horizon.
 Its anchor store comes from a successful `getForkchoiceStore`, every honest participant starts at it, and `anchorBlock.slot = anchorState.slot`.
 `SLOT_DURATION_MS` is positive, and an epoch has at least one slot.
@@ -4862,9 +4883,9 @@ The withdrawal delay is at least one epoch, and the preset satisfies `CapOrder` 
 Together these make `MAX_EFFECTIVE_BALANCE` equal to `MIN_ACTIVATION_BALANCE`, as on both presets.
 The theorem bounds the drift by the reserve, but whether the reserve is small enough against the confirmation margin on mainnet is not established.
 `Execution.rootViable_of_checked_call` and `Execution.honestHeadsCover_of_checked_call` take `QuorumDriftWithin` as a premise at every fork.
-From Altair a caller with BLS checks discharges it with `Execution.quorumDriftWithin`, passing `room` from Gloas.
+From Altair until PQ a caller with BLS checks discharges it with `Execution.quorumDriftWithin`, passing `room` from Gloas.
 `Execution.heldStatesBeforeUpgrade_of_bounded` likewise discharges `HeldStatesBeforeUpgrade` from the horizon and `HonestStoreEpochsBounded`.
-`Execution.confirmedRoot_covers` derives quorum drift from Altair and assumes it before Altair; it does not assume `HeldStatesBeforeUpgrade`.
+`Execution.confirmedRoot_covers` derives quorum drift from Altair up to PQ and assumes it before Altair and from PQ; it does not assume `HeldStatesBeforeUpgrade`.
 The model's genesis time must be the anchor state's (`secondsToMilliseconds anchorState.genesisTime = genesisTimeMs`), a fact of the configuration that holds for every real anchor.
 
 `JustifiedPinned` is a further premise, absent from the signed-justification headline.
@@ -4941,8 +4962,8 @@ From Gloas it takes three premises, each saying nothing before Gloas.
 `supply` is a `CheckpointHeadWeightCeiling`: each weight of the weak-head test at an honest justified state through the limit is at most 2·10^17 Gwei.
 A private step of the same file shows that each call keeps the call invariant, given the invariant at every earlier call.
 The call invariant and the walk of a call are in `ConfirmedCalls.lean`.
-From Altair the step derives quorum drift with `Execution.quorumDriftWithin`; at every fork it derives the honest target count with `Execution.honestTargetVotes_of_byzantineStakeAtMost`.
-The endpoint assumes quorum drift only before Altair and does not assume the honest target count.
+From Altair until PQ the step derives quorum drift with `Execution.quorumDriftWithin`; at every fork it derives the honest target count with `Execution.honestTargetVotes_of_byzantineStakeAtMost`.
+The endpoint assumes quorum drift before Altair and from PQ, and does not assume the honest target count.
 Its parameter facts include `CapOrder` and `ActivationWithinMaxEffective`, which the drift bound reads.
 For the seed lookahead it takes `Preset.SeedLookaheadAtLeastThree` instead, a lookahead of at least three epochs.
 The drift bound needs a lookahead of one epoch, and the near exit bound below needs three.
@@ -5067,7 +5088,7 @@ The theorem derives it from `HonestStoreEpochsBounded` and the premise that the 
 So `MemberObligations` includes `RunDriftReserve` for the member's source in place of the drift bound.
 `MemberObligations` also includes `LateDutyMajority` and `NewlyActiveVotersInHeadWindow` for the member's parent; they are assumptions on the run.
 A call that keeps its start walks no roots, and assumes nothing.
-The run also assumes `ByzantineCountedStake anchorEpoch 0 limit`, `TargetIncluded` and `StaleHeadVotersInWindow`, which are described above.
+The run also assumes `ByzantineCountedStake anchorEpoch 0 limit`, `TargetIncluded` and, before PQ only, `StaleHeadVotersInWindow`, which are described above.
 Outside Electra up to Gloas it assumes `JustifiedPinned` at margin 0 as well.
 The endpoint derives the signed justification inside, as the historical-anchor headlines do.
 It derives it from the Byzantine bound, a positive inclusion delay and the two conditions on the anchor.
@@ -5102,10 +5123,12 @@ It is conditional on the premises below, and #2056 stays open.
 It takes any one call of the consecutive run of calls above, not only the last; each call is at the start of its slot.
 The call's slot needs a checked successor slot, whose start time is representable.
 The root that this call stores is on every up-to-date honest head from the start of that following slot through the inclusive time limit.
-The alternatives are those of `Execution.confirmedRoot_covers`: a collision of two honest stores or one of its four kinds of evidence.
+The alternatives are those of `Execution.confirmedRoot_covers_of_lt_pq`, the form of `Execution.confirmedRoot_covers` before PQ: a collision of two honest stores or one of its four kinds of evidence.
 It asserts nothing after the limit, and nothing at the maximum slot, which has no checked successor.
 It says nothing about a root that no call of the run stores, and it proves no safety without its premises.
 `Execution.callInvariant_of_run` in `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean` gives the call invariant at each call of the run by the limit, or the same alternatives; both endpoints read it.
+It and `Execution.confirmedRoot_covers` have one more alternative, `LegacyKeyCollision pre.legacyKeys`: two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+A run that ends before PQ derives no key, so this alternative is empty before PQ, and `Execution.confirmedWalk_end_on_honest_heads` does not have it.
 The three theorems share the run, anchor, timing, parameter, store-bound and caller premises of `Execution.confirmedRoot_covers` listed above.
 Those shared premises include duty-window agreement (`AssignmentWindowAgreement`) and the checkpoint stake ceiling (`CheckpointStakeCeiling`).
 They also include the anchored BLS run from genesis, synchrony, block admission, prompt processing, validated duty votes, the bounded store epochs, the stake floors and the Byzantine bound.
@@ -5115,7 +5138,8 @@ All three assume `CallObligations` of each call of the run.
 They are the target count bounds with the pin reserve and the realized guards.
 The step derives the source reads of later windows (`Execution.sourceWindowReadsAbove_of_sourceOnParentChain`), up to a collision of two honest stores.
 For each walked member they include the run drift reserve, the near exit reserve and the late and newly active voters.
-All three assume the quorum drift bound only before Altair and derive it from Altair.
+`Execution.confirmedRoot_covers` and `Execution.callInvariant_of_run` assume the quorum drift bound before Altair and from PQ, and derive it from Altair up to PQ.
+`Execution.confirmedWalk_end_on_honest_heads` holds before Gloas, so it assumes the bound only before Altair.
 That premise is itself a disjunction: the bound, or a collision of two honest stores.
 
 The three theorems differ in how they name the call, in their fork range and in two fixed values.
@@ -6387,7 +6411,7 @@ These theorems have one other case, an anchor state that hashes to the zero root
 `Store.Reachable.finalized_ancestor_or_accountable` (`Consensus/Proofs/ForkChoice/CheckpointAncestry.lean`) ties together the two checkpoints of the store, which may come from the states of different blocks.
 The finalized epoch is at or before the anchor epoch, or the finalized checkpoint is on the chain of the justified checkpoint at the first slot of its epoch.
 Otherwise two runs from the anchor to the held states behind the two checkpoints bound the unslashed active stake at the anchor state by the accountable stake, or show hash evidence.
-A checkpoint may come from one justification and finalization step on a held state, as fork choice runs it; `accountable_safety_justified_terminal` (`Safety.lean`) states direct accountable safety for such views.
+A checkpoint may come from one justification and finalization step on a held state, as fork choice runs it; `Internal.accountable_safety_justified_terminal` (`Safety.lean`) states direct accountable safety for such views.
 The drift of that bound is counted from the anchor, so the bound loosens as the justified epoch moves away from the anchor epoch.
 The theorem assumes that every block was imported with the setting of the signature checks of the run from genesis, and that no upgrade is due at a held slot.
 It also assumes a run from a genesis built from deposits to the anchor state, and the stake floor at each held state up to one epoch past the justified epoch.
@@ -6464,7 +6488,7 @@ It is observed, and the bound by sources below bounds it from what the run did.
 The theorems need at least one slot per epoch, a buffer of roots of four epochs and more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes.
 Each run also needs an active stake above one and a half increments at epoch calls after epoch 1 through one epoch past the target horizon (`EnoughStake run high`).
 The horizon is the finalized epoch of `b` for `accountable_safety`, which `ordered` makes the later one.
-It is `j.epoch` for `accountable_safety_at_calls`, `accountable_safety_justified`, `accountable_safety_justified_terminal` and `accountable_justified_unique`.
+It is `j.epoch` for `Internal.accountable_safety_at_calls`, `accountable_safety_justified`, `Internal.accountable_safety_justified_terminal` and `accountable_justified_unique`.
 A call in epoch `high + 1` can count votes targeting epoch `high`, so the floor covers that call too.
 The terminal form also needs that floor at the last state of each view that takes a step.
 The theorems take no bound on the fork, so a run may cross every upgrade that the transition of this revision defines, from a genesis before Altair.

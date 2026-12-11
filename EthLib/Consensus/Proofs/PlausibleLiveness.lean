@@ -66,7 +66,7 @@ Its slot is after its latest block header.
 
 The run gathers the votes of all slots of the epoch but the last. -/
 private theorem exists_epochStage
-    [∀ fork, LawfulSszType (BeaconState preset fork)]
+    [∀ fork, LawfulSszProjection (BeaconState preset fork)]
     [∀ fork, LawfulSszType (BeaconBlockBody preset fork)]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     (parameters : DirectSafety.Parameters preset) (roots : preset.RootsReachPreviousEpoch)
@@ -174,7 +174,7 @@ Then a run from `x` by honest steps finalizes `e + 1`, above the current justifi
 
 Its votes are votes of honest validators, and no honest validator becomes slashable. -/
 theorem plausible_liveness_beacon
-    [∀ fork, LawfulSszType (BeaconState preset fork)]
+    [∀ fork, LawfulSszProjection (BeaconState preset fork)]
     [∀ fork, LawfulSszType (BeaconBlockBody preset fork)]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     (parameters : DirectSafety.Parameters preset) (caps : CapOrder preset)

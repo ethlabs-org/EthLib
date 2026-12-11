@@ -201,15 +201,21 @@ structure Preset where
   ATTESTING_SET_LIMIT : UInt64
   /-- From PQ: the largest maximum effective balance that compounding credentials can store. -/
   MAX_EFFECTIVE_BALANCE_PQ : UInt64
+  /-- From PQ: the most attestations in one block.
+
+  It replaces `MAX_ATTESTATIONS_ELECTRA`. -/
+  MAX_ATTESTATIONS_PQ : UInt64
   /-- From PQ: the most attestation signatures carried by one block. -/
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
   /-- From PQ: the most voluntary exit requests in one execution payload. -/
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD : UInt64
   /-- The most validator preregistration requests in one execution payload. -/
   MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
-  /-- The most validator preregistrations in the beacon state. -/
+  /-- The most builder preregistration requests in one payload (PQ spec `b98ed259c`). -/
+  MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
+  /-- The most entries in each preregistration list in the beacon state. -/
   PREREGISTRATIONS_LIMIT : UInt64
-  /-- The lifetime assigned to a new validator preregistration, in epochs. -/
+  /-- The lifetime assigned to a new preregistration, in epochs. -/
   PREREGISTRATION_EXPIRY_EPOCHS : UInt64
   deriving DecidableEq, Repr
 
@@ -308,13 +314,15 @@ def mainnet : Preset where
   MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 14
   MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
   MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 10
-  PTC_SIZE_PQ := 2 ^ 7
+  PTC_SIZE_PQ := 2 ^ 5
   ATTESTING_SET_EPOCHS := 3
   ATTESTING_SET_LIMIT := 2 ^ 14
   MAX_EFFECTIVE_BALANCE_PQ := 2 ^ 13 * 10 ^ 9
+  MAX_ATTESTATIONS_PQ := 2 ^ 4
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 10
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
   MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 6
+  MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 2
   PREREGISTRATIONS_LIMIT := 2 ^ 19
   PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 13
 
@@ -374,6 +382,8 @@ Electra also lowers the most attestations and attester slashings in one block.
 
 An attestation can then cover every committee of a slot, so it grows.
 
+From PQ a block holds at most `MAX_ATTESTATIONS_PQ` attestations (PQ spec `a76ac920d`).
+
 [EIP-7549](https://eips.ethereum.org/EIPS/eip-7549#rationale) gives these limits. -/
 def parameters (preset : Preset) (fork : Fork) : Parameters where
   INACTIVITY_PENALTY_QUOTIENT :=
@@ -396,6 +406,7 @@ def parameters (preset : Preset) (fork : Fork) : Parameters where
     if fork ≥ .pectra then preset.MAX_ATTESTER_SLASHINGS_ELECTRA
     else preset.MAX_ATTESTER_SLASHINGS
   MAX_ATTESTATIONS :=
-    if fork ≥ .pectra then preset.MAX_ATTESTATIONS_ELECTRA else preset.MAX_ATTESTATIONS
+    if fork ≥ .pq then preset.MAX_ATTESTATIONS_PQ
+    else if fork ≥ .pectra then preset.MAX_ATTESTATIONS_ELECTRA else preset.MAX_ATTESTATIONS
 
 end EthLib.Consensus

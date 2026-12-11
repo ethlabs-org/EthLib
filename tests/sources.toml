@@ -47,29 +47,33 @@ directories = [
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = ["tests/consensus/pq"]
 
-[repositories."ethlabs-org/consensus-specs (PQ ring deposit reference tests)"]
-commit = "06c2a06766dfbeb8e28bc5bbcb201c2906a32e56"
+[repositories."ethlabs-org/consensus-specs (PQ consolidation merge test)"]
+commit = "3d396fa7aa211340a13948141768e13859c0d17e"
 directories = ["tests/consensus/pq"]
 
-[repositories."ethlabs-org/consensus-specs (PQ ring rank reference tests)"]
-commit = "a8b0e5ed63eca81e03eada2e77130bee3a79f6e1"
+[repositories."ethlabs-org/consensus-specs (PQ orbit known answers)"]
+commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
-[repositories."ethlabs-org/consensus-specs (PQ ring wire layout tests)"]
-commit = "a8195ff421d1863dfcca8119d5cde6001b366ace"
-directories = ["tests/consensus/pq"]
+# The PQ presets that a Python test reads as values.
+# No vector directory comes from these commits.
+[repositories."ethlabs-org/consensus-specs (current PQ presets)"]
+commit = "bda788d4083c74cf06d86acf4c46eed105f319e9"
+directories = []
 
-[repositories."ethlabs-org/consensus-specs (PQ ring envelope signature tests)"]
-commit = "5e16bff5669d2a7f5118782ff291d9a867cdb801"
-directories = ["tests/consensus/pq"]
+[repositories."ethlabs-org/consensus-specs (PQ subnets per node)"]
+commit = "2536cc1d6fef7ca4184b03874f0fb2e52011af11"
+directories = []
 
-[repositories."ethlabs-org/consensus-specs (PQ orbit upgrade and signature tests)"]
-commit = "0067c1d0b230c8ff7331807c8918615a0167fd30"
-directories = ["tests/consensus/pq"]
+[repositories."ethlabs-org/consensus-specs (PQ attestation limit)"]
+commit = "a76ac920db5d38bef7c8088e4d90e5e00ff9544f"
+directories = []
 
-[repositories."ethlabs-org/consensus-specs (PQ orbit reward reference tests)"]
-commit = "6a1619b433320f25002455f1b5e4faad15f01ecb"
-directories = ["tests/consensus/pq"]
+# The PQ mainnet preset with the payload committee at 32, which a Python test reads as a value.
+# No vector directory comes from this commit.
+[repositories."ethlabs-org/consensus-specs (PQ mainnet payload committee size)"]
+commit = "50b6e6f2f325780a527b1ca97042251d076074fb"
+directories = []
 
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"

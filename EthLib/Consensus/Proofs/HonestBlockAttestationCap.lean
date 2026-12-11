@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.HonestBlockAttestations
 /-!
 # Proofs: the caps of a PQ block's attestations
 
-From PQ an honest block carries at most `MAX_ATTESTATIONS_ELECTRA` attestations.
+From PQ an honest block carries at most `MAX_ATTESTATIONS_PQ` attestations.
 
 Across them it carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signers.
 
@@ -47,7 +47,7 @@ theorem CollectedGroups.signers_le {config : Config} {checks : SignatureChecks}
   refine (sum_count_le_of_forall₂ (CollectedGroups.counts collected)).trans ?_
   simpa [List.map_map, Function.comp_def] using collected.2.1
 
-/-- From PQ, `computeBlockAttestations` builds at most `MAX_ATTESTATIONS_ELECTRA` attestations.
+/-- From PQ, `computeBlockAttestations` builds at most `MAX_ATTESTATIONS_PQ` attestations.
 
 Their signers number at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
 
@@ -61,7 +61,7 @@ theorem computeBlockAttestations_caps {config : Config} {checks : SignatureCheck
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles) :
-    out.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat ∧
+    out.size ≤ preset.MAX_ATTESTATIONS_PQ.toNat ∧
       (out.toList.map (·.aggregationBits.bits.count true)).sum ≤
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
   obtain ⟨groups, collected⟩ :=

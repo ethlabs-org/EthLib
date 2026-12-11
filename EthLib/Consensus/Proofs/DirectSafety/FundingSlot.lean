@@ -216,17 +216,14 @@ private theorem MergeBound.increaseBalance {e : Epoch} {pre b b1 : BeaconState p
 /-- A merge of one source keeps the bound: the source exits with nothing. -/
 private theorem MergeBound.source_step {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
     {target source : ValidatorIndex} {d : Gwei} {sv : Validator} (held : MergeBound e pre b)
-    (found : getValidator b source = .ok sv)
     (inc : Consensus.increaseBalance b target d = .ok b1)
-    (zero : b1.setBalance source 0 = .ok b2)
+    (zero : b1.setBalance source 0 = .ok b2) (found : getValidator b2 source = .ok sv)
     (set : b2.setValidator source
       { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
     MergeBound e pre b3 := by
   have one := held.increaseBalance inc
-  have read : b1.validators.data[source.toNat]? = some sv := by
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-    exact getValidator_eq_ok_iff.mp found
   obtain ⟨_, rfl⟩ := setBalance_ok zero
+  have read : b1.validators.data[source.toNat]? = some sv := getValidator_eq_ok_iff.mp found
   obtain ⟨_, rfl⟩ := setValidator_ok set
   refine ⟨by simpa [BeaconState.putValidator, BeaconState.putBalance] using one.1,
     fun i v atPre => ?_⟩
@@ -296,40 +293,17 @@ private theorem MergeBound.target_stored {e : Epoch} {pre b b' : BeaconState pre
 private theorem mergeBound_of {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeBound (getCurrentEpoch pre) pre merged := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨epoch, epochOk, ok⟩ := ok
-  have epochEq : epoch = getCurrentEpoch pre := by
-    simp only [liftArith, mapError_ok_iff, Uint64.divChecked] at epochOk
-    split at epochOk
-    · cases epochOk
-    · cases epochOk
-      rfl
-  subst epochEq
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
-  have one : MergeBound (getCurrentEpoch pre) pre first := by
-    refine foldlM_ok_invariant
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        MergeBound (getCurrentEpoch pre) pre bt.1) ?_ (b := (pre, []))
-      (.refl _ pre) firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ held step
-    unfold mergeConsolidationEntry at step
-    dsimp only at held step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact held
-      | exact held.source_step (by assumption) (by assumption) (by assumption) (by assumption)
+  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  have one : MergeBound (getCurrentEpoch pre) pre first :=
+    (applyUpgradeConsolidations_invariant (MergeBound (getCurrentEpoch pre) pre)
+      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set => held.source_step inc zero found set)
+      (.refl _ pre) firstFold).1
   have two : MergeBound (getCurrentEpoch pre) pre second := by
     refine foldlM_ok_invariant (fun b => MergeBound (getCurrentEpoch pre) pre b) ?_ one
       secondFold
     intro b target b' held step
-    unfold setTargetEffectiveBalance at step
+    unfold settleConsolidationTarget at step
     repeat' first
       | (simp only [bind_ok_iff] at step)
       | (split at step)
@@ -434,10 +408,10 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
   have balances := upgradeToPq_balances ok mergeOk
   have consolidations : (t.pendingConsolidations (by decide)).data =
       (merged.pendingConsolidations (by decide)).data := by
-    obtain ⟨merged', mid, mergeOk', upgraded, restarted⟩ := upgradeToPq_merged ok
+    obtain ⟨merged', mid, mergeOk', upgraded, midPost⟩ := upgradeToPq_merged ok
     rw [mergeOk, Except.ok.injEq] at mergeOk'
     subst mergeOk'
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+    subst midPost
     exact upgradeToPqMerged_consolidations (post := mid) upgraded
   have sources : fundingSources t = fundingSources merged := by
     simp only [fundingSources, (by decide : Fork.pectra ≤ Fork.pq),
@@ -450,10 +424,10 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
   intro i member
   have inside := Finset.mem_range.mp member
   have outside : i < t.validators.data.size := by rw [size]; exact inside
-  obtain ⟨-, -, effective, -⟩ := computeValidators_kept computed i inside outside
-  have upgraded := upgradePqValidator_eq ((computeValidators_spec computed).2 i inside outside)
+  obtain ⟨-, effective, -⟩ := computeValidators_kept computed i inside outside
+  obtain ⟨w, role, keys⟩ := (computeValidators_spec computed).2 i inside outside
   have exitLe : t.validators.data[i].exitEpoch ≤ merged.validators.data[i].exitEpoch := by
-    rw [upgraded]
+    rw [keys, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
     -- A registered validator keeps its exit, and any other keeps it or brings it forward.
     split
     · exact UInt64.le_refl _

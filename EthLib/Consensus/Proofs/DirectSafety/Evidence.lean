@@ -156,7 +156,7 @@ variable {fork : Fork} {state after : BeaconState preset fork}
 private theorem setValidatorAt {position : Nat} {v old : Validator}
     (set : state.setValidatorAt position v = .ok after)
     (found : getValidatorAt state position = .ok old)
-    (key : v.pubkey = old.pubkey) (flag : v.slashed = old.slashed)
+    (key : v.keyFields = old.keyFields) (flag : v.slashed = old.slashed)
     (le : ExitsOrdered state → v.exitEpoch ≤ v.withdrawableEpoch)
     (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
       v.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : SlashedKept state after :=
@@ -222,7 +222,6 @@ private theorem slashedKeptLaws :
   coreEntryBalance _ _ := of_validators
   attestingSets _ _ := of_validators
   preregistrationExpiry _ _ := of_validators
-  registerDepositIdentity _ _ _ _ _ _ _ := of_validators
 
 -- A step of a block that keeps the registry keeps the slashed flags.
 private theorem keep {after : BeaconState preset fork} (_ : BlockFrame state after)
@@ -272,18 +271,19 @@ private theorem advanceSlot (ok : Consensus.advanceSlot config checks state = .o
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : Consensus.upgradeNext config checks pre = .ok post) :
+    (ok : Consensus.upgradeNext config checks pre = .ok post) (early : post.val.fork < .pq) :
     SlashedKept pre.state post.val.state :=
   have frame := upgradeFrame_upgradeNext ok
-  SlashedKept.of_flags frame.pubkeysPrefix frame.slashed
+  SlashedKept.of_flags (frame.pubkeysPrefix early) frame.slashed
 
 private theorem advanceSlotAcross {pre post : ForkedBeaconState preset}
-    (ok : Consensus.advanceSlotAcross config checks pre = .ok post) :
+    (ok : Consensus.advanceSlotAcross config checks pre = .ok post)
+    (within : PqUncrossed pre.fork post.fork) :
     SlashedKept pre.state post.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-  have rest := processUpgrades_induction
+  have rest := processUpgrades_induction_within (forked := ⟨pre.fork, advanced⟩)
     (property := fun post => SlashedKept advanced post.state)
-    (fun before ok => before.trans (upgradeNext ok)) (refl advanced) upgrades
+    (fun before ok early => before.trans (upgradeNext ok early)) (refl advanced) upgrades within
   exact (advanceSlot slotOk).trans rest
 
 end SlashedKept
@@ -387,10 +387,11 @@ Otherwise a block of the run carries a slashing that names its key.
 
 The key is read in the registry before that block.
 
-The run can start at any state. -/
+The run can start at any state, but must not cross into PQ, whose upgrade rewrites every key. -/
 theorem _root_.EthLib.Consensus.Run.slashed_evidence {x a : ForkedBeaconState preset}
     (run : Run config checks x a)
-    (v : Validator) (member : v ∈ a.state.validators.data.toList) (slashed : v.slashed = true) :
+    (v : Validator) (member : v ∈ a.state.validators.data.toList) (slashed : v.slashed = true)
+    (within : PqUncrossed x.fork a.fork) :
     SlashedAt x.state v.pubkey ∨ run.SlashingEvidence v.pubkey := by
   have backed : SlashedBacked (fun k => SlashedAt x.state k ∨ run.SlashingEvidence k)
       a.state := by
@@ -399,14 +400,16 @@ theorem _root_.EthLib.Consensus.Run.slashed_evidence {x a : ForkedBeaconState pr
     | nil => exact fun current member flag => .inl ⟨current, member, rfl, flag⟩
     | snoc pre step ih =>
       rename_i middle last
+      obtain ⟨preWithin, stepWithin⟩ :=
+        within_pq_split (fork_le_of_chainSteps pre.chainSteps) step.chainStep.fork_le within
       have inherited : SlashedBacked
           (fun k => SlashedAt x.state k ∨ (pre.snoc step).SlashingEvidence k) middle.state := by
         intro current member flag
-        refine (ih current member flag).imp_right ?_
+        refine (ih preWithin current member flag).imp_right ?_
         rintro ⟨u, w, occurrence, contained, evidence⟩
         exact ⟨u, w, occurrence, .earlier contained step, evidence⟩
       cases step with
-      | slot ok => exact SlashedKept.advanceSlotAcross ok _ inherited
+      | slot ok => exact SlashedKept.advanceSlotAcross ok stepWithin _ inherited
       | block engine signed due ok =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         apply block_backed blockRun.processedOk _ inherited

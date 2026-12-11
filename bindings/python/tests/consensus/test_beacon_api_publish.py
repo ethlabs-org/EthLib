@@ -19,6 +19,7 @@ from .test_gossip_validation import (
     case_store,
     disagreement,
     gossip_meta,
+    over_limit_error,
     read,
     runs,
 )
@@ -91,6 +92,17 @@ def test_case(preset: str, fork: str, case: Path) -> None:
         # The publish endpoints take the gossip level; the pool endpoints take no level.
         level = "gossip" if endpoint in PUBLISH.values() else None
         requests.append((time, endpoint, item, level))
+    error = over_limit_error(preset, fork, case, meta)
+    if error is not None:
+        # SSZ rejects the list above its limit, so the endpoint answers with no status.
+        with raises(consensus.ForkChoiceError, error):
+            consensus.api_post(
+                name=preset,
+                fork=FORKS[fork],
+                requests=requests,
+                **case_store(preset, fork, case, meta),
+            )
+        return
     answers = parsed(
         consensus.api_post(
             name=preset, fork=FORKS[fork], requests=requests, **case_store(preset, fork, case, meta)

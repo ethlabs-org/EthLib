@@ -31,6 +31,24 @@ open Base
 
 variable {preset : Preset} {fork : Fork}
 
+/-- The unslashed balances read the mark of each validator by its position in the registry.
+
+A voter list marks one flag per validator, and without one the validator must be active. -/
+theorem unslashedBalancesOf_eq (state : BeaconState preset fork)
+    (voters : Option (List ValidatorIndex)) :
+    unslashedBalancesOf state voters =
+      state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+        let counted := match voters.map (markIndices state.validators.data.size ·) with
+          | some marks => marks.getD index false
+          | none => isActiveValidator validator (getCurrentEpoch state)
+        if counted && !validator.slashed then some (index.toUInt64, validator.effectiveBalance)
+        else none := by
+  cases voters with
+  | none => rfl
+  | some voters =>
+    rw [unslashedBalancesOf, zip_zipIdx_eq_map _ _ (size_markIndices _ _), List.filterMap_map]
+    rfl
+
 /-- Whether the total list counts the validator at a registry position as active.
 
 From PQ it reads the marks of the total active indices of the current epoch. -/
@@ -85,8 +103,10 @@ theorem unslashedActiveBalances_ok {state : BeaconState preset fork}
   · have checked : getActiveValidatorIndicesChecked state (getCurrentEpoch state) =
         .ok (getActiveValidatorIndices state (getCurrentEpoch state)) :=
       getActiveValidatorIndicesChecked_eq_ok_iff.mpr (.inl ⟨pq, held⟩)
-    simp only [pq, ↓reduceIte, checked, bind, Except.bind, pure, Except.pure, Option.map_some]
-  · simp only [pq, ↓reduceIte, bind, Except.bind, pure, Except.pure, Option.map_none]
+    simp only [pq, ↓reduceIte, checked, bind, Except.bind, pure, Except.pure]
+    rw [zip_zipIdx_eq_map _ _ (size_markIndices _ _), List.filterMap_map]
+    rfl
+  · simp only [pq, ↓reduceIte, bind, Except.bind, pure, Except.pure]
 
 /-- A successful read of the unslashed active validators is the total list. -/
 theorem unslashedActiveBalances_eq_list {state : BeaconState preset fork}

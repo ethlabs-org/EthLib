@@ -119,9 +119,11 @@ def BoundsError.fault (error : BoundsError) : UInt32 × String :=
 
 /-- The fork whose types decode a message that carries a digest.
 
-It is the fork of the first epoch with the digest, below the far future epoch. -/
+It is the fork of the first epoch with the digest, below the far future epoch.
+
+Only callers with a defined PQ wire type opt in to PQ digests. -/
 def forkOfScheduledDigest (config : Config) (genesisValidatorsRoot : Root)
-    (digest : ForkDigest) : Except BoundsError Fork :=
+    (digest : ForkDigest) (allowPq : Bool := false) : Except BoundsError Fork :=
   match forkOfDigest config genesisValidatorsRoot digest with
   -- On a chain whose digests identify their forks, it is the fork of the digest's epoch.
   --
@@ -130,7 +132,8 @@ def forkOfScheduledDigest (config : Config) (genesisValidatorsRoot : Root)
   -- So no message has a digest that only the far future epoch has.
   | some start =>
     if start = FAR_FUTURE_EPOCH then throw (.unscheduledDigest digest)
-    else if .pq ≤ config.forkAtEpoch start then throw (.forkNotSpecified (config.forkAtEpoch start))
+    else if .pq ≤ config.forkAtEpoch start ∧ allowPq = false then
+      throw (.forkNotSpecified (config.forkAtEpoch start))
     else pure (config.forkAtEpoch start)
   -- No epoch of the chain has the digest, so it names no type and no bounds.
   | none => throw (.unknownDigest digest)

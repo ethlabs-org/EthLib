@@ -348,7 +348,7 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       if members.any (fun m => m.attesterIndex == s.attesterIndex) then continue
       groups := groups.set i (key, data, s :: members)
     else
-      if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then continue
+      if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then continue
       groups := groups.push (dataRoot, s.data, [s])
     count := count + 1
   groups.mapM fun (_, data, members) => do
@@ -412,9 +412,7 @@ def processSyncCommitteeContributions (contributions : List (SyncCommitteeContri
 
 /-! ## Execution requests -/
 
-/-- From Electra: the types of the request lists, in their order: three, from Gloas five.
-
-From Heze there are seven. -/
+/-- The request types in order: three at Electra, five at Gloas, seven at Heze and ten at PQ. -/
 def requestTypes (fork : Fork) : List UInt8 :=
   -- The deposit, withdrawal and consolidation types, then from Gloas the two builder types.
   [DEPOSIT_REQUEST_TYPE[0], WITHDRAWAL_REQUEST_TYPE[0], CONSOLIDATION_REQUEST_TYPE[0]] ++
@@ -424,7 +422,9 @@ def requestTypes (fork : Fork) : List UInt8 :=
     (if .hegota ≤ fork then
       [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE[0], BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0]]
     else []) ++
-    if .pq ≤ fork then [VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0], VOLUNTARY_EXIT_REQUEST_TYPE[0]]
+    if .pq ≤ fork then
+      [VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0], BUILDER_PREREGISTRATION_REQUEST_TYPE[0],
+        VOLUNTARY_EXIT_REQUEST_TYPE[0]]
     else []
 
 /-- From Electra: the requests with the list of one type decoded from its SSZ bytes.
@@ -459,6 +459,9 @@ def setRequestList (requests : ExecutionRequests preset fork) (type : UInt8) (da
         if type = VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0] then
           let entries ← (SszType.deserialize _ data).mapError .ssz
           return { requests with validatorPreregistrations := fun _ => entries }
+        else if type = BUILDER_PREREGISTRATION_REQUEST_TYPE[0] then
+          let entries ← (SszType.deserialize _ data).mapError .ssz
+          return { requests with builderPreregistrations := fun _ => entries }
         else if type = VOLUNTARY_EXIT_REQUEST_TYPE[0] then
           let exits ← (SszType.deserialize _ data).mapError .ssz
           return { requests with voluntaryExits := fun _ => exits }

@@ -297,9 +297,10 @@ private theorem pendingTail_processRegistryUpdates {config : Config}
 
 /-- A newly deposited validator is pending beyond every finite boundary epoch. -/
 private theorem pendingTail_addValidator {state after : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {count : Nat} {epoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
-    (run : addValidatorToRegistry state pubkey credentials amount = .ok after)
+    (run : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after)
     (finite : epoch < FAR_FUTURE_EPOCH) (tail : PendingTail count epoch state) :
     PendingTail count epoch after := by
   have added := addValidatorToRegistry_validators_eq_push run
@@ -312,7 +313,7 @@ private theorem pendingTail_addValidator {state after : BeaconState preset fork}
 
 /-- A pending deposit cannot assign either activation epoch.
 
-From PQ it may register the new validator, which writes no validator. -/
+From PQ the new validator of a legacy deposit exits at once, which assigns no activation epoch. -/
 private theorem pendingTail_applyPendingDeposit {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {deposit : PendingDeposit}
     {count : Nat} {epoch : Epoch}
@@ -320,14 +321,10 @@ private theorem pendingTail_applyPendingDeposit {config : Config} {checks : Sign
     (finite : epoch < FAR_FUTURE_EPOCH) (tail : PendingTail count epoch state) :
     PendingTail count epoch after := by
   rcases applyPendingDeposit_cases run with rfl | ⟨_, run⟩ |
-    ⟨_, _, added, rfl | registered | exited⟩
+    ⟨_, _, added, rfl | exited⟩
   · exact tail
   · exact pendingTail_of_validators (congrArg (·.data) (increaseBalance_validators run)) tail
   · exact pendingTail_addValidator added finite tail
-  -- From PQ the registration writes only the registrations.
-  · obtain ⟨_, _, _, rfl⟩ := registered
-    have addedTail := pendingTail_addValidator added finite tail
-    exact pendingTail_of_validators rfl addedTail
   -- From PQ an exit at once writes only the exit fields of the new entry.
   · obtain ⟨_, _, _, -, -, read, -, written⟩ := exited
     rw [getValidator_eq_getValidatorAt] at read

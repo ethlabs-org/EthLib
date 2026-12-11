@@ -1,6 +1,7 @@
 """The steps of the epoch transition of EthLib against the epoch_processing vectors."""
 
 import hashlib
+import struct
 from pathlib import Path
 
 import pytest
@@ -262,3 +263,41 @@ def test_unknown_step():
     ) as info:
         consensus.process_epoch("minimal", "glamsterdam", "no_such_step", b"")
     assert info.value.code == 0
+
+
+# The minimal preset has 8 slots per epoch and a seed lookahead of 1.
+#
+# The step draws the epoch two after the current one.
+#
+# That epoch ends at slot 2^64 - 1 when the current epoch is 2^64 / 8 - 3.
+EDGE_EPOCH = 2**64 // 8 - 3
+
+
+def at_slot(state: bytes, slot: int) -> bytes:
+    """The state with its slot replaced; the slot follows the genesis time and the root."""
+    return state[:40] + struct.pack("<Q", slot) + state[48:]
+
+
+def test_ptc_window_needs_the_end_of_the_drawn_epoch():
+    # The spec fills the window with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
+    #
+    # Its end, the slot after the drawn epoch, is a 64-bit sum, so it must be below 2^64.
+    case = FILES / "minimal/gloas/epoch_processing/ptc_window/pyspec_tests"
+    pre = snappy.decompress(
+        (case / "process_ptc_window__shifts_all_epochs/pre.ssz_snappy").read_bytes()
+    )
+    # One epoch earlier, the drawn epoch ends 8 slots below 2^64, so the step runs.
+    consensus.process_epoch(
+        "minimal", "glamsterdam", "ptc_window", at_slot(pre, (EDGE_EPOCH - 1) * 8)
+    )
+    with raises(
+        consensus.TransitionError,
+        (
+            "EthLib.Consensus.TransitionError.accessor "
+            "(EthLib.Consensus.AccessorError.arith (EthLib.Base.ArithError.overflow))"
+        ),
+    ) as error:
+        consensus.process_epoch(
+            "minimal", "glamsterdam", "ptc_window", at_slot(pre, EDGE_EPOCH * 8)
+        )
+    assert error.value.code == 1

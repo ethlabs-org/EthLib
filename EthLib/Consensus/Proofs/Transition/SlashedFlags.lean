@@ -50,8 +50,9 @@ private theorem slashFlags_initiateValidatorExit {config : Config}
 
 /-- A new validator has the same false flag as an absent registry position. -/
 private theorem slashFlags_addValidator {state after : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (run : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    (run : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after) :
     ∀ i, (slashedFlagAt after i).getD false = (slashedFlagAt state i).getD false := by
   have added := addValidatorToRegistry_validators_eq_push run
   intro i
@@ -95,15 +96,15 @@ private theorem slashFlags_epochLaws :
   attestingSets _ _ := slashFlags_of_validators
   -- From PQ, the expiry writes only the preregistrations.
   preregistrationExpiry _ _ := slashFlags_of_validators
-  -- From PQ, registering the key of a deposit writes only the PQ registrations.
-  registerDepositIdentity _ _ _ _ _ _ _ := slashFlags_of_validators
 
-/-- Every stage in the shared epoch schedule preserves the default-false slashing flag. -/
-private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset fork}
-    (run : processEpoch config checks state = .ok after) :
+/-- Every trace of epoch stages keeps the slashed flag at each registry position.
+
+A position past the end of the registry reads as not slashed. -/
+theorem EpochTrace.slashedFlagAt_eq {config : Config} {checks : SignatureChecks}
+    {stages : List EpochStage} {state after : BeaconState preset fork}
+    (trace : EpochTrace (EpochStage.action config checks) stages state after) :
     ∀ i, (slashedFlagAt after i).getD false = (slashedFlagAt state i).getD false := by
-  apply (processEpoch_trace run).transport
+  apply trace.transport
     (fun s t => ∀ i, (slashedFlagAt t i).getD false = (slashedFlagAt s i).getD false)
     (fun _ _ => rfl) (fun a b i => (b i).trans (a i))
   intro stage _ s t ok
@@ -125,6 +126,13 @@ private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChe
   all_goals
     exact slashFlags_of_validators
       (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
+
+/-- Every stage in the shared epoch schedule preserves the default-false slashing flag. -/
+private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChecks}
+    {state after : BeaconState preset fork}
+    (run : processEpoch config checks state = .ok after) :
+    ∀ i, (slashedFlagAt after i).getD false = (slashedFlagAt state i).getD false :=
+  (processEpoch_trace run).slashedFlagAt_eq
 
 /-- Advancing one slot keeps the slashed flag at each registry position. -/
 theorem slashedFlagAt_advanceSlot {config : Config} {checks : SignatureChecks}

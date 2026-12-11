@@ -159,14 +159,16 @@ private theorem paymentAt_processParentExecutionPayload {gloas : .glamsterdam �
       simp only [paymentAt, kept]]
     exact paymentAt_settleParentPayment settledOk position
   · -- From PQ the preregistrations and the voluntary exits keep the payments too.
-    obtain ⟨settled, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
-      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -,
-      rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+    obtain ⟨settled, _, _, _, _, exited, preregistered, _, requested, _, settledOk, depositsOk,
+      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
+      requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
     have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
     have kept := (builderRequests_paymentFields buildersOk exitsOk).2.1.trans frame.payments
     have pqFrame := (BuilderFrame.foldlM
       (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
-      preregisteredOk).trans
+      preregisteredOk).trans <|
+      (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processBuilderPreregistrationRequest ok)
+        builderPreregisteredOk).trans
       (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
         requestedOk)
     change paymentAt requested gloas position = _ ∨ paymentAt requested gloas position = _

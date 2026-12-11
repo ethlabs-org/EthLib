@@ -76,7 +76,7 @@ theorem applyPendingDeposit_forkActiveAt {s t : BeaconState preset fork} {d : Pe
     (fun raised => .of_validators
       (by obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised; rfl)
       (congrArg (·.data) (increaseBalance_validators raised)))
-    (fun {a b pk wc am} added => by
+    (fun {a b pk wc am xk vr} added => by
       have pushed := addValidatorToRegistry_validators_eq_push added
       refine ⟨addValidatorToRegistry_slot added, fun p => ?_⟩
       unfold isActiveAtFork
@@ -84,14 +84,13 @@ theorem applyPendingDeposit_forkActiveAt {s t : BeaconState preset fork} {d : Pe
       by_cases atEnd : p = a.validators.data.size
       · subst atEnd
         have newInactive {epoch : Epoch} : isActiveValidator
-            (getValidatorFromDeposit preset fork pk wc am) epoch =
+            (getValidatorFromDeposit preset fork pk wc am xk vr) epoch =
               false :=
           active_false_of_far (fork := fork) rfl
         simp [newInactive]
       · simp [atEnd])
-    (fun _ _ _ _ => .of_validators rfl rfl)
     -- The exit write keeps the new validator inactive, since it never activates.
-    (fun {a b t pk wc am _ _ _} _ added position read _ written => by
+    (fun {a b t pk wc am _ _ _ _ _} _ added position read _ written => by
       have before := addValidatorToRegistry_validators_eq_push added
       have after := (exitAtOnce_spec added position read written).1
       obtain ⟨_, rfl⟩ := setValidator_ok written

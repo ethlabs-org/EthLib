@@ -35,6 +35,8 @@ def witnessValidator : Validator where
   activationEpoch := GENESIS_EPOCH
   exitEpoch := FAR_FUTURE_EPOCH
   withdrawableEpoch := FAR_FUTURE_EPOCH
+  xmssPubkey := Validator.zeroKey
+  vrfRoot := Validator.zeroKey
 
 /-- The sync committee of the witness: its one key, at every seat.
 
@@ -110,6 +112,7 @@ def altairWitnessState : BeaconState Preset.mainnet .altair where
   validatorPqRegistrations := fun since => absurd since (by decide)
   builderPqRegistrations := fun since => absurd since (by decide)
   validatorPreregistrations := fun since => absurd since (by decide)
+  builderPreregistrations := fun since => absurd since (by decide)
   attestingSets := fun since => absurd since (by decide)
   coreEntryBalance := fun since => absurd since (by decide)
 

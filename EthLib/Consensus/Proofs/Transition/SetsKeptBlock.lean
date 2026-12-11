@@ -206,7 +206,7 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
       setsSame_foldlM (fun _ _ _ ok => setsSame_processConsolidationRequest ok) consolidationsOk
     have five : SetsSame consolidated builderDeposited :=
       setsSame_foldlM (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         rfl) buildersOk
     have six : SetsSame builderDeposited exited := setsSame_foldlM (fun _ _ _ ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -220,17 +220,20 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
   · have kept := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     exact kept
-  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have builders := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
     exitsOk
   have preregistered := setsSame_foldlM (fun _ _ _ ok => by
     obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
     rfl) preregisteredOk
+  have builderPreregistered := setsSame_foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+    rfl) builderPreregisteredOk
   have requested := setsSame_foldlM
     (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) requestedOk
-  exact requested.trans (preregistered.trans builders)
+  exact requested.trans (builderPreregistered.trans (preregistered.trans builders))
 
 private theorem setsSame_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
@@ -287,8 +290,10 @@ private theorem setsSame_processAttestation {attestation : Attestation preset fo
     rw [← rest]
 
 private theorem setsSame_addValidatorToRegistry {pubkey : BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     SetsSame state after := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -304,13 +309,11 @@ private theorem setsSame_addValidatorToRegistry {pubkey : BLSPubkey}
 private theorem setsSame_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     SetsSame state after := by
-  -- A registration of a new XMSS validator writes only the registrations.
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨-, added, addedOk, rfl | ⟨_, _, _, rfl⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
+    ⟨-, added, addedOk, rfl | ⟨_, _, _, -, -, -, -, written⟩⟩
   · rfl
   · exact setsSame_increaseBalance raised
   · exact setsSame_addValidatorToRegistry addedOk
-  · exact (setsSame_addValidatorToRegistry addedOk :)
   -- An exit at once writes only the new validator.
   · exact (setsSame_setValidator written).trans (setsSame_addValidatorToRegistry addedOk)
 

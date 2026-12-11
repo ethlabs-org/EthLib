@@ -259,6 +259,26 @@ instance : SszType ValidatorPreregistration :=
     (fun r => (r.pubkey, r.withdrawalCredentials, r.vrfRoot, r.expiryEpoch))
     (fun (k, w, v, e) => ⟨⟨k, w, v⟩, e⟩)
 
+/-- A builder key binding verified by the preregistration contract (PQ spec `b98ed259c`). -/
+structure BuilderPreregistrationRequest where
+  pubkey : Vector UInt8 36
+  withdrawalCredentials : Bytes32
+  deriving DecidableEq, Repr
+
+instance : SszType BuilderPreregistrationRequest :=
+  .container ["pubkey", "withdrawal_credentials"]
+    (fun r => (r.pubkey, r.withdrawalCredentials)) (fun (k, w) => ⟨k, w⟩)
+
+/-- The builder binding with its expiry epoch (PQ spec `b98ed259c`). -/
+structure BuilderPreregistration extends BuilderPreregistrationRequest where
+  expiryEpoch : Epoch
+  deriving DecidableEq, Repr
+
+instance : SszType BuilderPreregistration :=
+  .container ["pubkey", "withdrawal_credentials", "expiry_epoch"]
+    (fun r => (r.pubkey, r.withdrawalCredentials, r.expiryEpoch))
+    (fun (k, w, e) => ⟨⟨k, w⟩, e⟩)
+
 /-- The requests of one execution block, one list for each type. -/
 structure ExecutionRequests (preset : Preset) (fork : Fork) where
   /-- The deposit requests. -/
@@ -281,6 +301,9 @@ structure ExecutionRequests (preset : Preset) (fork : Fork) where
   /-- From PQ: bindings of validator keys for later deposits. -/
   validatorPreregistrations : Since .pq fork (LimitedProgressiveList ValidatorPreregistrationRequest
     preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
+  /-- From PQ: bindings of builder keys for later deposits. -/
+  builderPreregistrations : Since .pq fork (LimitedProgressiveList BuilderPreregistrationRequest
+    preset.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
 
 namespace ExecutionRequests
 
@@ -295,33 +318,35 @@ def empty (preset : Preset) (fork : Fork) : ExecutionRequests preset fork where
   builderPqRegistrations := fun _ => ⟨#[], Nat.zero_le _⟩
   voluntaryExits := fun _ => ⟨#[], Nat.zero_le _⟩
   validatorPreregistrations := fun _ => ⟨#[], Nat.zero_le _⟩
+  builderPreregistrations := fun _ => ⟨#[], Nat.zero_le _⟩
 
 /-- The names of the fields of the requests at a fork, in their order. -/
 def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
   sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .pq fork ["validator_preregistrations", "voluntary_exits"]
+  sinceNames .pq fork ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 
 From Heze the two lists of PQ registrations follow them.
 
-Ring spec `6484e9597` reserves position 8 for builder preregistrations.
-It places validator preregistrations at 7 and voluntary exits at 9. -/
+Ring spec `b98ed259c` places builder preregistrations at position 8. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .pq ≤ fork then List.replicate 8 true ++ [false, true]
+  if .pq ≤ fork then List.replicate 10 true
   else if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
 
 instance {preset : Preset} {fork : Fork} : SszType (ExecutionRequests preset fork) :=
   .forkContainer .glamsterdam fork (activeFields fork) (names fork)
     (fun r => (r.deposits, r.withdrawals, r.consolidations, r.builderDeposits, r.builderExits,
       r.validatorPqRegistrations, r.builderPqRegistrations, r.validatorPreregistrations,
-      r.voluntaryExits))
+      r.builderPreregistrations, r.voluntaryExits))
     (fun (deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, preregistrations, voluntaryExits) =>
+        validatorPqRegistrations, builderPqRegistrations, preregistrations,
+        builderPreregistrations, voluntaryExits) =>
       ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, preregistrations⟩)
+        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, preregistrations,
+        builderPreregistrations⟩)
 
 /-- One list of requests: its type, the number of its requests, and its SSZ bytes. -/
 structure TypedList where
@@ -355,6 +380,8 @@ def typedLists {preset : Preset} {fork : Fork} (requests : ExecutionRequests pre
   if pq : .pq ≤ fork then
     [⟨VALIDATOR_PREREGISTRATION_REQUEST_TYPE, (requests.validatorPreregistrations pq).data.size,
       SszType.serialize (requests.validatorPreregistrations pq)⟩,
+     ⟨BUILDER_PREREGISTRATION_REQUEST_TYPE, (requests.builderPreregistrations pq).data.size,
+      SszType.serialize (requests.builderPreregistrations pq)⟩,
      ⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits pq).data.size,
       SszType.serialize (requests.voluntaryExits pq)⟩]
   else []

@@ -90,6 +90,8 @@ A known key at a position of `2^64` or more is an overflow. -/
 def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (request : WithdrawalRequest) :
     Except TransitionError (BeaconState preset fork) := do
+  -- From PQ a request with a legacy key changes nothing (3d396fa7a beacon-chain.md:2864–2865).
+  if .pq ≤ fork && isLegacyPubkey request.validatorPubkey.bytes then return state
   -- An amount of `FULL_EXIT_REQUEST_AMOUNT`, which is 0, asks for a full exit.
   let fullExit := request.amount == FULL_EXIT_REQUEST_AMOUNT
   -- While the pending partial withdrawals are at their limit, only a full exit is taken.
@@ -153,6 +155,14 @@ A known key at a position of `2^64` or more is an overflow. -/
 def processConsolidationRequest (config : Config) (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (request : ConsolidationRequest) :
     Except TransitionError (BeaconState preset fork) := do
+  -- From PQ a request with a legacy source or target key changes nothing.
+  --
+  -- The rule checks this first, before the switch and the churn.
+  --
+  -- That is 3d396fa7a beacon-chain.md:2976–2979.
+  if .pq ≤ fork && (isLegacyPubkey request.sourcePubkey.bytes ||
+      isLegacyPubkey request.targetPubkey.bytes) then
+    return state
   -- A request with one key for source and target may only switch that validator to compounding.
   --
   -- The rule tests the switch first, then drops any other request with one key.

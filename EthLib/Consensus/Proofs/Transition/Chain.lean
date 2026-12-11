@@ -56,6 +56,40 @@ theorem advanceSlotsAcross_chainSteps :
     obtain ⟨next, nextOk, rest⟩ := computed
     exact Relation.ReflTransGen.head (ChainStep.slot nextOk) (advanceSlotsAcross_chainSteps rest)
 
+/-- A prefix of a run of slots reaches a state from which the rest of the run continues. -/
+theorem advanceSlotsAcross_prefix :
+    ∀ {steps count : Nat} {forked reached advanced : ForkedBeaconState preset},
+      steps ≤ count → advanceSlotsAcross config checks steps forked = .ok reached →
+      advanceSlotsAcross config checks count forked = .ok advanced →
+      Relation.ReflTransGen (ChainStep config checks) reached advanced
+  | 0, _, forked, reached, _, _, first, whole => by
+    simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at first
+    subst first
+    exact advanceSlotsAcross_chainSteps whole
+  | steps + 1, count + 1, forked, reached, advanced, le, first, whole => by
+    simp only [advanceSlotsAcross, bind_ok_iff] at first whole
+    obtain ⟨next, nextOk, rest⟩ := first
+    obtain ⟨next', nextOk', rest'⟩ := whole
+    obtain rfl := Except.ok.inj (nextOk.symm.trans nextOk')
+    exact advanceSlotsAcross_prefix (Nat.le_of_succ_le_succ le) rest rest'
+  | _ + 1, 0, _, _, _, le, _, _ => absurd le (Nat.not_succ_le_zero _)
+
+/-- A run of slots and one more slot after it are a run of one slot more. -/
+theorem advanceSlotsAcross_succ_of_ok :
+    ∀ (count : Nat) {forked reached next : ForkedBeaconState preset},
+      advanceSlotsAcross config checks count forked = .ok reached →
+      advanceSlotAcross config checks reached = .ok next →
+      advanceSlotsAcross config checks (count + 1) forked = .ok next
+  | 0, forked, reached, next, first, last => by
+    simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at first
+    subst first
+    simp only [advanceSlotsAcross, last, bind, Except.bind, pure, Except.pure]
+  | count + 1, forked, reached, next, first, last => by
+    obtain ⟨after, afterOk, rest⟩ := bind_ok_iff.mp first
+    have shifted := advanceSlotsAcross_succ_of_ok count rest last
+    simp only [advanceSlotsAcross, afterOk, bind, Except.bind]
+    exact shifted
+
 /-- A block that the state transition accepts is a run of steps of a chain. -/
 theorem stateTransitionAcross_chainSteps {fork : Fork} {engine : ExecutionEngine preset fork}
     {forked : ForkedBeaconState preset} {signed : SignedBeaconBlock preset fork}

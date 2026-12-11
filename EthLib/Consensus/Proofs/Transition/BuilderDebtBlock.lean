@@ -252,22 +252,31 @@ theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
   have withdrawal : latestBidWithdrawal post (by decide) = latestBidWithdrawal pre (by decide) := by
     simp only [latestBidWithdrawal, bid]
     rfl
-  -- The builders keep their balances; one that did not register becomes withdrawable.
+  -- The builders keep their balances and take their XMSS keys.
+  --
+  -- A builder that did not register becomes withdrawable.
   have builderAt : ∀ index : BuilderIndex,
       (post.builders (by decide)).data[index.toNat]? =
         ((pre.builders (by decide)).data[index.toNat]?).map fun builder =>
-          if isRegisteredBuilder m builder then builder
-          else { builder with
-            withdrawableEpoch := min builder.withdrawableEpoch (getCurrentEpoch m) } := by
+          let key := (upgradeBuilderPqData m builder.pubkey).getD
+            (computeLegacyXmssPubkey builder.pubkey.bytes)
+          { builder with
+            pubkey := requestPubkey key
+            xmssPubkey := key
+            withdrawableEpoch := if isRegisteredBuilder m builder then builder.withdrawableEpoch
+              else min builder.withdrawableEpoch (getCurrentEpoch m) } := by
     intro index
     rw [builders, ← mBuilders]
-    simp [computeBuilders]
+    simp only [computeBuilders, Array.getElem?_map, isRegisteredBuilder_eq_isSome]
+    congr 1
+    funext builder
+    cases upgradeBuilderPqData m builder.pubkey <;> rfl
   have balance : ∀ index, builderBalance post (by decide) index =
       builderBalance pre (by decide) index := fun index => by
     simp only [builderBalance, builderAt]
     cases (pre.builders (by decide)).data[index.toNat]? with
     | none => rfl
-    | some builder => simp only [Option.map_some]; split <;> rfl
+    | some builder => rfl
   -- Each payment the upgrade clears leaves the payments, and enters the queue at most once.
   have each : ∀ index k (inP : k < P.length),
       owedBy index (addf P[k]).toList + owedBy index [(cancel P[k]).withdrawal] ≤
@@ -457,22 +466,28 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
       buildersOk exitsOk
     exact grows
   -- From PQ the preregistrations and the voluntary exits keep the builders.
-  obtain ⟨_, _, _, _, _, exited, preregistered, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨_, _, _, _, _, exited, preregistered, builderPreregistered, requested, _, settledOk,
+    depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk,
+    builderPreregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have preregisteredSame : preregistered.builders = exited.builders :=
     foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
         rfl) preregisteredOk
-  have requestedSame : requested.builders = preregistered.builders :=
+  have builderPreregisteredSame : builderPreregistered.builders = preregistered.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        rfl) builderPreregisteredOk
+  have requestedSame : requested.builders = builderPreregistered.builders :=
     foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ _ _ ok =>
         (writesRegistry_processVoluntaryExitRequest ok).keeps
           (R := fun s t => t.builders = s.builders) fun _ _ => rfl) requestedOk
   have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
     buildersOk exitsOk
-  simpa only [requestedSame, preregisteredSame] using grows
+  simpa only [requestedSame, builderPreregisteredSame, preregisteredSame] using grows
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
 private theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}

@@ -427,6 +427,221 @@ theorem chain_backfillFromAnchor {config : Config} {checks : SignatureChecks}
       ResponseBlock.slotsAscending (blocks ++ [anchor]) = true :=
   chain_backfillBlocks computed named atSlot
 
+/-! ## Backfill of envelopes -/
+
+/-- A backfilled envelope passes exactly when each check of the specification holds. -/
+theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff {nextFork : Base.Fork}
+    {gloas : .glamsterdam ≤ fork} {nextGloas : .glamsterdam ≤ nextFork}
+    {block : BeaconBlock preset fork} {nextBlock : BeaconBlock preset nextFork}
+    {envelope : ExecutionPayloadEnvelope preset fork} {engine : ExecutionEngine preset fork} :
+    verifyBackfilledExecutionPayloadEnvelope gloas nextGloas block nextBlock envelope engine =
+        .ok () ↔
+      let bid := (block.body.signedExecutionPayloadBid gloas).message
+      -- The block after its block names the block hash of the payload as its parent hash.
+      (nextBlock.body.signedExecutionPayloadBid nextGloas).message.parentBlockHash =
+        envelope.payload.blockHash ∧
+      -- The envelope matches its block and the bid of its block.
+      (∃ blockRoot, Serialization.Ssz.SszType.hashTreeRoot block = .ok blockRoot ∧
+        executionPayloadEnvelopeMatchesBlock gloas envelope blockRoot block.slot block.parentRoot
+          bid.parentBlockHash bid = .ok ()) ∧
+      -- The execution layer accepts the block hash, with the requests of the envelope listed.
+      ∃ requests, getExecutionRequestsList envelope.executionRequests = .ok requests ∧
+        engine.isValidBlockHash envelope.payload (fun _ => envelope.parentBeaconBlockRoot)
+          (fun _ => requests) = true := by
+  unfold verifyBackfilledExecutionPayloadEnvelope
+  simp only [bind_ok_iff, ensure_ok_iff, mapError_ok_iff, exists_const]
+  tauto
+
+
+/-- A builder is original exactly when the registry holds it, with a deposit before the slot. -/
+theorem isOriginalBuilder_iff {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {builderIndex : BuilderIndex} {slot : Slot} :
+    isOriginalBuilder state gloas builderIndex slot = true ↔
+      ∃ builder, getBuilder state gloas builderIndex = .ok builder ∧
+        builder.depositEpoch < computeEpochAtSlot preset slot := by
+  unfold isOriginalBuilder getBuilder
+  cases (state.builders gloas).data[builderIndex.toNat]? <;> simp
+
+section Signature
+
+variable {blockFork : Base.Fork} {config : Config} {checks : SignatureChecks}
+  {state : BeaconState preset fork} {later : blockFork ≤ fork}
+  {gloas : .glamsterdam ≤ blockFork} {block : BeaconBlock preset blockFork}
+  {signed : SignedExecutionPayloadEnvelope preset blockFork}
+
+/-- A block before `PQ_FORK_EPOCH` is not checked by a PQ node, whose state holds no BLS keys. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_before_pq (pq : .pq ≤ fork)
+    (before : computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH) :
+    verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
+      signed = .ok () := by
+  simp [verifyBackfilledExecutionPayloadEnvelopeSignature, pq, before, pure, Except.pure]
+
+/-- A signer whose key the state does not know is not checked, at any fork.
+
+An envelope that is not a self-build names a builder that did not hold its index at the slot. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_unknown
+    (other : signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD)
+    (unknown : isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
+      block.slot = false) :
+    verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
+      signed = .ok () := by
+  unfold verifyBackfilledExecutionPayloadEnvelopeSignature
+  by_cases pq : .pq ≤ fork <;>
+    simp [pq, other, unknown, bind, Except.bind, pure, Except.pure]
+
+/-- Before PQ, a self-build whose proposer the state lacks is an error of the accessor. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_signer_error (pq : ¬ .pq ≤ fork)
+    (self : signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD) {e : AccessorError}
+    (missing : getValidator state block.proposerIndex = .error e) :
+    verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
+      signed = .error (.accessor e) := by
+  simp [verifyBackfilledExecutionPayloadEnvelopeSignature, pq, self, missing, Except.mapError,
+    Except.map, bind, Except.bind]
+
+/-- Before PQ, a backfilled envelope passes when its signer is unknown or its signature verifies. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq : ¬ .pq ≤ fork) :
+    verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
+        signed = .ok () ↔
+      -- The signer is unknown: a builder that did not already hold its index.
+      (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+        isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
+          block.slot = false) ∨
+      -- Or the BLS key of the state verifies the signature under the builder domain.
+      ∃ pubkey,
+        ((signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
+          ∃ proposer, getValidator state block.proposerIndex = .ok proposer ∧
+            proposer.pubkey = pubkey) ∨
+        (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+          ∃ builder, getBuilder state (Nat.le_trans gloas later) signed.message.builderIndex =
+              .ok builder ∧
+            builder.depositEpoch < computeEpochAtSlot preset block.slot ∧
+            builder.pubkey = pubkey)) ∧
+        ∃ domain signingRoot,
+          computeDomain config DOMAIN_BEACON_BUILDER
+            (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+            state.genesisValidatorsRoot = .ok domain ∧
+          computeSigningRoot signed.message domain = .ok signingRoot ∧
+          checks.verify pubkey (packBytes signingRoot)
+            (signed.signature (Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq))) = true := by
+  by_cases unknown : signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+      isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
+        block.slot = false
+  · rw [verifyBackfilledExecutionPayloadEnvelopeSignature_of_unknown unknown.1 unknown.2]
+    exact iff_of_true rfl (Or.inl unknown)
+  unfold verifyBackfilledExecutionPayloadEnvelopeSignature
+  simp only [pq, ↓reduceDIte]
+  by_cases self : signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD
+  · cases found : getValidator state block.proposerIndex with
+    | error e => simp [self, Except.mapError, Except.map, bind, Except.bind]
+    | ok proposer =>
+      simp only [self, ↓reduceIte, Except.mapError, Except.map, bind, Except.bind]
+      cases domained : computeDomain config DOMAIN_BEACON_BUILDER
+          (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+          state.genesisValidatorsRoot with
+      | error e => simp
+      | ok domain =>
+        cases rooted : computeSigningRoot signed.message domain with
+        | error e => simp [rooted]
+        | ok root =>
+          by_cases valid : checks.verify proposer.pubkey (packBytes root)
+              (signed.signature (Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq))) = true <;>
+            simp [rooted, valid, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
+  · by_cases original : isOriginalBuilder state (Nat.le_trans gloas later)
+        signed.message.builderIndex block.slot = true
+    · obtain ⟨builder, found, deposited⟩ := isOriginalBuilder_iff.mp original
+      simp only [self, ↓reduceIte, original, Except.mapError, Except.map, bind, Except.bind,
+        found]
+      cases domained : computeDomain config DOMAIN_BEACON_BUILDER
+          (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+          state.genesisValidatorsRoot with
+      | error e => simp [self, deposited]
+      | ok domain =>
+        cases rooted : computeSigningRoot signed.message domain with
+        | error e => simp [rooted, self, deposited]
+        | ok root =>
+          by_cases valid : checks.verify builder.pubkey (packBytes root)
+              (signed.signature (Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq))) = true <;>
+            simp [rooted, valid, self, deposited, throw, throwThe, MonadExceptOf.throw, pure,
+              Except.pure]
+    · exact absurd ⟨self, by simpa using original⟩ unknown
+
+/-- From PQ, a backfilled envelope passes in one of three cases.
+
+The block is before `PQ_FORK_EPOCH`, the signer is unknown, or the leanXMSS signature verifies. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .pq ≤ fork)
+    (heze : .hegota ≤ fork) :
+    verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
+        signed = .ok () ↔
+      -- The state holds no BLS key for a block before `PQ_FORK_EPOCH`, so it is not checked.
+      computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH ∨
+      -- The signer is unknown: a builder that did not already hold its index.
+      (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+        isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
+          block.slot = false) ∨
+      -- Or the XMSS key of the state verifies the signature under the builder domain.
+      ∃ xmss : .pq ≤ blockFork, ∃ key,
+        ((signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
+          key = getValidatorXmssPubkey state heze block.proposerIndex) ∨
+        (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+          isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
+            block.slot = true ∧
+          getBuilderXmssPubkey state heze signed.message.builderIndex = .ok key)) ∧
+        ∃ domain signingRoot,
+          computeDomain config DOMAIN_BEACON_BUILDER
+            (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+            state.genesisValidatorsRoot = .ok domain ∧
+          computeSigningRoot signed.message domain = .ok signingRoot ∧
+          checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature xmss) =
+            true := by
+  by_cases before : computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH
+  · rw [verifyBackfilledExecutionPayloadEnvelopeSignature_of_before_pq pq before]
+    exact iff_of_true rfl (Or.inl before)
+  by_cases unknown : signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
+      isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
+        block.slot = false
+  · rw [verifyBackfilledExecutionPayloadEnvelopeSignature_of_unknown unknown.1 unknown.2]
+    exact iff_of_true rfl (Or.inr (Or.inl unknown))
+  unfold verifyBackfilledExecutionPayloadEnvelopeSignature
+  simp only [pq, before, ↓reduceDIte, ↓reduceIte]
+  by_cases self : signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD
+  · simp only [self, ↓reduceIte, pure, Except.pure, bind, Except.bind]
+    cases domained : computeDomain config DOMAIN_BEACON_BUILDER
+        (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+        state.genesisValidatorsRoot with
+    | error e => simp [Except.mapError]
+    | ok domain =>
+      cases rooted : computeSigningRoot signed.message domain with
+      | error e => simp [Except.mapError, rooted]
+      | ok root =>
+        by_cases xmss : .pq ≤ blockFork
+        · by_cases valid : checks.xmssVerify (getValidatorXmssPubkey state heze block.proposerIndex)
+              (pqSigningMessage root) (signed.xmssSignature xmss) = true <;>
+            simp [Except.mapError, rooted, xmss, valid, throw, throwThe, MonadExceptOf.throw]
+        · simp [Except.mapError, rooted, xmss, throw, throwThe, MonadExceptOf.throw]
+  · have original : isOriginalBuilder state (Nat.le_trans gloas later)
+        signed.message.builderIndex block.slot = true := by
+      simpa [self] using unknown
+    simp only [self, original, ↓reduceIte, pure, Except.pure, bind, Except.bind]
+    cases keyed : getBuilderXmssPubkey state heze signed.message.builderIndex with
+    | error e => simp [Except.mapError, Except.map, self]
+    | ok key =>
+      simp only [Except.mapError, Except.map]
+      cases domained : computeDomain config DOMAIN_BEACON_BUILDER
+          (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+          state.genesisValidatorsRoot with
+      | error e => simp [self]
+      | ok domain =>
+        cases rooted : computeSigningRoot signed.message domain with
+        | error e => simp [rooted, self]
+        | ok root =>
+          by_cases xmss : .pq ≤ blockFork
+          · by_cases valid : checks.xmssVerify key (pqSigningMessage root)
+                (signed.xmssSignature xmss) = true <;>
+              simp [rooted, xmss, valid, self, throw, throwThe, MonadExceptOf.throw]
+          · simp [rooted, xmss, self, throw, throwThe, MonadExceptOf.throw]
+
+end Signature
+
 /-! ## The earliest available slot of a status -/
 
 /-- A node never gives an earliest available slot below the slot of its earliest block. -/

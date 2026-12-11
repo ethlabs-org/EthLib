@@ -6,6 +6,7 @@ import EthLib.Base.Proofs.MapM
 import EthLib.Consensus.Proofs.Shuffle
 import EthLib.Consensus.Proofs.ShufflePermutation
 import Mathlib.Data.List.Nodup
+import Mathlib.Data.List.Perm.Subperm
 
 /-!
 # Proofs: the attesting set that an epoch update writes
@@ -281,6 +282,312 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
     obtain ⟨rfl, rfl⟩ := computed
     exact ⟨⟨_, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
       fun index member => kept index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
+
+/-! ## The core update of spec 4f23e3e64 -/
+
+/-- A rank that `getCoreRank` reads names its validator last. -/
+theorem getCoreRank_index {state : BeaconState preset fork} {index : ValidatorIndex}
+    {rank : Gwei × Nat × ValidatorIndex} (read : getCoreRank state epoch index = .ok rank) :
+    rank.2.2 = index := by
+  unfold getCoreRank at read
+  obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
+  unfold coreRank at read
+  obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
+  obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
+  cases read
+  rfl
+
+/-- `sortByCoreRank` reorders the indices it is given. -/
+theorem sortByCoreRank_perm {state : BeaconState preset fork} {indices sorted : List ValidatorIndex}
+    (computed : sortByCoreRank state epoch indices = .ok sorted) : sorted.Perm indices := by
+  unfold sortByCoreRank at computed
+  obtain ⟨ranked, rankedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  have names : ranked.map (·.2.2) = indices.map id :=
+    map_of_mapM_ok (fun _ _ read => getCoreRank_index read) rankedOk
+  rw [List.map_id] at names
+  exact names ▸ (List.mergeSort_perm _ _).map _
+
+/-- The entry walk admits a prefix of the entrants. -/
+theorem fundCoreEntrants_prefix {state : BeaconState preset fork} :
+    ∀ {entrants admitted : List ValidatorIndex} {budget left : Gwei},
+      fundCoreEntrants state entrants budget = .ok (admitted, left) → admitted <+: entrants
+  | [], admitted, budget, left, computed => by
+    simp only [fundCoreEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    exact computed.1 ▸ List.nil_prefix
+  | index :: rest, admitted, budget, left, computed => by
+    simp only [fundCoreEntrants, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    split at computed
+    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      exact computed.1 ▸ List.nil_prefix
+    split at computed
+    · cases computed
+    rename_i pair restOk
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    exact List.cons_prefix_cons.mpr ⟨rfl, fundCoreEntrants_prefix restOk⟩
+
+/-- The candidates that are not exiting are a sublist of the candidates. -/
+theorem nonExiting_sublist {state : BeaconState preset fork}
+    {candidates nonExiting : List ValidatorIndex}
+    (computed : candidates.filterMapM (fun index => do
+      return if (← getValidator state index).exitEpoch == FAR_FUTURE_EPOCH then some index
+        else none : ValidatorIndex → Except AccessorError (Option ValidatorIndex)) =
+      .ok nonExiting) :
+    nonExiting.Sublist candidates := by
+  obtain ⟨each, rfl⟩ := filterMapM_except_ok computed
+  refine (filterMap_sublist_map (h := id) fun x member => ?_).trans (by simp)
+  have step := each x member
+  generalize exceptValue _ x = value at step ⊢
+  simp only [bind, Except.bind] at step
+  split at step
+  · cases step
+  simp only [pure, Except.pure, Except.ok.injEq] at step
+  subst step
+  split <;> simp
+
+/-- A validator of the registry that is active at the epoch and not slashed is a candidate.
+
+So a validator that is not a candidate was slashed, is not yet active or has exited. -/
+theorem mem_getAttestingCandidates {state : BeaconState preset fork} {epoch : Epoch}
+    {candidates : List ValidatorIndex}
+    (computed : getAttestingCandidates state epoch = .ok candidates) {index : ValidatorIndex}
+    {validator : Validator} (read : state.validators.data[index.toNat]? = some validator)
+    (active : isActiveValidator validator epoch = true) (unslashed : validator.slashed = false) :
+    index ∈ candidates := by
+  unfold getAttestingCandidates at computed
+  obtain ⟨-, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp (mapError_ok_iff.mp computed)
+  refine List.mem_map.mpr ⟨index.toNat, List.mem_filterMap.mpr
+    ⟨(validator, index.toNat), ?_, ?_⟩, by simp [Nat.toUInt64_eq]⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using read)
+  · simp [active, unslashed]
+
+/-- A candidate that is not exiting is in the registry, with exit epoch `FAR_FUTURE_EPOCH`. -/
+theorem mem_nonExiting {state : BeaconState preset fork}
+    {candidates nonExiting : List ValidatorIndex}
+    (computed : candidates.filterMapM (fun index => do
+      return if (← getValidator state index).exitEpoch == FAR_FUTURE_EPOCH then some index
+        else none : ValidatorIndex → Except AccessorError (Option ValidatorIndex)) =
+      .ok nonExiting) {index : ValidatorIndex} (member : index ∈ nonExiting) :
+    ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+      validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨each, rfl⟩ := filterMapM_except_ok computed
+  obtain ⟨x, inside, kept⟩ := List.mem_filterMap.mp member
+  have step := each x inside
+  generalize exceptValue _ x = value at step kept
+  simp only [bind, Except.bind] at step
+  split at step
+  · cases step
+  rename_i validator read
+  simp only [pure, Except.pure, Except.ok.injEq] at step
+  subst step
+  -- The lookup reads the registry at the index.
+  have found : state.validators.data[x.toNat]? = some validator := by
+    unfold getValidator at read
+    split at read
+    · rename_i found
+      cases read
+      exact found
+    · cases read
+  split at kept
+  · rename_i far
+    cases kept
+    exact ⟨validator, found, by simpa using far⟩
+  · cases kept
+
+/-- `computeCoreIndicesFrom` writes only `coreEntryBalance`, and returns a core of candidates.
+
+The core repeats no index when the candidates and the stored sets repeat none.
+
+During a leak it is the previous core, filtered. -/
+theorem computeCoreIndicesFrom_spec {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    (∃ kept, after = { state with coreEntryBalance := fun _ => kept }) ∧
+      (candidates.Nodup → AttestingSetsNodup state → core.Nodup) ∧
+      ∀ index ∈ core, index ∈ candidates := by
+  unfold computeCoreIndicesFrom at computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨previous, previousOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨departed, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨leak, -, computed⟩ := bind_ok_iff.mp computed
+  set kept := (previous.core.data.toList.filter (candidates.contains ·)).eraseDups with keptEq
+  have keptNodup : kept.Nodup := nodup_eraseDups _
+  have keptIn : ∀ index ∈ kept, index ∈ candidates := fun index member => by
+    simpa using (List.mem_filter.mp (List.mem_eraseDups.mp member)).2
+  split at computed
+  · -- During a leak a nonempty core admits no one, and keeps the previous core's order.
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    refine ⟨⟨_, rfl⟩, fun _ stored => ?_, fun index member => keptIn index (by
+      simpa using (List.mem_filter.mp member).2)⟩
+    have members := stored _ _ _ previousOk
+    exact ((((List.mergeSort_perm _ _).nodup_iff.mp members).sublist
+      (List.sublist_append_left _ _))).filter _
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨nonExiting, nonExitingOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨sorted, sortedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨admitted, left⟩, admittedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ranked, rankedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  obtain ⟨rfl, rfl⟩ := computed
+  have nonExitingSub := nonExiting_sublist nonExitingOk
+  have admittedSub : admitted.Sublist ((sorted.take config.CORE_SIZE.toNat).filter
+      (!kept.contains ·)) := (fundCoreEntrants_prefix admittedOk).sublist
+  have admittedOut : ∀ index ∈ admitted, index ∉ kept := fun index member inKept => by
+    have := (List.mem_filter.mp (admittedSub.subset member)).2
+    simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at this
+    simp [inKept] at this
+  have admittedIn : ∀ index ∈ admitted, index ∈ kept ++ nonExiting.filter (!kept.contains ·) :=
+    fun index member => (sortByCoreRank_perm sortedOk).mem_iff.mp
+      (List.mem_of_mem_take (List.mem_filter.mp (admittedSub.subset member)).1)
+  have rankedPerm := sortByCoreRank_perm rankedOk
+  refine ⟨⟨_, rfl⟩, fun distinct _ => ?_, fun index member => ?_⟩
+  · -- The core and the entrants admitted repeat no index, and are apart.
+    have eligibleNodup : (kept ++ nonExiting.filter (!kept.contains ·)).Nodup := by
+      refine List.nodup_append.mpr ⟨keptNodup, (distinct.sublist nonExitingSub).filter _, ?_⟩
+      intro a inKept b inRest same
+      subst same
+      have := (List.mem_filter.mp inRest).2
+      simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at this
+      simp [inKept] at this
+    have admittedNodup : admitted.Nodup :=
+      ((((sortByCoreRank_perm sortedOk).nodup_iff.mpr eligibleNodup).sublist
+        (List.take_sublist _ _)).filter _).sublist admittedSub
+    have joined : (kept ++ admitted).Nodup := List.nodup_append.mpr
+      ⟨keptNodup, admittedNodup, fun a inKept b inAdmitted same =>
+        admittedOut b inAdmitted (same ▸ inKept)⟩
+    exact (rankedPerm.nodup_iff.mpr joined).sublist (List.take_sublist _ _)
+  · have inRanked := List.mem_of_mem_take member
+    rcases List.mem_append.mp (rankedPerm.mem_iff.mp inRanked) with inKept | inAdmitted
+    · exact keptIn index inKept
+    rcases List.mem_append.mp (admittedIn index inAdmitted) with inKept | inRest
+    · exact keptIn index inKept
+    · exact nonExitingSub.subset (List.mem_filter.mp inRest).1
+
+/-- The entry walk keeps a budget below the effective balance of an entrant it stops at. -/
+theorem fundCoreEntrants_left {state : BeaconState preset fork} :
+    ∀ {entrants admitted : List ValidatorIndex} {budget left : Gwei},
+      fundCoreEntrants state entrants budget = .ok (admitted, left) →
+      admitted.length < entrants.length →
+      ∃ index ∈ entrants, ∃ balance, effectiveBalanceAt state index = .ok balance ∧ left < balance
+  | [], admitted, budget, left, _, short => absurd short (Nat.not_lt_zero _)
+  | index :: rest, admitted, budget, left, computed, short => by
+    simp only [fundCoreEntrants, bind, Except.bind] at computed
+    split at computed
+    · cases computed
+    rename_i balance balanceOk
+    split at computed
+    · rename_i waits
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      obtain ⟨rfl, rfl⟩ := computed
+      exact ⟨index, List.mem_cons_self, balance, balanceOk, waits⟩
+    split at computed
+    · cases computed
+    rename_i pair restOk
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    simp only [List.length_cons, Nat.add_lt_add_iff_right] at short
+    obtain ⟨other, member, rest⟩ := fundCoreEntrants_left restOk short
+    exact ⟨other, List.mem_cons_of_mem _ member, rest⟩
+
+/-- `computeCoreIndicesFrom` reads the set of the epoch before.
+
+Its core has at most `CORE_SIZE` validators, or as many as the core of that set.
+
+Its budget is at most the largest PQ effective balance, when each balance it reads is.
+
+During a leak the budget stops at that balance.
+
+Otherwise it is 0, or less than the effective balance of an entrant that waits. -/
+theorem computeCoreIndicesFrom_bounds {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    ∃ (previousEpoch : Epoch) (previousSet : AttestingSet preset),
+      liftArith (subChecked epoch 1) = .ok previousEpoch ∧
+      getAttestingSet state pq previousEpoch = .ok previousSet ∧
+      core.length ≤ max config.CORE_SIZE.toNat previousSet.core.data.size ∧
+      ((∀ index balance, effectiveBalanceAt state index = .ok balance →
+          balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) →
+        (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) := by
+  unfold computeCoreIndicesFrom at computed
+  obtain ⟨previousEpoch, previousEpochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨previous, previousOk, computed⟩ := bind_ok_iff.mp computed
+  refine ⟨previousEpoch, previous, previousEpochOk, previousOk, ?_⟩
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  have keptLength : ((previous.core.data.toList.filter (candidates.contains ·)).eraseDups).length ≤
+      previous.core.data.size := by
+    have sub : ∀ x ∈ (previous.core.data.toList.filter (candidates.contains ·)).eraseDups,
+        x ∈ previous.core.data.toList := fun x member =>
+      (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
+    simpa using ((nodup_eraseDups _).subperm sub).length_le
+  split at computed
+  · obtain ⟨value, -, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    refine ⟨Nat.le_trans (List.length_filter_le _ _) (by simpa using Nat.le_max_right _ _),
+      fun _ => ?_⟩
+    show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ then value
+      else preset.MAX_EFFECTIVE_BALANCE_PQ).toNat ≤ _
+    split
+    · exact UInt64.le_iff_toNat_le.mp ‹_›
+    · exact Nat.le_refl _
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨admitted, left⟩, admittedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ranked, -, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  obtain ⟨rfl, rfl⟩ := computed
+  refine ⟨Nat.le_trans (List.length_take_le _ _) (Nat.le_max_left _ _),
+    fun bounded => ?_⟩
+  show (if _ then left else 0 : Gwei).toNat ≤ _
+  split
+  · rename_i short
+    obtain ⟨index, -, balance, read, below⟩ := fundCoreEntrants_left admittedOk short
+    exact Nat.le_of_lt (Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp below)
+      (bounded index balance read))
+  · exact Nat.zero_le _
+
+/-- The update reads the candidates once.
+
+The core update writes only `core_entry_balance`, so the second read gives the first. -/
+theorem processAttestingSetUpdate_eq {state : BeaconState preset fork} {pq : .pq ≤ fork} :
+    processAttestingSetUpdate config state pq = (do
+      let epoch ← liftArith do
+        addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+      let candidates ← getAttestingCandidates state epoch
+      let (state, core) ← computeCoreIndicesFrom config state pq epoch candidates
+      let attestingSet ← computeAttestingSet config state epoch core candidates
+      let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS)
+        (state.attestingSets pq) epoch attestingSet
+      return { state with attestingSets := fun _ => attestingSets }) := by
+  unfold processAttestingSetUpdate computeCoreIndicesAndUpdateChurn
+  simp only [bind, Except.bind]
+  split
+  · rfl
+  rename_i epoch _
+  cases candidatesOk : getAttestingCandidates state epoch with
+  | error => rfl
+  | ok candidates =>
+    simp only
+    cases coreOk : computeCoreIndicesFrom config state pq epoch candidates with
+    | error => rfl
+    | ok pair =>
+      obtain ⟨middle, core⟩ := pair
+      obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+      simp only
+      rw [show getAttestingCandidates { state with coreEntryBalance := fun _ => kept } epoch =
+        getAttestingCandidates state epoch from rfl, candidatesOk]
 
 /-! ## The entry budget
 
@@ -611,11 +918,11 @@ private theorem orbitDraw_ok {pool : List ValidatorIndex} {count : UInt64} {seed
 /-- The orbit is drawn from the pool, and repeats no member when the pool repeats none.
 
 The shuffle draws each position of the pool at most once. -/
-theorem computeOrbit_spec {state : BeaconState preset fork} {epoch : Epoch}
+theorem computeOrbitIndices_spec {state : BeaconState preset fork} {epoch : Epoch}
     {pool orbit : List ValidatorIndex}
-    (computed : computeOrbit config state epoch pool = .ok orbit) :
+    (computed : computeOrbitIndices config state epoch pool = .ok orbit) :
     (∀ index ∈ orbit, index ∈ pool) ∧ (pool.Nodup → orbit.Nodup) := by
-  unfold computeOrbit at computed
+  unfold computeOrbitIndices at computed
   obtain ⟨seed, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨count, countOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨drawn, drawnOk, computed⟩ := bind_ok_iff.mp computed
@@ -714,7 +1021,7 @@ theorem computeAttestingSet_spec {state : BeaconState preset fork} {epoch : Epoc
   obtain ⟨count, -, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨fromPool, orbitNodup⟩ := computeOrbit_spec orbitOk
+  obtain ⟨fromPool, orbitNodup⟩ := computeOrbitIndices_spec orbitOk
   have members : (AttestingSet.members ⟨epoch, storedCore, storedOrbit, count⟩).Perm
       (core ++ orbit) := by
     unfold AttestingSet.members
@@ -739,7 +1046,7 @@ It writes one attesting set, of its update epoch.
 
 Each member is in the registry and active at that epoch.
 
-The set repeats no member.
+The set repeats no member when the stored sets repeat none.
 
 Every other read of the ring returns what it returned before. -/
 theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -749,12 +1056,12 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
         (∀ index ∈ written.members, ∃ validator,
           state.validators.data[index.toNat]? = some validator ∧
             isActiveValidator validator epoch = true) ∧
-        written.members.Nodup ∧
+        (AttestingSetsNodup state → written.members.Nodup) ∧
         ∀ (late : .pq ≤ fork) (read : Epoch) (attestingSet : AttestingSet preset),
           getAttestingSet after late read = .ok attestingSet →
             (read = epoch ∧ attestingSet = written) ∨
               getAttestingSet state late read = .ok attestingSet := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -762,12 +1069,12 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, coreNodup, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, coreNodup, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨candidatesNodup, active⟩ := getAttestingCandidates_spec candidatesOk
   obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ :=
     computeAttestingSet_spec writtenOk coreInside
   refine ⟨rfl, rfl, epoch, written, fun index member => ?_,
-    writtenNodup coreNodup candidatesNodup, ?_⟩
+    fun stored => writtenNodup (coreNodup candidatesNodup stored) candidatesNodup, ?_⟩
   · obtain ⟨validator, found, isActive, -⟩ := active index (writtenInside index member)
     exact ⟨validator, found, isActive⟩
   intro late read attestingSet readOk
@@ -801,7 +1108,7 @@ theorem AttestingSetsNodup.of_processAttestingSetUpdate {state after : BeaconSta
   obtain ⟨-, -, epoch, written, -, writtenNodup, reads⟩ := processAttestingSetUpdate_spec computed
   intro late read attestingSet readOk
   rcases reads late read attestingSet readOk with ⟨-, rfl⟩ | old
-  · exact writtenNodup
+  · exact writtenNodup nodup
   · exact nodup late read attestingSet old
 
 /-- The update keeps every member of an attesting set in the registry. -/

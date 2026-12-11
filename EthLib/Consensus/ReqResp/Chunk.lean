@@ -52,6 +52,17 @@ def ReqRespProtocol.firstChunkFork : ReqRespProtocol → Fork
   | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot => .fusaka
   | .executionPayloadEnvelopesByRange | .executionPayloadEnvelopesByRoot => .glamsterdam
 
+/-- Gloas [redefines `DataColumnSidecar`], and Heze and PQ inherit that container.
+
+Both data column sidecar protocols use it at version 1.
+
+[redefines `DataColumnSidecar`]: https://github.com/ethlabs-org/consensus-specs/blob/a04235c40/specs/gloas/p2p-interface.md#modified-datacolumnsidecar
+-/
+def ProtocolId.allowsPqDigest (id : ProtocolId) : Bool :=
+  match id.protocol with
+  | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot => id.version == 1
+  | _ => false
+
 /-- Why a response chunk does not decode. -/
 inductive ResponseChunkError where
   /-- The exchange lacks the protocol, or the digest names no scheduled fork with a type. -/
@@ -77,7 +88,8 @@ def responseChunkFork (config : Config) (genesisValidatorsRoot : Root) (fork : F
     -- An error chunk sends no context bytes.
     if ResponseCode.ofByte b = .success ∧ id.sendsDigest then
       -- The fork of the first epoch with the digest, below the far future epoch.
-      (forkOfScheduledDigest config genesisValidatorsRoot #v[d₀, d₁, d₂, d₃]).mapError .bounds
+      (forkOfScheduledDigest config genesisValidatorsRoot #v[d₀, d₁, d₂, d₃]
+        id.allowsPqDigest).mapError .bounds
     else pure fork
   -- A chunk too short to hold a digest keeps the fork of the exchange.
   --

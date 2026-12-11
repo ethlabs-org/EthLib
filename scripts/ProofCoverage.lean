@@ -35,7 +35,7 @@ def forkType : Name := `EthLib.Base.Fork
 /-- The forks at which the beacon chain changes, one column of the report each. -/
 def columns : List String :=
   ["phase0", "altair", "bellatrix", "shapella", "dencun", "pectra", "fusaka", "glamsterdam",
-    "hegota"]
+    "hegota", "pq"]
 
 /-- What the report reads, and the files it reads or writes.
 
@@ -111,39 +111,159 @@ def forkIndex? (env : Environment) (e : Expr) : Option Nat := do
   guard (info.induct == forkType)
   return info.cidx
 
-/-- A bound on a fork variable, as the forks it allows.
+/-- A bound on a fork expression, as the forks it allows.
 
-The bound is `.x ≤ v`, `.x < v`, `v ≤ .x`, `v < .x`, `v = .x` or `.x = v`. -/
-def bound? (env : Environment) (t : Expr) : Option (FVarId × (Nat → Bool)) :=
+The bound is `x ≤ v`, `x < v`, `v ≤ x`, `v < x`, `v = x` or `x = v`, with `v` a fork constructor.
+
+The expression `x` is a fork variable, or a fork that a value holds, such as `t.fork`. -/
+def bound? (env : Environment) (t : Expr) : Option (Expr × (Nat → Bool)) :=
   match t.getAppFnArgs with
   | (``LE.le, #[ty, _, a, b]) => if ty.isConstOf forkType then le a b else none
   | (``LT.lt, #[ty, _, a, b]) => if ty.isConstOf forkType then lt a b else none
   | (``GE.ge, #[ty, _, a, b]) => if ty.isConstOf forkType then le b a else none
   | (``GT.gt, #[ty, _, a, b]) => if ty.isConstOf forkType then lt b a else none
   | (``Eq, #[ty, a, b]) => if ty.isConstOf forkType then eq a b else none
+  -- On a linear order the negation of a bound is the complementary bound.
+  | (``Not, #[p]) =>
+    match p.getAppFnArgs with
+    | (``LE.le, #[ty, _, a, b]) => if ty.isConstOf forkType then lt b a else none
+    | (``LT.lt, #[ty, _, a, b]) => if ty.isConstOf forkType then le b a else none
+    | (``GE.ge, #[ty, _, a, b]) => if ty.isConstOf forkType then lt a b else none
+    | (``GT.gt, #[ty, _, a, b]) => if ty.isConstOf forkType then le a b else none
+    | _ => none
   | _ => none
 where
-  le (a b : Expr) : Option (FVarId × (Nat → Bool)) :=
-    match a, b with
-    | .fvar v, _ => (forkIndex? env b).map fun i => (v, (· ≤ i))
-    | _, .fvar v => (forkIndex? env a).map fun i => (v, (i ≤ ·))
+  le (a b : Expr) : Option (Expr × (Nat → Bool)) :=
+    match forkIndex? env a, forkIndex? env b with
+    | none, some i => some (a, (· ≤ i))
+    | some i, none => some (b, (i ≤ ·))
     | _, _ => none
-  lt (a b : Expr) : Option (FVarId × (Nat → Bool)) :=
-    match a, b with
-    | .fvar v, _ => (forkIndex? env b).map fun i => (v, (· < i))
-    | _, .fvar v => (forkIndex? env a).map fun i => (v, (i < ·))
+  lt (a b : Expr) : Option (Expr × (Nat → Bool)) :=
+    match forkIndex? env a, forkIndex? env b with
+    | none, some i => some (a, (· < i))
+    | some i, none => some (b, (i < ·))
     | _, _ => none
-  eq (a b : Expr) : Option (FVarId × (Nat → Bool)) :=
-    match a, b with
-    | .fvar v, _ => (forkIndex? env b).map fun i => (v, (· == i))
-    | _, .fvar v => (forkIndex? env a).map fun i => (v, (· == i))
+  eq (a b : Expr) : Option (Expr × (Nat → Bool)) :=
+    match forkIndex? env a, forkIndex? env b with
+    | none, some i => some (a, (· == i))
+    | some i, none => some (b, (· == i))
     | _, _ => none
 
 /-- The bounds of a hypothesis on the forks: one bound, or a conjunction of bounds. -/
-partial def bounds? (env : Environment) (t : Expr) : Option (List (FVarId × (Nat → Bool))) :=
+partial def bounds? (env : Environment) (t : Expr) : Option (List (Expr × (Nat → Bool))) :=
   match t.getAppFnArgs with
   | (``And, #[a, b]) => do return (← bounds? env a) ++ (← bounds? env b)
   | _ => (bound? env t).map ([·])
+
+/-- The leaves of a conjunction, or the hypothesis itself if it is no conjunction. -/
+partial def conjuncts (t : Expr) : List Expr :=
+  match t.getAppFnArgs with
+  | (``And, #[a, b]) => conjuncts a ++ conjuncts b
+  | _ => [t]
+
+/-- The bounds among the conjuncts of a hypothesis, each read on its own.
+
+A conjunct that is no bound, such as `0 < n`, adds none and does not hide the others. -/
+partial def conjunctBounds (env : Environment) (t : Expr) : List (Expr × (Nat → Bool)) :=
+  match t.getAppFnArgs with
+  | (``And, #[a, b]) => conjunctBounds env a ++ conjunctBounds env b
+  | _ => (bound? env t).toList
+
+mutual
+
+/-- The expression with each copy of the guard `c`, or of its negation, replaced by `True`.
+
+The guard has no loose variable of its own.
+
+A copy under `d` binders has its loose variables lifted by `d`. -/
+partial def eraseGuard (c : Expr) (e : Expr) (depth : Nat := 0) : Expr :=
+  let here := c.liftLooseBVars 0 depth
+  if e == here || e == mkApp (mkConst ``Not) here then mkConst ``True
+  else
+    match e with
+    | .app f a => .app (eraseGuard c f depth) (eraseGuard c a depth)
+    | .lam n t b i => .lam n (eraseGuard c t depth) (eraseGuard c b (depth + 1)) i
+    | .forallE n t b i => .forallE n (eraseGuard c t depth) (eraseGuard c b (depth + 1)) i
+    | .letE n t v b nd =>
+      .letE n (eraseGuard c t depth) (eraseGuard c v depth) (eraseGuard c b (depth + 1)) nd
+    | .mdata m b => .mdata m (eraseGuard c b depth)
+    | .proj n i b => .proj n i (eraseGuard c b depth)
+    | _ => e
+
+/-- The forks that a statement names, as positions in the fork type.
+
+A fork that bounds a comparison is a threshold, as the `.pq` of `if .pq ≤ f x then a else b` is.
+
+The statement holds on both sides of it, so it names no fork there.
+
+An instance that takes such a fork, as the decision of the comparison does, names none either. -/
+partial def namedForks (env : Environment) (e : Expr) : List Nat :=
+  let operand (x : Expr) : List Nat := if (forkIndex? env x).isSome then [] else namedForks env x
+  -- A branch takes the proof of the guard or of its negation.
+  --
+  -- A helper may take that proposition as an implicit argument.
+  --
+  -- Each copy of the guard is a guard too.
+  let branch (c x : Expr) : List Nat :=
+    let guarded := eraseGuard c x
+    match guarded with
+    | .lam _ _ body _ => namedForks env body
+    | _ => namedForks env guarded
+  match e.getAppFnArgs with
+  -- The guard of a conditional picks a branch, so its forks are thresholds.
+  | (``ite, #[_, c, _, a, b]) => guardForks env c ++ namedForks env a ++ namedForks env b
+  -- A branch of `dite` takes the proof of the guard, whose type is the guard.
+  | (``dite, #[_, c, _, a, b]) => guardForks env c ++ branch c a ++ branch c b
+  | (``LE.le, #[ty, _, a, b]) | (``LT.lt, #[ty, _, a, b])
+  | (``GE.ge, #[ty, _, a, b]) | (``GT.gt, #[ty, _, a, b]) =>
+    if ty.isConstOf forkType then operand a ++ operand b
+    else namedForks env ty ++ namedForks env a ++ namedForks env b
+  | _ =>
+    if let some i := forkIndex? env e then [i] else
+    match e with
+    | .app .. =>
+      let fn := e.getAppFn
+      let isInstance := fn.isConst && isInstanceCore env fn.constName!
+      namedForks env fn ++ e.getAppArgs.toList.flatMap fun a =>
+        if isInstance then operand a else namedForks env a
+    | .lam _ t b _ | .forallE _ t b _ => namedForks env t ++ namedForks env b
+    | .letE _ t v b _ => namedForks env t ++ namedForks env v ++ namedForks env b
+    | .mdata _ b | .proj _ _ b => namedForks env b
+    | _ => []
+
+/-- The forks that the guard of a conditional names.
+
+Each comparison of forks in the guard, an equality included, bounds a threshold and names no fork.
+
+The decision of the guard is an instance and names none either. -/
+partial def guardForks (env : Environment) (c : Expr) : List Nat :=
+  let operand (x : Expr) : List Nat := if (forkIndex? env x).isSome then [] else namedForks env x
+  match c.getAppFnArgs with
+  | (``Eq, #[ty, a, b]) | (``Ne, #[ty, a, b]) =>
+    if ty.isConstOf forkType then operand a ++ operand b
+    else namedForks env ty ++ namedForks env a ++ namedForks env b
+  | (``And, #[p, q]) | (``Or, #[p, q]) => guardForks env p ++ guardForks env q
+  | (``Not, #[p]) => guardForks env p
+  | _ => namedForks env c
+
+end
+
+/-- Whether a hypothesis says that a fork is not a given fork, alone or in a conjunction.
+
+The hypothesis is `x ≠ .v` or `¬ x = .v`, with `.v` a fork constructor.
+
+A negated bound is no disequality: it is the complementary bound. -/
+partial def isForkDisequality (env : Environment) (t : Expr) : Bool :=
+  let named (ty a b : Expr) :=
+    ty.isConstOf forkType && ((forkIndex? env a).isSome || (forkIndex? env b).isSome)
+  match t.getAppFnArgs with
+  | (``Ne, #[ty, a, b]) => named ty a b
+  | (``Not, #[p]) =>
+    match p.getAppFnArgs with
+    | (``Eq, #[ty, a, b]) => named ty a b
+    | _ => false
+  | (``And, #[a, b]) => isForkDisequality env a || isForkDisequality env b
+  | _ => false
 
 /-- The beacon forks at which a statement holds, as positions in the fork type.
 
@@ -151,23 +271,61 @@ A statement with fork variables holds where some variable may be, as its bounds 
 
 A statement with no fork variable holds at the forks it names, or at every fork if it names none.
 
-A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`. -/
+A fork that only bounds a comparison is no fork that the statement names.
+
+A hypothesis that bounds a fork that a value holds, such as `.pectra ≤ t.fork`, is a premise.
+
+So is its negation, `¬ t.fork < .pectra`, which is the complementary bound.
+
+The statement then holds where some such fork may be, as its bounds allow.
+
+A bound counts when a conjunct of another proposition holds it, as in `t.fork < .pq ∧ 0 < n`.
+
+A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`.
+
+So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq`.
+
+Each leaf of a conjunction counts on its own.
+
+An unsupported leaf on the forks alone makes the statement unread.
+
+A leaf on other values is ignored. -/
 def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (List Nat)) :=
   forallTelescope type fun xs _ => do
     let mut vars : Array FVarId := #[]
     for x in xs do
       if (← inferType x).isConstOf forkType then vars := vars.push x.fvarId!
-    if vars.isEmpty then
-      let named := type.getUsedConstants.filterMap (forkIndex? env <| mkConst ·)
-      return some (if named.isEmpty then cols else cols.filter named.contains)
-    let mut bounds := #[]
+    -- A disequality on a fork that a value holds is no bound, as for a fork variable.
+    --
+    -- It leaves the forks unread whether or not the statement also has a fork variable.
     for x in xs do
       let t ← inferType x
-      -- A hypothesis on the forks alone mentions a fork variable and no other local.
-      unless t.hasAnyFVar vars.contains && !t.hasAnyFVar (!vars.contains ·) && (← isProp t) do
-        continue
-      let some bs := bounds? env t | return none
-      bounds := bounds ++ bs.toArray
+      if (← isProp t) && isForkDisequality env t then return none
+    if vars.isEmpty then
+      let named := namedForks env type
+      let atNamed := if named.isEmpty then cols else cols.filter named.contains
+      -- The premises that bound a fork of a value, each with the bounds of its expression.
+      let mut premises : Array (Expr × (Nat → Bool)) := #[]
+      for x in xs do
+        let t ← inferType x
+        if (← isProp t) then premises := premises ++ (conjunctBounds env t).toArray
+      if premises.isEmpty then return some atNamed
+      return some <| atNamed.filter fun c =>
+        premises.any fun (key, _) =>
+          premises.all fun (other, allows) => other != key || allows c
+    let mut bounds : Array (FVarId × (Nat → Bool)) := #[]
+    for x in xs do
+      let t ← inferType x
+      unless t.hasAnyFVar vars.contains && (← isProp t) do continue
+      -- Each leaf of a conjunction is read on its own.
+      for leaf in conjuncts t do
+        -- A leaf on the forks alone mentions a fork variable and no other local.
+        let forkOnly := leaf.hasAnyFVar vars.contains && !leaf.hasAnyFVar (!vars.contains ·)
+        match bound? env leaf with
+        | some (.fvar v, allows) => if vars.contains v then bounds := bounds.push (v, allows)
+        | some _ => if forkOnly then return none
+        -- A leaf that is no bound and mentions other values constrains no fork of ours.
+        | none => if forkOnly then return none
     return some <| cols.filter fun c =>
       vars.any fun v => bounds.all fun (u, allows) => u != v || allows c
 

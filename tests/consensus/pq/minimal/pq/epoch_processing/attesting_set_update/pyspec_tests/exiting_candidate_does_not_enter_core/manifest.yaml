@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: epoch_processing
+handler: attesting_set_update
+suite: pyspec_tests
+case: exiting_candidate_does_not_enter_core

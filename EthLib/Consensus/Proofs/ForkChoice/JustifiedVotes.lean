@@ -10,7 +10,6 @@ public import EthLib.Consensus.Proofs.Transition.TargetSlots
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
-public import EthLib.Consensus.Proofs.Transition.RegistrationsAppend
 
 /-!
 # Proofs: the votes behind a store's justified checkpoint
@@ -447,39 +446,35 @@ theorem Store.ForwardReachableWith.counted_history {store : Store preset fork}
 
 /-! ## The state of a vote's target, and the vote as a statement -/
 
-/-- Slots keep the public keys as a prefix, the fork versions and the genesis validators root.
+/-- Slots keep the key fields as a prefix, the fork versions and the genesis validators root.
 
-From PQ each validator of the first state also keeps its XMSS key. -/
+So each validator of the first state keeps its key, and from PQ its XMSS key. -/
 private def KeysKept (state after : BeaconState preset fork) : Prop :=
-  validatorKeys state <+: validatorKeys after ∧ after.forkVersions = state.forkVersions ∧
-    after.genesisValidatorsRoot = state.genesisValidatorsRoot ∧
-    ∀ pq : .pq ≤ fork, ∀ index : ValidatorIndex, index.toNat < state.validators.data.size →
-      getValidatorXmssPubkey after (Nat.le_trans (by decide) pq) index =
-        getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index
+  validatorKeyFields state <+: validatorKeyFields after ∧ after.forkVersions = state.forkVersions ∧
+    after.genesisValidatorsRoot = state.genesisValidatorsRoot
 
 private theorem KeysKept.refl (state : BeaconState preset fork) : KeysKept state state :=
-  ⟨List.prefix_refl _, rfl, rfl, fun _ _ _ => rfl⟩
+  ⟨List.prefix_refl _, rfl, rfl⟩
 
 private theorem KeysKept.trans {first second third : BeaconState preset fork}
-    (one : KeysKept first second) (two : KeysKept second third) : KeysKept first third := by
-  -- The keys of the first state are a prefix, so its registry is no larger than the second's.
-  have grows : first.validators.data.size ≤ second.validators.data.size := by
-    simpa [validatorKeys] using one.1.length_le
-  exact ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.1.trans one.2.2.1,
-    fun pq index inside =>
-      (two.2.2.2 pq index (Nat.lt_of_lt_of_le inside grows)).trans (one.2.2.2 pq index inside)⟩
+    (one : KeysKept first second) (two : KeysKept second third) : KeysKept first third :=
+  ⟨one.1.trans two.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩
 
-/-- A block keeps the keys, the fork versions and the genesis validators root.
+/-- The public keys of a state whose key fields are kept are a prefix of the later keys. -/
+private theorem KeysKept.keys {state after : BeaconState preset fork}
+    (kept : KeysKept state after) :
+    validatorKeys state <+: validatorKeys after := by
+  rw [validatorKeys_eq_map_keyFields, validatorKeys_eq_map_keyFields]
+  exact kept.1.map _
 
-From PQ it also keeps the registrations. -/
+/-- A block keeps the key fields, the fork versions and the genesis validators root. -/
 private theorem keysKept_processBlock {state after : BeaconState preset fork}
     {checks' : SignatureChecks} {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork}
     (computed : processBlock config checks' engine state block = .ok after) :
     KeysKept state after :=
   have frame := frame_processBlock computed
-  ⟨frame.pubkeysPrefix, frame.forkVersions, frame.genesisValidatorsRoot, fun pq _ inside =>
-    (registrationsAppend_processBlock computed).xmssPubkey_eq pq inside⟩
+  ⟨frame.keyFieldsPrefix, frame.forkVersions, frame.genesisValidatorsRoot⟩
 
 /-- Slots keep the keys, the fork versions and the genesis validators root. -/
 private theorem keysKept_processSlots {state after : BeaconState preset fork} {slot : Slot}
@@ -501,8 +496,7 @@ private theorem keysKept_processSlots {state after : BeaconState preset fork} {s
       simp only [advanceSlots, bind_ok_iff] at ok
       obtain ⟨next, nextOk, rest⟩ := ok
       obtain ⟨forkVersions, root, -⟩ := advanceSlot_kept nextOk
-      exact KeysKept.trans ⟨(keys_advanceSlot nextOk).1, forkVersions, root, fun pq _ inside =>
-        (registrationsAppend_advanceSlot pq nextOk).xmssPubkey_eq pq inside⟩ (ih rest)
+      exact KeysKept.trans ⟨keyFields_advanceSlot nextOk, forkVersions, root⟩ (ih rest)
   exact steps _ advanced
 
 /-- A block keeps the keys, the fork versions and the genesis validators root. -/
@@ -513,38 +507,6 @@ private theorem keysKept_stateTransition {state after : BeaconState preset fork}
     KeysKept state after := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   exact (keysKept_processSlots run.advancedOk).trans (keysKept_processBlock run.processedOk)
-
-/-- From PQ, the operations of a block up to an attestation check keep the registrations.
-
-They are slashings and attestations. -/
-private theorem AttestationSite.validatorPqRegistrations (pq : .pq ≤ fork)
-    {input checked : BeaconState preset fork} {body : BeaconBlockBody preset fork}
-    {parentSlot : Slot} {indexed : IndexedAttestation preset fork}
-    (site : AttestationSite config checks input body parentSlot checked indexed) :
-    checked.validatorPqRegistrations = input.validatorPqRegistrations := by
-  let Same := fun a b : BeaconState preset fork =>
-    b.validatorPqRegistrations = a.validatorPqRegistrations
-  have fold {α : Type} {step : BeaconState preset fork → α → Except TransitionError _}
-      (keeps : ∀ a x b, step a x = .ok b → Same a b) {items : List α}
-      {a b : BeaconState preset fork} (computed : items.foldlM step a = .ok b) : Same a b :=
-    foldlM_ok_rel Same (fun _ => rfl) (fun one two => two.trans one) keeps computed
-  have proposed {a b : BeaconState preset fork}
-      (ok : body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks) a =
-        .ok b) : Same a b :=
-    fold (fun _ _ _ step => validatorPqRegistrations_processProposerSlashing pq step) ok
-  cases site with
-  | slashing _ proposers earlier =>
-    exact (fold (fun _ _ _ step => validatorPqRegistrations_processAttesterSlashing pq step)
-      earlier).trans (proposed proposers)
-  | attestation _ proposers slashings earlier processed =>
-    have mid := (fold (fun _ _ _ step => validatorPqRegistrations_processAttestation pq step)
-      earlier).trans <| (fold (fun _ _ _ step =>
-        validatorPqRegistrations_processAttesterSlashing pq step) slashings).trans
-        (proposed proposers)
-    -- From PQ the check runs on the state before the attestation.
-    have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) pq
-    simp only [altair, ↓reduceIte]
-    exact mid
 
 /-- The state of a vote's target runs to the state before a held block that carries the vote.
 
@@ -778,20 +740,14 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     exact lt_size_of_mem_getActiveValidatorIndices boundarySets
       (mem_getActiveValidatorIndices_of_getAttestingIndices (attesters.symm.trans indicesOk)
         (by simpa using inside))
-  -- From PQ the block's steps up to the check keep the registrations.
-  have registrations : RegistrationsAppend advanced checked :=
-    .of_eq frame.registryGrows fun pq =>
-      (site.validatorPqRegistrations pq).trans (validatorPqRegistrations_operationsInput pq started)
+  -- The block's steps up to the check keep the key fields, so from PQ the XMSS keys.
+  have fields := keys.1.trans frame.keyFieldsPrefix
   have boundaryValid : isValidIndexedAttestation config checks boundary indexed' = .ok true :=
     isValidIndexedAttestation_of_keys valid (List.prefix_refl _)
-      (keys.1.trans frame.pubkeysPrefix) (keys.2.1.symm.trans frame.forkVersions.symm)
-      (keys.2.2.1.symm.trans frame.genesisValidatorsRoot.symm) inBoundary
-      (fun pq index inside => by
-        have bound := inBoundary index inside
-        have grows : boundary.validators.data.size ≤ advanced.validators.data.size := by
-          simpa [validatorKeys] using keys.1.length_le
-        exact ((registrations.xmssPubkey_eq pq (Nat.lt_of_lt_of_le bound grows)).trans
-          (keys.2.2.2 pq index bound)).symm)
+      (keys.keys.trans frame.pubkeysPrefix) (keys.2.1.symm.trans frame.forkVersions.symm)
+      (keys.2.2.symm.trans frame.genesisValidatorsRoot.symm) inBoundary
+      (fun _ index inside =>
+        (getValidatorXmssPubkey_eq_of_keyFields_prefix fields _ (inBoundary index inside)).symm)
   -- The store reads the attestation in that state, with a valid signature.
   have computed : ((e.world k).state w).computeCheckpointState config checks
       attestation.data.target = .ok boundary := by

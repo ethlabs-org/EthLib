@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: operations
+handler: builder_deposit_request
+suite: pyspec_tests
+case: returning_builder_keeps_its_key_after_index_reuse

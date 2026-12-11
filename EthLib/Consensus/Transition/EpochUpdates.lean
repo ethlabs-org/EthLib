@@ -148,20 +148,28 @@ def processRegistryUpdates (config : Config) (state : BeaconState preset fork) :
 
 /-! ## PQ attesting set update -/
 
-/-- PQ `process_attesting_set_update`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring
-0272625d3): the state with the attesting set of the epoch after next fixed.
+/-- PQ `process_attesting_set_update`, at spec [fcf6be687].
 
-Its candidates, core and orbit are read from the state at the end of the current epoch, when the
-seed of that epoch is fixed. `update_core` also writes `core_entry_balance`.
+It fixes the attesting set of the epoch after next.
 
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#new-process_attesting_set_update
+Its core is read from the state at the end of the current epoch, when the seed is fixed.
+
+`compute_core_indices_and_update_churn` also writes `core_entry_balance`.
+
+Its orbit is drawn from the candidates outside that core, read again after that write.
+
+`processAttestingSetUpdate_eq` reads them once, before the core.
+
+Spec [fcf6be687] tests membership of the core through a set, with the same result.
+
+[fcf6be687]: https://github.com/ethlabs-org/consensus-specs/blob/fcf6be687/specs/_features/pq/beacon-chain.md#new-process_attesting_set_update
 -/
 def processAttestingSetUpdate (config : Config) (state : BeaconState preset fork)
     (pq : .pq ≤ fork) : Except AccessorError (BeaconState preset fork) := do
   let epoch ← liftArith do
     addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+  let (state, core) ← computeCoreIndicesAndUpdateChurn config state pq epoch
   let candidates ← getAttestingCandidates state epoch
-  let (state, core) ← updateCore config state pq epoch candidates
   let attestingSet ← computeAttestingSet config state epoch core candidates
   let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS) (state.attestingSets pq)
     epoch attestingSet

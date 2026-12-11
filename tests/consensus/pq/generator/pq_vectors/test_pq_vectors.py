@@ -16,6 +16,12 @@ from eth_consensus_specs.utils import xmss
 
 OUT = Path(os.environ["PQ_VECTORS_OUT"])
 
+# Leaves of the test key, which is pruned to the leaves from `TEST_KEY_FIRST_LEAF` on.
+# `xmss_verify` accepts a signature at any of them.
+LOW_LEAF = xmss.TEST_KEY_FIRST_LEAF  # 32,256, the first leaf of the test key
+HIGH_LEAF = 32767
+SIGNING_LEAF = 32768
+
 
 def _write(directory, name, data):
     directory.mkdir(parents=True, exist_ok=True)
@@ -36,27 +42,26 @@ def _write_verify_case(name, pubkey, message, signature, output):
 
 @with_phases([PQ])
 @spec_state_test
-def test_xmss_verify_reserved_leaves(spec, state):
-    """Check both sides of the reserved-leaf boundary and a wrong message.
+def test_xmss_verify_any_leaf(spec, state):
+    """Check that `xmss_verify` accepts a valid signature at any leaf, and rejects a wrong message.
 
-    The signatures at reserved leaves are valid, so only the reserved-leaf rule rejects them.
+    The leaf is not read: the signature at the first leaf of the test key, at leaf 32,767 and at
+    leaf 32,768 all verify.
     """
     message = spec.Bytes36(b"\x42" * 36)
     other = spec.Bytes36(b"\x43" + b"\x42" * 35)
     pubkey = xmss_pubkeys[0]
-    first_unreserved = int(spec.XMSS_RESERVED_LEAVES)
-    assert first_unreserved == 2**15
-    for leaf in (xmss.TEST_KEY_FIRST_LEAF, first_unreserved - 1, first_unreserved):
+    for leaf in (LOW_LEAF, HIGH_LEAF, SIGNING_LEAF):
         signature = spec.XMSSSignature(xmss.Sign(privkeys[0], leaf, message))
         assert xmss.Verify(pubkey, message, signature)
         output = spec.xmss_verify(pubkey, message, signature)
-        assert output == (leaf >= first_unreserved)
+        assert output
         _write_verify_case(f"verify_leaf_{leaf}", pubkey, message, signature, output)
-    # At the first unreserved leaf the signature itself still decides.
-    signature = spec.XMSSSignature(xmss.Sign(privkeys[0], first_unreserved, message))
+    # At leaf 32,768 the signature itself still decides.
+    signature = spec.XMSSSignature(xmss.Sign(privkeys[0], SIGNING_LEAF, message))
     output = spec.xmss_verify(pubkey, other, signature)
     assert not output
-    name = f"verify_leaf_{first_unreserved}_wrong_message"
+    name = f"verify_leaf_{SIGNING_LEAF}_wrong_message"
     _write_verify_case(name, pubkey, other, signature, output)
 
 
@@ -74,7 +79,7 @@ def test_execution_payload_envelope_signature(spec, state):
 
     A self-build is signed with the XMSS key of the proposer of the latest block, and an
     external build with that of its builder.
-    A signature at a reserved leaf, or by another key, fails.
+    A signature at leaf 32,767 verifies, and one by another key fails.
     """
     proposer = state.latest_block_header.proposer_index
 
@@ -92,16 +97,15 @@ def test_execution_payload_envelope_signature(spec, state):
         )
         return spec.SignedExecutionPayloadEnvelope(message=message, signature=signature)
 
-    unreserved = int(spec.XMSS_RESERVED_LEAVES)
     own = envelope(spec.BUILDER_INDEX_SELF_BUILD)
     other = privkeys[(proposer + 1) % len(state.validators)]
     cases = [
-        ("self_build", signed(own, privkeys[proposer], unreserved), True),
-        ("self_build_reserved_leaf", signed(own, privkeys[proposer], unreserved - 1), False),
-        ("self_build_other_key", signed(own, other, unreserved), False),
+        ("self_build", signed(own, privkeys[proposer], SIGNING_LEAF), True),
+        ("self_build_high_leaf", signed(own, privkeys[proposer], HIGH_LEAF), True),
+        ("self_build_other_key", signed(own, other, SIGNING_LEAF), False),
     ]
     if len(state.builders) > 0:
-        cases.append(("builder", signed(envelope(0), builder_privkeys[0], unreserved), True))
+        cases.append(("builder", signed(envelope(0), builder_privkeys[0], SIGNING_LEAF), True))
     for name, case, expected in cases:
         assert spec.verify_execution_payload_envelope_signature(state, case) == expected
         _write_signed_case("execution_payload_envelope", name, state, case, expected)
@@ -114,7 +118,7 @@ def test_payload_attestation_message_signature(spec, state):
 
     It verifies over the data under `DOMAIN_PTC_ATTESTER` at the epoch of its slot, under the
     XMSS key of the validator.
-    A signature at a reserved leaf, or by another key, fails.
+    A signature at leaf 32,767 verifies, and one by another key fails.
     """
     index = spec.ValidatorIndex(0)
     data = spec.PayloadAttestationData(
@@ -133,15 +137,14 @@ def test_payload_attestation_message_signature(spec, state):
         )
 
     def verifies(ptc_message):
-        # The check of `on_payload_attestation_message`, line for line.
-        pubkey = spec.get_validator_xmss_pubkey(state, ptc_message.validator_index)
+        # The check of `on_payload_attestation_message`, line for line: the key is on the record.
+        pubkey = state.validators[ptc_message.validator_index].pubkey
         return spec.xmss_verify(pubkey, signing_root, ptc_message.signature)
 
-    unreserved = int(spec.XMSS_RESERVED_LEAVES)
     cases = [
-        ("valid", message(privkeys[index], unreserved), True),
-        ("reserved_leaf", message(privkeys[index], unreserved - 1), False),
-        ("other_key", message(privkeys[index + 1], unreserved), False),
+        ("valid", message(privkeys[index], SIGNING_LEAF), True),
+        ("high_leaf", message(privkeys[index], HIGH_LEAF), True),
+        ("other_key", message(privkeys[index + 1], SIGNING_LEAF), False),
     ]
     for name, case, expected in cases:
         assert verifies(case) == expected
@@ -155,7 +158,7 @@ def test_proposer_preferences_signature(spec, state):
 
     It verifies over the preferences under `DOMAIN_PROPOSER_PREFERENCES` at the fork version of the
     proposal epoch, under the XMSS key of the validator.
-    A signature at a reserved leaf, or by another key, fails.
+    A signature at leaf 32,767 verifies, and one by another key fails.
     """
     index = spec.ValidatorIndex(0)
     preferences = spec.ProposerPreferences(
@@ -181,14 +184,13 @@ def test_proposer_preferences_signature(spec, state):
 
     def verifies(signed_preferences):
         # The signature check of the `proposer_preferences` topic, line for line.
-        pubkey = spec.get_validator_xmss_pubkey(state, signed_preferences.message.validator_index)
+        pubkey = state.validators[signed_preferences.message.validator_index].pubkey
         return spec.xmss_verify(pubkey, signing_root, signed_preferences.signature)
 
-    unreserved = int(spec.XMSS_RESERVED_LEAVES)
     cases = [
-        ("valid", signed(privkeys[index], unreserved), True),
-        ("reserved_leaf", signed(privkeys[index], unreserved - 1), False),
-        ("other_key", signed(privkeys[index + 1], unreserved), False),
+        ("valid", signed(privkeys[index], SIGNING_LEAF), True),
+        ("high_leaf", signed(privkeys[index], HIGH_LEAF), True),
+        ("other_key", signed(privkeys[index + 1], SIGNING_LEAF), False),
     ]
     for name, case, expected in cases:
         assert verifies(case) == expected

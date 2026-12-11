@@ -8,11 +8,17 @@ public import EthLib.Consensus.Transition.Requests
 /-!
 # The consolidation entries at the PQ fork
 
-Heze lets a validator register, in place of a key, PQ data that names a target by its BLS public
-key. The upgrade to PQ consolidates each such validator into its target, with no churn, and
-removes every consolidation entry, as the [fork specification] (fork.md :145–206) states.
+Heze lets a validator register, in place of a key, PQ data naming a target by its BLS public key.
 
-[fork specification]: https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-merge_consolidation_registrations
+The upgrade to PQ consolidates each such validator into its target, with no churn.
+
+It also removes every consolidation entry, as the [fork specification] (fork.md :79–213) states.
+
+It first finds the qualifying target of each entry on the state before any move.
+
+Then it moves each source's balance, then settles each target's effective balance.
+
+[fork specification]: https://github.com/ethlabs-org/consensus-specs/blob/3d396fa7a/specs/_features/pq/fork.md#new-merge_consolidation_registrations
 -/
 
 @[expose] public section
@@ -23,39 +29,76 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-- One pass of the first loop of `merge_consolidation_registrations` (fork.md :145–206), over
-one registration: a consolidation entry with a qualifying target moves the source's balance to
-the target, exits the source at `epoch` and records the pair in `target_of`. -/
-def mergeConsolidationEntry (epoch : Epoch) (keyHolders : List ValidatorIndex)
-    (acc : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex))
-    (registration : ValidatorPQRegistration) :
-    Except AccessorError (BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) := do
-  let (pre, targetOf) := acc
-  if !isPqConsolidation registration.pqData then return (pre, targetOf)
-  -- The first validator with the named key; the merge changes no public key.
-  let some position := findValidatorByPubkey pre (pqConsolidationTarget registration.pqData)
-    | return (pre, targetOf)
+/-- The position of the last validator with a public key.
+
+`get_consolidation_targets` (fork.md :93–95) builds a dictionary from each key to its index.
+
+It goes in registry order, so a later validator with the same key replaces an earlier one. -/
+def findLastValidatorByPubkey (state : BeaconState preset .hegota)
+    (pubkey : Cryptography.Bls.BLSPubkey) : Option (Fin state.validators.data.size) :=
+  (List.finRange state.validators.data.size).reverse.find?
+    (state.validators.data[·].pubkey == pubkey)
+
+/-- `target_of[source] = target`:
+
+A source with a pair takes the new target in its place.
+
+A Python dictionary keeps the position of a key it overwrites, and a new source goes last. -/
+def setConsolidationTarget (targetOf : List (ValidatorIndex × ValidatorIndex))
+    (source target : ValidatorIndex) : List (ValidatorIndex × ValidatorIndex) :=
+  if targetOf.any (·.1 == source) then
+    targetOf.map fun p => if p.1 == source then (source, target) else p
+  else targetOf ++ [(source, target)]
+
+/-- One pass of the loop of `get_consolidation_targets` (fork.md :84–115).
+
+It reads one consolidation entry: a target that qualifies is recorded for the entry's source. -/
+def consolidationTargetStep (pre : BeaconState preset .hegota) (keyHolders : List ValidatorIndex)
+    (targetOf : List (ValidatorIndex × ValidatorIndex)) (entry : ValidatorPQRegistration) :
+    Except AccessorError (List (ValidatorIndex × ValidatorIndex)) := do
+  let some position := findLastValidatorByPubkey pre (pqConsolidationTarget entry.pqData)
+    | return targetOf
   let target ← liftArith (ofNatChecked position.val)
-  let source := registration.validatorIndex
+  -- The target holds a key.
+  if !keyHolders.contains target then return targetOf
+  let source := entry.validatorIndex
   let targetValidator ← getValidator pre target
   let sourceValidator ← getValidator pre source
-  -- The target holds a key, has compounding credentials and the source's address.
-  if !keyHolders.contains target then return (pre, targetOf)
-  if !hasCompoundingWithdrawalCredential targetValidator then return (pre, targetOf)
+  -- The target has compounding credentials and the source's withdrawal address.
+  if !hasCompoundingWithdrawalCredential targetValidator then return targetOf
   if credentialAddress targetValidator.withdrawalCredentials !=
-      credentialAddress sourceValidator.withdrawalCredentials then return (pre, targetOf)
-  -- The target takes the source's balance, and the source exits with nothing.
+      credentialAddress sourceValidator.withdrawalCredentials then return targetOf
+  return setConsolidationTarget targetOf source target
+
+/-- PQ `get_consolidation_targets` (fork.md :84–115):
+
+The qualifying target of each consolidation entry, read on `pre`.
+
+They come as pairs of a source and its target, in the order of the dictionary. -/
+def getConsolidationTargets (pre : BeaconState preset .hegota) (keyHolders : List ValidatorIndex)
+    (entries : List ValidatorPQRegistration) :
+    Except AccessorError (List (ValidatorIndex × ValidatorIndex)) :=
+  entries.foldlM (consolidationTargetStep pre keyHolders) []
+
+/-- PQ `apply_upgrade_consolidation` (fork.md :123–136): move `source`'s balance into `target`.
+
+Then exit `source` at the upgrade epoch with no effective balance. -/
+def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target : ValidatorIndex) :
+    Except AccessorError (BeaconState preset .hegota) := do
+  -- `heze.get_current_epoch(pre)`, which fails for `SLOTS_PER_EPOCH = 0`.
+  let epoch ← liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
   let pre ← increaseBalance pre target (← getBalance pre source)
   let pre ← pre.setBalance source 0
-  let pre ← pre.setValidator source
+  let sourceValidator ← getValidator pre source
+  pre.setValidator source
     { sourceValidator with effectiveBalance := 0, exitEpoch := epoch, withdrawableEpoch := epoch }
-  -- `target_of[source] = target`: a later entry for a source replaces the earlier one.
-  return (pre, targetOf.filter (·.1 != source) ++ [(source, target)])
 
-/-- One pass of the second loop of `merge_consolidation_registrations`, over one target: its
-effective balance from its balance, up to `MAX_EFFECTIVE_BALANCE_PQ`, and above
-`MAX_EFFECTIVE_BALANCE_ELECTRA` that maximum stored in its credentials. -/
-def setTargetEffectiveBalance (pre : BeaconState preset .hegota) (target : ValidatorIndex) :
+/-- PQ `settle_consolidation_target` (fork.md :144–155):
+
+A target's effective balance from its balance, up to `MAX_EFFECTIVE_BALANCE_PQ`.
+
+Above `MAX_EFFECTIVE_BALANCE_ELECTRA` that maximum is stored in its credentials. -/
+def settleConsolidationTarget (pre : BeaconState preset .hegota) (target : ValidatorIndex) :
     Except AccessorError (BeaconState preset .hegota) := do
   let balance ← getBalance pre target
   let targetValidator ← getValidator pre target
@@ -67,44 +110,65 @@ def setTargetEffectiveBalance (pre : BeaconState preset .hegota) (target : Valid
   let targetValidator := { targetValidator with effectiveBalance }
   -- A target consolidated above the default cap keeps its effective balance.
   if effectiveBalance > preset.MAX_EFFECTIVE_BALANCE_ELECTRA then
-    -- `set_max_effective_balance` converts the count of increments to `Uint16`, which fails
-    -- from `2^16` on (beacon-chain.md :1582); the increment is not zero here.
+    -- `set_max_effective_balance` converts the count of increments to `Uint16`.
+    --
+    -- That fails from `2^16` on (fork.md :73); the increment is not zero here.
     if 2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT then
       throw (.arith .overflow)
     pre.setValidator target
       (setMaxEffectiveBalance preset targetValidator preset.MAX_EFFECTIVE_BALANCE_PQ)
   else pre.setValidator target targetValidator
 
-/-- PQ `merge_consolidation_registrations`, at spec fa80959a1 (fork.md :145–206): consolidate
-each validator that registered a consolidation entry into a qualifying target, and remove every
-consolidation entry. Where the specification fails, on a generic preset or at an index outside the
-registry, it is an error. -/
-def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
-    Except AccessorError (BeaconState preset .hegota) := do
-  -- `heze.get_current_epoch(pre)`, which fails for `SLOTS_PER_EPOCH = 0`.
-  let epoch ← liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
-  let registrations := (pre.validatorPqRegistrations (by decide)).data.toList
-  -- The validators whose registration holds a key.
-  let keyHolders := (registrations.filter (!isPqConsolidation ·.pqData)).map (·.validatorIndex)
-  let (pre, targetOf) ← registrations.foldlM (mergeConsolidationEntry epoch keyHolders) (pre, [])
-  -- Each target once, in any order: `for target in set(target_of.values())`.
-  let pre ← (targetOf.map (·.2)).eraseDups.foldlM setTargetEffectiveBalance pre
-  let lookup (index : ValidatorIndex) : Option ValidatorIndex :=
-    (targetOf.find? (·.1 == index)).map (·.2)
-  -- Every consolidation entry goes; key entries keep their bytes.
-  let kept := (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData)
-  -- Consolidations into a source and partial withdrawals of a source move to its target.
+/-- The target of a source in `targetOf`, if it has one. -/
+def lookupConsolidationTarget (targetOf : List (ValidatorIndex × ValidatorIndex))
+    (index : ValidatorIndex) : Option ValidatorIndex :=
+  (targetOf.find? (·.1 == index)).map (·.2)
+
+/-- PQ `retarget_pending_operations` (fork.md :163–175):
+
+Pending consolidations into a merged source move to its target.
+
+So do pending partial withdrawals of a merged source. -/
+def retargetPendingOperations (pre : BeaconState preset .hegota)
+    (targetOf : List (ValidatorIndex × ValidatorIndex)) : BeaconState preset .hegota :=
   let consolidations := (pre.pendingConsolidations (by decide)).data.map fun consolidation =>
-    match lookup consolidation.targetIndex with
+    match lookupConsolidationTarget targetOf consolidation.targetIndex with
     | some target => { consolidation with targetIndex := target }
     | none => consolidation
   let withdrawals := (pre.pendingPartialWithdrawals (by decide)).data.map fun withdrawal =>
-    match lookup withdrawal.validatorIndex with
+    match lookupConsolidationTarget targetOf withdrawal.validatorIndex with
     | some target => { withdrawal with validatorIndex := target }
     | none => withdrawal
-  return { pre with
-    validatorPqRegistrations := fun _ => ⟨kept⟩
+  { pre with
     pendingConsolidations := fun _ => ⟨consolidations, fun h => absurd h (by decide)⟩
     pendingPartialWithdrawals := fun _ => ⟨withdrawals, fun h => absurd h (by decide)⟩ }
+
+/-- The validators whose registration holds a key, `key_holders` (fork.md :194–201). -/
+def mergeKeyHolders (pre : BeaconState preset .hegota) : List ValidatorIndex :=
+  ((pre.validatorPqRegistrations (by decide)).data.toList.filter
+    (!isPqConsolidation ·.pqData)).map (·.validatorIndex)
+
+/-- The consolidation entries, `consolidation_entries` (fork.md :194–201). -/
+def mergeConsolidationEntries (pre : BeaconState preset .hegota) : List ValidatorPQRegistration :=
+  (pre.validatorPqRegistrations (by decide)).data.toList.filter (isPqConsolidation ·.pqData)
+
+/-- PQ `merge_consolidation_registrations`, at spec 3d396fa7a (fork.md :188–212):
+
+Consolidate each validator that registered a consolidation entry into a qualifying target.
+
+Then remove every consolidation entry.
+
+Where the specification fails, it is an error.
+
+That is on a generic preset or at an index outside the registry. -/
+def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
+    Except AccessorError (BeaconState preset .hegota) := do
+  let targetOf ← getConsolidationTargets pre (mergeKeyHolders pre) (mergeConsolidationEntries pre)
+  let pre ← targetOf.foldlM (fun pre p => applyUpgradeConsolidation pre p.1 p.2) pre
+  -- Each target once, in any order: `for target in targets`, a set.
+  let pre ← (targetOf.map (·.2)).eraseDups.foldlM settleConsolidationTarget pre
+  -- Every consolidation entry goes; key entries keep their bytes and their order.
+  let kept := (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData)
+  return retargetPendingOperations { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ } targetOf
 
 end EthLib.Consensus

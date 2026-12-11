@@ -183,7 +183,6 @@ theorem withdrawalMaxEffectiveBalance_setMax_pq {preset : Preset} (caps : CapOrd
     withdrawalMaxEffectiveBalance preset fork
         (setMaxEffectiveBalance preset validator preset.MAX_EFFECTIVE_BALANCE_PQ) =
       preset.MAX_EFFECTIVE_BALANCE_PQ := by
-  have activation := UInt64.le_iff_toNat_le.mp caps.compounding
   have ordered := UInt64.le_iff_toNat_le.mp caps.pq
   obtain ⟨fits, alignedEq⟩ := caps.pqStored
   have aligned : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat %
@@ -222,7 +221,7 @@ theorem withdrawalMaxEffectiveBalance_setMax_pq {preset : Preset} (caps : CapOrd
   split
   · exact UInt64.toNat_inj.mp (by simp)
   · rename_i outside
-    exact absurd ⟨activation.trans ordered, Nat.le_refl _⟩ outside
+    exact absurd ⟨ordered, Nat.le_refl _⟩ outside
 
 /-- The largest cap on an effective balance at a fork, for any credentials.
 

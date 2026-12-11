@@ -85,7 +85,8 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
     --
     -- No pending deposit carries the key, and no pending consolidation targets the validator.
     (unnamed : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
-      ∀ deposit ∈ ((states t).pendingDeposits electra).data, deposit.pubkey ≠ key)
+      ∀ deposit ∈ ((states t).pendingDeposits electra).data, depositRecordPubkey fork
+        deposit.pubkey ≠ key)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ≠ index)
@@ -278,7 +279,8 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
     (activeSets : AttestingSetsActive (states epochs))
     -- No pending deposit carries the key of one, and no pending consolidation targets one.
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
-      ∀ deposit ∈ ((states t).pendingDeposits electra).data, deposit.pubkey ≠ keys j)
+      ∀ deposit ∈ ((states t).pendingDeposits electra).data, depositRecordPubkey fork
+        deposit.pubkey ≠ keys j)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ absents)

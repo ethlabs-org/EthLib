@@ -36,7 +36,46 @@ instance : LawfulSszType ForkVersions := .container (by decide) (fun _ => rfl) (
 
 instance : LawfulSszType Checkpoint := .container (by decide) (fun _ => rfl) (fun _ => rfl)
 
-instance : LawfulSszType Validator := .container (by decide) (fun _ => rfl) (fun _ => rfl)
+namespace Validator
+
+/-- In the layout of Phase 0, a validator is a lawful projection that omits its PQ fields. -/
+theorem lawful_sszPhase0 : @LawfulSszProjection Validator sszPhase0 :=
+  LawfulSszProjection.container (by decide) (fun _ => rfl)
+
+/-- In the layout of PQ, a validator is a lawful projection that omits its BLS key. -/
+theorem lawful_sszPq : @LawfulSszProjection Validator sszPq :=
+  LawfulSszProjection.container (by decide) (fun _ => rfl)
+
+/-- Outside the registry a validator, in the layout of Phase 0, is a lawful projection. -/
+instance : LawfulSszProjection Validator := lawful_sszPhase0
+
+/-- At every fork, the layout of a validator in the registry is a lawful projection. -/
+instance lawful_sszAt {fork : Base.Fork} : @LawfulSszProjection Validator (sszAt fork) := by
+  by_cases pq : Base.Fork.pq ≤ fork
+  · rw [show sszAt fork = sszPq from ite_eq_left pq]
+    exact lawful_sszPq
+  · rw [show sszAt fork = sszPhase0 from ite_eq_right pq]
+    exact lawful_sszPhase0
+
+/-- A validator that holds what its layout gives back reads back from its value at the fork. -/
+theorem ofValue_toValue_sszAt {fork : Base.Fork} {validator : Validator}
+    (keys : validator.KeysAt fork) :
+    @SszType.ofValue _ (sszAt fork) (@SszType.toValue _ (sszAt fork) validator) =
+      .ok validator := by
+  unfold KeysAt at keys
+  by_cases pq : Base.Fork.pq ≤ fork
+  · rw [show sszAt fork = sszPq from ite_eq_left pq]
+    rw [ite_eq_left pq] at keys
+    cases validator
+    simp_all [SszType.toValue, SszType.ofValue, LawfulSszFields.ofValues_toValues, Functor.map,
+      Except.map]
+  · rw [show sszAt fork = sszPhase0 from ite_eq_right pq]
+    rw [ite_eq_right pq] at keys
+    cases validator
+    simp_all [SszType.toValue, SszType.ofValue, LawfulSszFields.ofValues_toValues, Functor.map,
+      Except.map]
+
+end Validator
 
 instance {preset : Preset} : LawfulSszType (AttestingSet preset) :=
   .container ⟨rfl, by simp, by decide⟩ (fun _ => rfl) (fun _ => rfl)
@@ -81,6 +120,16 @@ instance : SszType.AlwaysSized Checkpoint := .of_countsBounded (by decide)
 
 @[inherit_doc instAlwaysSizedCheckpoint]
 instance : SszType.AlwaysSized Validator := .of_countsBounded (by decide)
+
+@[inherit_doc instAlwaysSizedCheckpoint]
+instance {fork : Base.Fork} : @SszType.AlwaysSized Validator (Validator.sszAt fork) := by
+  by_cases pq : Base.Fork.pq ≤ fork
+  · rw [show Validator.sszAt fork = Validator.sszPq from ite_eq_left pq]
+    exact @SszType.AlwaysSized.of_countsBounded Validator Validator.sszPq Validator.lawful_sszPq
+      (by decide)
+  · rw [show Validator.sszAt fork = Validator.sszPhase0 from ite_eq_right pq]
+    exact @SszType.AlwaysSized.of_countsBounded Validator Validator.sszPhase0
+      Validator.lawful_sszPhase0 (by decide)
 
 @[inherit_doc instAlwaysSizedCheckpoint]
 instance : SszType.AlwaysSized AttestationData := .of_countsBounded (by decide)

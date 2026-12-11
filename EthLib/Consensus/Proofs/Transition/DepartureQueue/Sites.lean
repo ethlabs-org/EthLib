@@ -14,7 +14,6 @@ import all EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Batteries.Data.UInt
-import EthLib.Consensus.Proofs.Models.Stake
 import EthLib.Consensus.Proofs.Transition.FfgStake
 
 /-!
@@ -1553,7 +1552,7 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
       (fun u => departureQueues electra u = departureQueues electra consolidated ∧
         u.validators = consolidated.validators)
       (fun _ _ _ kept ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         exact kept) ⟨rfl, rfl⟩ buildersOk
     exact foldlM_ok_invariant
       (fun u => departureQueues electra u = departureQueues electra consolidated ∧

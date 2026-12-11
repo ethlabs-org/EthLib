@@ -97,7 +97,8 @@ theorem responseChunkFork_success {digest : ForkDigest} {rest : ByteArray}
     (sends : id.sendsDigest = true) :
     responseChunkFork config genesisValidatorsRoot fork id
       (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
-      (forkOfScheduledDigest config genesisValidatorsRoot digest).mapError .bounds := by
+      (forkOfScheduledDigest config genesisValidatorsRoot digest id.allowsPqDigest).mapError
+        .bounds := by
   obtain ⟨⟨d⟩, hd⟩ := digest
   match d, hd with
   | [d₀, d₁, d₂, d₃], _ =>
@@ -112,9 +113,8 @@ theorem responseChunkFork_digest {digest : ForkDigest} {rest : ByteArray} {start
     responseChunkFork config genesisValidatorsRoot fork id
       (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
       .ok (config.forkAtEpoch start) := by
-  rw [responseChunkFork_success sends,
-    Proofs.ReqResp.Bounds.forkOfScheduledDigest_of_found found scheduled supported]
-  rfl
+  rw [responseChunkFork_success sends]
+  simp [forkOfScheduledDigest, found, scheduled, supported, pure, Except.pure, Except.mapError]
 
 /-- The fork of a successful chunk fails when only the far future epoch has its digest.
 
@@ -179,7 +179,7 @@ theorem decodeChunkAtFork_fork_of_digest {bs : ByteArray} {found : Fork} {chunk 
   rw [success, context] at hf
   -- The fork of the chunk is the fork that the digest names.
   rw [responseChunkFork_success sends] at hf
-  cases hs : forkOfScheduledDigest config genesisValidatorsRoot digest with
+  cases hs : forkOfScheduledDigest config genesisValidatorsRoot digest id.allowsPqDigest with
   | error e => simp [hs, Except.mapError] at hf
   | ok named =>
     simp only [hs, Except.mapError, Except.ok.injEq] at hf

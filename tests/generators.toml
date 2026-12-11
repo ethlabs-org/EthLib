@@ -320,7 +320,7 @@ cases = ["minimal/**"]
 generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
-cases = ["general/**", "minimal/pq/epoch_processing/attesting_set_update/*/*.ssz", "minimal/pq/epoch_processing/attesting_set_update/*/config.yaml", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
+cases = ["general/**", "minimal/pq/epoch_processing/attesting_set_update/*/*.ssz", "minimal/pq/epoch_processing/attesting_set_update/*/config.yaml", "minimal/pq/fork/merge_consolidation_registrations/**", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
 generator = "pq pyspec, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]

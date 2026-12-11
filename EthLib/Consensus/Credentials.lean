@@ -68,15 +68,15 @@ def bytesToUint16 (low high : UInt8) : UInt16 :=
 
 Before Electra it is the same for every validator.
 
-From PQ it is PQ `get_max_effective_balance`, at spec [b002504af] (commit 8a8cf639f).
+From PQ it is `get_max_effective_balance` at spec [30c8fc45e].
 
 Bytes 1 and 2 of compounding credentials then hold it in ETH, little-endian.
 
-Zero, or a value outside `[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]`, means the default.
+Only values in `[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]` count.
 
-That default is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+Any other value reads as `MAX_EFFECTIVE_BALANCE_ELECTRA`, so a stored value can only raise the cap.
 
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance -/
+[30c8fc45e]: https://github.com/ethlabs-org/consensus-specs/blob/30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance -/
 def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) :
     Gwei :=
   if .pq ≤ fork && hasCompoundingWithdrawalCredential validator then
@@ -86,8 +86,8 @@ def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validato
     let credentials := validator.withdrawalCredentials
     let increments := bytesToUint16 credentials[1] credentials[2]
     let stored := increments.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-    if preset.MIN_ACTIVATION_BALANCE.toNat ≤ stored ∧ stored ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
-      then stored.toUInt64
+    if preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ stored ∧
+        stored ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat then stored.toUInt64
     else preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   -- From Electra by the credentials, and before it `MAX_EFFECTIVE_BALANCE` for every validator.
   else if .pectra ≤ fork then getMaxEffectiveBalance preset validator

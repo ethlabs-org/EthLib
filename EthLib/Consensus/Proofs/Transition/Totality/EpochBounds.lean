@@ -53,8 +53,10 @@ private theorem ScoresAtMost.of_eq {altair : .altair ≤ fork} {bound : Nat}
 
 /-- A new validator in the registry has a score of zero, which keeps the bound. -/
 private theorem ScoresAtMost.of_addValidator {altair : .altair ≤ fork} {bound : Nat}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey credentials amount = .ok after)
+    (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
+      = .ok after)
     (scored : ScoresAtMost altair bound state) : ScoresAtMost altair bound after := by
   unfold addValidatorToRegistry at computed
   simp only [altair, ↓reduceDIte, addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff,
@@ -76,19 +78,15 @@ private theorem ScoresAtMost.of_applyPendingDeposit {altair : .altair ≤ fork} 
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (scored : ScoresAtMost altair bound state) : ScoresAtMost altair bound after := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
+    ⟨_, added, addedOk, same | ⟨_, _, _, -, -, -, -, written⟩⟩
   · exact scored
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact scored
-  rotate_left 2
+  · rw [same]
+    exact scored.of_addValidator addedOk
   -- From PQ an exit at once writes only the validator added, so it keeps the scores.
   · obtain ⟨_, rfl⟩ := setValidator_ok written
     exact scored.of_addValidator (after := added) addedOk
-  -- A registration writes only the registrations, so it keeps the scores of the validator added.
-  all_goals
-    rw [same]
-    have kept := scored.of_addValidator addedOk
-    exact kept
 
 /-- From Altair, the stages between two updates keep the bound on the scores.
 

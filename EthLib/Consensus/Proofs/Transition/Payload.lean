@@ -142,6 +142,32 @@ theorem bidPayment_withdrawal (bid : ExecutionPayloadBid preset fork) (proposer 
       (bidPayment bid proposer).weight = 0 ∧ (bidPayment bid proposer).proposerIndex = proposer :=
   ⟨rfl, rfl, rfl⟩
 
+/-- An envelope matches its block and bid exactly when each field agrees.
+
+The fields are the builder, the gas limit, the slot, the roots of the block and its parent.
+
+They also include the RANDAO mix, the block hash and its parent, and the root of the requests. -/
+theorem executionPayloadEnvelopeMatchesBlock_ok_iff
+    {envelope : ExecutionPayloadEnvelope preset fork}
+    {blockRoot parentRoot : Root} {slot : Slot} {parentHash : Hash32}
+    {bid : ExecutionPayloadBid preset fork} :
+    executionPayloadEnvelopeMatchesBlock gloas envelope blockRoot slot parentRoot parentHash bid =
+        .ok () ↔
+      envelope.builderIndex = bid.builderIndex ∧ envelope.payload.gasLimit = bid.gasLimit ∧
+      envelope.payload.slotNumber gloas = slot ∧ envelope.beaconBlockRoot = blockRoot ∧
+      envelope.parentBeaconBlockRoot = parentRoot ∧
+      envelope.payload.prevRandao = bid.prevRandao ∧ envelope.payload.blockHash = bid.blockHash ∧
+      envelope.payload.parentHash = parentHash ∧
+      Serialization.Ssz.SszType.hashTreeRoot envelope.executionRequests =
+        .ok bid.executionRequestsRoot := by
+  unfold executionPayloadEnvelopeMatchesBlock
+  simp only [bind_ok_iff, ensure_ok_iff, liftSsz_ok, exists_const]
+  constructor
+  · rintro ⟨builder, gas, slot, root, parent, randao, hash, parentHash, requests, requestsOk, rfl⟩
+    exact ⟨builder, gas, slot, root, parent, randao, hash, parentHash, requestsOk⟩
+  · rintro ⟨builder, gas, slot, root, parent, randao, hash, parentHash, requestsOk⟩
+    exact ⟨builder, gas, slot, root, parent, randao, hash, parentHash, _, requestsOk, rfl⟩
+
 /-- An envelope passes its checks exactly when each of them holds. -/
 theorem verifyExecutionPayloadEnvelope_ok_iff {engine : ExecutionEngine preset fork}
     {signed : SignedExecutionPayloadEnvelope preset fork} :
@@ -178,13 +204,13 @@ theorem verifyExecutionPayloadEnvelope_ok_iff {engine : ExecutionEngine preset f
       -- The execution layer accepts the request.
       ∃ bound, engine.verifyAndNotifyNewPayload
         (envelope.newPayloadRequest bid.blobKzgCommitments.data bound) = .ok true := by
-  unfold verifyExecutionPayloadEnvelope
+  unfold verifyExecutionPayloadEnvelope executionPayloadEnvelopeMatchesBlock
   simp only [bind_ok_iff, ensure_ok_iff, liftSsz_ok, liftAccessor_ok, liftArith, mapError_ok_iff,
     exists_const]
   constructor
-  · rintro ⟨_, signature, rfl, stateRoot, stateRootOk, _, blockRootOk, rfl, parent, builder,
-      randao, gas, hash, _, requestsOk, rfl, slot, parentHash, _, timeOk, rfl, _, withdrawalsOk,
-      _, expectedOk, rfl, accepted⟩
+  · rintro ⟨stateRoot, stateRootOk, _, blockRootOk, ⟨builder, gas, slot, rfl, parent, randao,
+      hash, parentHash, _, requestsOk, rfl⟩, _, timeOk, rfl, _, withdrawalsOk,
+      _, expectedOk, rfl, _, signature, rfl, accepted⟩
     refine ⟨signature, ⟨stateRoot, stateRootOk, blockRootOk⟩, parent, builder, randao, gas, hash,
       requestsOk, slot, parentHash, timeOk, ⟨_, withdrawalsOk, expectedOk⟩, ?_⟩
     split at accepted
@@ -195,9 +221,9 @@ theorem verifyExecutionPayloadEnvelope_ok_iff {engine : ExecutionEngine preset f
     · simp [throw, throwThe, MonadExceptOf.throw] at accepted
   · rintro ⟨signature, ⟨stateRoot, stateRootOk, blockRootOk⟩, parent, builder, randao, gas, hash,
       requestsOk, slot, parentHash, timeOk, ⟨_, withdrawalsOk, expectedOk⟩, bound, accepted⟩
-    refine ⟨true, signature, rfl, stateRoot, stateRootOk, _, blockRootOk, rfl, parent, builder,
-      randao, gas, hash, _, requestsOk, rfl, slot, parentHash, _, timeOk, rfl, _, withdrawalsOk,
-      _, expectedOk, rfl, ?_⟩
+    refine ⟨stateRoot, stateRootOk, _, blockRootOk, ⟨builder, gas, slot, rfl, parent, randao,
+      hash, parentHash, _, requestsOk, rfl⟩, _, timeOk, rfl, _, withdrawalsOk,
+      _, expectedOk, rfl, true, signature, rfl, ?_⟩
     simp [bound, accepted, bind, Except.bind, liftSsz, Except.mapError, ensure]
 
 /-- An execution layer that rejects every payload rejects every envelope. -/

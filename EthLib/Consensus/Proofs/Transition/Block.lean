@@ -392,18 +392,19 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
     obtain ⟨pubkeys, pubkeysOk, domain, domainOk, signingRoot, rootOk, verified⟩ := valid
     exact ⟨pubkeys, domain, signingRoot, pubkeysOk, domainOk, rootOk, verified⟩
 
-/-- From PQ, the validity of an indexed attestation does not read the registry of validators.
+/-- From PQ, the validity of an indexed attestation reads the registry only through XMSS keys.
 
-It reads keys from the PQ registrations instead, so the BLS facts above need `fork < .pq`.
+A registry with the same XMSS key at every index gives the same validity.
 
-With `validators` empty, a valid attestation names no validator of the registry. -/
+So the BLS facts above need `fork < .pq`. -/
 theorem isValidIndexedAttestation_validators_of_pq {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
-    (pq : .pq ≤ fork) (validators : Validators preset fork) :
+    (pq : .pq ≤ fork) (validators : Validators preset fork)
+    (keys : ∀ index, getValidatorXmssPubkey { state with validators } (Nat.le_trans (by decide) pq)
+      index = getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) :
     isValidIndexedAttestation config checks { state with validators } attestation =
       isValidIndexedAttestation config checks state attestation := by
-  simp only [isValidIndexedAttestation, pq, ↓reduceDIte, getDomain, getValidatorXmssPubkey,
-    getCurrentEpoch]
+  simp only [isValidIndexedAttestation, pq, ↓reduceDIte, getDomain, keys, getCurrentEpoch]
 
 /-- From PQ, a valid indexed attestation carries exactly one XMSS signature per index.
 

@@ -199,8 +199,8 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
   -- The merge and the restart of the queues do not write the flags.
-  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
-  obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
+  subst midPost
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
   unfold upgradeToPqMerged at midOk
   simp only [bind_ok_iff] at midOk

@@ -163,7 +163,8 @@ theorem processDeposit_exists_ok (before : fork < .hegota) {state : BeaconState 
           scored⟩
       · -- A new key with a valid signature gets a validator with no balance.
         obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok
-          (state := { state with eth1DepositIndex := fun _ => next }) matched sized scored
+          (state := { state with eth1DepositIndex := fun _ => next })
+          (xmssPubkey := Validator.zeroKey) (vrfRoot := Validator.zeroKey) matched sized scored
           registryRoom deposit.data.pubkey deposit.data.withdrawalCredentials 0
         have pendingA : added.pendingDeposits = state.pendingDeposits := by
           unfold addValidatorToRegistry at addedOk

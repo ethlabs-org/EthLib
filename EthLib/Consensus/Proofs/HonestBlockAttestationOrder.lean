@@ -278,7 +278,7 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles)
-    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
     ∃ groups pre, CollectedGroups config checks state singles groups out ∧
@@ -339,7 +339,7 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
     (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
     (∃ groups pre, CollectedGroups config checks state singles groups out ∧
@@ -406,7 +406,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     -- The budget has room for the rewards of a block of the most signatures.
     (room : budget + preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
       (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +

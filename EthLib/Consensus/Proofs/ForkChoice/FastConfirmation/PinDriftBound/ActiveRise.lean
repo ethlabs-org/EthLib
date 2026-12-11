@@ -2057,7 +2057,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       have aligned := Internal.capAt_aligned h.aligned (z := (⟨fork, pulled⟩ : ForkedBeaconState
         preset))
         electra foundP
-      have capSP := Internal.cap_le_cap_of_run h.caps h.beforePq tail v.toNat
+      have capSP := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) tail v.toNat
       have stay2 := Internal.key_stay_to h toC fromC tailC v.toNat inside
         (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat +
           (Cr + (gc + (D * q + D))))
@@ -2084,7 +2084,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       have atPulled := Internal.effective_le_cap_at (toFin.append (toC.append (fromC.append tail)))
         h.genesis
         h.caps h.beforePq v.toNat
-      have capCP := Internal.cap_le_cap_of_run h.caps h.beforePq (fromC.append tail) v.toNat
+      have capCP := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) (fromC.append tail) v.toNat
       rw [capFor]
       rcases stay2 with ⟨-, same⟩ | ⟨-, -, atMost⟩
       · show effectiveAt (⟨fork, ending⟩ : ForkedBeaconState preset) v.toNat ≤ _
@@ -2229,7 +2229,8 @@ theorem registry_frozen (h : Setting config checks g split fin pulled anc counte
       · obtain ⟨toFin⟩ := h.toFin
         have capped := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq
           v.toNat
-        have capsLater := Internal.cap_le_cap_of_run h.caps h.beforePq (fromC.append tail) v.toNat
+        have capsLater := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) (fromC.append tail)
+          v.toNat
         have forOf := Internal.capAt_le_capFor config pulled anc fin v.toNat
           ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps h.electra v.toNat).trans
             (Internal.capMaxAt_le_electra h.caps h.beforePq))

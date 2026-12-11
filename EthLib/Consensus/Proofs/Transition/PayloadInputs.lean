@@ -99,8 +99,10 @@ theorem payloadInputs_initiateValidatorExit {index : ValidatorIndex}
 
 /-- Adding a validator keeps the inputs of a payload. -/
 theorem payloadInputs_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     PayloadInputs state after :=
   .of_writes (writesRegistry_addValidatorToRegistry computed)
 
@@ -127,7 +129,6 @@ theorem payloadInputsLaws : EpochFrameBaseLaws (@PayloadInputs preset fork) wher
   -- From PQ, the attesting set writes touch only the entry balance and the attesting sets.
   coreEntryBalance _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   attestingSets _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   eth1DataVotes _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   inactivityScores _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   slashings _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -256,7 +257,7 @@ theorem payloadInputs_processExecutionRequests {body : BeaconBlockBody preset fo
 theorem payloadInputs_processBuilderDepositRequest {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     PayloadInputs state after := by
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq computed
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem payloadInputs_processBuilderExitRequest {request : BuilderExitRequest}
@@ -316,8 +317,10 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
   have allKept : PayloadInputs state requested := by
     apply kept.trans
     split at last
-    · obtain ⟨_, pre, voluntary⟩ := bind_ok_iff.mp last
-      apply PayloadInputs.trans (PayloadInputs.foldlM ?_ pre) (PayloadInputs.foldlM ?_ voluntary)
+    · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
+      obtain ⟨_, builderPre, voluntary⟩ := bind_ok_iff.mp rest
+      refine (PayloadInputs.foldlM ?_ pre).trans <|
+        (PayloadInputs.foldlM ?_ builderPre).trans (PayloadInputs.foldlM ?_ voluntary)
       · intro a req b ok
         unfold processValidatorPreregistrationRequest at ok
         dsimp only at ok
@@ -325,6 +328,9 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
         all_goals first
           | cases ok; exact .refl _
           | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok; cases eq; constructor <;> rfl
+      · intro a req b ok
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        constructor <;> rfl
       · intro a req b ok
         rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
         · exact .refl _

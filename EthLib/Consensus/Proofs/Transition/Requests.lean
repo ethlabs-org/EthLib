@@ -685,6 +685,9 @@ theorem sameSizes_processConsolidationRequest {electra : .pectra ≤ fork}
 structure ConsolidationAccepted (config : Config) (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (request : ConsolidationRequest) (sourceIndex : ValidatorIndex)
     (source : Validator) (targetIndex : ValidatorIndex) (target : Validator) : Prop where
+  -- From PQ neither key is legacy (3d396fa7a beacon-chain.md:2976–2979).
+  current : .pq ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+    isLegacyPubkey request.targetPubkey.bytes = false
   -- The two keys differ.
   different : request.sourcePubkey ≠ request.targetPubkey
   -- The pending consolidations are not at their limit.
@@ -761,9 +764,15 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
       ConsolidationAccepted config state electra request sourceIndex source targetIndex target) :
     processConsolidationRequest config state electra request =
       queueConsolidation config state electra sourceIndex source targetIndex := by
-  obtain ⟨different, room, ⟨churn, churnOk, above⟩, sourceFirst, sourceAt, targetFirst, targetAt,
-    execution, address, compounding, sourceActive, targetActive, sourceStays, targetStays, served,
-    owed⟩ := accepted
+  obtain ⟨current, different, room, ⟨churn, churnOk, above⟩, sourceFirst, sourceAt, targetFirst,
+    targetAt, execution, address, compounding, sourceActive, targetActive, sourceStays, targetStays,
+    served, owed⟩ := accepted
+  -- The legacy guard of PQ does not fire.
+  have guard : (decide (.pq ≤ fork) && (isLegacyPubkey request.sourcePubkey.bytes ||
+      isLegacyPubkey request.targetPubkey.bytes)) = false := by
+    by_cases pq : .pq ≤ fork
+    · simp [pq, (current pq).1, (current pq).2]
+    · simp [pq]
   obtain ⟨sourcePosition, sourceFound, sourceValue⟩ := Option.map_eq_some_iff.mp sourceFirst
   obtain ⟨targetPosition, targetFound, targetValue⟩ := Option.map_eq_some_iff.mp targetFirst
   have sourceChecked : ofNatChecked sourcePosition.val = .ok sourceIndex :=
@@ -785,7 +794,7 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
     omega
   simp only [isActiveValidatorAtFork_eq] at sourceActive targetActive
   simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
-    different, room, churnOk, UInt64.not_le.mpr above, sourceFound, targetFound,
+    guard, different, room, churnOk, UInt64.not_le.mpr above, sourceFound, targetFound,
     sourceChecked, targetChecked, sourceIs, targetIs, execution, address, compounding,
     sourceActive, targetActive, sourceStays, targetStays, eligible, early, owed]
 
@@ -800,6 +809,13 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
         queueConsolidation config state electra sourceIndex source targetIndex = .ok after := by
   unfold processConsolidationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+    exact .inl rfl
+  rename_i guarded
+  have current : .pq ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+      isLegacyPubkey request.targetPubkey.bytes = false := fun pq => by
+    simpa [pq, not_or] using guarded
   split at computed
   · simp_all
   repeat' split at computed
@@ -822,7 +838,8 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
   simp only [Bool.and_eq_true, beq_iff_eq] at credentials active stays
   rw [UInt64.not_lt, UInt64.le_iff_toNat_le, (addChecked_ok_iff.mp eligibleOk).2] at served
   refine .inr ⟨sourceIndex, _, targetIndex, state.validators.data[targetPosition],
-    ⟨different, by simpa using room, ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩,
+    ⟨current, different, by simpa using room,
+      ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩,
       by simp [sourceFound, sourceValue], getElem?_toNat_of_ofNatChecked sourceChecked,
       by simp [targetFound, targetValue], getElem?_toNat_of_ofNatChecked targetChecked,
       credentials.1, credentials.2, compounding, active.1, active.2, stays.1, stays.2, served,
@@ -837,6 +854,8 @@ theorem processConsolidationRequest_eq_ok_of_churn_le {electra : .pectra ≤ for
     (small : churn ≤ preset.MIN_ACTIVATION_BALANCE) :
     processConsolidationRequest config state electra request = .ok state := by
   unfold processConsolidationRequest
+  split
+  · rfl
   split
   · simp_all
   simp only [bind, Except.bind, pure, Except.pure, liftAccessor, Except.mapError, churnOk, small]

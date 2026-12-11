@@ -427,17 +427,21 @@ The key is at some index of the registry at `x`, and the runs start at a genesis
 The registry keeps its keys and their distinctness, so the proposer index is that index. -/
 theorem HeaderCheck.proposerIndex_eq {g x a : ForkedBeaconState preset}
     (shared : Run config checks g x) {tail : Run config checks x a} {key : BLSPubkey}
-    (c : HeaderCheck tail key) (genesis : Genesis config checks g) {i : Nat} {v : Validator}
-    (found : x.state.validators.data[i]? = some v) (keyEq : v.pubkey = key) :
+    (c : HeaderCheck tail key) (genesis : Genesis config checks g)
+    (within : PqUncrossed x.fork a.fork) (keys : NoLegacyKeyCollision shared) {i : Nat}
+    {v : Validator} (found : x.state.validators.data[i]? = some v) (keyEq : v.pubkey = key) :
     c.slashing.signedHeader1.message.proposerIndex.toNat = i := by
-  obtain ⟨pre, -, -⟩ := tail.contains_split _ c.member
+  obtain ⟨pre, post, -⟩ := tail.contains_split _ c.member
+  have preWithin := ((Run.nil.snoc (.block c.engine c.signed c.due c.applied)).append
+    post).pqUncrossed_prefix within
   -- The registry at `x` is a prefix of the registry before the block.
-  have prefixed := (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps).1
+  have prefixed := (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps preWithin).1
   -- The block keeps the keys and their distinctness up to the check.
   have frame : BlockFrame c.before c.checked :=
     (frame_operationsInput c.started).trans
       (BlockFrame.foldlM (fun _ _ _ ok => frame_processProposerSlashing ok) c.earlier)
-  have distinct := frame.pubkeysDistinct ((shared.append pre).pubkeysDistinct genesis)
+  have distinct := frame.pubkeysDistinct
+    ((shared.append pre).pubkeysDistinct_of_keys genesis (keys.append pre preWithin))
   -- The key of `x` stays at its index, and the proposer index holds the same key.
   obtain ⟨w, wFound, wKey⟩ :=
     validators_getElem?_of_validatorKeys_prefix (prefixed.trans frame.pubkeysPrefix) found
@@ -493,6 +497,9 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
     -- There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 2 <
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- Neither tail crosses into PQ, and the shared prefix derives no colliding legacy keys.
+    (withinA : PqUncrossed x.fork a.fork) (withinB : PqUncrossed x.fork b.fork)
+    (keys : NoLegacyKeyCollision shared)
     -- This needs the assumptions on BLS and XMSS calls of both runs.
     --
     -- A check that accepted says nothing about who signed, unless an assumption links the two.
@@ -533,7 +540,7 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
     exact ⟨_, v, found, keyEq⟩
   -- A slashing in a tail gives two checks of its own, read as checks of the run it ends.
   have fromTail {z : ForkedBeaconState preset} (tail : Run config checks x z)
-      (evidence : tail.SlashingEvidence key)
+      (within : PqUncrossed x.fork z.fork) (evidence : tail.SlashingEvidence key)
       (votes : checks.AggregateSoundOn (· ∈ aggregateCalls (shared.append tail)) signed)
       (pqVotes : XmssVoteSoundOn checks (xmssVoteCalls (shared.append tail)) signed)
       (headers : checks.VerifySoundOn (· ∈ verifyCalls (shared.append tail)) signed)
@@ -575,7 +582,7 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
         rooted₁ rooted₂ with differ | collides
       · refine .inl (.inr ⟨_, _, f, r₁, r₂, conflict.1, conflict.2.1, conflict.2.2, differ,
           ⟨v, ?_, keyEq⟩, first, second⟩)
-        rw [c.proposerIndex_eq shared genesis found keyEq]
+        rw [c.proposerIndex_eq shared genesis within keys found keyEq]
         exact found
       · exact .inr collides
   rcases accountable with ⟨d₁, d₂, first, second, conflict⟩ | evidence | evidence
@@ -608,11 +615,11 @@ theorem signedConflict_of_accountable {g x a b : ForkedBeaconState preset}
       differ | collides
     · exact .inl (.inl ⟨d₁, d₂, f₁, f₂, r₁, r₂, conflict, differ, one, two⟩)
     · exact .inr collides
-  · exact fromTail left evidence (fun _ _ _ call => aggregate _ _ _ (.inl call))
+  · exact fromTail left withinA evidence (fun _ _ _ call => aggregate _ _ _ (.inl call))
       (fun v mem => xmss v (.inl mem))
       (fun _ _ _ call => single _ _ _ (.inl call)) (fun v mem => pqHeaders v (.inl mem)) Set.subset_union_left
       Set.subset_union_left
-  · exact fromTail right evidence (fun _ _ _ call => aggregate _ _ _ (.inr call))
+  · exact fromTail right withinB evidence (fun _ _ _ call => aggregate _ _ _ (.inr call))
       (fun v mem => xmss v (.inr mem))
       (fun _ _ _ call => single _ _ _ (.inr call)) (fun v mem => pqHeaders v (.inr mem)) Set.subset_union_right
       Set.subset_union_right
@@ -633,12 +640,18 @@ Otherwise SHA-256 collides in the signing roots that the checks of the runs comp
 This needs the assumptions on BLS and XMSS calls of both runs.
 
 The runs start at a genesis from deposits, with more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes.
+
+Neither tail may cross into PQ.
+
+No two keys of the prefix may derive one legacy key at the PQ upgrade.
 -/
 theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (genesis : Genesis config checks g)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 2 <
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (withinA : PqUncrossed x.fork a.fork) (withinB : PqUncrossed x.fork b.fork)
+    (keys : NoLegacyKeyCollision shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -656,15 +669,18 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
   · exact .inr evidence
   · -- Without evidence, every accountable key signed two conflicting objects.
     refine .inl fun key member => Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp member).1, ?_⟩
-    exact (signedConflict_of_accountable shared left right genesis lookahead aggregate xmss single pqHeaders
-      member).resolve_right evidence
+    exact (signedConflict_of_accountable shared left right genesis lookahead withinA withinB keys
+      aggregate xmss single pqHeaders member).resolve_right evidence
 
 /-- Direct accountable safety, for the keys that signed conflicting objects.
 
-Its hypotheses are those of direct accountable safety and the signature assumptions. -/
+Its hypotheses are those of direct accountable safety and the signature assumptions.
+
+A run that reaches PQ reaches it in the shared prefix (`PqInSharedPrefix`). -/
 theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     -- The finalized checkpoints of the runs conflict, and the left epoch is at most the right one.
@@ -698,17 +714,24 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
       -- Or a header or state has root zero.
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
       -- Or SHA-256 collides in the signing roots that the checks of the runs compute.
-      SigningEvidence (shared.append left) (shared.append right) := by
+      SigningEvidence (shared.append left) (shared.append right) ∨
+      -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
+      LegacyKeyCollision shared.legacyKeys := by
   classical
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr (.inr (.inr keys))
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inl late))
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inr late)) keys
     aggregate xmss single pqHeaders with subset | collides
-  · rcases accountable_safety shared left right parameters genesis enoughA enoughB ordered
-      conflict with bound | hashes
+  · rcases accountable_safety shared left right parameters genesis upgraded enoughA enoughB ordered
+      conflict with (bound | hashes) | collision
     · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
       have more := Models.stake_mono (w := effectiveWeight x.state) subset
       exact .inl (by omega)
     · exact .inr (.inl hashes)
-  · exact .inr (.inr collides)
+    · exact absurd collision keys
+  · exact .inr (.inr (.inl collides))
 
 /-- When both runs end before PQ, signed accountable safety needs only the BLS assumptions. -/
 theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState preset}
@@ -734,11 +757,13 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
       SigningEvidence (shared.append left) (shared.append right) := by
   -- Before PQ the reference voters are the unslashed active keys.
   rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)]
-  exact accountable_safety_signed shared left right parameters genesis enoughA enoughB ordered
-    conflict aggregate
+  refine (accountable_safety_signed shared left right parameters genesis
+    (pqInSharedPrefix_of_lt_pq ha hb) enoughA enoughB ordered conflict aggregate
     (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
-      xmssHeaderCalls_before (shared.append right) hb])
+      xmssHeaderCalls_before (shared.append right) hb])).imp_right fun rest =>
+    rest.imp_right fun rest => rest.resolve_right (NoLegacyKeyCollision.of_lt_pq shared
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha))
 
 /-- Direct accountable safety, for the keys that signed conflicting objects, in its one-third form.
 
@@ -751,6 +776,7 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the signed form, with stable unslashed FFG voters on both tails.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
@@ -782,17 +808,24 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
       -- Or a header or state has root zero.
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
       -- Or SHA-256 collides in the signing roots that the checks of the runs compute.
-      SigningEvidence (shared.append left) (shared.append right) := by
+      SigningEvidence (shared.append left) (shared.append right) ∨
+      -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
+      LegacyKeyCollision shared.legacyKeys := by
   classical
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr (.inr (.inr keys))
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inl late))
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inr late)) keys
     aggregate xmss single pqHeaders with subset | collides
-  · rcases accountable_safety_third shared left right parameters genesis enoughA enoughB ordered
-      conflict stableA stableB with bound | hashes
+  · rcases accountable_safety_third shared left right parameters genesis upgraded enoughA enoughB
+      ordered conflict stableA stableB with bound | hashes | collision
     · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
       have more := Models.stake_mono (w := effectiveWeight x.state) subset
       exact .inl (by omega)
     · exact .inr (.inl hashes)
-  · exact .inr (.inr collides)
+    · exact absurd collision keys
+  · exact .inr (.inr (.inl collides))
 
 /-- Before PQ, the one-third bound on stable tails needs only the BLS signature assumptions. -/
 theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState preset}
@@ -822,11 +855,13 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
       SigningEvidence (shared.append left) (shared.append right) := by
   -- Before PQ the reference voters are the unslashed active keys.
   rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)]
-  exact accountable_safety_signed_third shared left right parameters genesis enoughA enoughB
-    ordered conflict aggregate
+  refine (accountable_safety_signed_third shared left right parameters genesis
+    (pqInSharedPrefix_of_lt_pq ha hb) enoughA enoughB ordered conflict aggregate
     (xmssVoteSoundOn_before (shared.append left) (shared.append right) ha hb signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
-      xmssHeaderCalls_before (shared.append right) hb]) stableA stableB
+      xmssHeaderCalls_before (shared.append right) hb]) stableA stableB).imp_right fun rest =>
+    rest.imp_right fun rest => rest.resolve_right (NoLegacyKeyCollision.of_lt_pq shared
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha))
 
 /-! ## The deposits of the keys of accepted calls -/
 
@@ -847,7 +882,7 @@ private theorem CheckSite.deposited {g a : ForkedBeaconState preset} {eth1BlockH
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true := by
   obtain ⟨pre, post, same⟩ := run.contains_split _ site.member
-  obtain ⟨data, input, key, accepted⟩ := (pre.depositsWitnessed initialized).keys _ member
+  obtain ⟨data, input, key, accepted⟩ := (pre.depositsWitnessed initialized early).keys _ member
   refine ⟨data, input.imp_right fun earlier => ?_, key,
     accepted.resolve_right fun ⟨pq, _⟩ => Nat.not_le_of_lt early pq⟩
   rw [same, Run.deposit_append]

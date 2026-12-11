@@ -356,8 +356,9 @@ private theorem CountCohortStep.slash {f : Fork} {s t : BeaconState preset f}
   exact total.trans (.data bound rfl)
 
 private theorem CountCohortStep.add {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (bound : Nat) {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     CountCohortStep config bound s t := by
   have data := addValidatorToRegistry_validators_eq_push ok
   constructor
@@ -377,13 +378,11 @@ private theorem CountCohortStep.deposit {f : Fork} {s t : BeaconState preset f}
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     CountCohortStep config bound s t := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   · exact .refl _ bound
   · exact .increase bound raised
   · exact .add bound added
-  -- A PQ registration cannot happen before Electra.
-  · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
-  -- Nor can a PQ exit at once.
+  -- A PQ exit at once cannot happen before Electra.
   · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 private theorem CountCohortStep.processDeposit {f : Fork} {s t : BeaconState preset f}

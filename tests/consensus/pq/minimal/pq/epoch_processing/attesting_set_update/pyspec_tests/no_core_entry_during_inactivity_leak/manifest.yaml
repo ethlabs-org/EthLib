@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: epoch_processing
+handler: attesting_set_update
+suite: pyspec_tests
+case: no_core_entry_during_inactivity_leak

@@ -43,17 +43,17 @@ variable {preset : Preset}
 
 The inputs are the committees of the slots of the epoch and the count of committees of a slot.
 
-They are also the fork versions, the genesis root and the PQ registrations. -/
+They are also the fork versions, the genesis root and the key fields of the validators. -/
 theorem AttesterReadsKept.of_frames {config : Config} {epoch : Epoch}
     {s t : BeaconState preset .pq} (committees : CommitteesKept epoch s t)
     (count : getCommitteeCountPerSlotChecked t epoch = getCommitteeCountPerSlotChecked s epoch)
     (forkVersions : t.forkVersions = s.forkVersions)
     (genesisValidatorsRoot : t.genesisValidatorsRoot = s.genesisValidatorsRoot)
-    (registrations : PqRegistrationsKept s t) : AttesterReadsKept config epoch s t where
+    (keys : XmssKeysKept s t) : AttesterReadsKept config epoch s t where
   committees := committees
   count := count
   domain _ := by simp only [getDomain, forkVersions, genesisValidatorsRoot, Option.getD_some]
-  registrations := registrations
+  keys := keys
 
 /-- From PQ, the attestation step accepts a group that the collector emitted before operations.
 
@@ -227,7 +227,7 @@ theorem attesterReadsKept_operationsPrefix {parentSlot : Slot}
     (CommitteesKept.of_seed checked seed)
     (by simp only [getCommitteeCountPerSlotChecked, checked])
     frame.forkVersions
-    frame.genesisValidatorsRoot (pqRegistrationsKept_operationsPrefix proposers attesters earlier)
+    frame.genesisValidatorsRoot (xmssKeysKept_operationsPrefix proposers attesters earlier)
 
 end Prefix
 

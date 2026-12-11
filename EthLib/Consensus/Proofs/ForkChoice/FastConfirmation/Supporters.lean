@@ -88,7 +88,7 @@ private theorem image_unslashedBalancesOf {state : BeaconState preset fork}
     ((unslashedBalancesOf state voterList).map (·.1)).toFinset.image UInt64.toNat =
       (Finset.range state.validators.data.size).filter (countsBy voterList state ·) := by
   ext i
-  simp only [Finset.mem_image, List.mem_toFinset, List.mem_map, unslashedBalancesOf,
+  simp only [Finset.mem_image, List.mem_toFinset, List.mem_map, unslashedBalancesOf_eq,
     List.mem_filterMap, Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq,
     Prod.exists, Finset.mem_filter, Finset.mem_range]
   constructor

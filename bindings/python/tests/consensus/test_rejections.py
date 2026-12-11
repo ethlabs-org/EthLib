@@ -137,6 +137,7 @@ def test_uncaught_constructors():
         "AccessorError.tooManyAttesters",
         "AccessorError.forkNotYetSpecified",
         "AccessorError.listFull",
+        "AccessorError.emptyCore",
         "ArithError.overflow",
         "ArithError.underflow",
         "ArithError.divisionByZero",

@@ -9,8 +9,9 @@ public import EthLib.Consensus.Preset
 
 From PQ, two steps give a validator an exit without the exit queue.
 
-A new validator that may not enter exits at once, before any activation. The registry pass may
-still activate it later, after that exit.
+The new validator of a legacy deposit exits at once, before any activation.
+
+The registry pass may still activate it later, after that exit.
 
 The upgrade to PQ lowers an exit to the PQ fork epoch.
 
@@ -27,9 +28,11 @@ eligibility.
 Unless it is slashed, its withdrawable epoch is exactly the deposit's delay after the exit. If it
 is slashed, it is at least that delay after the exit.
 
-From PQ a new validator that may not enter exits at once (spec e181c0d1e), and the registry pass
-may still queue and activate it, after that exit (#13/7569543887). This case names it until a spec
-fix makes such a validator skip the queue. -/
+From PQ the new validator of a legacy deposit exits at once (spec e181c0d1e).
+
+The registry pass may still queue and activate it, after that exit (#13/7569543887).
+
+This case names it until a spec fix makes such a validator skip the queue. -/
 def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
   v.exitEpoch < v.activationEpoch ∧ v.exitEpoch < v.activationEligibilityEpoch ∧
     (v.slashed = false → v.withdrawableEpoch.toNat =
@@ -39,7 +42,7 @@ def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
 
 /-- A validator whose exit PQ assigned outside the exit queue.
 
-Either it has no activation: a new validator that may not enter exits at once.
+Either it has no activation: the new validator of a legacy deposit exits at once.
 
 Or the upgrade to PQ lowered its exit to the PQ fork epoch.
 

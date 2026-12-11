@@ -364,8 +364,10 @@ private theorem rise_processAttestation {attestation : Attestation preset fork}
 
 /-- A new validator lands after the registry, so it keeps a position of it. -/
 private theorem rise_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after)
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after)
     {index : Nat} (inside : index < state.validators.data.size) : Rise index state after := by
   have pushed := addValidatorToRegistry_validators_eq_push computed
   refine ⟨fun earlier found =>
@@ -778,7 +780,7 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
     still_processConsolidationRequest ok (held.2.1.trans found)
       (unrequested.2 request (Array.mem_toList_iff.mp member))) three consolidationsOk
   have five := Still.foldlM (fun _ _ _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact Still.of_eq rfl rfl rfl index) four buildersOk
   have six := Still.foldlM (fun _ _ _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
@@ -800,7 +802,8 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
         (fun _ _ _ ok => frame_processBuilderExitRequest ok) exitsOk)
     have epoch : getCurrentEpoch exited = getCurrentEpoch state := by
       simp only [getCurrentEpoch, frame.slot]
-    obtain ⟨_, pre, exits⟩ := bind_ok_iff.mp last
+    obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
+    obtain ⟨_, builderPre, exits⟩ := bind_ok_iff.mp rest
     have preHeld := foldlM_ok_invariant_of_mem
       (fun u => Moved index validator (getCurrentEpoch state) state u ∧
         getCurrentEpoch u = getCurrentEpoch state)
@@ -814,13 +817,19 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
             cases eq
             exact ⟨held.1.still (Still.of_eq rfl rfl rfl index), held.2⟩)
       ⟨moved, epoch⟩ pre
+    have builderHeld := foldlM_ok_invariant_of_mem
+      (fun u => Moved index validator (getCurrentEpoch state) state u ∧
+        getCurrentEpoch u = getCurrentEpoch state)
+      (fun _ _ _ _ held ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact held) preHeld builderPre
     exact (foldlM_ok_invariant_of_mem
       (fun u => Moved index validator (getCurrentEpoch state) state u ∧
         getCurrentEpoch u = getCurrentEpoch state)
       (fun u _ v _ held ok => by
         obtain ⟨next, slot⟩ := moved_processVoluntaryExitRequest held.1 held.2 ok
         exact ⟨next, by simp only [getCurrentEpoch, slot] at held ⊢; exact held.2⟩)
-      preHeld exits).1
+      builderHeld exits).1
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact moved.still (Still.of_eq rfl rfl rfl index)
 

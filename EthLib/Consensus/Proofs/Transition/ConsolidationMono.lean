@@ -211,8 +211,8 @@ private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ f
     {request : BuilderDepositRequest}
     (ok : processBuilderDepositRequest config checks s gloas request = .ok t) :
     CursorKept electra s t := by
-  -- A builder deposit changes only the registry of builders.
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+  -- The builder registry and key lists do not affect the cursor.
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
   rfl
 
 private theorem cursorKept_processBuilderExitRequest {electra : .pectra ≤ fork}
@@ -414,9 +414,13 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, exitedOk⟩ := ran
+      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
       exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
+        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
+        registeredOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          rfl) builderPre).trans
         (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
     · unfold processParentPqRegistrations at ran
       split at ran
@@ -450,8 +454,10 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
 /-! ## A block from Electra -/
 
 private theorem cursorKept_addValidatorToRegistry {electra : .pectra ≤ fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey
+      vrfRoot = .ok t) :
     CursorKept electra s t := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -819,7 +825,8 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
       post.slot = pre.slot := by
-  obtain ⟨merged, mid, mergedOk, midOk, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
+  subst midPost
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
   have midSame : mid.earliestConsolidationEpoch (by decide) =
       pre.earliestConsolidationEpoch (by decide) ∧ mid.slot = pre.slot := by
@@ -832,9 +839,6 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
       rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
       exact ⟨rfl, rfl⟩
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, rfl⟩ := restarted
   exact midSame
 
 /-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
@@ -1229,9 +1233,13 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, exitedOk⟩ := ran
+      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
       exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok) registeredOk).trans
+        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
+        registeredOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          rfl) builderPre).trans
         (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
     · unfold processParentPqRegistrations at ran
       split at ran

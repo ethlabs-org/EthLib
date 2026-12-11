@@ -348,8 +348,9 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
   -- The arm before PQ does not occur.
   · exact absurd pq (Nat.not_le_of_lt early)
   obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-    requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    preregisteredOk, requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+    builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
   -- The payment, the deposit requests and the withdrawal requests.
   have settledSites : IndexedPqExitSites config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
@@ -391,7 +392,7 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
   -- The builder requests, the preregistrations, the exit requests and the payload record.
   have builderSites : IndexedPqExitSites config electra consolidated builderDeposited :=
     .fold (fun _ _ _ step => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders step
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) buildersOk
   have builderExitSites : IndexedPqExitSites config electra builderDeposited exited :=
     .fold (fun _ _ _ step => by
@@ -401,14 +402,19 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) preregisteredOk
-  have requestedSites : IndexedPqExitSites config electra preregistered requested :=
+  have builderPreregisteredSites : IndexedPqExitSites config electra preregistered
+      builderPreregistered :=
+    .fold (fun _ _ _ step => by
+      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq step
+      exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) builderPreregisteredOk
+  have requestedSites : IndexedPqExitSites config electra builderPreregistered requested :=
     .fold (fun _ _ _ step => .exitRequest pq electra step) requestedOk
   have recordedSites : IndexedPqExitSites config electra requested { requested with
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same electra rfl rfl rfl ⟨rfl, rfl⟩
   obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans (preregisteredSites.trans
-    (requestedSites.trans recordedSites)))) consIndexable
+    (builderPreregisteredSites.trans (requestedSites.trans recordedSites))))) consIndexable
   obtain ⟨early, earlyTrace, earlyCoverage, earlyRates⟩ := first.calls
   obtain ⟨late, lateTrace, lateCoverage, lateRates⟩ := second.calls
   have toConsolidated := first.kept.trans consPrefix

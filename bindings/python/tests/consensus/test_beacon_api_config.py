@@ -11,9 +11,9 @@ from raising import raises
 from .test_parameters import (
     HEZE_PRESET,
     NOT_IN_CONFIG,
-    PRESET_FORKS,
     PRESETS,
     _load,
+    _preset_files,
     pq_config,
     pq_preset,
 )
@@ -34,8 +34,8 @@ def _api_form(value):
 @pytest.mark.parametrize("name", PRESETS)
 def test_spec_map_is_the_files(name: str) -> None:
     expected = {}
-    for fork in PRESET_FORKS:
-        expected.update(_load(f"presets/{name}/{fork}.yaml"))
+    for values in _preset_files(name).values():
+        expected.update(values)
     expected.update(HEZE_PRESET)
     expected.update(pq_preset(name))
     source = _load(f"configs/{name}.yaml")

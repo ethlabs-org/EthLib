@@ -616,7 +616,8 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   flagged : FlagsActive state
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
-  registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+    RegisteredValidatorsEligible state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed: no repeats, members in the registry and active at
   the epoch of their set, and each set with a member near the current epoch. -/
   sets : AttestingSetsWellFormed state
@@ -707,7 +708,7 @@ private theorem PendingResolved.of_processSlot {fork : Fork}
   exact ok
 
 /-- The caching of a slot keeps the facts of a chain. -/
-private theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
+theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     {budget startEpoch blocks : Nat} {fork : Fork} {state cached : BeaconState preset fork}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (holds : ChainHolds config start step budget startEpoch blocks state)
@@ -1006,8 +1007,9 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
     have after : post.validators.data[p]? = none := Array.getElem?_eq_none (by omega)
     simp [before, after]
   have ho : p < post.validators.data.size := size ▸ hi
-  have eqw := upgradePqValidator_eq (each p hi ho)
-  rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi]
+  obtain ⟨u, role, keys⟩ := each p hi ho
+  have eqw := upgradePqValidator_eq role
+  rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi, keys]
   simp only [Option.map_some, Option.getD_some]
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, Bool.not_eq_true']
@@ -1015,7 +1017,7 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
     active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega), eqw]
   split
   · exact Iff.rfl
-  · simp only [min_toNat]
+  · simp only [upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch, min_toNat]
     omega
 
 /-- The merge before the upgrade to PQ keeps each departure before the current epoch.
@@ -1024,7 +1026,7 @@ It keeps each activation epoch, and changes an exit only from the far future to 
 epoch, since a consolidation source holds a registration and has no exit. -/
 private theorem departs_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) {y p : Nat}
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   have positions := mergeConsolidationRegistrations_positions ok
@@ -1074,7 +1076,7 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
 /-- The merge before the upgrade to PQ keeps the count of departures since an epoch. -/
 private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) (first : Nat) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) (first : Nat) :
     departedSince merged first = departedSince pre first := by
   have epoch : getCurrentEpoch merged = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame ok).1]
@@ -1095,14 +1097,15 @@ Before PQ they keep activity, and the upgrade to PQ changes no activity before i
 
 From Heze each registered validator must have no exit. -/
 private theorem processUpgrades_departedSince {forked after : ForkedBeaconState preset}
-    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-      RegisteredValidatorsEligible forked.state heze)
+    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩)
     (computed : processUpgrades config checks forked = .ok after) (first : Nat) :
     departedSince after.state first = departedSince forked.state first :=
   (processUpgrades_induction
     (property := fun z => departedSince z.state first = departedSince forked.state first ∧
       z.state.slot = forked.state.slot ∧
-      ∀ heze : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state heze)
+      ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state
+        ⟨heze, before⟩)
     (fun {pre post} ⟨count, slot, eligible⟩ stepOk => by
       have slotNext := (upgradeFrame_upgradeNext stepOk).slot
       refine ⟨?_, slotNext.trans slot,
@@ -1121,14 +1124,22 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)) first))
+              (show Fork.hegota < Fork.pq by decide)).eligible first))
     ⟨rfl, rfl, registered⟩ computed).1
+
+/-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/
+def PqIssuanceFits (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (budget extra scale count bound : Nat) : Prop :=
+  ∃ slack, ParticipatingWithin config state (Nat.le_trans (by decide) pq) slack ∧
+    ∀ curve, getBaseRewardTotal config state = .ok curve →
+      preset.pqSlackIssuance curve.toNat slack + min (orbitIssuance count bound)
+        (orbitIssuanceRootSlack preset scale budget slack curve.toNat) ≤
+          preset.epochIssuanceBeforeAltair budget + extra
 
 /-- From PQ, the first three steps of an epoch raise a measure by at most the issuance of the budget
 plus the smaller of the orbit's two issuance bounds: the count form (r659) and the root form (r955).
 
-The orbit's facts at the state after the scores are those that `PqEpochSupplyInputs.head` gives. The
-signers of the previous epoch hold at most the active balance, as before PQ. -/
+The scored state supplies the orbit facts, and the cached state bounds the previous signers. -/
 theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
     {state after : BeaconState preset fork} {budget scale count bound : Nat}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
@@ -1145,7 +1156,7 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
     -- The participation lists match the registry, and the ring holds the sets of the window.
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (signers : SignersWithinActive state)
+    {extra : Nat} (fits : PqIssuanceFits config state pq budget extra scale count bound)
     -- At the state after the scores, the orbit fits its count form and `C ≤ scale · K` holds for
     -- the previous set.
     (head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
@@ -1155,14 +1166,14 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
           set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size)
     (trace : EpochTrace (EpochStage.action config checks) [.justification, .inactivity, .rewards]
       state after) :
-    measure after ≤ measure state + preset.epochIssuanceBeforeAltair budget +
-      min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) := by
+    measure after ≤ measure state + preset.epochIssuanceBeforeAltair budget + extra := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨total, active, _, totalLe⟩ :=
+  obtain ⟨total, active, _, _⟩ :=
     getTotalActiveBalance_exists_ok within summed inRange ring.held_current
-  have totalBudget : total.toNat ≤ budget := by
-    rcases totalLe with rfl | le <;> omega
-  obtain ⟨-, altairSigned⟩ := signers total active
+  obtain ⟨slack, participating, fits⟩ := fits
+  obtain ⟨curve, read, _, _⟩ := getTotalActiveStake_exists_ok within summed
+  have based : getBaseRewardTotal config state = .ok curve := by
+    simpa only [getBaseRewardTotal, pq, ↓reduceIte] using read
   choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
     getUnslashedParticipatingIndices_exists_ok within altair flagIndex.val.toUInt64 (Or.inl rfl)
       sized inRange ring.held_previous
@@ -1173,8 +1184,6 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
           (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex) :=
     fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩
-  have kept : ∀ flagIndex, participatingBalance flagIndex ≤ total := fun flagIndex =>
-    altairSigned altair flagIndex _ _ (listed flagIndex) (weighed flagIndex)
   -- The checkpoints and the scores keep the registry, so the sum of the effective balances.
   have summedScored : ∀ scored, EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity] state scored →
@@ -1191,18 +1200,13 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
         unfold effectiveBalanceSum
         rw [processInactivityUpdates_frame scoredOk,
           processJustificationAndFinalization_eq justified]
-  have byCount := measure_le_of_head raise reads altair within increment perIncrement active
-    weighs kept count bound (fun _ scored trace => (head scored trace).1) trace
-  have byRoot := measure_le_of_head_root raise reads altair within increment perIncrement active
-    weighs kept scale budget (fun _ scored trace =>
+  have byCount := measure_le_of_head_slack raise reads altair pq within increment perIncrement
+    active weighs participating based count bound (fun scored trace => (head scored trace).1) trace
+  have byRoot := measure_le_of_head_root_slack raise reads altair pq within increment perIncrement
+    active weighs participating based scale budget (fun scored trace =>
       ⟨(head scored trace).1.wellFormed, (head scored trace).2,
         (summedScored scored trace).le.trans ((le_max_right _ _).trans budgeted)⟩) trace
-  have ordinary : preset.pqEpochIssuance total.toNat ≤
-      preset.epochIssuanceBeforeAltair total.toNat := by
-    unfold Preset.pqEpochIssuance Preset.epochIssuanceBeforeAltair
-    omega
-  have issued := ordinary.trans (preset.epochIssuanceBeforeAltair_mono totalBudget)
-  simp only [pq, ↓reduceIte] at byCount byRoot
+  have issued := fits curve based
   omega
 
 /-- From PQ, an epoch raises the supply by at most the issuance of the budget plus the smaller of
@@ -1217,7 +1221,7 @@ theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (signers : SignersWithinActive state)
+    {extra : Nat} (fits : PqIssuanceFits config state pq budget extra scale count bound)
     (head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
         state scored →
       OrbitHeadFit config scored pq count bound ∧
@@ -1226,10 +1230,10 @@ theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {
     (computed : processEpoch config checks state = .ok after) :
     balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
-        min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) := by
+        extra := by
   obtain ⟨scored, rewarded, before, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
   have raised := measure_le_of_head_pq deltasRaise_supply readsSupply_supply pq within increment
-    perIncrement summed budgeted sized inRange ring signers head
+    perIncrement summed budgeted sized inRange ring fits head
     (EpochTrace.append_iff.mpr ⟨scored, before, .cons rewardedOk .nil⟩)
   have lowered := supply_le_of_tail (Nat.le_trans (by decide) pq) tail
   omega
@@ -1247,7 +1251,7 @@ theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureCheck
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (signers : SignersWithinActive state)
+    {extra : Nat} (fits : PqIssuanceFits config state pq budget extra scale count bound)
     (head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
         state scored →
       OrbitHeadFit config scored pq count bound ∧
@@ -1257,10 +1261,9 @@ theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureCheck
       state rewarded) :
     sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤
       sharedPotential state ((getCurrentEpoch state).toNat + 1) +
-        preset.epochIssuanceBeforeAltair budget +
-          min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) :=
+        preset.epochIssuanceBeforeAltair budget + extra :=
   measure_le_of_head_pq (deltasRaise_shared _) (readsSupply_shared _) pq within increment
-    perIncrement summed budgeted sized inRange ring signers head trace
+    perIncrement summed budgeted sized inRange ring fits head trace
 
 /-- From PQ, the inputs of `processEpoch_supply_le_pq` at the state that ends an epoch that a chain
 does not prove, for an orbit scale, candidate count and base-reward bound.
@@ -1269,8 +1272,6 @@ The smaller of the orbit's two issuance bounds must fit `extra`, the epoch orbit
 structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budget extra : Nat)
     {fork : Fork} (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale count bound : Nat) :
     Prop where
-  /-- The signers of the previous epoch hold at most the active balance. -/
-  signers : SignersWithinActive state
   /-- At the state after the scores, the orbit fits its count form, and the previous set has at
   most `scale` candidates per orbit seat. -/
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
@@ -1279,7 +1280,7 @@ structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budg
       ∀ set, getAttestingSet scored pq (getPreviousEpoch scored) = .ok set →
         set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size
   /-- The epoch orbit term covers the orbit's issuance in one epoch. -/
-  fits : min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) ≤ extra
+  fits : PqIssuanceFits config state pq budget extra scale count bound
 
 /-- From PQ, the epoch that a state ends meets `PqEpochSupplyInputs` at `extra`, the epoch orbit
 term of the chain, for some orbit scale, candidate count and base-reward bound.
@@ -1366,8 +1367,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have exiting := (Internal.CapStep.advanceSlot computed).slashed_exit_assigned run.withdrawable
     holds.exiting
   have queued := holds.queued.advanceSlot computed
-  have registrations : ∀ heze : .hegota ≤ fork, fork < .pq →
-      RegisteredValidatorsEligible advanced heze := fun heze before =>
+  have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+      RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
     advanceSlot_registeredEligible before computed (holds.registrations heze before)
   have sets : AttestingSetsWellFormed advanced := by
     by_cases pq : .pq ≤ fork
@@ -1434,9 +1435,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         obtain ⟨scale, count, bound, inputs⟩ := opened pq pq
         have raised := processEpoch_supply_le_pq pq within (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
-          (cachedHolds.sets.inRange) cachedHolds.ring inputs.signers inputs.head epochedOk
-        have := inputs.fits
-        omega
+          (cachedHolds.sets.inRange) cachedHolds.ring inputs.fits inputs.head epochedOk
+        exact raised
       · have early := Nat.lt_of_not_le pq
         exact (processEpoch_supply_le_of_signers within early (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
@@ -1454,9 +1454,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         obtain ⟨scale, count, bound, inputs⟩ := opened pq pq
         have raised := sharedPotential_le_of_head_pq pq within (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
-          cachedHolds.sets.inRange cachedHolds.ring inputs.signers inputs.head trace
-        have := inputs.fits
-        omega) epochedOk
+          cachedHolds.sets.inRange cachedHolds.ring inputs.fits inputs.head trace
+        exact raised) epochedOk
     have slashedLe := processEpoch_slashedBalanceSum_le epochedOk
     rw [supplyPotential_eq_shared, supplyPotential_eq_shared, cachedEpoch] at potential
     -- Before the epoch, the capped weight is at most the rewards of one epoch.
@@ -1685,13 +1684,13 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
     (Internal.CapStep.processUpgrades run.caps (fun _ => holds.registrations)
       computed).slashed_exit_assigned run.withdrawable holds.exiting,
-    holds.queued.processUpgrades (fun before _ heze => holds.registrations heze before)
+    holds.queued.processUpgrades (fun before _ heze => holds.registrations heze.1 before)
       (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
       computed,
     holds.flagged.of_processUpgrades holds.wellFormed (fun _ _ => quiet first) computed,
     processUpgrades_induction
-      (property := fun z => ∀ heze : .hegota ≤ z.fork, z.fork < .pq →
-        RegisteredValidatorsEligible z.state heze)
+      (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+        RegisteredValidatorsEligible z.state ⟨heze, before⟩)
       (fun _ stepOk late before => upgradeNext_registeredEligible stepOk late before)
       holds.registrations computed,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).1,
@@ -1768,7 +1767,9 @@ theorem PqEpochSupplyOpen.mono {config : Config} {checks : SignatureChecks}
     fun pq' => by
       obtain ⟨scale, count, bound, inputs⟩ :=
         opened steps below reached reachedOk boundary cached cachedOk pq pq'
-      exact ⟨scale, count, bound, { inputs with fits := inputs.fits.trans le }⟩
+      obtain ⟨slack, part, fits⟩ := inputs.fits
+      exact ⟨scale, count, bound, { inputs with fits := ⟨slack, part, fun curve ok =>
+        (fits curve ok).trans (Nat.add_le_add_left le _)⟩ }⟩
 
 /-- From PQ, the inputs of the epoch of a chain that no proof covers yet, at the state that ends
 the epoch, for some orbit scale, candidate count and base-reward bound.
@@ -1778,8 +1779,6 @@ each open field with its route. -/
 structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (step : BlockStep) (budget epochs : Nat) {fork : Fork} (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (scale count bound : Nat) : Prop where
-  /-- The signers of the previous epoch hold at most the active balance. -/
-  signers : SignersWithinActive state
   /-- The flag numerators fit at the PQ cap using the root of the base reward total. -/
   fit : RewardsFitRoot preset config (capMaxAt preset fork).toNat budget start.scores 0
   /-- The chain's epochs are within the horizon at the PQ cap. -/
@@ -1788,15 +1787,15 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   half : preset.rewardsCeiling budget (capMaxAt preset fork).toNat < 2 ^ 63
   /-- The supply at the top of the chain, with one epoch and the orbit's issuance, fits 63 bits. -/
   orbitRoom : (start.chainTop preset step epochs).supply +
-    epochs * preset.epochIssuanceBeforeAltair budget + preset.pqEpochIssuance budget +
-    min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) < 2 ^ 63
+    epochs * preset.epochIssuanceBeforeAltair budget + preset.epochIssuanceBeforeAltair budget +
+    step.epochOrbit < 2 ^ 63
   /-- At the state after the scores, the orbit fits its issuance bound and its scaling. -/
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
       state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
   /-- The epoch orbit term of the step covers the orbit's issuance in one epoch. -/
-  fits : min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget) ≤ step.epochOrbit
+  fits : PqIssuanceFits config state pq budget step.epochOrbit scale count bound
   /-- The cached flag numerators fit before justification and the score updates. -/
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
   /-- The scaled rewards fit at the PQ cap. -/
@@ -1822,7 +1821,7 @@ theorem PqEpochOpen.supplyInputs {config : Config} {checks : SignatureChecks} {s
     {pq : .pq ≤ fork} {scale count bound : Nat}
     (opened : PqEpochOpen config checks start step budget epochs state pq scale count bound) :
     PqEpochSupplyInputs config checks budget step.epochOrbit state pq scale count bound :=
-  ⟨opened.signers, fun scored trace =>
+  ⟨fun scored trace =>
     ⟨(opened.head scored trace).1, fun set read => ((opened.head scored trace).2.1 set read).2.2⟩,
     opened.fits⟩
 
@@ -1843,6 +1842,91 @@ def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
     ∀ cached, processSlot reached.state = .ok cached → ∀ pq : .pq ≤ reached.fork,
       PqEpochOpenAt config checks start step budget epochs cached pq
+
+/-- A checked arithmetic obstruction for the open PQ run supply bound.
+
+The theorem fixes three numerical bounds and lets every witness exceed them.
+
+The first bound is a previous set of 20,971,520 candidates, the registry at the chain's load bound.
+
+The second is the base reward of a validator that holds the whole active stake of 10^12 Gwei.
+
+That reward is `64 * 10^6` Gwei: 1000 increments at the rate of the 10^12 Gwei curve.
+
+The third is the set's seats, 10,240 times the `min 2048` orbit.
+
+Nothing bounds `slack` from below.
+
+Every witness with at least those bounds fails the arithmetic of `PqIssuanceFits`.
+
+Both issuance bounds only grow with each witness.
+
+The theorem does not show that a state of a chain meets the three bounds.
+
+Derivability of `PqEpochSupplyOpenAt` from the facts of a chain stays open.
+
+So does reachability of the numbers from genesis. -/
+theorem PqEpochSupplyOpenAt.counterexample_mainnet :
+    ∀ count bound scale slack : Nat,
+      20971520 ≤ count →
+      64000000 ≤ bound →
+      20971520 ≤ scale * 2048 →
+      Preset.mainnet.pqSlackIssuance (10 ^ 12) slack +
+          min (orbitIssuance count bound)
+            (orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12)) >
+        Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) + 10891518894144 := by
+  intro count bound scale slack countLe boundLe scaleLe
+  -- The first bound stands for a previous set at the registry load that the chain keeps.
+  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
+  have root : (10 ^ 12 : Nat).sqrt = 10 ^ 6 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have budgetRoot : (2 ^ 57 : Nat).sqrt = 379625062 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have maxBudget : max (10 ^ 9 : Nat) (2 ^ 57) = 2 ^ 57 := by
+    decide
+  -- No hypothesis bounds the slack, so zero is its smallest value.
+  have ordLe : 56000112 ≤ Preset.mainnet.pqSlackIssuance (10 ^ 12) slack := by
+    unfold Preset.pqSlackIssuance
+    rw [increment, factor, root]
+    have pos : 0 ≤ (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6) := Nat.zero_le _
+    omega
+  -- The count form at the witnesses the head forces, and its growth with each.
+  have countForm : 1174405120000000 ≤ orbitIssuance count bound := by
+    unfold orbitIssuance
+    -- The reward is 1000 increments at the rate of the 10^12 Gwei curve.
+    have perFlag : 64000000 * 56 / 64 ≤ bound * 56 / 64 :=
+      Nat.div_le_div_right (Nat.mul_le_mul_right _ boundLe)
+    calc 1174405120000000 = 20971520 * (64000000 * 56 / 64) := by omega
+      _ ≤ 20971520 * (bound * 56 / 64) := Nat.mul_le_mul_left _ perFlag
+      _ ≤ count * (bound * 56 / 64) := Nat.mul_le_mul_right _ countLe
+  -- The root form at the witnesses the head forces, and its growth with each.
+  have rootForm : 217692196700160 ≤
+      orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12) := by
+    unfold orbitIssuanceRootSlack
+    rw [increment, factor, maxBudget, budgetRoot, root]
+    -- The seats bound the scale at 10,240, the candidate count over the 2048 seats of the orbit.
+    have scaleRoom : 10240 ≤ scale := by omega
+    have inner : 21259003584 ≤
+        (64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6)) *
+          56 / 64 := by
+      have pos : 0 ≤ (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6) := Nat.zero_le _
+      omega
+    calc 217692196700160 = 10240 * 21259003584 := by omega
+      _ ≤ 10240 * ((64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 *
+            (64000000000 / 10 ^ 6)) * 56 / 64) := Nat.mul_le_mul_left _ inner
+      _ ≤ scale * ((64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 *
+            (64000000000 / 10 ^ 6)) * 56 / 64) := Nat.mul_le_mul_right _ scaleRoom
+  -- The allowance is 24,296,004,096 Gwei of issuance plus 10,891,518,894,144 Gwei of orbit term.
+  have issuance : Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) = 24296004096 := by
+    unfold Preset.epochIssuanceBeforeAltair
+    rw [factor, budgetRoot]
+  rw [issuance]
+  -- Both issuance bounds only grow with each witness, so the smallest ones fail first.
+  have least : 217692196700160 ≤ min (orbitIssuance count bound)
+      (orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12)) :=
+    le_min (le_trans (by omega) countForm) rootForm
+  omega
 
 /-- The PQ inputs of the run at a state of a chain: the chain proves all but the open ones.
 
@@ -1871,7 +1955,11 @@ theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
     { fit := opened.fit
       horizon := opened.horizon
       half := opened.half
-      orbitRoom := by omega
+      orbitRoom := by
+        obtain ⟨slack, part, fits⟩ := opened.fits
+        refine ⟨slack, part, fun curve ok => ?_⟩
+        have := fits curve ok
+        omega
       inRange := holds.sets.inRange
       nodup := holds.sets.nodup
       ring := holds.ring
@@ -1992,7 +2080,7 @@ Each epoch that it ends is before PQ.
 
 An upgrade to PQ, when due, succeeds in the context of the run (`PqUpgradeOkAt`). -/
 theorem ChainHolds.advanceSlotAcross_exists_ok
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -2071,7 +2159,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-          opened.signers (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before)
+          (signers boundary cached cachedOk) (draws boundary cached cachedOk)
+          (fun before => cachedEpoch ▸ limit before)
           scale count bound
           (fun _ => by
             rw [← cachedEpoch]
@@ -2080,7 +2169,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-          (signers boundary cached cachedOk (Nat.lt_of_not_le pq))
+          (signers boundary cached cachedOk)
           (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
           (fun pq' => absurd pq' pq)
   obtain ⟨advancedHolds, fresh⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
@@ -2103,8 +2192,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           ((getCurrentEpoch advanced).toNat - startEpoch) upgrading.state ∧
         Shaped upgrading.state ∧ PendingResolved upgrading.state ∧
         PendingVoted Set.univ upgrading.state ∧
-        (∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
-          RegisteredValidatorsEligible upgrading.state heze) ∧
+        (∀ (heze : .hegota ≤ upgrading.fork) (before : upgrading.fork < .pq),
+          RegisteredValidatorsEligible upgrading.state ⟨heze, before⟩) ∧
         (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 → MergeRatio upgrading))
     ⟨.refl _, rfl, advancedBounded, advancedHolds.shaped, advancedHolds.resolved,
       advancedHolds.voted, advancedHolds.registrations, fun first =>

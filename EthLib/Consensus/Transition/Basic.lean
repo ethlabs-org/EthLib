@@ -419,18 +419,15 @@ structure SignatureChecks where
   By default it rejects every signature, so checks that omit it accept no PQ signature. -/
   xmssVerify : XMSSPubkey → Vector UInt8 36 → XMSSSignature → Bool := fun _ _ _ => false
 
-/-- PQ [`xmss_verify`][spec] checks a signature after excluding reserved leaves.
+/-- PQ [`xmss_verify`][spec] checks a signature at the leaf that it carries, whatever that leaf is.
 
-[spec]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/_features/pq/beacon-chain.md#new-xmss_verify
+[spec]: https://github.com/ethlabs-org/consensus-specs/blob/f7f5bf9973d8ff7c9474573d3bf4d8e84238cd39/specs/_features/pq/beacon-chain.md#new-xmss_verify
 -/
 def leanXmssVerify (pubkey : XMSSPubkey) (message : Vector UInt8 36)
     (signature : XMSSSignature) : Bool :=
   match Cryptography.Xmss.SingleTree.decodePublicKey (packBytes pubkey),
       Cryptography.Xmss.SingleTree.decodeSignature (packBytes signature) with
-  | some pubkey, some signature =>
-    -- [New in PQ] A reserved leaf signs only the messages of the system contracts.
-    if signature.leafIndex.toNat < XMSS_RESERVED_LEAVES.toNat then false
-    else Cryptography.Xmss.SingleTree.verify pubkey message signature
+  | some pubkey, some signature => Cryptography.Xmss.SingleTree.verify pubkey message signature
   | _, _ => false
 
 /-- The checks of the signature schemes, which the transition runs on a real chain.

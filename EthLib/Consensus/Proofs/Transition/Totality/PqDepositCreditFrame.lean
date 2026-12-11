@@ -111,11 +111,13 @@ private theorem Kin.of_fields {u : BeaconState preset fork} {amount : Gwei}
       simp only [record] at balance
       exact ⟨x, rfl, balance.trans eff⟩
 
-private theorem kin_add {d : PendingDeposit}
-    (ok : addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok t) :
+private theorem kin_add {d : PendingDeposit} {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    (ok : addValidatorToRegistry s pubkey d.withdrawalCredentials d.amount xmssPubkey vrfRoot =
+      .ok t) :
     Kin s t d.amount := by
-  have small : (getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials
-      d.amount).effectiveBalance ≤ d.amount := UInt64.le_trans Std.min_le_left
+  have small : (getValidatorFromDeposit preset fork pubkey d.withdrawalCredentials
+      d.amount xmssPubkey vrfRoot).effectiveBalance ≤ d.amount := UInt64.le_trans Std.min_le_left
     (UInt64.sub_le (Base.Uint64.mod_le _ _))
   have pushed := addValidatorToRegistry_validators_eq_push ok
   refine ⟨addValidatorToRegistry_history ok, fun v mem => ?_, fun p w found => ?_⟩
@@ -127,12 +129,15 @@ private theorem kin_add {d : PendingDeposit}
     exact ⟨w, by rw [pushed, Array.getElem?_push]; simp [Nat.ne_of_lt inside, found], rfl⟩
 
 private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
-    (ok : addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok t)
+    {pubkey : Cryptography.Bls.BLSPubkey} {xmssPubkey vrfRoot : Vector UInt8 36}
+    (ok : addValidatorToRegistry s pubkey d.withdrawalCredentials d.amount xmssPubkey vrfRoot =
+      .ok t)
     (m : BalancesMatch s) (p : ParticipationMatches s) (a : InactivityScoresMatch s)
     (c : EffectiveBalancesCapped s) : Credit s t d.amount := by
   obtain ⟨vs, bs⟩ := addValidatorToRegistry_push ok m
   have size : t.validators.data.size = s.validators.data.size + 1 := by rw [vs, Array.size_push]
-  let new := getValidatorFromDeposit preset fork d.pubkey d.withdrawalCredentials d.amount
+  let new := getValidatorFromDeposit preset fork pubkey d.withdrawalCredentials d.amount xmssPubkey
+    vrfRoot
   have small : new.effectiveBalance ≤ d.amount := UInt64.le_trans Std.min_le_left
     (UInt64.sub_le (Base.Uint64.mod_le _ _))
   refine ⟨balancesMatch_addValidatorToRegistry ok m, ?_, ?_, ?_, by omega, by omega,
@@ -183,7 +188,7 @@ theorem applyPendingDeposit_prefix_fields {config : Config} {checks : SignatureC
     t.slot = s.slot := by
   change Credit s t d.amount
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, added, add, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, read, -, written⟩⟩
+    ⟨-, added, add, same | ⟨_, _, _, -, -, read, -, written⟩⟩
   · exact ⟨matched, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_add_right _ _,
       Nat.le_add_right _ _, fun _ => rfl, rfl⟩
   · have sum := balanceSum_increaseBalance raised
@@ -191,33 +196,27 @@ theorem applyPendingDeposit_prefix_fields {config : Config} {checks : SignatureC
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨m, sized, scored, capped, Nat.le_refl _, Nat.le_succ _, Nat.le_of_eq sum,
       Nat.le_add_right _ _, fun _ => rfl, rfl⟩
-  -- A registration writes only the registrations, so it keeps the credit of the validator added.
-  rotate_left 2
+  rotate_left 1
   -- An exit at once writes only epochs, which the credit does not read.
   · exact (credit_add (d := d) altair add matched sized scored capped).of_fields
       (set_fields read written rfl)
-  all_goals
-    subst same
-    have credit := credit_add (d := d) altair add matched sized scored capped
-    exact credit
+  · subst same
+    exact credit_add (d := d) altair add matched sized scored capped
 
 /-- A successful pending deposit keeps the history and the effective balances. -/
 private theorem applyPendingDeposit_kin {config : Config} {checks : SignatureChecks}
     {s t : BeaconState preset fork} {d : PendingDeposit}
     (ok : applyPendingDeposit config checks s d = .ok t) : Kin s t d.amount := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, added, add, same | ⟨_, _, -, same⟩ | ⟨_, _, _, -, -, read, -, written⟩⟩
+    ⟨-, added, add, same | ⟨_, _, _, -, -, read, -, written⟩⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨⟨rfl, rfl, rfl⟩, fun v mem => Or.inl ⟨v, mem, rfl⟩, fun p w h => ⟨w, h, rfl⟩⟩
-  -- A registration writes only the registrations, so it keeps what the validator added keeps.
-  rotate_left 2
+  rotate_left 1
   -- An exit at once writes only epochs, which the kin does not read.
   · exact (kin_add (d := d) add).of_fields (set_fields read written rfl)
-  all_goals
-    subst same
-    have kin := kin_add (d := d) add
-    exact kin
+  · subst same
+    exact kin_add (d := d) add
 
 /-- A successful pending deposit keeps each effective balance below a bound.
 

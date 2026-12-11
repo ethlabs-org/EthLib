@@ -196,9 +196,8 @@ theorem shareSum_applyPendingDeposit {s t : BeaconState preset fork} {deposit : 
     · exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
     · exact (increaseBalance_potential raised epoch).2
     have first := addValidatorToRegistry_potential matched addedOk epoch
-    -- From PQ the new validator may register its key, or start its exit at once.
-    rcases arms with rfl | ⟨_, _, -, rfl⟩ | ⟨index, validator, _, -, position, read, -, written⟩
-    · exact first
+    -- From PQ the new validator may start its exit at once.
+    rcases arms with rfl | ⟨index, validator, _, -, position, read, -, written⟩
     · exact first
     -- A new validator has no exit, so starting one does not raise its share.
     obtain ⟨inside, rfl⟩ := setValidator_ok written
@@ -209,8 +208,9 @@ theorem shareSum_applyPendingDeposit {s t : BeaconState preset fork} {deposit : 
     have far : validator.exitEpoch = FAR_FUTURE_EPOCH := by
       have pushed := addValidatorToRegistry_validators_eq_push addedOk
       have last : added.validators.data[index.toNat]? =
-          some (getValidatorFromDeposit preset fork deposit.pubkey deposit.withdrawalCredentials
-            deposit.amount) := by
+          some (getValidatorFromDeposit preset fork (depositRecordPubkey fork deposit.pubkey)
+            deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
+            (depositRecordKeys fork deposit).2) := by
         rw [pushed, position, Array.getElem?_push_size]
       rw [Array.getElem?_eq_getElem inside, stored, Option.some.injEq] at last
       rw [last]

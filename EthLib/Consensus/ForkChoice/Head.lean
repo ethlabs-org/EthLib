@@ -57,13 +57,18 @@ A voter outside the registry is left out. -/
 def unslashedBalancesOf (state : BeaconState preset fork) (voters : Option (List ValidatorIndex)) :
     List (ValidatorIndex × Gwei) :=
   let epoch := getCurrentEpoch state
-  let marks := voters.map (markIndices state.validators.data.size ·)
-  state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
-    let counted := match marks with
-      | some marks => marks.getD index false
-      | none => isActiveValidator validator epoch
+  -- A validator counts when it is marked or active, unless it is slashed.
+  let balance (validator : Validator) (index : Nat) (counted : Bool) :=
     if counted && !validator.slashed then some (index.toUInt64, validator.effectiveBalance)
     else none
+  match voters with
+  | some voters =>
+    let marks := markIndices state.validators.data.size voters
+    (state.validators.data.zip marks).toList.zipIdx.filterMap fun ((validator, marked), index) =>
+      balance validator index marked
+  | none =>
+    state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+      balance validator index (isActiveValidator validator epoch)
 
 /-- The index and effective balance of each validator active in the epoch of a state.
 

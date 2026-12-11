@@ -12,7 +12,7 @@ A deposit to a key that no builder has registers a new builder.
 
 Before PQ it checks the signature.
 
-From PQ the new builder starts its exit at once.
+From PQ a new builder starts to exit if it neither holds nor registers its XMSS key.
 
 A deposit to a known key adds to the balance of that builder, with no signature check.
 
@@ -85,14 +85,17 @@ def getIndexForNewBuilder (state : BeaconState preset fork) (gloas : .glamsterda
 
 /-- The state with a new builder at the index for a new builder.
 
-A chosen position of `2^64` or more is an overflow. -/
+A chosen position of `2^64` or more is an overflow.
+
+From PQ the builder also holds its XMSS key, which the PQ layout stores; before PQ the zero key. -/
 def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (pubkey : BLSPubkey) (version : UInt8) (executionAddress : ExecutionAddress) (amount : Gwei)
-    (slot : Slot) : Except TransitionError (BeaconState preset fork) := do
+    (slot : Slot) (xmssPubkey : Vector UInt8 36 := Validator.zeroKey) :
+    Except TransitionError (BeaconState preset fork) := do
   -- Its deposit epoch is the epoch of the slot, and its withdrawable epoch `FAR_FUTURE_EPOCH`.
   let builder : Builder :=
     ⟨pubkey, version, executionAddress, amount, computeEpochAtSlot preset slot,
-      FAR_FUTURE_EPOCH⟩
+      FAR_FUTURE_EPOCH, xmssPubkey⟩
   let builders := (state.builders gloas).data
   let index := getIndexForNewBuilder state gloas
   let _ ← liftAccessor (liftArith (ofNatChecked index))
@@ -100,7 +103,8 @@ def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam
   if inside : index < builders.size then return state.putBuilder gloas index inside builder
   -- Else the builder is appended.
   else
-    let builders : Builders := ⟨builders.push builder⟩
+    let builders : Builders fork :=
+      (⟨builders.push builder⟩ : Serialization.Ssz.ProgressiveList Builder)
     return { state with builders := fun _ => builders }
 
 /-- The position of the first builder with a key in the registry, if any. -/
@@ -114,29 +118,51 @@ def credentialAddress (credentials : Bytes32) : ExecutionAddress :=
   -- Byte `i` of the address is byte `i + 12` of the credentials.
   Vector.ofFn fun i => credentials[i.val + 12]
 
-/-- The state after a builder deposit.
+/-- From PQ, the preregistration of the key that a builder deposit names.
 
-[EIP-8282] states the registration and the top-up.
+The key is `compute_deposit_pubkey` of the request's key, legacy or not.
 
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
--/
-def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
+A preregistration with other credentials rejects the deposit, and a matching one is used up.
+
+That is `process_builder_deposit_request` at 3d396fa7a (beacon-chain.md:2789–2795). -/
+def useBuilderPreregistration (state : BeaconState preset fork) (request : BuilderDepositRequest) :
+    Option (BeaconState preset fork) :=
+  if pq : .pq ≤ fork then
+    let key := computeDepositPubkey request.pubkey.bytes
+    let entries := (state.builderPreregistrations pq).data
+    match entries.find? (·.pubkey == key) with
+    | some entry =>
+      if entry.withdrawalCredentials != request.withdrawalCredentials then none
+      -- `remove_builder_preregistration` keeps the other entries in order.
+      else some { state with builderPreregistrations := fun _ =>
+        ⟨entries.filter (·.pubkey != key)⟩ }
+    | none => some state
+  else some state
+
+/-- Register or top up a builder once the prefix and the preregistration have been checked.
+
+The builder is the one with the key `depositRecordPubkey` of the request.
+
+From PQ a new key needs no signature; a new builder holds the XMSS key that the deposit names.
+
+A legacy deposit then starts the exit of that builder at once (beacon-chain.md:2797–2813). -/
+def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
-  -- A deposit whose credentials lack the builder prefix changes nothing, a top-up included.
-  if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
-  match findBuilderByPubkey state gloas request.pubkey with
+  match findBuilderByPubkey state gloas (depositRecordPubkey fork request.pubkey) with
   | none =>
-    -- Ring PQ `process_builder_deposit_request` at `06c2a0676` omits the signature check.
     if .pq ≤ fork then do
       let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
-      let added ← addBuilderToRegistry state gloas request.pubkey PAYLOAD_BUILDER_VERSION
-        (credentialAddress request.withdrawalCredentials) request.amount state.slot
-      return ← liftAccessor (initiateBuilderExit config added gloas index)
-    -- A new key registers a payload builder if the signature is valid, and else changes nothing.
+      let added ← addBuilderToRegistry state gloas (depositRecordPubkey fork request.pubkey)
+        PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials) request.amount
+        state.slot (computeDepositPubkey request.pubkey.bytes)
+      if isLegacyPubkey request.pubkey.bytes then
+        liftAccessor (initiateBuilderExit config added gloas index)
+      else return added
+    -- Before PQ a new key registers a payload builder if the signature is valid.
     --
-    -- The signature is under the builder deposit domain.
-    if ← isValidBuilderDepositSignature config checks request then
+    -- The signature is under the builder deposit domain, and otherwise nothing changes.
+    else if ← isValidBuilderDepositSignature config checks request then
       addBuilderToRegistry state gloas request.pubkey PAYLOAD_BUILDER_VERSION
         (credentialAddress request.withdrawalCredentials) request.amount state.slot
     else return state
@@ -157,17 +183,36 @@ def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     let balance ← liftAccessor (liftArith (addChecked builder.balance request.amount))
     return state.putBuilder gloas index index.isLt { builder with withdrawableEpoch, balance }
 
+/-- The state after a builder deposit.
+
+[EIP-8282] states the registration and the top-up.
+
+From PQ the key goes through `compute_deposit_pubkey` (beacon-chain.md:2784–2823 at 3d396fa7a).
+
+[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
+-/
+def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
+  -- The prefix and preregistration checks apply to top-ups as well as new builders.
+  if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
+  let some state := useBuilderPreregistration state request | return state
+  applyBuilderDepositRequest config checks state gloas request
+
 /-- The state after a builder exit request, as [EIP-8282] specifies.
 
 A request that fails one of its conditions changes nothing.
+
+From PQ the request names its builder by `builderExitRecordPubkey` (beacon-chain.md:2833–2852).
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
 def processBuilderExitRequest (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (request : BuilderExitRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  -- The key is that of a builder.
-  let some index := findBuilderByPubkey state gloas request.pubkey | return state
+  -- The key is that of a builder; from PQ its first 12 bytes are not read, legacy or not.
+  let some index := findBuilderByPubkey state gloas (builderExitRecordPubkey fork request.pubkey)
+    | return state
   let builderIndex ← liftAccessor (liftArith (ofNatChecked index.val))
   let builder := (state.builders gloas).data[index]
   -- The builder is active.

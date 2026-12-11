@@ -180,7 +180,6 @@ private theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
   coreEntryBalance _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   attestingSets _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   preregistrationExpiry _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
-  registerDepositIdentity _ _ _ _ _ _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
 
 /-- From Altair an attestation credits the proposer of the slot its reward, and nothing else.
 
@@ -1126,7 +1125,8 @@ theorem compoundingKept_beforeConsolidations {body : BeaconBlockBody preset fork
   have both := ops.ledger.trans
     (ledger_depositWithdrawalRequests (electra := electra) requestedOk withdrawnOk)
   intro v validator located
-  exact both.kept v validator (by simp) located
+  obtain ⟨later, laterFound, same, -⟩ := both.kept v validator (by simp) located
+  exact ⟨later, laterFound, same⟩
 
 end CreditedSteps
 

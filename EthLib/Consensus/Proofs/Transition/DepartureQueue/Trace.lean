@@ -256,7 +256,7 @@ private theorem DepartureQueueCall.left_le (call : DepartureQueueCall) :
   · omega
 
 /-- A trace of calls with rates at most `cap` leaves at most the larger of its start and `cap`. -/
-private theorem DepartureQueueTrace.left_le {earliest epoch : Epoch} {available left : Gwei}
+theorem DepartureQueueTrace.left_le {earliest epoch : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}
     (trace : DepartureQueueTrace earliest available calls epoch left) (cap : Nat)
     (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap) :

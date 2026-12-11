@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Transition.UpgradePq
+import EthLib.Base.Proofs.Uint64
 
 /-!
 # Proofs: the attesting sets that the upgrade to PQ writes
@@ -134,7 +135,7 @@ It writes the set of `MIN_SEED_LOOKAHEAD + 1` epochs ahead, and keeps the slot. 
 theorem AttestingSetsTagged.of_processAttestingSetUpdate {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config state pq = .ok after)
     (tagged : AttestingSetsTagged state) : AttestingSetsTagged after := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -142,7 +143,7 @@ theorem AttestingSetsTagged.of_processAttestingSetUpdate {state after : BeaconSt
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
   -- The epoch written is the current one plus `MIN_SEED_LOOKAHEAD + 1`.
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
@@ -157,6 +158,216 @@ theorem AttestingSetsTagged.of_processAttestingSetUpdate {state after : BeaconSt
     simp only [UInt64.toNat_one] at epochEq
     omega
   · exact tagged late read attestingSet old nonempty
+
+/-- The upgrade writes the set of the epoch after its own, so that epoch fits in 64 bits. -/
+theorem upgradeAttestingSets_next {config : Config} {p q : BeaconState preset .pq}
+    (ok : upgradeAttestingSets config p = .ok q) : (getCurrentEpoch p).toNat + 1 < 2 ^ 64 := by
+  unfold upgradeAttestingSets at ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, nextOk, -⟩ := bind_ok_iff.mp ok
+  rw [liftArith, mapError_ok_iff] at nextOk
+  simpa using (Uint64.addChecked_ok_iff.mp nextOk).1
+
+/-! ## The upgrade core is ranked once
+
+Spec 98f9ffe58 has `initialize_attesting_sets` rank the upgrade core once for both epochs.
+
+Before it, `compute_upgrade_attesting_set` ranked it again for each epoch.
+
+It read the state after the previous write, which changes only the ring.
+
+The ranking does not read the ring, so the sets are the same (`upgradeAttestingSets_eq`).
+
+Spec fcf6be687 then stores the upgrade core for both epochs without filtering it by candidates.
+
+That filter kept every member (`computeUpgradeAttestingSet_eq`).
+
+A member is active at the upgrade epoch, unslashed and not exiting, so it is a candidate later.
+-/
+
+/-- A seed exists only for an epoch before `FAR_FUTURE_EPOCH`.
+
+The seed reads the mix `EPOCHS_PER_HISTORICAL_VECTOR` epochs on, so that sum fits 64 bits.
+
+The mixes are not empty, so that number of epochs is not zero. -/
+theorem getSeed_lt_farFuture {state : BeaconState preset fork} {epoch : Epoch}
+    {domain : DomainType} {seed : Bytes32} (computed : getSeed state epoch domain = .ok seed) :
+    epoch < FAR_FUTURE_EPOCH := by
+  unfold getSeed getRandaoMix readCircular at computed
+  obtain ⟨shifted, shiftedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨-, -, computed⟩ := bind_ok_iff.mp computed
+  rw [liftArith, mapError_ok_iff] at shiftedOk
+  obtain ⟨sum, sumOk, -⟩ := bind_ok_iff.mp shiftedOk
+  have room := (addChecked_ok_iff.mp sumOk).1
+  -- An empty buffer of mixes has no mix to read.
+  split at computed
+  · cases computed
+  rename_i nonzero
+  have positive : 0 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
+    rcases Nat.eq_zero_or_pos preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat with zero | positive
+    · exact absurd (UInt64.toNat_inj.mp (by simpa using zero)) nonzero
+    · exact positive
+  rw [UInt64.lt_iff_toNat_lt]
+  change epoch.toNat < 2 ^ 64 - 1
+  omega
+
+/-- A member of the upgrade core is a candidate of each later epoch before `FAR_FUTURE_EPOCH`.
+
+It is a candidate of the upgrade epoch, so active then and unslashed, and it is not exiting. -/
+theorem computeUpgradeCore_mem_candidates {post : BeaconState preset .pq}
+    {upgradeCore : List ValidatorIndex} (core : computeUpgradeCore config post = .ok upgradeCore)
+    {epoch : Epoch} {candidates : List ValidatorIndex}
+    (computed : getAttestingCandidates post epoch = .ok candidates)
+    (late : getCurrentEpoch post ≤ epoch) (early : epoch < FAR_FUTURE_EPOCH) :
+    ∀ index ∈ upgradeCore, index ∈ candidates := by
+  unfold computeUpgradeCore at core
+  obtain ⟨first, firstOk, core⟩ := bind_ok_iff.mp core
+  obtain ⟨eligible, eligibleOk, core⟩ := bind_ok_iff.mp core
+  obtain ⟨sorted, sortedOk, core⟩ := bind_ok_iff.mp core
+  simp only [pure, Except.pure, Except.ok.injEq] at core
+  subst core
+  intro index member
+  have chosen := (sortByCoreRank_perm sortedOk).mem_iff.mp (List.mem_of_mem_take member)
+  obtain ⟨validator, read, far⟩ := mem_nonExiting eligibleOk chosen
+  obtain ⟨-, firstActive⟩ := getAttestingCandidates_spec firstOk
+  obtain ⟨other, otherRead, active, unslashed⟩ :=
+    firstActive index ((nonExiting_sublist eligibleOk).subset chosen)
+  rw [read, Option.some.injEq] at otherRead
+  subst otherRead
+  refine mem_getAttestingCandidates computed read ?_ unslashed
+  -- Active from the upgrade epoch on, and never exiting.
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+  rw [far]
+  exact ⟨UInt64.le_trans active.1 late, early⟩
+
+/-- **The filter of the upgrade core by the epoch's candidates kept every member.**
+
+`compute_upgrade_attesting_set` at 1a11b371e filters the upgrade core by the epoch's candidates.
+
+`initialize_attesting_sets` at fcf6be687 does not.
+
+They compute the same set for each epoch from the upgrade epoch on.
+
+Past `FAR_FUTURE_EPOCH - 1` both fail at the same read of the seed. -/
+theorem computeUpgradeAttestingSet_eq {post : BeaconState preset .pq}
+    {upgradeCore : List ValidatorIndex} (core : computeUpgradeCore config post = .ok upgradeCore)
+    {epoch : Epoch} (late : getCurrentEpoch post ≤ epoch) :
+    computeUpgradeAttestingSet config post epoch =
+      computeUpgradeAttestingSetWith config post upgradeCore epoch := by
+  unfold computeUpgradeAttestingSet computeUpgradeAttestingSetWith
+  simp only [core, bind, Except.bind]
+  cases candidatesOk : getAttestingCandidates post epoch with
+  | error => rfl
+  | ok candidates =>
+    simp only
+    cases seedOk : getSeed post epoch DOMAIN_ORBIT with
+    | error =>
+      -- The orbit reads the seed first, whatever the core.
+      simp only [computeAttestingSet, computeOrbitIndices, seedOk, bind, Except.bind]
+    | ok seed =>
+      have kept := computeUpgradeCore_mem_candidates core candidatesOk late
+        (getSeed_lt_farFuture seedOk)
+      rw [List.filter_eq_self.mpr fun index member => by
+        simpa using kept index member]
+
+/-- Writing a set with a given upgrade core changes only the attesting sets. -/
+theorem writeUpgradeAttestingSetWith_frame {config : Config} {p q : BeaconState preset .pq}
+    {upgradeCore : List ValidatorIndex} {epoch : Epoch}
+    (ok : writeUpgradeAttestingSetWith config upgradeCore p epoch = .ok q) :
+    q = { p with attestingSets := q.attestingSets } := by
+  unfold writeUpgradeAttestingSetWith at ok
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, rfl⟩ := ok
+  rfl
+
+/-- The write of `compute_upgrade_attesting_set` at 1a11b371e uses the upgrade core it ranks.
+
+It writes the same set as the upgrade at fcf6be687, for each epoch from the upgrade epoch on. -/
+theorem writeUpgradeAttestingSet_eq {config : Config} {p : BeaconState preset .pq}
+    {upgradeCore : List ValidatorIndex} (core : computeUpgradeCore config p = .ok upgradeCore)
+    {epoch : Epoch} (late : getCurrentEpoch p ≤ epoch) :
+    writeUpgradeAttestingSet config p epoch =
+      writeUpgradeAttestingSetWith config upgradeCore p epoch := by
+  unfold writeUpgradeAttestingSet writeUpgradeAttestingSetWith
+  rw [computeUpgradeAttestingSet_eq core late]
+
+/-- Ranking the upgrade core again before each epoch writes the sets of the core ranked once.
+
+The epochs are from the upgrade epoch on. -/
+theorem foldlM_writeUpgradeAttestingSet_eq {config : Config} {upgradeCore : List ValidatorIndex} :
+    ∀ {epochs : List Epoch} {p : BeaconState preset .pq},
+      computeUpgradeCore config p = .ok upgradeCore →
+        (∀ epoch ∈ epochs, getCurrentEpoch p ≤ epoch) →
+        epochs.foldlM (writeUpgradeAttestingSet config) p =
+          epochs.foldlM (writeUpgradeAttestingSetWith config upgradeCore) p
+  | [], _, _, _ => rfl
+  | epoch :: rest, p, core, late => by
+    simp only [List.foldlM_cons]
+    rw [writeUpgradeAttestingSet_eq core (late epoch List.mem_cons_self)]
+    cases written : writeUpgradeAttestingSetWith config upgradeCore p epoch with
+    | error => rfl
+    | ok q =>
+      simp only [bind, Except.bind]
+      -- The write changes only the ring, so neither the core nor the current epoch.
+      have frame := writeUpgradeAttestingSetWith_frame written
+      apply foldlM_writeUpgradeAttestingSet_eq
+      · rw [frame]
+        exact core
+      · intro later member
+        rw [frame]
+        exact late later (List.mem_cons_of_mem _ member)
+
+/-- **The upgrade's attesting sets are unchanged by specs 98f9ffe58 and fcf6be687.**
+
+`upgradeAttestingSets`, PQ `initialize_attesting_sets` at fcf6be687, ranks the upgrade core once.
+
+It stores that core for both epochs, unfiltered (`computeUpgradeAttestingSet_eq`).
+
+It writes the sets that `compute_upgrade_attesting_set` at 1a11b371e computes.
+
+Those are the sets of the upgrade epoch and the next.
+
+They differ only in the error they raise when the epoch after the upgrade does not fit. -/
+theorem upgradeAttestingSets_eq {config : Config} {post : BeaconState preset .pq}
+    (room : (getCurrentEpoch post).toNat + 1 < 2 ^ 64) :
+    upgradeAttestingSets config post = (do
+      let epoch := getCurrentEpoch post
+      let post ← writeUpgradePreviousSet post
+      [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post) := by
+  obtain ⟨next, nextOk⟩ : ∃ next, addChecked (getCurrentEpoch post) 1 = .ok next :=
+    ⟨_, Uint64.addChecked_ok_iff.mpr ⟨by simpa using room, toNat_add_of_lt (by simpa using room)⟩⟩
+  unfold upgradeAttestingSets
+  simp only [liftArith, nextOk, Except.mapError, bind, Except.bind]
+  cases previous : writeUpgradePreviousSet post with
+  | error => rfl
+  | ok middle =>
+    simp only
+    cases core : computeUpgradeCore config middle with
+    | error e =>
+      simp only [List.foldlM_cons, writeUpgradeAttestingSet, computeUpgradeAttestingSet, core,
+        bind, Except.bind]
+    | ok upgradeCore =>
+      -- The empty set of the epoch before changes only the ring, so not the current epoch.
+      have same : getCurrentEpoch middle = getCurrentEpoch post := by
+        unfold writeUpgradePreviousSet at previous
+        dsimp only at previous
+        split at previous
+        · obtain ⟨_, -, previous⟩ := bind_ok_iff.mp previous
+          simp only [pure, Except.pure, Except.ok.injEq] at previous
+          subst previous
+          rfl
+        · cases previous
+          rfl
+      refine (foldlM_writeUpgradeAttestingSet_eq core fun epoch member => ?_).symm
+      -- Both epochs are from the upgrade epoch on.
+      have nextEq := (addChecked_ok_iff.mp nextOk).2
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+      rw [same, UInt64.le_iff_toNat_le]
+      rcases member with rfl | rfl
+      · exact Nat.le_refl _
+      · simp only [UInt64.toNat_one] at nextEq
+        omega
 
 /-! ## The sets of the upgrade -/
 
@@ -197,6 +408,29 @@ theorem getCoreEntrants_nodup {state : BeaconState preset fork} {epoch : Epoch}
     cases rankOk
     rfl
 
+/-- **The upgrade core has at most `CORE_SIZE` validators.**
+
+PQ `initialize_attesting_sets` at 4f23e3e64 cuts the ranked candidates to `CORE_SIZE`.
+
+Its validators are candidates of the upgrade epoch, and repeat none. -/
+theorem computeUpgradeCore_spec {post : BeaconState preset .pq} {upgradeCore : List ValidatorIndex}
+    (computed : computeUpgradeCore config post = .ok upgradeCore) :
+    upgradeCore.length ≤ config.CORE_SIZE.toNat ∧ upgradeCore.Nodup ∧
+      ∃ candidates, getAttestingCandidates post (getCurrentEpoch post) = .ok candidates ∧
+        ∀ index ∈ upgradeCore, index ∈ candidates := by
+  unfold computeUpgradeCore at computed
+  obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨eligible, eligibleOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨sorted, sortedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  have sub := nonExiting_sublist eligibleOk
+  have perm := sortByCoreRank_perm sortedOk
+  refine ⟨List.length_take_le _ _, ?_, candidates, candidatesOk, fun index member =>
+    sub.subset (perm.mem_iff.mp (List.mem_of_mem_take member))⟩
+  exact ((perm.nodup_iff.mpr ((getAttestingCandidates_spec candidatesOk).1.sublist sub)).sublist
+    (List.take_sublist _ _))
+
 /-- An attesting set of the upgrade is of its epoch, and holds candidates of that epoch.
 
 Each is a validator of the registry active at the epoch.
@@ -211,21 +445,17 @@ theorem computeUpgradeAttestingSet_spec {post : BeaconState preset .pq} {epoch :
           isActiveValidator validator epoch = true) ∧
       attestingSet.members.Nodup := by
   unfold computeUpgradeAttestingSet at computed
-  obtain ⟨upgradeCandidates, upgradeCandidatesOk, computed⟩ := bind_ok_iff.mp computed
-  obtain ⟨entrants, entrantsOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨upgradeCore, coreOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidatesNodup, active⟩ := getAttestingCandidates_spec candidatesOk
-  obtain ⟨upgradeNodup, -⟩ := getAttestingCandidates_spec upgradeCandidatesOk
-  let core := (entrants.take config.CORE_SIZE.toNat).filter (candidates.contains ·)
-  have perm := List.mergeSort_perm core (fun a b => decide (a ≤ b))
-  have inside : ∀ index ∈ core.mergeSort, index ∈ candidates := fun index member =>
-    List.contains_iff_mem.mp (List.mem_filter.mp (perm.mem_iff.mp member)).2
+  obtain ⟨-, coreNodup, -⟩ := computeUpgradeCore_spec coreOk
+  have inside : ∀ index ∈ upgradeCore.filter (candidates.contains ·), index ∈ candidates :=
+    fun index member => List.contains_iff_mem.mp (List.mem_filter.mp member).2
   obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ := computeAttestingSet_spec computed inside
   refine ⟨writtenEpoch, fun index member => ?_, writtenNodup ?_ candidatesNodup⟩
   · obtain ⟨validator, found, isActive, -⟩ := active index (writtenInside index member)
     exact ⟨validator, found, isActive⟩
-  · exact perm.nodup_iff.mpr (((getCoreEntrants_nodup entrantsOk upgradeNodup).sublist
-      (List.take_sublist _ _)).sublist (List.filter_sublist ..))
+  · exact coreNodup.sublist (List.filter_sublist ..)
 
 /-- The upgrade's writes of the attesting sets give well formed sets.
 
@@ -234,7 +464,7 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
     (ok : upgradeAttestingSets config p = .ok q)
     (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default) :
     AttestingSetsWellFormed q := by
-  unfold upgradeAttestingSets at ok
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
   obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
   -- The empty set of the epoch before the upgrade (spec 48c8fb1c7) keeps the sets well formed.
@@ -311,11 +541,8 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     AttestingSetsWellFormed post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨merged, -, mid, upgraded, restarted⟩ := ok
+  obtain ⟨-, -, merged, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
 end EthLib.Consensus

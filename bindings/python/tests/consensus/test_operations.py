@@ -7,9 +7,11 @@ import pytest
 from ruamel.yaml import YAML
 
 import archives
+import yaml_values
 from ethlib import consensus
 from ethlib.networking import snappy
 from ethlib.serialization import ssz
+from json_values import as_int
 from raising import raises
 
 from . import rejections
@@ -17,6 +19,7 @@ from .containers import FORKS
 from .test_data_column import replacements
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "operations"
+PRESETS = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "parameters" / "presets"
 
 # The file of the operation of each handler, and the forks whose rule EthLib holds.
 # Electra changes attestations and exits, Deneb the signature of exits, and Gloas attestations.
@@ -79,6 +82,30 @@ def runs(fork: str, handler: str) -> bool:
     return handler in HANDLERS and fork in HANDLERS[handler][1]
 
 
+def attesting_indices_limit(preset: str) -> int:
+    """The most attesting indices that an attestation of Gloas holds."""
+    # The limit is `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` (gloas/beacon-chain.md).
+    values = yaml_values.load(PRESETS / preset / "phase0.yaml")
+    committee = as_int(values, "MAX_VALIDATORS_PER_COMMITTEE")
+    return committee * as_int(values, "MAX_COMMITTEES_PER_SLOT")
+
+
+def index_counts(slashing: bytes) -> list[int]:
+    """The number of attesting indices in each of the two attestations of an attester slashing."""
+    # A slashing holds the offsets of its two attestations, then the attestations.
+    start, end = int.from_bytes(slashing[:4], "little"), int.from_bytes(slashing[4:8], "little")
+    # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
+    # The indices follow, 8 bytes each.
+    return [(len(attestation) - 228) // 8 for attestation in (slashing[start:end], slashing[end:])]
+
+
+def over_limit(preset: str, slashing: bytes) -> str:
+    """The error of SSZ for the first attestation of a slashing with too many indices."""
+    limit = attesting_indices_limit(preset)
+    count = next(count for count in index_counts(slashing) if count > limit)
+    return f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {count}"
+
+
 def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
     """Run one case: the state after the operation, or a rejection when the case has no post."""
     pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
@@ -86,6 +113,20 @@ def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
         operation = b""
     else:
         operation = snappy.decompress((case / f"{HANDLERS[handler][0]}.ssz_snappy").read_bytes())
+    # A pinned Gloas case has one index above the limit of the list of attesting indices.
+    # SSZ rejects it before the transition, so the case has no exception of the transition.
+    if (
+        handler == "attester_slashing"
+        and fork == "gloas"
+        and max(index_counts(operation)) > attesting_indices_limit(preset)
+    ):
+        # Only a case that the source rejects can exceed the limit.
+        assert not (case / "post.ssz_snappy").exists()
+        with raises(consensus.TransitionError, over_limit(preset, operation)):
+            consensus.process_operation(
+                preset, FORKS[fork], handler, pre, operation, True, None, True
+            )
+        return
     meta_file = case / "meta.yaml"
     meta = (YAML(typ="safe").load(meta_file.read_text()) if meta_file.exists() else None) or {}
     # Setting 2 marks placeholder signatures, which the case must not check.
@@ -364,15 +405,14 @@ def test_attester_slashing_of_one_vote():
     assert info.value.code == 15
 
 
-@pytest.mark.parametrize(
-    ("fork", "name"),
-    [("gloas", "invalid_too_many_attesting_indices")],
-)
-def test_invalid_indexed_attestation_names_its_position(fork, name):
-    pre, slashing = vector(fork, "attester_slashing", name)
-    with raises(consensus.TransitionError, f"{REJECTED}invalidIndexedAttestation 1") as info:
-        consensus.process_operation("minimal", FORKS[fork], "attester_slashing", pre, slashing)
-    assert info.value.code == 16
+def test_too_many_attesting_indices_are_rejected_by_ssz():
+    pre, slashing = vector("gloas", "attester_slashing", "invalid_too_many_attesting_indices")
+    limit = attesting_indices_limit("minimal")
+    # The case has one index above the limit in each attestation.
+    assert index_counts(slashing) == [limit + 1, limit + 1]
+    message = f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {limit + 1}"
+    with raises(consensus.TransitionError, message):
+        consensus.process_operation("minimal", FORKS["gloas"], "attester_slashing", pre, slashing)
 
 
 def test_invalid_second_attestation_names_position_two():
@@ -382,6 +422,21 @@ def test_invalid_second_attestation_names_position_two():
     # Without the indices that follow, the second attestation names no validator.
     forged = slashing[: end + 228]
     message = f"{REJECTED}invalidIndexedAttestation 2"
+    with raises(consensus.TransitionError, message) as info:
+        consensus.process_operation("minimal", "phase0", "attester_slashing", pre, forged, False)
+    assert info.value.code == 16
+
+
+def test_invalid_first_attestation_names_position_one():
+    pre, slashing = vector("phase0", "attester_slashing", "basic_double")
+    start, end = int.from_bytes(slashing[:4], "little"), int.from_bytes(slashing[4:8], "little")
+    # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
+    # Without the indices that follow, the first attestation names no validator.
+    first = slashing[start : start + 228]
+    # The second attestation stays whole, and its offset follows the shorter first one.
+    forged = (8).to_bytes(4, "little") + (8 + len(first)).to_bytes(4, "little") + first
+    forged += slashing[end:]
+    message = f"{REJECTED}invalidIndexedAttestation 1"
     with raises(consensus.TransitionError, message) as info:
         consensus.process_operation("minimal", "phase0", "attester_slashing", pre, forged, False)
     assert info.value.code == 16

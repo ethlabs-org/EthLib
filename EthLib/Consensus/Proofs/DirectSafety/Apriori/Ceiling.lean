@@ -541,7 +541,8 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
     ∑ i ∈ (getActiveValidatorIndices r.state (getCurrentEpoch r.state)).toFinset,
       effectiveAt r i.toNat
   have vIndexable := (run_justified_separated shared genesis).1.registryIndexable
-  have vUnique := shared.pubkeysDistinct genesis
+  have vUnique := shared.pubkeysDistinct genesis (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+      tail.chainSteps) (Nat.lt_trans early (by decide)))
   -- Each head ends inside an epoch that started at `r`, with the facts above at `r`.
   have key : ∀ {u : ForkedBeaconState preset} (head : Run config checks v u),
       u.fork < .glamsterdam → (getCurrentEpoch u.state).toNat ≤ high + 1 →
@@ -637,7 +638,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
         boundary crossing uElectra lEarly delay addedOk
       have currentNext := activeEffective_le_funded u' (Nat.lt_trans lEarly (by decide))
         (run_justified_separated (shared.append toNext) genesis).1.registryIndexable
-        ((shared.append toNext).pubkeysDistinct genesis)
+        ((shared.append toNext).pubkeysDistinct genesis (Nat.lt_trans lEarly (by decide)))
       have epochNext : (getCurrentEpoch u'.state).toNat - (getCurrentEpoch v.state).toNat =
           index r + 1 := nextIndex
       have epochHere : (getCurrentEpoch u.state).toNat - (getCurrentEpoch v.state).toNat =
@@ -931,7 +932,8 @@ theorem windowAssignments_le_budget {g x u : ForkedBeaconState preset}
   exact head.windowAssignments_le_initial_add_new.trans
     (Nat.add_le_add (Nat.add_le_add_right
       ((activeCount_eq_activePositionCount xEarly x.state).symm.le.trans
-        (activeCount_le_refCount shared genesis (AttestingSetsWellFormed.of_lt xEarly _).nodup)) _)
+        (activeCount_le_refCount shared genesis (AttestingSetsWellFormed.of_lt xEarly _).nodup
+          (.of_lt_pq shared xEarly))) _)
       (unassigned_assignment_count shared genesis head caps aligned electra early finite positive))
 
 /-- A newly slashed assigned key is a window assignment or an initially slashable exited key. -/
@@ -1028,8 +1030,8 @@ The epoch prefix starts after slot processing, and may hold any stages. -/
 private theorem newly_slashed_epoch_prefix {x m : ForkedBeaconState preset}
     (pre : Run config checks x m) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {s t : BeaconState preset m.fork} {stages : List EpochStage}
     (cached : processSlot m.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
@@ -1119,8 +1121,8 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
   -- Before Heze no registered validator needs to be eligible.
   have xEarly : x.fork < .glamsterdam := Nat.lt_of_le_of_lt
     ((fork_le_of_chainSteps pre.chainSteps).trans step.chainStep.fork_le) early
-  have startPair : SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze :=
+  have startPair : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
     ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide)))⟩
   have same : cached.validators = m.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk

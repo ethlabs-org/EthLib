@@ -69,7 +69,13 @@ def _update(spec, state, name):
 
 
 def _outside_core(spec, state):
+    """Make the core of every held attesting set the first `CAP` validators, and leave the others
+    out of every held attesting set, as `outside_core` of the spec test does: the
+    test genesis puts every validator in the core, more than `CAP`."""
     outside = list(range(CAP, len(state.validators)))
+    core = [index for index in range(len(state.validators)) if index not in outside]
+    for attesting_set in state.attesting_sets:
+        attesting_set.core = core
     for index in outside:
         remove_from_attesting_sets(spec, state, index)
     return outside

@@ -537,7 +537,7 @@ theorem applyWithdrawal_steps {state after : BeaconState preset fork} {withdrawa
     -- The values constrain the record of a builder only from Gloas, for an index with the flag.
     --
     -- So any record fills that field, and the proof gives one of default values.
-    exact ⟨⟨⟨default, default, default, default, default, default⟩,
+    exact ⟨⟨⟨default, default, default, default, default, default, default⟩,
       fun named => absurd named other, after, fun _ => computed⟩,
       by rw [ApplyWithdrawalRun.result, dite_eq_right other]⟩
 
@@ -1494,6 +1494,19 @@ theorem not_withdrawable_of_lt_pectra (before : fork < .pectra) {validator : Val
     rw [Bool.eq_false_iff, ne_eq, hasWithdrawalAddress_eq_true_iff]
     exact fun h => h.elim other fun h => absurd h.1 (Nat.not_le_of_lt before)
   simp [isFullyWithdrawableValidator, isPartiallyWithdrawableValidator, noAddress]
+
+/-- From Electra, a validator is partially withdrawable exactly when it can pay its excess.
+
+Its credentials start with `0x01` or `0x02`.
+
+Its effective balance is the largest one for the sweep, and its balance exceeds that one. -/
+theorem isPartiallyWithdrawableValidator_eq_true_iff_of_pectra (pectra : .pectra ≤ fork)
+    {validator : Validator} {balance : Gwei} :
+    isPartiallyWithdrawableValidator preset fork validator balance = true ↔
+      (validator.withdrawalCredentials[0] = 0x01 ∨ validator.withdrawalCredentials[0] = 0x02) ∧
+        validator.effectiveBalance = sweepMaxEffectiveBalance preset fork validator ∧
+        sweepMaxEffectiveBalance preset fork validator < balance := by
+  simp [isPartiallyWithdrawableValidator, hasWithdrawalAddress_eq_true_iff, pectra, and_assoc]
 
 /-! ## The latest block header -/
 
