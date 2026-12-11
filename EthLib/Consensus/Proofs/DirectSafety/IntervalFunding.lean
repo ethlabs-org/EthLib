@@ -3340,8 +3340,11 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
 
 /-- From Gloas, the events of the replay of the payload of the parent run in order.
 
-An empty parent keeps the state. Of a full parent, only the consolidation requests record
-events; its other stages keep the balances. -/
+An empty parent keeps the state.
+
+Of a full parent, only the consolidation requests record events.
+
+Its other stages keep the balances. -/
 private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     {pre post : BalanceReplay preset fork} (initial : ReplayChain start pre)
@@ -3380,8 +3383,9 @@ private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
   have recordedChain : ReplayChain start recorded :=
     foldlM_ok_invariant (b := carried) (b' := recorded) (fun p => ReplayChain start p)
       (fun _ _ _ h step => balanceChain_record h step) carriedChain recordedOk
-  -- The requests of builders, the exits by registered key, the registrations and the record
-  -- of the payload keep the balances.
+  -- Four stages keep the balances.
+  --
+  -- They are the requests of builders, the exits by key, the registrations and the record.
   refine balanceChain_carry (fun a b step => ?_) recordedChain last
   obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
   obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
@@ -3604,8 +3608,9 @@ theorem upgradeBalanceReplay_crossing {s : ForkedBeaconState preset}
 
 /-- The events of a step in order, at every fork.
 
-A block runs its events from its start to its end; from Gloas the replay of its parent payload
-comes first.
+A block runs its events from its start to its end.
+
+From Gloas the replay of its parent payload comes first.
 
 A slot runs its epoch events up to the state after the slot, then those of its upgrades. -/
 private theorem step_balanceChain_any {x y : ForkedBeaconState preset}
@@ -3714,8 +3719,11 @@ private theorem coverage_path_append (debit : Bool) (i : Nat)
 
 /-- The events of a run cover, per validator, each credit and each debit along its path.
 
-This holds at every fork, Gloas, Heze and PQ included. From Gloas a block replays its parent
-payload first; from PQ a block records no sync event. -/
+This holds at every fork, Gloas, Heze and PQ included.
+
+From Gloas a block replays its parent payload first.
+
+From PQ a block records no sync event. -/
 theorem coverage_run_any_fork {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
@@ -3762,11 +3770,14 @@ theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x
 
 /-! ## The rise of a key along a run, from its credits
 
-At every fork a key's effective balance rises along a run by at most its excess balance at the
-start plus the credits that the run's balance events record for it. -/
+At every fork a key's effective balance rises along a run by little.
 
-/-- Along a run from a reached state, a key's effective balance rises by at most its excess
-balance at the start plus its replayed credits.
+It rises by at most its excess balance at the start plus the credits that the run records for it.
+-/
+
+/-- Along a run from a reached state, a key's effective balance rises by little.
+
+It rises by at most its excess balance at the start plus its replayed credits.
 
 A key new in the run starts from nothing, and its admission is funded by its own credits. -/
 theorem _root_.EthLib.Consensus.Run.effective_rise_le_events {g x y : ForkedBeaconState preset}

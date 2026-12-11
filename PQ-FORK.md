@@ -3872,7 +3872,33 @@ See [the width form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
-The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`.
+The target conclusion of [r1015](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590801502), a third of the core stake slashable less core churn including refills, holds as `accountable_safety_pq` ([CoreSafety](EthLib/Consensus/Proofs/DirectSafety/CoreSafety.lean)) under three conditions.
+`x` is at PQ, `x` is by one epoch past the later finalized epoch, and the epoch after `x` fits 64 bits.
+The window's reserves (`CoreWindowReserves`) also hold.
+It replaces the observed drift by `driftPq`, read at `x` and from those reserves, in the shape of the [§4c form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7603357187).
+The tails stay at PQ, since no fork follows PQ.
+The reserves are premises.
+They bound the entry budget of each update input, the core entry churn and the departed core stake of each update, with a largest share `dmax` over the window's epochs before `high`.
+They also cap the fall and the rise of each key, with total masses `fall` and `rise`.
+No reserve has a producer in the library yet: no theorem concludes `RunCoreOpeningUpTo`, `RunCoreChurnUpTo`, `RunCoreDepartedUpTo`, `RunKeyFallUpTo` or `RunKeyRiseUpTo`.
+
+- `departed` alone depends on outside events, the slashings, and the block limits give it no producer.
+  The departed stake of an update is the stake of the core members that are slashed, not active two epochs on, or missing from the registry (`leftCandidates`, [CoreDisplacement](EthLib/Consensus/Proofs/CoreDisplacement.lean)).
+  One attester slashing per block can name up to 2,048 · 64 = 131,072 indices, against a core of 6,144.
+  So one block can slash the whole core.
+  Proposer slashings reach 16 · 32 · 8,192 = 4,194,304 ETH per epoch.
+  Charging slashed departures to the accountable stake does not help either.
+  The reference loss already skips keys slashed at `y`.
+  But the budget that they free still funds entrants and displacements, the refills that r1015 subtracts.
+  The exit part has r1025a's scenario term of 19,456 ETH per epoch, and no theorem discharges it yet.
+- The other four are open bounds of the transition.
+  `rise` waits on lane D's producer from the PQ credit bound, its stage 2.
+  `CoreEntryWithin` bounds each update's entry budget by `MAX_EFFECTIVE_BALANCE_PQ` on runs whose effective balances stay within their caps, but no theorem lifts it to `RunCoreOpeningUpTo`.
+  No theorem bounds the core entry churn or the per-key fall along a run yet.
+
+Take one mainnet day (225 epochs) and a full core with no departures, falls or rises.
+Then `driftPq` is 396,288 ETH plus the turnovers that `x` reads, 0.79% of the core.
+With r1025a's worst-case booking and lane D's rise rows it is about 5.28M ETH, 10.5% of the core.
 The [r1009 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590544782) and its [addendum](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590713749) give the changes, and r1008 gives the FFG readers that it reads.
 
 - `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.

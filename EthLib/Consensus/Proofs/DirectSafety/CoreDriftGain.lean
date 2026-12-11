@@ -13,8 +13,11 @@ This file is its twin for what enters the core.
 
 An entrant is admitted only within the update's budget, and the budget it leaves opens the next.
 
-The budget is the opening `core_entry_balance`, the core entry churn and the stake that left the
-candidates (613c2731b), so a refill of a seat freed by a slashing is charged to that stake.
+The budget is the opening `core_entry_balance`, the core entry churn and the stake that left.
+
+That stake left the candidates (613c2731b).
+
+So a refill of a seat freed by a slashing is charged to that stake.
 
 During a leak with a retained core nothing enters, and the budget gains at most what left.
 -/
@@ -91,8 +94,9 @@ theorem admitEntrants_entered_le {state : BeaconState preset fork}
 
 The budget is the opening `core_entry_balance`, the churn and the stake that left the candidates.
 
-During a leak with a nonempty retained core nothing enters, and the kept balance gains at most
-what left. -/
+During a leak with a nonempty retained core nothing enters.
+
+The kept balance then gains at most what left. -/
 theorem updateCore_entered {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
