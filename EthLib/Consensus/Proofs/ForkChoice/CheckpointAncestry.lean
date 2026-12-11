@@ -746,8 +746,8 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {confi
       rw [← fieldA]
       simpa only [DirectSafety.Conflict, UInt64.min_def, ite_eq_left ordered] using paths
     exact .inr ⟨stateA, left, va, ⟨rootA, heldA⟩, fieldA.symm,
-      DirectSafety.Internal.accountable_safety_justified_terminal pre left right va vb parameters genesis
-        (PqUncrossed.refl _) (PqUncrossed.refl _) keys j (enough (.inl heldA) left)
+      DirectSafety.Internal.accountable_safety_justified_terminal pre left right va vb parameters
+        genesis (PqUncrossed.refl _) (PqUncrossed.refl _) keys j (enough (.inl heldA) left)
         (enough (.inr heldB) right) terminalA terminalB (.inr fieldB) (fieldA ▸ ordered) conflict⟩
 
 

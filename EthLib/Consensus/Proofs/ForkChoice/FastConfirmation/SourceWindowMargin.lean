@@ -3856,18 +3856,19 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (Â
     rw [Store.forkChoiceBalances_of_lt before _, unslashedActiveBalances_ok
       (AttestingSetHeld.of_lt before source _)]
     rfl
-  have result := (e.source_surplus_or_historical_evidence_with sync slots positive minLookahead maxLookahead
-    ring admitted half votes fits prompt windows anchored sound anchorSlot anchorBoundary
-    start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
-    firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
-    discountOk adversaryOk margin callerTime sourceReads reserve bounded roots unslashed ceiling
-    parameters genesis pre heldEarly enough
-    terminal rootCovers headDescends historicalBelow
-    callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers receiver
-    atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk receiverEpochOk
-    receiverNear receiverLastOk windowOk participantsOk exit absent
-    (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) (fun pq => (notPq pq).elim)
-    (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
+  have result := (e.source_surplus_or_historical_evidence_with sync slots positive minLookahead
+    maxLookahead ring admitted half votes fits prompt windows anchored sound anchorSlot
+    anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk
+    sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned
+    increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve bounded roots
+    unslashed ceiling parameters genesis pre heldEarly enough terminal rootCovers headDescends
+    historicalBelow callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers
+    receiver atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk
+    receiverEpochOk receiverNear receiverLastOk windowOk participantsOk exit absent
+    (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
+    (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)
+    (fun pq => (notPq pq).elim)
+    ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
   simp only [voters, Except.toOption, Option.getD_some, voterLossIn_of_lt before, Nat.mul_zero,
     Nat.add_zero] at result
   exact result

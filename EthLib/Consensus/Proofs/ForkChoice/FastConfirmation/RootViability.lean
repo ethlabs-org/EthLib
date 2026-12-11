@@ -2228,7 +2228,8 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
   swap
   · exact .inr (.inr (.inr crossEvidence))
   rcases (Execution.heldFinality_or_evidence pre anchorStore anchored sound anchorSlot
-      anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor).resolve_right keys with
+      anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor
+      ).resolve_right keys with
     heldReads | evidence
   · exact .inl (root_mem_filtered_of_reads sync slots positive registries admitted fits prompt votes
       windows fit ringWindow windowsRead params ring anchorStore sound anchorSlot

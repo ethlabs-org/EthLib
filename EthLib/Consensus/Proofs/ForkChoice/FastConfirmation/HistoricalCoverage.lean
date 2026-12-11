@@ -534,7 +534,8 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
         start anchorEpochOk bounded
         roots absent pinned signedAll quorumDrift unslashed terminal anchorGenesis parameters
         genesis heldEarly enough included caller callerUpToDate slotOk beginOk timeEq headOk
-        rollover inputs walked realized realizedHead startCovers holds T low high covers room).resolve_right keys with
+        rollover inputs walked realized realizedHead startCovers holds T low high covers room
+        ).resolve_right keys with
       viable | collision | held | cross
     · exact .inl viable
     · exact .inr (.inl collision)
@@ -791,7 +792,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
   rcases (e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot
       anchorBoundary
       slots bounded roots absent parameters genesis pre heldEarly enough terminal caller callerTime
-   ).resolve_right keys with family | evidence
+    ).resolve_right keys with family | evidence
   swap
   · exact .inr (.inr evidence)
   have callerHeld : ((e.world n).state u).blocks[root]? = some block :=
@@ -974,8 +975,8 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
             referenceUpToDate currentOk referenceSlotOk receiverLastOk finishOk
         have finality := receiverFinality_of_viable anchored start anchorSlot absent
           family receiver highK known tree route
-        have step := (e.isAncestor_getHead_of_historical_anchor_with sync slots positive minLookahead
-          maxLookahead ring (time := T)
+        have step := (e.isAncestor_getHead_of_historical_anchor_with sync slots positive
+          minLookahead maxLookahead ring (time := T)
           (fun v hv w hw i j hj => admitted v hv w hw i j (by omega))
           half (fun v hv s c d a dt b dl => votes v hv s c d a dt b (by omega)) fits
           (prompt.of_le high)
@@ -1236,7 +1237,8 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     (fun _ low high _ w receiver k nodes _ atTime upToDate _ tree =>
       (viable w receiver k nodes (atTime ▸ low) (atTime ▸ high) upToDate tree).imp_right
         fun inTree => ⟨inTree, epoch_le_max _⟩)
-    reads exits late).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
+    reads exits late
+    ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 
 /-- A guarded historical margin keeps the block on every honest head chain until the horizon.
 
@@ -1553,7 +1555,8 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     ((Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader anchorZero slots
         parameters ringWindow delay genesis pre
         roots absent heldEarly bounded enough terminal afterAnchor
-        byzantine).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide))))
+        byzantine
+        ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide))))
     reads exits late
 
 /-- The root of a checked call is viable at each time from the call, or an alternative holds.
@@ -1730,7 +1733,8 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     callerEpochOk historicalEpochOk near absent ringWindow
   rcases (e.rootHeld_of_honest_vote pre sync slots fits admitted prompt
       anchored sound anchorSlot anchorBoundary start bounded roots absent parameters genesis
-      heldEarly enough terminal caller beginOk timeEq callerTime known rootStored recency vote).resolve_right keys with
+      heldEarly enough terminal caller beginOk timeEq callerTime known rootStored recency vote
+      ).resolve_right keys with
     holds | collision | heldEvidence
   rotate_left
   · exact .inr (.inl collision)
