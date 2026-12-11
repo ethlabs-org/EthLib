@@ -1382,9 +1382,9 @@ open scoped Classical in
 
 The evidence is relative to the anchor.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sync : e.Synchronous Δ)
     (slots : 0 < config.SLOT_DURATION_MS)
     {first time : ℕ} (admitted : BlocksAdmitted e 0 Δ time)
@@ -1398,7 +1398,6 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
     (parameters : DirectSafety.Parameters preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (early : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
       ∀ next ∈ config.nextFork fork, ∀ (root : Root) (state : BeaconState preset fork),
       ((e.world k).state w).blockStates[root]? = some state →
@@ -1469,7 +1468,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
             ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
               assignment.committee v slot = some committeeIndex})
     (headOk : ((e.world k).state w).getHead config = .ok head) :
-    (((e.world k).state w).isAncestor head ⟨root, .pending⟩ = .ok true ∨
+    ((((e.world k).state w).isAncestor head ⟨root, .pending⟩ = .ok true ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ time ∧ (e.world m).time ≤ time ∧
       ∃ root collision, Store.findBlockCollision ((e.world n).state u)
         ((e.world m).state v) [root] = some collision) ∨
@@ -1494,7 +1493,12 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
         --
         -- With enough churn since the anchor, the evidence holds with no accountable key.
         DirectSafety.AccountableOrHashEvidence pre left right
-          ((e.world k).state w).justifiedCheckpoint.epoch.toNat := by
+          ((e.world k).state w).justifiedCheckpoint.epoch.toNat) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   classical
   obtain ⟨anchorNonzero, bounded⟩ := duty_prefix_bounds anchored start sound slots anchorSlot
     inHorizon nonzero receiver atTime

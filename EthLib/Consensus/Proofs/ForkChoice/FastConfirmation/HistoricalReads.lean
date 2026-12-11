@@ -58,9 +58,9 @@ That evidence is relative to the anchor, and its drift counts from the anchor.
 
 With enough churn since the anchor, it holds with no accountable key.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -73,16 +73,20 @@ public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store 
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last)
     {u : ValidatorIndex} (honest : u ∈ J) {n : Nat} (inTime : (e.world n).time ≤ last) :
-    (∀ w ∈ J, ∀ i k, i ≤ k → (e.world k).time ≤ last →
+    ((∀ w ∈ J, ∀ i k, i ≤ k → (e.world k).time ≤ last →
       ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
         ((e.world i).state w).finalizedCheckpoint.epoch =
           .ok ((e.world i).state w).finalizedCheckpoint.root) ∨
-    HistoricalDirectSafetyEvidence (e := e) pre last := by
+    HistoricalDirectSafetyEvidence (e := e) pre last) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   rcases e.finalized_prefix_or_accountable anchorStore anchored parameters genesis pre
       anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honest inTime)
       absent
@@ -95,9 +99,9 @@ public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store 
 
 /-- Honest justified checkpoints agree at each epoch up to the horizon, or evidence holds.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -107,11 +111,10 @@ public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store pr
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
-    SelectedCheckpointsAgree (e := e) horizon last ∨
+    (SelectedCheckpointsAgree (e := e) horizon last ∨
       -- Otherwise two honest stores hold different justified checkpoints of one epoch.
       --
       -- Runs from the anchor to held states of both have views that hold the two checkpoints.
@@ -119,7 +122,12 @@ public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store pr
       -- That evidence is relative to the anchor, and its drift counts from the anchor.
       --
       -- With enough churn since the anchor, it holds with no accountable key.
-      CrossStoreJustifiedEvidence (e := e) pre last := by
+      CrossStoreJustifiedEvidence (e := e) pre last) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   classical
   by_cases agree : SelectedCheckpointsAgree (e := e) horizon last
   · exact .inl agree
@@ -137,13 +145,12 @@ public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store pr
 
 /-- A held state's justified checkpoint reads every honest finalized checkpoint up to its epoch.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
     {horizon : Epoch} {last : Nat} {g : ForkedBeaconState preset}
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -161,7 +168,7 @@ public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
     -- The finalized checkpoint is that of an honest store at an event by the time.
     --
     -- That store is the same one or another.
-    (∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last → (e.world j).time ≤ last →
+    ((∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last → (e.world j).time ≤ last →
       ∀ (r : Root) (st : BeaconState preset fork),
       ((e.world j).state b).blockStates[r]? = some st →
       -- The held state's realized justified checkpoint is after the anchor epoch.
@@ -175,7 +182,12 @@ public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
     -- That evidence is relative to the anchor, and its drift counts from the anchor.
     --
     -- With enough churn since the anchor, it holds with no accountable key.
-    HeldStateFinalityEvidence (e := e) pre last := by
+    HeldStateFinalityEvidence (e := e) pre last) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   classical
   by_cases family : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last →
       (e.world j).time ≤ last →
@@ -215,9 +227,9 @@ public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
 
 That chain is of the realized or the unrealized justified checkpoint.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
@@ -230,12 +242,11 @@ public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset f
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
     -- The two stores may be the same or different, at any events by the time.
-    (∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last → (e.world j).time ≤ last →
+    ((∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last → (e.world j).time ≤ last →
       ∀ second : Checkpoint, (second = ((e.world j).state b).justifiedCheckpoint ∨
         second = ((e.world j).state b).unrealizedJustifiedCheckpoint) →
       ((e.world i).state a).finalizedCheckpoint.epoch ≤ second.epoch →
@@ -249,7 +260,12 @@ public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset f
     -- That evidence is relative to the anchor, and its drift counts from the anchor.
     --
     -- With enough churn since the anchor, it holds with no accountable key.
-    CrossStoreDirectSafetyEvidence (e := e) pre last := by
+    CrossStoreDirectSafetyEvidence (e := e) pre last) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   classical
   by_cases family : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last →
       (e.world j).time ≤ last →
@@ -619,8 +635,8 @@ public theorem Execution.finalized_ancestor_of_heads_or_evidence
   rcases e.blocksAgree_or_collision last with agree | collision
   swap
   · exact .inr (.inl collision)
-  rcases e.crossStoreFinality_or_evidence anchored start anchorSlot boundary slots bounded roots
-      absent parameters genesis pre keys early enough terminal with crossFinal | direct
+  rcases (e.crossStoreFinality_or_evidence anchored start anchorSlot boundary slots bounded roots
+      absent parameters genesis pre early enough terminal).resolve_right keys with crossFinal | direct
   swap
   · exact .inr (.inr direct)
   exact .inl (e.finalized_ancestor_of_heads sync slots positive window admitted fits anchored sound

@@ -3144,9 +3144,9 @@ The receiver's justified block may instead descend from the block.
 
 Bounded honest stores may instead collide, or historical direct-safety evidence holds.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePred (· ∈ J)]
     {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
@@ -3206,7 +3206,6 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -3257,7 +3256,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     -- an open premise, whose route is the run-level epoch totality (r943, r955).
     (callerAdvances : .pq ≤ fork →
       ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast) :
-    ((e.world k).state w).isAncestor
+    (((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       (∃ receiverMaximum sourceMaximum sourceScore,
         ((e.world k).state w).computeCommitteeWeightBetweenSlots config receiverHead.root state
@@ -3283,7 +3282,12 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
           -- The stake of those in its window is charged (`voterLossIn_le_windowTurnover`,
           -- `voterLossIn_le_voterLossBound`).
           2 * voterLossIn ((e.world n).state u) ((e.world k).state w) config source window) ∨
-      HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
+      HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   classical
   set callerStore := (e.world n).state u
   set receiverStore := (e.world k).state w
@@ -3294,9 +3298,9 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     rw [anchorSlot]
     exact pre.pqForkEpoch_le genesis pq
   -- The finalized prefixes form one family, or the runs from the anchor give evidence.
-  rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
-      slots bounded roots absent parameters genesis pre keys heldEarly enough terminal caller
-      callerTime with family | evidence
+  rcases (e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
+      slots bounded roots absent parameters genesis pre heldEarly enough terminal caller
+      callerTime).resolve_right keys with family | evidence
   swap
   · exact .inr (.inr (.inr evidence))
   -- Bounded honest stores agree on blocks, or two of them collide.
@@ -3852,18 +3856,18 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     rw [Store.forkChoiceBalances_of_lt before _, unslashedActiveBalances_ok
       (AttestingSetHeld.of_lt before source _)]
     rfl
-  have result := e.source_surplus_or_historical_evidence_with sync slots positive minLookahead maxLookahead
+  have result := (e.source_surplus_or_historical_evidence_with sync slots positive minLookahead maxLookahead
     ring admitted half votes fits prompt windows anchored sound anchorSlot anchorBoundary
     start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
     discountOk adversaryOk margin callerTime sourceReads reserve bounded roots unslashed ceiling
-    parameters genesis pre (.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) heldEarly enough
+    parameters genesis pre heldEarly enough
     terminal rootCovers headDescends historicalBelow
     callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers receiver
     atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk receiverEpochOk
     receiverNear receiverLastOk windowOk participantsOk exit absent
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas)) (fun pq => (notPq pq).elim)
-    (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)
+    (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim) (fun pq => (notPq pq).elim)).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
   simp only [voters, Except.toOption, Option.getD_some, voterLossIn_of_lt before, Nat.mul_zero,
     Nat.add_zero] at result
   exact result

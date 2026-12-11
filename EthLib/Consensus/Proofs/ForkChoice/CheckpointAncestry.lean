@@ -368,7 +368,7 @@ Such a run gives one key to two validators only through a collision of legacy ke
 It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
 
 Such a pair would be a collision of SHAKE256. -/
-theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Config}
+theorem Store.ForwardReachableWith.Internal.pubkeysDistinct_of_blockState {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
     {g : ForkedBeaconState preset}
@@ -449,7 +449,7 @@ theorem stake_justificationKeys_eq {fork : Fork} {state : BeaconState preset for
 It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
 
 Such a pair would be a collision of SHAKE256. -/
-theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
+theorem Store.ForwardReachableWith.Internal.countedRun_enoughStake {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
     {g : ForkedBeaconState preset} {high : Nat}
@@ -1580,9 +1580,9 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
 
 /-- Justified checkpoints of one epoch agree at honest nodes, or two held states give evidence.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}

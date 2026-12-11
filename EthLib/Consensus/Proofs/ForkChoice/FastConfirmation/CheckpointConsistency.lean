@@ -807,9 +807,9 @@ The checkpoint is of the call's epoch or earlier.
 
 Otherwise two honest stores collide on a block, or hold conflicting justified checkpoints.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {Δ time T : ℕ}
     {anchorEpoch horizon : Epoch} {margin : ℕ} {g : ForkedBeaconState preset}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -826,7 +826,6 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (absent : AnchorParentAbsent (e := e) time) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
-    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -854,16 +853,21 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
       ((e.world k).state w))
     (hdOk : ((e.world k).state w).getHead config = .ok hd)
     (early : ((e.world k).state w).justifiedCheckpoint.epoch ≤ callerEpoch) :
-    (((e.world k).state w).isAncestor
+    ((((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
       ((e.world k).state w).isAncestor ⟨root, .pending⟩
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ = .ok true) ∨
-      HonestCollision (e := e) time ∨ CrossStoreJustifiedEvidence (e := e) pre time := by
+      HonestCollision (e := e) time ∨ CrossStoreJustifiedEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   rcases e.blocksAgree_or_collision time with agree | collision
   swap
   · exact .inr (.inl collision)
-  rcases e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre keys heldEarly enough terminal with selected | evidence
+  rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
+      genesis pre heldEarly enough terminal).resolve_right keys with selected | evidence
   swap
   · exact .inr (.inr evidence)
   exact .inl (justified_comparable_of_pin anchored sound anchorSlot anchorBoundary start
@@ -944,19 +948,24 @@ Its target's epoch is after the anchor's justified epoch.
 
 It assumes origin coverage, the reserved count, the pin and held states before the next fork.
 
-It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Such a pair would be a collision of SHAKE256. -/
+That would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
-    (keys : NoLegacyKeyCollision pre) (early : HeldStatesBeforeUpgrade (e := e) time)
+    (early : HeldStatesBeforeUpgrade (e := e) time)
     (pins : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch margin 0 time) :
-    ((e.world k).state w).justifiedCheckpoint = target ∨ HonestCollision (e := e) time ∨
-      CrossStoreJustifiedEvidence (e := e) pre time := by
+    (((e.world k).state w).justifiedCheckpoint = target ∨ HonestCollision (e := e) time ∨
+      CrossStoreJustifiedEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   rcases e.blocksAgree_or_collision time with agree | collision
   swap
   · exact .inr (.inl collision)
-  rcases e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre keys early enough terminal with selected | evidence
+  rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
+      genesis pre early enough terminal).resolve_right keys with selected | evidence
   swap
   · exact .inr (.inr evidence)
   left
