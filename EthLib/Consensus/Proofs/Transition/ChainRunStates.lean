@@ -1,9 +1,9 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Trace
-public import EthLib.Consensus.Proofs.Transition.TargetVotes
-public import EthLib.Consensus.Proofs.Transition.TargetUpgrades
-public import EthLib.Consensus.Proofs.Transition.PayloadInputs
+import EthLib.Consensus.Proofs.Transition.TargetVotes
+import EthLib.Consensus.Proofs.Transition.TargetUpgrades
+import EthLib.Consensus.Proofs.Transition.PayloadInputs
 
 /-!
 # Proofs: the states of a chain between two states of a run
@@ -58,26 +58,9 @@ theorem ChainStep.slot_or_header {u w : ForkedBeaconState preset}
   cases step with
   | slot ok => exact .inl ok
   | block engine signed validateResult ok =>
+    obtain ⟨slot, free, spent⟩ := applySignedBlock_spends_slot ok
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    have processed := blockRun.processedOk
-    obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot processed
-    obtain ⟨_, _, kept⟩ := latestBlockHeader_processBlock processed
-    have slot := (frame_processBlock processed).slot
-    exact .inr ⟨slot, processBlock_stateRoots processed, atSlot ▸ newer,
-      by rw [kept, slot]; exact atSlot⟩
-
-/-- The slot never falls along a chain. -/
-theorem slot_le_of_chainSteps {u w : ForkedBeaconState preset}
-    (steps : Relation.ReflTransGen (ChainStep config checks) u w) :
-    u.state.slot.toNat ≤ w.state.slot.toNat := by
-  induction steps with
-  | refl => exact Nat.le_refl _
-  | tail _ step before =>
-    rcases step.slot_or_header with ok | ⟨slot, -⟩
-    · have := (advanceSlotAcross_stateRoots ok).1
-      omega
-    · rw [slot]
-      exact before
+    exact .inr ⟨slot, processBlock_stateRoots blockRun.processedOk, free, spent⟩
 
 /-- A slot takes at most one block: a step after a block at the same slot is a slot step. -/
 theorem ChainStep.slot_of_block {u v w : ForkedBeaconState preset}
