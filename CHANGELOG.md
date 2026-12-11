@@ -3336,6 +3336,21 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, six public theorems of the KZG proofs are removed.
+  Each one restated an existing theorem under a second name.
+  The existing theorem takes the same explicit arguments and proves the same equation.
+  A caller of a removed name calls its replacement.
+  For `_commitmentIndex_oob` and `_cellIndex_oob`, the replacement declares the implicit argument `index` before the size hypotheses.
+  The removed theorem declared it after them and before `found`.
+  A caller that passes one of those two as `@name` with positional arguments must put `index` before the size hypotheses.
+  A caller that passes only the explicit arguments is unaffected.
+  - `Kzg.computeVerifyCellKzgProofBatchChallenge_mismatch_cellIndices` (`Cryptography/Proofs/Kzg/Cells.lean`) becomes `Kzg.verifyCellKzgProofBatchImpl_cellIndices_mismatch`.
+  - `Kzg.computeVerifyCellKzgProofBatchChallenge_mismatch_cosetsEvals` (`Cryptography/Proofs/Kzg/Cells.lean`) becomes `Kzg.verifyCellKzgProofBatchImpl_cosetsEvals_mismatch`.
+  - `Kzg.computeVerifyCellKzgProofBatchChallenge_mismatch_proofs` (`Cryptography/Proofs/Kzg/Cells.lean`) becomes `Kzg.verifyCellKzgProofBatchImpl_proofs_mismatch`.
+  - `Kzg.computeVerifyCellKzgProofBatchChallenge_commitmentIndex_oob` (`Cryptography/Proofs/Kzg/Cells.lean`) becomes `Kzg.verifyCellKzgProofBatchImpl_commitmentIndexOutOfBounds`.
+  - `Kzg.computeVerifyCellKzgProofBatchChallenge_cellIndex_oob` (`Cryptography/Proofs/Kzg/Cells.lean`) becomes `Kzg.verifyCellKzgProofBatch_cellIndexOutOfBounds`.
+  - `Kzg.evalPoly_addPolynomialcoeff` (`Cryptography/Proofs/Kzg/Polynomials.lean`) becomes `Kzg.evalCoeffPoly_addPolynomialcoeff`.
+
 - In Lean, the specification reads list prefixes and suffixes with the core functions `List.isPrefixOf?` and `List.isSuffixOf?`, so each reader has one implementation ([#6071](https://github.com/ethereum/EthLib/pull/6071)).
   The core functions take the prefix or the suffix first, as the removed readers did, and test elements with `BEq`.
   Each element type at the call sites is `Char`, whose `BEq` is its decidable equality, so every parser returns the same results.
