@@ -3373,21 +3373,29 @@ private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
   obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
   obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
   have buildersSame := coverage_fold_keeps (fun _ _ _ action => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders action
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders action
     rfl) buildersOk
   have exitsSame := coverage_fold_keeps (fun _ _ _ action => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders action
     rfl) exitsOk
   rw [← buildersSame, ← exitsSame]
   split at step
-  · -- From PQ the preregistrations write only their list, and the exit requests by registered
-    -- key only start exits.
+  · -- From PQ the preregistrations of validators and of builders write only their lists.
+    --
+    -- The exit requests by registered key only start exits.
     rename_i pq
     obtain ⟨preregistered, preregisteredOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨builderPreregistered, builderPreregisteredOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨requested, requestsOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
     simp only [pure, Except.pure, Except.ok.injEq] at step
     subst step
+    have builderPreregisteredSame := coverage_fold_keeps
+      (action := fun (a : BeaconState preset fork) x => processBuilderPreregistrationRequest a pq x)
+      (fun _ _ _ action => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq action
+        rfl)
+      (by simpa only [← Array.foldlM_toList] using builderPreregisteredOk)
     have preregisteredSame := coverage_fold_keeps
       (action := fun a x => processValidatorPreregistrationRequest a pq x)
       (fun _ _ _ action => by
@@ -3407,7 +3415,7 @@ private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
         · rfl
         · exact coverage_exit exited)
       (by simpa only [← Array.foldlM_toList] using requestsOk)
-    exact requestsSame.trans preregisteredSame
+    exact requestsSame.trans (builderPreregisteredSame.trans preregisteredSame)
   · -- Before PQ the registration requests write only the registrations.
     obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
