@@ -730,6 +730,31 @@ theorem balanceDrift_late {f : Fork} {s t : BeaconState preset f}
     have kept := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
     exact ⟨kept.1, kept.2.1⟩
 
+/-- The attesting-set update and the stages after it keep the validators.
+
+So an update input has the validators of the end of its slot. -/
+theorem processEpoch_validators_of_attestingSetUpdate {fork : Fork}
+    {cached epoched update next : BeaconState preset fork}
+    (epochOk : processEpoch config checks cached = .ok epoched)
+    (trace : EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .attestingSetUpdate) cached update)
+    (action : EpochStage.action config checks .attestingSetUpdate update = .ok next) :
+    epoched.validators = update.validators := by
+  obtain ⟨before, next', head, step, tail⟩ := processEpoch_cut .attestingSetUpdate epochOk
+  obtain rfl : before = update := Except.ok.inj
+    ((EpochTrace.run_ok_iff.mpr head).symm.trans (EpochTrace.run_ok_iff.mpr trace))
+  obtain rfl := Except.ok.inj (step.symm.trans action)
+  have kept := EpochTrace.transport
+    (R := fun a b : BeaconState preset fork => b.validators = a.validators)
+    (fun _ => rfl) (fun one two => two.trans one) (fun k member a b computed => by
+      have edge := EpochStage.action_cases.mp computed
+      cases k
+      case rewards | registry | slashings | pendingDeposits | pendingConsolidations
+        | effectiveBalances => exact absurd member (by decide)
+      all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1)
+    (EpochTrace.cons action tail)
+  exact kept
+
 /-! ## The bands of hysteresis at the start of an epoch -/
 
 section Epochs

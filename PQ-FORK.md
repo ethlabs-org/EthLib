@@ -119,6 +119,16 @@ Both proofs read the laws from their `RingWindow` argument.
 The PQ source read needs no window stake ceiling: four sets at the PQ cap fit in 64 bits for mainnet and minimal (r984).
 The pre-PQ source read still takes `CheckpointStakeCeiling` from the call context.
 
+## The core rise cap rests on two run assumptions
+
+**From PQ, `RunKeyRiseUpTo.of_gaps_credits` (DirectSafety/CoreRiseCredits) gives each core key's effective-balance rise cap as `gapOf v + creditOf v`. It takes two assumptions on the runs from the source; neither is proved** (§4c stage 2b, #14/7604703222).
+Both read only the keys of a core that the later state reads (`CoreKeyAt`), and both hold vacuously before PQ.
+- `RunKeyGapUpTo source high gapOf`: take a state on a run from the source, followed by a run to a state at an epoch at most `high + 1`. At it, each such core key has a balance at most `gapOf v` above its effective balance. The intended instance is the upward hysteresis band, 1.25 ETH on mainnet, plus the credits of one epoch. That instance is an assumption: it can fail when a key's balance exceeds its cap, since `UpdateHysteresisAt` bounds the gap only below the cap. Open; owner lane D.
+- `RunKeyCreditUpTo source high creditOf`: over every run between such states, the replayed balance events credit each such key at most `creditOf v`. The intended instance sums the per-key rows for rewards, top-up deposits and consolidation inflow. Open; owner lane D.
+
+The proof is `Run.effective_rise_le_events` (IntervalFunding): along a run from a state reached from genesis, at every fork, a key's effective balance rises by at most its balance above its effective balance at the start plus its replayed credits.
+From an update input the rise is the rise from the end of its slot, because the attesting-set update and the stages after it keep the validators (`processEpoch_validators_of_attestingSetUpdate`, EffectiveKept).
+
 ## WIP mirror of the core and orbit ring
 
 fa80959a1 replaces the top-N attester records with an attesting set per epoch: a core of `CORE_SIZE = 6144` and an orbit of `ORBIT_SIZE = 2048`, drawn uniformly from the other candidates.

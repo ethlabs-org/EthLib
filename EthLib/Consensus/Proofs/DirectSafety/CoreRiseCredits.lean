@@ -17,6 +17,9 @@ Both caps read only the keys of a core that the later state reads, as `RunKeyRis
 
 From an update input the rise is the rise from the end of its slot. The attesting-set update and
 the stages after it keep the validators (`processEpoch_validators_of_attestingSetUpdate`).
+
+These are derived facts, not protocol rules. The stage order is `process_epoch` of the PQ
+consensus spec, which `processEpochAltair` and `EpochStage.epochStages` follow.
 -/
 
 @[expose] public section
@@ -29,8 +32,9 @@ variable {preset : Preset} {fork : Fork}
 
 /-- An assumption on the runs from a source: the gap of a core key is at most its `gapOf`.
 
-At a state on a run from the source, before a later state that a run reaches by `high + 1`, a key
-of a core that the later state reads has a balance at most `gapOf` above its effective balance.
+At a state on a run from the source, followed by a run to a later state at an epoch at most
+`high + 1`, a key of a core that the later state reads has a balance at most `gapOf` above its
+effective balance.
 -/
 def RunKeyGapUpTo (config : Config) (checks : SignatureChecks)
     (source : BeaconState preset fork) (high : ℕ) (gapOf : ValidatorIndex → ℕ) : Prop :=
@@ -56,48 +60,9 @@ def RunKeyCreditUpTo (config : Config) (checks : SignatureChecks)
       ∀ v, CoreKeyAt later v →
         (events.map fun e => coverageDelta false e.before e.after v.toNat).sum ≤ creditOf v
 
-/-- The effective balance that the core reads is the one at the registry position. -/
-theorem effectiveBalanceNat_eq_effectiveAt (state : BeaconState preset fork)
-    (v : ValidatorIndex) : effectiveBalanceNat state v = effectiveAt ⟨fork, state⟩ v.toNat :=
-  effectiveBalanceNat_eq_balanceAt state v
+/-- No fork follows PQ, so no upgrade is due at PQ.
 
-/-- A trace of epoch stages from a state ends at one state. -/
-theorem _root_.EthLib.Consensus.EpochTrace.unique {σ ε : Type}
-    {action : EpochStage → σ → Except ε σ} {ks : List EpochStage} {s t t' : σ}
-    (one : EpochTrace action ks s t) (two : EpochTrace action ks s t') : t = t' := by
-  induction one generalizing t' with
-  | nil => cases two; rfl
-  | cons first _ ih =>
-    cases two with
-    | cons first' rest' =>
-      cases Except.ok.inj (first.symm.trans first')
-      exact ih rest'
-
-/-- The attesting-set update and the stages after it keep the validators.
-
-So an update input has the validators of the end of its slot. -/
-theorem processEpoch_validators_of_attestingSetUpdate {config : Config} {checks : SignatureChecks}
-    {cached epoched update next : BeaconState preset fork}
-    (epochOk : processEpoch config checks cached = .ok epoched)
-    (trace : EpochTrace (EpochStage.action config checks)
-      (EpochStage.stagesBefore .attestingSetUpdate) cached update)
-    (action : EpochStage.action config checks .attestingSetUpdate update = .ok next) :
-    epoched.validators = update.validators := by
-  obtain ⟨before, next', head, step, tail⟩ := processEpoch_cut .attestingSetUpdate epochOk
-  obtain rfl := head.unique trace
-  obtain rfl := Except.ok.inj (step.symm.trans action)
-  have kept := EpochTrace.transport
-    (R := fun a b : BeaconState preset fork => b.validators = a.validators)
-    (fun _ => rfl) (fun one two => two.trans one) (fun k member a b computed => by
-      have edge := EpochStage.action_cases.mp computed
-      cases k
-      case rewards | registry | slashings | pendingDeposits | pendingConsolidations
-        | effectiveBalances => exact absurd member (by decide)
-      all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1)
-    (EpochTrace.cons action tail)
-  exact kept
-
-/-- No fork follows PQ, so no upgrade is due at PQ. -/
+A copy of the private `upgradeDue_of_pq` in ConsolidationMono, until that one is public. -/
 private theorem upgradeDue_of_pq {config : Config} {x : ForkedBeaconState preset}
     (pq : .pq ≤ x.fork) : upgradeDue config x = false := by
   obtain ⟨fork, s⟩ := x
@@ -124,7 +89,8 @@ private theorem rise_le_gap_credit {config : Config} {checks : SignatureChecks}
     within replayed v.toNat
   have gap := gaps start later ⟨reached⟩ ⟨run⟩ within v core
   have credit := credits start later ⟨reached⟩ run events within replayed v core
-  rw [effectiveBalanceNat_eq_effectiveAt, effectiveBalanceNat_eq_effectiveAt]
+  rw [effectiveBalanceNat_eq_balanceAt, effectiveBalanceNat_eq_balanceAt]
+  change effectiveAt ⟨fork, later⟩ v.toNat - effectiveAt ⟨fork, start⟩ v.toNat ≤ _
   omega
 
 /-- Caps on the gaps and the credits of core keys give the per-key rise cap.
