@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.AttestingSetUpdate
 
 /-!
-# Proofs: from PQ, the epoch draws need `SLOTS_PER_EPOCH` candidates
+# Proofs: from PQ, `SLOTS_PER_EPOCH` candidates give each epoch draw a list
 
 The draw premise `EpochDrawsEnd` splits into the count of candidates (`CandidatesFill`).
 
@@ -28,9 +28,15 @@ A PQ epoch transition fails without a candidate (`pqProposerCandidates_nonempty_
 --
 -- A draw from an empty list throws `noCandidates`.
 --
--- So the proposer draw needs a candidate, and the payload draws need `SLOTS_PER_EPOCH`.
+-- One candidate gives the proposer draw a list.
 --
--- With that many, whether a draw ends depends on the hashes only, which a run assumes (`DrawsEnd`).
+-- `SLOTS_PER_EPOCH` give each payload draw one, under the lookahead and orbit bounds.
+--
+-- Neither makes a draw end.
+--
+-- That still reads the seeds, the balances and, at a sync period, the keys.
+--
+-- A run assumes that the draws end (`DrawsEnd`).
 
 @[expose] public section
 
@@ -233,7 +239,7 @@ def CandidatesFill (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
 
 /-- The proposer draws of an epoch end once their list of candidates is not empty.
 
-Whether a draw ends then depends on the hashes only, as for `ProposersDrawEnd`. -/
+The draws still read the seeds and the candidates' effective balances. -/
 def ProposersDrawEndOfCandidates (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
   ∀ seed, getSeed state epoch DOMAIN_BEACON_PROPOSER = .ok seed →
     ∀ slot, computeEpochAtSlot preset slot = epoch →
@@ -242,7 +248,7 @@ def ProposersDrawEndOfCandidates (state : BeaconState preset fork) (epoch : Epoc
 
 /-- The payload timeliness draws of an epoch end once the members of their slot are not empty.
 
-Whether a draw ends then depends on the hashes only, as for `PtcDrawsEnd`. -/
+The draws still read the seeds and the members' effective balances. -/
 def PtcDrawsEndOfMembers (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
   ∀ seed, getSeed state epoch DOMAIN_PTC_ATTESTER = .ok seed →
     ∀ slot, computeEpochAtSlot preset slot = epoch → ∀ members,
@@ -253,11 +259,9 @@ def PtcDrawsEndOfMembers (state : BeaconState preset fork) (epoch : Epoch) : Pro
 
 /-- The draws of an epoch transition end once their lists are not empty.
 
-It is the part of `EpochDrawsEnd` that depends on the hashes only.
-
 Before PQ it is `EpochDrawsEnd` itself.
 
-From PQ it keeps the key check, and asks the draws only for lists that are not empty. -/
+From PQ it keeps the key check, and asks each draw only for a list with entries. -/
 structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- Before PQ, the draws end, as `EpochDrawsEnd` states. -/

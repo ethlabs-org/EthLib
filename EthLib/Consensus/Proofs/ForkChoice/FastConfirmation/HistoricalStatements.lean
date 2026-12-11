@@ -714,23 +714,27 @@ def HeldTerminalStakeFloor (horizon : Epoch) (last : Nat) : Prop :=
 
 /-- From PQ, each epoch end reached from a held honest state has `SLOTS_PER_EPOCH` candidates.
 
-The epoch ends are those that processing slots reaches, up to one epoch past the horizon.
+The epoch ends are those that processing slots reaches, in epochs before the horizon.
 
 The candidates are those of the epoch that the transition at that end draws.
 
-A liveness assumption on the registry: the chain halts when its candidates leave. -/
--- With no candidate the proposer draw throws (`pqProposerCandidates_nonempty_of_processEpoch`).
+A liveness assumption on the registry. -/
+-- One candidate is enough for the proposer draw to have a list.
 --
--- With fewer than `SLOTS_PER_EPOCH`, some slot of the drawn epoch has an empty committee.
+-- `SLOTS_PER_EPOCH` are enough for each payload timeliness draw to have one.
 --
--- Its payload timeliness draw then throws.
+-- That needs the lookahead and orbit bounds of `EpochDrawsEnd.of_candidates`.
+--
+-- Neither makes the draws end; `EpochDrawsEndOfCandidates` states the rest.
+--
+-- Without a candidate the epoch transition fails (`pqProposerCandidates_nonempty_of_processEpoch`).
 def HeldCandidatesFloor (horizon : Epoch) (last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, (e.world k).time ≤ last → ∀ (root : Root) (state : BeaconState preset fork),
     ((e.world k).state w).blockStates[root]? = some state →
     ∀ reached : BeaconState preset fork,
       (reached = state ∨ ∃ slot, processSlots config .bls state slot = .ok reached) →
       (reached.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      (getCurrentEpoch reached).toNat ≤ horizon.toNat + 1 →
+      (getCurrentEpoch reached).toNat < horizon.toNat →
       ∀ (pq : .pq ≤ fork) (candidates : Array ValidatorIndex),
         pqProposerCandidates reached pq
             (getCurrentEpoch reached + preset.MIN_SEED_LOOKAHEAD + 1) = .ok candidates →
