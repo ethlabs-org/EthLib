@@ -2081,11 +2081,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   have drift := (Execution.windowMarginDriftNear_of_runDriftReserve ctx.anchored ctx.start
     ctx.anchorSlot ctx.sound ctx.slots ctx.positive (by have := ctx.parameters.roots; omega)
     ctx.roots ctx.unslashed ctx.bounded forkWindow ctx.caller nBound sourceOk onChain
-    runReserve (fun _ w hw k _ _ read => by
-      have reachable := e.reachable (fun a ha => (ctx.start a ha) ▸ Store.Reachable.anchor ctx.anchored) k w hw
-      exact reachable.forkChoiceBalances_of_checkpointState ctx.ringWindow (fun pq =>
-          pre.ringHolds (ctx.ringWindow pq).1 (ctx.ringWindow pq).2
-            (.of_lt (by rw [ctx.genesis.phase0]; decide) _ _)) read)).resolve_right collision
+    runReserve).resolve_right collision
   have within := source_within ctx nBound sourceOk parentOk onChain.1
   have noCollision := fun h => collision (collisionAt h)
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp ctx.long
