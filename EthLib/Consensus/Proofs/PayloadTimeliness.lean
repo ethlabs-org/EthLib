@@ -339,17 +339,17 @@ The two sides fail with the same error too. -/
 theorem processPtcWindow_eq (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
     processPtcWindow state gloas = (do
       let nextEpoch ← liftArith do
-        addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+        let next ← addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+        discard <| addChecked (← computeStartSlotAtEpoch preset next) preset.SLOTS_PER_EPOCH
+        return next
       let fresh ← (Vector.range preset.SLOTS_PER_EPOCH.toNat).mapM fun offset => do
         computePtc state (← ptcWindowSlot preset nextEpoch offset)
       return { state with
         ptcWindow := fun _ => (state.ptcWindow gloas).shift fresh
           (Nat.le_mul_of_pos_left _ (Nat.succ_pos _)) }) := by
   unfold processPtcWindow
+  refine congrArg (liftArith _ >>= ·) (funext fun nextEpoch => ?_)
   simp only [bind, Except.bind]
-  split
-  · rfl
-  rename_i nextEpoch _
   rw [vector_mapM_congr (g := fun offset => do
       computePtc state (← ptcWindowSlot preset nextEpoch offset))]
   · rfl
@@ -389,7 +389,8 @@ theorem processPtcWindow_spec {state after : BeaconState preset fork}
   rw [processPtcWindow_eq] at computed
   simp only [bind_ok_iff, liftArith, mapError_ok_iff, addChecked_ok_iff,
     pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨nextEpoch, ⟨lookahead, ⟨_, first⟩, _, second⟩, fresh, freshOk, rfl⟩ := computed
+  obtain ⟨_, ⟨lookahead, ⟨_, first⟩, nextEpoch, ⟨_, second⟩, _, _, _, _, rfl⟩, fresh, freshOk,
+    rfl⟩ := computed
   have one : (1 : UInt64).toNat = 1 := rfl
   refine ⟨fun position kept => ?_, nextEpoch, by omega, fun position inRange last => ?_⟩
   · show (RootedVector.shift _ fresh _).elements[position] = _
@@ -410,6 +411,94 @@ theorem processPtcWindow_spec {state after : BeaconState preset fork}
     rw [RootedVector.elements_shift, RootedVector.getElem_shiftElements _ _ _ _ inRange,
       dite_eq_right (by omega)]
     exact ptc
+
+/-- Moving the window fails with an overflow when the slot after the drawn epoch is `2^64` or more.
+
+That slot is `(e + MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH` for the current epoch `e`. -/
+theorem processPtcWindow_eq_error_of_end {state : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork}
+    (slotEnd : 2 ^ 64 ≤ ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
+      preset.SLOTS_PER_EPOCH.toNat) :
+    processPtcWindow state gloas = .error (.arith .overflow) := by
+  -- The spec fills the new epoch with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
+  --
+  -- It computes that end in 64 bits, so the last slot `2^64 - 1` is refused as every later one.
+  have one : (1 : UInt64).toNat = 1 := rfl
+  -- A sum or a product of `2^64` or more is an overflow.
+  have addOverflow : ∀ a b : UInt64, ¬ a.toNat + b.toNat < 2 ^ 64 →
+      addChecked a b = .error .overflow := fun a b not => by simp [addChecked, not]
+  have mulOverflow : ∀ a b : UInt64, ¬ a.toNat * b.toNat < 2 ^ 64 →
+      mulChecked a b = .error .overflow := fun a b not => by simp [mulChecked, not]
+  have overflow : (liftArith (do
+      let next ← addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+      discard <| addChecked (← computeStartSlotAtEpoch preset next) preset.SLOTS_PER_EPOCH
+      return next) : Except AccessorError Epoch) = .error (.arith .overflow) := by
+    -- Each step either overflows, or has the sum or the product on `Nat` as its value.
+    by_cases firstFits : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64
+    · have first := toNat_add_of_lt firstFits
+      by_cases secondFits : (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD).toNat + 1 < 2 ^ 64
+      · have second := toNat_add_of_lt (a := getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD)
+          (b := 1) (by rw [one]; exact secondFits)
+        have nextNat : (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1).toNat =
+            (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 := by
+          rw [second, first, one]
+        have endNat : ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
+            preset.SLOTS_PER_EPOCH.toNat =
+            ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+              preset.SLOTS_PER_EPOCH.toNat + preset.SLOTS_PER_EPOCH.toNat := by
+          rw [show (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2 =
+            ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) + 1 from rfl,
+            Nat.add_mul, Nat.one_mul]
+        by_cases mulFits : (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1).toNat *
+            preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+        · have startNat := UInt64.toNat_mul
+            (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) preset.SLOTS_PER_EPOCH
+          rw [Nat.mod_eq_of_lt mulFits, nextNat] at startNat
+          have notFits : ¬ ((getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) *
+              preset.SLOTS_PER_EPOCH).toNat + preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 := by
+            rw [startNat]
+            omega
+          simp only [liftArith, computeStartSlotAtEpoch, mulChecked_of_lt mulFits,
+            addChecked_of_lt firstFits, addChecked_of_lt (a := getCurrentEpoch state +
+              preset.MIN_SEED_LOOKAHEAD) (b := 1) (by rw [one]; exact secondFits),
+            addOverflow _ _ notFits, discard, Functor.mapConst, Function.comp_apply, bind,
+            Except.bind, Except.map, Except.mapError]
+        · simp only [liftArith, computeStartSlotAtEpoch, mulOverflow _ _ mulFits,
+            addChecked_of_lt firstFits, addChecked_of_lt (a := getCurrentEpoch state +
+              preset.MIN_SEED_LOOKAHEAD) (b := 1) (by rw [one]; exact secondFits),
+            bind, Except.bind, Except.mapError]
+      · simp only [liftArith, addChecked_of_lt firstFits,
+          addOverflow (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD) 1
+            (by rw [one]; exact secondFits), bind, Except.bind, Except.mapError]
+    · simp only [liftArith, addOverflow _ _ firstFits, bind, Except.bind, Except.mapError]
+  rw [processPtcWindow_eq, overflow]
+  rfl
+
+/-- At the minimal preset, current epoch `2^61 - 3` draws the epoch that ends at slot `2^64 - 1`.
+
+The move is refused. -/
+theorem processPtcWindow_minimal_last_slot {state : BeaconState Preset.minimal fork}
+    {gloas : .glamsterdam ≤ fork} (edge : (getCurrentEpoch state).toNat = 2 ^ 61 - 3) :
+    processPtcWindow state gloas = .error (.arith .overflow) := by
+  -- With 8 slots per epoch and a lookahead of 1, the slot after the drawn epoch is `2^64`.
+  --
+  -- It is `(2^61 - 3 + 1 + 2) * 8`.
+  have lookahead : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat = 1 := rfl
+  have slots : Preset.minimal.SLOTS_PER_EPOCH.toNat = 8 := rfl
+  exact processPtcWindow_eq_error_of_end (by rw [edge, lookahead, slots]; decide)
+
+/-- At the mainnet preset, current epoch `2^59 - 3` draws the epoch that ends at slot `2^64 - 1`.
+
+The move is refused. -/
+theorem processPtcWindow_mainnet_last_slot {state : BeaconState Preset.mainnet fork}
+    {gloas : .glamsterdam ≤ fork} (edge : (getCurrentEpoch state).toNat = 2 ^ 59 - 3) :
+    processPtcWindow state gloas = .error (.arith .overflow) := by
+  -- With 32 slots per epoch and a lookahead of 1, the slot after the drawn epoch is `2^64`.
+  --
+  -- It is `(2^59 - 3 + 1 + 2) * 32`.
+  have lookahead : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := rfl
+  have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := rfl
+  exact processPtcWindow_eq_error_of_end (by rw [edge, lookahead, slots]; decide)
 
 /-- The position in the window of a slot of the current epoch or of the lookahead.
 

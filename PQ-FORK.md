@@ -3413,3 +3413,12 @@ Its inputs are `totals` (each state from Electra on has total at most T), `rises
 `Run.exitReserveWithin_le_of_runBounded` takes T as `runTotalBound`, the larger side of RunBounded's `effective` bound with the increment floor, and the count from the registry bound.
 On mainnet the base over three epochs is 8929 ETH at a total of 35.2M ETH and 23887 ETH at a 2^57 Gwei budget; the pre-Electra term is about 1440 ETH at 983040 to 1048575 validators; the R term is loose, since it charges every exiting validator in the window.
 **Temporary cut.** It takes `early : fork < .pq`: from PQ the upgrade's unqueued exits at `PQ_FORK_EPOCH` and the exits written to unseated entrants have no term yet; F2 owns that PQ form ([rulings](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7529612981); GPT review aea8).
+
+### The payload window refuses a drawn epoch that ends at slot 2^64 - 1
+Spec 6c0a7d141 `process_ptc_window` (gloas/beacon-chain.md, the same text as at 3d396fa7a) draws `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
+Its end is a 64-bit sum, so the epoch two after the current one (with `MIN_SEED_LOOKAHEAD = 1`) is refused when its last slot is 2^64 - 1.
+`processPtcWindow` checked each slot alone and accepted it; it now fails with an overflow, and `processPtcWindow_eq_error_of_end` states this.
+`initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot and has no such end, so `initializePtcWindow` keeps its check.
+At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 - 4` runs; the Python test `test_ptc_window_needs_the_end_of_the_drawn_epoch` runs both.
+The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_electra`, `processEpoch_total_of_pq_records` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64; the run conditions (`RunConditions.slotRoom`) already did.
+Cross-family (GPT) review pending.

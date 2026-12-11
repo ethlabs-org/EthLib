@@ -291,13 +291,20 @@ def initializePtcWindow (state : BeaconState preset fork) :
 /-- The state with its window of committees moved by one epoch.
 
 The last epoch of the window becomes the epoch after the lookahead, with its computed committees.
+
+The slot after that epoch must fit 64 bits.
 -/
 def processPtcWindow (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
     Except AccessorError (BeaconState preset fork) := do
   let perEpoch := preset.SLOTS_PER_EPOCH.toNat
   -- The epoch `e + MIN_SEED_LOOKAHEAD + 1`, for the current epoch `e`.
   let nextEpoch ← liftArith do
-    addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+    let next ← addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+    -- The spec draws `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
+    --
+    -- The end of that range, the slot after the epoch, is computed in 64 bits.
+    discard <| addChecked (← computeStartSlotAtEpoch preset next) preset.SLOTS_PER_EPOCH
+    return next
   -- The new committees read the same two seeds, shuffle and count, so these are computed once.
   let inputs : Except AccessorError _ := do
     return (← getSeed state nextEpoch DOMAIN_PTC_ATTESTER, getCommitteeCountPerSlot state nextEpoch,

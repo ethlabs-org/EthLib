@@ -2195,6 +2195,16 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean and Python, the move of the payload timeliness window fails when the slot after the epoch it draws does not fit in 64 bits.
+  The spec's range of slots has that slot as its exclusive end.
+  This holds from Gloas (`processPtcWindow`, the epoch step `ptc_window`), so also at PQ.
+  Spec `process_ptc_window` fills the new epoch with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`, and computes that end in 64 bits.
+  Before, each slot was checked alone, so a drawn epoch whose last slot is 2^64 - 1 was accepted.
+  `processPtcWindow_eq` restates the new check, and `processPtcWindow_eq_error_of_end` (new) states the overflow when the slot after the drawn epoch is 2^64 or more.
+  `processPtcWindow_minimal_last_slot` and `processPtcWindow_mainnet_last_slot` (new) are the known answers for the epoch that ends at slot 2^64 - 1.
+  `initializePtcWindow` keeps its check: spec `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot, so a last slot of 2^64 - 1 is accepted there.
+  The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_electra`, `processEpoch_total_of_pq_records` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
+  Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
 - In Lean, `Preset.upgradeExitRewards` (`Consensus/Proofs/Transition/Totality/ReservePotential.lean`) is removed, and `Preset.reserveStart` no longer adds it.
   From spec 0c2ecc651 the attesting set starts at the upgrade epoch, so the epoch before the upgrade pays no flag reward after it.
   `Preset.reserveAllowance` reads `capMaxAt preset .pq` in its booking and chained terms, and the pending lift and the chain rise read `withdrawalMaxEffectiveBalance`, so the potential and its start bound are larger from spec d296c473b.
