@@ -8,10 +8,12 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCalls
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedRoot
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedWalk
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutySupport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutyWindows
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.EpochWindowCoverage
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldHeadAdvance
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalAnchor
@@ -24,6 +26,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
