@@ -372,9 +372,11 @@ def pqReftests (root : System.FilePath) : IO Tally := do
 
 The singles are a list of fixed-size containers, so their encodings follow each other.
 
-The call agrees when it gives the bytes of the expected attestations. -/
+The call agrees when it gives the bytes of the expected attestations.
+
+With no expected attestations, it agrees when the collector fails with an underflow. -/
 def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.SignatureChecks)
-    (pre singles slashings expected : ByteArray) : Bool := Id.run do
+    (pre singles slashings : ByteArray) (expected : Option ByteArray) : Bool := Id.run do
   let .ok (state : Consensus.BeaconState preset .pq) :=
     Serialization.Ssz.SszType.deserialize _ pre | return false
   let .ok (singles : Serialization.Ssz.ProgressiveList Consensus.SingleAttestationPq) :=
@@ -384,19 +386,23 @@ def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.Signa
     Serialization.Ssz.SszType.deserialize _ slashings | return false
   match Consensus.computeBlockAttestations pqTestConfig checks state singles.data.toList
       slashings.data.toList with
+  -- The specification raises only where its subtraction of the slashings' signatures underflows.
+  | .error (.arith (.underflow ..)) => return expected.isNone
   | .error _ => return false
   | .ok attestations =>
     let out : Serialization.Ssz.ProgressiveList (Consensus.Attestation preset .pq) :=
       ⟨attestations⟩
     match Serialization.Ssz.SszType.serialize out with
-    | .ok bytes => return bytes == expected
+    | .ok bytes => return expected == some bytes
     | .error _ => return false
 
-/-- The honest block attestation collector, on the calls of the unit tests of pq-orbit fcf6be687.
+/-- The honest block attestation collector, on calls to it in the tests of pq-orbit fcf6be687.
 
 Each case holds the state, the single attestations and the attester slashings of the block.
 
 It also holds the attestations that `compute_block_attestations` returns for them.
+
+A case where the specification raises holds no attestations, and says so in `data.yaml`.
 
 `data.yaml` gives the two limits of the call, and whether the test lowered them.
 
@@ -416,7 +422,9 @@ def pqBlockAttestations (root : System.FilePath) : IO Tally := do
       let some pre := pre | return false
       let some singles := singles | return false
       let some slashings := slashings | return false
-      let some expected := expected | return false
+      -- A case holds its attestations exactly when the specification returns some.
+      let raises := field yaml "raises" == some "true"
+      if raises == expected.isSome then return false
       let some signatures :=
         (field yaml "max_attestation_signatures_per_block").bind (·.toNat?) | return false
       let some attestations := (field yaml "max_attestations_pq").bind (·.toNat?) | return false

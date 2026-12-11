@@ -46,9 +46,11 @@ Its Heze state has compounding credentials at one address, and these registratio
 - validators 5 and 6 share a public key, and validator 7 names it, so 7 merges into 6, the last validator with the key;
 - the pending consolidations into 1, 2 and 3 and the pending partial withdrawals of 1, 7 and 3 move to 4, 1 and 3, and to 4, 6 and 3.
 
-`minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `fcf6be6872e91266d3b3d73228f8ffb652668c17`, `validator.md` :412–432).
-The cases are the seven calls that the five unit tests of `test/pq/unittests/test_block_attestations.py` make, each named after its test and the number of the call.
+`minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `fcf6be6872e91266d3b3d73228f8ffb652668c17`, `validator.md` :412–431).
+Seven cases are the calls that the five unit tests of `test/pq/unittests/test_block_attestations.py` make, and three are the calls of scenarios that EthLib wrote.
+Each case is named after its test and the number of the call.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz_snappy`, the single attestations, one encoding after the other, in `single_attestations.ssz_snappy`, the attester slashings of the block in `attester_slashings.ssz_snappy`, and the returned attestations in `attestations.ssz_snappy`.
+A case where `compute_block_attestations` raises holds no attestations, and its `data.yaml` has the line `raises: true`.
 Its `data.yaml` gives `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and `MAX_ATTESTATIONS_PQ` as the call read them, whether the test lowered them, and whether leanXMSS signatures were checked.
 
 - `leave_room_for_attester_slashing_0`: 1,024 includable single attestations and one attester slashing of one shared index, at the preset's limits. The slashing takes 2 of the 128 signatures, and the attestations hold the other 126.
@@ -56,8 +58,11 @@ Its `data.yaml` gives `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and `MAX_ATTESTATIO
 - `stop_at_limits_0`, `_1` and `_2`: the signature limit at 3 and the attestation limit at 1, then both at 2, then no single attestation.
 - `skip_attester_outside_committee_0`: a single attestation whose attester is not in its committee, and one whose committee index is out of range, take no room.
 - `skip_signature_of_other_key_0`: a single attestation whose leanXMSS signature does not verify takes no room. This case alone checks signatures.
+- `slashing_of_three_indices_0`: 1,024 includable single attestations and one attester slashing of three shared indices. The slashing takes 6 signatures, one for each index of each of its attestations, and the attestations hold the other 122.
+- `slashings_at_the_limit_0`: one attester slashing of 64 shared indices takes all 128 signatures, so no attestation is returned.
+- `slashings_over_the_limit_0`: one attester slashing of 65 and 64 indices carries 129 signatures, one more than the limit, and `compute_block_attestations` raises on the subtraction.
 
-The four tests that run without signature checks give their single attestations placeholder signatures, so their cases run with checks that accept every signature.
+The four unit tests that run without signature checks, and the three scenarios, give their single attestations placeholder signatures, so their cases run with checks that accept every signature.
 A case with lowered limits runs at the minimal preset with those two values in place of its own.
 
 `minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
@@ -117,6 +122,8 @@ The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_
 The merge case is written by `test_merge_retargets_pending_operations` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
 The block attestation cases are written by `generator/pq_vectors/test_pq_block_attestation_vectors.py`.
 It runs the five unit tests of the specification unchanged and records each call they make to `compute_block_attestations`, so the expected attestations are those that the specification's own tests assert on.
+Its three scenarios, `test_block_attestations_slashing_of_three_indices`, `test_block_attestations_slashings_at_the_limit` and `test_block_attestations_slashings_over_the_limit`, run on the state of the specification's test of slashings, and each asserts the claim listed above.
+Every expected result is what the executable specification returned or raised.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`

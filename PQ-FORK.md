@@ -3823,9 +3823,18 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   `slashingSignatureCount_le_of_computeBlockAttestations`: a successful run has `c ≤ cap`.
 - **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ cap` there.
   `processAttestation_collectedGroup` and `CollectedGroup.reads` keep `few : members.length ≤ cap`, which the budget still gives.
-- **Control:** the known answers `minimal/pq/validator/block_attestations` are the calls of the specification's own unit tests at `fcf6be687`, run by `lake exe known-answers` as `pq-block-attestations`.
-  In `leave_room_for_attester_slashing_0`, 1,024 includable single attestations and one slashing of 2 signatures give attestations of 126 signatures on the minimal preset, not 128.
-  A collector that ignores the slashings disagrees on that case and on no other.
+- **Control:** the known answers `minimal/pq/validator/block_attestations`, run by `lake exe known-answers` as `pq-block-attestations`.
+  Seven are the calls of the specification's own unit tests at `fcf6be687`, and three are scenarios that EthLib wrote; the executable specification gave every expected result.
+  On the minimal preset the cap is 128.
+  - `leave_room_for_attester_slashing_0`: one slashing of 2 signatures and 1,024 includable single attestations give attestations of 126 signatures.
+  - `slashing_of_three_indices_0`: one slashing of three shared indices carries 6 signatures and leaves 122.
+  - `slashings_at_the_limit_0`: one slashing of 128 signatures leaves no attestation.
+  - `slashings_over_the_limit_0`: one slashing of 129 signatures makes the specification raise, and the collector must fail with the underflow.
+- **Wrong collectors that the control rejects** (each built in place of the collector and run on the ten cases):
+  - one that ignores the slashings disagrees on those four cases;
+  - one that counts 2 signatures for each slashing, not one for each index, disagrees on the last three;
+  - one that stops the budget at 0 where the specification raises disagrees on `slashings_over_the_limit_0`;
+  - one that already fails when the slashings equal the cap disagrees on `slashings_at_the_limit_0`.
 - **Review:** the cross-family review is pending.
 
 ## The column builder bounds its rows from Gloas
