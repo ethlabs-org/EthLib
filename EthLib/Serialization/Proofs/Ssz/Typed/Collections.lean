@@ -45,15 +45,23 @@ theorem ofElements_eq {α : Type} [SszType α] (elements : List Value) :
 variable {α : Type} [SszType α]
 
 /-- Elements that each read back from their value read back as a list. -/
-theorem ofElements_map_of {α : Type} [SszType α]
-    (back : ∀ a : α, ofValue (toValue a) = .ok a) (items : List α) :
+theorem ofElements_map_of_mem {α : Type} [SszType α] {items : List α}
+    (back : ∀ a ∈ items, ofValue (toValue a) = .ok a) :
     ofElements (items.map toValue) = .ok items.toArray := by
   suffices read : (items.map toValue).mapM (ofValue (α := α)) = .ok items by
     simp [ofElements_eq, read, Functor.map, Except.map]
   induction items with
   | nil => rfl
   | cons item rest ih =>
-    simp [List.mapM_cons, back, ih, bind, Except.bind, pure, Except.pure]
+    simp [List.mapM_cons, back item List.mem_cons_self,
+      ih fun a member => back a (List.mem_cons_of_mem _ member), bind, Except.bind, pure,
+      Except.pure]
+
+/-- Elements of a type whose values all read back read back as a list. -/
+theorem ofElements_map_of {α : Type} [SszType α]
+    (back : ∀ a : α, ofValue (toValue a) = .ok a) (items : List α) :
+    ofElements (items.map toValue) = .ok items.toArray :=
+  ofElements_map_of_mem fun a _ => back a
 
 /-- Converted elements read back as the elements they came from. -/
 theorem ofElements_map [LawfulSszType α] (items : List α) :
@@ -291,10 +299,11 @@ instance {limit : Nat} : LawfulSszType (Bitlist limit) where
     cases fits with
     | bitList within => simp [ofValue, within] at made
 
-instance {α : Type} [SszType α] [LawfulSszType α] : LawfulSszType (ProgressiveList α) where
-  wellFormed := LawfulSszType.wellFormed (α := α)
+/-- A progressive list is a lawful projection when its elements are. -/
+instance ProgressiveList.lawfulProjection {α : Type} [SszType α] [LawfulSszProjection α] :
+    LawfulSszProjection (ProgressiveList α) where
+  wellFormed := LawfulSszProjection.wellFormed (α := α)
   fits l := .progressiveList rfl (forall_fits_map l.data.toList)
-  ofValue_toValue l := by simp [toValue, ofValue, ofElements_map, Functor.map, Except.map]
   toValue_of_ofValue {value l} made := by
     cases value <;> simp only [ofValue] at made <;> try cases made
     rename_i elements
@@ -315,6 +324,18 @@ instance {α : Type} [SszType α] [LawfulSszType α] : LawfulSszType (Progressiv
         serialize_progressiveList_seq, boundCheck, bind, Except.bind]
     · simp only [encode, fixed, Bool.false_eq_true, ite_false]
       rfl
+
+/-- A progressive list whose elements each read back from their values reads back. -/
+theorem ProgressiveList.ofValue_toValue_of {α : Type} [SszType α] {l : ProgressiveList α}
+    (back : ∀ a ∈ l.data, ofValue (toValue a) = .ok a) : ofValue (toValue l) = .ok l := by
+  have read : ofElements (l.data.toList.map toValue) = .ok l.data := by
+    simpa using ofElements_map_of_mem (items := l.data.toList) fun a member =>
+      back a (Array.mem_toList_iff.mp member)
+  simp [toValue, ofValue, read, Functor.map, Except.map]
+
+instance {α : Type} [SszType α] [LawfulSszType α] : LawfulSszType (ProgressiveList α) :=
+  .ofProjection fun _ =>
+    ProgressiveList.ofValue_toValue_of fun a _ => LawfulSszType.ofValue_toValue a
 
 instance : LawfulSszType ProgressiveBitlist where
   wellFormed := rfl
