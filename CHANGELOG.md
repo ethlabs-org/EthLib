@@ -2234,7 +2234,9 @@ Not yet released.
 - In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
   Its headroom reads `MAX_EFFECTIVE_BALANCE_PQ`.
   Its gain adds `coreJoining`, the core(E+1) balance less the core(E) balance at the call's state.
+  Its flag credit reads the fork's weights (`participationFlagWeight`, 56 of 64 from PQ) and drops the participation ratio, which is at most one from PQ.
   `orbitScaleAt` scales the base reward in the credits and penalties of the previous epoch's orbit members that sit in core(E) or core(E+1).
+  `proposerCredit` becomes `(∑ i ∈ positions with recent i, base i * attesterScaleAt state i) + syncProposer`, where `attesterScaleAt` scales the orbit members of E−1 and E, and `maskBudget` reads the new `proposerCredit`.
   `QuorumDriftWithin`, and `CallObligations` through `pinReserve`, read the new reserve from PQ; PQ-FORK "The PQ quorum reserve reads the PQ cap, the next core and the orbit scale" gives the reasons and the mainnet values.
   `QuorumDriftWithin` still has no producer from PQ.
 - In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) takes both vote arrays and returns `Except ForkChoiceError` with both of them, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.

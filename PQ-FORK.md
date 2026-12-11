@@ -10,7 +10,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 ## The PQ quorum reserve reads the PQ cap, the next core and the orbit scale
 
 **Status: statement step of leaf L11; cross-family review pending.**
-`quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ in three terms, by the integrator's ruling on L11.
+`quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ in five terms, by the integrator's rulings on L11.
 Before PQ every term is unchanged, so `quorumDrift_le_quorumReserve`, the pin proofs and the theorem before Gloas keep their statements.
 `QuorumDriftWithin` still has [no producer from PQ](#open-quorumdriftwithin-has-no-producer-from-pq).
 
@@ -22,38 +22,71 @@ new: capMax := if .pq ≤ fork then MAX_EFFECTIVE_BALANCE_PQ
 old: gain := joining + min headroom (crossing + …)
 new: gain := joining + (coreJoining state + min headroom (crossing + …))
 
-old: credit i := (if .altair ≤ fork then base i * flagWeight * num / … else …) + …
-     penalty i := (if .altair ≤ fork then base i else 3 * base i) + …
-new: credit i := (if .altair ≤ fork then base i * orbitScaleAt state i * flagWeight * num / … else …) + …
-     penalty i := (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + …
+old: flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+     credit i := (if .altair ≤ fork then base i * flagWeight * num / (WEIGHT_DENOMINATOR * den) else …) + …
+new: flagWeight := if .pq ≤ fork then Σ over the flags of (participationFlagWeight fork flag).toNat
+                   else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+     credit i := (if .altair ≤ fork then
+                    (if .pq ≤ fork then base i * orbitScaleAt state i * flagWeight / WEIGHT_DENOMINATOR
+                     else base i * flagWeight * num / (WEIGHT_DENOMINATOR * den))
+                  else …) + …
+
+old: penalty i := (if .altair ≤ fork then base i else 3 * base i) + …
+new: penalty i := (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + …
+
+old: proposerCredit := (∑ i ∈ positions with recent i, base i) + syncProposer
+new: proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) + syncProposer
+
+old: maskBudget := min (proposerCredit + whistleblowerP) (MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP * (capMax - MIN_ACTIVATION_BALANCE))
+new: the same expression, which reads the new proposerCredit and, from PQ, the PQ capMax
 ```
 
 - **The cap.** A retained PQ validator can have an 8,192 ETH cap, and the old headroom was zero at an effective balance of 2,048 ETH.
   On mainnet, an actual balance of 2,049.25 ETH and one Gwei raises such an effective balance by 1 ETH.
   If all 6,144 seats take this step with voter stake fixed, the drift inequality needs 12,288 ETH of reserve.
-  At the old cap the reserve of that state is 166 ETH; at the PQ cap it is 23,513 ETH.
+  At the old cap the reserve of that state is 166 ETH; at the PQ cap it is 23,770 ETH.
 - **`coreJoining`.** The epoch transition fixes each core two epochs ahead (`processAttestingSetUpdate`), so the call's state at epoch E already holds core(E+1).
   A counting state at E+1 sums core(E+1), and the call sums core(E).
   An active validator that `updateCore` admits raises the counting total by its effective balance, and `joiningStake` counts only activations.
   `coreJoining` is the core(E+1) balance less the core(E) balance, both read at the call's state, and `0` before PQ.
-  Threshold: 6,143 core seats of 160 ETH with a banked `coreEntryBalance` of 8,192 ETH give a reserve of 2,726 ETH without it.
-  If an 8,192 ETH validator takes the free seat, the inequality needs 16,384 ETH; with `coreJoining` the reserve is 19,110 ETH.
+  Threshold: 6,143 core seats of 160 ETH with a banked `coreEntryBalance` of 8,192 ETH leave the reserve at 2,471 ETH without it.
+  If an 8,192 ETH validator takes the free seat, the inequality needs 16,384 ETH; with `coreJoining` the reserve is 18,855 ETH.
+- **The flag credit.** From PQ the three flags weigh 15, 27 and 14, so 56 of 64, where Altair's weigh 54 (`participationFlagWeight`).
+  A flag pays `floor(b * w * P / (N * 64))`, and from PQ `N` is the balance of the previous attesting set (`flagRewardBalance`), which holds every participant.
+  So `P / N` is at most one on a successful read, and the credit is `base i * scale * flagWeight / 64`.
+  The old credit fell short: with 6,144 × 2,048 ETH, full participation and scale 1, the base reward is 1,167,360 Gwei, the flags pay 1,021,440 Gwei and the old credit was 984,960 Gwei.
 - **`orbitScaleAt`.** The reserve sums `credit` over every validator active in the next epoch and `penalty` over every validator active now, orbit members included.
   At the E→E+1 transition `scaleOrbitDeltas` scales the flag rewards and penalties of orbit(E−1) by `C / K`, rounded down.
   The quorum reads only core(E), the voters, and core(E+1), the next total.
   The pool of orbit(E−1) is the candidates outside core(E−1), and core(E) admits its entrants from the same candidates.
   So an orbit(E−1) member can sit in core(E) or core(E+1).
   `orbitScaleAt state i` is `max 1 ⌈C / K⌉` for a member of orbit(E−1) in core(E) or core(E+1), read at the call's state, and `1` for every other validator and before PQ.
+- **`attesterScaleAt`.** From PQ a block's proposer reward reads `getAttesterBaseReward`, which scales an orbit attester's base reward by `C / K` of the attestation's target epoch.
+  Any validator, a core(E+1) member included, can collect it as proposer.
+  `attesterScaleAt state i` is the larger of `max 1 ⌈C_e / K_e⌉` over the epochs `e` of E−1 and E whose orbit holds `i`, read at the call's state, and `1` otherwise and before PQ.
+  The target epoch E+1 cannot enter.
+  A block accepts an attestation only for the previous or the current epoch of its state (`processAttestationAltair`), so the blocks of epoch E carry targets E−1 and E only.
+  A block of E+1 runs after the E→E+1 transition, and an effective balance stays fixed from that transition to the counting state, which is in E+1 at the latest (`Run.effectiveKept_of_same_epoch`).
+  So the rewards for E+1 targets reach no effective balance that the counting state reads.
 
 These are threshold calculations on the definition, not reachable-chain witnesses.
-On mainnet, with a full epoch of blocks and nothing queued, every reserve stays below the vote margin `(3p − 2) · C0`:
+Inputs, every row: mainnet preset, the call's state at the last slot of its epoch, a full epoch of blocks, no queued deposits or consolidations, no carry of deposit balance, inactivity scores 0, no slashed validator, every validator active in E−1, E and E+1.
+Actual equals effective balance except in the threshold row.
+The deposit churn reads the current attesting balance: 256 ETH in the threshold and 8,192 ETH orbit rows, 128 ETH in the others.
+The orbit factor is `⌈1,056,356 / 2,048⌉ = 516` where the rows have orbits.
+Every reserve stays below the vote margin `(3p − 2) · C0`:
 
 | State | Reserve | Margin at 80% | Margin at 90% |
 |---|---:|---:|---:|
-| Threshold: 6,144 seats at 2,048 ETH (C0 12,582,912 ETH) | 23,513 ETH | 5,033,165 ETH | 8,808,038 ETH |
-| Quiet: 34M ETH in 32 ETH validators (C0 196,608 ETH) | 19,505 ETH | 78,643 ETH | 137,626 ETH |
-| The same, with 512 compounding orbit(E−1) members in core(E) or core(E+1), C/K = 516 | 35,541 ETH | 78,643 ETH | 137,626 ETH |
-| One free seat, 8,192 ETH entrant (C0 982,880 ETH) | 19,110 ETH | 393,152 ETH | 688,016 ETH |
+| Threshold: 6,144 core seats at 2,048 ETH effective, 2,049.25 ETH + 1 Gwei actual, cap 8,192 ETH, no other validators (C0 12,582,912 ETH) | 23,770 ETH | 5,033,165 ETH | 8,808,038 ETH |
+| Quiet: 1,062,500 validators at 32 ETH, cap 32 ETH; a core of 6,144 and two disjoint orbits of 2,048 for E−1 and E (C0 196,608 ETH) | 20,567 ETH | 78,643 ETH | 137,626 ETH |
+| The same, with 512 orbit(E−1) members compounding (cap 2,048 ETH) and in core(E) or core(E+1) | 20,633 ETH | 78,643 ETH | 137,626 ETH |
+| The same, with both orbits made of 8,192 ETH validators | 77,731 ETH | 78,643 ETH | 137,626 ETH |
+| One free seat: 6,143 core seats of 160 ETH, an 8,192 ETH entrant in core(E+1) and orbit(E), `coreJoining` 8,192 ETH (C0 982,880 ETH) | 18,855 ETH | 393,152 ETH | 688,016 ETH |
+
+The 8,192 ETH orbit row leaves 912 ETH of margin at 80% participation.
+It is a transient state: the core ranks higher balances first, and the entry budget admits about one 8,192 ETH entrant per epoch.
+The scaled proposer credit adds 1,334 ETH to the quiet row and 42,424 ETH to the 8,192 ETH orbit row: it enters the gain twice and `maskBudget` three times.
 
 The reserve, `QuorumDriftWithin` and `CallObligations` (through `pinReserve`) read the new terms from PQ only.
 

@@ -84,6 +84,31 @@ theorem orbitScaleAt_of_lt_pq (early : fork < .pq) (state : BeaconState preset f
     orbitScaleAt state i = 1 :=
   dite_eq_right (Nat.not_le_of_lt early)
 
+/-- The factor by which a block can scale an attester's base reward in its proposer's reward.
+
+From PQ it is the larger `max 1 ⌈C / K⌉` of the previous and current orbits that hold the attester.
+
+It is `1` for every other validator and before PQ. -/
+def attesterScaleAt (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+  -- A block in the state's epoch carries attestations whose target is that epoch or the previous.
+  --
+  -- The attester's base reward is scaled by `C / K` of the target epoch's orbit, rounded down.
+  if pq : .pq ≤ fork then
+    let factor (epoch : Epoch) : ℕ :=
+      match getAttestingSet state pq epoch with
+      | .ok set =>
+        if set.orbit.data.contains (UInt64.ofNat i) then
+          max 1 ((set.orbitCandidateCount.toNat + set.orbit.data.size - 1) / set.orbit.data.size)
+        else 1
+      | .error _ => 1
+    max (factor (getPreviousEpoch state)) (factor (getCurrentEpoch state))
+  else 1
+
+/-- Before PQ no attester's base reward is scaled. -/
+theorem attesterScaleAt_of_lt_pq (early : fork < .pq) (state : BeaconState preset fork) (i : ℕ) :
+    attesterScaleAt state i = 1 :=
+  dite_eq_right (Nat.not_le_of_lt early)
+
 /-- The stake by which the quorum of a call can drift from its state to a later state of its chain.
 
 It bounds the drift from Altair. -/
@@ -125,7 +150,11 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
   let num := max 1 ((∑ i ∈ positions with before i, effective i) / inc)
   let den := max 1 (total / inc)
-  let flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+  -- The weights of the fork's flags: from PQ they sum to 56, not 54.
+  let flagWeight := if .pq ≤ fork then
+      ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
+        (participationFlagWeight fork flag).toNat).sum
+    else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
   let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
     else 0
   -- PQ has no sync committee, so no seats.
@@ -146,10 +175,15 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
     else 0
   -- The rewards and penalties of an epoch enter as upper bounds on those of its end.
   --
-  -- From PQ the orbit's flag deltas are scaled, so its members' base rewards are too.
+  -- From PQ a flag pays `b * w * P / (N * 64)`, with `N` the previous attesting set's balance.
+  --
+  -- That set holds every participant, so `P / N` is at most one.
+  --
+  -- The orbit's flag deltas are scaled, so its members' base rewards are too.
   let credit (i : ℕ) :=
     (if .altair ≤ fork then
-       base i * orbitScaleAt state i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den)
+       (if .pq ≤ fork then base i * orbitScaleAt state i * flagWeight / WEIGHT_DENOMINATOR.toNat
+        else base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den))
      else 3 * (base i * max num den / den) + base i) + slots * sync i
   let penalty (i : ℕ) :=
     (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + inactivity i +
@@ -159,7 +193,9 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
       slots * preset.SYNC_COMMITTEE_SIZE.toNat *
         ((syncProposerReward (UInt64.ofNat seatReward)).toOption.getD 0).toNat
     else 0
-  let proposerCredit := (∑ i ∈ positions with recent i, base i) + syncProposer
+  -- From PQ a proposer's reward reads each orbit attester's scaled base reward.
+  let proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) +
+    syncProposer
   let whistleblower := (∑ i ∈ positions with (validator i).any (fun v =>
       v.activationEpoch ≤ epoch && epoch < v.withdrawableEpoch), effective i) /
     p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
