@@ -4099,7 +4099,9 @@ Its end is a 64-bit sum, so the epoch two after the current one (with `MIN_SEED_
 `processPtcWindow_minimal_last_slot` (minimal, current epoch `2^61 - 3`) and `processPtcWindow_mainnet_last_slot` (mainnet, 32 slots, current epoch `2^59 - 3`) are new theorems for the two edges.
 `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot and has no such end, so `initializePtcWindow` keeps its check.
 At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 - 4` runs; the Python test `test_ptc_window_needs_the_end_of_the_drawn_epoch` runs both.
-The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_electra` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64; the run conditions (`RunConditions.slotRoom`) already did.
+`processPtcWindow_ok` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64.
+`processEpoch_total_of_electra` keeps `slotRoom` at most 2^64 and adds `gloasRoom`, which asks the strict bound from Gloas on, so Electra and Fulu keep their earlier hypothesis.
+The run conditions (`RunConditions.slotRoom`) already were strict.
 Cross-family (GPT) review pending.
 
 ## The orbit v2 control reads the 144-bit wire
