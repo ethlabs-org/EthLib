@@ -191,7 +191,12 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
 - `Run.departureCallTraces_seats`: in the case that crosses the upgrade, the conjuncts `computeActivationExitEpoch preset (getCurrentEpoch pre) = .ok post.earliestExitEpoch` and `getExitChurnLimit config post = .ok post.exitBalanceToConsume` become `post.earliestExitEpoch = pre.earliestExitEpoch` and `post.exitBalanceToConsume = pre.exitBalanceToConsume`.
   `Run.exitReserveWithin_le` keeps its statement.
   Its calls after the cut now start from the churn that the calls before it leave, which `DepartureQueueTrace.left_le` (now public) bounds by the exit cap.
-  The PQ term of its right side stays and is no longer tight.
+  The bound stays sound, but its PQ term, `capMaxAt preset fork + epochs * exitCapAt T`, is now all slack.
+  The exit calls before and after the cut trace one queue from the first Electra state, so the part before the cut already bounds all of them by `capMaxAt + epochs * exitCapAt T`.
+  Dropping the term needs the two traces joined into one; that restatement is not proved here.
+  On mainnet the term is 8,192 ETH (`MAX_EFFECTIVE_BALANCE_PQ`) plus the exit churn of each epoch, `exitCapAt T = max(128 ETH, T / 2^15)` rounded down to 1 ETH.
+  At `T` = 34,000,000 ETH the churn is 1,037 ETH an epoch, so the slack is 8,192 + 1,037 · `epochs` ETH, about `epochs` + 7.9 epochs of exit churn.
+  Against the base value `exitReserveBoundWithin` (1,037 + 518 ETH an epoch plus 2 · 8,192 ETH), it adds 9,229 ETH (51%) at 1 epoch, 11,303 ETH (54%) at 3 epochs and 16,488 ETH (57%) at 8 epochs, before the `R` terms.
 - Premises dropped: `restart` from `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`, the restart conjunct from `PqUpgradeTotal`, the restart clause and the `config` argument from `PqUpgradeObligations`, and `ended` from `PqUpgradeObligations.of_run`.
 - Removed with the restart: `restartDepartureQueues_frame`, `restartDepartureQueues_exists_ok_of_merged` and the ring control `HezeKeyControl.restart_ok`.
   `PqRing.ExitRestartControl` (`no_trace_across_restart`, `earliest_le_of_trace`) is deleted: once the queue carries, the trace from the Heze exit queue continues into PQ, so its obstruction no longer holds.
