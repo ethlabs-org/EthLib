@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1411 | 14 |
-| altair | 1427 | 14 |
-| bellatrix | 1438 | 14 |
-| shapella | 1448 | 14 |
-| dencun | 1462 | 14 |
-| pectra | 1488 | 14 |
-| fusaka | 1494 | 14 |
-| glamsterdam | 1606 | 16 |
-| hegota | 1593 | 16 |
+| phase0 | 1418 | 15 |
+| altair | 1434 | 15 |
+| bellatrix | 1445 | 15 |
+| shapella | 1455 | 15 |
+| dencun | 1469 | 15 |
+| pectra | 1495 | 15 |
+| fusaka | 1501 | 15 |
+| glamsterdam | 1614 | 17 |
+| hegota | 1601 | 17 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4436,9 +4436,26 @@ A reader that follows the text alone rejects each such file that has an empty sl
 EthLib's choice, until the text settles: an offset marks an empty slot when it is 0 or when it points at the Version record of its group (`IsEmptyOffset`, `Consensus/History/Era.lean`).
 The [era document](https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era.md) lets groups be split and combined.
 Measured from the group, the reading still holds when published files are joined into one.
-Neither form can point at a block.
-An offset of 0 points at the index itself, and the other form at a Version record.
-So the choice rejects no file that the text accepts, and it reads no block that is not there; no theorem states this.
+`IsEmptyOffsetText` and `textIndexedSlots` (`Consensus/Proofs/History/Era.lean`) model the reading of the text, in which only an offset of 0 marks an empty slot.
+`IsEmptyOffsetText` transcribes the prose of the [SlotIndex text](https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/types/0x6932.md), which defines no function of its own.
+`textIndexedSlots` is defined through `indexedSlots`, with the Version record taken at the index itself, where no offset other than 0 reaches it.
+`textIndexedSlots_eq` shows that it is then the reading of the text: each entry whose offset is not 0 gets a block, where the offset points.
+`isEmptyOffset_iff_text` shows that the two readings agree on an offset that is 0 or that points elsewhere than the Version record of its group.
+`indexedSlots_eq_textIndexedSlots` shows that, when every offset of an index meets that premise, EthLib gives its slots the blocks and positions that the text gives them.
+`checkEmptySlots_eq_text` shows that, under the same premise, EthLib checks the empty slots of the index as the text reads them.
+The premise fails exactly on the published form, an offset other than 0 that points at the Version record.
+`apart_of_matchBlocks_text` shows that such an offset leaves the text's slots unmatched by block records that all start after the Version record.
+So a reader that follows the text does not match the blocks of such a file.
+`matchBlocks_of_text` shows that, wherever the text matches the slots of an index with such block records, EthLib matches the same records to the same slots.
+Its premise holds for the records of every group of a decoded file, accepted or not: each starts after the Version record of its group (`lt_of_mem_groupsOf`).
+`matchBlocks_checkEmptySlots_of_text` joins these for the records of a group of a decoded file.
+Where the text matches them to an index, EthLib matches the same records to the same slots and checks the empty slots as the text reads them.
+Apart from the slots it matches and the empty slots it checks, `readGroup` does not read whether an offset marks an empty slot, so the choice rejects no file that the text accepts.
+No theorem states that for a whole file, since that needs a second reader that follows the text.
+`decodeEra_emptyOffset` shows that, in an accepted file, an entry that marks an empty slot points at a position where a header reads, with the type of a SlotIndex record or of a Version record.
+An offset of 0 points at the position of the index of blocks, where a SlotIndex record sits (`decodeEra_blockIndexAt`).
+The other form points at the position of the group, where a Version record sits (`decodeEra_versionAt`).
+Neither is the type of a block record, so the choice reads no block that is not there.
 `decodeEra_versionAt` and `decodeEra_groupRecords` (`Consensus/Proofs/History/Era.lean`) state that the position a group records is that of the Version record right before its indices.
 `decodeEra_entry` states that every entry that marks no empty slot has its block.
 `decodeEra_emptySlot` states that every empty slot but the first slot of the era repeats the block root of the slot before it.
@@ -8246,6 +8263,32 @@ Step 4 concerns the answers of `engine_newPayload`: an update answers `INVALID` 
 A C export runs a script of requests on a node that starts from one block.
 The Python tests run scripts of payloads, updates and reorganizations of empty blocks through it.
 
+From version 4, an update may carry custody columns: 16 bytes, with one bit for each column, which [EIP-8070](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8070.md#engine-api-extensions) adds.
+At the pinned text of the EIP its status is Last Call.
+Steps 3.2 and 3.4 of [`engine_forkchoiceUpdatedV4`](https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_forkchoiceupdatedv4) ask the node to adopt that set as a sampler of blob transactions, apart from the forkchoice update.
+Version 5 follows the same specification ([`engine_forkchoiceUpdatedV5`](https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/bogota.md#engine_forkchoiceupdatedv5)), and the node adopts its columns too.
+The node holds the set that it adopted last (`Node.custody`), and `forkchoiceUpdatedCustodyStep` runs the update that builds, then adopts the columns of the request (`forkchoiceUpdatedCustody`).
+`forkchoiceUpdatedCustodyStep_eq` (`Proofs/Node/Custody.lean`) shows that its answer and its node are those of the update that builds, with the custody set of the request, or the set before when the request gives none.
+So the custody set never changes the answer (`forkchoiceUpdatedCustodyStep_answer_with_custody`).
+The node adopts the columns whatever the answer: valid, syncing, invalid or an error such as `-38002`, `-38003` or `-38005` (`forkchoiceUpdatedCustodyStep_custody_of_some`).
+That is EthLib's reading of step 3.4, which says only that the custody update never changes the answer, not that an error of the update cancels the adoption.
+`null` and the set that the node holds already leave the node as the update that builds leaves it, as step 4 of EIP-8070 asks (`forkchoiceUpdatedCustodyStep_of_none`, `forkchoiceUpdatedCustodyStep_of_custody_eq`).
+A request before version 4 gives no columns (`forkchoiceUpdatedCustody_of_lt_four`), and leaves the node in the same way.
+`forkchoiceUpdatedCustody_eq_some_iff` (`Proofs/ForkchoiceUpdated.lean`) states when a request gives columns: from version 4, when its parameters decode and its third value is 16 bytes.
+Neither source says what a request whose parameters give `-32602` does to the custody set.
+EthLib's choice is that the node keeps its set (`forkchoiceUpdatedCustodyStep_of_error`).
+`Node.Reachable.forkchoiceUpdatedCustody` shows that the node after this step is reachable, so every invariant of the reachable nodes holds for the node that the export runs.
+
+The model holds the custody set only.
+It does not model the sampling requests, the announcements of `NewPooledTransactionHashes` or the pruning of cells that a change of the set drives, and there the two sources differ in strength.
+For an expanded set, EIP-8070 says that the node MUST issue sampling requests for the new columns and SHOULD announce them, where the method says SHOULD and MAY.
+For a contracted set, EIP-8070 lets the node prune the dropped cells only after it announces the reduced set, and the method says that the pruning SHOULD wait 2 slots after that announcement.
+The two sources also differ on what the model holds.
+Step 3.4, the independence of the custody update from the forkchoice update, is in the method only.
+For `null`, the method says that the consensus layer provides no custody services, and its step 3 applies only to other values.
+EIP-8070 says that `null` means no update, and its step 4 makes `null` a no-op, which the model follows.
+The export reports the custody set of the node after each request, and the Python tests run an adoption, `null`, a replacement, version 5, columns of the wrong length, and the answers valid, syncing, invalid, `-38002` and `-38003` through it.
+
 ### Client configuration files
 
 A client configuration file gives each fork a time, in a key made of its name and `Time`, and a blob schedule under its name ([EIP-7840](https://eips.ethereum.org/EIPS/eip-7840#specification), [EIP-7892](https://eips.ethereum.org/EIPS/eip-7892#execution-layer-configuration)).
@@ -9736,18 +9779,33 @@ Its export is tested against the block rewards of the pinned random, finality an
 The choice between the local payload and a builder's payload is in the same module.
 Through Fulu, `preferLocalV3` is the rule of the v3 endpoint, and `preferLocalV3_zero` shows that a factor of zero keeps the local payload.
 From Gloas, the containers of the builder configuration of the v4 endpoint are in `Consensus/Containers/BuilderConfig.lean`, with the terms that each gives to a bid.
-`selectPayload` drops the bids that their terms refuse, keeps the first one of largest weight, and commits to it only when its weight beats 100 times the local value.
-`selectPayload_accepted`, `selectPayload_max` and `selectPayload_beats_local` show that a chosen bid is accepted, weighs the most and beats the local payload.
-`selectPayload_eq_none_iff` shows that the local payload is kept exactly when no accepted bid beats it, so it wins a tie.
-`selectPayload_map` shows that a change of bids that keeps their signers, terms and values keeps the choice.
+`selectPayload` first drops each bid that does not fit the proposer (`bidEligible`).
+A bid fits when it pays the proposer's fee recipient, and its gas limit is the step from the gas limit of its parent payload toward the proposer's target, by `isGasLimitTargetCompatible`.
+The honest validator guide of consensus-specs asks this of every external bid from its release `v1.7.0-beta.6`, after the `v1.7.0-beta.5` that the tests pin.
+It asks it however the proposer obtained the bid, and also when the proposer sent no preferences.
+When it sent them, the fee recipient and the target are those of its preferences, and the caller of `selectPayload` passes them.
+`CandidateBid.ofBid` takes the gas limit of the parent payload from its caller, since it depends on the parent hash of each bid.
+EthLib does not check that value against the payload, so the check of the gas limit holds only for the value that the caller gives.
+The selection checks nothing else of a bid but its terms: the caller passes bids that already pass the other checks, such as those of gossip or of a fetched bid.
+`selectPayload` then drops the bids that their terms refuse, keeps the first one of largest weight, and commits to it only when its weight beats 100 times the local value.
+`selectPayload_accepted`, `selectPayload_max` and `selectPayload_beats_local` show that a chosen bid fits the proposer and is accepted, weighs the most among such bids, and beats the local payload.
+`selectPayload_eligible`, with `bidEligible_eq_true_iff`, shows that a chosen bid pays the proposer's fee recipient and that its gas limit passes the check of the step.
+`selectPayload_ne_of_bidEligible_eq_false` shows that a bid that does not fit is never chosen, whatever its weight.
+`selectPayload_filter_bidEligible` shows that the choice among the bids that fit is the choice among all of them, and `selectPayload_eq_none_of_forall_bidEligible_eq_false` that the local payload is kept when no bid fits.
+`bidEligible_ofBid_of_validateBid` shows that a fetched bid that passes the checks of the proposer (`validateBid`) gives a candidate that fits the preferences that those checks read.
+`selectPayload_eq_none_iff` shows that the local payload is kept exactly when no accepted bid that fits beats it, so it wins a tie.
+`selectPayload_map` shows that a change of bids that keeps their signers, terms, values and fit keeps the choice.
 `selectPayload_cap` shows that changing an execution payment at or above its cap to another at or above it keeps the choice, and `bidWeight_lt` that a weight fits in 128 bits.
 The Python tests check the factors 0, 100 and 2^64 - 1 that the source names, and the saturation of a bid's value at 2^64 - 1.
-Four points of the source are decided here, and a reviewer may question them:
+They also check that a bid that pays another address never wins, and the gas limit at both bounds of one step, within one step, below a parent's limit of 2048 and past 2^64 - 1.
+They check that a fee recipient of 19 bytes and a gas limit of 2^64 are refused.
+Five points of the source are decided here, and a reviewer may question them:
 
 - The v4 rule compares a bid in Gwei with the local value that the Engine API gives in Wei; the comparison multiplies the bid's weight by 10^9, so no value is rounded.
 - A bid received on gossip has no cap in the source, so its terms count the whole execution payment, up to the saturation at 2^64 - 1.
 - The source does not order two bids of the same weight; the first one in the list wins, which the Python tests check.
 - What makes a builder payload safe in v3 is the node's choice, so the rule takes the two values once both are valid.
+- The check of the gas limit fails when the parent's limit plus one step passes 2^64 - 1, and the source then has no 64-bit result, so the selection reads such a bid as one that does not fit.
 
 The URL of a builder entry is a JSON string, and its SSZ form holds the UTF-8 bytes of that string.
 EthLib holds it as a Lean string, which is valid UTF-8, within the limit of 2048 bytes (`SszString` in `Serialization/Ssz/Typed/Text.lean`).
@@ -10628,7 +10686,7 @@ A request whose lists of keystores and passwords differ in length is refused (`i
 A request with no keystore succeeds with no status, whatever its data (`importKeystores_of_keystores_eq_nil`).
 A call that succeeds gives one status for each keystore, in order (`length_of_importKeystores`).
 A keystore with the status `imported` holds a key that the client holds afterwards (`mem_localKeys_of_importKeystores`), and no key held before is removed (`localKeys_prefix_of_importKeystores`).
-A keystore is a `duplicate` exactly when its key was held before the call, or a keystore before it in the request imported it (`duplicate_iff_of_importKeystores`).
+A keystore is a `duplicate` exactly when its key was known before the call, as a local or a remote key, or a keystore before it in the request imported it (`duplicate_iff_of_importKeystores`).
 A keystore that decodes holds the public key of its key in its `pubkey` field (`pubkey_eq_of_decodeKeystore`), so a keystore whose field is missing or holds another key is refused.
 When such a keystore reads, decrypts and holds a BLS secret key, its error says that it does not hold the public key of its secret (`decodeKeystore_eq_error_of_pubkey_ne`).
 A keystore written with the public key of its secret key, under limits that admit its key derivation, decodes to that secret key (`decodeKeystore_of_encrypt`).
@@ -10650,7 +10708,8 @@ The source leaves six points about the import open, and EthLib takes these readi
   So the data of a keystore that is a duplicate is not loaded either.
   Loading more data would refuse more messages, so the other reading is not less safe.
 - What `duplicate` compares against: "already known to the keymanager", or "not currently active".
-  EthLib compares against the local keys only, so a remote key of the same public key does not make a keystore a duplicate.
+  EthLib compares against every key that the client knows, local or remote, as the remote import does.
+  So the keystore of a key that a remote signer holds is a `duplicate`, so no call makes a key held both ways, as the paragraph on remote keys below shows.
 - Which public key identifies a keystore.
   The schema of ERC-2335 does not list the `pubkey` field as required, but its section PubKey requires the field "if the secret being stored within the keystore is a private key".
   The import accepts only a secret that is a BLS secret key, so EthLib requires the field.
@@ -10669,7 +10728,7 @@ The source leaves six points about the import open, and EthLib takes these readi
   Both use one test, `Interchange.sameChain`.
   For example, data whose root differs from the record's in its last bit imports no key.
   A root written in upper-case hex reads as the same root.
-  Step 4 checks the key first, so a keystore that does not decrypt keeps its error, and a key already active stays a `duplicate`.
+  Step 4 checks the key first, so a keystore that does not decrypt keeps its error, and a key already known, local or remote, stays a `duplicate`.
   `importKeystore_eq_imported_iff` states the condition, `importKeystore_of_sameChain_eq_false` the status, and `eq_of_importKeystores_of_genesisValidatorsRoot_ne` that such a call leaves the state as it was.
   `genesisValidatorsRoot_importKeystorePairs` shows that the record keeps its root through a call, so every keystore of a call is checked against the same root.
   The check does not make a key carry history.
@@ -10681,19 +10740,27 @@ The source leaves six points about the import open, and EthLib takes these readi
 The calls `GET` and `DELETE /eth/v1/keystores` list the keys of a client and delete some of them (`Consensus/KeymanagerApi/DeleteKeys.lean`).
 The list gives the public key of each key that the client holds, in order (`map_validatingPubkey_listKeys`, `Consensus/Proofs/KeymanagerApi/DeleteKeys.lean`).
 A delete gives one status for each key of the request, in order (`length_data_deleteKeys`, `getElem?_data_deleteKeys`), and keeps the record (`slashingProtection_of_deleteKeys`), as the source requires.
-Afterwards the client holds no key of the request, unless it holds that key read-only (`isReadonly_of_isActive_deleteKeys`).
+Afterwards the client holds no key of the request, unless it holds that key read-only or through a remote signer (`isReadonly_or_isRemote_of_isActive_deleteKeys`).
 A key named twice in a request is not deleted the second time (`ne_deleted_of_deleteKeys`).
 The data returned names only keys of the request whose status is `deleted` or `not_active` (`exists_of_mem_slashingProtection_deleteKeys`).
 For each such key it holds every block and vote that the record holds (`blocksOf_slashingProtection_deleteKeys`, `attestationsOf_slashingProtection_deleteKeys`).
+It names no key that the client signs with through a remote signer (`isRemote_eq_false_of_mem_slashingProtection_deleteKeys`).
 A delete sent again to the state that it leaves returns the same data (`slashingProtection_deleteKeys_again`), so that "both will have access to slashing protection data".
 The Python suite runs the source's use case "Delete a key", which the flow's steps also give.
 
-The source leaves two points about the delete open, and EthLib takes these readings:
+The source leaves three points about the delete open, and EthLib takes these readings:
 
 - A read-only key "cannot be deleted from the API", but the source gives no status for a request that names one.
   EthLib keeps the key and gives it the status `error`, the only one that fits (`error_iff_of_deleteKeys`).
   So it returns no data for that key, as the source asks for a key with an `error` status.
   No call of the API makes a key read-only, so the Python suite cannot reach this case.
+- A key that the client signs with through a remote signer, which the source does not mention for this call.
+  Read literally, flow steps 2.1 and 3 find no local key, so they give `not_found`, or `not_active` with the data of the key when the record names it, while the remote signer can still sign with it.
+  The source also requires that a deleted key can "not produce any more signature", and "only then" that its data is serialized.
+  EthLib's choice is that this call does not stop the remote signer.
+  The schema keeps `error` for an "unexpected condition" in which the key "was actually found, but we couldn't stop using it"; EthLib extends it to a remote key, as the closest status that returns no data.
+  EthLib keeps the key and gives it the status `error` (`getElem?_data_deleteKeys_of_isRemote`), so it returns no data for that key, even when the record names it.
+  The Python suite runs a key that is imported, deleted, then imported as a remote key, and deleted again.
 - The flow sets every status to `error` when the export of the data fails.
   EthLib's record is a pure value whose export cannot fail, so it has no such case; that failure is taken to be one of storage.
 
@@ -10774,8 +10841,9 @@ The source leaves three points about the exit open, and EthLib takes these readi
 - How the client learns the current epoch and the registry: from the state that it is given.
 
 A key moved between two clients keeps its slashing protection, by the use case "Move a key" of the source (`Consensus/Proofs/KeymanagerApi/Move.lean`).
-The old client holds the key, and every key that it holds under that public key can be deleted.
-With a read-only copy, the delete refuses the key and returns no data for it, so the statement needs this.
+The old client holds the key as a local key that can be deleted, and no remote signer holds it.
+With a read-only copy, or with a remote signer that holds the key, the delete refuses the key and returns no data for it, so the statement needs both.
+A client that a run of calls reaches from one that holds no key both ways meets the second condition for each local key (`disjoint_of_run`).
 A delete of that key alone gives data, and an import of its keystore with that data into a new client whose record has the same genesis validators root imports it.
 Then the new client accepts a block or a vote of the key only if the old client accepted it (`checkBlock_of_move`, `checkAttestation_of_move`), and the old client no longer holds the key as a local key (`isActive_of_move`).
 The scope is one key and one move.
@@ -10795,14 +10863,18 @@ An import adds only a key that the client does not know, and a delete only remov
 The other calls leave the remote keys as they were.
 So every call keeps the public keys of the remote keys distinct (`remoteDistinct_handleRequest`).
 After any run of calls from a client whose remote keys have distinct public keys, they still do (`remoteDistinct_of_run`).
+Each import also adds only a key that the client knows in neither way, so no call makes a key both a local key and a remote key (`disjoint_handleRequest`, `Consensus/Proofs/KeymanagerApi/Disjoint.lean`).
+After any run of calls from a client that holds no key both ways, none is held both ways (`disjoint_of_run`).
 The Python suite runs the example of issue #2139: an import of `a, b, b` onto `a`, then a delete of `b, c`.
 
 The source leaves five points about remote keys open, and EthLib takes these readings:
 
 - Whether a local key is "already known to the validator client" for a remote import.
   EthLib reads it as known, so its remote import is a `duplicate`.
-  The local import of #2136 compares with the local keys only, so a key imported remotely and then locally is held both ways.
-  A local delete of such a key then returns its data while the remote signer can still sign with it; the implementers should say whether the local import must refuse it.
+  The local import reads a remote key as known in the same way, so a key is never imported both ways.
+  A local delete of a remote key returns no data, so no data leaves while the remote signer can still sign with the key.
+  A remote delete of a local key gives `not_found`, since that call deletes only remote keys and returns no data, so the two deletes give different statuses to a key of the other kind.
+  The implementers should say whether the local import must refuse such a key, as EthLib does.
 - The source lists no HTTP 400 for the remote calls; EthLib answers a body that does not read with HTTP 400, as for the local calls.
 - What a missing `url` means is left to the client; EthLib keeps the key without one.
 - A remote key imported through the API is marked as one that can be deleted.
