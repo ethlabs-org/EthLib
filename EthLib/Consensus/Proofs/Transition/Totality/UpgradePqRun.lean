@@ -63,9 +63,11 @@ A validator whose only registration is a consolidation entry counts in `pqRegist
 
 The merge drops that entry, so the upgrade exits it.
 
-The merge reads the state without its unfinalized registrations, whose finalized slot fits. -/
+The merge reads the state without its unfinalized registrations.
+
+The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`). -/
 def PqUpgradeDrawsEnd (pre : BeaconState preset .hegota) : Prop :=
-  pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 ∧
+  PqFinalizedNotAhead pre ∧
   ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     PqUpgradeReady m ∧
     ∀ delay out, computeValidators delay m = .ok out →

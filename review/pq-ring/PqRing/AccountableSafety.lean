@@ -136,7 +136,11 @@ And no PQ step writes the key fields of an existing validator.
 Its stake is excluded from accountable safety for every conflict whose last shared finalized
 checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
 
-`PqRing.HezeKeyControl.heze_keys_split` is the control: finalized 5, fork 10, keys A and B.
+From pq-orbit 895561cf3 the upgrade drops each registration written after the finalized slot.
+
+So such a validator takes its derived key on that branch, which no one can sign with.
+
+Branches whose upgrades read different finalized checkpoints can still carry two usable keys.
 
 Form (ii) applies when the last shared finalized checkpoint is at or after the fork.
 

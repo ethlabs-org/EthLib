@@ -87,6 +87,7 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `fork`: `fork_drops_unfinalized_registrations` keeps a registration written at the finalized slot and drops one written a slot later, whose validator takes its derived key and exits.
 - `fork`: `fork_unfinalized_consolidation_not_merged` merges neither a consolidation entry written after the finalized slot nor a finalized entry whose target's registration is not finalized.
 - `fork`: `fork_branches_agreeing_on_finality_share_keys` upgrades one branch of two that split after the finalized checkpoint; the test asserts that both give each index the same key or the derived key.
+- `fork`: `fork_merge_above_cap`, `fork_deposit_to_merged_validator`, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped` pin the consolidation merge after the filter, with entries written at slot 0 of a state finalized at epoch 0, so the filter keeps them.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
@@ -123,7 +124,7 @@ The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python 
 Heze registrations record the slot of their last write from `895561cf369882efc5597d4683b96e71878a2b69`, which changes the Heze states of the fork cases and of the consolidation merge case.
 So every case of `minimal/pq/fork/` comes from that commit, with the same commands.
 There, the seven older fork cases change only in `pre.ssz_snappy`; their `post.ssz_snappy` keeps its bytes.
-The three cases of `test/pq/fork/test_pq_fork_finalized_registrations.py` are new.
+The three cases of `test/pq/fork/test_pq_fork_finalized_registrations.py` and the four named above from `test/pq/fork/test_pq_fork_merge.py` are new.
 The consolidation merge case runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
 
 At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.

@@ -100,7 +100,7 @@ def s0 : BeaconState Preset.minimal .pq where
   latestExecutionPayloadBid := fun _ => anyBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  -- Each registration is written at slot 0, before the finalized slot 64, so the upgrade keeps it.
+  -- A PQ state reads no registration list, so the slot of each entry is a placeholder.
   validatorPqRegistrations := fun _ =>
     ⟨#[⟨0, Vector.replicate _ (1 : UInt8), 0⟩, ⟨1, Vector.replicate _ (2 : UInt8), 0⟩,
       ⟨2, Vector.replicate _ (3 : UInt8), 0⟩]⟩

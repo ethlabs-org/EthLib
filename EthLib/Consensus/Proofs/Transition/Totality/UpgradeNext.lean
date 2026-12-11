@@ -174,6 +174,27 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     simp only [liftAccessor, Except.mapError, writtenOk, ok, bind, Except.bind, pure, Except.pure]
   exact drawn _ rfl rfl rfl
 
+/-- OPEN premise of the upgrade to PQ: the finalized epoch is at most the current epoch.
+
+The upgrade computes the first slot of the finalized epoch, and fails when it overflows 64 bits.
+
+This premise rules that out (`PqFinalizedNotAhead.finalizedSlot_lt`). -/
+def PqFinalizedNotAhead (pre : BeaconState preset .hegota) : Prop :=
+  pre.finalizedCheckpoint.epoch ≤ getCurrentEpoch pre
+
+/-- The first slot of a finalized epoch that is not ahead of the current epoch fits 64 bits. -/
+theorem PqFinalizedNotAhead.finalizedSlot_lt {pre : BeaconState preset .hegota}
+    (notAhead : PqFinalizedNotAhead pre) :
+    pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 := by
+  have le := UInt64.le_iff_toNat_le.mp notAhead
+  simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div] at le
+  -- `e * k <= (s / k) * k <= s < 2^64`, for the slot `s` and `k` slots per epoch.
+  calc pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
+      ≤ pre.slot.toNat / preset.SLOTS_PER_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat :=
+        Nat.mul_le_mul_right _ le
+    _ ≤ pre.slot.toNat := Nat.div_mul_le_self _ _
+    _ < 2 ^ 64 := UInt64.toNat_lt _
+
 /-- The upgrade to PQ succeeds where the specification does.
 
 The merge succeeds (`mergeConsolidationRegistrations_exists_ok`). The merged upgrade succeeds as
@@ -211,8 +232,8 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
-    -- The finalized slot, which the upgrade reads to remove unfinalized registrations, fits.
-    (finalized : pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    -- The finalized epoch is not ahead, so the finalized slot that the upgrade reads fits.
+    (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
   -- The filter keeps a sublist of the registrations, so each still names a validator.
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok
@@ -227,7 +248,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   refine ⟨mid, ?_⟩
   unfold upgradeToPq
   simp only [liftArith, Uint64.divChecked, slots, ite_false, computeStartSlotAtEpoch,
-    Uint64.mulChecked_of_lt finalized, mergeOk, liftAccessor, Except.mapError, bind, Except.bind,
+    Uint64.mulChecked_of_lt finalized.finalizedSlot_lt, mergeOk, liftAccessor, Except.mapError, bind, Except.bind,
     upgraded]
 
 /-- With a seed lookahead of one epoch or more, the seed room of the upgrade's lookahead gives the
@@ -274,8 +295,8 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
-    -- The finalized slot, which the upgrade reads to remove unfinalized registrations, fits.
-    (finalized : pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    -- The finalized epoch is not ahead, so the finalized slot that the upgrade reads fits.
+    (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post :=
   upgradeToPq_exists_ok cap slots increment stored matched room inRegistry supply delayRoom ptc
     seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
@@ -303,7 +324,7 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-    pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+    PqFinalizedNotAhead pre
 
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}

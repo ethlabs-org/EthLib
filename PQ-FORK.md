@@ -29,7 +29,7 @@ Consolidation entries pass the same filter before the merge reads them.
 
 ### Statements that change
 
-Each change replaces the merge of `pre` by the merge of `removeUnfinalizedRegistrations pre`, the state that the upgrade now merges, or adds the room of the finalized slot.
+Each change replaces the merge of `pre` by the merge of `removeUnfinalizedRegistrations pre`, the state that the upgrade now merges, or adds the open premise `PqFinalizedNotAhead`.
 The filter forces each one: without it the statement no longer describes `upgradeToPq`.
 Each is proved; the build checks it.
 
@@ -60,24 +60,33 @@ MergeKeepsAt (Proofs/Transition/UpgradeMergeFacts.lean), a definition:
 upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead (Proofs/Transition/Totality/UpgradeNext.lean):
   old: (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
   new: (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
-       (finalized : pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+       (finalized : PqFinalizedNotAhead pre)
 
 PqUpgradeTotal (Totality/UpgradeNext.lean), PqUpgradeObligations (Totality/RunStep.lean), definitions:
   old: … ∧ (∀ m, mergeConsolidationRegistrations pre = .ok m → …)
   new: … ∧ (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
-       pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+       PqFinalizedNotAhead pre
 
 PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
   old: ∀ m, mergeConsolidationRegistrations pre = .ok m → …
-  new: pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 ∧
+  new: PqFinalizedNotAhead pre ∧
        ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
 ```
 
-**The room of the finalized slot is a new premise of the upgrade's success.**
-The specification's upgrade now raises when the finalized slot overflows 64 bits, so `upgradeToPq_exists_ok` needs that room.
-No run fact at the upgrade gives it today: a run invariant that the finalized epoch stays at most the current epoch would, with the slot room of the run, but EthLib has none.
-So the room joins `PqUpgradeDrawsEnd`, the premise of the run that stays open, and `PqUpgradeObligations` carries it to `upgradeToPq_exists_ok_of_run`, whose statement is unchanged.
-`ChainHolds` passes `PqUpgradeDrawsEnd` through unchanged, so `PqUpgradesOk.of_draws` keeps its statement.
+### OPEN: `PqFinalizedNotAhead` is a premise of the upgrade's success
+
+`PqFinalizedNotAhead pre` (`Totality/UpgradeNext.lean`) says that the finalized epoch of the Heze state that the upgrade reads is at most its current epoch.
+It rules out the 64-bit overflow of `compute_start_slot_at_epoch(finalized epoch)`, which the specification's upgrade now raises on: `PqFinalizedNotAhead.finalizedSlot_lt` gives `finalized epoch · SLOTS_PER_EPOCH ≤ slot < 2^64`.
+The overflow needs a finalized epoch of at least `2^59` on mainnet, and `2^61` on minimal.
+`upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` take it last, and `PqUpgradeTotal` carries it.
+On a run it is a conjunct of `PqUpgradeDrawsEnd`, the run's open premise, so `PqUpgradeObligations` carries it to `upgradeToPq_exists_ok_of_run`, whose statement is unchanged, and `PqUpgradesOk.of_draws` keeps its statement.
+
+The fact itself follows from `Invariant` (`Transition/Invariants.lean`), whose `ordered` and `settled` fields give finalized ≤ previous justified ≤ current justified ≤ previous epoch.
+`Run.invariant` (`Transition/ChainRoots.lean`) carries `Invariant` from genesis and along runs, `ChainHolds` and `RunHolds` carry it, and `EpochElectra` already derives the same 64-bit bound from it.
+By the maintainers' ruling the premise stays open in this change, and [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) discharges it from `Invariant`.
+Supplying it inside `ChainHolds`, a module the maintainers own, is the integrator's call.
+
+### Lemmas and edits
 
 **New lemmas.**
 `RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
@@ -90,9 +99,18 @@ Their statements are unchanged.
 `LegacyKeyCollision` is unchanged: `Run.legacyKeys` lists every BLS key of the state that reaches PQ, whatever its registrations, and the filter changes only which validators take a derived key.
 The filter bears on the shared-prefix premise `PqInSharedPrefix` of the six direct accountable-safety theorems; widening that premise is a separate task, and no statement here changes for it.
 
-The review control `HezeKeyControl.heze_keys_split` (`review/pq-ring`) is false under the filter: validator 1 registers after the finalized slot on both branches, so both upgrades drop its registration and give it the derived key.
-**`PqRing.HezeKeyControl` is unbuilt at this head**; its restatement as an agreement lemma belongs to the follow-up task.
-`PqRing.EnterCoreControl` writes its registrations at slot 0, before its finalized slot 64, and keeps its result.
+**The review control `HezeKeyControl` is removed, since its conclusion is false under the filter.**
+`heze_keys_split` took a minimal Heze state at slot 80 (epoch 10, `PQ_FORK_EPOCH = 10`) finalized at epoch 5, so the finalized slot is 40.
+Validator 1 registered key A on one branch and key B on the other, each at slot 80.
+Under the filter both entries have `80 > 40`, so both upgrades drop them: validator 1 takes its derived key on both branches, which no one can sign with, and exits at the upgrade.
+Its conclusions `keyOf postA 1 = some keyA` and `keyOf postB 1 = some keyB` are therefore false.
+This is a reading of the removed proof's data against `removeUnfinalizedRegistrations`, not a kernel check.
+The statement that does hold under the filter, that branches agreeing on finality give each index the same key or the derived key on one of them, is the first step of the `PqInSharedPrefix` follow-up task.
+
+**Correction.** Heze also removes a validator's registration when its exit starts and when it becomes a consolidation source (`remove_validator_pq_registration`).
+On one branch such a removal gives that index the derived key at the upgrade, which no one can sign with, so it gives no second usable key.
+
+**Mirror gap.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merges the unfiltered state; it does not apply the filter.
 
 ### Known answers
 
@@ -100,6 +118,9 @@ The fork cases and the consolidation merge case of `tests/consensus/pq` come fro
 The seven older fork cases change only in `pre.ssz_snappy`, through the new field; their `post.ssz_snappy` keeps its bytes.
 Three new fork cases pin the filter: `fork_drops_unfinalized_registrations`, `fork_unfinalized_consolidation_not_merged` and `fork_branches_agreeing_on_finality_share_keys`.
 With the filter call removed from `upgradeToPq`, `lake exe known-answers` reports those three as disagreeing, and `upgradeToPq_merged` no longer builds.
+Four more fork cases pin the merge after the filter: `fork_merge_above_cap`, `fork_deposit_to_merged_validator`, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped`.
+A filter that also drops every consolidation entry makes exactly those four disagree.
+No vendored case pins the slot that a Heze registration request writes: the fixture runner reads only PQ cases, so a Heze operations case is a follow-up.
 
 ## The shared next core at a split
 
@@ -974,8 +995,9 @@ The premise is needed, and is not a gap of the proof.
 Heze authorizes a registration only by the withdrawal address of the validator ([heze/beacon-chain.md:623–678 at `bd3d40b82`](https://github.com/ethlabs-org/consensus-specs/blob/bd3d40b82/specs/heze/beacon-chain.md)).
 So two branches that split before PQ can register keys `kA` and `kB` for one index, with no slashable message.
 After their upgrades the index signs under `kA` on one branch and `kB` on the other, so its double votes name no single key, and no two keys collide.
-`HezeKeyControl.heze_keys_split` builds this case in the kernel.
-The PQ upgrade reads the registrations of each branch with no finality check: [`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md` at `1747ff569`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators).
+At `1747ff569` the PQ upgrade read the registrations of each branch with no finality check ([`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators)), and the removed review control `HezeKeyControl.heze_keys_split` built this case.
+From `895561cf3` the upgrade applies only finalized registrations ([the entry above](#the-upgrade-applies-only-finalized-registrations)), so that control no longer holds: a write after the finalized slot gives the derived key, which no one can sign with.
+The premise stays for branches whose upgrades read different finalized checkpoints, where one validator can still hold a usable key on each branch; narrowing it is the `PqInSharedPrefix` follow-up task.
 The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
 
 **Ruling r1098, accepted for all six theorems (r1171).** Cross-family (GPT) review of the theorem changes: clean (8a4e, r1176).

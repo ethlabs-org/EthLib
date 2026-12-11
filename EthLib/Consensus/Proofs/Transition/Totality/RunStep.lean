@@ -894,7 +894,9 @@ The payment quorum is computed.
 
 The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
 
-The merge reads the state without its unfinalized registrations, and the finalized slot fits. -/
+The merge reads the state without its unfinalized registrations.
+
+The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`). -/
 def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
   (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
@@ -906,7 +908,7 @@ def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-  pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+  PqFinalizedNotAhead pre
 
 /-- `PqUpgradeTotal` is a sufficient discharge: its last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
