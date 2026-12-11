@@ -10,11 +10,12 @@ Not yet released.
 ### Proof additions
 
 - In Lean, `finality_after_leakRun` (new, `Consensus/Proofs/PlausibleLivenessLeak.lean`) shows that finality can resume after an inactivity leak, from Altair, when the voters meet the other premises of plausible liveness (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
-  No theorem shows that they meet those premises after the leak.
+  The leak does not supply those premises, and two of them can fail.
+  Each earlier vote of a voter needs a source at most the justified epoch at the end, and the last slot of each of the next two epochs needs an honest proposer.
   Either some epoch of the leak run does not leak or raises the finalized epoch, or an honest run from its end finalizes the next epoch and no voter becomes slashable.
-  It assumes that the voters' stake at the end covers twice the absent bound, the margin of plausible liveness and three removals.
+  It assumes that the voters' stake at the end covers twice the absent bound, the margin of plausible liveness and three times the voters' stake in any removal.
   `twoThirdsMargin_of_leakRun` and `absentLow_of_leakRun` (new, `Consensus/Proofs/Transition/InactivityLeakRun.lean`) give the margin after the leak.
-  `activeStake_le_of_effectiveBalance_le`, `twoThirdsMargin_of_effectiveBalance_le` and `twoThirdsMargin_sdiff` (new, `InactivityLeakStake.lean`) bound the active stake and keep the margin under removals.
+  `activeStake_le_of_effectiveBalance_le` (new, `InactivityLeakStake.lean`) bounds the active stake, and `Models.twoThirdsMargin_sdiff` (new, `Consensus/Proofs/Models/Stake.lean`) keeps the margin under a removal.
 
 - In Lean, an accepted slashing slashes only validators that were slashable before it (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `processAttesterSlashing_slashed_or_slashable` (new, `Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) shows that a validator an accepted attester slashing leaves slashed was slashed already, or is in both attestations and was slashable at the epoch of the state before it.
