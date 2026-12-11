@@ -52,17 +52,17 @@ structure PendingDepositsPass (preset : Preset) (fork : Base.Fork) where
 
 /-- From Electra: whether a validator with a key exits, and whether it is withdrawn.
 
-The validator is the first with the key.
+The validator is the one that a deposit to the key reaches (`depositTargetPosition`).
 
-A key that no validator has is neither.
+A key that reaches no validator is neither.
 
 A known key at a position of `2^64` or more has no validator index, an overflow.
 
 The read at that index then always finds the validator. -/
 def depositTargetStatus (state : BeaconState preset fork) (nextEpoch : Epoch)
     (pubkey : BLSPubkey) : Except AccessorError (Bool × Bool) :=
-  -- The first validator of the registry with the key, if any.
-  match state.validators.data.findIdx? (·.pubkey == pubkey) with
+  -- The validator that a deposit to the key reaches, if any.
+  match depositTargetPosition state pubkey with
   | some position => do
     let index ← liftArith (ofNatChecked position)
     let validator ← getValidator state index

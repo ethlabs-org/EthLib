@@ -370,56 +370,31 @@ private theorem stepLaws : EpochStepLaws (@RegistrationsAppend preset fork) wher
   proposerLookahead _ _ := .of_write
   preregistrationExpiry _ _ := .of_write
 
-/-- From PQ, a pending deposit registers only the validator that it adds.
+/-- From PQ, a pending deposit is in the relation: it writes no registration (1747ff569).
 
-That validator is at the first index past the registry of the state before it. -/
+A new validator goes at the first index past the registry of the state before it. -/
 private theorem registrationsAppend_applyPendingDeposit (pq : .pq ≤ fork)
     {s t : BeaconState preset fork} {d : PendingDeposit}
     (run : applyPendingDeposit config checks s d = .ok t) : RegistrationsAppend s t := by
-  unfold applyPendingDeposit at run
-  split at run
-  rotate_left
-  · -- A known key raises the balance of its validator.
-    simp only [liftAccessor_ok, bind_ok_iff] at run
-    obtain ⟨_, _, raised⟩ := run
-    exact stepLaws.toEpochBaseLaws.increaseBalance raised
-  split at run
-  · simp only [pure, Except.pure, Except.ok.injEq] at run
-    subst run
-    exact .refl _
-  dsimp only at run
-  obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp run
-  cases creates
-  · cases rest
-    exact .refl _
-  simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-  obtain ⟨index, indexOk, added, add, branch⟩ := rest
-  have indexNat := (getIndexForNewValidator_ok_iff.mp indexOk).2
-  have pushed := addValidatorToRegistry_validators_eq_push add
-  -- Adding the validator writes no registration.
-  have addedRegs : added.validatorPqRegistrations = s.validatorPqRegistrations := by
-    have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-    simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
-      liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at add
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := add
-    rfl
-  have grows : s.validators.data.size ≤ added.validators.data.size := by
-    rw [pushed, Array.size_push]
-    omega
-  -- A new XMSS validator that may enter registers; any other exits at once.
-  by_cases may : PqDepositIdentity.mayEnter added (Nat.le_trans (by decide) pq) d = true
-  · simp only [may, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at branch
-    subst branch
-    -- The registration of the new validator joins the end of the list.
-    refine ⟨grows, fun pq' => ⟨[⟨index, PqDepositIdentity.depositPqData d⟩], ?_, ?_⟩⟩
-    · simp only [PqDepositIdentity.registerDepositIdentity, Array.toList_push, addedRegs]
-    · intro r mem
-      rw [List.mem_singleton] at mem
-      subst mem
-      exact Nat.le_of_eq indexNat.symm
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  rcases applyPendingDeposit_cases run with rfl | ⟨_, raised⟩ |
+    ⟨-, added, add, same | ⟨_, _, _, -, -, -, -, set⟩⟩
+  · exact .refl _
+  · exact stepLaws.toEpochBaseLaws.increaseBalance raised
+  all_goals
+    have pushed := addValidatorToRegistry_validators_eq_push add
+    -- Adding the validator writes no registration.
+    have addedRegs : added.validatorPqRegistrations = s.validatorPqRegistrations := by
+      simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
+        liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at add
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := add
+      rfl
+    have grows : s.validators.data.size ≤ added.validators.data.size := by
+      rw [pushed, Array.size_push]
+      omega
+  · rw [same]
+    exact .of_eq grows fun _ => addedRegs
   · -- The exit is one validator write, which keeps the registrations.
-    simp only [may, Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at branch
-    obtain ⟨_, -, _, -, set⟩ := branch
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     exact .of_eq (Nat.le_trans grows (Nat.le_of_eq (sameSizes_putValidator _ inside _).1.symm))
       fun _ => addedRegs

@@ -99,23 +99,29 @@ theorem DepositsWitnessed.mono {inputs larger : DepositData → Prop}
 
 /-! ## The relation that a step keeps -/
 
-/-- The keys stay from one state to the next, and the witnesses of the first carry over. -/
+/-- The keys stay from one state to the next, and the fork does not move back.
+
+When the second state is before PQ, the witnesses of the first carry over. -/
 private def Kept (config : Config) (checks : SignatureChecks) (inputs : DepositData → Prop)
     {f g : Fork} (state : BeaconState preset f) (after : BeaconState preset g) : Prop :=
   (∀ key ∈ validatorKeys state, key ∈ validatorKeys after) ∧
-    (DepositsWitnessed config checks inputs state → DepositsWitnessed config checks inputs after)
+    (g < .pq →
+      DepositsWitnessed config checks inputs state → DepositsWitnessed config checks inputs after) ∧
+    f ≤ g
 
 variable {inputs : DepositData → Prop}
 
 private theorem Kept.refl {f : Fork} (state : BeaconState preset f) :
     Kept config checks inputs state state :=
-  ⟨fun _ member => member, id⟩
+  ⟨fun _ member => member, fun _ => id, Nat.le_refl _⟩
 
 private theorem Kept.trans {f g h : Fork} {first : BeaconState preset f}
     {second : BeaconState preset g} {third : BeaconState preset h}
     (one : Kept config checks inputs first second) (two : Kept config checks inputs second third) :
     Kept config checks inputs first third :=
-  ⟨fun key member => two.1 key (one.1 key member), fun held => two.2 (one.2 held)⟩
+  ⟨fun key member => two.1 key (one.1 key member),
+    fun early held => two.2.1 early (one.2.1 (Nat.lt_of_le_of_lt two.2.2 early) held),
+    Nat.le_trans one.2.2 two.2.2⟩
 
 /-- A step that keeps the keys, and whose queue holds only old entries and keys of the registry.
 
@@ -127,7 +133,7 @@ private theorem Kept.of_queue {f g : Fork} {state : BeaconState preset f}
       (∃ early : .pectra ≤ f, deposit ∈ (state.pendingDeposits early).data) ∨
         deposit.pubkey ∈ validatorKeys after) :
     Kept config checks inputs state after := by
-  refine ⟨fun key member => keys ▸ member, fun held => ⟨fun key member => ?_, ?_⟩⟩
+  refine ⟨fun key member => keys ▸ member, fun _ held => ⟨fun key member => ?_, ?_⟩, forward⟩
   · obtain ⟨data, input, same, accepted⟩ := held.keys key (keys ▸ member)
     exact ⟨data, input, same, accepted.imp_right fun ⟨pq, nonBls⟩ =>
       ⟨Nat.le_trans pq forward, nonBls⟩⟩
@@ -174,23 +180,27 @@ private theorem keptLaws :
 
 /-- A new validator with the key of a deposit among the inputs.
 
-The deposit check accepts the deposit, or it has non-BLS withdrawal credentials at PQ. -/
+The deposit check accepts the deposit.
+
+Only a fork before PQ needs this witness. -/
 private theorem Kept.addValidator {state after : BeaconState preset fork} {pubkey : BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {credentials : Bytes32} {amount : Gwei}
-    (added : addValidatorToRegistry state pubkey credentials amount = .ok after)
-    (witness : ∃ data, inputs data ∧ data.pubkey = pubkey ∧
-      (isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
-        data.signature = .ok true ∨ (.pq ≤ fork ∧ data.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]))) :
+    (added : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after)
+    (witness : fork < .pq → ∃ data, inputs data ∧ data.pubkey = pubkey ∧
+      isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
+        data.signature = .ok true) :
     Kept config checks inputs state after := by
   have keys : validatorKeys after = validatorKeys state ++ [pubkey] := by
     simp [validatorKeys, addValidatorToRegistry_validators_eq_push added, getValidatorFromDeposit]
   have queue := addValidatorToRegistry_pendingDeposits added
   refine ⟨fun key member => by rw [keys]; exact List.mem_append_left _ member,
-    fun held => ⟨fun key member => ?_, fun electra deposit member => ?_⟩⟩
+    fun early held => ⟨fun key member => ?_, fun electra deposit member => ?_⟩, Nat.le_refl _⟩
   · rw [keys, List.mem_append, List.mem_singleton] at member
     rcases member with old | rfl
     · exact held.keys key old
-    · exact witness
+    · obtain ⟨data, input, same, accepted⟩ := witness early
+      exact ⟨data, input, same, .inl accepted⟩
   · rw [queue] at member
     rw [keys]
     exact (held.queued electra deposit member).imp_right (List.mem_append_left _)
@@ -204,7 +214,8 @@ private theorem Kept.push {state after : BeaconState preset fork} {deposit : Pen
       (state.pendingDeposits electra).data.push deposit)
     (source : inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state) :
     Kept config checks inputs state after := by
-  refine ⟨fun key member => keys ▸ member, fun held => ⟨fun key member => ?_, ?_⟩⟩
+  refine ⟨fun key member => keys ▸ member, fun _ held => ⟨fun key member => ?_, ?_⟩,
+    Nat.le_refl _⟩
   · exact held.keys key (keys ▸ member)
   · intro early queued member
     rw [pushed, Array.mem_push] at member
@@ -215,14 +226,13 @@ private theorem Kept.push {state after : BeaconState preset fork} {deposit : Pen
 
 /-! ## Deposits -/
 
-/-- After a new validator, a pending deposit ends at the added state or, from PQ, registers the
-new key or starts its exit at once.
+/-- After a new validator, a pending deposit ends at the added state.
+
+From PQ it may instead start the exit of the new validator at once.
 
 Each end keeps the keys and the queue. -/
 private theorem pendingDeposit_tail {state added after : BeaconState preset fork}
-    {deposit : PendingDeposit}
-    (arms : after = added ∨ (∃ (heze : .hegota ≤ fork) (index : ValidatorIndex), .pq ≤ fork ∧
-        after = PqDepositIdentity.registerDepositIdentity added heze index deposit) ∨
+    (arms : after = added ∨
       ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch), .pq ≤ fork ∧
         index.toNat = state.validators.data.size ∧ getValidator added index = .ok validator ∧
         Uint64.addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
@@ -231,10 +241,8 @@ private theorem pendingDeposit_tail {state added after : BeaconState preset fork
           { validator with exitEpoch := getCurrentEpoch added, withdrawableEpoch := withdrawable } =
           .ok after) :
     after.pendingDeposits = added.pendingDeposits ∧ Kept config checks inputs added after := by
-  rcases arms with rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, found, -, set⟩
+  rcases arms with rfl | ⟨_, _, _, -, -, found, -, set⟩
   · exact ⟨rfl, .refl _⟩
-  -- The registration writes only the registrations.
-  · exact ⟨rfl, .of_validators⟩
   -- The exit at once writes the epochs of the new validator, which keeps its key.
   · have keys := validatorKeys_setValidator set found rfl
     obtain ⟨_, rfl⟩ := setValidator_ok set
@@ -244,7 +252,7 @@ private theorem pendingDeposit_tail {state added after : BeaconState preset fork
 
 With its data among the inputs or its key in the registry, it also keeps the relation.
 
-A deposit to a new key needs a valid signature before PQ or non-BLS credentials at PQ. -/
+Before PQ a deposit to a new key needs a valid signature, and its key is the key of the deposit. -/
 private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
     {deposit : PendingDeposit}
     (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
@@ -258,9 +266,13 @@ private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
       .of_validators (increaseBalance_validators raised) (loadKeptLaws.increaseBalance raised).2⟩
   · have tail := pendingDeposit_tail (checks := checks) (inputs := inputs) arms
     refine ⟨tail.1.trans (addValidatorToRegistry_pendingDeposits addedOk), fun source => ?_⟩
-    -- No validator has the key, so the source of the deposit is its data among the inputs.
-    exact (Kept.addValidator addedOk ⟨deposit.depositData, source.resolve_right fresh, rfl,
-      accepted.imp_left And.right⟩).trans tail.2
+    -- Before PQ no validator has the key.
+    --
+    -- So the source of the deposit is its data among the inputs.
+    refine (Kept.addValidator addedOk fun early => ?_).trans tail.2
+    rw [depositRecordPubkey_of_lt_pq early] at fresh ⊢
+    exact ⟨deposit.depositData, source.resolve_right fresh, rfl,
+      accepted.elim And.right fun ⟨pq, _⟩ => absurd pq (Nat.not_le_of_lt early)⟩
 
 /-- A deposit among the inputs. -/
 private theorem Kept.applyDeposit {state after : BeaconState preset fork} {pubkey : BLSPubkey}
@@ -275,7 +287,7 @@ private theorem Kept.applyDeposit {state after : BeaconState preset fork} {pubke
   · have first : Kept config checks inputs state middle := by
       rcases added with rfl | ⟨accepted, added⟩
       · exact .refl _
-      · exact .addValidator added ⟨_, source, rfl, .inl accepted⟩
+      · exact .addValidator added fun _ => ⟨_, source, rfl, accepted⟩
     exact first.trans (.push rfl electra pushed (.inl source))
   · exact (Kept.applyPendingDeposit applied).2 (.inl source)
 
@@ -536,7 +548,7 @@ private theorem Kept.processPendingDeposits {electra : .pectra ≤ fork}
     (grows : ∀ key ∈ validatorKeys state, key ∈ validatorKeys after)
     (computed : Consensus.processPendingDeposits config checks state electra applyOne = .ok after) :
     Kept config checks inputs state after := by
-  refine ⟨grows, fun held => ?_⟩
+  refine ⟨grows, fun early held => ?_, Nat.le_refl _⟩
   -- Along the applied deposits the queue stays, so each applied deposit is one of the queue.
   obtain ⟨mid, pending, carried, kept, inside, rfl⟩ := processPendingDeposits_of_mem
     (fun s t => s.pendingDeposits = state.pendingDeposits →
@@ -549,7 +561,7 @@ private theorem Kept.processPendingDeposits {electra : .pectra ≤ fork}
       ⟨last, second ∘ first⟩)
     (fun member ok same => by
       obtain ⟨queue, step⟩ := each ok
-      refine ⟨queue.trans same, fun witnessed => (step ?_).2 witnessed⟩
+      refine ⟨queue.trans same, fun witnessed => (step ?_).2.1 early witnessed⟩
       exact witnessed.queued electra _ (by rw [same]; exact member))
     computed
   have next := ((kept rfl).2 held)
@@ -817,7 +829,7 @@ private theorem depositsWitnessed_genesis {eth1BlockHash : Hash32} {eth1Timestam
   have two := Kept.foldlM (config := config) (checks := checks)
     (inputs := fun data => ∃ deposit ∈ deposits, deposit.data = data)
     (fun _ _ _ _ ok => .activateAtGenesis ok) activatedOk
-  exact (one.trans (two.trans .of_validators)).2 empty
+  exact (one.trans (two.trans .of_validators)).2.1 (by subst phase0; decide) empty
 
 /-- Each key of a run from a Phase 0 genesis of deposits is the key of a deposit the run took in.
 
@@ -836,7 +848,7 @@ theorem Run.depositsWitnessed {g last : ForkedBeaconState preset} {eth1BlockHash
     (run : Run config checks g last) (early : last.fork < .pq) :
     DepositsWitnessed config checks
       (fun data => (∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) last.state :=
-  (Kept.run run (fun _ => .inr) early).2
+  (Kept.run run (fun _ => .inr) early).2.1 early
     ((depositsWitnessed_genesis initialized).mono fun _ => .inl)
 
 /-- Before PQ, each key of a run from a genesis of deposits has a deposit that the check accepts.

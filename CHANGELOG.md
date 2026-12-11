@@ -2218,6 +2218,11 @@ Not yet released.
   `Run.departureCallTraces_seats` states the carried exit queue in place of the restarted one.
   `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeObligations.of_run` drop their restart premises.
   `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPq_pendingDeposit_topUp` show that a pending top-up still tops up its validator after the upgrade.
+- In Lean, from PQ a pending deposit reaches its validator by `compute_deposit_pubkey` (`depositRecordPubkey`, `depositTargetPosition`; ring `pq-orbit` `1747ff569`).
+  A deposit to a new key adds a validator with the XMSS key and VRF root it names, and a legacy deposit exits that validator at once; no deposit writes a registration.
+  `getValidatorFromDeposit` and `addValidatorToRegistry` take the new validator's keys, by default the zero keys, and their lemmas hold for any keys.
+  `applyPendingDeposit_cases` and the related deposit lemmas lose their registration arm and read `depositTargetPosition`; `PQ-FORK.md` lists each statement.
+  The PQ helpers `createsValidator`, `mayEnter` and `registerDepositIdentity` of `PqDepositIdentity` are removed.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

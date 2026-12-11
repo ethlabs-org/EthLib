@@ -60,6 +60,23 @@ theorem requestPubkey_injective {a b : Vector UInt8 36} (same : requestPubkey a 
   simp only [requestPubkey, Vector.toList_append] at bytes
   exact Vector.toList_inj.mp (List.append_cancel_left bytes)
 
+/-- `compute_deposit_pubkey` reads the XMSS key back from its request form.
+
+The request form starts with the XMSS prefix, so it is not legacy. -/
+theorem computeDepositPubkey_requestPubkey (key : Vector UInt8 36) :
+    computeDepositPubkey (requestPubkey key).bytes = key := by
+  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
+  have front : (requestPubkey key).bytes.extract 0 12 = XMSS_DEPOSIT_PREFIX := by
+    apply Vector.toList_inj.mp
+    simp only [requestPubkey, Vector.toList_extract, Vector.toList_append, List.drop_zero]
+    exact List.take_left' prefixLength
+  have back : (requestPubkey key).bytes.extract 12 48 = key := by
+    apply Vector.toList_inj.mp
+    simp only [requestPubkey, Vector.toList_extract, Vector.toList_append]
+    rw [List.drop_left' prefixLength, List.take_of_length_le (by simp)]
+  simp only [computeDepositPubkey, isLegacyPubkey, front, bne_self_eq_false, Bool.false_eq_true,
+    ↓reduceIte, requestXmssPubkey, back]
+
 /-! ## The keys after the upgrade -/
 
 /-- Two members of a list with distinct images under a map are equal when their images are. -/
@@ -418,6 +435,19 @@ theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureCh
   obtain ⟨after, found, amount, holder⟩ :=
     upgradeToPqMerged_pendingDeposit_topUp upgraded distinct (pending ▸ queued) firstMerged
   refine ⟨after, found, amount, ?_⟩
-  simp only [applyPendingDeposit, holder, amount]
+  -- The deposit names its validator by the request form of `compute_deposit_pubkey`.
+  have target : depositTargetPosition mid after.pubkey = some position := by
+    obtain ⟨inside, named, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp holder
+    -- Each key after the upgrade is the request form of its XMSS key.
+    have request : after.pubkey = requestPubkey mid.validators.data[position].xmssPubkey := by
+      rw [← upgradeToPqMerged_pubkey upgraded inside]
+      exact (beq_iff_eq.mp named).symm
+    unfold depositTargetPosition depositRecordPubkey
+    rw [ite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _),
+      congrArg (fun key : Cryptography.Bls.BLSPubkey => requestPubkey (computeDepositPubkey
+        key.bytes))
+        request, computeDepositPubkey_requestPubkey, ← request]
+    exact holder
+  simp only [applyPendingDeposit, target, amount]
 
 end EthLib.Consensus

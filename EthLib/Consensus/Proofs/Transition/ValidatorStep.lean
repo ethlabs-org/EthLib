@@ -286,9 +286,10 @@ private theorem UnassignedEligibleBalance.decrease {f : Fork}
     Array.getElem?_set, different] using read
 
 private theorem UnassignedEligibleBalance.add {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (held : UnassignedEligibleBalance s) (matched : BalancesMatch s)
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     UnassignedEligibleBalance t := by
   obtain ⟨validators, balances⟩ := addValidatorToRegistry_push ok matched
   have sizes : s.validators.data.size = s.balances.data.size := matched.symm
@@ -534,9 +535,10 @@ private theorem ScheduledFree.setValidatorAt_kept {f : Fork}
   simpa only [epoch, effective, flag] using And.intro minimum (And.intro funding unslashed)
 
 private theorem ScheduledFree.add {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (held : ScheduledFree s) (matched : BalancesMatch s)
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     ScheduledFree t := by
   obtain ⟨validators, balances⟩ := addValidatorToRegistry_push ok matched
   have slot : t.slot = s.slot := addValidatorToRegistry_slot ok
@@ -2348,9 +2350,10 @@ private theorem CapStep.slash {f : Fork} {s t : BeaconState preset f}
       (fun _ _ b _ _ _ read low => ⟨b, read, low⟩)⟩
 
 private theorem preKeyCharge_add {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (candidate : Nat → Bool) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei} (matched : BalancesMatch s)
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     ∀ j, preKeyCharge candidate t j ≤ preKeyCharge candidate s j +
       if j = s.validators.data.size then amount.toNat else 0 := by
   obtain ⟨validators, balances⟩ := addValidatorToRegistry_push ok matched
@@ -2375,8 +2378,9 @@ private theorem preKeyCharge_add {f : Fork} {s t : BeaconState preset f}
       sizes, equal, ↓reduceIte, Nat.add_zero, Nat.le_refl]
 
 private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     CapStepR config s t ∧
       (BalancesMatch s → UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (∀ c, PartialsAt c s → PartialsAt c t) := by
@@ -2494,9 +2498,10 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
 
 /-- A validator added at the end of the registry raises no balance but its own, from zero. -/
 private theorem preKeyCharge_add_growth {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (candidate : Nat → Bool) {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
     {amount : Gwei} (matched : BalancesMatch s)
-    (added : addValidatorToRegistry s key credentials amount = .ok t) :
+    (added : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     ∀ j, ((s.balances.data[j]?.map UInt64.toNat).getD 0) ≤
         ((t.balances.data[j]?.map UInt64.toNat).getD 0) ∧
       preKeyCharge candidate t j ≤ preKeyCharge candidate s j +
@@ -2517,15 +2522,16 @@ private theorem preKeyCharge_add_growth {f : Fork} {s t : BeaconState preset f}
       Nat.add_zero] at bound ⊢
     exact ⟨Nat.le_refl _, by simpa using bound⟩
 
-/-- From PQ, a new validator that may not enter exits at once (spec e181c0d1e).
+/-- From PQ, the new validator of a legacy deposit exits at once (spec e181c0d1e).
 
 It was just added with no activation, no exit and no slashing, so only its exit and withdrawable
 epochs change. -/
 private theorem CapStep.exitAtOnce {f : Fork} {s added t : BeaconState preset f}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch} (pq : .pq ≤ f)
     (pushed : added.validators.data = s.validators.data.push
-      (getValidatorFromDeposit preset f key credentials amount))
+      (getValidatorFromDeposit preset f key credentials amount xmssPubkey vrfRoot))
     (atEnd : index.toNat = s.validators.data.size)
     (read : getValidator added index = .ok validator)
     (sum : Base.Uint64.addChecked (getCurrentEpoch added)
@@ -2593,13 +2599,10 @@ private theorem preKeyCharge_deposit_growth {f : Fork} {s t : BeaconState preset
     · simp only [BeaconState.putBalance, Array.getElem?_set, Ne.symm equal,
         equal, ↓reduceIte, Nat.add_zero] at bound ⊢
       exact ⟨Nat.le_refl _, by simpa using bound⟩
-  · -- From PQ a registration may follow; it writes only the registrations.
-    rcases rest with same | ⟨_, _, _, same⟩ |
+  · rcases rest with same |
       ⟨index, validator, withdrawable, pq, atEnd, read, sum, set⟩
     · subst same
       exact preKeyCharge_add_growth candidate matched added
-    · subst same
-      exact (preKeyCharge_add_growth candidate matched added :)
     · -- Or the new validator exits at once, which keeps every balance and no charge rises.
       obtain ⟨-, -, -, -, charge, balances⟩ := CapStep.exitAtOnce (config := config) pq
         (addValidatorToRegistry_validators_eq_push added) atEnd read sum set
@@ -2618,18 +2621,12 @@ private theorem CapStep.deposit {f : Fork} {s t : BeaconState preset f}
   · exact ⟨CapStepR.refl _, fun _ => id, fun _ => id, fun _ => id⟩
   · exact ⟨CapStep.increase raised, (fun _ held => held.increase raised),
       (fun _ held => held.increase raised), fun _ held => held.increase raised⟩
-  · -- From PQ a registration may follow; it writes only the registrations.
-    rcases rest with same | ⟨_, _, _, same⟩ |
+  · rcases rest with same |
       ⟨index, validator, withdrawable, pq, atEnd, read, sum, set⟩
     · subst same
       exact ⟨(CapStep.add added).1, (CapStep.add (config := config) added).2.1,
         (CapStep.add (config := config) added).2.2,
         fun matched held => held.add matched added⟩
-    · subst same
-      exact ⟨(CapStep.add added).1.trans (CapStepR.data rfl),
-        (CapStep.add (config := config) added).2.1,
-        (CapStep.add (config := config) added).2.2,
-        fun matched held => (held.add matched added : ScheduledFree added')⟩
     · -- Or the new validator exits at once.
       obtain ⟨step, funded, partials, scheduled, -, -⟩ := CapStep.exitAtOnce (config := config) pq
         (addValidatorToRegistry_validators_eq_push added) atEnd read sum set

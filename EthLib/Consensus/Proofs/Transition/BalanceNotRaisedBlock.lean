@@ -515,8 +515,10 @@ private theorem fixed_processAttestation {attestation : Attestation preset fork}
 
 It lands at the end of the registry, so each validator before it keeps its score. -/
 private theorem fixed_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     FixedZ state after := by
   have grows : state.validators.data.size ≤ after.validators.data.size := by
     rw [addValidatorToRegistry_validators_eq_push computed, Array.size_push]
@@ -548,13 +550,11 @@ private theorem fixed_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
   · exact FixedZ.of_eq
   · exact (fixed_addValidatorToRegistry added).trans FixedZ.of_eq
   · rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-      ⟨_, _, addedOk, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
+      ⟨_, _, addedOk, rfl | ⟨_, _, _, -, -, -, -, written⟩⟩
     · exact FixedZ.refl _
     · exact fixed_increaseBalance raised
     · exact fixed_addValidatorToRegistry addedOk
-    -- From PQ the registration writes only the registrations.
-    · exact (fixed_addValidatorToRegistry addedOk).trans FixedZ.of_eq
-    -- From PQ a validator that may not enter exits at once: one write of it.
+    -- From PQ the validator of a legacy deposit exits at once: one write of it.
     · exact (fixed_addValidatorToRegistry addedOk).trans (fixed_setValidator written)
 
 /-- A deposit of a block keeps the fields. -/
@@ -768,8 +768,10 @@ private theorem kept_processAttestation {attestation : Attestation preset fork}
 
 /-- A new validator lands after the registry, so it keeps the balance at a position of it. -/
 theorem addValidatorToRegistry_balance {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei} {index : Nat}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after)
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after)
     (inside : index < state.validators.data.size) {earlier : Gwei}
     (found : state.balances.data[index]? = some earlier) :
     after.balances.data[index]? = some earlier := by
@@ -792,31 +794,32 @@ theorem addValidatorToRegistry_balance {pubkey : Cryptography.Bls.BLSPubkey}
 
 /-- A new validator keeps the balance at a position of the registry from rising. -/
 private theorem down_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei} {index : Nat}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after)
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after)
     (inside : index < state.validators.data.size) : BalanceDown index state after := by
   intro earlier found
   exact ⟨earlier, addValidatorToRegistry_balance computed inside found, UInt64.le_refl _⟩
 
-/-- A deposit to another key keeps the balance at the position of a validator from rising. -/
+/-- Before PQ, a deposit to another key does not raise the balance at a validator's position. -/
 private theorem down_applyPendingDeposit {index : Nat} {validator : Validator}
-    {deposit : PendingDeposit}
+    {deposit : PendingDeposit} (before : fork < .pq)
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (found : state.validators.data[index]? = some validator)
     (other : deposit.pubkey ≠ validator.pubkey) : BalanceDown index state after := by
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  cases located : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+  cases located : depositTargetPosition state deposit.pubkey with
   | none =>
     rcases applyPendingDeposit_new_cases located computed with rfl |
-      ⟨-, _, addedOk, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
+      ⟨-, _, addedOk, rfl | ⟨_, _, _, -, -, -, -, written⟩⟩
     · exact BalanceDown.refl index _
     · exact down_addValidatorToRegistry addedOk inside
-    -- From PQ the registration writes only the registrations.
-    · exact (down_addValidatorToRegistry addedOk inside).trans (BalanceDown.of_balances rfl)
-    -- From PQ a validator that may not enter exits at once, which keeps the balances.
+    -- From PQ the validator of a legacy deposit exits at once, which keeps the balances.
     · exact (down_addValidatorToRegistry addedOk inside).trans (down_setValidator written index)
   | some position =>
     obtain ⟨target, positioned, raised⟩ := applyPendingDeposit_known_increase located computed
+    rw [depositTargetPosition_of_lt_pq before] at located
     obtain ⟨there, keyed⟩ := Array.findIdx?_eq_some_iff_getElem.mp located
     refine down_increaseBalance raised ?_
     rw [positioned]
@@ -835,11 +838,12 @@ theorem down_processDeposit {before : fork < .hegota} {deposit : Deposit} {index
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
   refine (BalanceDown.of_balances
     (after := { state with eth1DepositIndex := fun _ => next }) rfl).trans ?_
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, applied⟩
+  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ |
+    ⟨early, applied⟩
   · exact BalanceDown.refl _ _
   · exact BalanceDown.of_balances rfl
   · exact (down_addValidatorToRegistry added inside).trans (BalanceDown.of_balances rfl)
-  · exact down_applyPendingDeposit applied found other
+  · exact down_applyPendingDeposit (Nat.lt_trans early (by decide)) applied found other
 
 /-- A deposit of a block to another key keeps a balance from rising. -/
 private theorem kept_processDeposit {before : fork < .hegota} {deposit : Deposit} {index : Nat}

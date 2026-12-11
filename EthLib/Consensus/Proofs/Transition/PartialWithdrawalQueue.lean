@@ -175,9 +175,10 @@ theorem slashingPenalties_departureQueues {fork : Fork} {s t : BeaconState prese
 
 /-- Adding a validator keeps both departure queues. -/
 theorem addValidator_departureQueues {fork : Fork} {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (electra : .pectra ≤ fork) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     departureQueues electra t = departureQueues electra s := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   simp only [addValidatorToRegistry, altair, ↓reduceDIte,
@@ -248,12 +249,10 @@ theorem pendingDeposit_departureQueues {fork : Fork} {s t : BeaconState preset f
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added, addOk, rest⟩
   · rfl
   · exact departureQueues_increase electra raised
-  -- From PQ the deposit may also register its identity, which writes only the registrations.
   · have queues := addValidator_departureQueues electra addOk
-    rcases rest with rfl | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, _, _, set⟩
+    rcases rest with rfl | ⟨_, _, _, _, _, _, _, set⟩
     · exact queues
-    · exact queues
-    -- From PQ a validator that may not enter exits at once, outside the exit queue.
+    -- From PQ the validator of a legacy deposit exits at once, outside the exit queue.
     · exact (departureQueues_setValidator electra set).trans queues
 
 /-- Crediting pending deposits preserves both departure queues. -/

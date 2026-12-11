@@ -462,8 +462,10 @@ theorem effectiveKept_fold {f : Fork} {s t : BeaconState preset f}
     (fun a b c ok => ⟨kept a b c ok, grows a b c ok⟩) ok).1
 
 private theorem effectiveKept_add {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) : EffectiveKept s t := by
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
+      = .ok t) : EffectiveKept s t := by
   intro i inside
   simp [effectiveAt, addValidatorToRegistry_validators_eq_push ok, Array.getElem?_push,
     Nat.ne_of_lt inside]
@@ -474,10 +476,8 @@ private theorem effectiveKept_deposit {f : Fork} {s t : BeaconState preset f}
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨-, added, add, rest⟩
   · exact EffectiveKept.refl _
   · exact effectiveKept_increase raised
-  -- A registration of PQ data writes no validator.
   · have kept := effectiveKept_add add
-    rcases rest with rfl | ⟨_, _, -, rfl⟩ | ⟨index, _, _, -, position, -, -, written⟩
-    · exact kept
+    rcases rest with rfl | ⟨index, _, _, -, position, -, -, written⟩
     · exact kept
     -- An exit at once writes only the new validator, past every old index.
     · obtain ⟨_, rfl⟩ := setValidator_ok written
@@ -2938,9 +2938,11 @@ private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
   exact old key keyIn member.1 indexed
 
 private theorem admissionFunded_add {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {n : Nat} {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (holds : AdmissionFunded n s) (matched : BalancesMatch s)
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) : AdmissionFunded n t := by
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
+      = .ok t) : AdmissionFunded n t := by
   obtain ⟨validators, balances⟩ := addValidatorToRegistry_push ok matched
   change s.balances.data.size = s.validators.data.size at matched
   intro i large
@@ -2964,10 +2966,8 @@ private theorem admissionFunded_deposit {f : Fork} {s t : BeaconState preset f}
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ | ⟨-, added, add, rest⟩
   · exact holds
   · exact admissionFunded_increase holds ok
-  -- A registration of PQ data writes neither the registry nor the balances.
   · have funded := admissionFunded_add holds matched add
-    rcases rest with rfl | ⟨_, _, -, rfl⟩ | ⟨index, validator, _, -, -, read, -, written⟩
-    · exact funded
+    rcases rest with rfl | ⟨index, validator, _, -, -, read, -, written⟩
     · exact funded
     -- From PQ the exit at once writes only the exit and withdrawable epochs of the new validator.
     · obtain ⟨inside, rfl⟩ := setValidator_ok written

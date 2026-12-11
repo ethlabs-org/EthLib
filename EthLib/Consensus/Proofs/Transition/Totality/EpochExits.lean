@@ -23,7 +23,7 @@ Before Electra it rises by at most the registry size.
 
 At PQ the same ceiling holds.
 
-A new validator that may not enter exits at once, at the current epoch.
+The new validator of a legacy deposit exits at once, at the current epoch.
 
 From spec 0272625d3 no epoch stage books consolidation churn.
 
@@ -102,8 +102,9 @@ private theorem consolidationKept_exit {config : Config} {s t : BeaconState pres
       (consolidationKept_exitQueue queue) :)
 
 private theorem consolidationKept_addValidator {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     ConsolidationKept s t := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -142,7 +143,6 @@ private theorem consolidationLaws (beforePq : fork < .pq) :
   syncCommittees _ _ _ := rfl
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
-  registerDepositIdentity _ _ _ _ _ _ _ := rfl
   preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
   coreEntryBalance _ _ := rfl
@@ -361,8 +361,9 @@ private theorem carryKept_exit {config : Config} {s t : BeaconState preset fork}
       (carryKept_exitQueue queue) :)
 
 private theorem carryKept_addValidator {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     CarryKept s t := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -401,7 +402,6 @@ private theorem carryLaws (beforePq : fork < .pq) :
   syncCommittees _ _ _ := rfl
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
-  registerDepositIdentity _ _ _ _ _ _ _ := rfl
   preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
   coreEntryBalance _ _ := rfl
@@ -569,7 +569,7 @@ theorem EpochStage.Edge.consolidationBalanceToConsume_eq {config : Config}
 
 /-- Each exit epoch that a later state sets is one set before, or at most a given epoch.
 
-From PQ a new validator that may not enter exits at once, at the current epoch. -/
+From PQ the new validator of a legacy deposit exits at once, at the current epoch. -/
 private def ExitEpochsKept (epoch : Nat) (state after : BeaconState preset fork) : Prop :=
   ∀ validator ∈ after.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
     (∃ old ∈ state.validators.data, old.exitEpoch = validator.exitEpoch) ∨
@@ -650,7 +650,7 @@ private theorem ExitEpochsKept.of_applyPendingDeposit {config : Config}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     ExitEpochsKept epoch state after := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨-, added, add, same | ⟨_, _, _, rfl⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
+    ⟨-, added, add, same | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact .refl _ _
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact .refl _ _
@@ -661,14 +661,7 @@ private theorem ExitEpochsKept.of_applyPendingDeposit {config : Config}
     rcases member with old | rfl
     · exact .inl ⟨validator, old, rfl⟩
     · exact absurd rfl set
-  · -- A registration writes no validator.
-    intro validator member set
-    change validator ∈ added.validators.data at member
-    rw [addValidatorToRegistry_validators_eq_push add, Array.mem_push] at member
-    rcases member with old | rfl
-    · exact .inl ⟨validator, old, rfl⟩
-    · exact absurd rfl set
-  · -- From PQ a new validator that may not enter exits at the current epoch.
+  · -- From PQ the new validator of a legacy deposit exits at the current epoch.
     have pushed := (exitAtOnce_spec add position read written).1
     have slot := addValidatorToRegistry_slot add
     intro validator member set
@@ -896,7 +889,7 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
   --
   -- A deposit adds a validator with no exit epoch, so it raises only the cost owed.
   --
-  -- From PQ a new validator that may not enter exits at once, at the current epoch.
+  -- From PQ the new validator of a legacy deposit exits at once, at the current epoch.
   --
   -- The registry updates keep the slot, so that epoch is below the ceiling.
   have kept := tail.transport ExitsKept ExitsKept.refl (fun one two => one.trans two)
@@ -1185,8 +1178,7 @@ private theorem applyPendingDeposit_queue {config : Config} {checks : SignatureC
     QueueKept (fun _ => ⟨rfl, rfl⟩) QueueKept.trans
     (fun raised => by obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised; exact ⟨rfl, rfl⟩)
     (fun added => ⟨consolidationKept_addValidator added, carryKept_addValidator added⟩)
-    (fun _ _ _ _ => ⟨rfl, rfl⟩)
-    (fun {_ _ _ _ _ _ _ _ _} _ _ _ _ _ written => by
+    (fun {_ _ _ _ _ _ _ _ _ _ _} _ _ _ _ _ written => by
       obtain ⟨_, rfl⟩ := setValidator_ok written
       exact ⟨rfl, rfl⟩)
     computed

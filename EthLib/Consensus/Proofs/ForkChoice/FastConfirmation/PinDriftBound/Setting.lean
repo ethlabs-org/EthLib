@@ -1699,8 +1699,9 @@ theorem depPre_pos_scan (h : Setting config checks g split fin pulled anc counte
 
 /-- A new validator changes the balance at one position at most. -/
 private theorem addValidatorToRegistry_one_key {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     ∃ k : ℕ, ∀ i, i ≠ k → t.balances.data[i]? = s.balances.data[i]? := by
   unfold addValidatorToRegistry at ok
   split at ok
@@ -1738,9 +1739,9 @@ private theorem processDeposit_one_key {f : Fork} {before : f < .hegota}
       obtain ⟨added, addedOk, result⟩ := added
       have after : t = added := by
         have notPq : ¬ .pq ≤ f := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-        rcases result with rfl | ⟨_, _, pq, _⟩ | ⟨_, _, _, pq, _⟩
+        rcases result with rfl | ⟨_, _, _, pq, _⟩
         · rfl
-        all_goals exact absurd pq notPq
+        · exact absurd pq notPq
       subst after
       obtain ⟨k, kept⟩ := addValidatorToRegistry_one_key addedOk
       refine ⟨k, fun i ne => le_of_eq ?_⟩

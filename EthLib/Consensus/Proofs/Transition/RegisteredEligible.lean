@@ -275,12 +275,11 @@ private theorem eligible_pendingDeposit {checks : SignatureChecks} {d : PendingD
     (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
-  -- A PQ registration or an exit at once cannot happen before PQ.
+  -- An exit at once cannot happen before PQ.
   rotate_left
-  · exact absurd pq (Nat.not_le_of_lt before)
   · exact absurd pq (Nat.not_le_of_lt before)
   have pushed := addValidatorToRegistry_validators_eq_push added
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze

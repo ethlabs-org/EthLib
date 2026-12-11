@@ -228,8 +228,10 @@ theorem stepKeeps_slashValidator {slashedIndex : ValidatorIndex}
     (activeStep_slashValidator computed)
 
 private theorem stepKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     StepKeeps state after :=
   -- A new validator has no activation epoch yet, so it is active in no epoch.
   StepKeeps.of_step (by rw [addValidatorToRegistry_validators_eq_push computed]; simp)
@@ -251,12 +253,14 @@ private theorem isActiveValidator_of_far {v : Validator}
     UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
   omega
 
-/-- From PQ, a new validator that may not enter exits at once: its exit moves from the far future,
-but it was never activated, so activity stays. -/
+/-- From PQ, the new validator of a legacy deposit exits at once.
+
+Its exit moves from the far future, but it was never activated, so activity stays. -/
 private theorem stepKeeps_exitAtOnce {s a : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {index : ValidatorIndex} {validator : Validator} {exit withdrawable : Epoch}
-    (addedOk : addValidatorToRegistry s pubkey credentials amount = .ok a)
+    (addedOk : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok a)
     (position : index.toNat = s.validators.data.size) (read : getValidator a index = .ok validator)
     (written : a.setValidator index
       { validator with exitEpoch := exit, withdrawableEpoch := withdrawable } = .ok after) :
@@ -282,7 +286,6 @@ private theorem stepKeeps_applyPendingDeposit {deposit : PendingDeposit}
     StepKeeps state after :=
   applyPendingDeposit_of StepKeeps StepKeeps.refl (fun a b => a.trans b)
     (fun h => stepKeeps_increaseBalance h) (fun h => stepKeeps_addValidatorToRegistry h)
-    (fun _ _ _ _ => StepKeeps.of_validators)
     (fun _ addedOk position read _ written =>
       stepKeeps_exitAtOnce addedOk position read written) computed
 
@@ -370,8 +373,10 @@ private theorem ExitsStart.append {validator : Validator}
   exact absurd far assigned
 
 private theorem blockKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     BlockKeeps state after :=
   ⟨stepKeeps_addValidatorToRegistry computed,
     fun _ => ExitsStart.append (addValidatorToRegistry_validators_eq_push computed)⟩
@@ -404,12 +409,11 @@ private theorem blockKeeps_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     BlockKeeps state after := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨-, added, addedOk, rfl | ⟨_, _, -, rfl⟩ |
+    ⟨-, added, addedOk, rfl |
       ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact BlockKeeps.refl _
   · exact blockKeeps_increaseBalance raised
   · exact blockKeeps_addValidatorToRegistry addedOk
-  · exact (blockKeeps_addValidatorToRegistry addedOk).trans BlockKeeps.of_validators
   -- An exit at once starts no exit of a validator of the state before the deposit: the validator
   -- it writes is the new one.
   · obtain ⟨pushed, -⟩ := exitAtOnce_spec addedOk position read written

@@ -38,33 +38,27 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
               state.slot⟩ = .ok pending ∧
           { recorded with pendingDeposits := fun _ => pending } = after
       if pq : .pq ≤ fork then
-        if PqDepositIdentity.isXmssPubkey request.pubkey then
-          let key := PqDepositIdentity.xmssPubkeyOf request.pubkey
-          let entries := (state.validatorPreregistrations pq).data
-          match entries.find? (·.pubkey == key) with
-          | none => appended state
-          | some entry => if preregistrationMatches entry request then
-              appended { state with
-                validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
-            else state = after
-        else appended state
+        let key := computeDepositPubkey request.pubkey.bytes
+        let entries := (state.validatorPreregistrations pq).data
+        match entries.find? (·.pubkey == key) with
+        | none => appended state
+        | some entry => if preregistrationMatches entry request then
+            appended { state with
+              validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
+          else state = after
       else appended state := by
   have slot (s : BeaconState preset fork) :
       (recordDepositRequestsStart s request.index).slot = s.slot := by
     unfold recordDepositRequestsStart
     split <;> first | rfl | split <;> rfl
   by_cases pq : .pq ≤ fork
-  · cases key : PqDepositIdentity.isXmssPubkey request.pubkey with
-    | false => simp [processDepositRequest, pq, key, liftAccessor, mapError_ok_iff,
+  · cases found : (state.validatorPreregistrations pq).data.find?
+        (·.pubkey == computeDepositPubkey request.pubkey.bytes) with
+    | none => simp [processDepositRequest, pq, found, liftAccessor, mapError_ok_iff,
         addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
-    | true =>
-      cases found : (state.validatorPreregistrations pq).data.find?
-          (·.pubkey == PqDepositIdentity.xmssPubkeyOf request.pubkey) with
-      | none => simp [processDepositRequest, pq, key, found, liftAccessor, mapError_ok_iff,
+    | some entry => cases matchesEntry : preregistrationMatches entry request <;>
+        simp [processDepositRequest, pq, found, matchesEntry, liftAccessor, mapError_ok_iff,
           addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
-      | some entry => cases matchesEntry : preregistrationMatches entry request <;>
-          simp [processDepositRequest, pq, key, found, matchesEntry, liftAccessor, mapError_ok_iff,
-            addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
   · simp [processDepositRequest, pq, liftAccessor, mapError_ok_iff, addPendingDeposit,
       bind_ok_iff, pure, Except.pure, slot]
 

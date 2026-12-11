@@ -336,8 +336,10 @@ private theorem FarWrites.setValidator {f : Fork} {s t : BeaconState preset f}
 
 /-- A new validator is pushed past the registry, so every old record stays. -/
 private theorem farWrites_addValidatorToRegistry {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (add : addValidatorToRegistry s pubkey credentials amount = .ok t) : FarWrites s t := by
+    (add : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
+      = .ok t) : FarWrites s t := by
   have pushed := addValidatorToRegistry_validators_eq_push add
   refine ⟨by rw [pushed]; simp, fun i old found => ⟨old, ?_, rfl, rfl, fun _ => rfl⟩⟩
   have lt := (Array.getElem?_eq_some_iff.mp found).1
@@ -351,8 +353,6 @@ private theorem pqKeep_applyPendingDeposit {f : Fork} {s t : BeaconState preset 
   applyPendingDeposit_of (PqKeep config) PqKeep.refl (fun one two => one.trans two)
     (fun raised => .of_data (congrArg (·.data) (increaseBalance_validators raised)))
     (fun added => (farWrites_addValidatorToRegistry added).pqKeep)
-    -- The registration of the key writes only the list of registrations.
-    (fun _ _ _ _ => .of_data rfl)
     (fun _ added position _ _ written => .setValidator written fun v found assigned => by
       rw [addValidatorToRegistry_validators_eq_push added, position,
         Array.getElem?_push_size] at found

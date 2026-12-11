@@ -158,8 +158,10 @@ private theorem FlagsFrame.keep (frame : BlockFrame state after)
 
 /-- A new validator gets no flag, and keeps the flags at the other positions. -/
 private theorem flagsFrame_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     FlagsFrame state after := by
   have pushed := addValidatorToRegistry_validators_eq_push computed
   intro altair j flags nonzero inside
@@ -212,7 +214,6 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := .refl _
   attestingSets _ _ := .refl _
-  registerDepositIdentity _ _ _ _ _ _ _ := .refl _
 
 /-! ## Attestations -/
 

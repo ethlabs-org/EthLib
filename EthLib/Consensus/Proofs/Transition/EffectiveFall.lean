@@ -1568,7 +1568,6 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   initiateValidatorExit := partialsSame_initiateValidatorExit
   addValidatorToRegistry := fun computed _ =>
     .of_frame fun e => addValidator_departureQueues e computed
-  registerDepositIdentity _ _ _ _ _ _ _ := fun _ => rfl
   bookConsolidation _ _ _ _ _ _ _ _ _ := fun _ => rfl
   -- From PQ, the core entry balance and the attesting sets are writes of their own.
   coreEntryBalance _ _ := fun _ => rfl

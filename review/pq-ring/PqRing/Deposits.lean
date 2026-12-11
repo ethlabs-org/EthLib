@@ -1,34 +1,50 @@
 import PqRing.Model
+import PqRing.Keys
 import PqRing.EnterCoreControl
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Mutators
 
 /-!
-# A deposit's registration, and when it makes an attesting candidate (lane R3, Deposits row)
+# A deposit's validator, and when it makes an attesting candidate (lane R3, Deposits row)
 
-At PQ (consensus-specs 838e0dff4) a deposit to a new XMSS key registers its validator whenever
-the key is not registered yet, whatever its balance. Any other new validator (a non-XMSS key, or
-an XMSS key registered already) exits at once: its exit epoch is the current epoch and it is
-withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later. One branch or the other; the earlier
-r667 case, which kept a new index that an older registration named, is gone (PQ-FORK: the two
-rules agree when registrations name only existing validators). The function is R5's mirror of
-`apply_pending_deposit` in `EthLib.Consensus.applyPendingDeposit` (`work/fradamt/pq-ring`).
+At PQ (consensus-specs 1747ff569) a deposit reaches its validator by `compute_deposit_pubkey`.
+
+A deposit to a new key with non-BLS withdrawal credentials adds a validator with its keys.
+
+That validator is `depositValidatorPq`.
+
+A legacy deposit exits that validator at once.
+
+Its exit epoch is then the current epoch.
+
+It is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later.
+
+No deposit writes a registration.
+
+The function is EthLib's `applyPendingDeposit`.
+
 Activations follow Electra's `process_registry_updates` (`PqRing.Model.processRegistryUpdates`),
 and a candidate is any validator active at the epoch and not slashed, in index order.
 
 ## Results
 
-- **Deposits.** `applyPendingDeposit_newKey` (D1): a deposit to a new key changes nothing, or
-  appends its validator at index `i`, the registry size. It appends the registration
-  `⟨i, depositPqData d⟩` exactly when the deposit is XMSS and its key is unregistered
-  (`depositRegisters`). The appended validator is the deposit's validator if it registers,
-  and otherwise that validator with exit epoch `current` and
-  withdrawable epoch `current + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
-  `applyPendingDeposit_knownKey` (D2): a deposit to a known key changes no validator and no
-  registration. `applyPendingDeposit_newKey_not_candidate` (D3): in the state after the
-  deposit, the new index is no candidate at any queried epoch; its activation epoch is
-  `FAR_FUTURE_EPOCH` in every arm.
-  `applyPendingDeposit_registered_nodup` (D1′): registration indices stay without duplicates.
+- **Deposits.** `applyPendingDeposit_newKey` (D1) covers a deposit that reaches no validator.
+
+  It changes nothing, or appends its validator at index `i`, the registry size.
+
+  The appended validator is `depositValidatorPq preset d`.
+
+  It exits at once when the deposit is legacy.
+
+  `applyPendingDeposit_knownKey` (D2) covers a deposit that reaches a validator.
+
+  It changes no validator and no registration.
+
+  `applyPendingDeposit_newKey_not_candidate` (D3) covers the state after the deposit.
+
+  There the new index is no candidate at any queried epoch.
+
+  Its activation epoch is `FAR_FUTURE_EPOCH` in every arm.
 - **Registry pass.** `processRegistryUpdates_validator`: each validator ends the pass in one of
   four outcomes (`RegistryOutcome`): queued, with eligibility `current + 1`; ejected (the pass
   calls `initiateValidatorExit`), with its eligibility and activation epochs kept; activated at
@@ -64,16 +80,16 @@ and a candidate is any validator active at the epoch and not slashed, in index o
 - `fits` (registry size ≤ `2^64`) for candidacy: a position of `2^64` or more wraps onto another
   index, where the spec fails. On a run it holds because `getIndexForNewValidator` refuses a
   registry of `2^64`.
-- `registrationsInRegistry` (every registration index is below the registry size) for
-  `applyPendingDeposit_registered_nodup`. It is a run invariant, to be discharged by L8's
-  `RegistrationsAppend`.
 
 ## Timeline
 
-A deterministic corollary for one path: a successful deposit at the transition out of epoch `E₀`
-that appends a new XMSS validator and registers it (D1). Registration no longer implies an
-activation balance; the queue guard still needs `activation_eligibility_epoch = FAR_FUTURE_EPOCH`
-and `MIN_ACTIVATION_BALANCE` ≤ effective balance at a successful registry pass.
+A deterministic corollary follows one path.
+
+A successful deposit at the transition out of epoch `E₀` appends a new validator (D1).
+
+The queue guard needs `activation_eligibility_epoch = FAR_FUTURE_EPOCH`.
+
+It also needs `MIN_ACTIVATION_BALANCE` ≤ effective balance at a successful registry pass.
 
 - Registry updates run before pending deposits, so the first pass that can queue it is at the
   transition out of `E₀ + 1`, which sets eligibility `E₀ + 2` (D4) if the guard holds then. An
@@ -100,19 +116,11 @@ variable {preset : Preset} {config : Config}
 abbrev registrationsOf (b : BeaconState preset .pq) : Array ValidatorPQRegistration :=
   (b.validatorPqRegistrations (by decide)).data
 
-/-- Whether the new validator of deposit `d` registers: an XMSS deposit whose key no
-registration holds. -/
-def depositRegisters (b : BeaconState preset .pq) (d : PendingDeposit) : Bool :=
-  isXmssDeposit d && !isRegisteredXmssPubkey b (by decide) (xmssPubkeyOf d.pubkey)
-
-/-- The validator a deposit creates. -/
-abbrev depositValidator (d : PendingDeposit) : Validator :=
-  getValidatorFromDeposit preset .pq d.pubkey d.withdrawalCredentials d.amount
-
 /-- A new validator keeps the registrations. -/
 theorem addValidatorToRegistry_registrations {b b' : BeaconState preset .pq} {pubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {credentials : Bytes32} {amount : Gwei}
-    (h : addValidatorToRegistry b pubkey credentials amount = .ok b') :
+    (h : addValidatorToRegistry b pubkey credentials amount xmssPubkey vrfRoot = .ok b') :
     registrationsOf b' = registrationsOf b := by
   unfold addValidatorToRegistry at h
   simp only [show Fork.altair ≤ Fork.pq from by decide, ↓reduceDIte, addValidatorToRegistryAltair,
@@ -120,75 +128,64 @@ theorem addValidatorToRegistry_registrations {b b' : BeaconState preset .pq} {pu
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := h
   rfl
 
-/-- D1. A deposit to a key that no validator has changes nothing, or appends a validator at
-index `i`, the registry size. It appends the registration `⟨i, depositPqData d⟩` exactly when
-`depositRegisters`. The appended validator is the deposit's when it registers; otherwise it
-exits at once. -/
+/-- D1. A deposit that reaches no validator changes nothing, or appends a validator.
+
+The new validator sits at index `i`, the registry size.
+
+The appended validator is the deposit's, with the keys it names (`depositValidatorPq`).
+
+A legacy deposit exits it at once (1747ff569 `apply_pending_deposit`). -/
 theorem applyPendingDeposit_newKey {checks : SignatureChecks} {b b' : BeaconState preset .pq}
-    {d : PendingDeposit} (new : b.validators.data.findIdx? (·.pubkey == d.pubkey) = none)
+    {d : PendingDeposit} (new : depositTargetPosition b d.pubkey = none)
     (h : applyPendingDeposit config checks b d = .ok b') :
     b' = b ∨
       ∃ i : ValidatorIndex, i.toNat = b.validators.data.size ∧
-        registrationsOf b' = registrationsOf b ++
-          (if depositRegisters b d then #[⟨i, depositPqData d⟩] else #[]) ∧
-        (depositRegisters b d = true →
-          b'.validators.data = b.validators.data.push (depositValidator (preset := preset) d)) ∧
-        (depositRegisters b d = false →
+        (depositIsLegacy d = false →
+          b'.validators.data = b.validators.data.push (depositValidatorPq preset d)) ∧
+        (depositIsLegacy d = true →
           ∃ withdrawable, addChecked (getCurrentEpoch b) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
               .ok withdrawable ∧
-            b'.validators.data = b.validators.data.push { depositValidator (preset := preset) d with
+            b'.validators.data = b.validators.data.push { depositValidatorPq preset d with
               exitEpoch := getCurrentEpoch b, withdrawableEpoch := withdrawable }) := by
   by_cases bls : d.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
   · unfold applyPendingDeposit at h
     simp only [new, show Fork.hegota ≤ Fork.pq from by decide, bls, and_self, ↓reduceIte, pure,
       Except.pure, Except.ok.injEq] at h
     exact .inl h.symm
-  rcases applyPendingDeposit_new_pq (Nat.le_refl _) new (by simp [bls]) h with ⟨rfl, -⟩ |
-    ⟨-, added, addedOk, heze, index, idxOk, arm⟩
-  · exact .inl rfl
-  have pushed := addValidatorToRegistry_validators_eq_push addedOk
-  have regs := addValidatorToRegistry_registrations addedOk
-  have atEnd := (getIndexForNewValidator_ok_iff.mp idxOk).2
-  have enter : mayEnter added heze d = depositRegisters b d := by
-    simp only [mayEnter, depositRegisters, isRegisteredXmssPubkey]
-    rw [show (added.validatorPqRegistrations heze).data = registrationsOf added from rfl, regs]
-  refine .inr ⟨index, atEnd, ?_, ?_, ?_⟩
-  · rcases arm with ⟨m, rfl⟩ | ⟨m, val, wd, -, -, set⟩
-    · rw [enter] at m
-      simp [m, registrationsOf, registerDepositIdentity, regs]
-    · rw [enter] at m
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      change registrationsOf added = _
-      simp [m, regs]
-  · intro yes
-    rcases arm with ⟨m, rfl⟩ | ⟨m, -⟩
+  obtain ⟨added, addedOk, arm⟩ := applyPendingDeposit_new_pq (Nat.le_refl _) new bls h
+  -- The validator added is the deposit's, with the keys it names.
+  have pushed : added.validators.data = b.validators.data.push (depositValidatorPq preset d) :=
+    addValidatorToRegistry_validators_eq_push addedOk
+  have small := addValidatorToRegistry_size_lt addedOk
+  have atSize : b.validators.data.size.toUInt64.toNat = b.validators.data.size :=
+    Nat.mod_eq_of_lt small
+  refine .inr ⟨b.validators.data.size.toUInt64, atSize, fun fresh => ?_, fun legacy => ?_⟩
+  · rcases arm with ⟨-, rfl⟩ | ⟨legacy, -⟩
     · exact pushed
-    · rw [enter] at m
-      simp [m] at yes
-  · intro no
-    rcases arm with ⟨m, -⟩ | ⟨-, val, wd, vOk, dOk, set⟩
-    · rw [enter] at m; simp [m] at no
-    · have vIs : val = depositValidator (preset := preset) d := by
-        rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff, pushed, atEnd,
-          Array.getElem?_push_size] at vOk
-        exact (Option.some.inj vOk).symm
-      subst vIs
-      obtain ⟨inside, rfl⟩ := setValidator_ok set
-      have slot : getCurrentEpoch added = getCurrentEpoch b :=
-        by rw [getCurrentEpoch, getCurrentEpoch, addValidatorToRegistry_slot addedOk]
-      refine ⟨wd, by rw [← slot]; exact dOk, ?_⟩
-      rw [← slot]
-      change added.validators.data.set index.toNat _ inside = _
-      rw [show ∀ x, added.validators.data.set index.toNat x inside =
-          added.validators.data.setIfInBounds index.toNat x from
-        fun x => by simp [Array.setIfInBounds_def, inside], pushed, atEnd,
-        Array.setIfInBounds_def]
-      simp [Array.set_push]
+    · exact absurd (legacy.symm.trans fresh) (by decide)
+  · rcases arm with ⟨fresh, -⟩ | ⟨-, index, val, wd, atEnd, vOk, dOk, set⟩
+    · exact absurd (fresh.symm.trans legacy) (by decide)
+    have vIs : val = depositValidatorPq preset d := by
+      rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff, pushed, atEnd,
+        Array.getElem?_push_size] at vOk
+      exact (Option.some.inj vOk).symm
+    subst vIs
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have slot : getCurrentEpoch added = getCurrentEpoch b :=
+      by rw [getCurrentEpoch, getCurrentEpoch, addValidatorToRegistry_slot addedOk]
+    refine ⟨wd, by rw [← slot]; exact dOk, ?_⟩
+    rw [← slot]
+    change added.validators.data.set index.toNat _ inside = _
+    rw [show ∀ x, added.validators.data.set index.toNat x inside =
+        added.validators.data.setIfInBounds index.toNat x from
+      fun x => by simp [Array.setIfInBounds_def, inside], pushed, atEnd,
+      Array.setIfInBounds_def]
+    simp [Array.set_push]
 
-/-- D2. A deposit to a known key changes no validator and no registration. -/
+/-- D2. A deposit that reaches a validator changes no validator and no registration. -/
 theorem applyPendingDeposit_knownKey {checks : SignatureChecks} {b b' : BeaconState preset .pq}
     {d : PendingDeposit} {position : Nat}
-    (known : b.validators.data.findIdx? (·.pubkey == d.pubkey) = some position)
+    (known : depositTargetPosition b d.pubkey = some position)
     (h : applyPendingDeposit config checks b d = .ok b') :
     b'.validators = b.validators ∧ registrationsOf b' = registrationsOf b := by
   obtain ⟨_, -, raised⟩ := applyPendingDeposit_known_increase known h
@@ -242,68 +239,31 @@ epoch `FAR_FUTURE_EPOCH`. This is a statement about that one state, not about la
 run. -/
 theorem applyPendingDeposit_newKey_not_candidate {checks : SignatureChecks} {s : RingState preset}
     {b' : BeaconState preset .pq} {d : PendingDeposit}
-    (new : s.beacon.validators.data.findIdx? (·.pubkey == d.pubkey) = none)
+    (new : depositTargetPosition s.beacon d.pubkey = none)
     (h : applyPendingDeposit config checks s.beacon d = .ok b') {i : ValidatorIndex}
     (fresh : i.toNat = s.beacon.validators.data.size) (e : Epoch) :
     i ∉ getAttestingCandidates { s with beacon := b' } e := by
   have small := i.toNat_lt
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   show i ∉ getAttestingCandidates ⟨b', s.attestingSets, s.coreEntryBalance⟩ e
-  rcases applyPendingDeposit_newKey new h with rfl | ⟨_, _, -, kept, exited⟩
+  rcases applyPendingDeposit_newKey new h with rfl | ⟨_, _, kept, exited⟩
   · rw [mem_getAttestingCandidates_iff (show s.beacon.validators.data.size ≤ 2 ^ 64 by omega)]
     rintro ⟨v, at_i, -⟩
     simp [fresh] at at_i
-  · cases yes : depositRegisters s.beacon d
-    · obtain ⟨_, -, pushed⟩ := exited yes
+  · cases legacy : depositIsLegacy d
+    · have pushed := kept legacy
+      refine not_candidate_of_exit_le_activation (s := ⟨b', s.attestingSets, s.coreEntryBalance⟩)
+        (by show b'.validators.data.size ≤ _; rw [pushed]; simp; omega)
+        (by show b'.validators.data[i.toNat]? = _; rw [pushed, fresh]; exact Array.getElem?_push_size) ?_ e
+      exact UInt64.le_refl _
+    · obtain ⟨_, -, pushed⟩ := exited legacy
       refine not_candidate_of_exit_le_activation (s := ⟨b', s.attestingSets, s.coreEntryBalance⟩)
         (by show b'.validators.data.size ≤ _; rw [pushed]; simp; omega)
         (by show b'.validators.data[i.toNat]? = _; rw [pushed, fresh]; exact Array.getElem?_push_size) ?_ e
       apply UInt64.le_iff_toNat_le.mpr
       have := (getCurrentEpoch s.beacon).toNat_lt
-      simp only [getValidatorFromDeposit]
+      simp only [depositValidatorPq, getValidatorFromDeposit]
       omega
-    · have pushed := kept yes
-      refine not_candidate_of_exit_le_activation (s := ⟨b', s.attestingSets, s.coreEntryBalance⟩)
-        (by show b'.validators.data.size ≤ _; rw [pushed]; simp; omega)
-        (by show b'.validators.data[i.toNat]? = _; rw [pushed, fresh]; exact Array.getElem?_push_size) ?_ e
-      exact UInt64.le_refl _
-
-/-- The validator indices that registrations name, in registration order. -/
-def registrationIndices (b : BeaconState preset .pq) : List ValidatorIndex :=
-  (registrationsOf b).toList.map (·.validatorIndex)
-
-/-- D1′. After a deposit, registration indices still have no duplicates, if every registration
-names a validator in the registry. That premise is a run invariant (L8's `RegistrationsAppend`). -/
-theorem applyPendingDeposit_registered_nodup {checks : SignatureChecks}
-    {b b' : BeaconState preset .pq} {d : PendingDeposit}
-    (registrationsInRegistry : ∀ r ∈ registrationsOf b,
-      r.validatorIndex.toNat < b.validators.data.size)
-    (nodup : (registrationIndices b).Nodup)
-    (h : applyPendingDeposit config checks b d = .ok b') :
-    (registrationIndices b').Nodup := by
-  cases found : b.validators.data.findIdx? (·.pubkey == d.pubkey) with
-  | some _ =>
-    obtain ⟨-, regs⟩ := applyPendingDeposit_knownKey found h
-    simpa [registrationIndices, regs] using nodup
-  | none =>
-    rcases applyPendingDeposit_newKey found h with rfl | ⟨i, fresh, regs, -⟩
-    · exact nodup
-    · have old : registrationIndices b' = registrationIndices b ++
-          (if depositRegisters b d then [i] else []) := by
-        simp only [registrationIndices, regs]
-        split <;> simp
-      rw [old]
-      split
-      · refine List.nodup_append.mpr ⟨nodup, List.nodup_singleton _, ?_⟩
-        intro a ha c hc
-        simp only [List.mem_singleton] at hc
-        subst hc
-        rintro rfl
-        simp only [registrationIndices, List.mem_map, Array.mem_toList_iff] at ha
-        obtain ⟨r, hr, rfl⟩ := ha
-        have := registrationsInRegistry r hr
-        omega
-      · simpa using nodup
 
 /-! ## The registry pass -/
 
@@ -566,21 +526,27 @@ theorem processRegistryUpdates_activation_eligible {s t : RingState preset}
 
 /-! ## Preregistration bindings (EIP-8205) -/
 
-/-- A deposit request to an XMSS key that has a preregistration binding in state, with other
-withdrawal credentials or another VRF root than the binding's, is dropped: the state is unchanged,
-so nothing is queued and the binding stays. Its ETH stays in the deposit contract. This is the
-check of `process_deposit_request` (fa80959a1 :2194–2214). Without a binding nothing is checked,
-so the first depositor to an XMSS-derived key holds it (EIP-8530). -/
+/-- A deposit request whose key names a preregistration binding in state may be dropped.
+
+It is dropped when its withdrawal credentials or its VRF root differ from the binding's.
+
+The key it names is `compute_deposit_pubkey` of its key field.
+
+The state is unchanged, so nothing is queued and the binding stays.
+
+Its ETH stays in the deposit contract.
+
+This is the check of `process_deposit_request` (1747ff569 beacon-chain.md:2706–2726).
+
+Without a binding nothing is checked, so the first depositor to a key holds it (EIP-8530). -/
 theorem processDepositRequest_drops_unbound {b b' : BeaconState preset .pq}
     {request : DepositRequest} {entry : ValidatorPreregistration}
-    (xmss : isXmssPubkey request.pubkey = true)
     (bound : (b.validatorPreregistrations (by decide)).data.find?
-      (·.pubkey == xmssPubkeyOf request.pubkey) = some entry)
+      (·.pubkey == computeDepositPubkey request.pubkey.bytes) = some entry)
     (mismatch : preregistrationMatches entry request = false)
     (h : processDepositRequest b (by decide) request = .ok b') : b' = b := by
   unfold processDepositRequest at h
-  simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceDIte, xmss, ↓reduceIte, bound,
-    mismatch] at h
+  simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceDIte, bound, mismatch] at h
   simpa [pure, Except.pure, bind, Except.bind] using h.symm
 
 /-! ## Control: Q needs a finalized epoch below `FAR_FUTURE_EPOCH` -/

@@ -423,7 +423,9 @@ private theorem exitQueue_increaseBalance {index : ValidatorIndex} {delta : Gwei
   exact ⟨rfl, rfl⟩
 
 private theorem exitQueue_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (added : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {amount : Gwei} (added : addValidatorToRegistry state pubkey credentials amount xmssPubkey
+      vrfRoot = .ok after) :
     ExitQueueKept state after := by
   unfold addValidatorToRegistry at added
   split at added
@@ -439,7 +441,6 @@ private theorem exitQueue_applyPendingDeposit {d : PendingDeposit}
     (run : applyPendingDeposit config checks state d = .ok after) : ExitQueueKept state after :=
   applyPendingDeposit_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩) (fun a b => a.trans b)
     (fun h => exitQueue_increaseBalance h) (fun h => exitQueue_addValidatorToRegistry h)
-    (fun _ _ _ _ => ⟨rfl, rfl⟩)
     -- An exit at once writes the epochs of the new validator directly, with no exit churn.
     (fun _ _ _ _ _ written => by obtain ⟨_, rfl⟩ := setValidator_ok written; exact ⟨rfl, rfl⟩)
     run
@@ -633,8 +634,10 @@ theorem registryLifecycle_processAttestation {attestation : Attestation preset f
 
 /-- Successful admission appends without replacing any existing validator. -/
 private theorem registryLifecycle_addValidatorToRegistry {pubkey : BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     RegistryLifecycle state after :=
   .append (addValidatorToRegistry_validators_eq_push computed)
 
@@ -643,7 +646,6 @@ theorem registryLifecycle_applyPendingDeposit {deposit : PendingDeposit}
     RegistryLifecycle state after :=
   applyPendingDeposit_of RegistryLifecycle .refl (fun one two => one.trans two)
     (fun h => .increaseBalance h) (fun h => registryLifecycle_addValidatorToRegistry h)
-    (fun _ _ _ _ => .of_data rfl)
     -- An exit at once writes a new validator, which had neither an activation nor an exit.
     (fun _ addedOk position read _ written => by
       have found := getValidator_eq_ok_iff.mp read
@@ -1865,19 +1867,17 @@ private theorem increaseBalance {i : ValidatorIndex} {amount : Gwei}
 
 /-- Before PQ, a pending deposit appends only an unassigned validator.
 
-From PQ a new validator that may not enter exits at once, so it is assigned an exit. -/
+From PQ the new validator of a legacy deposit exits at once, so it is assigned an exit. -/
 private theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .pq)
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     UnassignedKept state after := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   rotate_right
   · exact absurd pq (Nat.not_le_of_lt before)
   · exact refl _
   · exact increaseBalance raised
   · exact append (addValidatorToRegistry_validators_eq_push added) ⟨rfl, rfl⟩
-  · exact (append (addValidatorToRegistry_validators_eq_push added) ⟨rfl, rfl⟩).trans
-      (of_data rfl)
 
 private theorem applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {signature : BLSSignature} (before : fork < .hegota)

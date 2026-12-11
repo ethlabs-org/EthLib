@@ -86,6 +86,45 @@ Under the new model an unregistered original builder signs with a key derived fr
 `upgradeValidatorRegistrations`, `upgradeBuilderRegistrations` and `pqRegisteredIndices` read the filtered lists.
 For an index with several registrations the dictionary of `compute_validators` keeps the last one (`upgradePqData`, `upgradeBuilderPqData`); unit 1 proves owners distinct along Heze runs, but the mirror does not rely on it.
 
+### Deposits reach validators by `compute_deposit_pubkey` (cut 3c)
+
+**Status: cross-family (GPT) review pending.**
+
+At `1747ff569` `apply_pending_deposit` and `process_pending_deposits` (`beacon-chain.md:2146–2242`) find a deposit's validator by `compute_deposit_pubkey(deposit.pubkey)`, among the XMSS keys of the records.
+A deposit to a new key needs no signature: without BLS credentials it adds a validator with the XMSS key of `compute_deposit_pubkey` and the VRF root of `compute_deposit_vrf_root`, and a legacy deposit then exits that validator at once.
+`process_deposit_request` (`:2706–2726`) consumes the preregistration of `compute_deposit_pubkey` of the request's key, legacy or not.
+No deposit writes a registration any more.
+
+- `depositRecordPubkey fork key` (`Transition/Operations.lean`) is the 48-byte key by which a deposit names its validator: the key itself before PQ, and `requestPubkey (computeDepositPubkey key)` from PQ.
+  `depositTargetPosition` is the first validator with that 48-byte key.
+  EthLib compares the 48-byte request form, not the 36-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
+  The new validator's own key is `depositRecordPubkey`, so a deposit that reaches no validator adds a key that no validator has (`depositRecordPubkey_not_mem`), which the frame laws read.
+- `getValidatorFromDeposit`, `addValidatorToRegistryAltair` and `addValidatorToRegistry` take the XMSS key and VRF root of the new validator, by default `Validator.zeroKey`, which no layout before PQ reads.
+  Every lemma about `addValidatorToRegistry` is stated for any keys (`{xmssPubkey vrfRoot}`); its other premises and conclusions are unchanged.
+- `applyPendingDeposit` at PQ is the branch above, and `processDepositRequest` at PQ drops its XMSS-prefix guard.
+  `PqDepositIdentity.createsValidator`, `mayEnter`, `registerDepositIdentity`, `isRegisteredXmssPubkey`, `isXmssDeposit` and `depositPqData` are removed, with `createsValidator_true` and `createsValidator_false` and the `registerDepositIdentity` field of `EpochFrameCoreLaws` and of every law structure that extends it.
+- Statements that change:
+  - `applyPendingDeposit_known_increase`, `applyPendingDeposit_known`, `applyPendingDeposit_known_balances`, `applyPendingDeposit_of_blsCredentials`, `applyPendingDeposit_new_arms`, `applyPendingDeposit_new_valid` and `applyPendingDeposit_new_cases` take `depositTargetPosition state deposit.pubkey` in place of `state.validators.data.findIdx? (·.pubkey == deposit.pubkey)`; before PQ the two are equal (`depositTargetPosition_of_lt_pq`).
+  - `applyPendingDeposit_new_pq`: before, the new validator registered when it could enter and otherwise exited at once, under `createsValidator`; now it holds the keys of its deposit, and exits at once exactly when the deposit is legacy.
+  - `applyPendingDeposit_new_arms`, `applyPendingDeposit_new_cases`, `applyPendingDeposit_new_valid` and `applyPendingDeposit_cases` add the validator with `addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey) … (depositRecordKeys fork deposit).1 (depositRecordKeys fork deposit).2`, and lose the arm that registers.
+    In `applyPendingDeposit_cases` the fresh key is `depositRecordPubkey fork deposit.pubkey ∉ validatorKeys state`.
+    The `_of_lt_pq` forms keep their statements.
+  - `applyPendingDeposit_of` loses its `register` premise, and its `add` and `exitAtOnce` premises are for any keys.
+  - `DepositDroppable` reads `depositTargetPosition`.
+  - `applyPendingDeposit_absent_balances` (DirectSafety `Apriori/Reserved/Operations.lean`) takes `depositTargetPosition u deposit.pubkey = none` in place of `u.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none`; before PQ the two are equal.
+  - `depositTargetStatus_applyPendingDeposit`: the exception is `.pq ≤ fork ∧ depositTargetPosition state pubkey = none` in place of `.pq ≤ fork ∧ pubkey = deposit.pubkey ∧ pubkey ∉ validatorKeys state`; from PQ two keys can name one validator.
+    `depositTargetStatus_of_not_mem` takes `depositTargetPosition state pubkey = none`, and `depositTargetStatus_eq` and `depositTargetStatus_of_ok` read `find? (·.pubkey == depositRecordPubkey fork pubkey)`.
+    New: `depositTargetPosition_applyPendingDeposit`.
+  - `processPendingDeposits_postponed`: its status exception is `.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none` in place of `.pq ≤ fork ∧ p.1.pubkey ∉ validatorKeys state`.
+    `processPendingDeposits_postponed_epochs` reads `find? (·.pubkey == depositRecordPubkey fork deposit.pubkey)` in place of `find? (·.pubkey == deposit.pubkey)`.
+  - `processDepositRequest_success_iff`: at PQ the preregistration key is `computeDepositPubkey request.pubkey.bytes`, with no XMSS-prefix case.
+  - `balanceNotRaised_processPendingDeposits`, `balanceNotRaised_processEpochAltair`, `leakEpoch_processEpoch`, `leakEpoch_advanceSlot`, `effectiveBalance_le_of_leakRun`, `twoThirds_of_leakRun` and `twoThirds_of_leakRun_start`: "no pending deposit carries the key" is `depositRecordPubkey fork deposit.pubkey ≠ key` in place of `deposit.pubkey ≠ key`.
+    From PQ a legacy deposit tops up the validator whose request form is `requestPubkey (computeLegacyXmssPubkey deposit.pubkey)`, a key other than its own.
+  - Ring `applyPendingDeposit_newKey` (D1), `applyPendingDeposit_knownKey` (D2) and `applyPendingDeposit_newKey_not_candidate` (D3) take `depositTargetPosition`; D1's new validator is `depositValidatorPq preset d`, exited at once when `depositIsLegacy d`.
+    `depositRegisters`, `registrationIndices` and `applyPendingDeposit_registered_nodup` (D1′) are removed.
+    `processDepositRequest_drops_unbound` drops its `isXmssPubkey` premise and reads the binding of `computeDepositPubkey request.pubkey.bytes`.
+- `upgradeToPq_pendingDeposit_topUp` keeps its statement: the upgrade writes the request form of the XMSS key, and `computeDepositPubkey_requestPubkey` reads it back.
+
 ### More statements that change with the key model
 
 - `UpgradeFrame.pubkeysPrefix` and `UpgradeFrame.pubkeysDistinct` take `post < .pq`.

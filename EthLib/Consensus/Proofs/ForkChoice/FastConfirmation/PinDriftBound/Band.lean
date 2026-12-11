@@ -814,11 +814,11 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
     (altair : .altair ≤ fork)
     (computed : applyPendingDeposit config checks s deposit = .ok s') {i : ℕ}
     (inside : i < s.validators.data.size)
-    (other : s.validators.data.findIdx? (·.pubkey == deposit.pubkey) ≠ some i) :
+    (other : depositTargetPosition s deposit.pubkey ≠ some i) :
     s'.balances.data[i]? = s.balances.data[i]? ∧
       ∃ suffix : List Validator,
         s'.validators.data.toList = s.validators.data.toList ++ suffix := by
-  cases hf : s.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+  cases hf : depositTargetPosition s deposit.pubkey with
   | some j =>
     have ne : i ≠ j := fun same => other (same ▸ hf)
     exact ⟨(applyPendingDeposit_known_balances hf computed).2 i ne, [], by
@@ -828,13 +828,10 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
     · exact ⟨rfl, [], by simp⟩
     have kept := (addValidatorToRegistry_kept altair addedOk inside).2.1
     have pushed := addValidatorToRegistry_validators_eq_push addedOk
-    -- From PQ a registration writes only the registrations, and an exit at once only the new key.
-    rcases outcome with rfl | ⟨heze, index, -, rfl⟩ |
+    -- From PQ an exit at once writes only the new key.
+    rcases outcome with rfl |
       ⟨index, validator, withdrawable, -, position, -, -, written⟩
     · exact ⟨kept, [_], by rw [pushed, Array.toList_push]⟩
-    · exact ⟨kept, [_], by
-        simp only [PqDepositIdentity.registerDepositIdentity]
-        rw [pushed, Array.toList_push]⟩
     · obtain ⟨room, rfl⟩ := setValidator_ok written
       refine ⟨by simpa only [BeaconState.putValidator] using kept, ?_⟩
       simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
@@ -877,11 +874,12 @@ theorem processPendingDeposits_exited_balance {state after : BeaconState preset 
         Array.getElem?_eq_getElem hj] at this
       exact Option.some.inj this
     -- The deposit does not go to position `i`: its key would find `v`, which is postponed.
-    have other : s.validators.data.findIdx? (·.pubkey == d.pubkey) ≠ some i := by
+    have other : depositTargetPosition s d.pubkey ≠ some i := by
       intro hit
       obtain ⟨h, hitMatch, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp hit
       have atI : s.validators.data[i] = v := (get i inside h).trans vAt
-      have firstMatch : state.validators.data.find? (·.pubkey == d.pubkey) = some v := by
+      have firstMatch :
+          state.validators.data.find? (·.pubkey == depositRecordPubkey fork d.pubkey) = some v := by
         rw [← Array.find?_toList, List.find?_eq_some_iff_getElem]
         refine ⟨atI ▸ hitMatch, i, by rw [Array.length_toList]; exact inside,
           by simp [vAt], fun j hj => ?_⟩
@@ -910,10 +908,10 @@ theorem processPendingDeposits_exited_balance {state after : BeaconState preset 
           simp only [exitedB, heldB] at value
           subst value
           simp at applied
-        · apply unknown
-          have key : v.pubkey = d.pubkey := by simpa [atI] using hitMatch
-          rw [← key]
-          exact List.mem_map.mpr ⟨v, Array.mem_toList_iff.mpr (Array.mem_of_getElem? found), rfl⟩
+        · unfold depositTargetPosition at unknown
+          have miss := Array.findIdx?_eq_none_iff.mp unknown v (Array.mem_of_getElem? found)
+          rw [atI] at hitMatch
+          simp [hitMatch] at miss
       · simp [applied] at picked
     obtain ⟨bal', suffix', pre2⟩ := applyPendingDeposit_frame
       (Nat.le_trans (show Fork.altair ≤ Fork.pectra by decide) electra) step

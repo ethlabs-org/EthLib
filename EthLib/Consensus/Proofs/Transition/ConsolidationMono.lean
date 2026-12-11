@@ -454,8 +454,10 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
 /-! ## A block from Electra -/
 
 private theorem cursorKept_addValidatorToRegistry {electra : .pectra ≤ fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {s t : BeaconState preset fork} {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    {amount : Gwei} (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey
+      vrfRoot = .ok t) :
     CursorKept electra s t := by
   unfold addValidatorToRegistry at computed
   split at computed

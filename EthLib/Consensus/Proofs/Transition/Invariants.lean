@@ -746,8 +746,10 @@ theorem frame_processAttestation {attestation : Attestation preset fork}
 
 /-- A new validator never shrinks the registry. -/
 private theorem registryGrows_addValidatorToRegistry {pubkey : BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     state.validators.data.size ≤ after.validators.data.size := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -763,8 +765,10 @@ private theorem registryGrows_addValidatorToRegistry {pubkey : BLSPubkey}
 
 /-- A new validator goes at a position that fits a 64-bit index. -/
 private theorem size_lt_of_addValidatorToRegistry {pubkey : BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     state.validators.data.size < 2 ^ 64 := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -781,8 +785,10 @@ private theorem size_lt_of_addValidatorToRegistry {pubkey : BLSPubkey}
 
 /-- A validator from a deposit has a whole number of increments as effective balance. -/
 private theorem getValidatorFromDeposit_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei) :
-    (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount).effectiveBalance %
+    (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
+      vrfRoot).effectiveBalance %
       preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
   exact min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _)
 
@@ -790,8 +796,10 @@ private theorem getValidatorFromDeposit_aligned (maxAligned : MaxEffectiveBalanc
 
 The new validator exits and withdraws at the far future epoch. -/
 theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after)
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after)
     -- The key must be one that no validator has.
     (fresh : pubkey ∉ validatorKeys state) :
     MutatorFrame state after := by
@@ -951,17 +959,10 @@ A new validator with a key that no validator has must relate its states.
 So must a write of the queue of pending deposits and of the deposit balance to consume. -/
 structure EpochFrameCoreLaws (R : BeaconState preset fork → BeaconState preset fork → Prop) : Prop
     extends EpochCoreLaws R where
-  addValidatorToRegistry : ∀ {state after pubkey withdrawalCredentials amount},
-    addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after →
+  addValidatorToRegistry : ∀ {state after pubkey withdrawalCredentials amount xmssPubkey vrfRoot},
+    addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
+      .ok after →
     pubkey ∉ validatorKeys state → R state after
-  -- Only a new XMSS key at the last validator index can be registered by a PQ deposit.
-  registerDepositIdentity : ∀ (s : BeaconState preset fork) (pq : .pq ≤ fork)
-    (index : ValidatorIndex) (deposit : PendingDeposit),
-    PqDepositIdentity.isXmssDeposit deposit = true →
-    PqDepositIdentity.isRegisteredXmssPubkey s (Nat.le_trans (by decide) pq)
-      (PqDepositIdentity.xmssPubkeyOf deposit.pubkey) = false →
-    index.toNat + 1 = s.validators.data.size → R s
-      (PqDepositIdentity.registerDepositIdentity s (Nat.le_trans (by decide) pq) index deposit)
   pendingDeposits : ∀ state deposits carried, R state
     { state with pendingDeposits := deposits, depositBalanceToConsume := carried }
 
@@ -989,7 +990,6 @@ theorem mutatorEpochFrameLaws : EpochFrameLaws (@MutatorFrame preset fork) where
   decreaseBalance := frame_decreaseBalance
   initiateValidatorExit := frame_initiateValidatorExit
   addValidatorToRegistry := frame_addValidatorToRegistry
-  registerDepositIdentity _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   coreEntryBalance _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   attestingSets _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   eth1DataVotes _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
@@ -1017,8 +1017,6 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
   decreaseBalance computed := (frame_decreaseBalance computed).toBlockFrame
   initiateValidatorExit computed := (frame_initiateValidatorExit computed).toBlockFrame
   addValidatorToRegistry added fresh := (frame_addValidatorToRegistry added fresh).toBlockFrame
-  registerDepositIdentity s pq i d xmss unused last :=
-    (mutatorEpochFrameLaws.registerDepositIdentity s pq i d xmss unused last).toBlockFrame
   coreEntryBalance state balance :=
     (mutatorEpochFrameLaws.coreEntryBalance state balance).toBlockFrame
   attestingSets state sets := (mutatorEpochFrameLaws.attestingSets state sets).toBlockFrame
@@ -1187,48 +1185,15 @@ include laws
 theorem applyPendingDeposit {deposit : PendingDeposit}
     (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     R state after := by
-  cases known : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
-  | some position =>
-    obtain ⟨index, -, raised⟩ := applyPendingDeposit_known_increase known computed
-    exact laws.increaseBalance raised
-  | none =>
-  have fresh : deposit.pubkey ∉ validatorKeys state := by
-    simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at known
-    simpa [validatorKeys, List.mem_map] using known
-  by_cases pq : .pq ≤ fork
-  · -- From PQ a new key may enter, and a new XMSS validator may register.
-    by_cases bls : .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
-    · simp only [Consensus.applyPendingDeposit, known] at computed
-      rw [ite_eq_left bls] at computed
-      cases computed
-      exact laws.refl _
-    simp only [Consensus.applyPendingDeposit, known] at computed
-    rw [ite_eq_right bls, dite_eq_left pq] at computed
-    obtain ⟨creates, _, rest⟩ := bind_ok_iff.mp computed
-    cases creates
-    · cases rest; exact laws.refl _
-    simp only [↓reduceIte, bind_ok_iff, liftAccessor_ok] at rest
-    obtain ⟨index, indexOk, added, add, branch⟩ := rest
-    refine laws.trans (laws.addValidatorToRegistry add fresh) ?_
-    -- A new XMSS validator that may enter registers; any other exits at once, with the delay.
-    by_cases may : PqDepositIdentity.mayEnter added (Nat.le_trans (by decide) pq) deposit = true
-    · simp only [may, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at branch
-      subst branch
-      simp only [PqDepositIdentity.mayEnter, Bool.and_eq_true, Bool.not_eq_true'] at may
-      exact laws.registerDepositIdentity added pq index deposit may.1 may.2
-        (by rw [addValidatorToRegistry_validators_eq_push add, Array.size_push,
-          (getIndexForNewValidator_ok_iff.mp indexOk).2])
-    · simp only [may, Bool.false_eq_true, ↓reduceIte, bind_ok_iff, liftAccessor_ok] at branch
-      obtain ⟨_, delay, v, found, set⟩ := branch
-      simp only [liftArith, mapError_ok_iff] at delay
-      exact laws.setValidator_of_sameBalance set found rfl rfl fun _ =>
-        UInt64.le_iff_toNat_le.mpr (by dsimp only; have := (addChecked_ok_iff.mp delay).2; omega)
-  · -- Before PQ a new key enters with a valid signature, and is otherwise dropped.
-    rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_of_not_le pq) computed with
-      rfl | ⟨_, raised⟩ | ⟨-, added⟩
-    · exact laws.refl _
-    · exact laws.increaseBalance raised
-    · exact laws.addValidatorToRegistry added fresh
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨⟨fresh, -⟩, added, add, rfl | ⟨_, _, _, -, -, read, delay, set⟩⟩
+  · exact laws.refl _
+  · exact laws.increaseBalance raised
+  · exact laws.addValidatorToRegistry add fresh
+  -- From PQ a legacy deposit exits its new validator at once, with the delay.
+  · refine laws.trans (laws.addValidatorToRegistry add fresh) ?_
+    exact laws.setValidator_of_sameBalance set read rfl rfl fun _ =>
+      UInt64.le_iff_toNat_le.mpr (by dsimp only; have := (addChecked_ok_iff.mp delay).2; omega)
 
 end EpochFrameCoreLaws
 

@@ -720,7 +720,7 @@ private theorem exits_of_data {f g : Fork} {s : BeaconState preset f} {t : Beaco
 
 /-- A pending deposit keeps the slot and every exit.
 
-A validator it appends has no exit, or, from PQ when it may not enter, the current epoch. -/
+A validator it appends has no exit, or, from PQ for a legacy deposit, the current epoch. -/
 private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f}
     {d : PendingDeposit} (ok : applyPendingDeposit config checks s d = .ok t) :
     t.slot = s.slot ∧ ∀ (i : ℕ) (w : Validator), t.validators.data[i]? = some w →
@@ -728,15 +728,14 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
         (s.validators.data.size ≤ i ∧
           (w.exitEpoch = FAR_FUTURE_EPOCH ∨ w.exitEpoch = getCurrentEpoch s)) := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, added, add, same | ⟨_, _, -, same⟩ | ⟨index, validator, _, -, position, read, -, written⟩⟩
+    ⟨-, added, add, same | ⟨index, validator, _, -, position, read, -, written⟩⟩
   · exact ⟨rfl, fun i w read => .inl ⟨w, read, rfl⟩⟩
   · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
     exact ⟨rfl, fun i w read => .inl ⟨w, read, rfl⟩⟩
   all_goals have pushed := addValidatorToRegistry_validators_eq_push add
   all_goals have addSlot := addValidatorToRegistry_slot add
-  -- A registration of PQ data writes neither the registry nor the slot.
-  rotate_left 2
-  · -- From PQ a new validator that may not enter exits at the current epoch of `added`.
+  rotate_left 1
+  · -- From PQ the new validator of a legacy deposit exits at the current epoch of `added`.
     have after := (exitAtOnce_spec add position read written).1
     obtain ⟨_, rfl⟩ := setValidator_ok written
     refine ⟨addSlot, fun i w found => ?_⟩
@@ -747,8 +746,7 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
       refine .inr ⟨by omega, .inr ?_⟩
       simp only [getCurrentEpoch, addSlot]
     · exact .inl ⟨w, found, rfl⟩
-  all_goals
-    rw [same]
+  · rw [same]
     refine ⟨addSlot, fun i w read => ?_⟩
     change added.validators.data[i]? = some w at read
     rw [pushed, Array.getElem?_push] at read

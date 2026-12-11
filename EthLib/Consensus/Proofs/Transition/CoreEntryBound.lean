@@ -274,7 +274,6 @@ theorem coreKeptFrameCoreLaws : EpochFrameCoreLaws (@CoreKept preset fork) where
       rfl
     · split at added <;> cases added
       rfl
-  registerDepositIdentity _ _ _ _ _ _ _ := rfl
   pendingDeposits _ _ _ := rfl
 
 /-- Every epoch stage other than the attesting set update keeps the budget. -/

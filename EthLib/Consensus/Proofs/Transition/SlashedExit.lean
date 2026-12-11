@@ -301,8 +301,10 @@ private theorem FlagsKept.trans {f : Fork} {s t u : BeaconState preset f}
   fun i => (two i).trans (one i)
 
 private theorem FlagsKept.addValidator {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s pubkey credentials amount = .ok t) : FlagsKept s t := by
+    (ok : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
+      = .ok t) : FlagsKept s t := by
   have added := addValidatorToRegistry_validators_eq_push ok
   intro i
   simp only [slashedFlagAt, added]
@@ -343,7 +345,6 @@ private theorem flagsLaws {f : Fork} :
   coreEntryBalance _ _ := FlagsKept.of_validators
   attestingSets _ _ := FlagsKept.of_validators
   preregistrationExpiry _ _ := FlagsKept.of_validators
-  registerDepositIdentity _ _ _ _ _ _ _ := FlagsKept.of_validators
 
 private theorem FlagsKept.keep {f : Fork} {s t : BeaconState preset f} (_ : BlockFrame s t)
     (same : t.validators = s.validators) : FlagsKept s t :=

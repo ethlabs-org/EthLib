@@ -222,7 +222,6 @@ private theorem slashedKeptLaws :
   coreEntryBalance _ _ := of_validators
   attestingSets _ _ := of_validators
   preregistrationExpiry _ _ := of_validators
-  registerDepositIdentity _ _ _ _ _ _ _ := of_validators
 
 -- A step of a block that keeps the registry keeps the slashed flags.
 private theorem keep {after : BeaconState preset fork} (_ : BlockFrame state after)

@@ -76,7 +76,9 @@ theorem builderFrame_initiateValidatorExit {index : ValidatorIndex}
 
 /-- Adding a validator keeps the builder fields and the two slots. -/
 theorem builderFrame_addValidatorToRegistry {pubkey withdrawalCredentials amount}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     BuilderFrame state after := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -116,7 +118,6 @@ private theorem builderEpochFrameLaws : EpochFrameLaws (@BuilderFrame preset for
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   attestingSets _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  registerDepositIdentity _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Applying a pending deposit keeps the builder fields and the two slots. -/
 theorem builderFrame_applyPendingDeposit {deposit : PendingDeposit}

@@ -84,8 +84,10 @@ private theorem QueueKept.decrease {f : Fork} {s t : BeaconState preset f}
   rfl
 
 private theorem QueueKept.addValidator {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s pubkey credentials amount = .ok t) : QueueKept s t := by
+    (ok : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
+      = .ok t) : QueueKept s t := by
   unfold addValidatorToRegistry at ok
   split at ok
   · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
@@ -237,15 +239,12 @@ private theorem append {s t : BeaconState preset f} {v : Validator}
 private theorem deposit {d : PendingDeposit} {s t : BeaconState preset f}
     (ok : applyPendingDeposit config checks s d = .ok t) : DepositKept s t := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact refl _
   · exact increase raised
   · exact append (addValidatorToRegistry_validators_eq_push added)
       (QueueKept.addValidator added).queue
-  -- From PQ the new validator may register its PQ data, which writes only the registrations.
-  · exact (append (addValidatorToRegistry_validators_eq_push added)
-      (QueueKept.addValidator added).queue).trans (of_eq rfl rfl)
-  -- From PQ a new validator that may not enter exits at once, which writes only that validator.
+  -- From PQ the new validator of a legacy deposit exits at once, which writes only that validator.
   · obtain ⟨pushed, -⟩ := exitAtOnce_spec added position read written
     obtain ⟨_, rfl⟩ := setValidator_ok written
     exact append pushed (QueueKept.addValidator added).queue
@@ -1005,13 +1004,11 @@ private theorem deposit {deposit : PendingDeposit}
     (ok : applyPendingDeposit config checks state deposit = .ok after) :
     WithdrawalKept state after := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact of_data
   · exact increase raised
   · exact append (addValidatorToRegistry_validators_eq_push added)
-  -- From PQ the new validator may register its PQ data, which writes only the registrations.
-  · exact append (addValidatorToRegistry_validators_eq_push added :)
-  -- From PQ a new validator that may not enter exits at once, at the end of the registry.
+  -- From PQ the new validator of a legacy deposit exits at once, at the end of the registry.
   · exact append (exitAtOnce_spec added position read written).1
 
 /-- Pending deposits raise balances or append validators. -/
@@ -1212,7 +1209,6 @@ private theorem earliestLaws : EpochFrameLaws (preset := preset) (fork := fork)
     split at placed
     · exact UInt64.le_trans (by assumption) placed
     · exact placed
-  registerDepositIdentity _ _ _ _ _ _ _ _ := UInt64.le_refl _
   -- From PQ the attesting set update writes only the core entry balance and the sets.
   coreEntryBalance _ _ _ := UInt64.le_refl _
   attestingSets _ _ _ := UInt64.le_refl _

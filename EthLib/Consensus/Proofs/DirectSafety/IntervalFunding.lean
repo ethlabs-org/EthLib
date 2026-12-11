@@ -4291,15 +4291,16 @@ private theorem funding_append {fork : Fork} {s t : BeaconState preset fork}
 
 /-- Adding a validator raises the potential by at most its amount. -/
 theorem funding_registration {fork : Fork} {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     (queue : List PendingConsolidation) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (matched : BalancesMatch s)
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     fundingPotential t queue ≤ fundingPotential s queue + amount.toNat := by
   obtain ⟨registry, balances⟩ := addValidatorToRegistry_push ok matched
   have cap := UInt64.le_iff_toNat_le.mp
-    (getValidatorFromDeposit_effectiveBalance_le (preset := preset) (fork := fork) key credentials
-      amount)
+    (getValidatorFromDeposit_effectiveBalance_le (preset := preset) (fork := fork)
+      (xmssPubkey := xmssPubkey) (vrfRoot := vrfRoot) key credentials amount)
   simpa only [Nat.max_eq_right cap] using
     funding_append queue _ amount registry balances matched (addValidatorToRegistry_slot ok)
 
@@ -4694,20 +4695,20 @@ private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState prese
     have := nextEpoch.toNat_lt
     change ¬ (2 ^ 64 - 1 < nextEpoch.toNat)
     omega
-  have older {added : BeaconState preset fork}
-      (computed : addValidatorToRegistry s deposit.pubkey deposit.withdrawalCredentials
-        deposit.amount = .ok added) {v : Validator} (read : added.validators.data[i]? = some v) :
+  have older {added : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
+      {xmssPubkey vrfRoot : Vector UInt8 36}
+      (computed : addValidatorToRegistry s key deposit.withdrawalCredentials
+        deposit.amount xmssPubkey vrfRoot = .ok added) {v : Validator}
+      (read : added.validators.data[i]? = some v) :
       ¬ v.withdrawableEpoch < nextEpoch := by
     rcases addValidatorToRegistry_validator computed read with old | rfl
     · exact selected v old
     · exact fresh _ rfl
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨_, mid, added, rfl | ⟨_, _, -, rfl⟩ | ⟨index, validator, withdrawable, pq, -, -, sum, set⟩⟩
+    ⟨_, mid, added, rfl | ⟨index, validator, withdrawable, pq, -, -, sum, set⟩⟩
   · exact selected v found
   · rw [increaseBalance_validators raised] at found
     exact selected v found
-  · exact older added found
-  -- A registration writes only the registrations, so it reads the validators added.
   · exact older added found
   -- From PQ an entrant that exits at once withdraws a positive delay after the current epoch.
   · obtain ⟨inside, rfl⟩ := setValidator_ok set
@@ -4868,16 +4869,13 @@ private theorem funding_pending_deposit {fork : Fork} {s t : BeaconState preset 
     fundingPotential t queue ≤ fundingPotential s queue + deposit.amount.toNat := by
   have credit := (deposit_credit_bound s t matched deposit ok).2
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, ok⟩ |
-    ⟨_, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, read, -, set⟩⟩
+    ⟨_, _, added, rfl | ⟨_, _, _, -, -, read, -, set⟩⟩
   · omega
   · have bound := funding_balance_change queue (increaseBalance_validators ok)
       (frame_increaseBalance ok).slot
     have selected := funding_selected_credit s t (Finset.range s.validators.data.size)
     omega
   · exact funding_registration queue matched added
-  -- A registration writes only the registrations, so the potential is that of the push.
-  · have pushed := funding_registration queue matched added
-    exact pushed
   -- An entrant that exits at once is pushed, then loses its support.
   · exact (funding_exit_at_once queue read set).trans (funding_registration queue matched added)
 
@@ -4925,7 +4923,7 @@ private structure FundingStep {fork : Fork} (nextEpoch : Epoch) (s : BeaconState
 private theorem depositTargetStatus_withdrawn {fork : Fork} {s : BeaconState preset fork}
     {nextEpoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey} {exited : Bool}
     (status : depositTargetStatus s nextEpoch pubkey = .ok (exited, true)) :
-    ∃ position v, s.validators.data.findIdx? (·.pubkey == pubkey) = some position ∧
+    ∃ position v, depositTargetPosition s pubkey = some position ∧
       s.validators.data[position]? = some v ∧ v.withdrawableEpoch < nextEpoch := by
   unfold depositTargetStatus at status
   split at status

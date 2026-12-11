@@ -235,8 +235,9 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
     exact requested.trans (builderPreregistered.trans (preregistered.trans same))
 
 private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry s key credentials amount = .ok t) :
+    (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     t.slashings = s.slashings := by
   unfold addValidatorToRegistry at ok
   split at ok

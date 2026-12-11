@@ -149,8 +149,10 @@ private theorem Sized.of_increaseBalance {s t : BeaconState preset fork} {index 
 
 /-- A new validator adds one entry to each list, and keeps the queue of consolidations. -/
 private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) (sized : Sized s) :
+    (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
+      = .ok t) (sized : Sized s) :
     Sized t := by
   have flags := addValidatorToRegistry_matches computed sized.participationMatches
     sized.inactivityScoresMatch
@@ -171,10 +173,10 @@ private theorem Sized.of_applyPendingDeposit {d : PendingDeposit} {s t : BeaconS
   applyPendingDeposit_of (fun s t => Sized s → Sized t) (fun _ => id)
     (fun one two held => two (one held)) (fun raised held => held.of_increaseBalance raised)
     (fun added held => held.of_addValidatorToRegistry added)
-    -- The registration of the key writes only the list of registrations.
-    (fun _ _ _ _ held => held.of_eq)
-    -- From PQ a new validator without a key exits at once: one write of the validator just added.
-    (fun _ _ position _ _ written held => held.of_setValidator written) run sized
+    -- From PQ the new validator of a legacy deposit exits at once.
+    --
+    -- That is one write of the validator just added.
+    (fun _ _ _ _ _ written held => held.of_setValidator written) run sized
 
 /-- The pending deposits keep the facts other than the caps, at every fork. -/
 private theorem Sized.of_processPendingDepositsAtFork {electra : .pectra ≤ fork}

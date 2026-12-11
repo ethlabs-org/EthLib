@@ -200,8 +200,10 @@ private theorem eligibleStep_queue {bound : Epoch} {old : Validator} (next : Epo
   exact UInt64.le_trans (far_max next) below
 
 private theorem addValidator_keeps {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {amount : Gwei}
-    (ok : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (ok : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     after.slot = state.slot ∧ after.finalizedCheckpoint = state.finalizedCheckpoint := by
   unfold addValidatorToRegistry at ok
   split at ok
@@ -776,16 +778,13 @@ private theorem applyPendingDeposit {deposit : PendingDeposit}
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     Kept config state after := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, mid, added, rfl | ⟨_, _, -, rfl⟩ |
+    ⟨-, mid, added, rfl |
       ⟨index, validator, withdrawable, pq, atEnd, read, sum, set⟩⟩
   · exact refl _
   · exact increaseBalance raised
   · exact append (addValidatorToRegistry_validators_eq_push added) rfl rfl
       (addValidator_keeps added).2 (addValidator_keeps added).1
-  · -- From PQ, registering the new key writes only the PQ registrations.
-    exact (append (addValidatorToRegistry_validators_eq_push added) rfl rfl
-      (addValidator_keeps added).2 (addValidator_keeps added).1).trans of_data
-  · -- From PQ a validator that may not enter exits at once (spec e181c0d1e). It was just added
+  · -- From PQ the validator of a legacy deposit exits at once (spec e181c0d1e). It was just added
     -- with no activation, so the PQ exception covers its exit.
     have pushed := addValidatorToRegistry_validators_eq_push added
     have first := append (config := config) pushed rfl rfl
@@ -1908,12 +1907,10 @@ theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .pq)
   · intro v member
     exact holds v (by rwa [increaseBalance_validators ok] at member)
   · intro v member
-    -- Before PQ the deposit only adds the validator: registering a key and exiting at once are
-    -- PQ steps.
+    -- Before PQ the deposit only adds the validator: exiting at once is a PQ step.
     have same : after.validators = added.validators := by
-      rcases registered with rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩
+      rcases registered with rfl | ⟨_, _, _, pq, -⟩
       · rfl
-      · exact absurd pq (Nat.not_le_of_lt before)
       · exact absurd pq (Nat.not_le_of_lt before)
     rw [same, addValidatorToRegistry_validators_eq_push ok] at member
     rcases Array.mem_push.mp member with member | rfl

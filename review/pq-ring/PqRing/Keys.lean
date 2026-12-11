@@ -576,8 +576,10 @@ def addValidatorPq (config : Config) (state : BeaconState preset .pq) (deposit :
 
 /-- A new validator keeps the registrations. -/
 theorem addValidatorToRegistry_regsOf {s t : BeaconState preset .pq}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry s pubkey withdrawalCredentials amount = .ok t) :
+    (computed : addValidatorToRegistry s pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
+      .ok t) :
     regsOf t = regsOf s := by
   have altair : Fork.altair ≤ Fork.pq := by decide
   unfold addValidatorToRegistry at computed

@@ -190,7 +190,7 @@ theorem applyPendingDeposit_balanceNotLowered {deposit : PendingDeposit} (altair
     ValidatorsKept state after ∧ BalanceNotLowered index state after ∧
       after.pendingConsolidations = state.pendingConsolidations := by
   rcases applyPendingDeposit_cases computed with
-    rfl | ⟨position, raised⟩ | ⟨-, added, addedOk, rfl | ⟨_, _, -, rfl⟩ |
+    rfl | ⟨position, raised⟩ | ⟨-, added, addedOk, rfl |
       ⟨_, _, _, -, -, read, -, written⟩⟩
   · exact ⟨ValidatorsKept.refl _, BalanceNotLowered.refl index _, rfl⟩
   · refine ⟨ValidatorsKept.of_eq (increaseBalance_validators raised), fun earlier found => ?_, ?_⟩
@@ -202,11 +202,10 @@ theorem applyPendingDeposit_balanceNotLowered {deposit : PendingDeposit} (altair
       rfl
   all_goals
     obtain ⟨kept, balance, consolidations, -⟩ := addValidatorToRegistry_kept altair addedOk inside
-    -- From PQ a registration after it writes neither the registry nor the balances.
     first
       | exact ⟨kept, fun earlier found => ⟨earlier, balance.trans found, UInt64.le_refl _⟩,
           consolidations⟩
-      | -- From PQ a new validator that may not enter exits at once, which writes only its epochs.
+      | -- From PQ the new validator of a legacy deposit exits at once, writing only its epochs.
         obtain ⟨kept', lowered, consolidations'⟩ :=
           voterFrame_setValidator read written ⟨rfl, rfl, rfl, rfl⟩ index
         exact ⟨kept.trans kept', fun earlier found => lowered earlier (balance.trans found),

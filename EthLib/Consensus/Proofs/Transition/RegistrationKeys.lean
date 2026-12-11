@@ -268,11 +268,10 @@ private theorem pqKeys_pendingDeposit {checks : SignatureChecks} {d : PendingDep
     (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, pq, -⟩ | ⟨_, _, _, pq, -⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
   rotate_left
-  · exact absurd pq (Nat.not_le_of_lt before)
   · exact absurd pq (Nat.not_le_of_lt before)
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,

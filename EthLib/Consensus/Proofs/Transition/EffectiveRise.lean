@@ -113,7 +113,7 @@ private theorem pendingDeposits_pass {f : Fork} {s t : BeaconState preset f}
 /-- The status that the pending deposits read of a key is that of its first validator. -/
 private theorem depositTargetStatus_of_found {f : Fork} {s : BeaconState preset f} {next : Epoch}
     {pubkey : Cryptography.Bls.BLSPubkey} {i : ℕ} {status : Bool × Bool}
-    (found : s.validators.data.findIdx? (·.pubkey == pubkey) = some i)
+    (found : depositTargetPosition s pubkey = some i)
     (ok : depositTargetStatus s next pubkey = .ok status) :
     ∃ v, s.validators.data[i]? = some v ∧
       status = (decide (v.exitEpoch < FAR_FUTURE_EPOCH), decide (v.withdrawableEpoch < next)) := by
@@ -144,7 +144,7 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
       A.foldlM (applyPendingDeposit config checks) u = .ok w →
       ∀ i < s.validators.data.size, actualBalanceAt ⟨f, w⟩ i ≤ actualBalanceAt ⟨f, u⟩ i +
         pendingAmount (A.filter fun d =>
-          s.validators.data.findIdx? (·.pubkey == d.pubkey) == some i)
+          depositTargetPosition s d.pubkey == some i)
   | [], u, w, _, _, _, ok, i, _ => by
     cases ok
     simp [pendingAmount]
@@ -155,9 +155,9 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
     have one : (s.validators.data.size ≤ u1.validators.data.size ∧
         ∀ j < s.validators.data.size, u1.validators.data[j]? = s.validators.data[j]?) ∧
         actualBalanceAt ⟨f, u1⟩ i ≤ actualBalanceAt ⟨f, u⟩ i +
-          (if (s.validators.data.findIdx? (·.pubkey == d.pubkey) == some i) = true then
+          (if (depositTargetPosition s d.pubkey == some i) = true then
             d.amount.toNat else 0) := by
-      cases known : u.validators.data.findIdx? (·.pubkey == d.pubkey) with
+      cases known : depositTargetPosition u d.pubkey with
       | some k =>
         obtain ⟨⟨balance, raised, before, after, value⟩, others⟩ :=
           applyPendingDeposit_known_balances known step
@@ -166,7 +166,9 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
           ?_⟩
         by_cases here : k = i
         · subst here
-          have first := Array.findIdx?_of_prefix inside same known
+          have first : depositTargetPosition s d.pubkey = some k := by
+            unfold depositTargetPosition at known ⊢
+            exact Array.findIdx?_of_prefix inside same known
           simp only [first, beq_self_eq_true, ↓reduceIte]
           simp [actualBalanceAt, before, after, value]
         · have kept : actualBalanceAt ⟨f, u1⟩ i = actualBalanceAt ⟨f, u⟩ i := by
@@ -176,13 +178,12 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
         rcases applyPendingDeposit_new_arms known step with ⟨rfl, -⟩ |
           ⟨-, -, added, addedOk, arms⟩
         · exact ⟨⟨grows, same⟩, Nat.le_add_right _ _⟩
-        -- From PQ, a registration or an exit at once keeps the validators pushed and the balances.
+        -- From PQ, an exit at once keeps the validators pushed and the balances.
         obtain ⟨_, validators, balances⟩ : ∃ x : Validator,
             u1.validators.data = u.validators.data.push x ∧
               u1.balances.data = u.balances.data.push d.amount := by
           have pushed := addValidatorToRegistry_push addedOk matched
-          rcases arms with eq | ⟨_, _, -, eq⟩ | ⟨_, _, _, -, position, read, -, written⟩
-          · rw [eq]; exact ⟨_, pushed⟩
+          rcases arms with eq | ⟨_, _, _, -, position, read, -, written⟩
           · rw [eq]; exact ⟨_, pushed⟩
           · obtain ⟨v, b, -, -⟩ := exitAtOnce_spec addedOk position read written
             exact ⟨_, v, by rw [b]; exact pushed.2⟩
@@ -258,7 +259,7 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
         ∑ i ∈ U, credit i ≤ (s.depositBalanceToConsume electra).toNat + churn.toNat := by
   obtain ⟨churn, available, stop, pass, read, applied, moved, churned, avail, statuses, facts,
     within, balances⟩ := pendingDeposits_pass ok
-  let tgt (d : PendingDeposit) := s.validators.data.findIdx? (·.pubkey == d.pubkey)
+  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey
   refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i),
     (applied.filterMap tgt).toFinset, ?_, ?_, ?_, ?_⟩
   · refine (List.toFinset_card_le _).trans ((List.length_filterMap_le _ _).trans
@@ -326,10 +327,6 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
         | some j =>
           simp only [inU, hd, decide_eq_true_eq] at inside
           obtain ⟨v, readV, notWithdrawn⟩ := hU j inside
-          have known : d.pubkey ∈ validatorKeys s := by
-            obtain ⟨lt, hit, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp hd
-            simp only [beq_iff_eq] at hit
-            exact List.mem_map.mpr ⟨_, Array.getElem_mem_toList lt, hit⟩
           rcases facts.statusStart _ member with start | ⟨-, absent⟩
           · obtain ⟨v', read', rfl⟩ := depositTargetStatus_of_found hd start
             rw [readV, Option.some.injEq] at read'
@@ -341,7 +338,8 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
             · rfl
             · rw [h] at applies
               exact absurd rfl applies
-          · exact absurd known absent)
+          · rw [show tgt d = depositTargetPosition s d.pubkey from rfl, absent] at hd
+            cases hd)
     have used := facts.used
     have availLe := UInt64.le_iff_toNat_le.mp within
     simp only [UInt64.toNat_zero, Nat.zero_add] at used

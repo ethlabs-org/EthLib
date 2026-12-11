@@ -59,8 +59,10 @@ theorem setsKept_initiateValidatorExit {index : ValidatorIndex}
 
 /-- A new validator keeps every attesting-set read. -/
 theorem setsKept_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
+      = .ok after) :
     SetsKept state after := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -96,7 +98,6 @@ theorem setsKeptFrameCoreLaws : EpochFrameCoreLaws (@SetsKept preset fork) where
   syncCommittees _ _ _ := .of_eq
   ptcWindow _ _ := .of_eq
   addValidatorToRegistry added _ := setsKept_addValidatorToRegistry added
-  registerDepositIdentity _ _ _ _ _ _ _ := .of_eq
   pendingDeposits _ _ _ := .of_eq
 
 /-- Justification writes the checkpoints and the bits, and keeps every attesting-set read. -/
