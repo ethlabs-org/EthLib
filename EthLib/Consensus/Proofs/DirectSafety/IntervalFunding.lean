@@ -3339,8 +3339,11 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
 
 /-- From Gloas, the events of the replay of the payload of the parent run in order.
 
-An empty parent keeps the state. Of a full parent, only the consolidation requests record
-events; its other stages keep the balances. -/
+An empty parent keeps the state.
+
+Of a full parent, only the consolidation requests record events.
+
+Its other stages keep the balances. -/
 private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     {pre post : BalanceReplay preset fork} (initial : ReplayChain start pre)
@@ -3379,8 +3382,9 @@ private theorem coverage_parent {fork : Fork} {start : BeaconState preset fork}
   have recordedChain : ReplayChain start recorded :=
     foldlM_ok_invariant (b := carried) (b' := recorded) (fun p => ReplayChain start p)
       (fun _ _ _ h step => balanceChain_record h step) carriedChain recordedOk
-  -- The requests of builders, the exits by registered key, the registrations and the record
-  -- of the payload keep the balances.
+  -- Four stages keep the balances.
+  --
+  -- They are the requests of builders, the exits by key, the registrations and the record.
   refine balanceChain_carry (fun a b step => ?_) recordedChain last
   obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
   obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
@@ -3603,8 +3607,9 @@ theorem upgradeBalanceReplay_crossing {s : ForkedBeaconState preset}
 
 /-- The events of a step in order, at every fork.
 
-A block runs its events from its start to its end; from Gloas the replay of its parent payload
-comes first.
+A block runs its events from its start to its end.
+
+From Gloas the replay of its parent payload comes first.
 
 A slot runs its epoch events up to the state after the slot, then those of its upgrades. -/
 private theorem step_balanceChain_any {x y : ForkedBeaconState preset}
@@ -3658,9 +3663,11 @@ private theorem BalanceChain.plain :
     refine ⟨nofun, by simpa using chain.1, by simpa using last, ?_⟩
     exact .cons_cons (fun i => (head e' (by simp) i).symm) linked
 
+-- The fork bound is kept in the statement for its callers; the proof holds at every fork.
+set_option linter.unusedVariables false in
 /-- The events of a step in order, around the state at which effective balances update. -/
 theorem _root_.EthLib.Consensus.Step.balanceChain {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (_early : y.fork < .glamsterdam)
+    (step : Step config checks x y) (early : y.fork < .glamsterdam)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     -- The events of a block run from its start to its end.
     --
@@ -3713,8 +3720,11 @@ private theorem coverage_path_append (debit : Bool) (i : Nat)
 
 /-- The events of a run cover, per validator, each credit and each debit along its path.
 
-This holds at every fork, Gloas, Heze and PQ included. From Gloas a block replays its parent
-payload first; from PQ a block records no sync event. -/
+This holds at every fork, Gloas, Heze and PQ included.
+
+From Gloas a block replays its parent payload first.
+
+From PQ a block records no sync event. -/
 theorem coverage_run_any_fork {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
@@ -3751,8 +3761,10 @@ theorem coverage_run_any_fork {x y : ForkedBeaconState preset} (run : Run config
     rw [splitPath, List.map_append, List.sum_append]
     exact Nat.add_le_add (priorCover debit i) (addedCover debit i)
 
+-- The fork bound is kept in the statement for its callers; the proof holds at every fork.
+set_option linter.unusedVariables false in
 theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (_early : y.fork < .glamsterdam) (high : Nat)
+    (early : y.fork < .glamsterdam) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
     ∀ debit i, coveragePath debit i run.balancePath ≤
