@@ -13,7 +13,6 @@ Not yet released.
   Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
   `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
 
-
 - In Lean, `funding_block_gloas` and `funding_block_extra_gloas` (`Consensus/Proofs/DirectSafety/FundingBlock.lean`) state that a block from Gloas raises the funded stake plus the deposit carry by at most the funding credits of its replay.
   The payload of the parent runs first, and its switches only lower balances (`consolidationRequest_balance`, new and public, formerly a private lemma of `IntervalBounds.lean`).
   `funding_block_events_gloas` (`IntervalFunding.lean`) states that the deposit events of such a block carry no credit.
@@ -2200,20 +2199,16 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) takes both vote arrays and returns `Except ForkChoiceError` with both of them, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.
+  It writes the timeliness and then the availability at each position, so the first failing write is the first that the order of the source meets.
+  A position past the end of an array, which the function skipped before, fails with the new `ForkChoiceError.ptcPositionOutOfRange position size`, code 55.
+  Stores that hold a seat for every member of the committee behave as before.
+  `setPtcVotes_spec` (`Consensus/Proofs/ForkChoice/Handlers.lean`) replaces `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem`, and takes a premise that the call succeeds.
+  `setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when it does, and `setPtcVotes_error_order` pins the first error.
+  `onPayloadAttestationMessage_votes` no longer takes premises on the size of the two vote arrays, which the success of the writes at the selected seats makes unnecessary, and its conclusion is unchanged.
 - In Lean, `effectiveAtIndex_le_of_top` (`Consensus/Proofs/ForkChoice/FastConfirmation/HandoverBooking.lean`) and `processSeatUpdates_of_booked` take the premise that the registry has at most `2 ^ 64` validators.
   `getTopSeatCandidates` now ranks the registry entries with their validators, so it reads no effective balance by index.
   It returns the same list as before for every state of at most `2 ^ 64` validators.
-- In Lean and Python, the move of the payload timeliness window fails when the slot after the epoch it draws does not fit in 64 bits.
-  The spec's range of slots has that slot as its exclusive end.
-  This holds from Gloas (`processPtcWindow`, the epoch step `ptc_window`), so also at PQ.
-  Spec `process_ptc_window` fills the new epoch with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`, and computes that end in 64 bits.
-  Before, each slot was checked alone, so a drawn epoch whose last slot is 2^64 - 1 was accepted.
-  `processPtcWindow_eq` restates the new check, and `processPtcWindow_eq_error_of_end` (new) states the overflow when the slot after the drawn epoch is 2^64 or more.
-  `processPtcWindow_minimal_last_slot` (current epoch 2^61 - 3) and `processPtcWindow_mainnet_last_slot` (current epoch 2^59 - 3) (new) state the overflow for the epoch that ends at slot 2^64 - 1.
-  `initializePtcWindow` keeps its check: spec `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot, so a last slot of 2^64 - 1 is accepted there.
-  The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_pq_records` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
-  `processEpoch_total_of_electra` keeps the bound at most 2^64 and takes the new `gloasRoom`, the strict bound from Gloas on, so Electra and Fulu keep their hypothesis.
-  Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
 - In Lean and Python, the move of the payload timeliness window fails when the slot after the epoch it draws does not fit in 64 bits.
   The spec's range of slots has that slot as its exclusive end.
   This holds from Gloas (`processPtcWindow`, the epoch step `ptc_window`), so also at PQ.
