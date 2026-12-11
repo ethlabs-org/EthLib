@@ -910,8 +910,10 @@ theorem supply_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
 
 It takes the amount rounded down to an increment, capped by its largest one. -/
 theorem effectiveBalanceSum_addValidatorToRegistry_le {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {credentials : Bytes32} {amount : Gwei}
-    (added : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    (added : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
+      = .ok after) :
     effectiveBalanceSum after ≤ effectiveBalanceSum state + amount.toNat := by
   unfold effectiveBalanceSum
   rw [addValidatorToRegistry_validators_eq_push added, Array.toList_push, List.map_append,
@@ -926,18 +928,14 @@ theorem effectiveBalanceSum_applyPendingDeposit_le {config : Config}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     effectiveBalanceSum after ≤ effectiveBalanceSum state + deposit.amount.toNat := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ |
+    ⟨_, added, addedOk, same |
       ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact Nat.le_add_right _ _
   · unfold effectiveBalanceSum
     rw [increaseBalance_validators raised]
     exact Nat.le_add_right _ _
-  -- A registration writes only the registrations, so it keeps the validators added.
   · rw [same]
     exact effectiveBalanceSum_addValidatorToRegistry_le addedOk
-  · rw [same]
-    have le := effectiveBalanceSum_addValidatorToRegistry_le addedOk
-    exact le
   -- From PQ an exit at once writes only the exit of the validator added, not its balance.
   · unfold effectiveBalanceSum
     rw [(exitAtOnce_spec addedOk position read written).1, Array.toList_push, List.map_append,

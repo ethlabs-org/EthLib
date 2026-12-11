@@ -3553,7 +3553,7 @@ private theorem Ctx.ratio {g x : ForkedBeaconState preset} {high : ℕ}
   have first : stakeFloorAt config x high 0 ≤ stakeCeilingAt config x high 0 :=
     (floor_initial_le_reference x high).trans
       ((funding_active_le x (activeMembers_present c.beforeGloas)
-        (c.shared.pubkeysDistinct c.genesis)).trans
+        (c.shared.pubkeysDistinct c.genesis (Nat.lt_trans c.beforeGloas (by decide)))).trans
         (funded_le_ceiling_initial c.electra))
   have anti : stakeFloorAt config x high (high + 1 - (getCurrentEpoch x.state).toNat) ≤
       stakeFloorAt config x high s := PinDrift.Internal.stakeFloorAt_anti inside
@@ -3929,8 +3929,8 @@ private theorem Ctx.slashed_window {g x z m : ForkedBeaconState preset} {high : 
       epoch + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 < val.withdrawableEpoch.toNat := by
   intro flag
   -- Before Heze no validator needs a registration to be eligible.
-  have start : SlashedActivated z.state ∧ ∀ heze : .hegota ≤ z.fork, z.fork < .pq →
-      RegisteredValidatorsEligible z.state heze :=
+  have start : SlashedActivated z.state ∧ ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+      RegisteredValidatorsEligible z.state ⟨heze, before⟩ :=
     ⟨(c.shared.append hz).slashedActivated c.genesis c.caps c.delay,
       fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))⟩
   have lower := rm.newly_slashed_withdrawableEpoch c.caps

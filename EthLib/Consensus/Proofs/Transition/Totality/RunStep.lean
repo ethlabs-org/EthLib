@@ -150,8 +150,6 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
     2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
   /-- The core and the orbit fit in an attesting set. -/
   setFits : AttestingSetFits preset config
-  /-- The core has a seat. -/
-  coreSize : config.CORE_SIZE ≠ 0
 
 /-! ## The facts that the conditions and the bounds give on a state of the run -/
 
@@ -404,7 +402,6 @@ theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elap
     nodup := inputs.nodup
     ring := inputs.ring
     fits := conditions.setFits
-    coreSize := conditions.coreSize
     head := inputs.head
     numerator := by
       intro scored trace
@@ -767,8 +764,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     -- Before Altair, the slot of the state must not be zero.
     (started : forked.fork < .altair → forked.state.slot ≠ 0)
     -- At Heze, each registration names a validator of the registry that does not exit.
-    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-      RegisteredValidatorsEligible forked.state heze) :
+    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩) :
     UpgradeReady forked := by
   have summedLe := holds.effective_le conditions counted
   have budgetLt := conditions.budget_lt
@@ -860,11 +857,11 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
   | hegota =>
-    -- The upgrade to PQ reads the registrations, the room and the draws on the upgraded state.
+    -- The upgrade to PQ reads the room and the draws on the upgraded state.
     obtain ⟨live, drawn⟩ := draws
     refine ⟨fun r member => ?_, conditions.ptcPq, by omega, conditions.lookahead, by omega,
-      fun delay out outOk post validators mixes registrations offset within => ?_⟩
-    · obtain ⟨v, found, -⟩ := registered (by decide) (by decide) r member
+      fun delay out outOk post validators mixes offset within => ?_⟩
+    · obtain ⟨v, found, -⟩ := (registered (by decide) (by decide)).eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1
     have size := (computeValidators_spec outOk).1
     -- The upgrade keeps each effective balance, so the cap of the draw carries.
@@ -872,7 +869,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       intro validator member
       obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
       have hi : i < pre.validators.data.size := size ▸ ho
-      have kept := (computeValidators_kept outOk i hi ho).2.2.1
+      have kept := (computeValidators_kept outOk i hi ho).2.1
       rw [kept]
       have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
         pre.validators.data[i] (Array.getElem_mem hi)
@@ -886,15 +883,17 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
-      post validators mixes registrations⟩
+      post validators mixes⟩
   | _ => simp [upgradeDue, Config.nextFork] at due
 
 /-- The obligations of the upgrade to PQ that no run fact gives, the open part of r741.
 
-On the merged state each nonzero pending payment names a builder, the payment quorum is computed,
-and the proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
-The restart of the departure queues succeeds. -/
-def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+On the merged state each nonzero pending payment names a builder.
+
+The payment quorum is computed.
+
+The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry. -/
+def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
   (∀ m, mergeConsolidationRegistrations pre = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
@@ -903,16 +902,12 @@ def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : 
     ∀ delay out, computeValidators delay m = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
-        (post.validatorPqRegistrations (by decide)).data =
-          (m.validatorPqRegistrations (by decide)).data →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-  ∀ m mid, mergeConsolidationRegistrations pre = .ok m →
-    upgradeToPqMerged config m = .ok mid → ∃ post, restartDepartureQueues config mid = .ok post
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
 
-/-- `PqUpgradeTotal` is a sufficient discharge: its last two parts are the obligations. -/
+/-- `PqUpgradeTotal` is a sufficient discharge: its last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
-    (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
+    (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre :=
   total.2.2.2.2.2.2.2.2.2.2
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
@@ -938,7 +933,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
-    (obligations : PqUpgradeObligations config pre) :
+    (obligations : PqUpgradeObligations pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
   have sizeLe := holds.size_le
   have load := conditions.load
@@ -961,10 +956,10 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
   exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
     conditions.positive.increment stored shaped.balancesMatch (by omega)
     (fun r member => by
-      obtain ⟨v, found, -⟩ := registered r member
+      obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
-    (by rw [conditions.ring.2]; decide) obligations.1 obligations.2
+    (by rw [conditions.ring.2]; decide) obligations
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=
@@ -1022,7 +1017,6 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     slots := by decide
     ring := RingWindow.mainnet
     setFits := attestingSetFits_mainnet
-    coreSize := by decide
     effectiveStart := by dsimp only [RunStart.mainnet]; decide
     supplyRatio := by
       simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]

@@ -616,7 +616,8 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   flagged : FlagsActive state
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
-  registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+    RegisteredValidatorsEligible state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed: no repeats, members in the registry and active at
   the epoch of their set, and each set with a member near the current epoch. -/
   sets : AttestingSetsWellFormed state
@@ -1006,8 +1007,9 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
     have after : post.validators.data[p]? = none := Array.getElem?_eq_none (by omega)
     simp [before, after]
   have ho : p < post.validators.data.size := size ▸ hi
-  have eqw := upgradePqValidator_eq (each p hi ho)
-  rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi]
+  obtain ⟨u, role, keys⟩ := each p hi ho
+  have eqw := upgradePqValidator_eq role
+  rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi, keys]
   simp only [Option.map_some, Option.getD_some]
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, Bool.not_eq_true']
@@ -1015,7 +1017,7 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
     active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega), eqw]
   split
   · exact Iff.rfl
-  · simp only [min_toNat]
+  · simp only [upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch, min_toNat]
     omega
 
 /-- The merge before the upgrade to PQ keeps each departure before the current epoch.
@@ -1024,7 +1026,7 @@ It keeps each activation epoch, and changes an exit only from the far future to 
 epoch, since a consolidation source holds a registration and has no exit. -/
 private theorem departs_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) {y p : Nat}
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   have positions := mergeConsolidationRegistrations_positions ok
@@ -1074,7 +1076,7 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
 /-- The merge before the upgrade to PQ keeps the count of departures since an epoch. -/
 private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) (first : Nat) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) (first : Nat) :
     departedSince merged first = departedSince pre first := by
   have epoch : getCurrentEpoch merged = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame ok).1]
@@ -1095,14 +1097,15 @@ Before PQ they keep activity, and the upgrade to PQ changes no activity before i
 
 From Heze each registered validator must have no exit. -/
 private theorem processUpgrades_departedSince {forked after : ForkedBeaconState preset}
-    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-      RegisteredValidatorsEligible forked.state heze)
+    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩)
     (computed : processUpgrades config checks forked = .ok after) (first : Nat) :
     departedSince after.state first = departedSince forked.state first :=
   (processUpgrades_induction
     (property := fun z => departedSince z.state first = departedSince forked.state first ∧
       z.state.slot = forked.state.slot ∧
-      ∀ heze : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state heze)
+      ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state
+        ⟨heze, before⟩)
     (fun {pre post} ⟨count, slot, eligible⟩ stepOk => by
       have slotNext := (upgradeFrame_upgradeNext stepOk).slot
       refine ⟨?_, slotNext.trans slot,
@@ -1121,7 +1124,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)) first))
+              (show Fork.hegota < Fork.pq by decide)).eligible first))
     ⟨rfl, rfl, registered⟩ computed).1
 
 /-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/
@@ -1364,8 +1367,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have exiting := (Internal.CapStep.advanceSlot computed).slashed_exit_assigned run.withdrawable
     holds.exiting
   have queued := holds.queued.advanceSlot computed
-  have registrations : ∀ heze : .hegota ≤ fork, fork < .pq →
-      RegisteredValidatorsEligible advanced heze := fun heze before =>
+  have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+      RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
     advanceSlot_registeredEligible before computed (holds.registrations heze before)
   have sets : AttestingSetsWellFormed advanced := by
     by_cases pq : .pq ≤ fork
@@ -1681,13 +1684,13 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
     (Internal.CapStep.processUpgrades run.caps (fun _ => holds.registrations)
       computed).slashed_exit_assigned run.withdrawable holds.exiting,
-    holds.queued.processUpgrades (fun before _ heze => holds.registrations heze before)
+    holds.queued.processUpgrades (fun before _ heze => holds.registrations heze.1 before)
       (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
       computed,
     holds.flagged.of_processUpgrades holds.wellFormed (fun _ _ => quiet first) computed,
     processUpgrades_induction
-      (property := fun z => ∀ heze : .hegota ≤ z.fork, z.fork < .pq →
-        RegisteredValidatorsEligible z.state heze)
+      (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+        RegisteredValidatorsEligible z.state ⟨heze, before⟩)
       (fun _ stepOk late before => upgradeNext_registeredEligible stepOk late before)
       holds.registrations computed,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).1,
@@ -1992,7 +1995,7 @@ Each epoch that it ends is before PQ.
 
 An upgrade to PQ, when due, succeeds in the context of the run (`PqUpgradeOkAt`). -/
 theorem ChainHolds.advanceSlotAcross_exists_ok
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -2104,8 +2107,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           ((getCurrentEpoch advanced).toNat - startEpoch) upgrading.state ∧
         Shaped upgrading.state ∧ PendingResolved upgrading.state ∧
         PendingVoted Set.univ upgrading.state ∧
-        (∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
-          RegisteredValidatorsEligible upgrading.state heze) ∧
+        (∀ (heze : .hegota ≤ upgrading.fork) (before : upgrading.fork < .pq),
+          RegisteredValidatorsEligible upgrading.state ⟨heze, before⟩) ∧
         (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 → MergeRatio upgrading))
     ⟨.refl _, rfl, advancedBounded, advancedHolds.shaped, advancedHolds.resolved,
       advancedHolds.voted, advancedHolds.registrations, fun first =>

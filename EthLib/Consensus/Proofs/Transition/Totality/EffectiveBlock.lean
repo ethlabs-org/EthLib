@@ -85,9 +85,11 @@ private theorem Joined.push {cap : Nat} {s t : BeaconState preset fork} {validat
 
 The deposit comes before Electra, or brings in no Gwei. -/
 private theorem getValidatorFromDeposit_effectiveBalance_le_max
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (early : fork < .pectra ∨ amount = 0) :
-    (getValidatorFromDeposit preset fork pubkey credentials amount).effectiveBalance.toNat ≤
+    (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
+      vrfRoot).effectiveBalance.toNat ≤
       preset.MAX_EFFECTIVE_BALANCE.toNat := by
   unfold getValidatorFromDeposit
   rcases early with early | rfl

@@ -257,7 +257,7 @@ Before PQ the proposer signs it with its BLS key.
 From PQ its leanXMSS signature is assumed to verify, as `HonestXmssBlockSignature` states.
 
 Each vote that it carries must be an honest vote, and it must gather the votes of the gap. -/
-private theorem exists_signed_of_processBlock [LawfulSszType (BeaconState preset fork)]
+private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState preset fork)]
     {state after : BeaconState preset fork} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {block : BeaconBlock preset fork}
@@ -346,7 +346,7 @@ Then a block of the proposer passes the step of a run, with the signature and st
 
 It is a step of an honest continuation, and it gathers the votes of the gap. -/
 theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset fork)]
-    [LawfulSszType (BeaconState preset fork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    [LawfulSszProjection (BeaconState preset fork)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     {budget scoreBound gap : Nat}
     (altair : .altair ≤ fork) (beforePq : fork < .pq)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -948,7 +948,7 @@ It is a step of an honest continuation, and it gathers the votes of the gap up t
 Or the honest vote data of two slots of the epoch before it differ but have one `hash_tree_root`.
 -/
 theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset .pq)]
-    [LawfulSszType (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    [LawfulSszProjection (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     {budget scoreBound gap scale : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (periodFits :

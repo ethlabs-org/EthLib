@@ -1028,8 +1028,10 @@ theorem potentialRise_eth1 {epoch : Nat} {s t : BeaconState preset fork}
 
 Its effective balance is at most that amount, so the potential rises by at most the amount. -/
 theorem addValidatorToRegistry_potential {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (matched : BalancesMatch s) (ok : addValidatorToRegistry s key credentials amount = .ok t)
+    (matched : BalancesMatch s) (ok : addValidatorToRegistry s key credentials amount xmssPubkey
+      vrfRoot = .ok t)
     (epoch : Nat) :
     t.slashings = s.slashings ∧ t.pendingDeposits = s.pendingDeposits ∧
       supplyPotential t epoch ≤ supplyPotential s epoch + amount.toNat := by
@@ -1087,8 +1089,8 @@ theorem addValidatorToRegistry_potential {s t : BeaconState preset fork}
     unfold potentialShareAt potentialShare
     rw [pushed, Array.getElem?_push_size, fresh]
     have effective := UInt64.le_iff_toNat_le.mp
-      (getValidatorFromDeposit_effectiveBalance_le (preset := preset) (fork := fork) key
-        credentials amount)
+      (getValidatorFromDeposit_effectiveBalance_le (preset := preset) (fork := fork)
+        (xmssPubkey := xmssPubkey) (vrfRoot := vrfRoot) key credentials amount)
     simp only [Option.map_some, Option.getD_some]
     split
     · exact Nat.zero_le _

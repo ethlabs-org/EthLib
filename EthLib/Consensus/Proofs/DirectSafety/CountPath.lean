@@ -59,7 +59,7 @@ From PQ the active validators are the attesting set, so it must not repeat a mem
 theorem activeCount_le_refCount {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
-    (sets : AttestingSetsNodup x.state) :
+    (sets : AttestingSetsNodup x.state) (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x := by
   have holds := (run_justified_separated shared genesis).1
   have indexable := holds.registryIndexable
@@ -75,7 +75,7 @@ theorem activeCount_le_refCount {g x : ForkedBeaconState preset}
       fun {a b} less (same : a = b) => by
       subst same; exact UInt64.lt_irrefl _ less
   rw [activeCount, referenceCount, activeKeys, Finset.card_eq_sum_ones,
-    keys_sum x.state _ (shared.pubkeysDistinct genesis) inside fun _ => 1,
+    keys_sum x.state _ (shared.pubkeysDistinct_of_keys genesis keys) inside fun _ => 1,
     ← List.toFinset_card_of_nodup nodup, Finset.card_eq_sum_ones]
   exact (Finset.sum_congr rfl fun i member => by
     simp [Array.getElem?_eq_getElem (inside i (List.mem_toFinset.mp member))]).ge
@@ -87,24 +87,28 @@ The run keeps its attesting sets well formed, so they repeat no member.
 It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal. -/
 theorem activeCount_le_refCount_of_lookahead {g x : ForkedBeaconState preset}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x :=
   activeCount_le_refCount shared genesis
     (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)).nodup
+        keys
 
 /-- On mainnet the active validators at `x` are at most its active keys, on a run from genesis. -/
 theorem activeCount_le_refCount_mainnet {g x : ForkedBeaconState Preset.mainnet}
-    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x :=
   -- The same fact as `Preset.seedLookahead_mainnet`.
-  activeCount_le_refCount_of_lookahead (by decide) shared genesis
+  activeCount_le_refCount_of_lookahead (by decide) shared genesis keys
 
 /-- On minimal the active validators at `x` are at most its active keys, on a run from genesis. -/
 theorem activeCount_le_refCount_minimal {g x : ForkedBeaconState Preset.minimal}
-    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x :=
   -- The same fact as `Preset.seedLookahead_minimal`.
-  activeCount_le_refCount_of_lookahead (by decide) shared genesis
+  activeCount_le_refCount_of_lookahead (by decide) shared genesis keys
 
 /-- Before Electra, the validators given an activation epoch in the window follow `A_t`.
 
@@ -120,10 +124,12 @@ theorem windowActivations_le_countPath {g x z : ForkedBeaconState preset}
           decide (getCurrentEpoch x.state < w.exitEpoch)).card ≤
       activeCountPath config (referenceCount x + scheduledActivationCount x)
         ((getCurrentEpoch z.state).toNat - (getCurrentEpoch x.state).toNat) :=
+  have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+    (Nat.lt_trans early (by decide))
   windowActivations_le tail early _
     (Nat.add_le_add_right (activeCount_le_refCount shared genesis
-      (AttestingSetsWellFormed.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
-        (Nat.lt_trans early (by decide))) _).nodup) _) fun _ => Nat.le_refl _
+      (AttestingSetsWellFormed.of_lt xEarly _).nodup (.of_lt_pq shared xEarly)) _)
+      fun _ => Nat.le_refl _
 
 /-- Before Electra, the active validators at each state of a branch from `x` follow `A_t`.
 
@@ -253,7 +259,8 @@ theorem active_recent_window_keys {g x y : ForkedBeaconState preset}
     · obtain ⟨i, v, before, same, active⟩ := (mem_keysAt_epoch xEarly _ k).mp active
       obtain ⟨w, after, kept⟩ := life.validators i v before
       obtain ⟨z, zFound, zKey⟩ := validators_getElem?_of_validatorKeys_prefix
-        (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 before
+        (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans early
+            (by decide)))).1 before
       have equal : z = w := Option.some.inj (zFound.symm.trans after)
       have assigned := Consensus.Internal.assigned_of_active active
       apply Finset.mem_image.mpr
@@ -321,7 +328,8 @@ theorem active_recent_window_keys {g x y : ForkedBeaconState preset}
             exact active.elim (fun h => (UInt64.not_lt.mpr exitLe h.2).elim)
               (fun h => by simp [isActiveValidator, h.1, h.2])
           have keyEq := validators_getElem?_of_validatorKeys_prefix
-            (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 before
+            (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans
+                early (by decide)))).1 before
           obtain ⟨z, zFound, zKey⟩ := keyEq
           have equal : z = w := Option.some.inj (zFound.symm.trans after)
           have vKey : v.pubkey = k := (equal ▸ zKey).symm.trans same
@@ -330,7 +338,8 @@ theorem active_recent_window_keys {g x y : ForkedBeaconState preset}
             ⟨i, v, before, vKey, oldActive⟩, ?_⟩
           intro activeKey
           obtain ⟨j, u, uFound, uKey, uActive⟩ := (mem_keysAt_epoch xEarly _ k).mp activeKey
-          have unique := shared.pubkeysDistinct genesis
+          have unique := shared.pubkeysDistinct genesis (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+              tail.chainSteps) (Nat.lt_trans early (by decide)))
           have eq : u = v := List.inj_on_of_nodup_map unique
             (by simpa using Array.mem_of_getElem? uFound)
             (by simpa using Array.mem_of_getElem? before) (uKey.trans vKey.symm)
@@ -366,7 +375,8 @@ theorem newRecent_card_le {g x y : ForkedBeaconState preset}
     obtain ⟨recent, old⟩ := Finset.mem_sdiff.mp member
     -- A recent key is unslashed now, so it was unslashed at `x` and not recent there.
     have unslashed : ¬ SlashedAt x.state k := fun slashed =>
-      (Finset.mem_filter.mp recent).2 (slashedAt_forward tail slashed)
+      (Finset.mem_filter.mp recent).2 (slashedAt_forward tail (.inl (Nat.lt_trans early
+          (by decide))) slashed)
     have notActive : k ∉ activeKeys x.state := fun active => old (by
       unfold recentKeys
       exact Finset.mem_filter.mpr ⟨Finset.mem_union_left _ active, unslashed⟩)

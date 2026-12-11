@@ -248,7 +248,7 @@ theorem marksKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
     | (cases computed; exact MarksKept.refl _)
     | exact marksKept_liftInitiateValidatorExit computed
 
-private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota ≤ fork}
+private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by
@@ -259,7 +259,7 @@ private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota 
     | (cases computed; done)
     | (cases computed; exact MarksKept.of_data)
 
-private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork}
+private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by
@@ -374,8 +374,10 @@ theorem marksKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChan
   exact MarksKept.setValidator run.validatorOk run.nextOk rfl rfl
 
 private theorem marksKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+      = .ok after) :
     MarksKept state after :=
   MarksKept.push (addValidatorToRegistry_validators_eq_push computed)
 
@@ -402,13 +404,11 @@ theorem marksKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
     · obtain ⟨_, rfl⟩ := addPendingDeposit_eq (liftAccessor_ok.mp applied)
       exact MarksKept.of_data
   · rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-      ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, pq, -⟩⟩
+      ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
     · exact MarksKept.refl _
     · exact marksKept_increaseBalance raised
     · exact marksKept_addValidatorToRegistry added
-    -- From PQ the new validator may then register its PQ data, which no mark reads.
-    · exact (marksKept_addValidatorToRegistry added).trans MarksKept.of_data
-    -- The immediate exit of a validator that may not enter is a PQ step; this deposit is Electra's.
+    -- The exit at once of a legacy deposit's validator is a PQ step; this deposit is Electra's.
     · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
 
 /-- The execution requests of a block keep the marks. -/

@@ -2071,8 +2071,8 @@ The run never raises an assigned exit epoch.
 
 It reads the registrations of the start, so the run may end at any fork. -/
 theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze) {i : ℕ} {v : Validator}
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩) {i : ℕ} {v : Validator}
     (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (reached : v.exitEpoch ≤ e) :
     isActiveAt y.state e i = false := by

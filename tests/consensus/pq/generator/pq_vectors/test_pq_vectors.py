@@ -137,8 +137,8 @@ def test_payload_attestation_message_signature(spec, state):
         )
 
     def verifies(ptc_message):
-        # The check of `on_payload_attestation_message`, line for line.
-        pubkey = spec.get_validator_xmss_pubkey(state, ptc_message.validator_index)
+        # The check of `on_payload_attestation_message`, line for line: the key is on the record.
+        pubkey = state.validators[ptc_message.validator_index].pubkey
         return spec.xmss_verify(pubkey, signing_root, ptc_message.signature)
 
     cases = [
@@ -184,7 +184,7 @@ def test_proposer_preferences_signature(spec, state):
 
     def verifies(signed_preferences):
         # The signature check of the `proposer_preferences` topic, line for line.
-        pubkey = spec.get_validator_xmss_pubkey(state, signed_preferences.message.validator_index)
+        pubkey = state.validators[signed_preferences.message.validator_index].pubkey
         return spec.xmss_verify(pubkey, signing_root, signed_preferences.signature)
 
     cases = [

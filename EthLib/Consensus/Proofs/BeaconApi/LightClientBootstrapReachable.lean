@@ -43,7 +43,7 @@ It needs the state type to be lawful. -/
 theorem bootstrapFor_valid_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    [LawfulSszType (BeaconState preset fork)]
+    [LawfulSszProjection (BeaconState preset fork)]
     (reachable : Store.Reachable config anchorState anchorBlock store) {root : Root}
     {bootstrap : LightClientBootstrap preset fork}
     (ordered : config.CAPELLA_FORK_EPOCH ≤ config.DENEB_FORK_EPOCH ∧
@@ -80,7 +80,7 @@ It holds under any schedule that puts Electra at or before Fulu, and Gloas at or
 theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    [LawfulSszType (BeaconState preset fork)]
+    [LawfulSszProjection (BeaconState preset fork)]
     (reachable : Store.Reachable config anchorState anchorBlock store)
     -- The anchor state sits at the slot of the anchor block.
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -135,7 +135,7 @@ It needs the state type to be lawful, and the sizes of the preset in the block t
 theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    [LawfulSszType (BeaconState preset fork)]
+    [LawfulSszProjection (BeaconState preset fork)]
     (reachable : Store.Reachable config anchorState anchorBlock store)
     -- The anchor state sits at the slot of the anchor block.
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -188,7 +188,7 @@ It needs the state type to be lawful. -/
 theorem bootstrapFor_valid_of_onInvalidPayload [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    [LawfulSszType (BeaconState preset fork)]
+    [LawfulSszProjection (BeaconState preset fork)]
     (reachable : Store.Reachable config anchorState anchorBlock store)
     {invalid : BeaconBlock preset fork} {latestValidHash : Option Hash32}
     {after : Store preset fork}

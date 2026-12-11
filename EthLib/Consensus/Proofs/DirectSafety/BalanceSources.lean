@@ -408,12 +408,10 @@ theorem deposit_credit_bound {fork : Fork} (s t : BeaconState preset fork)
       rw [zero]
       simp [actualBalanceAt, balances]
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, added⟩ |
-    ⟨-, pushed, addOk, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
+    ⟨-, pushed, addOk, rfl | ⟨_, _, _, -, position, read, -, written⟩⟩
   · simp [balanceCredits, balanceDebits]
   · have bounds := credits_increase added
     exact ⟨bounds.2, bounds.1.le⟩
-  · exact append (addValidatorToRegistry_push addOk «matches»).2
-  -- A registration writes only the list of registrations.
   · exact append (addValidatorToRegistry_push addOk «matches»).2
   -- From PQ an exit at once writes only the exit of the validator just added.
   · exact append (by
@@ -453,21 +451,19 @@ private def DepositStep {fork : Fork} (s : BeaconState preset fork) (d : Pending
   BalancesFrame s t ∨
     (∃ (index : ValidatorIndex) (u : BeaconState preset fork),
       increaseBalance s index d.amount = .ok u ∧ BalancesFrame u t) ∨
-    ∃ u, addValidatorToRegistry s d.pubkey d.withdrawalCredentials d.amount = .ok u ∧
-      BalancesFrame u t
+    ∃ u pubkey xmssPubkey vrfRoot, addValidatorToRegistry s pubkey d.withdrawalCredentials d.amount
+      xmssPubkey vrfRoot = .ok u ∧ BalancesFrame u t
 
 private theorem depositStep_applyPendingDeposit {fork : Fork} {s t : BeaconState preset fork}
     {d : PendingDeposit} (ok : applyPendingDeposit config checks s d = .ok t) :
     DepositStep s d t := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨index, raised⟩ |
-    ⟨-, added, addedOk, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, position, read, -, written⟩⟩
+    ⟨-, added, addedOk, rfl | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact .inl ⟨rfl, rfl⟩
   · exact .inr (.inl ⟨index, t, raised, rfl, rfl⟩)
-  · exact .inr (.inr ⟨t, addedOk, rfl, rfl⟩)
-  -- A registration writes only the list of registrations.
-  · exact .inr (.inr ⟨added, addedOk, rfl, rfl⟩)
+  · exact .inr (.inr ⟨t, _, _, _, addedOk, rfl, rfl⟩)
   -- From PQ an exit at once writes only the exit of the validator just added.
-  · exact .inr (.inr ⟨added, addedOk, (exitAtOnce_spec addedOk position read written).2.1,
+  · exact .inr (.inr ⟨added, _, _, _, addedOk, (exitAtOnce_spec addedOk position read written).2.1,
       balancesFrame_setValidator written |>.2⟩)
 
 /-- A frame keeps every quantity read from the balances. -/
@@ -489,7 +485,7 @@ private theorem depositStep_bounds {fork : Fork} {s t : BeaconState preset fork}
     BalancesMatch t ∧ balanceDebits s t = 0 ∧ balanceCredits s t ≤ d.amount.toNat ∧
       s.balances.data.size ≤ t.balances.data.size ∧
       ∃ j, ∀ i, i ≠ j → actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i := by
-  rcases step with frame | ⟨index, u, raised, frame⟩ | ⟨u, added, frame⟩
+  rcases step with frame | ⟨index, u, raised, frame⟩ | ⟨u, _, _, _, added, frame⟩
   · obtain ⟨matchT, size, read, credits, debits⟩ := frame.reads s
     refine ⟨matchT hm, ?_, ?_, size.ge, 0, fun i _ => (read i).le⟩
     · rw [debits]; simp [balanceDebits]
@@ -969,7 +965,6 @@ private theorem settledKept_applyPendingDeposit {fork : Fork} {deposit : Pending
         subst read
         exact settled_of_far rfl _
       · exact before w read)
-    (fun _ _ _ _ => .of_validators rfl rfl)
     (fun _ added position read _ written => by
       -- From PQ the exit write touches only the validator just added, which never activated.
       obtain ⟨inside, rfl⟩ := setValidator_ok written

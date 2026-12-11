@@ -1944,8 +1944,10 @@ private theorem indexKept_initiateValidatorExit {index : ValidatorIndex}
     rfl
 
 private theorem indexKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry s pubkey withdrawalCredentials amount = .ok t) :
+    (computed : addValidatorToRegistry s pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
+      .ok t) :
     IndexKept s t :=
   (addValidatorToRegistry_eth1 computed).1
 
@@ -1975,7 +1977,6 @@ theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) where
   coreEntryBalance _ _ := rfl
   attestingSets _ _ := rfl
   preregistrationExpiry _ _ := rfl
-  registerDepositIdentity _ _ _ _ _ _ _ := rfl
 
 private theorem indexKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}

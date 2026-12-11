@@ -57,7 +57,7 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
     (List.Sublist.refl _)).append (sinceNames_sublist _)).append (duringNames_sublist _)).append
     (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
     (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
-    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _))
+    (sinceNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _))
 
 /-- At Fulu, the fields of a state are those of Electra and the proposer lookahead. -/
 theorem BeaconState.names_fusaka :
@@ -212,7 +212,7 @@ instance {preset : Preset} {fork : Fork} [NeZero preset.PTC_SIZE.toNat]
   split <;> infer_instance
 
 /-- Before Gloas, a state is sized, since the preset bounds every count in it. -/
-theorem BeaconState.sized_of_lt [LawfulSszType (BeaconState preset fork)]
+theorem BeaconState.sized_of_lt [LawfulSszProjection (BeaconState preset fork)]
     (before : fork < .glamsterdam) (state : BeaconState preset fork) : SszType.Sized state := by
   apply SszType.sized_of_countsBounded
   have bound : ∀ x : UInt64, x.toNat < 2 ^ 256 :=
@@ -234,7 +234,11 @@ theorem BeaconState.sized_of_lt [LawfulSszType (BeaconState preset fork)]
       beforeHeze, beforePq, pq, bound, product, Desc.uint64, not_lt_of_switch, lt_of_not_switch]
   -- The blob gas fields of the header of the latest payload are integers.
   all_goals by_cases deneb : Fork.dencun ≤ fork <;>
-    simp [deneb, Desc.allCountsBounded, Desc.countsBounded, Desc.uint256]
+    try simp [deneb, Desc.allCountsBounded, Desc.countsBounded, Desc.uint256]
+  -- Before PQ a validator has the layout of Phase 0, which has no list.
+  all_goals
+    rw [show Validator.sszAt fork = Validator.sszPhase0 from ite_eq_right pq]
+    decide
 
 variable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
   [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -246,9 +250,13 @@ variable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] [NeZero preset.SYNC_COMMITTE
   [NeZero preset.ATTESTING_SET_EPOCHS.toNat]
 
 -- The fields of every fork make a tuple of fifty-one, beyond the default size of the search.
+--
+-- Each layout of the registries omits some fields of a validator or builder.
+--
+-- So the state is only a projection.
 set_option synthInstance.maxSize 512 in
-instance : LawfulSszType (BeaconState preset fork) :=
-  .forkContainer
+instance : LawfulSszProjection (BeaconState preset fork) :=
+  LawfulSszProjection.forkContainer
     (fun gloas => by
       have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
       have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
@@ -277,6 +285,42 @@ instance : LawfulSszType (BeaconState preset fork) :=
         untilNames, duringNames, SszFields.descs],
      by simp [BeaconState.names],
      BeaconState.names_nodup⟩
-    (fun _ => rfl) (fun _ => rfl)
+    (fun _ => rfl)
+
+-- The fields after the registry make a tuple beyond the default size of the search.
+set_option synthInstance.maxSize 512 in
+/-- A state reads back from its value when each validator and builder fits its layout.
+
+Before PQ a validator fits it when its XMSS key and VRF root are zero.
+
+Before PQ a builder fits it when its XMSS key is zero.
+
+From PQ each fits it when its 48-byte key is the request form of its XMSS key. -/
+theorem BeaconState.ofValue_toValue_of_keys {state : BeaconState preset fork}
+    (keys : ∀ validator ∈ state.validators.data, validator.KeysAt fork)
+    (builderKeys : ∀ gloas : .glamsterdam ≤ fork, ∀ builder ∈ (state.builders gloas).data,
+      builder.KeysAt fork) :
+    SszType.ofValue (SszType.toValue state) = .ok state := by
+  have registry : SszType.ofValue (SszType.toValue state.validators) = .ok state.validators :=
+    RootedForkList.ofValue_toValue_of fun validator member =>
+      Validator.ofValue_toValue_sszAt (keys validator member)
+  refine SszType.forkContainer_ofValue_toValue ?_ rfl
+  -- Each field reads back on its own: the two registries by their keys, the others by their laws.
+  repeat first
+    | exact LawfulSszFields.ofValues_toValues _
+    | refine SszFields.ofValues_toValues_prod registry ?_
+    | refine SszFields.ofValues_toValues_prod (LawfulSszType.ofValue_toValue _) ?_
+    | refine ofValues_toValues_presentFieldsProd _
+        (fun gloas => Builders.ofValue_toValue_of (builderKeys gloas)) ?_
+    | refine ofValues_toValues_presentFieldsProd _ (fun _ => LawfulSszType.ofValue_toValue _) ?_
+
+/-- The bytes of a state decode to it when each validator and builder fits its layout. -/
+theorem BeaconState.deserialize_serialize_of_keys {state : BeaconState preset fork}
+    (keys : ∀ validator ∈ state.validators.data, validator.KeysAt fork)
+    (builderKeys : ∀ gloas : .glamsterdam ≤ fork, ∀ builder ∈ (state.builders gloas).data,
+      builder.KeysAt fork) {data : ByteArray}
+    (wrote : SszType.serialize state = .ok data) :
+    SszType.deserialize (BeaconState preset fork) data = .ok state :=
+  SszType.deserialize_serialize_of (BeaconState.ofValue_toValue_of_keys keys builderKeys) wrote
 
 end EthLib.Consensus

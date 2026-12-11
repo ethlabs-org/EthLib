@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
+public import EthLib.Consensus.Proofs.CoreUpdateEquivalence
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
@@ -336,6 +337,7 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Proofs.Transition.LegacyRequests
 public import EthLib.Consensus.Proofs.Transition.LookaheadActive
 public import EthLib.Consensus.Proofs.Transition.MarksKept
 public import EthLib.Consensus.Proofs.Transition.MixesKept
@@ -369,7 +371,9 @@ public import EthLib.Consensus.Proofs.Transition.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
+public import EthLib.Consensus.Proofs.Transition.RegistrationKeys
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
+public import EthLib.Consensus.Proofs.Transition.RegistryKeysAt
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryWrites
 public import EthLib.Consensus.Proofs.Transition.Requests
@@ -377,6 +381,7 @@ public import EthLib.Consensus.Proofs.Transition.RetiredValidator
 public import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.RootLinks
 public import EthLib.Consensus.Proofs.Transition.RunKept
+public import EthLib.Consensus.Proofs.Transition.RunKeysAt
 public import EthLib.Consensus.Proofs.Transition.Schedule
 public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
@@ -471,6 +476,7 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
+public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 public import EthLib.Consensus.Proofs.Transition.WeakSubjectivityCheckpoint
 public import EthLib.Consensus.Proofs.Transition.WeakSubjectivitySafety

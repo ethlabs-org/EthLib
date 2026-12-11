@@ -25,8 +25,10 @@ theorem maxAttestations_of_pq {preset : Preset} {f : Fork} (h : .pq ≤ f) :
 
 /-- The limit of attestations in a block is 8 from Electra, and 16 from PQ, on both presets.
 
-So the old PQ bound `MAX_ATTESTATIONS_ELECTRA` is smaller than the PQ limit, and a PQ block of 9
-attestations is within the type of `body.attestations`, but not within that old bound. -/
+So the old PQ bound `MAX_ATTESTATIONS_ELECTRA` is smaller than the PQ limit.
+
+A PQ block of 9 attestations is within the type of `body.attestations`, but not within that bound.
+-/
 theorem maxAttestations_presets :
     (parameters Preset.mainnet .pectra).MAX_ATTESTATIONS.toNat = 8 ∧
       (parameters Preset.mainnet .hegota).MAX_ATTESTATIONS.toNat = 8 ∧

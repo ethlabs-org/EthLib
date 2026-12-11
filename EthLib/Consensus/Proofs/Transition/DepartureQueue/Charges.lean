@@ -85,29 +85,31 @@ private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
 
 /-- The upgrade to PQ keeps every assigned exit assigned.
 
-The consolidation merge keeps an exit or sets the upgrade epoch, and `upgradePqValidator` only
-lowers it. The upgrade epoch is not `FAR`: a successful upgrade computes the first exit epoch after
-it. -/
+The consolidation merge keeps an exit or sets the upgrade epoch.
+
+`upgradePqValidator` only lowers an exit.
+
+The upgrade epoch is not `FAR`: the upgrade writes the attesting sets of the next epoch. -/
 private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ExitsAssigned pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    obtain ⟨_, _, first, -⟩ := upgradeToPq_departureQueues ok
-    have fits := (computeActivationExitEpoch_ok_iff.mp first).1
+    have fits := upgradeToPq_epoch_lt ok
     intro far
     rw [far] at fits
-    exact absurd fits (by change ¬ 18446744073709551615 + 1 + _ < _; omega)
+    exact absurd fits (by change ¬ 18446744073709551615 + 1 < _; omega)
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found assigned => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := spec i inMerged inPost
+  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, -, lower, -⟩ := Internal.upgradePqValidator_epochs stepped
+  rw [upgradePqKeys_exitEpoch] at lower
   refine ⟨_, Array.getElem?_eq_getElem inPost, fun far => ?_⟩
   have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
@@ -334,8 +336,10 @@ private theorem FarWrites.setValidator {f : Fork} {s t : BeaconState preset f}
 
 /-- A new validator is pushed past the registry, so every old record stays. -/
 private theorem farWrites_addValidatorToRegistry {f : Fork} {s t : BeaconState preset f}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (add : addValidatorToRegistry s pubkey credentials amount = .ok t) : FarWrites s t := by
+    (add : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
+      = .ok t) : FarWrites s t := by
   have pushed := addValidatorToRegistry_validators_eq_push add
   refine ⟨by rw [pushed]; simp, fun i old found => ⟨old, ?_, rfl, rfl, fun _ => rfl⟩⟩
   have lt := (Array.getElem?_eq_some_iff.mp found).1
@@ -349,8 +353,6 @@ private theorem pqKeep_applyPendingDeposit {f : Fork} {s t : BeaconState preset 
   applyPendingDeposit_of (PqKeep config) PqKeep.refl (fun one two => one.trans two)
     (fun raised => .of_data (congrArg (·.data) (increaseBalance_validators raised)))
     (fun added => (farWrites_addValidatorToRegistry added).pqKeep)
-    -- The registration of the key writes only the list of registrations.
-    (fun _ _ _ _ => .of_data rfl)
     (fun _ added position _ _ written => .setValidator written fun v found assigned => by
       rw [addValidatorToRegistry_validators_eq_push added, position,
         Array.getElem?_push_size] at found
@@ -604,7 +606,7 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   have assignedAll := exitsAssigned_upgradeToPq ok
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
@@ -614,9 +616,10 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, mRead, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp mRead
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := spec i inMerged inPost
+  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, upgraded, -⟩ := Internal.upgradePqValidator_epochs stepped
+  rw [upgradePqKeys_exitEpoch] at upgraded
   obtain rfl : post.validators.data[i] = w :=
     Option.some.inj ((Array.getElem?_eq_getElem inPost).symm.trans read)
   have exit : post.validators.data[i].exitEpoch = v.exitEpoch ∨

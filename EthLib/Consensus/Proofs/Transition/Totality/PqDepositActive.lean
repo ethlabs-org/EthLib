@@ -114,11 +114,12 @@ The active set of the state before it must be dominated by the input.
 
 Each counted index of the state after that names a validator must name an active one. -/
 theorem activeTotal_addValidator_le_input {input s added : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei} {total : Gwei}
     (dominated : ActiveDominated (getCurrentEpoch s) input s)
     (countedActive : ∀ i ∈ getActiveValidatorIndices added (getCurrentEpoch added), ∀ v,
       added.validators.data[i.toNat]? = some v → isActiveValidator v (getCurrentEpoch added) = true)
-    (add : addValidatorToRegistry s pubkey credentials amount = .ok added)
+    (add : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok added)
     (active : getTotalActiveBalance added = .ok total) :
     total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum input) := by
   have slot : getCurrentEpoch added = getCurrentEpoch s := by

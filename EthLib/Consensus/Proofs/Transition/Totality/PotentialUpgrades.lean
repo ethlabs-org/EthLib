@@ -449,13 +449,13 @@ def RegisteredUnslashed (forked : ForkedBeaconState preset) : Prop :=
 
 /-- A registered validator with no exit is unslashed, since each slashed validator has an exit. -/
 theorem RegisteredUnslashed.of_eligible {forked : ForkedBeaconState preset}
-    (registrations : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-      RegisteredValidatorsEligible forked.state heze)
+    (registrations : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩)
     (exiting : SlashedExitAssigned forked.state) : RegisteredUnslashed forked := by
   intro pre same r member _ v found
   subst same
-  obtain ⟨w, read, far, -⟩ := registrations (show Fork.hegota ≤ .hegota by decide)
-    (show Fork.hegota < .pq by decide) r member
+  obtain ⟨w, read, far, -⟩ := (registrations (show Fork.hegota ≤ .hegota by decide)
+    (show Fork.hegota < .pq by decide)).eligible r member
   obtain rfl := Option.some.inj (read.symm.trans found)
   cases flag : w.slashed
   · rfl
@@ -583,12 +583,16 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
     {epoch : Nat} {e : Epoch} {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
     (held : MergeShares pre b epoch)
     (unslashed : ∀ v, pre.validators.data[source.toNat]? = some v → v.slashed = false)
-    (found : getValidator b source = .ok sv) (balance : getBalance b source = .ok d)
+    (balance : getBalance b source = .ok d)
     (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (found : getValidator b2 source = .ok sv)
     (set : b2.setValidator source
       { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
     MergeShares pre b3 epoch := by
-  have read := getValidator_eq_ok_iff.mp found
+  obtain ⟨insideT, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, rfl⟩ := setBalance_ok zero
+  -- The balance writes keep the registry.
+  have read : b.validators.data[source.toNat]? = some sv := getValidator_eq_ok_iff.mp found
   have readBalance := getBalance_eq_ok_iff.mp balance
   -- The merge keeps the flags of the Heze state, so the source is unslashed.
   have flag : sv.slashed = false := by
@@ -603,8 +607,6 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
       simp only [Option.map_some, Option.some.injEq] at same
       rw [same]
       exact unslashed v old
-  obtain ⟨insideT, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨insideS, rfl⟩ := setBalance_ok zero
   obtain ⟨insideV, rfl⟩ := setValidator_ok set
   have insideSource : source.toNat < b.validators.data.size :=
     (Array.getElem?_eq_some_iff.mp read).1
@@ -712,8 +714,8 @@ private theorem mergedEffective_le (balance : Gwei) :
 /-- Setting the effective balance of a target keeps what the merge keeps. -/
 private theorem MergeShares.target_step {pre b b' : BeaconState preset .hegota} {epoch : Nat}
     {target : ValidatorIndex} (held : MergeShares pre b epoch)
-    (step : setTargetEffectiveBalance b target = .ok b') : MergeShares pre b' epoch := by
-  unfold setTargetEffectiveBalance at step
+    (step : settleConsolidationTarget b target = .ok b') : MergeShares pre b' epoch := by
+  unfold settleConsolidationTarget at step
   simp only [bind_ok_iff] at step
   obtain ⟨balance, balanceOk, validator, validatorOk, step⟩ := step
   have read := getValidator_eq_ok_iff.mp validatorOk
@@ -735,37 +737,20 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
       isPqConsolidation r.pqData = true →
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) : shares merged epoch ≤ shares pre epoch := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
+  obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
   have start : MergeShares pre pre epoch := ⟨fun _ => rfl, Nat.le_refl _⟩
   have one : MergeShares pre first epoch := by
-    refine foldlM_ok_invariant_of_mem
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        MergeShares pre bt.1 epoch) ?_ (b := (pre, [])) start firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
-    -- A registration that holds a key moves nothing.
-    by_cases consolidation : isPqConsolidation registration.pqData = true
-    swap
-    · simp only [mergeConsolidationEntry, consolidation, Bool.not_false, ↓reduceIte, pure,
-        Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
-      obtain ⟨rfl, -⟩ := step
-      exact held
-    have source := unslashed registration (Array.mem_toList_iff.mp member) consolidation
-    unfold mergeConsolidationEntry at step
-    dsimp only at held step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact held
-      | exact held.source_step source (by assumption) (by assumption) (by assumption)
-          (by assumption) (by assumption)
+    refine (applyUpgradeConsolidations_invariant (fun b => MergeShares pre b epoch) ?_ start
+      firstFold).1
+    intro b source target d b1 b2 sv b' member _ held balance inc zero found set
+    -- The source's consolidation entry names it, so it is unslashed.
+    obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
+    have entry := List.mem_filter.mp rIn
+    have source := unslashed r (Array.mem_toList_iff.mp entry.1) (by simpa using entry.2)
+    dsimp only at named
+    rw [named] at source
+    exact held.source_step source balance inc zero found set
   exact (foldlM_ok_invariant (fun b => MergeShares pre b epoch)
     (fun _ _ _ held step => held.target_step step) one secondFold).2
 
@@ -785,7 +770,7 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) :
     supplyPotential post epoch ≤ supplyPotential pre epoch := by
-  obtain ⟨merged, mid, merge, mok, restarted⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, mok, midPost⟩ := upgradeToPq_merged ok
   -- The merge writes neither the pending deposits nor the slashings.
   have mergedLe : supplyPotential merged epoch ≤ supplyPotential pre epoch := by
     have fell := mergeConsolidationRegistrations_shares_le merge unslashed epoch
@@ -803,10 +788,15 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   refine Nat.le_trans ?_ mergedLe
   have size := (computeValidators_spec (upgradeToPq_validators ok merge)).1
   have balances := upgradeToPq_balances ok merge
-  -- The upgrade of the merged state and the restart of the queues carry both.
-  obtain ⟨pending, slashings⟩ : (post.pendingDeposits (by decide)).data =
-      (merged.pendingDeposits (by decide)).data ∧ post.slashings = merged.slashings := by
-    obtain ⟨_, _, _, _, rfl⟩ := restartDepartureQueues_frame restarted
+  -- The upgrade of the merged state keeps the amounts of the pending deposits and the slashings.
+  have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList =
+      pendingAmount (merged.pendingDeposits (by decide)).data.toList := by
+    subst midPost
+    have kept := congrArg (fun a : Array Gwei => (a.toList.map UInt64.toNat).sum)
+      (upgradeToPqMerged_pendingAmounts mok)
+    simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
+  have slashings : post.slashings = merged.slashings := by
+    subst midPost
     unfold upgradeToPqMerged at mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
@@ -824,7 +814,6 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     subst mok
     rw [liftAccessor, mapError_ok_iff] at setsOk
     rw [upgradeAttestingSets_frame setsOk]
-    exact ⟨rfl, rfl⟩
   unfold supplyPotential
   rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.pq)
     (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending, balances,

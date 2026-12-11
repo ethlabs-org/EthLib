@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.PqGroupCount
 public import EthLib.Consensus.Proofs.HonestAggregation
 public import EthLib.Consensus.Proofs.Transition.Operations
+public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Base.Proofs.MapM
 public import Mathlib.Data.List.Dedup
 public import Mathlib.Data.List.Forall2
@@ -1717,14 +1718,12 @@ structure PqSignedDuty (config : Config) (checks : SignatureChecks)
   /-- The committee at that position holds the attester. -/
   seated : ∃ committee, getBeaconCommittee state s.data.slot s.committeeIndex = .ok committee ∧
     s.attesterIndex ∈ committee
-  /-- The first registration of the attester, whose key signs the attester root of the data. -/
-  signed : ∃ registration,
-    (state.validatorPqRegistrations (by decide)).data.find?
-      (·.validatorIndex == s.attesterIndex) = some registration ∧
-    ∃ domain root,
-      getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch) = .ok domain ∧
-      computeSigningRoot s.data domain = .ok root ∧
-      checks.xmssVerify (pqKey registration.pqData) (pqSigningMessage root) s.signature = true
+  /-- The XMSS key of the attester's record signs the attester root of the data. -/
+  signed : ∃ domain root,
+    getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch) = .ok domain ∧
+    computeSigningRoot s.data domain = .ok root ∧
+    checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+      (pqSigningMessage root) s.signature = true
   /-- The data has a root. -/
   rooted : ∃ r, SszType.hashTreeRoot s.data = .ok r
 
@@ -1734,29 +1733,50 @@ theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks
     (duty : PqSignedDuty config checks state s) :
     ∃ r, SszType.hashTreeRoot s.data = .ok r ∧
       collectCheck config checks state s = .ok (some r) := by
-  obtain ⟨below, counted, ⟨committee, committeeOk, seat⟩, ⟨registration, found, domain, root,
+  obtain ⟨below, counted, ⟨committee, committeeOk, seat⟩, ⟨domain, root,
     domainOk, rootOk, verified⟩, r, rootedOk⟩ := duty
   refine ⟨r, rootedOk, ?_⟩
-  have key : getValidatorXmssPubkey state (by decide) s.attesterIndex =
-      pqKey registration.pqData := by
-    unfold getValidatorXmssPubkey
-    rw [found]
   have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state
       (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
   have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
   have passes : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
       (pqSigningMessage root) s.signature) = false := by
-    rw [key, verified]
+    rw [verified]
     rfl
   unfold collectCheck
   simp only [counted, notAbove, ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind,
     contains, Bool.false_eq_true, domainOk, rootOk, passes, rootedOk, pure, Except.pure]
 
+/-! ## The validator keys through the operations before attestations -/
+
+/-- Two PQ states whose validators hold the same key fields, so the same XMSS keys. -/
+def XmssKeysKept (s t : BeaconState preset .pq) : Prop :=
+  validatorKeyFields t = validatorKeyFields s
+
+theorem XmssKeysKept.refl (s : BeaconState preset .pq) : XmssKeysKept s s := rfl
+
+theorem XmssKeysKept.trans {s u t : BeaconState preset .pq}
+    (one : XmssKeysKept s u) (two : XmssKeysKept u t) : XmssKeysKept s t :=
+  Eq.trans two one
+
+/-- States whose validators hold the same key fields read the same XMSS key at every index. -/
+theorem XmssKeysKept.getValidatorXmssPubkey_eq {s t : BeaconState preset .pq}
+    (kept : XmssKeysKept s t) (index : ValidatorIndex) :
+    getValidatorXmssPubkey t (by decide) index = getValidatorXmssPubkey s (by decide) index := by
+  have sizes : t.validators.data.size = s.validators.data.size := by
+    simpa [validatorKeyFields] using congrArg List.length kept
+  by_cases inside : index.toNat < s.validators.data.size
+  · exact getValidatorXmssPubkey_eq_of_keyFields_prefix (kept ▸ List.prefix_refl _) _ inside
+  · have outside : ¬ index.toNat < t.validators.data.size := sizes ▸ inside
+    unfold getValidatorXmssPubkey
+    rw [Array.getElem?_eq_none (Nat.le_of_not_lt inside),
+      Array.getElem?_eq_none (Nat.le_of_not_lt outside)]
+
 /-- The reads of the collector at one epoch of attestation data, kept from one state to another.
 
 The committees of the slots of the epoch and the count of committees of a slot are the same.
 
-So are the attester domain of the epoch and the PQ registrations. -/
+So are the attester domain of the epoch and the key fields of the validators. -/
 structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState preset .pq) :
     Prop where
   /-- The committees of the slots of the epoch. -/
@@ -1767,18 +1787,15 @@ structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState
   /-- The attester domain at each target epoch. -/
   domain : ∀ target, getDomain config t DOMAIN_BEACON_ATTESTER (some target) =
     getDomain config s DOMAIN_BEACON_ATTESTER (some target)
-  /-- The PQ registrations. -/
-  registrations : t.validatorPqRegistrations = s.validatorPqRegistrations
+  /-- The key fields of the validators, so their XMSS keys. -/
+  keys : XmssKeysKept s t
 
 /-- The checks of the collector on a single at the kept epoch read the same in both states. -/
 theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureChecks}
     {epoch : Epoch} {s t : BeaconState preset .pq} (kept : AttesterReadsKept config epoch s t)
     {x : SingleAttestationPq} (atEpoch : computeEpochAtSlot preset x.data.slot = epoch) :
     collectCheck config checks t x = collectCheck config checks s x := by
-  have key : getValidatorXmssPubkey t (by decide) x.attesterIndex =
-      getValidatorXmssPubkey s (by decide) x.attesterIndex := by
-    unfold getValidatorXmssPubkey
-    rw [kept.registrations]
+  have key := kept.keys.getValidatorXmssPubkey_eq x.attesterIndex
   have count := kept.count
   rw [← atEpoch] at count
   simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, key]
@@ -1820,138 +1837,121 @@ theorem CollectedGroups.length_le {config : Config} {checks : SignatureChecks}
     · have := ih later
       omega
 
-/-! ## The PQ registrations through the operations before attestations -/
-
-/-- Two PQ states with the same PQ registrations. -/
-def PqRegistrationsKept (s t : BeaconState preset .pq) : Prop :=
-  t.validatorPqRegistrations = s.validatorPqRegistrations
-
-theorem PqRegistrationsKept.refl (s : BeaconState preset .pq) : PqRegistrationsKept s s := rfl
-
-theorem PqRegistrationsKept.trans {s u t : BeaconState preset .pq}
-    (one : PqRegistrationsKept s u) (two : PqRegistrationsKept u t) : PqRegistrationsKept s t :=
-  Eq.trans two one
-
 section Kept
 
 variable {config : Config} {s t : BeaconState preset .pq}
 
-private theorem pqRegistrationsKept_setBalance {index : ValidatorIndex} {balance : Gwei}
-    (set : s.setBalance index balance = .ok t) : PqRegistrationsKept s t := by
+private theorem xmssKeysKept_setBalance {index : ValidatorIndex} {balance : Gwei}
+    (set : s.setBalance index balance = .ok t) : XmssKeysKept s t := by
   obtain ⟨_, rfl⟩ := setBalance_ok set
   rfl
 
-private theorem pqRegistrationsKept_increaseBalance {index : ValidatorIndex} {delta : Gwei}
-    (computed : increaseBalance s index delta = .ok t) : PqRegistrationsKept s t := by
+private theorem xmssKeysKept_increaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : increaseBalance s index delta = .ok t) : XmssKeysKept s t := by
   obtain ⟨_, set⟩ := increaseBalance_ok computed
-  exact pqRegistrationsKept_setBalance set
+  exact xmssKeysKept_setBalance set
 
-private theorem pqRegistrationsKept_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
-    (computed : decreaseBalance s index delta = .ok t) : PqRegistrationsKept s t := by
+private theorem xmssKeysKept_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : decreaseBalance s index delta = .ok t) : XmssKeysKept s t := by
   obtain ⟨_, set⟩ := decreaseBalance_ok computed
-  exact pqRegistrationsKept_setBalance set
+  exact xmssKeysKept_setBalance set
 
-private theorem pqRegistrationsKept_setValidator {index : ValidatorIndex} {validator : Validator}
-    (set : s.setValidator index validator = .ok t) : PqRegistrationsKept s t := by
+private theorem xmssKeysKept_setValidator {index : ValidatorIndex} {validator old : Validator}
+    (found : getValidator s index = .ok old) (set : s.setValidator index validator = .ok t)
+    (key : validator.keyFields = old.keyFields) : XmssKeysKept s t := by
   rw [setValidator_eq_setValidatorAt] at set
-  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-  rfl
+  rw [getValidator_eq_getValidatorAt] at found
+  exact validatorKeyFields_setValidatorAt set found key
 
-/-- From PQ an exit keeps the registrations: `removeValidatorPqRegistration` removes nothing. -/
-private theorem pqRegistrationsKept_initiateValidatorExit {index : ValidatorIndex}
-    (computed : initiateValidatorExit config s index = .ok t) : PqRegistrationsKept s t := by
-  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
-  · exact PqRegistrationsKept.refl _
-  refine PqRegistrationsKept.trans ?_ (pqRegistrationsKept_setValidator set)
-  unfold exitQueue at queue
-  split at queue
-  · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
-    unfold PqRegistrationsKept
-    funext heze
-    simp [show Fork.pq ≤ Fork.pq by decide]
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at queue
-    obtain ⟨_, _, rfl, _⟩ := queue
-    unfold PqRegistrationsKept
-    funext heze
-    simp [show Fork.pq ≤ Fork.pq by decide]
+/-- An exit writes the epochs of the validator, not its keys. -/
+private theorem xmssKeysKept_initiateValidatorExit {index : ValidatorIndex}
+    (computed : initiateValidatorExit config s index = .ok t) : XmssKeysKept s t := by
+  obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · exact XmssKeysKept.refl _
+  -- The queue and the registration removal keep the registry, so the read is the same.
+  obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
+  have first : XmssKeysKept s queued := by rw [queuedEq]; rfl
+  have found' : getValidator queued index = .ok validator := by rw [queuedEq]; exact found
+  exact first.trans (xmssKeysKept_setValidator found' set rfl)
 
-private theorem pqRegistrationsKept_slashValidator {slashedIndex : ValidatorIndex}
+private theorem xmssKeysKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
     (computed : slashValidator config s slashedIndex whistleblowerIndex = .ok t) :
-    PqRegistrationsKept s t := by
+    XmssKeysKept s t := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : PqRegistrationsKept run.last t := by
+  have cancelled : XmssKeysKept run.last t := by
     rw [done, run.result_writes]
     rfl
-  refine (pqRegistrationsKept_initiateValidatorExit run.exitedOk).trans <|
-    ((pqRegistrationsKept_setValidator run.markedOk).trans ?_).trans <|
-    (pqRegistrationsKept_decreaseBalance run.loweredOk).trans <|
-    (pqRegistrationsKept_increaseBalance run.raisedOk).trans <|
-    (pqRegistrationsKept_increaseBalance run.lastOk).trans cancelled
+  refine (xmssKeysKept_initiateValidatorExit run.exitedOk).trans <|
+    ((xmssKeysKept_setValidator run.validatorOk run.markedOk rfl).trans ?_).trans <|
+    (xmssKeysKept_decreaseBalance run.loweredOk).trans <|
+    (xmssKeysKept_increaseBalance run.raisedOk).trans <|
+    (xmssKeysKept_increaseBalance run.lastOk).trans cancelled
   rfl
 
-/-- A proposer slashing keeps the PQ registrations. -/
-theorem pqRegistrationsKept_processProposerSlashing {checks : SignatureChecks}
+/-- A proposer slashing keeps the validator keys. -/
+theorem xmssKeysKept_processProposerSlashing {checks : SignatureChecks}
     {slashing : ProposerSlashing .pq}
     (computed : processProposerSlashing config checks s slashing = .ok t) :
-    PqRegistrationsKept s t :=
-  pqRegistrationsKept_slashValidator (slashValidator_of_processProposerSlashing computed)
+    XmssKeysKept s t :=
+  xmssKeysKept_slashValidator (slashValidator_of_processProposerSlashing computed)
 
-/-- An attester slashing keeps the PQ registrations. -/
-theorem pqRegistrationsKept_processAttesterSlashing {checks : SignatureChecks}
+/-- An attester slashing keeps the validator keys. -/
+theorem xmssKeysKept_processAttesterSlashing {checks : SignatureChecks}
     {slashing : AttesterSlashing preset .pq}
     (computed : processAttesterSlashing config checks s slashing = .ok t) :
-    PqRegistrationsKept s t := by
+    XmssKeysKept s t := by
   have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
-  refine foldlM_ok_invariant (fun step => PqRegistrationsKept s step.1)
+  refine foldlM_ok_invariant (fun step => XmssKeysKept s step.1)
     (fun step _ next before ok => ?_)
-    (show PqRegistrationsKept s (s, false).1 from PqRegistrationsKept.refl s) folded
+    (show XmssKeysKept s (s, false).1 from XmssKeysKept.refl s) folded
   obtain ⟨state, slashedAny⟩ := step
   obtain ⟨run, rfl⟩ := slashIfSlashable_steps ok
-  exact before.trans (run.result_of slashedAny (PqRegistrationsKept.refl _) fun _ _ slashed =>
-    pqRegistrationsKept_slashValidator slashed)
+  exact before.trans (run.result_of slashedAny (XmssKeysKept.refl _) fun _ _ slashed =>
+    xmssKeysKept_slashValidator slashed)
 
-/-- An attestation keeps the PQ registrations. -/
-theorem pqRegistrationsKept_processAttestation {checks : SignatureChecks}
+/-- An attestation keeps the validator keys. -/
+theorem xmssKeysKept_processAttestation {checks : SignatureChecks}
     {attestation : Attestation preset .pq} {parentSlot : Slot}
     (computed : processAttestation config checks s parentSlot attestation = .ok t) :
-    PqRegistrationsKept s t := by
+    XmssKeysKept s t := by
   rw [processAttestation_of_altair (by decide)] at computed
   obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
-  have last : PqRegistrationsKept raised t := by
+  have last : XmssKeysKept raised t := by
     rw [written]
     rfl
   have flags : ∀ (current : Bool) (participation : EpochParticipation preset .pq),
-      PqRegistrationsKept s (setEpochParticipation s current participation) := by
+      XmssKeysKept s (setEpochParticipation s current participation) := by
     intro current participation
     unfold setEpochParticipation
     split <;> rfl
-  exact (flags _ _).trans ((pqRegistrationsKept_increaseBalance raisedOk).trans last)
+  exact (flags _ _).trans ((xmssKeysKept_increaseBalance raisedOk).trans last)
 
-/-- A fold of steps that keep the PQ registrations keeps them. -/
-theorem PqRegistrationsKept.foldlM {α ε : Type}
+/-- A fold of steps that keep the validator keys keeps them. -/
+theorem XmssKeysKept.foldlM {α ε : Type}
     {step : BeaconState preset .pq → α → Except ε (BeaconState preset .pq)}
-    (kept : ∀ s x s', step s x = .ok s' → PqRegistrationsKept s s') {items : List α}
-    (computed : items.foldlM step s = .ok t) : PqRegistrationsKept s t :=
-  foldlM_ok_invariant (fun u => PqRegistrationsKept s u)
-    (fun u x u' before ok => before.trans (kept u x u' ok)) (PqRegistrationsKept.refl s) computed
+    (kept : ∀ s x s', step s x = .ok s' → XmssKeysKept s s') {items : List α}
+    (computed : items.foldlM step s = .ok t) : XmssKeysKept s t :=
+  foldlM_ok_invariant (fun u => XmssKeysKept s u)
+    (fun u x u' before ok => before.trans (kept u x u' ok)) (XmssKeysKept.refl s) computed
 
-/-- The slashings and a prefix of the attestations of a block keep the PQ registrations.
+/-- The slashings and a prefix of the attestations of a block keep the validator keys.
 
 So the state before operations and the input of the next attestation have the same ones. -/
-theorem pqRegistrationsKept_operationsPrefix {checks : SignatureChecks} {parentSlot : Slot}
+theorem xmssKeysKept_operationsPrefix {checks : SignatureChecks} {parentSlot : Slot}
     {proposerSlashings : List (ProposerSlashing .pq)}
     {attesterSlashings : List (AttesterSlashing preset .pq)}
     {attestations : List (Attestation preset .pq)} {u v : BeaconState preset .pq}
     (proposers : proposerSlashings.foldlM (processProposerSlashing config checks) s = .ok u)
     (attesters : attesterSlashings.foldlM (processAttesterSlashing config checks) u = .ok v)
     (earlier : attestations.foldlM (processAttestation config checks · parentSlot ·) v = .ok t) :
-    PqRegistrationsKept s t :=
-  (PqRegistrationsKept.foldlM (fun _ _ _ ok => pqRegistrationsKept_processProposerSlashing ok)
+    XmssKeysKept s t :=
+  (XmssKeysKept.foldlM (fun _ _ _ ok => xmssKeysKept_processProposerSlashing ok)
     proposers).trans <|
-  (PqRegistrationsKept.foldlM (fun _ _ _ ok => pqRegistrationsKept_processAttesterSlashing ok)
+  (XmssKeysKept.foldlM (fun _ _ _ ok => xmssKeysKept_processAttesterSlashing ok)
     attesters).trans <|
-  PqRegistrationsKept.foldlM (fun _ _ _ ok => pqRegistrationsKept_processAttestation ok) earlier
+  XmssKeysKept.foldlM (fun _ _ _ ok => xmssKeysKept_processAttestation ok) earlier
 
 end Kept
 

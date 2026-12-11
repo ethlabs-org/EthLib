@@ -1255,7 +1255,11 @@ private theorem duty_prefix_bounds {anchor : Store preset fork} {time : ℕ} {ho
 
 /-- Honest duties give support or coverage, a store collision, or accountable safety evidence.
 
-The evidence is relative to the anchor. -/
+The evidence is relative to the anchor.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+That would be a collision of SHAKE256. -/
 theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync : e.Synchronous Δ)
     (slots : 0 < config.SLOT_DURATION_MS)
     {first time : ℕ} (admitted : BlocksAdmitted e 0 Δ time)
@@ -1330,7 +1334,7 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync
       assignment.committee v slot = some committeeIndex)
     -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
     (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
-    ((v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
+    (((v ∈ ((e.world k).state w).supportersOf state ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true) ∨
@@ -1358,22 +1362,29 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ : ℕ} (sync
         --
         -- With enough churn since the anchor, the evidence holds with no accountable key.
         DirectSafety.AccountableOrHashEvidence pre left right
-          ((e.world k).state w).justifiedCheckpoint.epoch.toNat := by
+          ((e.world k).state w).justifiedCheckpoint.epoch.toNat) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
   obtain ⟨anchorNonzero, bounded⟩ := duty_prefix_bounds anchored start sound slots anchorSlot
     inHorizon nonzero receiver atTime
   rcases e.finalized_prefix_or_accountable anchored start parameters genesis pre anchorSlot
       anchorBoundary anchorNonzero anchorParent bounded early enough heldEnough with
-    chain | evidence
-  · exact .inl (e.mem_supportersOf_of_duty_epoch_core sync slots admitted fits prompt
+    chain | evidence | collision
+  · exact .inl (.inl (e.mem_supportersOf_of_duty_epoch_core sync slots admitted fits prompt
       anchored anchorSlot anchorBoundary start started chain nonzero votes beginOk nextOk
       beginTimeOk endTimeOk fresh complete safe receiver atTime upToDate known rootFinal
-      honest read voter duty upgraded)
-  · exact .inr evidence
+      honest read voter duty upgraded))
+  · exact .inl (.inr evidence)
+  · exact .inr collision
 
 open scoped Classical in
 /-- An honest-duty margin gives head ancestry, a store collision, or accountable safety evidence.
 
-The evidence is relative to the anchor. -/
+The evidence is relative to the anchor.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+
+That would be a collision of SHAKE256. -/
 theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sync : e.Synchronous Δ)
     (slots : 0 < config.SLOT_DURATION_MS)
     {first time : ℕ} (admitted : BlocksAdmitted e 0 Δ time)
@@ -1457,7 +1468,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
             ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
               assignment.committee v slot = some committeeIndex})
     (headOk : ((e.world k).state w).getHead config = .ok head) :
-    (((e.world k).state w).isAncestor head ⟨root, .pending⟩ = .ok true ∨
+    ((((e.world k).state w).isAncestor head ⟨root, .pending⟩ = .ok true ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ time ∧ (e.world m).time ≤ time ∧
       ∃ root collision, Store.findBlockCollision ((e.world n).state u)
         ((e.world m).state v) [root] = some collision) ∨
@@ -1482,13 +1493,18 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
         --
         -- With enough churn since the anchor, the evidence holds with no accountable key.
         DirectSafety.AccountableOrHashEvidence pre left right
-          ((e.world k).state w).justifiedCheckpoint.epoch.toNat := by
+          ((e.world k).state w).justifiedCheckpoint.epoch.toNat) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   classical
   obtain ⟨anchorNonzero, bounded⟩ := duty_prefix_bounds anchored start sound slots anchorSlot
     inHorizon nonzero receiver atTime
   rcases e.finalized_prefix_or_accountable anchored start parameters genesis pre anchorSlot
       anchorBoundary anchorNonzero anchorParent bounded early enough heldEnough with
-    chain | evidence
+    chain | evidence | collision
   · exact .inl (e.isAncestor_getHead_of_duty_epoch_core sync slots admitted fits prompt
       anchored anchorSlot anchorBoundary start started chain nonzero anchorParent safe parentSafe
       receiver atTime upToDate known stateOk
@@ -1496,5 +1512,6 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
         receiver (by omega) stateOk)
       tree coverage margin headOk)
   · exact .inr evidence
+  · exact absurd collision keys
 
 end EthLib.Consensus.Models.Network

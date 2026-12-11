@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: epoch_processing
+handler: attesting_set_update
+suite: pyspec_tests
+case: tie_without_budget_keeps_core

@@ -158,8 +158,9 @@ private theorem earliestLe_exit {electra : .pectra ≤ fork} {s t : BeaconState 
   exact earliestLe_eq rfl
 
 theorem earliestLe_addValidator {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     EarliestLe electra s t := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -191,7 +192,6 @@ theorem earliestLeLaws (electra : .pectra ≤ fork) :
     rw [UInt64.le_iff_toNat_le]
     omega
   addValidatorToRegistry added _ := earliestLe_addValidator added
-  registerDepositIdentity _ _ _ _ _ _ _ := earliestLe_eq rfl
   eth1DataVotes _ _ := earliestLe_eq rfl
   inactivityScores _ _ := earliestLe_eq rfl
   slashings _ _ := earliestLe_eq rfl
@@ -366,9 +366,10 @@ private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator
 
 The exit write changes only its exit and withdrawable epochs. -/
 theorem EligibleKept.of_exitAtOnce {s a t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {index : ValidatorIndex} {validator : Validator} {exit withdrawable : Epoch}
-    (added : addValidatorToRegistry s pubkey credentials amount = .ok a)
+    (added : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok a)
     (position : index.toNat = s.validators.data.size)
     (read : getValidator a index = .ok validator)
     (written : a.setValidator index
@@ -382,7 +383,7 @@ theorem EligibleKept.of_exitAtOnce {s a t : BeaconState preset fork}
   split at found
   · cases found
     rename_i atEnd
-    exact ⟨{ getValidatorFromDeposit preset fork pubkey credentials amount with
+    exact ⟨{ getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot with
       exitEpoch := exit, withdrawableEpoch := withdrawable }, by simp only [atEnd, ↓reduceIte],
       assignedEligible_of_marks rfl rfl held⟩
   · rename_i notEnd
@@ -393,8 +394,8 @@ theorem eligibleKept_applyPendingDeposit {s t : BeaconState preset fork} {d : Pe
     (run : applyPendingDeposit config checks s d = .ok t) : EligibleKept s t :=
   applyPendingDeposit_of EligibleKept EligibleKept.refl (fun one two => one.trans two)
     (fun h => .of_data (congrArg (·.data) (increaseBalance_validators h)))
-    (fun h => .push (addValidatorToRegistry_validators_eq_push h)) (fun _ _ _ _ => .of_data rfl)
-    (fun {_ _ _ _ _ _ _ _ _} _ added position read _ written =>
+    (fun h => .push (addValidatorToRegistry_validators_eq_push h))
+    (fun {_ _ _ _ _ _ _ _ _ _ _} _ added position read _ written =>
       .of_exitAtOnce added position read written)
     run
 
@@ -782,7 +783,11 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
   have held := assignedEligible_of_marks keep.2.2.1 keep.2.2.2.1 held
   have outside : i < post.validators.data.size := size ▸ inside
   refine ⟨_, Array.getElem?_eq_getElem outside, ?_⟩
-  rw [upgradePqValidator_eq (each i inside outside)]
+  obtain ⟨w, computed, eq⟩ := each i inside outside
+  rw [eq]
+  -- The keys are fields that Q does not read.
+  show AssignedEligible w
+  rw [upgradePqValidator_eq computed]
   split
   · exact held
   · exact assignedEligible_of_marks rfl rfl held

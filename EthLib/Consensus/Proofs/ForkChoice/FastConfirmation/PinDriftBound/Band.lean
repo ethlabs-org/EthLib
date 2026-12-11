@@ -55,14 +55,16 @@ private theorem slashingEvidence_key {x y : ForkedBeaconState preset} (st : Step
 /-- A validator that first appears in a step, at a position the first state lacks, is unslashed. -/
 theorem fresh_unslashed {g m n : ForkedBeaconState preset}
     (toM : Run config checks g m) (step : Step config checks m n)
-    (genesis : Genesis config checks g) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
+    (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
+    (within : PqUncrossed m.fork n.fork) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
     {w : Validator} (found : n.state.validators.data[i]? = some w) : w.slashed = false := by
   by_contra not
   have slashed : w.slashed = true := by simpa using not
   -- The keys of a run from genesis are distinct.
-  have unique : PubkeysDistinct n.state := (toM.snoc step).pubkeysDistinct genesis
+  have unique : PubkeysDistinct n.state := (toM.snoc step).pubkeysDistinct_of_keys genesis
+    (keys.append (Run.nil.snoc step) within)
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps
-    (Relation.ReflTransGen.single step.chainStep)).1
+    (Relation.ReflTransGen.single step.chainStep) within).1
   have taken : ∀ (j : ℕ) (v : Validator), m.state.validators.data[j]? = some v →
       v.pubkey = w.pubkey → False := by
     intro j v read key
@@ -78,7 +80,7 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
   -- Otherwise the step carries a slashing that names its key.
   --
   -- Either way a validator of the first state holds that key.
-  rcases (Run.nil.snoc step).slashed_evidence w member slashed with
+  rcases (Run.nil.snoc step).slashed_evidence w member slashed within with
     ⟨v, memberV, key, -⟩ | ⟨a, b, st, contained, evidence⟩
   · obtain ⟨j, read⟩ := List.mem_iff_getElem?.mp memberV
     exact taken j v (by simpa using read) key
@@ -94,14 +96,15 @@ That is the start premise of `Run.newly_slashed_withdrawableEpoch`. -/
 theorem slashedStart {g x : ForkedBeaconState preset} (run : Run config checks g x)
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
-    SlashedActivated x.state ∧ ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze :=
+    SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
   ⟨run.slashedActivated genesis caps delay, run.registeredEligible genesis⟩
 
 /-- A key that R slashed and C did not has waited the slashings vector. -/
 theorem slashed_waits {g : ForkedBeaconState preset}
     {split pulled counted : BeaconState preset fork}
     (toSplit : Run config checks g ⟨fork, split⟩) (genesis : Genesis config checks g)
+    (keys : NoLegacyKeyCollision toSplit)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
     (caps : CapOrder preset)
@@ -135,8 +138,12 @@ theorem slashed_waits {g : ForkedBeaconState preset}
       (Array.getElem?_eq_some_iff.mp found).1
     obtain ⟨w, arrivedFound⟩ : ∃ w, n.state.validators.data[i]? = some w :=
       ⟨_, Array.getElem?_eq_getElem arrived⟩
+    have nLe : n.fork ≤ fork := fork_le_of_chainSteps post.chainSteps
+    have mLe : m.fork ≤ n.fork := step.chainStep.fork_le
+    have geM : fork ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
     have unslashedAtN := PinDrift.Internal.fresh_unslashed (toSplit.append pre) step genesis
-      (Nat.le_of_not_lt notYet) arrivedFound
+      (keys.append pre ((PqUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)))
+      (((PqUncrossed.refl fork).suffix geM).prefix nLe) (Nat.le_of_not_lt notYet) arrivedFound
     have delayed := (post.newly_slashed_withdrawableEpoch caps withdrawDelay
       (slashedStart ((toSplit.append pre).snoc step) genesis caps withdrawDelay) i w validator
       arrivedFound found unslashedAtN slashed).2
@@ -778,7 +785,7 @@ PQ form, pending review (#14/7576764870). -/
 theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high : ℕ}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (aligned : MaxEffectiveBalancesAligned preset)
+    (keys : NoLegacyKeyCollision shared) (aligned : MaxEffectiveBalancesAligned preset)
     (electra : .pectra ≤ x.fork) (guard : aprioriGuardAt config x high)
     (facts : PinPresetFacts preset) :
     -- The window is shorter than the slashings vector, and an increment is at least 900 vectors.
@@ -789,7 +796,7 @@ theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high
       9 * (EthLib.Consensus.parameters preset .fusaka).MIN_SLASHING_PENALTY_QUOTIENT.toNat ≤
         stakeFloorAt config x high 0 :=
   first_floor_of_unit electra guard
-    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis aligned electra guard) facts
+    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis keys aligned electra guard) facts
 
 end PinDrift.Internal
 
@@ -807,11 +814,11 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
     (altair : .altair ≤ fork)
     (computed : applyPendingDeposit config checks s deposit = .ok s') {i : ℕ}
     (inside : i < s.validators.data.size)
-    (other : s.validators.data.findIdx? (·.pubkey == deposit.pubkey) ≠ some i) :
+    (other : depositTargetPosition s deposit.pubkey ≠ some i) :
     s'.balances.data[i]? = s.balances.data[i]? ∧
       ∃ suffix : List Validator,
         s'.validators.data.toList = s.validators.data.toList ++ suffix := by
-  cases hf : s.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
+  cases hf : depositTargetPosition s deposit.pubkey with
   | some j =>
     have ne : i ≠ j := fun same => other (same ▸ hf)
     exact ⟨(applyPendingDeposit_known_balances hf computed).2 i ne, [], by
@@ -821,13 +828,10 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
     · exact ⟨rfl, [], by simp⟩
     have kept := (addValidatorToRegistry_kept altair addedOk inside).2.1
     have pushed := addValidatorToRegistry_validators_eq_push addedOk
-    -- From PQ a registration writes only the registrations, and an exit at once only the new key.
-    rcases outcome with rfl | ⟨heze, index, -, rfl⟩ |
+    -- From PQ an exit at once writes only the new key.
+    rcases outcome with rfl |
       ⟨index, validator, withdrawable, -, position, -, -, written⟩
     · exact ⟨kept, [_], by rw [pushed, Array.toList_push]⟩
-    · exact ⟨kept, [_], by
-        simp only [PqDepositIdentity.registerDepositIdentity]
-        rw [pushed, Array.toList_push]⟩
     · obtain ⟨room, rfl⟩ := setValidator_ok written
       refine ⟨by simpa only [BeaconState.putValidator] using kept, ?_⟩
       simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
@@ -870,11 +874,12 @@ theorem processPendingDeposits_exited_balance {state after : BeaconState preset 
         Array.getElem?_eq_getElem hj] at this
       exact Option.some.inj this
     -- The deposit does not go to position `i`: its key would find `v`, which is postponed.
-    have other : s.validators.data.findIdx? (·.pubkey == d.pubkey) ≠ some i := by
+    have other : depositTargetPosition s d.pubkey ≠ some i := by
       intro hit
       obtain ⟨h, hitMatch, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp hit
       have atI : s.validators.data[i] = v := (get i inside h).trans vAt
-      have firstMatch : state.validators.data.find? (·.pubkey == d.pubkey) = some v := by
+      have firstMatch :
+          state.validators.data.find? (·.pubkey == depositRecordPubkey fork d.pubkey) = some v := by
         rw [← Array.find?_toList, List.find?_eq_some_iff_getElem]
         refine ⟨atI ▸ hitMatch, i, by rw [Array.length_toList]; exact inside,
           by simp [vAt], fun j hj => ?_⟩
@@ -903,10 +908,10 @@ theorem processPendingDeposits_exited_balance {state after : BeaconState preset 
           simp only [exitedB, heldB] at value
           subst value
           simp at applied
-        · apply unknown
-          have key : v.pubkey = d.pubkey := by simpa [atI] using hitMatch
-          rw [← key]
-          exact List.mem_map.mpr ⟨v, Array.mem_toList_iff.mpr (Array.mem_of_getElem? found), rfl⟩
+        · unfold depositTargetPosition at unknown
+          have miss := Array.findIdx?_eq_none_iff.mp unknown v (Array.mem_of_getElem? found)
+          rw [atI] at hitMatch
+          simp [hitMatch] at miss
       · simp [applied] at picked
     obtain ⟨bal', suffix', pre2⟩ := applyPendingDeposit_frame
       (Nat.le_trans (show Fork.altair ≤ Fork.pectra by decide) electra) step

@@ -1,7 +1,7 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-reftests` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-reftests` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
@@ -18,7 +18,7 @@ Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `
 It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
-`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `update_core`.
+`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `compute_core_indices_and_update_churn`, which stores the core in core rank order.
 The entry budget gains the effective balance of the core validators that left.
 The cost of filling a freed core seat comes out of that budget.
 During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
@@ -37,13 +37,21 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Over the three calls the builder is paid exactly its balance.
 
+`minimal/pq/fork/merge_consolidation_registrations/` pins `merge_consolidation_registrations`, the consolidation merge that `upgrade_to_pq` runs first (spec `3d396fa7aa211340a13948141768e13859c0d17e`, `fork.md` :79–212).
+The case `merge_retargets_pending_operations` holds the Heze `BeaconState` of the minimal preset before and after the merge, in plain SSZ, as `pre.ssz` and `post.ssz`.
+Its Heze state has compounding credentials at one address, and these registrations:
+
+- validator 1 holds a key and registers two consolidation entries, to 3 and then to 4, so the later entry replaces its target in place: 1 merges into 4, and 3 keeps its balance;
+- validator 2 consolidates into 1, which is found as a qualifying target before any balance moves; 1 moves first, so it ends exited with 2's balance and an effective balance from it;
+- validators 5 and 6 share a public key, and validator 7 names it, so 7 merges into 6, the last validator with the key;
+- the pending consolidations into 1, 2 and 3 and the pending partial withdrawals of 1, 7 and 3 move to 4, 1 and 3, and to 4, 6 and 3.
+
 `minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the signed object in `signed_<kind>.ssz`, both in plain SSZ, and the verdict of the check as `output` in `data.yaml`.
 
 - `execution_payload_envelope` pins `verify_execution_payload_envelope_signature`.
   A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
   The cases signed at leaf 32,767 (`self_build_high_leaf`) give `true`, and the case signed with the key of another validator gives `false`.
-  The envelope cases use spec `5e16bff5669d2a7f5118782ff291d9a867cdb801`, whose request container reserves position 8.
 
 - `payload_attestation_message` pins the leanXMSS check of a PTC message in `on_payload_attestation_message`.
   The message of validator 0 is signed over its data under `DOMAIN_PTC_ATTESTER`, with the XMSS key of the validator.
@@ -64,7 +72,7 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
 - `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
 - `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
-- `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
+- `fork`: `fork/fork_carries_exit_and_consolidation_queues` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the exit and consolidation queues that the upgrade carries.
 - `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
 - `operations`: the builder entry cases pin matching and conflicting bindings, name reuse and fresh keys, including the all-zero key.
 - `epoch_processing`: `attesting_set_update/exiting_candidate_does_not_enter_core` leaves a free seat empty when the candidate exits.
@@ -73,6 +81,8 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `fork`: `fork_unregistered_exited_validator_keeps_exit` and `fork_orbits_drawn_per_epoch` pin the preserved exit and separate orbit draws.
 - `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
 - `epoch_processing`: `tie_rotates_by_seed_within_budget` and `tie_without_budget_keeps_core` pin entry at equal balance.
+- `epoch_processing`: `attesting_set_update/larger_candidate_replaces_smallest_core_validator` pins the ranked cut: a 40 ETH candidate takes the seat of the last-ranked validator of a full core.
+- `epoch_processing`: `attesting_set_update/no_core_entry_during_inactivity_leak` keeps the previous core, in its order, during a leak.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
@@ -90,32 +100,28 @@ Each test also asserts the claim of its cases, so a run that writes them has che
 The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
 The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
+The merge case is written by `test_merge_retargets_pending_operations` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`
-- Generation commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
+- Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Unchanged fixtures keep their original source pins.
-The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
-The deposit reference tests use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
-The rank reference tests use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
-The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
-The two `fork_next_epoch_keeps_core` cases and the payload attestation and proposer preferences pre-states use the generation commit above.
-The three reward reference cases use `6a1619b433320f25002455f1b5e4faad15f01ecb`.
-The stored cap reference case uses `30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8`.
-The inactivity leak case is the unmodified reference output at `a04235c400846a5032011160afabd641892332a3`.
+Every case uses the generation commit, except the consolidation merge case.
+This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
+At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
+For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
+The spec test's `outside_core` does the same at that pin.
+At that pin two reference cases have new names: `fork_carries_exit_and_consolidation_queues` replaces `fork_restarts_exit_queue_carries_consolidation_queue`, and `new_builder_with_all_zero_key` replaces `new_builder_with_all_zero_key_is_registered`.
+For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
+The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
 
-The builder entry, exiting candidate, orbit scaling and two added upgrade cases use `bda788d4083c74cf06d86acf4c46eed105f319e9`.
-The `xmss_verify` cases and the three cases signed at leaf 32,767 use `2a84dcf61ebfbb196b4e82d2d5686323075f03dc`.
-That commit is `bda788d4083c74cf06d86acf4c46eed105f319e9` with the lines of the `pq-orbit` commit "Accept any XMSS leaf, as in upstream pq" that drop `XMSS_RESERVED_LEAVES` and the leaf test of `xmss_verify`.
-The state layout of these fixtures is that of `bda788d40`, and that `pq-orbit` commit is not a descendant of it.
-At `bda788d40` before that change, the generator writes every case of `general/pq/xmss/verify` and `minimal/pq/signatures` byte for byte.
-This pin is interim, and the key-model landing regenerates these cases at the final ring pin.
+The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
+The consolidation merge case keeps its original pin: it uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
+
+At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.
 The test key starts at leaf 32,256, so no case signs below that leaf.
-For orbit scaling, yield `pre` and `post` around the existing reward step without changing the assertions, then place the vector under `rewards_and_penalties`.
-The plain SSZ generators run at that pin for the current state and envelope layouts.
-Earlier reference states use their original values, re-encoded with an empty builder preregistration list.
+The generator writes every case of `general/pq/xmss/verify`, `epoch_processing/attesting_set_update`, `operations/withdrawals` and the merge case byte for byte as committed.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -131,7 +137,7 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
-The builder and pending deposit cases are in the Gloas test directory and run with `--fork=pq`.
+The reference cases at `4f23e3e64ac8de2f2222257263b59bb4205b8315` came from one run, with `-k` naming every case and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \

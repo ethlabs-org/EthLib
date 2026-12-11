@@ -88,14 +88,16 @@ theorem ActivatedEligible.of_kept {post : Base.Fork} {s : BeaconState preset for
 
 /-- A validator built from a deposit has no activation epoch, so it meets Q. -/
 theorem assignedEligible_getValidatorFromDeposit {pubkey : Cryptography.Bls.BLSPubkey}
-    {credentials : Bytes32} {amount : Gwei} :
-    AssignedEligible (getValidatorFromDeposit preset fork pubkey credentials amount) :=
+    {credentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36} :
+    AssignedEligible
+      (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) :=
   fun activated => absurd rfl activated
 
 /-- Adding a validator from a deposit keeps Q at old indices and meets it at the new one. -/
 theorem appendedEligible_addValidatorToRegistry {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (added : addValidatorToRegistry s pubkey credentials amount = .ok t) :
+    (added : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     EligibleKept s t ∧ AppendedEligible s t := by
   have pushed := addValidatorToRegistry_validators_eq_push added
   refine ⟨.push pushed, fun i w late read => ?_⟩
@@ -108,8 +110,9 @@ theorem appendedEligible_addValidatorToRegistry {s t : BeaconState preset fork}
 
 /-- Adding a validator from a deposit keeps Q. -/
 theorem activatedEligible_addValidatorToRegistry {s t : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (added : addValidatorToRegistry s pubkey credentials amount = .ok t)
+    (added : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t)
     (held : ActivatedEligible s) : ActivatedEligible t :=
   held.of_kept (appendedEligible_addValidatorToRegistry added).1
     (appendedEligible_addValidatorToRegistry added).2
@@ -132,9 +135,8 @@ theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d 
     (fun h => have same := congrArg (·.data) (increaseBalance_validators h)
       ⟨.of_data same, .of_size (Nat.le_of_eq (congrArg Array.size same))⟩)
     (fun h => appendedEligible_addValidatorToRegistry h)
-    (fun _ _ _ _ => ⟨.of_data rfl, .of_size (Nat.le_refl _)⟩)
     -- The exit write appends nothing to the added state.
-    (fun {_ _ _ _ _ _ _ _ _} _ added position read _ written =>
+    (fun {_ _ _ _ _ _ _ _ _ _ _} _ added position read _ written =>
       ⟨.of_exitAtOnce added position read written, .of_size (by
         rw [(exitAtOnce_spec added position read written).1,
           addValidatorToRegistry_validators_eq_push added]

@@ -836,8 +836,10 @@ end Exits
 section Others
 
 private theorem Plain.add {a b : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {credentials : Bytes32} {amount : Gwei}
-    (ok : addValidatorToRegistry a key credentials amount = .ok b) : Plain a b := by
+    (ok : addValidatorToRegistry a key credentials amount xmssPubkey vrfRoot
+      = .ok b) : Plain a b := by
   have pushed := addValidatorToRegistry_validators_eq_push ok
   have shape : b.slot = a.slot ∧ b.earliestExitEpoch = a.earliestExitEpoch ∧
       b.earliestConsolidationEpoch = a.earliestConsolidationEpoch ∧
@@ -851,8 +853,10 @@ private theorem Plain.add {a b : BeaconState preset fork} {key : Cryptography.Bl
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · split at ok <;> cases ok
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-  refine ⟨shape.1, ⟨[((getValidatorFromDeposit preset fork key credentials amount).exitEpoch,
-    (getValidatorFromDeposit preset fork key credentials amount).effectiveBalance)],
+  refine ⟨shape.1, ⟨[((getValidatorFromDeposit preset fork key credentials amount xmssPubkey
+      vrfRoot).exitEpoch,
+    (getValidatorFromDeposit preset fork key credentials amount xmssPubkey
+      vrfRoot).effectiveBalance)],
     by simp [keys, pushed], by simp [getValidatorFromDeposit]⟩, shape.2.1, shape.2.2.1,
     shape.2.2.2.1, shape.2.2.2.2⟩
 

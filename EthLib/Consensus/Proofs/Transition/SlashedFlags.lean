@@ -50,8 +50,9 @@ private theorem slashFlags_initiateValidatorExit {config : Config}
 
 /-- A new validator has the same false flag as an absent registry position. -/
 private theorem slashFlags_addValidator {state after : BeaconState preset fork}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    (run : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    (run : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after) :
     ∀ i, (slashedFlagAt after i).getD false = (slashedFlagAt state i).getD false := by
   have added := addValidatorToRegistry_validators_eq_push run
   intro i
@@ -95,8 +96,6 @@ private theorem slashFlags_epochLaws :
   attestingSets _ _ := slashFlags_of_validators
   -- From PQ, the expiry writes only the preregistrations.
   preregistrationExpiry _ _ := slashFlags_of_validators
-  -- From PQ, registering the key of a deposit writes only the PQ registrations.
-  registerDepositIdentity _ _ _ _ _ _ _ := slashFlags_of_validators
 
 /-- Every stage in the shared epoch schedule preserves the default-false slashing flag. -/
 private theorem slashFlags_processEpoch {config : Config} {checks : SignatureChecks}

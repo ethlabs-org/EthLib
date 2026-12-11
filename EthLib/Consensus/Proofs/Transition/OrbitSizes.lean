@@ -22,7 +22,7 @@ theorem computeAttestingSet_orbitSizes {state : BeaconState preset fork} {epoch 
   refine ⟨size, ?_⟩
   change stored.data.size = min _ count.toNat
   rw [← Array.length_toList, toAttestingSetIndices_ok storedOk, size]
-  simp only [computeOrbit, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at drawn
+  simp only [computeOrbitIndices, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at drawn
   obtain ⟨_, _, _, _, _, sampled, rfl⟩ := drawn
   simpa using mapM_ok_length sampled
 
@@ -61,9 +61,10 @@ private theorem OrbitSizes.write {s : BeaconState preset fork} (old : OrbitSizes
 private theorem OrbitSizes.update {s t : BeaconState preset fork} {pq : .pq ≤ fork}
     (ok : processAttestingSetUpdate config s pq = .ok t) (old : OrbitSizes config s) :
     OrbitSizes config t := by
-  simp only [processAttestingSetUpdate, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  rw [processAttestingSetUpdate_eq] at ok
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨e, -, candidates, listed, ⟨mid, core⟩, coreOk, set, drawn, ring, written, rfl⟩ := ok
-  obtain ⟨⟨credit, rfl⟩, -, inside⟩ := updateCore_spec coreOk
+  obtain ⟨⟨credit, rfl⟩, -, inside⟩ := computeCoreIndicesFrom_spec coreOk
   exact OrbitSizes.write (s := {s with coreEntryBalance := fun _ => credit}) old written
     (computeAttestingSet_spec drawn inside).1 (size_of_draw listed drawn)
 
@@ -83,7 +84,7 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
     · cases read
       exact ⟨Nat.zero_le _, (Nat.min_zero _).symm⟩
     · cases read
-  unfold upgradeAttestingSets at ok
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
   obtain ⟨middle, prev, _, -, folded⟩ := (by simpa only [bind_ok_iff] using ok)
   have start : OrbitSizes config middle := by
     unfold writeUpgradePreviousSet at prev
@@ -100,16 +101,13 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
   cases eq
   apply old.write written (computeUpgradeAttestingSet_spec drawn).1
   simp only [computeUpgradeAttestingSet, bind_ok_iff] at drawn
-  obtain ⟨_, _, _, _, _, listed, drawn⟩ := drawn
+  obtain ⟨_, _, _, listed, drawn⟩ := drawn
   exact size_of_draw listed drawn
 
 theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) : OrbitSizes config post := by
   simp only [upgradeToPq, bind_ok_iff] at ok
-  obtain ⟨_, -, mid, upgraded, restarted⟩ := ok
-  unfold restartDepartureQueues at restarted
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at restarted
-  obtain ⟨_, -, _, -, _, -, rfl⟩ := restarted
+  obtain ⟨-, -, _, -, upgraded⟩ := ok
   unfold upgradeToPqMerged at upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded

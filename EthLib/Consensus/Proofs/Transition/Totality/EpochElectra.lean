@@ -61,7 +61,6 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   nodup : AttestingSetsNodup state
   ring : RingHolds state (getCurrentEpoch state).toNat
   fits : AttestingSetFits preset config
-  coreSize : config.CORE_SIZE ≠ 0
   head : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity] state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
@@ -226,12 +225,12 @@ private theorem foldlM_applyPendingDeposit_effectiveBalance_lt {config : Config}
     (fun s : BeaconState preset fork => ∀ v ∈ s.validators.data, v.effectiveBalance.toNat < bound)
     (fun _ deposit _ member held applied => by
       rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
-        ⟨_, added, addedOk, same | ⟨_, _, -, same⟩ |
+        ⟨_, added, addedOk, same |
           ⟨_, _, _, -, position, read, -, written⟩⟩
       · exact held
       · rw [increaseBalance_validators raised]
         exact held
-      rotate_left 2
+      rotate_left 1
       -- From PQ an exit at once writes only the exit fields of the validator added.
       · intro validator member'
         rw [(exitAtOnce_spec addedOk position read written).1] at member'
@@ -240,9 +239,8 @@ private theorem foldlM_applyPendingDeposit_effectiveBalance_lt {config : Config}
         · exact Nat.lt_of_le_of_lt
             (UInt64.le_iff_toNat_le.mp (getValidatorFromDeposit_effectiveBalance_le _ _ _))
             (amounts deposit member)
-      -- A registration writes only the registrations, so it keeps the validators added.
-      all_goals
-        rw [same]
+      -- A new validator keeps the validators before it.
+      · rw [same]
         have pushed := addValidatorToRegistry_validators_eq_push addedOk
         intro validator member'
         have inAdded : validator ∈ added.validators.data := member'
@@ -1199,13 +1197,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         rw [UInt64.toNat_div]
         exact Nat.div_le_self _ _
       obtain ⟨upd, updOk⟩ := processAttestingSetUpdate_exists_ok pq inputs.window ringMoved'
-        inRangeMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
+        inRangeMoved nodupMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
         finalizedMoved inputs.fits (by
           rw [validatorsMovedU]
           intro v member
           apply UInt64.le_iff_toNat_le.mpr
           simpa only [drawCap_eq_capMaxAt, capMaxAt, pq, ↓reduceIte] using capped10 v member)
-        inputs.coreSize churnOk (by omega)
+        churnOk (by omega)
       obtain ⟨validatorsU, -⟩ := processAttestingSetUpdate_spec updOk
       have setOk : action config checks .attestingSetUpdate moved = .ok upd :=
         action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]; exact updOk)

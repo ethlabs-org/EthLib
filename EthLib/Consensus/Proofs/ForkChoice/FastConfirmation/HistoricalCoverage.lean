@@ -309,7 +309,11 @@ A store with the root in its filtered tree is justified at most at the call's ep
 
 Otherwise two honest stores collide, or held-state or cross-store evidence holds.
 
-From Gloas, the anchor's registry must leave room up to the horizon. -/
+From Gloas, the anchor's registry must leave room up to the horizon.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+
+That would be a collision of SHAKE256. -/
 public theorem Execution.rootViableAt_of_checked [DecidablePred (· ∈ J)]
     {anchor : Store preset fork} {Δ time : ℕ} {anchorEpoch horizon : Epoch} {margin : ℕ}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
@@ -363,10 +367,15 @@ public theorem Execution.rootViableAt_of_checked [DecidablePred (· ∈ J)]
     (T : ℕ) (low : (e.world n).time ≤ T) (high : T ≤ time)
     (covers : HonestHeadsCover (e := e) root (e.world n).time T)
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon) :
-    RootViableAt (e := e) root T (computeEpochAtSlot preset slot) ∨
+    (RootViableAt (e := e) root T (computeEpochAtSlot preset slot) ∨
       HonestCollision (e := e) time ∨
       HeldStateFinalityEvidence (e := e) pre time ∨
-        CrossStoreJustifiedEvidence (e := e) pre time := by
+        CrossStoreJustifiedEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   by_cases collide : HonestCollision (e := e) time
   · exact .inr (.inl collide)
   by_cases evidence : HeldStateFinalityEvidence (e := e) pre time
@@ -383,20 +392,21 @@ public theorem Execution.rootViableAt_of_checked [DecidablePred (· ∈ J)]
     have atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
         computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
         (e.world n).time = begin.toNat := ⟨slot, begin, slotOk, beginOk, timeEq⟩
-    have route := (e.justified_comparable_of_checked anchored sound anchorSlot anchorBoundary
+    have route := ((e.justified_comparable_of_checked anchored sound anchorSlot anchorBoundary
       start slots fits windows parameters incrementPositive anchorEpochOk bounded roots
-      absent genesis pre heldEarly enough terminal pinned signedAll caller callerUpToDate atSlot
+      absent genesis pre heldEarly enough terminal pinned signedAll caller callerUpToDate
+          atSlot
       headOk callerEpochOk inputs low high startCovers covers holds receiver atTime upToDate hdOk
-      early).resolve_right (not_or.mpr ⟨collide, cross⟩)
+      early).resolve_right keys).resolve_right (not_or.mpr ⟨collide, cross⟩)
     refine (route_of_split route fun above different => ?_).imp_right fun inTree => ⟨inTree, early⟩
-    exact (e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes
+    exact ((e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes
         windows fit ringWindow callerWindows ring anchored sound anchorSlot anchorBoundary start
         anchorEpochOk bounded
         room roots
         absent pinned signedAll quorumDrift unslashed terminal anchorGenesis
         parameters genesis heldEarly enough included caller callerUpToDate atSlot headOk
         rollover inputs walked realized realizedHead low high startCovers covers receiver atTime
-        upToDate tree above different).resolve_right
+        upToDate tree above different).resolve_right keys).resolve_right
         (not_or.mpr ⟨collide, not_or.mpr ⟨evidence, cross⟩⟩)
   · -- A late checkpoint has an honest signer, which puts it above the root.
     have late : computeEpochAtSlot preset slot <
@@ -434,7 +444,11 @@ The evidence is historical direct-safety, held-state or cross-store.
 
 The caller's head read at each rollover is derived, not assumed.
 
-From Gloas, the anchor's registry must leave room up to the horizon. -/
+From Gloas, the anchor's registry must leave room up to the horizon.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+
+That would be a collision of SHAKE256. -/
 public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· ∈ J)]
     {anchor : Store preset fork} {Δ time : ℕ} {anchorEpoch horizon : Epoch} {margin : ℕ}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
@@ -497,23 +511,31 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     -- From PQ the preset's seed lookahead keeps attesting sets well formed.
     (lookahead : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
-    RootViableAt (e := e) root T (computeEpochAtSlot preset slot) ∨
+    (RootViableAt (e := e) root T (computeEpochAtSlot preset slot) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
         HeldStateFinalityEvidence (e := e) pre time ∨
-          CrossStoreJustifiedEvidence (e := e) pre time := by
+          CrossStoreJustifiedEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have sound := (DirectSafety.run_justified_separated pre genesis).1
-  rcases e.callRolloverRead_or_evidence sync slots admitted fits prompt votes anchored start
+  rcases (e.callRolloverRead_or_evidence sync slots admitted fits prompt votes
+      anchored start
       anchorSlot anchorBoundary (anchorEpochOk ▸ signedAll) roots absent bounded parameters genesis
       pre heldEarly enough terminal ceiling scoreFits fit.seeds caller n head.root room weights
-      supply lookahead ringWindow (fun _ => fit) with
+      supply lookahead ringWindow (fun _ => fit)).resolve_right keys with
     rollover | collision | historical
-  · rcases e.rootViableAt_of_checked pre sync slots admitted fits prompt votes windows fit
+  · rcases (e.rootViableAt_of_checked pre sync slots admitted fits prompt votes
+      windows fit
         ringWindow callerWindows ring incrementPositive anchored sound anchorSlot anchorBoundary
         start anchorEpochOk bounded
         roots absent pinned signedAll quorumDrift unslashed terminal anchorGenesis parameters
         genesis heldEarly enough included caller callerUpToDate slotOk beginOk timeEq headOk
-        rollover inputs walked realized realizedHead startCovers holds T low high covers room with
+        rollover inputs walked realized realizedHead startCovers holds T low high covers room
+        ).resolve_right keys with
       viable | collision | held | cross
     · exact .inl viable
     · exact .inr (.inl collision)
@@ -634,7 +656,11 @@ public theorem ActiveVotersInHeadWindow.mono {parentRoot : Root} {first last ear
 
 /-- The root is on every up-to-date honest head chain from the call up to the time.
 
-The alternatives are a block collision of honest stores and historical direct-safety evidence. -/
+The alternatives are a block collision of honest stores and historical direct-safety evidence.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+
+That would be a collision of SHAKE256. -/
 public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)] {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -748,9 +774,14 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
       NearWindowCounts (e := e) block.parentRoot parent u n head time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
     (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
-    HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
+    (HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
-      HistoricalDirectSafetyEvidence (e := e) pre time := by
+      HistoricalDirectSafetyEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   classical
   have margin : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat := by omega
@@ -758,9 +789,10 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
   by_cases clear : HonestCollision (e := e) time
   · exact .inr (.inl clear)
   -- The same-store finalized family, or the evidence alternative, once for the horizon.
-  rcases e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
+  rcases (e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot
+      anchorBoundary
       slots bounded roots absent parameters genesis pre heldEarly enough terminal caller callerTime
-    with family | evidence
+    ).resolve_right keys with family | evidence
   swap
   · exact .inr (.inr evidence)
   have callerHeld : ((e.world n).state u).blocks[root]? = some block :=
@@ -943,8 +975,8 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
             referenceUpToDate currentOk referenceSlotOk receiverLastOk finishOk
         have finality := receiverFinality_of_viable anchored start anchorSlot absent
           family receiver highK known tree route
-        have step := e.isAncestor_getHead_of_historical_anchor_with sync slots positive minLookahead
-          maxLookahead ring (time := T)
+        have step := (e.isAncestor_getHead_of_historical_anchor_with sync slots positive
+          minLookahead maxLookahead ring (time := T)
           (fun v hv w hw i j hj => admitted v hv w hw i j (by omega))
           half (fun v hv s c d a dt b dl => votes v hv s c d a dt b (by omega)) fits
           (prompt.of_le high)
@@ -985,7 +1017,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
                 lowK highK upToDate receiverHeadOk receiverParent currentOk receiverEpochOk
                 nearParent firstOk receiverLastOk window windowOk
             · rw [voterLossIn_of_lt (Nat.lt_of_not_le pq)]
-              exact Nat.zero_le _)
+              exact Nat.zero_le _)).resolve_right keys
         exact step
       · -- Duty-epoch step at time `T`, with the late majority's complete epoch after the call.
         obtain ⟨epoch, epochBegin, epochNext, beginTime, endTime, beginOk', nextOk, beginTimeOk,
@@ -1016,7 +1048,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           exact UInt64.le_trans upgraded (by
             simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
               Nat.div_le_div_right (Nat.le_trans anchorLe slotLe))
-        have step := e.isAncestor_getHead_of_duty_epoch_or_accountable sync slots
+        have step := (e.isAncestor_getHead_of_duty_epoch_or_accountable sync slots
           (first := (e.world n).time) (time := T)
           (fun v hv w hw i j hj => admitted v hv w hw i j (by omega))
           fits (prompt.of_le high) anchored sound anchorSlot anchorBoundary start started
@@ -1034,7 +1066,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           ⟨epoch, epochBegin, epochNext, beginTime, endTime, beginOk', nextOk, beginTimeOk,
             endTimeOk, fresh, atTime ▸ complete,
             votes.votesInSlots fits endTimeOk (by omega), lateUpgraded, majority⟩
-          receiverHeadOk
+          receiverHeadOk).resolve_right keys
         exact step)
   rcases result with cover | alternative
   · exact .inl cover
@@ -1178,7 +1210,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
   -- After that, each step is the duty-epoch step, which needs a late duty majority at the receiver.
   --
   -- Both steps read finality only within one store, so no finality across stores is assumed.
-  Execution.honestHeadsCover_of_viableAt
+  (Execution.honestHeadsCover_of_viableAt
     (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
@@ -1206,6 +1238,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
       (viable w receiver k nodes (atTime ▸ low) (atTime ▸ high) upToDate tree).imp_right
         fun inTree => ⟨inTree, epoch_le_max _⟩)
     reads exits late
+    ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 
 /-- A guarded historical margin keeps the block on every honest head chain until the horizon.
 
@@ -1340,7 +1373,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     simp only [Store.getCurrentStoreEpoch, slotOk, bind, Except.bind, pure, Except.pure,
       Except.ok.injEq] at read
     exact read
-  exact Execution.honestHeadsCover_of_viableAt
+  exact (Execution.honestHeadsCover_of_viableAt
     (room := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
@@ -1381,8 +1414,8 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
           (leaf w receiver k nodes lowK highK upToDate tree)).imp_right
           fun inTree => ⟨inTree, UInt64.not_lt.mp later⟩)
     reads exits late
-
-
+).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas
+      (by decide)))
 /-- A guarded historical margin keeps the block on every honest head chain until the horizon.
 
 It is the signed-justification headline with its honest signer derived.
@@ -1519,17 +1552,22 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     genesis pre heldEarly enough terminal headDescends historicalBelow callerEpochOk
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     consistent leaf
-    (Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader anchorZero slots
-        parameters ringWindow delay genesis pre roots absent heldEarly bounded enough
-        terminal afterAnchor
-        byzantine)
+    ((Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader anchorZero slots
+        parameters ringWindow delay genesis pre
+        roots absent heldEarly bounded enough terminal afterAnchor
+        byzantine
+        ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide))))
     reads exits late
 
 /-- The root of a checked call is viable at each time from the call, or an alternative holds.
 
 The viability at a time `T` reads the root's coverage before `T`.
 
-A store with the root in its filtered tree is justified at most at the call's epoch. -/
+A store with the root in its filtered tree is justified at most at the call's epoch.
+
+It assumes that no two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+Such a pair would be a collision of SHAKE256. -/
 private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J)] {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -1588,6 +1626,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -1648,17 +1687,17 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     obtain ⟨_, -, -, -, anchorJustified, -⟩ := getForkchoiceStore_anchor anchored
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
-  have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
+  have signedAll := (Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
     anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded
     enough terminal
-    afterAnchor byzantine
+    afterAnchor byzantine).resolve_right keys
   -- Every honest store has a head, unless stores collide or historical evidence holds.
   have signed : JustifiedHonestlySigned (e := e) anchor.justifiedCheckpoint.epoch 0 time :=
     anchorEpochOk ▸ signedAll
-  rcases e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes
+  rcases (e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes
       anchored start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre
       heldEarly enough terminal ceiling scoreFits fit.seeds room weights supply lookahead
-      ringWindow (fun _ => fit) (e.world n).time with
+      ringWindow (fun _ => fit) (e.world n).time).resolve_right keys with
     exist | collision | evidence
   rotate_left
   · exact .inr (.inl collision)
@@ -1692,9 +1731,10 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     reserve reference
     referenceTime referenceUpToDate referenceSlotOk finishOk headDescends historicalBelow
     callerEpochOk historicalEpochOk near absent ringWindow
-  rcases e.rootHeld_of_honest_vote pre sync slots fits admitted prompt
+  rcases (e.rootHeld_of_honest_vote pre sync slots fits admitted prompt
       anchored sound anchorSlot anchorBoundary start bounded roots absent parameters genesis
-      heldEarly enough terminal caller beginOk timeEq callerTime known rootStored recency vote with
+      heldEarly enough terminal caller beginOk timeEq callerTime known rootStored recency vote
+      ).resolve_right keys with
     holds | collision | heldEvidence
   rotate_left
   · exact .inr (.inl collision)
@@ -1709,20 +1749,25 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
   by_cases heldEvidence : HeldStateFinalityEvidence (e := e) pre time
   · exact .inr (.inr (.inr (.inr heldEvidence)))
   refine .inl ⟨fun T low high covers => ?_, exist⟩
-  exact (e.rootViableAt_of_checked_or_evidence pre sync slots admitted fits prompt votes
+  exact ((e.rootViableAt_of_checked_or_evidence pre sync slots admitted fits prompt
+      votes
       windows fit ringWindow callerWindows ring incrementPositive anchored anchorSlot
       anchorBoundary start anchorEpochOk
       bounded roots absent pinned signedAll quorumDrift unslashed terminal anchorGenesis
       parameters genesis heldEarly enough included ceiling scoreFits weights supply caller
       callerUpToDate slotOk beginOk timeEq headOk inputs walked realized realizedHead startCovers
-      holds T low high covers room lookahead).resolve_right
+      holds T low high covers room lookahead).resolve_right keys).resolve_right
     (not_or.mpr ⟨collide, not_or.mpr ⟨historical, not_or.mpr ⟨heldEvidence, crossJustified⟩⟩⟩)
 
 /-- Every up-to-date honest head descends from a checked call's confirmed root, up to `time`.
 
 Otherwise two honest stores collide, or historical, cross-store or held-state evidence holds.
 
-The checks of the call replace the consistency and the leaf premises. -/
+The checks of the call replace the consistency and the leaf premises.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+
+That would be a collision of SHAKE256. -/
 public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈ J)] {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -1868,11 +1913,16 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       NearWindowCounts (e := e) block.parentRoot parent u n head time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
     (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
-    HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
+    (HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
       CrossStoreJustifiedEvidence (e := e) pre time ∨
-        HeldStateFinalityEvidence (e := e) pre time := by
+        HeldStateFinalityEvidence (e := e) pre time) ∨
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have marginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat := by omega
   subst headEq
@@ -1886,14 +1936,15 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
       registry aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve
       reference referenceTime referenceUpToDate referenceSlotOk finishOk bounded roots unslashed
-      parameters genesis pre heldEarly enough terminal headDescends historicalBelow callerEpochOk
+      parameters genesis pre keys heldEarly enough terminal headDescends historicalBelow
+      callerEpochOk
       historicalEpochOk near absent anchorEpochOk pinned anchorHeader anchorZero delay byzantine
       included quorumDrift anchorGenesis incrementPositive headOk inputs walked realized
       realizedHead startCovers ceiling scoreFits with
     viable | alternatives
   swap
   · exact .inr alternatives
-  rcases Execution.honestHeadsCover_of_viableAt
+  rcases (Execution.honestHeadsCover_of_viableAt
     (room := room) (ringWindow := ringWindow)
     (windowsRead := windowsRead) (voterTotals := voterTotals) (counts := counts) (lossBound :=
     lossBound) sync slots
@@ -1910,7 +1961,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits parameters genesis pre
       heldEarly enough terminal headDescends historicalBelow callerEpochOk historicalEpochOk near
       epochStartOk epochStartTimeOk historyCovers absent parentCovers fit viable.1 reads exits
-      late with
+      late).resolve_right keys with
     cover | collision | historicalEvidence
   · exact .inl cover
   · exact .inr (.inl collision)
@@ -1920,7 +1971,11 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
 
 Otherwise two honest stores collide, or historical, cross-store or held-state evidence holds.
 
-The checks of the call replace the consistency and the leaf premises. -/
+The checks of the call replace the consistency and the leaf premises.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the PQ upgrade.
+
+That would be a collision of SHAKE256. -/
 public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {Δ : ℕ}
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -2066,14 +2121,20 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       NearWindowCounts (e := e) block.parentRoot parent u n head time)
     -- From PQ the receivers lose at most `B` of the caller's voters of the source.
     (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
-    RootViable (e := e) root (e.world n).time time ∨
+    (RootViable (e := e) root (e.world n).time time ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
       CrossStoreJustifiedEvidence (e := e) pre time ∨
-        HeldStateFinalityEvidence (e := e) pre time := by
+        HeldStateFinalityEvidence (e := e) pre time) ∨
+    -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+    LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  have keys : NoLegacyKeyCollision pre := collision
+  refine .inl ?_
   have marginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat := by omega
-  rcases e.honestHeadsCover_of_checked_call (ringWindow := ringWindow) (room := room)
+  rcases (e.honestHeadsCover_of_checked_call (ringWindow := ringWindow) (room := room)
       (weights := weights) (lookahead := lookahead)
       (windowsRead := windowsRead) (activeVoters := activeVoters) (voterTotals := voterTotals)
       (counts := counts) (lossBound := lossBound) (callerWindows
@@ -2090,7 +2151,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       historicalBelow callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk
       historyCovers absent parentCovers fit anchorEpochOk pinned anchorHeader anchorZero delay
       byzantine included quorumDrift anchorGenesis incrementPositive headOk headEq inputs walked
-      realized realizedHead startCovers reads exits late with
+      realized realizedHead startCovers reads exits late).resolve_right keys with
     cover | alternatives
   swap
   · exact .inr alternatives
@@ -2105,7 +2166,8 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
       registry aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve
       reference referenceTime referenceUpToDate referenceSlotOk finishOk bounded roots unslashed
-      parameters genesis pre heldEarly enough terminal headDescends historicalBelow callerEpochOk
+      parameters genesis pre keys heldEarly enough terminal headDescends historicalBelow
+      callerEpochOk
       historicalEpochOk near absent anchorEpochOk pinned anchorHeader anchorZero delay byzantine
       included quorumDrift anchorGenesis incrementPositive headOk inputs walked realized
       realizedHead startCovers ceiling scoreFits with

@@ -150,10 +150,10 @@ Before Heze nothing changes. -/
 def processParentPqRegistrations (state : BeaconState preset fork)
     (requests : ExecutionRequests preset fork) :
     Except TransitionError (BeaconState preset fork) :=
-  if heze : .hegota ≤ fork then do
-    let state ← (requests.validatorPqRegistrations heze).data.foldlM
+  if heze : .hegota ≤ fork ∧ fork < .pq then do
+    let state ← (requests.validatorPqRegistrations heze.1).data.foldlM
       (processValidatorPqRegistrationRequest · heze ·) state
-    (requests.builderPqRegistrations heze).data.foldlM
+    (requests.builderPqRegistrations heze.1).data.foldlM
       (processBuilderPqRegistrationRequest · heze ·) state
   else return state
 

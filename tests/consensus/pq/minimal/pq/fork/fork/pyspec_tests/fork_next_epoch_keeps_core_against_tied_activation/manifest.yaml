@@ -3,4 +3,4 @@ fork: pq
 runner: fork
 handler: fork
 suite: pyspec_tests
-case: fork_restarts_exit_queue_carries_consolidation_queue
+case: fork_next_epoch_keeps_core_against_tied_activation

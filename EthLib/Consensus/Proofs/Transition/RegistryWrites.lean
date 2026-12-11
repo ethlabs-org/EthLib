@@ -21,8 +21,10 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
   {state after : BeaconState preset fork}
 
 theorem writesRegistry_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
+    {xmssPubkey vrfRoot : Vector UInt8 36}
     {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey credentials amount = .ok after) :
+    (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
+      = .ok after) :
     WritesRegistry state after := by
   unfold addValidatorToRegistry at computed
   split at computed
@@ -39,13 +41,11 @@ theorem writesRegistry_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     WritesRegistry state after := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
-    ⟨-, _, added, rfl | ⟨_, _, -, rfl⟩ | ⟨_, _, _, -, -, -, -, written⟩⟩
+    ⟨-, _, added, rfl | ⟨_, _, _, -, -, -, -, written⟩⟩
   · exact .refl _
   · exact writesRegistry_increaseBalance raised
   · exact writesRegistry_addValidatorToRegistry added
-  -- From PQ the new validator may then register its PQ data, a registry field.
-  · exact (writesRegistry_addValidatorToRegistry added).trans .of_eq
-  -- Or it exits at once, a write of one validator.
+  -- From PQ it may exit at once, a write of one validator.
   · exact (writesRegistry_addValidatorToRegistry added).trans (writesRegistry_setValidator written)
 
 theorem writesRegistry_applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei}

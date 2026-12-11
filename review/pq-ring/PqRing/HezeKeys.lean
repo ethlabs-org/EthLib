@@ -1,25 +1,29 @@
 import PqRing.Upgrade
-import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 
 /-!
-# Heze registrations: in range, and changed only by a request naming the validator
+# Heze registrations: changed only by a request naming the validator
 
-Ring lane R2 (#13, the Heze-run lift). Two Heze-side facts that the ring's upgrade reads.
+Ring lane R2 (#13, the Heze-run lift). A Heze-side fact that the ring's upgrade reads.
 
-- `HezeInRange.of_registeredEligible`: EthLib's `RegisteredValidatorsEligible`, which
-  `Run.registeredEligible` proves on every Heze state of a run from the Phase 0 genesis, gives
-  `HezeInRange`, a sufficient premise of K2 (`upgrade_depositKey_of_hezeInRange`).
-  `hezeInRange_of_run` composes it through `Run.registeredEligible`, and `upgrade_depositKey_of_run`
-  is K2 on a run from genesis. K0 does not need it.
-- The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule,
-  stated on the entries that name one validator: a registration request that does not name
-  validator `i` leaves the registrations of `i` as they are
-  (`processValidatorPqRegistrationRequest_regsNaming`), and so does a payload none of whose
-  requests names `i` (`processParentPqRegistrations_regsNaming`). So the Heze key of `i` is
-  unchanged (`hezeKeyOf_processParentPqRegistrations`). This is the payload step of U4.5's Heze
-  premise; b306's Heze arm of RegistrationsKept can reuse the same lemmas. Lifting it over a Heze
-  run (the exits and consolidations that remove a registration, and every other block and epoch
-  step) is open.
+- The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule.
+
+  It is stated on the entries that name one validator.
+
+  A request that does not name `i` keeps the registrations of `i`.
+
+  That is `processValidatorPqRegistrationRequest_regsNaming`.
+
+  A payload none of whose requests names `i` keeps them, and the registry.
+
+  That is `processParentPqRegistrations_regsNaming`.
+
+  So the key that the upgrade gives `i` is unchanged (`hezeKeyOf_processParentPqRegistrations`).
+
+  This is the payload step of U4.5's Heze premise.
+
+  b306's Heze arm of RegistrationsKept can reuse the same lemmas.
+
+  Lifting it over a Heze run is open: the exits and consolidations, and every other step.
 
 A request names `i` when its BLS key is that of validator `i` in the state, read as the
 `findValidatorByPubkey` position, which the requests of a payload do not move.
@@ -31,15 +35,9 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- **`HezeInRange` from `RegisteredValidatorsEligible`.** -/
-theorem HezeInRange.of_registeredEligible {pre : BeaconState preset .hegota}
-    (eligible : RegisteredValidatorsEligible pre (by decide)) : HezeInRange pre := by
-  intro r member
-  obtain ⟨v, found, -⟩ := eligible r member
-  exact (Array.getElem?_eq_some_iff.mp found).1
-
 /-- The registrations of a state that name validator `i`, in order. -/
-def regsNaming (state : BeaconState preset fork) (heze : .hegota ≤ fork) (i : ValidatorIndex) :
+def regsNaming (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) (i :
+  ValidatorIndex) :
     List ValidatorPQRegistration :=
   (state.validatorPqRegistrations heze).data.toList.filter (·.validatorIndex == i)
 
@@ -65,7 +63,7 @@ theorem filter_set_of_false {α : Type} (p : α → Bool) :
 set_option linter.unusedTactic false in
 /-- **#5852, one request.** A Heze registration request that does not name validator `i`
 leaves the validators and the registrations of `i` as they are. -/
-theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ fork}
+theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ fork ∧ fork < .pq}
     {state next : BeaconState preset fork} {request : ValidatorPQRegistrationRequest}
     {i : ValidatorIndex} (ok : processValidatorPqRegistrationRequest state heze request = .ok next)
     (other : ¬ NamesValidator state request.validatorPubkey i) :
@@ -112,7 +110,7 @@ theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ for
       · simpa using notI
 
 /-- A Heze builder registration request keeps the validators and the validator registrations. -/
-theorem processBuilderPqRegistrationRequest_keeps {heze : .hegota ≤ fork}
+theorem processBuilderPqRegistrationRequest_keeps {heze : .hegota ≤ fork ∧ fork < .pq}
     {state next : BeaconState preset fork} {request : BuilderPQRegistrationRequest}
     (ok : processBuilderPqRegistrationRequest state heze request = .ok next) :
     next.validators = state.validators ∧
@@ -145,12 +143,12 @@ theorem NamesValidator.congr {a b : BeaconState preset fork}
 
 /-- **#5852, one payload.** If no validator registration request of a payload names validator
 `i`, the payload leaves the registrations of `i` as they are. -/
-theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork}
+theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork ∧ fork < .pq}
     {state after : BeaconState preset fork} {requests : ExecutionRequests preset fork}
     {i : ValidatorIndex} (ok : processParentPqRegistrations state requests = .ok after)
-    (none : ∀ r ∈ (requests.validatorPqRegistrations heze).data,
+    (none : ∀ r ∈ (requests.validatorPqRegistrations heze.1).data,
       ¬ NamesValidator state r.validatorPubkey i) :
-    regsNaming after heze i = regsNaming state heze i := by
+    after.validators = state.validators ∧ regsNaming after heze i = regsNaming state heze i := by
   unfold processParentPqRegistrations at ok
   rw [dite_eq_left_of_eq_true (eq_true heze)] at ok
   simp only [bind, Except.bind] at ok
@@ -175,57 +173,40 @@ theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork}
     intro s r s' ⟨vals, regs⟩ step
     obtain ⟨v, g⟩ := processBuilderPqRegistrationRequest_keeps step
     exact ⟨v.trans vals, g.trans regs⟩
+  refine ⟨builderPart.1.trans validatorsPart.1, ?_⟩
   unfold regsNaming at validatorsPart ⊢
   rw [builderPart.2]
   exact validatorsPart.2
 
-/-- The Heze key of `i` reads only the registrations that name `i`. -/
-theorem hezeKeyOf_eq_regsNaming (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
-    hezeKeyOf pre i =
-      ((regsNaming pre (by decide) i).find? (!isPqConsolidation ·.pqData)).map (·.pqData) := by
-  unfold hezeKeyOf regsNaming
-  rw [List.find?_filter, List.find?_filter]
-  simp only [and_comm]
+/-- The PQ data that the upgrade reads for `i` depends on the registry and the entries naming `i`.
+-/
+theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
+    hezePqData pre i =
+      (((regsNaming pre (by decide) i).filter fun r =>
+        !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+          (pqKey r.pqData) && !isPqConsolidation r.pqData).getLast?).map (·.pqData) := by
+  unfold hezePqData regsNaming
+  rw [upgradeValidatorRegistrations_eq_filter]
+  rw [Array.toList_filter, List.filter_filter, List.filter_filter, List.filter_filter]
+  congr 3
+  funext r
+  simp only [Bool.and_comm, Bool.and_assoc]
 
-/-- **#5852 for U4.5.** A Heze payload none of whose validator registration requests names `i`
-leaves the Heze key of `i` as it is. -/
+/-- **#5852 for U4.5.** A Heze payload none of whose registration requests names `i` is neutral.
+
+It leaves the key that the upgrade gives `i` as it is. -/
 theorem hezeKeyOf_processParentPqRegistrations {state after : BeaconState preset .hegota}
     {requests : ExecutionRequests preset .hegota} {i : ValidatorIndex}
     (ok : processParentPqRegistrations state requests = .ok after)
     (none : ∀ r ∈ (requests.validatorPqRegistrations (by decide)).data,
       ¬ NamesValidator state r.validatorPubkey i) :
     hezeKeyOf after i = hezeKeyOf state i := by
-  rw [hezeKeyOf_eq_regsNaming, hezeKeyOf_eq_regsNaming,
-    processParentPqRegistrations_regsNaming ok none]
+  obtain ⟨validators, regs⟩ := processParentPqRegistrations_regsNaming ok none
+  have data : hezePqData after i = hezePqData state i := by
+    rw [hezePqData_eq_regsNaming, hezePqData_eq_regsNaming, regs, validators]
+  unfold hezeKeyOf
+  rw [data, validators]
 
-/-- **`HezeInRange` on a run from genesis.** Every Heze state that a run from the Phase 0 genesis
-reaches names only existing validators, by EthLib's `Run.registeredEligible`. -/
-theorem hezeInRange_of_run {config : Config} {checks : SignatureChecks}
-    {g : ForkedBeaconState preset} {pre : BeaconState preset .hegota}
-    (run : Run config checks g ⟨.hegota, pre⟩) (genesis : Genesis config checks g) :
-    HezeInRange pre :=
-  HezeInRange.of_registeredEligible (run.registeredEligible genesis
-    (show Base.Fork.hegota ≤ Base.Fork.hegota by decide) (show Base.Fork.hegota < Base.Fork.pq by decide))
-
-/-- **K2 from a run from genesis.** The K2 headline with its premise discharged on a Heze state
-that a run from the Phase 0 genesis reaches. -/
-theorem upgrade_depositKey_of_run {config : Config} {checks : SignatureChecks} {rc : RingConfig}
-    {g : ForkedBeaconState preset} {pre : BeaconState preset .hegota} {r : RingState preset}
-    {s₀ t s : BeaconState preset .pq} {deposit : PendingDeposit}
-    (run : Run config checks g ⟨.hegota, pre⟩) (genesis : Genesis config checks g)
-    (ok : upgradeToPqRing config rc pre = .ok r)
-    (before : KChain r.beacon s₀) (created : addValidatorPq config s₀ deposit = .ok t)
-    (after : KChain t s) :
-    ∃ index : ValidatorIndex, index.toNat = s₀.validators.data.size ∧
-      ((keyOf s index = some (depositPqData deposit) ∧
-          (regsOf s).filter (·.validatorIndex == index) = [⟨index, depositPqData deposit⟩]) ∨
-        (keyOf s index = none ∧ ∃ w, t.validators.data[index.toNat]? = some w ∧
-          w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = getCurrentEpoch s₀)) :=
-  upgrade_depositKey_of_hezeInRange ok (hezeInRange_of_run run genesis) before created after
-
-#print axioms hezeInRange_of_run
-#print axioms upgrade_depositKey_of_run
-#print axioms HezeInRange.of_registeredEligible
 #print axioms processValidatorPqRegistrationRequest_regsNaming
 #print axioms processParentPqRegistrations_regsNaming
 #print axioms hezeKeyOf_processParentPqRegistrations

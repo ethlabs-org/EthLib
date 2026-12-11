@@ -152,8 +152,6 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ∀ post : BeaconState preset .pq, post.validators.data = out →
             post.randaoMixes.elements = pre.randaoMixes.elements →
-            (post.validatorPqRegistrations (by decide)).data =
-              (pre.validatorPqRegistrations (by decide)).data →
             ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
   | _ => True
 
@@ -319,8 +317,6 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
           out.size ≤ 2 ^ 40 →
           ∀ post : BeaconState preset .pq, post.validators.data = out →
             post.randaoMixes.elements = pre.randaoMixes.elements →
-            (post.validatorPqRegistrations (by decide)).data =
-              (pre.validatorPqRegistrations (by decide)).data →
             ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
   | _ => True
 
@@ -469,8 +465,8 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
   | glamsterdam => exact draws
   | hegota =>
-    exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes registrations =>
-      draws.2 delay out outOk offset le post validators mixes registrations⟩
+    exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes =>
+      draws.2 delay out outOk offset le post validators mixes⟩
   | _ => trivial
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.
