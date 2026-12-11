@@ -58,6 +58,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.ActiveSetChange
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.BoundMono
 public import EthLib.Consensus.Proofs.DirectSafety.AprioriFork
+public import EthLib.Consensus.Proofs.DirectSafety.AttestationCalls
 public import EthLib.Consensus.Proofs.DirectSafety.BalanceSources
 public import EthLib.Consensus.Proofs.DirectSafety.CeilingFloor
 public import EthLib.Consensus.Proofs.DirectSafety.ChurnBounds
@@ -235,6 +236,7 @@ public import EthLib.Consensus.Proofs.LightClient.FullNode
 public import EthLib.Consensus.Proofs.LightClient.Sync
 public import EthLib.Consensus.Proofs.LightClient.SyncCommitteeRandomOracle
 public import EthLib.Consensus.Proofs.LightClient.Unforgeable
+public import EthLib.Consensus.Proofs.LightClient.UnforgeableDeposits
 public import EthLib.Consensus.Proofs.LightClient.Upgrade
 public import EthLib.Consensus.Proofs.LivenessBlock
 public import EthLib.Consensus.Proofs.LivenessContinuation
