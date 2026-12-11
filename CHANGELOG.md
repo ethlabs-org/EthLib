@@ -12,7 +12,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  It is a skeleton (cross-family review by GPT: accept-with-change, then a clean recheck, pq-orbit-swarm#134): `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits` and `weights`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
@@ -2220,7 +2220,7 @@ Not yet released.
 
 
 ### Changes that break callers
-- In Lean, `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) drop `early : fork < .pq` and hold at every fork (cross-family review pending, PQ-FORK "The call invariant no longer stops before PQ").
+- In Lean, `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) drop `early : fork < .pq` and hold at every fork (cross-family review by GPT: accept-with-change, then a clean recheck; PQ-FORK "The call invariant no longer stops before PQ").
   They take `pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit` and `pqFits : .pq ≤ fork → 4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64` after `beforeAltair`, and end in `(old conclusion) ∨ LegacyKeyCollision pre.legacyKeys`.
   A caller before PQ passes `fun pq => absurd pq (Nat.not_le_of_lt early)` twice and reads the old conclusion with `.resolve_right (NoLegacyKeyCollision.of_lt_pq pre early)`, or calls `Execution.confirmedRoot_covers_of_lt_pq`.
   Three of their premises are weaker, with the fields of `StepCtx` (`FastConfirmation/ConfirmedCalls.lean`) of the same names: `windowsRead` and `counts` are asked only for `anchorBlock.slot ≤ parent.slot`, and `stale` is `fork < .pq → StaleHeadVotersInWindow (e := e) limit`.
