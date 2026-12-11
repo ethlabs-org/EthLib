@@ -9,7 +9,7 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `KeySplitStake` (`Consensus/Proofs/DirectSafety/KeySplit.lean`) states the direct-safety bound with validators matched by registry position, and each of the six theorems that take `upgraded` has a companion `…_or_keySplit` that drops that premise and adds this alternative.
+- In Lean, `KeySplitStake` (`Consensus/Proofs/DirectSafety/KeySplit.lean`) states the direct-safety bound with validators matched by registry position, and each of the six theorems that take `upgraded` has a companion `…_or_keySplit` that drops that premise and adds this alternative; its collision alternative covers the legacy keys of both runs.
 
 - In Lean, `Run.sharedNextCore_eq` proves that two PQ branches read the same attesting set for the epoch after their split.
   Its corollary `Run.sharedNextCore_difference` gives zero stake in the difference of those cores.

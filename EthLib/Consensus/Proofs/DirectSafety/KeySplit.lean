@@ -184,7 +184,7 @@ noncomputable def keySplitKeys {g x a b : ForkedBeaconState preset}
 
 A position of `x` keeps its key along a run that does not reach PQ.
 
-So the stake form then holds for slashable evidence alone. -/
+So the split term of the stake form is then zero. -/
 theorem keySplitKeys_eq_empty_of_lt_pq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (earlyA : a.fork < .pq) (earlyB : b.fork < .pq) :

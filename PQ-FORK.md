@@ -687,8 +687,8 @@ They are internal-grade, and no public theorem states a safety result under `key
 ### Stake-form companions for branches that split before PQ (r1171 b)
 
 **Status: cross-family review pending.** This entry cannot land until that review is clean.
-The form departs from the sketch of r1171(b) in five points, and one condition on the drift by position also needs a ruling.
-These six points are marked **(form)** below, and the integrator has not ruled on them.
+The form departs from the sketch of r1171(b) in four points, and one condition on the drift by position also needs a ruling.
+These points, and the combined bound that r1171(b) allows, are marked **(form)** below, and the integrator has not ruled on them.
 
 This entry adds theorems and changes no statement.
 The six theorems of the entry above keep their statements and their premise `upgraded`, and `Safety.lean` and `Signatures.lean` are unchanged.
@@ -723,7 +723,14 @@ The upgrade keeps every registry position, so `derivedPositionDrift` matches by 
 A validator that stays an FFG voter with the same effective balance across the upgrade then costs no drift.
 A validator of `x` that is outside the core after the upgrade is charged as lost, so this drift is still an observed quantity, not a bound in closed form.
 **(form)** From PQ the FFG voters are the core only, so `positionLoss` charges each reference position of `x` outside the core of a tail at its full balance, and `KeySplitStake` holds from the drift by position alone once those positions hold a quarter of the reference stake.
-A reference restricted to the positions that stay in the core, in the pattern of `stateDriftOn`, would remove this condition; this entry does not restrict it.
+With mainnet constants the condition holds wherever a split can enter.
+The upgrade core has at most `CORE_SIZE` = 6144 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so it carries at most 12,582,912 ETH of the reference stake `R`.
+The right side of `KeySplitStake` is then at least 4 · (R − 12,582,912 ETH), which reaches `R` once `R` reaches 2^24 ETH, about 16.8M ETH.
+A position enters `keySplitKeys` only when one of its two votes came after the upgrade of a tail, so a state after that upgrade lies in the drift window.
+At a later PQ state the current and the previous core give up to 12,288 positions, and the threshold is 2^25 ETH, about 33.5M ETH, which the mainnet stake reaches today.
+So on mainnet `KeySplitStake` follows from the drift alone, and the alternative carries information only when the upgrade core holds more than three quarters of the reference stake, as in the small-registry example below.
+A reference restricted to the positions that stay in the core, in the pattern of `stateDriftOn`, might remove this condition; it is not tried here.
+Whether to restrict the reference or to accept this form is open for the integrator.
 
 **The companions.**
 Each concludes the alternatives of its theorem, then the collision alternative, then `KeySplitStake`:
@@ -751,6 +758,9 @@ Where it fails, one of two new theorems gives `KeySplitStake`; they take no hypo
 
 In the split case the one-third and the signed companions give the same `KeySplitStake`, with its drift and for the votes that the runs accepted.
 A form by position with no drift, or for signed votes, is not proved here.
+In the split case the `_third` and `_signed_third` companions keep the premises `stableA` and `stableB` of their theorems.
+`StableKeys x u` fails at any state `u` after an upgrade, since the upgrade rewrites every key.
+So these two give `KeySplitStake` only when the whole drift window lies before both upgrades, where no quorum vote is split.
 
 **What a key in `keySplitKeys` shows.**
 It is no evidence of a fault of the protocol, but of a key split that Heze allows.
@@ -761,10 +771,11 @@ The upgrade leaves that pair unslashable as well, and no premise of the theorems
 
 **Controls.**
 `keySplitKeys_eq_empty_of_lt_pq` proves that `keySplitKeys` is empty when both runs end before PQ: a position of `x` keeps its key along a run that does not reach PQ.
-So before PQ the stake form holds for slashable evidence alone.
+So before PQ the split term of `KeySplitStake` is zero; the positions slashed on a tail and the drift by position stay in the bound.
+The control covers only the case where `upgraded` holds vacuously, so it does not exercise the split branch.
 The two general theorems and the six companions depend on `propext`, `Classical.choice` and `Quot.sound` only.
 
-**Example.**
+**Example, a small registry.**
 Take four validators of 32 ETH at `x`, in Heze, so the reference stake is 128 ETH.
 Validators 0, 1 and 2 register one XMSS key on branch A and another on branch B, and validator 3 registers the same key on both.
 Both branches upgrade, all four validators stay FFG voters with 32 ETH, and validators 0, 1 and 2 finalize conflicting checkpoints, each with 96 of 128 ETH.
