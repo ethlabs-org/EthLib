@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `CheckpointHeadWeightCeiling.of_stakeCeiling` (`Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeads.lean`) derives `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `supply`.
+  **Statement change:** from PQ, `Store.HeadWeightAtMost` counts an equivocator only when it is a voter of fork choice of the state, as PQ `is_head_weak` does; before PQ it is unchanged.
+  The earlier form also bounded known equivocators outside the core, which no premise bounds; PQ-FORK "`CheckpointHeadWeightCeiling` follows from the stake ceiling from PQ" gives the old and new forms.
+  `Store.headWeightAtMost_of_activeStake_le` (`Consensus/Proofs/ForkChoice/HeadTotality.lean`) is new.
+
 - In Lean, `runCoreOpeningWithin_of_run`, `runCoreChurnWithin_of_run` and `runCoreDepartedWithin_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreReserves.lean`) produce three of the PQ run reserves of `MemberObligations` for a source that a run from genesis reaches.
   The bounds are `MAX_EFFECTIVE_BALANCE_PQ` for the opening `core_entry_balance`, `coreEntryChurnCap` for the core entry churn from PQ, and `CORE_SIZE * MAX_EFFECTIVE_BALANCE_PQ` for the departed core stake.
   `Run.coreEntryWithin` shows that a run from genesis keeps `core_entry_balance` at most `MAX_EFFECTIVE_BALANCE_PQ`.

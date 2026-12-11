@@ -655,16 +655,21 @@ private theorem tiebreaker_exists_of_gloas {anchorState : BeaconState preset for
 /-! ## The weak-head test -/
 
 variable (store) in
-/-- Every set of validators active in a state or known to equivocate weighs at most a cap there.
+/-- Every set of validators that the weak-head test can add weighs at most a cap in a state.
 
-The store says which validators are known to equivocate.
+Each member is active in the state, or known to the store to equivocate.
 
 The weak-head test adds such weights: the votes for a block and the equivocators of its committees.
+
+From PQ an equivocator counts only if it is a voter of fork choice of the state.
+
+PQ `is_head_weak` at f7dcb5cba (pq/fork-choice.md:401–409) adds only those.
 -/
 def HeadWeightAtMost (cap : ℕ) (state : BeaconState preset fork) : Prop :=
   ∀ T : Finset ValidatorIndex, (∀ v ∈ T,
       v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ∨
-        v ∈ store.equivocatingIndices) →
+        (v ∈ store.equivocatingIndices ∧
+          ∀ pq : .pq ≤ fork, ∃ voters, getForkChoiceIndices state pq = .ok voters ∧ v ∈ voters)) →
     stake (fun v => balanceAt state v.toNat) T ≤ cap
 
 variable (store) in
@@ -689,6 +694,40 @@ theorem headWeightAtMost_of_effectiveBalanceSum_le {cap : ℕ} {state : BeaconSt
   refine Finset.sum_le_sum_of_ne_zero fun n _ nonzero => Finset.mem_range.mpr ?_
   refine Nat.lt_of_not_le fun outside => nonzero ?_
   simp [balanceAt, Array.getElem?_eq_none outside]
+
+/-- From PQ each voter of fork choice is active in the current epoch.
+
+The voters are the current core (`b9cc5af44`), a part of the current attesting set. -/
+private theorem mem_active_of_getForkChoiceIndices {state : BeaconState preset fork}
+    {pq : .pq ≤ fork} {voters : List ValidatorIndex}
+    (read : getForkChoiceIndices state pq = .ok voters) {v : ValidatorIndex} (member : v ∈ voters) :
+    v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
+  cases setOk : getAttestingSet state pq (getCurrentEpoch state) with
+  | error e => simp [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind] at read
+  | ok current =>
+    have same : current.core.data.toList = voters := by
+      simpa [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind, pure, Except.pure]
+        using read
+    rw [← same] at member
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk, AttestingSet.members]
+    exact List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member))
+
+variable (store) in
+/-- From PQ a cap on the active stake of a state caps each weight of the weak-head test.
+
+Each equivocator that the test counts is a voter of fork choice, and so active. -/
+theorem headWeightAtMost_of_activeStake_le (pq : .pq ≤ fork) {cap : ℕ}
+    {state : BeaconState preset fork}
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ cap) :
+    store.HeadWeightAtMost cap state := by
+  intro T members
+  refine le_trans (stake_mono ?_) bounded
+  intro v member
+  rcases members v member with active | ⟨-, voter⟩
+  · exact active
+  · obtain ⟨voters, read, mem⟩ := voter pq
+    exact List.mem_toFinset.mpr (mem_active_of_getForkChoiceIndices read mem)
 
 /-- Effective balances that sum to at most a cap bound the unslashed members of the next set.
 
@@ -757,16 +796,8 @@ theorem proposerScore_of_active_bound {scoreConfig : Config} {cap : ℕ}
   apply computeProposerScore_exists_of_pq pq fits positive within coreOk
   refine le_trans (stake_mono ?_) bounded
   intro v member
-  cases setOk : getAttestingSet state pq (getCurrentEpoch state) with
-  | error e => simp [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind] at coreOk
-  | ok current =>
-    have same : current.core.data.toList = core := by
-      simpa [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind, pure, Except.pure]
-        using coreOk
-    rw [← same] at member
-    exact List.mem_toFinset.mpr (by
-      simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk, AttestingSet.members]
-      exact List.mem_mergeSort.mpr (List.mem_append.mpr (.inl (List.mem_toFinset.mp member))))
+  exact List.mem_toFinset.mpr
+    (mem_active_of_getForkChoiceIndices coreOk (List.mem_toFinset.mp member))
 
 /-- The weak-head test of a held block can be computed. -/
 private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
@@ -796,7 +827,7 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     -- From PQ the supporters of each held node are active in its epoch.
     {balances : List (ValidatorIndex × Gwei)}
     (balancesOk : forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- Take an equivocator active in a held block's state, at its epoch.
     --
@@ -897,7 +928,16 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     rcases Finset.mem_union.mp member with supporter | equivocator
     · left
       exact List.mem_toFinset.mpr (mem_active_of_supporter within supporter)
-    · exact .inr (List.elem_iff.mp (List.mem_filter.mp (List.mem_toFinset.mp equivocator)).2)
+    · -- From PQ the test counted it only as a voter of fork choice.
+      have filtered := List.mem_filter.mp (List.mem_toFinset.mp equivocator)
+      refine .inr ⟨List.elem_iff.mp filtered.2, fun pq => ?_⟩
+      have voter := (List.mem_filter.mp filtered.1).2
+      cases read : getForkChoiceIndices state pq with
+      | error err => simp [pq, read, bind, Except.bind] at votersOk
+      | ok indices =>
+        simp only [pq, ↓reduceDIte, read, bind, Except.bind, Except.ok.injEq] at votersOk
+        rw [← votersOk] at voter
+        exact ⟨indices, rfl, by simpa using voter⟩
   exact ⟨_, isHeadWeak_ok_iff.mpr ⟨state, threshold, headState, block, votes, voters, committees,
     justifiedFound, thresholdOk, headFound, found, votesOk, votersOk, mapped, known,
     Nat.lt_of_le_of_lt sumLe (by omega), rfl⟩⟩
@@ -925,7 +965,7 @@ private theorem shouldApplyProposerBoost_exists {anchorState : BeaconState prese
     (anchorHeld : AttestingSetHeld anchorState (computeEpochAtSlot preset anchorBlock.slot))
     {balances : List (ValidatorIndex × Gwei)}
     (balancesOk : forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     (registered : ActiveEquivocatorsRegistered store state) :
     ∃ apply, store.shouldApplyProposerBoost config gloas = .ok apply := by
@@ -1007,7 +1047,7 @@ theorem getWeight_exists_of_gloas {anchorState : BeaconState preset fork}
     --
     -- From PQ the supporters of each held node are active in its epoch.
     (balancesOk : ∃ balances, forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
     (registered : ActiveEquivocatorsRegistered store state) {node : ForkChoiceNode}
@@ -1090,7 +1130,7 @@ theorem getHead_exists_of_gloas (gloas : .glamsterdam ≤ fork)
     --
     -- From PQ the supporters of each held node are active in its epoch.
     (balancesOk : ∃ balances, forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- Take an equivocator active in a held block's state, at its epoch.
     --

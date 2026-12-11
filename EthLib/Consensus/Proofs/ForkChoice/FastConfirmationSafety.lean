@@ -257,9 +257,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     -- An assumption on the run: honest checkpoint states hold at most this active stake.
     --
     -- No theorem derives it from PQ.
+    --
+    -- From PQ it also bounds each weight of the weak-head test.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -335,7 +335,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
-      (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
+      (fun _ => room) (fun _ => weights) (fun _ => .of_stakeCeiling pq ceiling)
+      (fun _ => ringWindow)
       (fun _ => windowsRead) callerWindows (fun _ => voterTotals) (fun _ => counts)
       admitted half long maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
@@ -430,9 +431,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     -- An assumption on the run: honest checkpoint states hold at most this active stake.
     --
     -- No theorem derives it from PQ.
+    --
+    -- From PQ it also bounds each weight of the weak-head test.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : Config.mainnet.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -504,7 +505,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted votes prompt
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
-    Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed ceiling supply
+    Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed ceiling
     scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
@@ -584,9 +585,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     -- An assumption on the run: honest checkpoint states hold at most this active stake.
     --
     -- No theorem derives it from PQ.
+    --
+    -- From PQ it also bounds each weight of the weak-head test.
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -658,7 +659,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted votes prompt
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
-    Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed ceiling supply
+    Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed ceiling
     scoreFits enough terminal pinned byzantine included windowsRead callerWindows voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk

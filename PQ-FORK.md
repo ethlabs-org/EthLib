@@ -161,7 +161,7 @@ The premises that were gated on a fork are stated without the gate.
 | `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
 | `counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot → NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window, for the same parents | open | L4 |
 | `voterTotals : CheckpointVoterTotalsRead (e := e) limit` | each honest store reads the fork-choice voters of its justified state, and their total | open | L5 |
-| `supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit` | honest justified states bound each weight of the weak-head test | open | L6 |
+| ~~`supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit`~~ | honest justified states bound each weight of the weak-head test | no longer a premise: [follows from `ceiling`](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq) by `CheckpointHeadWeightCeiling.of_stakeCeiling` | L6 |
 | `ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit` | honest checkpoint states hold at most `2 * 10 ^ 17` Gwei of active stake | open: `CheckpointStakeCeiling.of_depositBudget` holds before PQ only | L7 |
 | `pqFits` | four attesting sets at the PQ cap fit a Gwei value | proved on both presets (`windowVoterStakeFits_mainnet`, `_minimal`) | L1 |
 | `ringWindow : RingWindow preset` | the ring window of the preset | proved on both presets (`RingWindow.mainnet`, `RingWindow.minimal`) | |
@@ -181,6 +181,33 @@ The conclusion is `(the conclusion before Gloas) ∨ LegacyKeyCollision pre.lega
 
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits` and `weights`.
 Their other preset and configuration facts stay premises, as in the theorem before Gloas.
+
+### `CheckpointHeadWeightCeiling` follows from the stake ceiling from PQ
+
+From PQ, `HeadWeightAtMost` counts an equivocator only when it is a voter of fork choice of the state, as PQ `is_head_weak` does.
+Then `CheckpointHeadWeightCeiling.of_stakeCeiling` (`FastConfirmation/HonestHeads.lean`) derives the premise from `ceiling`, so the PQ headline and its two corollaries no longer take `supply`.
+Their conclusions are unchanged, and `ceiling` stays a premise (leaf L7).
+
+- **Statement change:** `Store.HeadWeightAtMost` (`ForkChoice/HeadTotality.lean`).
+  - Old: `∀ T, (∀ v ∈ T, v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ∨ v ∈ store.equivocatingIndices) → stake (balanceAt state) T ≤ cap`.
+  - New: the equivocator arm is `v ∈ store.equivocatingIndices ∧ ∀ pq : .pq ≤ fork, ∃ voters, getForkChoiceIndices state pq = .ok voters ∧ v ∈ voters`; the active arm and the conclusion are unchanged.
+  - Before PQ the new conjunct is vacuous, so the predicate is equivalent to the old one.
+  - Why: PQ `is_head_weak` at f7dcb5cba (pq/fork-choice.md:401–409) adds an equivocator's effective balance only `if index in store.equivocating_indices and index in voters`, with `voters = get_fork_choice_indices(justified_state)`.
+    The old arm bounded a sum that the spec never computes, and no premise bounds it from PQ.
+    From PQ an attester slashing checks only the XMSS signatures against registered keys, so it can make any registered validator a known equivocator.
+    On mainnet, 24,415 validators at `MAX_EFFECTIVE_BALANCE_PQ` (8,192 ETH) weigh about 2.00008·10^17 Gwei, above the cap of `2 * 10 ^ 17`; only the supply of ether, which the model does not bound, rules that out.
+    That is a counterexample in principle, not a checked one.
+- **Readers whose statement changes:** each reader takes the predicate or `CheckpointHeadWeightCeiling` as a premise, with the same text and, from PQ, a weaker meaning.
+  They are `CheckpointHeadWeightCeiling`, `Store.getWeight_exists_of_gloas`, `Store.getHead_exists_of_gloas`, `forkChoiceResponse_exists_ok_of_gloas`, `Execution.honestHeadsExist_or_evidence_of_gloas`, and the readers of `supply` in HonestHeads, HistoricalCoverage, ConfirmedCalls and ConfirmedCallStep.
+  `Store.headWeightAtMost_of_effectiveBalanceSum_le` keeps its proof.
+  `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` drop `supply`.
+  The theorem before Gloas, `Execution.confirmedWalk_end_on_honest_heads`, keeps its statement.
+- **The executable already applies the filter.** From PQ, `Store.isHeadWeak` (`ForkChoice/Head.lean`) adds an equivocator only when `voters.all (·.contains validator)`, with `voters` read by `getForkChoiceIndices`.
+  So no executable change is needed.
+  The private `isHeadWeak_exists` proves the narrowed arm from that filter.
+- **The proof.** From PQ, `getForkChoiceIndices` returns the current core, a part of the current attesting set, so each voter is in `getActiveValidatorIndices state (getCurrentEpoch state)`.
+  So both arms of a set that the predicate admits are active.
+  `Store.headWeightAtMost_of_activeStake_le` gives the predicate from the active stake by `stake_mono`, and `CheckpointStakeCeiling` bounds that stake at the justified checkpoint.
 
 ### OPEN: `QuorumDriftWithin` has no producer from PQ
 
@@ -1964,7 +1991,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)) | open; leaves L2 to L8 and L11 of the fast confirmation plan | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)). `CheckpointHeadWeightCeiling` follows from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)) | open; leaves L2 to L5, L7, L8 and L11 of the fast confirmation plan | cross-family review pending |
 | **`CallerEpochWindowsRead`: open, on the fast-confirmation headline** (`StepCtx.callerWindows`, r952, r970) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, successful slot reads and full-epoch shuffle coverage are separate obligations ([entry](#proofs-that-the-ring-breaks)). | r970 |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | r987 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | 9762 ACCEPT-WITH-CHANGE; r972 §2 cross-family review pending (r890) |
