@@ -9,9 +9,10 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `PqEpochSupplyOpenAt.counterexample_mainnet` (`Consensus/Proofs/Transition/Totality/ChainHolds.lean`) shows that the open PQ run supply bound does not follow from the facts of a run.
-  On the mainnet chain at the `pqMainnet` step, a cached PQ epoch end whose previous attesting set holds the full registry of 20,971,520 candidates, with the whole active stake of 10^12 Gwei in one validator and nobody participating, forces every witness of `PqEpochSupplyInputs` past what its arithmetic can pay: both issuance bounds pass the epoch's allowance of `24,296,004,096 + 10,891,518,894,144` Gwei and only grow with each witness.
-  The numbers are constructed values, not a reached witness; `PqEpochsOpen` keeps the `fits` conjunct, and PQ-FORK records the counterexample in the row of the open PQ run supply bound.
+- In Lean, `PqEpochSupplyOpenAt.counterexample_mainnet` (`Consensus/Proofs/Transition/Totality/ChainHolds.lean`) checks an arithmetic obstruction for the open PQ run supply bound.
+  It takes three numerical bounds — a previous attesting set of 20,971,520 candidates at the registry load of the mainnet chain, a base reward of `64 · 10^6` Gwei for a validator that holds the whole active stake of 10^12 Gwei, and 10,240 seats over the `min 2048` orbit — leaves `slack` unbounded, and shows that every witness with at least those bounds exceeds the epoch's allowance of `24,296,004,096 + 10,891,518,894,144` Gwei, with both issuance bounds only growing.
+  The check runs on the numbers alone: neither a state that satisfies the facts of a chain nor reachability from genesis is shown, and derivability from all chain-shape facts stays open.
+  PQ-FORK records the obstruction in the row of the open PQ run supply bound.
 
 - In Lean, `computeCoreIndicesFrom_eq_updateCore` (`Consensus/Proofs/CoreUpdateEquivalence.lean`) shows that the core update of ring `pq-orbit` `4f23e3e64` keeps the same `core_entry_balance` and a core with the same members as the earlier entry loop `updateCore`, when the previous core has at most `CORE_SIZE` members, the stored sets repeat none and `CORE_SIZE` is not 0.
   `Run.attestingSetsNodup_of_lt` shows that the sets repeat no member on every run from before PQ.

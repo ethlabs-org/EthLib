@@ -1843,21 +1843,29 @@ def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     ∀ cached, processSlot reached.state = .ok cached → ∀ pq : .pq ≤ reached.fork,
       PqEpochOpenAt config checks start step budget epochs cached pq
 
-/-- The open PQ run supply bound does not follow from the facts of a run alone.
+/-- A checked arithmetic obstruction for the open PQ run supply bound.
 
-A mainnet cached PQ epoch end at the `pqMainnet` step can carry 20,971,520 candidates.
+The theorem fixes three numerical bounds and lets every witness exceed them.
 
-The whole active stake of 10^12 Gwei sits in one validator, and nobody participates.
+The first bound is a previous set of 20,971,520 candidates, the registry at the chain's load bound.
 
-The statement fixes only what the open inputs force, and lets both issuance bounds grow.
+The second is the base reward of a validator that holds the whole active stake of 10^12 Gwei.
 
-Every witness fails the arithmetic of `PqIssuanceFits`.
+That reward is `64 * 10^6` Gwei: 1000 increments at the rate of the 10^12 Gwei curve.
 
-So `PqEpochsOpen` keeps the `fits` conjunct of the open inputs.
+The third is the set's seats, 10,240 times the `min 2048` orbit.
 
-The numbers are constructed values, not a reached witness.
+Nothing bounds `slack` from below.
 
-The state behind them meets the shape facts of a chain, and a derivation may use nothing else. -/
+Every witness with at least those bounds fails the arithmetic of `PqIssuanceFits`.
+
+Both issuance bounds only grow with each witness.
+
+The theorem does not show that a state of a chain meets the three bounds.
+
+Derivability of `PqEpochSupplyOpenAt` from the facts of a chain stays open.
+
+So does reachability of the numbers from genesis. -/
 theorem PqEpochSupplyOpenAt.counterexample_mainnet :
     ∀ count bound scale slack : Nat,
       20971520 ≤ count →
@@ -1868,7 +1876,7 @@ theorem PqEpochSupplyOpenAt.counterexample_mainnet :
             (orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12)) >
         Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) + 10891518894144 := by
   intro count bound scale slack countLe boundLe scaleLe
-  -- The candidates fill the chain's registry, at the load bound that the chain keeps.
+  -- The first bound stands for a previous set at the registry load that the chain keeps.
   have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
   have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
   have root : (10 ^ 12 : Nat).sqrt = 10 ^ 6 :=
@@ -1877,7 +1885,7 @@ theorem PqEpochSupplyOpenAt.counterexample_mainnet :
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have maxBudget : max (10 ^ 9 : Nat) (2 ^ 57) = 2 ^ 57 := by
     decide
-  -- Zero slack is the smallest, since nobody participates.
+  -- No hypothesis bounds the slack, so zero is its smallest value.
   have ordLe : 56000112 ≤ Preset.mainnet.pqSlackIssuance (10 ^ 12) slack := by
     unfold Preset.pqSlackIssuance
     rw [increment, factor, root]
