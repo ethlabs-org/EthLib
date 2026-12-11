@@ -23,7 +23,7 @@ So at each later state of the epoch, the balance is at most the effective balanc
 
 They are the upward band and what the blocks since the first state raised it by.
 
-From PQ a block raises a balance only in these writes of spec [dd4341ea7]:
+From PQ a block raises a balance only in these writes of spec dd4341ea7:
 
 - `process_attestation` pays the proposer of the slot (gloas/beacon-chain.md:2474).
 - `slash_validator` pays the proposer and the whistleblower (gloas/beacon-chain.md:1570–1576).
@@ -32,8 +32,6 @@ From PQ a block raises a balance only in these writes of spec [dd4341ea7]:
 - PQ `process_block` runs no sync aggregate (_features/pq/beacon-chain.md:2007–2025).
 
 Every other write of a block lowers a balance or keeps it.
-
-[dd4341ea7]: https://github.com/ethlabs-org/consensus-specs/tree/dd4341ea717ab5ec208bd69ca220f9208b1080a1/specs
 -/
 
 @[expose] public section

@@ -2267,6 +2267,8 @@ Not yet released.
   A caller with a held read converts with `getCheckpointState_of_lt_pq` before PQ, or with the new `Store.Reachable.getCheckpointState_justified` and `call_observed_getCheckpointState` from an anchor at or after `PQ_FORK_EPOCH`.
 - In Lean, `Execution.isAncestor_getHead_of_duty_epoch` (`FastConfirmation/DutySupport.lean`), `ancestor_head_of_window_margin` (`FastConfirmation/HistoricalTransport.lean`) and `forkChoiceResponse_exists_ok_of_gloas` (`BeaconApi/DebugReachable.lean`) take `anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState`, which `Run.pqForkEpoch_le` proves for an anchor reached from genesis.
   The fast confirmation headline and the skeleton's read premises are unchanged.
+- In Lean, `attestingSetFits_mainnet` and `attestingSetFits_minimal` move from `Consensus/AttestingSets.lean` to `Consensus/Proofs/AttestingSetUpdate.lean`, with their names and statements unchanged, since a specification module holds no theorem.
+  A caller that imports only `EthLib.Consensus.AttestingSets` now imports `EthLib.Consensus.Proofs.AttestingSetUpdate` too.
 - In Lean, `pinReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinCoreReserve`, which is `0` before PQ (`pinReserve_of_lt_pq`).
   From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
   On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.

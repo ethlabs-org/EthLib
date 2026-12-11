@@ -419,10 +419,7 @@ structure SignatureChecks where
   By default it rejects every signature, so checks that omit it accept no PQ signature. -/
   xmssVerify : XMSSPubkey → Vector UInt8 36 → XMSSSignature → Bool := fun _ _ _ => false
 
-/-- PQ [`xmss_verify`][spec] checks a signature at the leaf that it carries, whatever that leaf is.
-
-[spec]: https://github.com/ethlabs-org/consensus-specs/blob/f7f5bf9973d8ff7c9474573d3bf4d8e84238cd39/specs/_features/pq/beacon-chain.md#new-xmss_verify
--/
+/-- PQ `xmss_verify` checks a signature at the leaf that it carries, whatever that leaf is. -/
 def leanXmssVerify (pubkey : XMSSPubkey) (message : Vector UInt8 36)
     (signature : XMSSSignature) : Bool :=
   match Cryptography.Xmss.SingleTree.decodePublicKey (packBytes pubkey),
