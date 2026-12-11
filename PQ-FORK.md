@@ -4102,6 +4102,7 @@ Statement changes (**cross-family (GPT) review pending**):
 
 `ATTESTATION_SUBNET_COUNT_PQ` (1) is in the configs of the spec at `7122a2a9d`, and Lean does not read it: `computeSubscribedSubnets` and `computeSubnetForAttestation` hard-code 1 for it (`Gossip/Topics.lean:189`, `:238`).
 It stays implicit as 1, and this change adds no `Config` field for it.
+
 ### PQ sizes the mainnet payload committee at 32
 
 Ring spec `50b6e6f2f` sets `PTC_SIZE_PQ` to 32 on mainnet (it was 128), and keeps 8 on minimal.
