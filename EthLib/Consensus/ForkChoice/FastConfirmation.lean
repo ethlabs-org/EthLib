@@ -516,27 +516,16 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   -- Let `S` be the estimate of the votes for the target.
   let ffgSupportForCheckpoint ← store.getCurrentTargetScore config head
   -- Let `W` be the weight of the committees of slots `e * SLOTS_PER_EPOCH` to `t - 1`.
+  --
+  -- From PQ it is the weight of their current core members, as at pq-orbit [1a11b371e].
+  --
+  -- At slot 0 the last slot `t - 1` fails, and a window without core stake weighs the increment.
+  --
+  -- [1a11b371e]: https://github.com/ethlabs-org/consensus-specs/blob/1a11b371e/specs/_features/pq/fork-choice.md#modified-compute_honest_ffg_support_for_current_target
   let epochStart ← (computeStartSlotAtEpoch preset currentEpoch).mapError .arith
-  -- Ring PQ counts each earlier committee member once, and only if in the current core.
-  let (ffgWeightTillNow, adversarial) ← (if pq : .pq ≤ fork then do
-    let core ← (getAttestingSet balanceSource pq currentEpoch).mapError .accessor
-    let participants ← if epochStart < currentSlot then
-      store.getCommitteesBetweenSlots config head epochStart (currentSlot - 1)
-      else pure ∅
-    let counted := participants.toList.filter (core.core.data.contains ·)
-    let weight ← sumGwei counted fun i => return (← validatorAt balanceSource i).effectiveBalance
-    pure (weight, do
-      let equivocationScore ← sumGwei (counted.filter (· ∈ store.equivocatingIndices)) fun i =>
-        return (← validatorAt balanceSource i).effectiveBalance
-      let adversarial ← (mulChecked (weight / 100) config.CONFIRMATION_BYZANTINE_THRESHOLD)
-        |>.mapError .arith
-      return saturatingSub adversarial equivocationScore)
-  else do
-    let lastSlot ← (subChecked currentSlot 1).mapError .arith
-    let weight ←
-      store.computeCommitteeWeightBetweenSlots config head balanceSource epochStart lastSlot
-    pure (weight, store.computeAdversarialWeight config head balanceSource epochStart lastSlot)
-    : Except ForkChoiceError (Gwei × Except ForkChoiceError Gwei))
+  let lastSlot ← (subChecked currentSlot 1).mapError .arith
+  let ffgWeightTillNow ←
+    store.computeCommitteeWeightBetweenSlots config head balanceSource epochStart lastSlot
   -- Let `β` be `CONFIRMATION_BYZANTINE_THRESHOLD`.
   --
   -- The honest share of the slots to come is `floor((T - W) / 100) * (100 - β)`.
@@ -544,8 +533,9 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   let honestShare ← (subChecked 100 config.CONFIRMATION_BYZANTINE_THRESHOLD).mapError .arith
   let remainingHonestFfgWeight ←
     (mulChecked (remainingFfgWeight / 100) honestShare).mapError .arith
-  -- Read adversarial weight after checking the remaining honest weight.
-  let adversarialWeight ← adversarial
+  -- Let `A` be the adversarial weight of the same slots.
+  let adversarialWeight ←
+    store.computeAdversarialWeight config head balanceSource epochStart lastSlot
   -- The votes so far less the adversary, `S - A` or 0 when `A` is larger.
   let minHonestFfgSupport := saturatingSub ffgSupportForCheckpoint adversarialWeight
   -- The sum of the two.

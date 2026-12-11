@@ -84,27 +84,28 @@ theorem quorum_of_count {u : ValidatorIndex} {n margin : ℕ}
   simp only [Store.computeHonestFfgSupportForCurrentTarget, bind_ok_iff, mapError_ok_iff]
     at supportRead
   obtain ⟨slot, slotOk, readState, stateRead, total, totalOk, score, scoreOk, first, firstOk,
-    ⟨weight, adversarial⟩, pairOk, rest⟩ := supportRead
+    last, lastOk, weight, weightOk, rest⟩ := supportRead
   have stateEq := Except.ok.inj (stateRead.symm.trans stateOk)
   subst readState
   have targetScore := scoreOk
   unfold Store.getCurrentTargetScore at targetScore
   obtain ⟨target, targetOk, _⟩ := bind_ok_iff.mp targetScore
   obtain ⟨_, _, _, _, _, _, adversary, adversaryOk, _⟩ := rest
+  -- The adversarial weight reads the committees from the epoch start to `t - 1`.
+  obtain ⟨_, _, _, _, _, equivocationOk, _⟩ := Store.computeAdversarialWeight_steps adversaryOk
+  obtain ⟨committees, committeesOk, _⟩ := bind_ok_iff.mp equivocationOk
   have window : ∃ participants,
       pastFfgParticipants ((e.world n).state u) config head first slot = .ok participants := by
     by_cases pq : .pq ≤ fork
     · by_cases started : first < slot
-      · simp only [pq, ↓reduceDIte, started, ↓reduceIte, bind_ok_iff] at pairOk
-        obtain ⟨_, _, participants, window, _⟩ := pairOk
-        exact ⟨participants, by simpa [pastFfgParticipants, pq, started] using window⟩
+      · have same : last = slot - 1 := UInt64.toNat_inj.mp (by
+          rw [(subChecked_ok_iff.mp lastOk).2,
+            UInt64.toNat_sub_of_le _ _ (subChecked_ok_iff.mp lastOk).1])
+        exact ⟨committees, by simpa [pastFfgParticipants, pq, started, same] using committeesOk⟩
       · exact ⟨∅, by simp [pastFfgParticipants, pq, started, pure, Except.pure]⟩
-    · simp only [pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-        Prod.mk.injEq] at pairOk
-      obtain ⟨last, lastOk, _, _, _, rfl⟩ := pairOk
-      obtain ⟨_, _, _, _, _, equivocationOk, _⟩ := Store.computeAdversarialWeight_steps adversaryOk
-      obtain ⟨participants, participantsOk, _⟩ := bind_ok_iff.mp equivocationOk
-      exact ⟨participants, by simpa [pastFfgParticipants, pq, lastOk, bind, Except.bind] using participantsOk⟩
+    · exact ⟨committees, by
+        simpa [pastFfgParticipants, pq, lastOk, bind, Except.bind, Except.mapError]
+          using committeesOk⟩
   obtain ⟨participants, participantsOk⟩ := window
   have epochOk : ((e.world n).state u).getCurrentStoreEpoch config =
       .ok (computeEpochAtSlot preset slot) := by
