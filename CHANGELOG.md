@@ -2243,6 +2243,9 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
+  A block keeps every validator later without reading the attesting sets, and a slot inside one epoch changes no validator, so the withdrawn-kept projection of the credit tally needs neither premise. The tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep both premises.
+  `livesStep_processBlock`, formerly private to `RegistryKept.lean`, is public in `BranchLedger.lean` and carries the block's registry lifecycle and slashed keys next to its later registries.
 - In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
   Its headroom reads `MAX_EFFECTIVE_BALANCE_PQ`.
   Its gain adds `coreJoining`, the core(E+1) balance less the core(E) balance at the call's state.
