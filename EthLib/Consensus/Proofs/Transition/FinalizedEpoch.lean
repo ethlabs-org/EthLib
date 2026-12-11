@@ -65,7 +65,7 @@ theorem UpgradesPass.invariant {forked reached : ForkedBeaconState preset}
 
 The slot ends a run of slots from a state with the invariant of the transition.
 
-So the first slot of the finalized epoch fits in 64 bits, as the upgrade to PQ needs. -/
+At the upgrade to PQ, the first part is the premise that the finalized epoch is not ahead. -/
 theorem finalized_le_currentEpoch_of_upgradesPass {steps : Nat}
     {forked reached upgrading : ForkedBeaconState preset}
     {advanced : BeaconState preset reached.fork}

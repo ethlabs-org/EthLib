@@ -21,7 +21,7 @@ The law compares only the already fixed core; later updates, including branch-sp
 
 ## The finalized epoch stays at most the current epoch on runs
 
-Before this, EthLib had the bound only for stores (`Store.finalized_le_currentJustified` and the anchor cases); now each state that a run reaches has its finalized epoch at most its current epoch (`Run.finalized_le_currentEpoch`, [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233)).
+Before this, EthLib had the bound only inside proofs (`PinDrift.Internal.finalized_le_current` for the FCR pin setting, and inline derivations); now it holds for each state that a run reaches (`Run.finalized_le_currentEpoch`, [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233)).
 The proof needs no new induction: the transition invariant already orders the finalized, previous justified and current justified epochs, and keeps the current justified epoch at most the previous epoch.
 `Run.invariant` carries that invariant along every step of a run, and the upgrade frame carries it through each upgrade, the upgrade to PQ included.
 
@@ -35,7 +35,7 @@ The proof needs no new induction: the transition invariant already orders the fi
 | `finalized_le_currentEpoch_of_upgradesPass` | none → both bounds at each state that an upgrade of a run's slot reads | The three lemmas above. |
 
 A run that starts from an arbitrary state needs the invariant there, as the other run invariants do.
-The last lemma reads the state that the upgrade to PQ reads with the quantifier of `PqUpgradesDrawEnd`, so it is the producer of the finalized-slot premise of the upgrade once [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210) lands.
+The last lemma reads the state that the upgrade to PQ reads with the quantifier of `PqUpgradesDrawEnd`, so its first conjunct is the premise `PqFinalizedNotAhead` of the upgrade once [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210) lands.
 
 ## Effective-balance hysteresis at every fork
 
