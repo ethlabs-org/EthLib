@@ -1250,7 +1250,7 @@ The signatures of the attester slashings must be within the signature cap.
 
 The committees of each group that the collector loop forms must fit the bits of an attestation.
 
-The emission checks that (`HonestProposer.lean:353–368`). -/
+The emission checks that (`HonestProposer.lean:370–385`). -/
 theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     {attesterSlashings : List (AttesterSlashing preset .pq)}
