@@ -123,6 +123,14 @@ def bound? (env : Environment) (t : Expr) : Option (Expr × (Nat → Bool)) :=
   | (``GE.ge, #[ty, _, a, b]) => if ty.isConstOf forkType then le b a else none
   | (``GT.gt, #[ty, _, a, b]) => if ty.isConstOf forkType then lt b a else none
   | (``Eq, #[ty, a, b]) => if ty.isConstOf forkType then eq a b else none
+  -- On a linear order the negation of a bound is the complementary bound.
+  | (``Not, #[p]) =>
+    match p.getAppFnArgs with
+    | (``LE.le, #[ty, _, a, b]) => if ty.isConstOf forkType then lt b a else none
+    | (``LT.lt, #[ty, _, a, b]) => if ty.isConstOf forkType then le b a else none
+    | (``GE.ge, #[ty, _, a, b]) => if ty.isConstOf forkType then lt a b else none
+    | (``GT.gt, #[ty, _, a, b]) => if ty.isConstOf forkType then le a b else none
+    | _ => none
   | _ => none
 where
   le (a b : Expr) : Option (Expr × (Nat → Bool)) :=
@@ -215,11 +223,11 @@ partial def guardForks (env : Environment) (c : Expr) : List Nat :=
 
 end
 
-/-- Whether a hypothesis denies a comparison of a fork with a fork constructor.
+/-- Whether a hypothesis says that a fork is not a given fork, alone or in a conjunction.
 
-The hypothesis may be a conjunction with such a leaf.
+The hypothesis is `x ≠ .v` or `¬ x = .v`, with `.v` a fork constructor.
 
-The leaf is `x ≠ .v` or `¬` of `x = .v`, `x ≤ .v`, `x < .v` or the mirror forms. -/
+A negated bound is no disequality: it is the complementary bound. -/
 partial def isForkDisequality (env : Environment) (t : Expr) : Bool :=
   let named (ty a b : Expr) :=
     ty.isConstOf forkType && ((forkIndex? env a).isSome || (forkIndex? env b).isSome)
@@ -227,8 +235,7 @@ partial def isForkDisequality (env : Environment) (t : Expr) : Bool :=
   | (``Ne, #[ty, a, b]) => named ty a b
   | (``Not, #[p]) =>
     match p.getAppFnArgs with
-    | (``Eq, #[ty, a, b]) | (``LE.le, #[ty, _, a, b]) | (``LT.lt, #[ty, _, a, b])
-    | (``GE.ge, #[ty, _, a, b]) | (``GT.gt, #[ty, _, a, b]) => named ty a b
+    | (``Eq, #[ty, a, b]) => named ty a b
     | _ => false
   | (``And, #[a, b]) => isForkDisequality env a || isForkDisequality env b
   | _ => false
@@ -243,13 +250,15 @@ A fork that only bounds a comparison is no fork that the statement names.
 
 A hypothesis that bounds a fork that a value holds, such as `.pectra ≤ t.fork`, is a premise.
 
+So is its negation, `¬ t.fork < .pectra`, which is the complementary bound.
+
 The statement then holds where some such fork may be, as its bounds allow.
 
 A bound counts when a conjunct of another proposition holds it, as in `t.fork < .pq ∧ 0 < n`.
 
 A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`.
 
-So does a disequality or a negated bound on a fork that a value holds, such as `t.fork ≠ .pq`.
+So does a disequality on a fork that a value holds, such as `t.fork ≠ .pq`.
 
 Each leaf of a conjunction counts on its own.
 

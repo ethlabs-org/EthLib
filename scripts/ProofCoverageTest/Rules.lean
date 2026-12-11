@@ -53,10 +53,13 @@ def whenPq (_t : Tagged) (_h : _t.fork = .pq) (n : Nat) : Nat := n
 def guardedDep (n : Nat) : Nat := n
 
 /-- No fork binder. Its theorem negates a bound on a fork variable, with a number. -/
-def shieldedNeg (n : Nat) : Nat := n
+def negatedVar (n : Nat) : Nat := n
 
 /-- No fork binder. Its theorem negates a bound on the fork of a value. -/
-def shieldedNegValue (n : Nat) : Nat := n
+def negated (n : Nat) : Nat := n
+
+/-- No fork binder. Its theorem negates an equality on the fork of a value, so it is unread. -/
+def negatedEq (n : Nat) : Nat := n
 
 /-- No fork binder. Its theorem bounds a fork variable, conjoined with a trivial proposition. -/
 def conjoinedTrue (n : Nat) : Nat := n

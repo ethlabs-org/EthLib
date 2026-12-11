@@ -97,6 +97,24 @@ touched glamsterdam ProofCoverageTest.guardedDep
 touched hegota ProofCoverageTest.guardedDep
 touched pq ProofCoverageTest.guardedDep
 touched pq ProofCoverageTest.late
+touched altair ProofCoverageTest.negated
+touched bellatrix ProofCoverageTest.negated
+touched shapella ProofCoverageTest.negated
+touched dencun ProofCoverageTest.negated
+touched pectra ProofCoverageTest.negated
+touched fusaka ProofCoverageTest.negated
+touched glamsterdam ProofCoverageTest.negated
+touched hegota ProofCoverageTest.negated
+touched pq ProofCoverageTest.negated
+touched altair ProofCoverageTest.negatedVar
+touched bellatrix ProofCoverageTest.negatedVar
+touched shapella ProofCoverageTest.negatedVar
+touched dencun ProofCoverageTest.negatedVar
+touched pectra ProofCoverageTest.negatedVar
+touched fusaka ProofCoverageTest.negatedVar
+touched glamsterdam ProofCoverageTest.negatedVar
+touched hegota ProofCoverageTest.negatedVar
+touched pq ProofCoverageTest.negatedVar
 touched glamsterdam ProofCoverageTest.payload
 touched pq ProofCoverageTest.pinnedEq
 characterized altair ProofCoverageTest.sync
@@ -128,15 +146,14 @@ fi
 # The counts at each fork, and the rule and the theorem whose fork hypothesis is unread.
 coverage >"$WORK/report"
 for line in \
-  "proof-coverage: 21 rules, 15 property theorems" \
-  "phase0: 15 rules, 8 touched, 0 characterized" \
-  "altair: 16 rules, 9 touched, 1 characterized" \
-  "fusaka: 16 rules, 9 touched, 0 characterized" \
-  "glamsterdam: 17 rules, 11 touched, 0 characterized" \
-  "pq: 18 rules, 8 touched, 0 characterized" \
+  "proof-coverage: 22 rules, 17 property theorems" \
+  "phase0: 16 rules, 8 touched, 0 characterized" \
+  "altair: 17 rules, 11 touched, 1 characterized" \
+  "fusaka: 17 rules, 11 touched, 0 characterized" \
+  "glamsterdam: 18 rules, 13 touched, 0 characterized" \
+  "pq: 19 rules, 10 touched, 0 characterized" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.odd" \
-  "unread fork hypotheses, at no fork: ProofCoverageTest.shieldedNegValue_unread" \
-  "unread fork hypotheses, at no fork: ProofCoverageTest.shieldedNeg_unread" \
+  "unread fork hypotheses, at no fork: ProofCoverageTest.negatedEq_unread" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_mixed" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_ne" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.sync_odd"; do
