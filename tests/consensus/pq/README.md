@@ -52,7 +52,6 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
 - `execution_payload_envelope` pins `verify_execution_payload_envelope_signature`.
   A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
   The cases signed at leaf 32,767 (`self_build_high_leaf`) give `true`, and the case signed with the key of another validator gives `false`.
-  The envelope cases use spec `5e16bff5669d2a7f5118782ff291d9a867cdb801`, whose request container reserves position 8.
 
 - `payload_attestation_message` pins the leanXMSS check of a PTC message in `on_payload_attestation_message`.
   The message of validator 0 is signed over its data under `DOMAIN_PTC_ATTESTER`, with the XMSS key of the validator.
@@ -105,10 +104,11 @@ The merge case is written by `test_merge_retargets_pending_operations` in `gener
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`
-- Generation commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
+- Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case of `minimal/pq/<runner>/<handler>/pyspec_tests/`, the seven attesting set cases and the three withdrawal cases use `4f23e3e64ac8de2f2222257263b59bb4205b8315`.
+Every case uses the generation commit, except the consolidation merge case.
+This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
 The spec test's `outside_core` does the same at that pin.
@@ -116,18 +116,12 @@ At that pin two reference cases have new names: `fork_carries_exit_and_consolida
 For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
 The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
 
-Unchanged fixtures keep their original source pins.
-The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
-The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
-The payload attestation and proposer preferences pre-states use the generation commit above.
-The consolidation merge case uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
+The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
+The consolidation merge case keeps its original pin: it uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
 
-The `xmss_verify` cases and the three cases signed at leaf 32,767 use `2a84dcf61ebfbb196b4e82d2d5686323075f03dc`.
-That commit is `bda788d4083c74cf06d86acf4c46eed105f319e9` with the lines of the `pq-orbit` commit "Accept any XMSS leaf, as in upstream pq" that drop `XMSS_RESERVED_LEAVES` and the leaf test of `xmss_verify`.
-The state layout of these fixtures is that of `bda788d40`, and that `pq-orbit` commit is not a descendant of it.
-At `bda788d40` before that change, the generator writes every case of `general/pq/xmss/verify` and `minimal/pq/signatures` byte for byte.
-This pin is interim, and the key-model landing regenerates these cases at the final ring pin.
+At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.
 The test key starts at leaf 32,256, so no case signs below that leaf.
+The generator writes every case of `general/pq/xmss/verify`, `epoch_processing/attesting_set_update`, `operations/withdrawals` and the merge case byte for byte as committed.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
