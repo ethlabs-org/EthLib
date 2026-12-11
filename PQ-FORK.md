@@ -9,7 +9,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## An attestation's XMSS signatures are a list (pq-orbit f66bfa8c9)
 
-**Status: same-family reading pending; cross-family review pending.**
+**Status: same-family (Claude) reading done at `593cc3cff`, changes taken; cross-family review pending.**
 `XMSSSignatures` (`Consensus/Containers/Attestation.lean`) was `SszList UInt8 (V·C·1894)`, the signatures concatenated, where V·C is `MAX_VALIDATORS_PER_COMMITTEE · MAX_COMMITTEES_PER_SLOT`.
 It is now `LimitedProgressiveList XMSSSignature (V·C)`, as `pq-orbit` [f66bfa8c9](https://github.com/ethlabs-org/consensus-specs/commit/f66bfa8c918d4c07161b2ca9a254647a3e400092) declares `ProgressiveList[XMSSSignature]` with that limit (`beacon-chain.md`, `XMSSSignatures`).
 The bytes are the same, so a block or a slashing of the previous form encodes the same.
@@ -33,7 +33,7 @@ No premise is added.
 | `SignsAttestationAt` (`Proofs/Transition/AttesterSlashingAccepted.lean`) | 1894 bytes that verify → a list of one signature that verifies |
 | `isValidIndexedAttestation_xmss_size` (`Proofs/Transition/Block.lean`) | byte size `n·1894` → `n` signatures |
 | `structure_of_valid`, `indexedAttestationStructure_eq_accept_iff` (`Proofs/Gossip/Operations.lean`) | the same |
-| `indexedAttestationStructure_unsorted`, `indexedAttestationStructure_length` (`Proofs/Gossip/AttesterSlashingFailures.lean`) | premise byte size `≠ n·1894` → signature count `≠ n`; `_length` names the new reason |
+| `indexedAttestationStructure_empty`, `indexedAttestationStructure_unsorted`, `indexedAttestationStructure_length` (`Proofs/Gossip/AttesterSlashingFailures.lean`) | `_empty`: premise byte size `≠ 0` → signature count `≠ 0`; `_unsorted`, `_length`: premise byte size `≠ n·1894` → signature count `≠ n`; `_length` names the new reason |
 | `CollectedGroup`, `emitGroup_ok` (`Proofs/HonestBlockAttestations.lean`) | the signatures of the sorted members, flattened to bytes → listed |
 | `emitGroup` (`Proofs/HonestBlockAttestations.lean`) | follows `computeBlockAttestations` |
 | `singleXmssSignature` (`Proofs/DirectSafety/Includable.lean`) | one signature's bytes → a list of that one signature; its type does not change |
