@@ -47,8 +47,9 @@ The statements, on `upgradeToPqRing config rc pre = .ok r`:
   Then `upgradeToPqRing_exited`, `LegacyExited L₀ F r.beacon` at the upgrade epoch `F`.
 - K1 `cohortKey_kept`: on a PQ segment from `r`, a validator registered at the upgrade keeps its
   Heze key.
-- The K0 and K2 headlines from the upgrade: `upgrade_legacy_not_active` and
-  `upgrade_depositKey`, a created validator keeps the key of its record.
+- The K0 and K2 headlines from the upgrade:
+  - `upgrade_legacy_not_active` and
+  - `upgrade_depositKey`, a created validator keeps the key of its record.
 -/
 
 namespace EthLib.Consensus.Ring

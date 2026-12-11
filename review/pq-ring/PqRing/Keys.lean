@@ -273,9 +273,9 @@ theorem KChain.legacy_not_active {F e : Epoch} {r s : BeaconState preset .pq}
 
 /-! ## Steps that change epochs only as an exit or an activation does -/
 
-/-- How an exit or an activation may move one validator's epochs: the activation epoch stays, or
-it was `FAR_FUTURE_EPOCH` and becomes later than `cur`; the exit epoch stays, or it was
-`FAR_FUTURE_EPOCH`.
+/-- How an exit or an activation may move one validator's epochs:
+- the activation epoch stays, or it was `FAR_FUTURE_EPOCH` and becomes later than `cur`;
+- the exit epoch stays, or it was `FAR_FUTURE_EPOCH`.
 
 The key fields stay. -/
 def EpochsMoved (cur : Nat) (v w : Validator) : Prop :=
