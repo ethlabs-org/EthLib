@@ -61,9 +61,12 @@ The upgrade draws on the merged state, so the witness is read there.
 
 A validator whose only registration is a consolidation entry counts in `pqRegisteredIndices pre`.
 
-The merge drops that entry, so the upgrade exits it. -/
+The merge drops that entry, so the upgrade exits it.
+
+The merge reads the state without its unfinalized registrations, whose finalized slot fits. -/
 def PqUpgradeDrawsEnd (pre : BeaconState preset .hegota) : Prop :=
-  ∀ m, mergeConsolidationRegistrations pre = .ok m →
+  pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 ∧
+  ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     PqUpgradeReady m ∧
     ∀ delay out, computeValidators delay m = .ok out →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
@@ -234,7 +237,7 @@ the upgrade epoch.
 The proposer draw of that epoch then has no candidate. -/
 theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (none : ∀ m, mergeConsolidationRegistrations pre = .ok m →
+    (none : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
       ∀ (i : Nat) (v : Validator), m.validators.data[i]? = some v →
         (pqRegisteredIndices m).contains i = true → v.slashed = false →
         isActiveValidator v (getCurrentEpoch m) = false)
@@ -257,7 +260,7 @@ A payment is part of what its builder owes, which the builder's balance covers.
 A builder with a positive balance is in the registry. -/
 theorem mergedPayments_named {pre m : BeaconState preset .hegota}
     (covered : BuilderDebtCovered pre (by decide))
-    (merge : mergeConsolidationRegistrations pre = .ok m) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m) :
     ∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size := by
@@ -265,6 +268,9 @@ theorem mergedPayments_named {pre m : BeaconState preset .hegota}
   intro payment member nonzero
   rw [builders]
   rw [payments] at member
+  -- The filter of the upgrade keeps the builders and their payments.
+  change payment.withdrawal.builderIndex.toNat < (pre.builders (by decide)).data.size
+  change payment ∈ (pre.builderPendingPayments (by decide)).elements.toArray at member
   -- The payment is part of what its builder owes.
   have part : payment.withdrawal.amount.toNat ≤ owedBy payment.withdrawal.builderIndex
       ((pre.builderPendingPayments (by decide)).elements.toList.map (·.withdrawal)) :=
@@ -291,14 +297,16 @@ theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (counted : elapsed ≤ epochs)
     (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
-    (merge : mergeConsolidationRegistrations pre = .ok m) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m) :
     effectiveBalanceSum m ≤ budget := by
   have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
     have := conditions.slots
     simp [zero] at this
-  by_cases entry : ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      isPqConsolidation r.pqData = true
-  · obtain ⟨within, matched⟩ := ratio pre rfl entry
+  -- The merge reads the registrations that the filter of the upgrade keeps, a sublist.
+  by_cases entry : ∃ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+      (by decide)).data, isPqConsolidation r.pqData = true
+  · obtain ⟨r, member, flag⟩ := entry
+    obtain ⟨within, matched⟩ := ratio pre rfl ⟨r, (Array.mem_filter.mp member).1, flag⟩
     obtain ⟨mergedWithin, mergedLe⟩ := mergeConsolidationRegistrations_within merge
     have positions := mergeConsolidationRegistrations_positions merge
     have mergedMatched : BalancesMatch m := by
@@ -306,12 +314,13 @@ theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
       rw [positions.1, positions.2.1, matched]
     have bound := (mergedWithin within).effectiveBalanceSum_le mergedMatched
     have supplied := holds.supply
+    have balanceEq : balanceSum (removeUnfinalizedRegistrations pre) = balanceSum pre := rfl
     refine conditions.effective_le_budget counted
       (.inr (bound.trans (Nat.mul_le_mul_right _ ?_)))
     omega
   · -- Without a consolidation entry the merge changes nothing.
-    have keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-        isPqConsolidation r.pqData = false := fun r member => by
+    have keys : ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+        (by decide)).data, isPqConsolidation r.pqData = false := fun r member => by
       cases flag : isPqConsolidation r.pqData
       · rfl
       · exact absurd ⟨r, member, flag⟩ entry
@@ -373,7 +382,8 @@ The merge sets a target's at most `MAX_EFFECTIVE_BALANCE_PQ`, the cap of the PQ 
 theorem mergedDraws {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
-    (draws : PqUpgradeDrawsEnd pre) (merge : mergeConsolidationRegistrations pre = .ok m) :
+    (draws : PqUpgradeDrawsEnd pre)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m) :
     ∀ delay out, computeValidators delay m = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
@@ -381,7 +391,7 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
   intro delay out outOk post validators mixes offset within
   have epoch := mergeConsolidationRegistrations_epoch merge
-  obtain ⟨live, drawn⟩ := draws m merge
+  obtain ⟨live, drawn⟩ := draws.2 m merge
   obtain ⟨mergedSize, -, mergedCapped⟩ := mergeConsolidationRegistrations_keeps merge
   have size := (computeValidators_spec outOk).1
   have few : out.size ≤ 2 ^ 40 := by
@@ -428,7 +438,7 @@ theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
     (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
     PqUpgradeObligations pre := by
-  intro m merge
+  refine ⟨fun m merge => ?_, draws.1⟩
   have summed := effectiveBalanceSum_merged_le conditions holds counted ratio merge
   have sizeLe : m.validators.data.size ≤ start.load :=
     (mergeConsolidationRegistrations_keeps merge).1 ▸ holds.size_le

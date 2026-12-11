@@ -7,6 +7,100 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The upgrade applies only finalized registrations
+
+**Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
+
+At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
+The finalized slot is `compute_start_slot_at_epoch` of the finalized epoch, the rule that pending deposits wait for.
+A validator whose latest registration is not finalized is unregistered at the upgrade: it takes its derived key and exits, even if an earlier version was finalized.
+Consolidation entries pass the same filter before the merge reads them.
+
+### What the library mirrors
+
+- `ValidatorPQRegistration` (`Containers/Requests.lean`) gains the field `slot`, the third SSZ field, so the Heze state root changes.
+  `processValidatorPqRegistrationRequest` writes `state.slot` there, for a new entry and for a rewrite.
+- `removeUnfinalizedRegistrations` (`Transition/UpgradeMerge.lean`) keeps the registrations with `slot ≤ e · SLOTS_PER_EPOCH`, for the finalized epoch `e`.
+  It compares in `Nat`, so it cannot fail.
+  It is an `abbrev`: a field read of the filtered state other than the registrations reduces to the read of `pre`, and proofs pass from one to the other by `rfl`.
+- `upgradeToPq` (`Transition/UpgradePq.lean`) merges `removeUnfinalizedRegistrations pre` in place of `pre`.
+  Its first check now also computes the finalized slot with `computeStartSlotAtEpoch`, so the upgrade fails where the specification raises on a 64-bit overflow of that product.
+  The check sits in the same bind as the epoch of the upgrade, so the shape of the upgrade, and every proof that unfolds it, keeps its steps.
+
+### Statements that change
+
+Each change replaces the merge of `pre` by the merge of `removeUnfinalizedRegistrations pre`, the state that the upgrade now merges, or adds the room of the finalized slot.
+The filter forces each one: without it the statement no longer describes `upgradeToPq`.
+Each is proved; the build checks it.
+
+```text
+upgradeToPq_merged (Proofs/Transition/UpgradePq.lean):
+  old: ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧ …
+  new: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧ …
+
+upgradeToPq_validators, upgradeToPq_balances, upgradeToPq_builderFields,
+upgradeToPq_validator_bounds (Proofs/Transition/UpgradePq.lean),
+effectiveBalanceSum_merged_le, mergedPayments_named, mergedDraws
+(Proofs/Transition/Totality/UpgradePqRun.lean):
+  old: (merge : mergeConsolidationRegistrations pre = .ok merged)
+  new: (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+
+upgradeToPq_ne_ok_of_no_candidate (Proofs/Transition/Totality/UpgradePqRun.lean):
+  old: (none : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
+  new: (none : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+
+upgradeNext_validators_of_pq (Proofs/Transition/ActiveKept.lean):
+  old: ∃ state merged, … ∧ mergeConsolidationRegistrations state = .ok merged ∧ …
+  new: ∃ state merged, … ∧ mergeConsolidationRegistrations (removeUnfinalizedRegistrations state) = .ok merged ∧ …
+
+MergeKeepsAt (Proofs/Transition/UpgradeMergeFacts.lean), a definition:
+  old: ∀ merged, mergeConsolidationRegistrations pre = .ok merged → …
+  new: ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged → …
+
+upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead (Proofs/Transition/Totality/UpgradeNext.lean):
+  old: (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
+  new: (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+       (finalized : pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+
+PqUpgradeTotal (Totality/UpgradeNext.lean), PqUpgradeObligations (Totality/RunStep.lean), definitions:
+  old: … ∧ (∀ m, mergeConsolidationRegistrations pre = .ok m → …)
+  new: … ∧ (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+       pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+
+PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
+  old: ∀ m, mergeConsolidationRegistrations pre = .ok m → …
+  new: pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 ∧
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+```
+
+**The room of the finalized slot is a new premise of the upgrade's success.**
+The specification's upgrade now raises when the finalized slot overflows 64 bits, so `upgradeToPq_exists_ok` needs that room.
+No run fact at the upgrade gives it today: a run invariant that the finalized epoch stays at most the current epoch would, with the slot room of the run, but EthLib has none.
+So the room joins `PqUpgradeDrawsEnd`, the premise of the run that stays open, and `PqUpgradeObligations` carries it to `upgradeToPq_exists_ok_of_run`, whose statement is unchanged.
+`ChainHolds` passes `PqUpgradeDrawsEnd` through unchanged, so `PqUpgradesOk.of_draws` keeps its statement.
+
+**New lemmas.**
+`RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
+
+**Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot`, `Apriori/Ownership`, `ExitReserveBound` and `Totality/ChainHolds`.
+Their statements are unchanged.
+
+### The key model
+
+`LegacyKeyCollision` is unchanged: `Run.legacyKeys` lists every BLS key of the state that reaches PQ, whatever its registrations, and the filter changes only which validators take a derived key.
+The filter bears on the shared-prefix premise `PqInSharedPrefix` of the six direct accountable-safety theorems; widening that premise is a separate task, and no statement here changes for it.
+
+The review control `HezeKeyControl.heze_keys_split` (`review/pq-ring`) is false under the filter: validator 1 registers after the finalized slot on both branches, so both upgrades drop its registration and give it the derived key.
+**`PqRing.HezeKeyControl` is unbuilt at this head**; its restatement as an agreement lemma belongs to the follow-up task.
+`PqRing.EnterCoreControl` writes its registrations at slot 0, before its finalized slot 64, and keeps its result.
+
+### Known answers
+
+The fork cases and the consolidation merge case of `tests/consensus/pq` come from pyspec at `895561cf3`.
+The seven older fork cases change only in `pre.ssz_snappy`, through the new field; their `post.ssz_snappy` keeps its bytes.
+Three new fork cases pin the filter: `fork_drops_unfinalized_registrations`, `fork_unfinalized_consolidation_not_merged` and `fork_branches_agreeing_on_finality_share_keys`.
+With the filter call removed from `upgradeToPq`, `lake exe known-answers` reports those three as disagreeing, and `upgradeToPq_merged` no longer builds.
+
 ## The shared next core at a split
 
 Before this there was no two-branch law; now two successful reads of the split state's next epoch on its branches return the same attesting set (`Run.sharedNextCore_eq`).

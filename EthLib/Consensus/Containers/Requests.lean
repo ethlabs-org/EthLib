@@ -156,17 +156,26 @@ instance : SszType ValidatorPQRegistrationRequest :=
     (fun r => (r.sourceAddress, r.validatorPubkey, r.pqData))
     (fun (sourceAddress, validatorPubkey, pqData) => ⟨sourceAddress, validatorPubkey, pqData⟩)
 
-/-- From Heze: the PQ data that the state holds for a validator. -/
+/-- From Heze: the PQ data that the state holds for a validator.
+
+From [cf754297d] it also holds the slot in which it was last written.
+
+The upgrade to PQ then applies only finalized registrations, as pending deposits wait for finality.
+
+[cf754297d]: https://github.com/ethlabs-org/consensus-specs/blob/cf754297dd9184bcb7eacfc8e3f7f86096aab3b7/specs/heze/beacon-chain.md#validatorpqregistration -/
 structure ValidatorPQRegistration where
   /-- The validator. -/
   validatorIndex : ValidatorIndex
   /-- The registered PQ data. -/
   pqData : Vector UInt8 72
+  /-- The slot in which the registration was last written. -/
+  slot : Slot
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistration :=
-  .container ["validator_index", "pq_data"] (fun r => (r.validatorIndex, r.pqData))
-    (fun (validatorIndex, pqData) => ⟨validatorIndex, pqData⟩)
+  .container ["validator_index", "pq_data", "slot"]
+    (fun r => (r.validatorIndex, r.pqData, r.slot))
+    (fun (validatorIndex, pqData, slot) => ⟨validatorIndex, pqData, slot⟩)
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
 

@@ -14270,6 +14270,7 @@ touched fusaka EthLib.Consensus.removeBuilderPqRegistration
 touched glamsterdam EthLib.Consensus.removeBuilderPqRegistration
 touched hegota EthLib.Consensus.removeBuilderPqRegistration
 touched pq EthLib.Consensus.removeBuilderPqRegistration
+touched hegota EthLib.Consensus.removeUnfinalizedRegistrations
 touched phase0 EthLib.Consensus.removeValidatorPqRegistration
 touched altair EthLib.Consensus.removeValidatorPqRegistration
 touched bellatrix EthLib.Consensus.removeValidatorPqRegistration

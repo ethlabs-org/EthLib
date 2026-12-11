@@ -55,6 +55,11 @@ directories = ["tests/consensus/pq"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
+# The fork cases and the consolidation merge case, regenerated when Heze registrations record a slot.
+[repositories."ethlabs-org/consensus-specs (PQ finalized registrations)"]
+commit = "895561cf369882efc5597d4683b96e71878a2b69"
+directories = ["tests/consensus/pq"]
+
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.
 [repositories."ethlabs-org/consensus-specs (current PQ presets)"]

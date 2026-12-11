@@ -78,7 +78,8 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   else if registrations.any fun r =>
       r.validatorIndex != validatorIndex && pqKey r.pqData == pqKey request.pqData then
     return state
-  let registration : ValidatorPQRegistration := ⟨validatorIndex, request.pqData⟩
+  -- The registration records the slot of its last write (cf754297d).
+  let registration : ValidatorPQRegistration := ⟨validatorIndex, request.pqData, state.slot⟩
   -- A registration of the validator takes the new data, and otherwise a new one joins the end.
   let registrations :=
     match registrations.findFinIdx? (·.validatorIndex == validatorIndex) with
