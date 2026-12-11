@@ -505,7 +505,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         conditions.roots conditions.bands fitted (conditions.half fork early)
         (fun validator => UInt64.le_iff_toNat_le.mp
           (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator))
-        conditions.lookahead conditions.members last room (by omega) (by omega)
+        conditions.lookahead conditions.members last room (by omega) (by omega) (fun _ => by omega)
         (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
         shaped.inactivityScoresMatch
         (fun validator member => capBoundAt_of_lt_pq early validator ▸

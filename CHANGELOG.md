@@ -2203,7 +2203,8 @@ Not yet released.
   `processPtcWindow_eq` restates the new check, and `processPtcWindow_eq_error_of_end` (new) states the overflow when the slot after the drawn epoch is 2^64 or more.
   `processPtcWindow_minimal_last_slot` (current epoch 2^61 - 3) and `processPtcWindow_mainnet_last_slot` (current epoch 2^59 - 3) (new) state the overflow for the epoch that ends at slot 2^64 - 1.
   `initializePtcWindow` keeps its check: spec `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot, so a last slot of 2^64 - 1 is accepted there.
-  The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_electra`, `processEpoch_total_of_pq_records` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
+  The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_pq_records` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
+  `processEpoch_total_of_electra` keeps the bound at most 2^64 and takes the new `gloasRoom`, the strict bound from Gloas on, so Electra and Fulu keep their hypothesis.
   Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
 - In Lean, `Preset.upgradeExitRewards` (`Consensus/Proofs/Transition/Totality/ReservePotential.lean`) is removed, and `Preset.reserveStart` no longer adds it.
   From spec 0c2ecc651 the attesting set starts at the upgrade epoch, so the epoch before the upgrade pays no flag reward after it.
