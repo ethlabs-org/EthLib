@@ -2200,6 +2200,11 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) returns `Except ForkChoiceError`, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.
+  A position past the end of the stored votes of a block, which the function skipped before, fails with the new `ForkChoiceError.ptcPositionOutOfRange position size`, code 55.
+  Stores that hold a seat for every member of the committee behave as before.
+  `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem` (`Consensus/Proofs/ForkChoice/Handlers.lean`) take a premise that the call succeeds, and `setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when it does.
+  `onPayloadAttestationMessage_votes` no longer takes premises on the size of the two vote arrays, and its conclusion is unchanged.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

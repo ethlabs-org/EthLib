@@ -203,7 +203,7 @@ private theorem recordPtcVotes_keeps {gloas : .glamsterdam ≤ fork}
     (recorded : a.recordPtcVotes gloas data positions = .ok after) : Fixes a after := by
   unfold recordPtcVotes at recorded
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at recorded
-  obtain ⟨_, _, _, _, rfl⟩ := recorded
+  obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := recorded
   exact ⟨⟨fun _ h => h, fun _ h => h, fun g =>
     ⟨fun _ h => h, fun _ h => isSome_insert_of h, fun _ h => isSome_insert_of h⟩⟩, rfl,
       fun _ => rfl⟩

@@ -1646,6 +1646,18 @@ An independent OpenAI reviewer approved both Anthropic-authored statements at th
 Both declarations used only the standard axioms; no direct callers were found.
 This check did not build the later `HistoricalTransport` and `SiblingCap` caller repairs at `3cd8e984e`.
 
+`setPtcVotes` now returns `Except ForkChoiceError`, and `recordPtcVotes` propagates it.
+A vote at a position past the end of a stored array fails with the new `ForkChoiceError.ptcPositionOutOfRange position size` (code 55).
+The earlier `setIfInBounds` and `mapIdx` forms skipped such a position without a word.
+The spec writes `payload_timeliness_vote[ptc_index]` by index, so such a store makes it raise an `IndexError`; the Python rejection table records that.
+`emptyPtcVotes` sizes each array to the committee at the fork of its block.
+The new failure needs a store whose array is shorter than the committee of the message's fork, so a store built by EthLib's handlers behaves as before whenever the committee does not grow across forks.
+`size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem` take the premise `setPtcVotes votes positions value = .ok after` and no longer need `position.val < votes.size`, which success implies.
+`setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when it succeeds and when it fails.
+The statements of `recordPtcVotes_onlyPtcVotes`, `onPayloadAttestationMessage_onlyPtcVotes` and `Store.onPayloadAttestationMessage_votes` keep their conclusions.
+`onPayloadAttestationMessage_votes` loses its two premises on the sizes of the arrays, since an accepted vote now implies them.
+The old statement is an instance of the new one.
+
 `Store.counts` uses `isActiveValidatorAtFork fork` in place of `isActiveValidator` to match `unslashedActiveBalances`.
 A replaced PQ signer can still have a supporting vote but contributes no weight to the attestation score; before PQ the predicates agree.
 The reviewer accepted the caller audit: `HistoricalTransport` needs fork-aware activity for its private membership premise, and `SiblingCap` projects it to ordinary activity.

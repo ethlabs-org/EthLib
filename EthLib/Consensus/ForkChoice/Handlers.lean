@@ -245,11 +245,15 @@ def ptcPositions (committee : PayloadTimelinessCommittee preset fork)
   -- Each position whose member is the validator.
   (List.finRange _).filter (committee[·] = validator)
 
-/-- The votes of a payload committee on one payload, with a value at the given positions. -/
+/-- The votes of a payload committee on one payload, with a value at the given positions.
+
+A position that the votes hold no seat at is an error. -/
 def setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
-    (value : Bool) : Array (Option Bool) :=
-  -- The vote at each position becomes the value.
-  votes.mapIdx fun index vote => if positions.any (·.val == index) then some value else vote
+    (value : Bool) : Except ForkChoiceError (Array (Option Bool)) :=
+  -- The vote at each position becomes the value, and a position past the last seat fails.
+  positions.foldlM (init := votes) fun votes position =>
+    if inside : position.val < votes.size then pure (votes.set position.val (some value) inside)
+    else throw (.ptcPositionOutOfRange position.val votes.size)
 
 /-- The state of a dependent block at the first slot of a lookahead.
 
@@ -588,7 +592,7 @@ def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fo
 
 /-- The store with both votes of a payload vote at the given positions, for its block.
 
-The store must hold votes for that block. -/
+The store must hold votes for that block, with a seat at each position. -/
 def recordPtcVotes (gloas : .glamsterdam ≤ fork) (data : PayloadAttestationData)
     (positions : List (Fin (ptcSize preset fork).toNat)) :
     Except ForkChoiceError (Store preset fork) := do
@@ -599,11 +603,13 @@ def recordPtcVotes (gloas : .glamsterdam ≤ fork) (data : PayloadAttestationDat
   -- The second records whether its blob data is available.
   let timeliness ← ptcVotes (store.payloadTimelinessVote gloas) data.beaconBlockRoot
   let availability ← ptcVotes (store.payloadDataAvailabilityVote gloas) data.beaconBlockRoot
+  let newTimeliness ← setPtcVotes timeliness positions data.payloadPresent
+  let newAvailability ← setPtcVotes availability positions data.blobDataAvailable
   -- The new maps are built here, once, so that a read of a field does not insert again.
   let timelinessVotes := (store.payloadTimelinessVote gloas).insert
-    data.beaconBlockRoot (setPtcVotes timeliness positions data.payloadPresent)
+    data.beaconBlockRoot newTimeliness
   let availabilityVotes := (store.payloadDataAvailabilityVote gloas).insert
-    data.beaconBlockRoot (setPtcVotes availability positions data.blobDataAvailable)
+    data.beaconBlockRoot newAvailability
   return { store with
     payloadTimelinessVote := fun _ => timelinessVotes
     payloadDataAvailabilityVote := fun _ => availabilityVotes }
