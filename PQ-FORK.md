@@ -7,6 +7,18 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The shared next core at a split
+
+Before this there was no two-branch law; now two successful reads of the split state's next epoch on its branches return the same attesting set (`Run.sharedNextCore_eq`).
+Its corollary `Run.sharedNextCore_difference` gives zero stake in the difference of their cores, for any weights.
+The split state already holds that set, and `Run.getAttestingSet_next` preserves it until the ring overwrites it.
+The proof uses `Run.ringHolds` to derive the retention window from each read.
+Use the historical read on each branch, even if a later endpoint no longer holds the set.
+
+The [L8(ii) control](https://github.com/ethlabs-org/pq-orbit-swarm/issues/191) drops 640 members of 8,192 ETH each from the common next core.
+That omission costs 0 ETH on both branches together at depths 4 and 5, or 0% of the 4,920,000 ETH margin for a 12.3M ETH core at 80% participation.
+The law compares only the already fixed core; later updates, including branch-specific slashings, remain separate obligations of the pin.
+
 ## Effective-balance hysteresis at every fork
 
 **Status: non-GPT Lean review CLEAN; maintainer gating pending.**
@@ -294,8 +306,24 @@ Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.l
 A producer from PQ (the rest of leaf L11) still needs these:
 - a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
 - a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
-- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`) and of the run builders in `QuorumDrift.lean`, which take `fork < .pq`;
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
 - a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
+An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.
+Past that epoch no boundary step crosses into PQ, and `hysteresis_of_run_slot` needs no unraised caps.
+**The builders' guard is per target: `config.PQ_FORK_EPOCH < target.epoch`, strict.**
+At target epoch `PQ_FORK_EPOCH` the boundary is the upgrade slot.
+The upgrade's merge can raise a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capRaised`).
+So `hysteresis_of_run_slot` needs unraised caps there, and the bands that the drift bound reads can fail.
+One proposed way to discharge the per-target guard is a premise on the PQ headline and its corollaries, in the leaf that discharges `drift`:
+- `config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState`, non-strict, if every target the producer reads is at or after the first call's epoch.
+  The headline's `anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot firstSlot` then gives `PQ_FORK_EPOCH ≤ anchor epoch < target.epoch`, so anchors in the upgrade epoch stay covered.
+  The leaf checks that chain of inequalities.
+- `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, strict, only if the targets can reach back to the anchor's own epoch.
+  That is a coverage restriction of one epoch of anchors, those in `PQ_FORK_EPOCH` itself (ruled acceptable).
+
+What would lift either premise: an unraised-cap fact for the upgrade slot, derived from the merge rule (`mergeConsolidationRegistrations`), or a proof that a raised cap never matters to the quorum's drift.
 
 The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
 Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them, from Electra to before Gloas only.
@@ -308,6 +336,85 @@ From Electra up to Gloas `justifiedPinned_of_setting` (`FastConfirmation/PinJust
 No PQ analogue exists.
 It would be a pin setting with the core as the counted set, and it first needs the producers of the core's opening, churn and departed bounds on runs (leaf L9).
 This is leaf L8 of the plan, and it is optional: the headline can keep the premise.
+
+### A held head advances through an epoch that no block ran, given a candidate floor
+
+**Status: new lemmas, cross-family review pending.
+No existing statement changes, and the headline keeps its premises until leaves L3 and L4 land.**
+
+**Only the PQ read runs an epoch transition from a held head.**
+Before PQ, `Store.getSlotCommittee` (`Consensus/ForkChoice/FastConfirmation.lean`) takes the shuffling from the head state, `store.blockState head`, and cuts the committees with that state's seed under the seed lookahead.
+It runs no epoch transition.
+From PQ it reads the slot's shuffling source: the head's ancestor at the slot, processed to the start of the slot's epoch with `processSlots config .bls source start` when the ancestor's state is behind.
+When no block of the head's chain ran that epoch, this runs the epoch transitions from a held state itself.
+L3 (`ReceiverCommitteeWindowsRead`) and L4 (`NearWindowCounts`) read such advances, and leaf L12 supplies them.
+
+**Without a candidate, the epoch transition from a held head fails.**
+`pqProposerCandidates_nonempty_of_processEpoch` (`Transition/Totality/CandidateDraws.lean`, new) is kernel-checked.
+From PQ, an epoch transition that succeeds had a nonempty `pqProposerCandidates` for the epoch `current + MIN_SEED_LOOKAHEAD + 1`.
+Its premises are `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH`.
+So a held state whose registry has no unslashed validator active in that epoch cannot advance past its epoch end, and a read that needs the advance fails.
+The spec halts the same way: phase0 `compute_proposer_index` asserts `len(indices) > 0`, and Gloas `compute_balance_weighted_selection` asserts `total > 0` for `total = len(indices)`.
+This is the general case behind L2's `origin` restriction.
+
+The statement is conditional: this entry exhibits no run from genesis that reaches such a held state while meeting the other premises of the headline.
+A schedule in which the validators exit would also have to pass the earlier payload timeliness draws, which read the committees of every slot.
+Such a chain may halt earlier, on a slot whose committee has no member.
+The exit churn from PQ reads the balance of the current attesting set, so no bound on the time to such a state is claimed.
+
+**The floor asks for `SLOTS_PER_EPOCH` candidates, enough for every draw of the epoch to have a list.**
+One candidate is enough for the proposer draw.
+The same transition draws a payload timeliness committee for each slot of that epoch, from the members of the slot's beacon committees.
+Those committees are cut from the attesting set that the transition just wrote, whose core is a subset of the candidates (`computeCoreIndicesFrom_spec`) and whose orbit is drawn from the other candidates.
+At least `SLOTS_PER_EPOCH` candidates give every slot a member (`slotCommitteeMembers_ne_empty`), under `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `SLOTS_PER_EPOCH ≤ ORBIT_SIZE`.
+The threshold is 32 on mainnet and 8 on minimal.
+It is a sufficient condition for the lists to have entries, not a threshold for the draws to end.
+The draws still read the seeds, the effective balances and, at a sync committee period, the validity of the keys.
+
+**The floor is the PQ arm of the floor family, a liveness assumption on the registry.**
+`HeldCandidatesFloor (e := e) horizon limit` (`FastConfirmation/HistoricalStatements.lean`, new) sits beside `HeldRunStakeFloor` and `HeldTerminalStakeFloor`.
+It covers every held state of an honest store up to the limit, and every epoch end that `processSlots config .bls` reaches from it in an epoch before the horizon.
+For each, the candidates of the epoch that its transition draws are at least `SLOTS_PER_EPOCH`.
+It quantifies over the states reached, not only the held ones.
+During a run of empty epochs the inactivity leak ejects validators, so a held state's candidates do not bound those of a later epoch end.
+It replaces the premise `HeldHeadEpochTotal` that leaf L3 had proposed.
+A held state with no candidate for its drawn epoch breaks the floor, so the floor excludes L2's all-exit case by assumption.
+
+**The draw premise splits into the floor and a remainder.**
+`Transition/Totality/CandidateDraws.lean` (new) adds the split, and leaves `DrawsEnd` and `EpochDrawsEnd` unchanged:
+- `CandidatesFill` and `CandidatesFillAtEnds`: the floor, at one state and at each epoch end of a run;
+- `EpochDrawsEndOfCandidates` and `DrawsEndOfCandidates`: the draws end once their lists have entries;
+- `EpochDrawsEnd.of_candidates` and `DrawsEnd.of_candidates` prove the existing premises from the two.
+  From PQ they prove the arms `proposers` and `ptcPq`.
+  Before PQ the remainder is `EpochDrawsEnd` itself.
+
+The proofs read three facts.
+The stages before a draw keep its candidates (`EpochTrace.pqProposerCandidates_eq`, from `ActiveKept` and the new `EpochTrace.slashedFlagAt_eq`).
+The update writes a set of at least `min ORBIT_SIZE candidates` members (`processAttestingSetUpdate_written`).
+A committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committeeCountOf_mul_le`).
+
+**The advance theorem.**
+`HeldHeadAdvanceInputs start step budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
+`HeldHeadAdvanceInputs.advance` proves that such a state advances to the start of each later epoch up to the horizon, within the registry limit, when the horizon precedes the next fork.
+`HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives `ShufflingSourcesAdvance` for any honest store up to the limit: the receiver's read for L3, and the caller's for L4.
+When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its corollaries take this structure in place of `windowsRead`, and L4 drops `counts` through the same theorem.
+
+| Field | What it says | How it is discharged |
+|---|---|---|
+| `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
+| `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: the draws end once their lists have entries |
+| `chain` | each held state has a `ChainWitness`: `ChainHolds` at a spend within the allowance, with epochs reaching the horizon | by the Run → `ChainReaches` bridge, pq-orbit-swarm #184, which replaces it with three fields: `PqBlocksCharged` (open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor`), `ChainHolds` at the anchor, and `DepositBudget` |
+| `chain`, second part | `PqEpochsOpen` up to the horizon, for the chosen witness | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)) |
+| `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
+| `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
+| `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
+| `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet` and `Config.upgradeDelayFits_minimal` (`Transition/PqUnqueuedExit.lean`), so it costs nothing on the shipped presets |
+| `projection`, `slashingsNonzero` | the SSZ projection and the slashings-vector instance that the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
+
+The other inputs of the chain law are derived, not assumed.
+`ChainConditions.advanceFacts` reads the nonempty vectors of roots and mixes, `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH` from `conditions.run` (`roots`, `apart`, `ring.seedRoom`).
+From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
+`DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
 
 ### The PQ headline takes no premise on the upgrade epoch
 
@@ -1724,7 +1831,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `Reads s base` bounds the attester reward in place of equating the base reward: a validator active at the previous or the current epoch reads `attesterRewardAt` there, and its weight bounds that reward (a changed public definition). **The old `Reads` is false as a bound at PQ:** `getAttesterBaseReward` scales an orbit member's base reward by `C / K`, so the proposer credit can exceed the flag potential that base rewards weigh. Before PQ `attesterRewardAt` is the base reward (`attesterRewardAt_of_lt_pq`). New: `attesterRewardAt_congr`.
   `block_balances` and `processOperations_floor` take `lookahead : .pq ≤ fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed s` (class b), since from PQ the signers of an attestation come from the attesting sets, which must be in the registry and active at their epochs. The block's slashings change exit epochs before its attestations run, so the operations carry the sets well formed through `AttestingSetsWellFormed.of_kept`. Before PQ both premises hold; `processOperations_floor_of_lt` keeps the old statement. `compoundingKept_beforeConsolidations` keeps its statement. Readers to adapt: `BranchLedger` (`block_balances`, `Reads`) and `EffectiveFall` :1555 (`processOperations_floor`).
 - `Transition.BranchLedger` follows the BlockCredits port (V2 and P1; ruling and cross-family review pending, r890).
-  `Run.withdrawableKept_of_same_epoch` and `Run.balanceCorrections_of_same_epoch` take `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (class b), which the run carries to each block through `Run.attestingSetsWellFormed`. `Run.withdrawableKept_of_same_epoch_of_lt` keeps the old statement before PQ; `balanceCorrections` has no `_of_lt`, since its pre-PQ readers rewrite `base` with `attesterRewardAt_of_lt_pq` and `max_self`.
+  Only the credit tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (class b), which the run carries to each block through `Run.attestingSetsWellFormed`. `Run.withdrawableKept_of_same_epoch` takes neither premise (review recheck; pq-orbit swarm #150). The two served only to build the tally; the withdrawn-kept projection of that tally needs neither, since a block keeps every validator later without reading the attesting sets and a slot inside the epoch changes no validator. The theorem is proved by `Run.induction_of_same_epoch` over the block fact `livesStep_processBlock`, moved public from `RegistryKept.lean`, which reads it back proof-only. `Run.withdrawableKept_of_same_epoch_of_lt` keeps its statement and follows from the main theorem alone; `balanceCorrections` has no `_of_lt`, since its pre-PQ readers rewrite `base` with `attesterRewardAt_of_lt_pq` and `max_self`. Reader adapted: `EffectiveRise` (its two same-epoch calls).
   In `balanceCorrections`, `base i` is the larger of the attester rewards read at the previous and the current epoch (P1); before PQ both are the base reward, and `attesterRewardAt_le` bounds each by `max B (B * C / K)` from PQ.
   The two cap-sensitive conclusions, that off the debited validators the largest effective balance stays and that a changed one was converted, hold at every fork: the (G) guard `y.fork < .pq` is lifted, closed by spec d1489dc92 / 51e7fd76f (r963, r990, r995; cross-family review pending, aea8). A PQ switch request now only turns `0x01` credentials compounding, a recorded conversion.
   For that, `BlockLedger.Ledger.kept` also keeps the largest effective balance off the converted validators: `withdrawalMaxEffectiveBalance preset fork later = withdrawalMaxEffectiveBalance preset fork validator`, next to the compounding test (a strengthening of a public structure, r995). This reverses r896, whose PQ arm of `ledger_processConsolidationRequest` let a compounding validator raise its cap with no conversion; the mirror at 671717e1f removed that arm. Readers adapted proof-only: `BlockCredits`, `EffectiveFall`, `ExitCharges`, `EffectiveRise` and `QuorumDriftBound`.
