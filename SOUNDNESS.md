@@ -704,6 +704,7 @@ Its random oracle is on the key and the extra data, not on the signing root that
 `Deposit.forgeAdvantage_le` (`Proofs/Bls/Security/DepositBound.lean`) bounds that game by co-CDH.
 `Deposit.multiByteForgeAdvantage_le_coCdhAdvantage` (`Proofs/Bls/Security/MultiDepositBytes.lean`) carries the bound to `n` honest keys and to EthLib's byte checks.
 `DirectSafety.twoRunsAggregateForgeAdvantage_le_coCdhAdvantage` (`Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) applies it to the aggregate calls of two runs from a Phase 0 deposit genesis.
+`LightClientForgery.depositForgeAdvantage_le` (`Consensus/Proofs/LightClient/UnforgeableDeposits.lean`) applies it to the light client, with a deposit for each signer in place of a proof.
 
 ### SEC 1 point encoding
 
@@ -2743,7 +2744,13 @@ That holds at any depth of nested calls, and after any call that failed.
 Both rest on `RunReaches.accessesLe` (`Execution/Proofs/Evm/Call/AccessesRun.lean`): every reached frame holds the accesses of the start of the run.
 A call that fails drops only the accesses that it added, as EIP-2929 asks of a reverted scope.
 A reached frame is one that the step relation of `Execution/Proofs/Evm/Call/BurnRun.lean` reaches.
-No theorem yet shows that every frame the interpreter runs is such a frame.
+In a run that succeeds, every frame that the observed run of a call or a creation steps is reached from its start (`processMessageWith_inv_of_reaches` and `processCreateMessageWith_inv_of_reaches`, `Execution/Proofs/Evm/Call/ReachedRun.lean`).
+A caller that resumes after a message is reached through the certificate of that message, which `processMessage_runBurns` gives.
+So in a run of the first frame of a transaction that succeeds, the access list is warm in every frame that the run steps (`processMessageWith_inv_of_accessListWarm` and `processCreateMessageWith_inv_of_accessListWarm`).
+Before Berlin no access is cold, so this holds at every fork.
+The two access-list theorems start from the first frame of the transaction, after its authorizations; no theorem states them for `processTransactionWith` itself.
+They say nothing of a run that the interpreter aborts with an error; a call that reverts or halts is a run that succeeds.
+`RunReaches.runStack` (`Execution/Proofs/Transactions/RefundStack.lean`) turns a reached frame into one reached with its callers; no theorem states the `RunStack` form.
 
 ### Nonces within 64 bits
 
@@ -6216,7 +6223,7 @@ An optimistic root then leaves the optimistic set exactly when `Store.removeDesc
 It rests on `mem_chain_iff_isAncestor`, which holds at every fork.
 It states that a root is in the chain of another exactly when, by `isAncestor`, that other root descends from it.
 The premise of the same blocks holds only up to the first removal.
-The optimistic store keeps the blocks that the fork choice drops, so no theorem covers a later invalid payload.
+The optimistic store keeps the blocks that the fork choice drops, so before Gloas no theorem covers a later invalid payload.
 It takes both removals as successful.
 `Reachable.removeDescendants_ok` shows that the removal in the fork choice succeeds on a reachable store with two conditions.
 Its anchor block sits at or before the slot of its state, and its parent root names no known block.
@@ -6233,9 +6240,21 @@ No function of EthLib adds an optimistic root, since the import of a block is le
 The first fails for real inputs when the caller lists the root of a block that it did not keep.
 From Gloas `removeFullDescendants` drops the payload of the first invalid block and every block that descends from its full node, but keeps the block itself.
 The optimistic set follows payload chains instead, which carry the expected block hash past a block built on its parent without the payload.
-`onInvalidatedPayload_removeFullDescendants` relates the two removals: an optimistic root leaves the set exactly when it is the first invalid block or the fork choice drops its block.
-Both stores must hold the same blocks and start from the same first invalid block, and both removals must succeed.
-It also takes linked bids (`Store.LinkedBids`, `ForkChoice/Reachable.lean`).
+From Gloas, `onInvalidatedPayload_removeFullDescendants` relates the two removals: an optimistic root leaves the set exactly when it is the first invalid block or the fork choice drops its block.
+Both removals start from the same first invalid block and must succeed.
+The fork choice store must be ancestor closed in the optimistic store (`OptimisticStore.AncestorClosed`).
+Each of its blocks is a block of the optimistic store, unchanged, and keeps each parent that the optimistic store knows.
+It must also know the optimistic root in question.
+When both stores hold the same blocks, `AncestorClosed.of_eq` gives the first premise, and `contains_of_onInvalidatedPayload` gives the second from the invalidation itself.
+Each premise is needed, as two shapes show.
+Without the known root, take an empty fork choice store, which is ancestor closed in every optimistic store.
+Its removal keeps no block, while an optimistic root whose payload chain avoids the first invalid block stays.
+Without the parents, take a fork choice store that knows an optimistic root but not its parent, which the optimistic store knows at a lower slot.
+Let the root's bid build on the parent's payload, and let that parent be the first invalid block.
+The root leaves the optimistic set, since its payload chain holds the parent.
+The fork choice does not know that block, so its removal keeps every block, and the root stays there.
+No theorem in the tree checks these two shapes.
+The relation also takes linked bids (`Store.LinkedBids`, `ForkChoice/Reachable.lean`).
 Each known block with a known parent has a bid whose parent block hash is the block hash of the parent's bid, or that bid's parent block hash.
 Without linked bids the payload chain and the edges that the fork choice walks can disagree in both directions.
 Take three blocks, the first invalid block, a middle block on it and a top block on the middle one.
@@ -6249,10 +6268,20 @@ Linked bids constrain only blocks from Gloas, so before Gloas every store has th
 A removal changes no block that it keeps, and linked bids read only known blocks and their known parents.
 So right after a first invalidation that succeeds, the fork choice store still meets this premise.
 `Reachable` has no step for a removal, so no theorem gives linked bids to a store that takes blocks after one.
-The premise that both stores hold the same blocks fails once the first removal has dropped a block, since the optimistic store keeps every block (`onInvalidatedPayload_spec`).
-A removal on a known root filters the map of blocks, even when it drops no block.
-No theorem shows that the filtered map equals the old one.
-So no theorem covers a second invalidation of the optimistic store that the first one returned, after a first removal that ran a filter.
+Equal maps of blocks would fail once the first removal has dropped a block, since the optimistic store keeps every block (`onInvalidatedPayload_spec`).
+Ancestor closure needs no such equality.
+From Gloas, both removals of one invalid payload keep the premises of the relation (`AncestorClosed.onInvalidatedPayload_removeFullDescendants`).
+It combines `AncestorClosed.removeFullDescendants`, `contains_of_removeFullDescendants` and the lemmas for linked bids and parents.
+The stores stay ancestor closed, the bids stay linked, and the fork choice store knows each optimistic root that stays.
+Each known parent in the fork choice store also stays below its child (`Store.ParentsBelow`).
+So from Gloas, a second invalidation is covered when it runs on the two stores that the first one returns.
+Once either store takes new blocks, ancestor closure and the known roots are the caller's: no theorem gives them after an import.
+The preservation theorem takes `Store.ParentsBelow` before the removals, which `Reachable.parentsBelow` gives for a store that the handlers build.
+It does when the anchor block sits at or before the slot of the anchor state and the parent root of the anchor names no known block.
+It also takes that the fork choice store knows each optimistic root, which `contains_of_onInvalidatedPayload` gives before the first invalidation when both stores hold the same blocks.
+No theorem states the iterated form.
+A caller applies the relation and then the preservation theorem, once per invalid payload.
+No theorem covers a second invalidation before Gloas.
 Each block checks the parent hash of its bid against the latest block hash of the state that it runs on, and `Reachable.statesKeepBidHashes` names that hash.
 It takes a condition on the anchor state and one on the final store, which are the caller's.
 The parent root of the anchor names no known block, so no later block becomes its parent.
@@ -6519,11 +6548,37 @@ That proof is the secret key times the hash of the key under a key tag of its ow
 The specification's deposit check, which it calls a proof of possession, gives something else.
 For a new key, `apply_deposit` of Phase 0 accepts a signature under the message hash on the signing root of the deposit message, which holds the key.
 From Electra the same check runs when the pending deposit is applied.
-So every registered key passed that check, but none carries the draft's proof, and neither theorem takes the deposit check in its place.
+So every registered key passed that check, but none carries the draft's proof.
+Neither `LightClientForgery.forgeAdvantage_le` nor `LightClientForgery.multiForgeAdvantage_le` takes the deposit check in its place.
 Updates signed by corrupted members alone are still accepted, so the safety of headers also needs an honest supermajority of the committee.
 The reduction loses a factor `q`, the number of all message hash calls, and no theorem bounds its running time.
 A deposit signature cannot simply count as a proof of possession here: it is a signature under the message hash, and Ristenpart and Yilek ([ePrint 2007/264](https://eprint.iacr.org/2007/264)) show that such proofs fail when the honest key signs chosen messages.
-With the signing oracle of this game, the honest key's signature on the deposit message of a rogue key `x g1 - pk` gives that key a valid deposit signature.
+With the signing oracle of the proof-of-possession game, the honest key's signature on the deposit message of a rogue key `x g1 - pk` gives that key a valid deposit signature.
+`LightClientForgery.depositForgeAdvantage_le` takes a deposit for each signer instead.
+Its forger gets the encoded honest keys, may ask any of them to sign messages and deposits, and gives each signer extra data and a deposit signature.
+It wins when the light client accepts the update, some honest key is among the signers and never signed the root, and every signer's deposit passes the byte deposit check.
+The bound is `n` times the bound of the deposit game for one key, for the forger that guesses the key: `n * (q * coCdh + (q + 4 * qD + 1) / r)`.
+Against the co-CDH solver it loses a factor `n * q`, that is `log2 n + log2 q` bits.
+It holds in the model of the deposit game, whose one random oracle hashes the pair of a key and its extra data.
+That oracle does not hash the signing root of a deposit message, as the specification's check does.
+It hashes messages and deposit pairs under separate tags, so a signature on a message is not a deposit signature in the model, and the rogue-key attack above does not apply in it.
+On the chain both are signatures under the message hash, kept apart only by the deposit domain inside the signing root.
+So applying the theorem to Ethereum relies on the two assumptions of the deposit game listed in the deposit bullet of direct accountable safety in A4.
+An honest key signs a deposit message only for its own key and signs nothing but signing roots of Ethereum domain types, and the hash to `G2` of a deposit signing root is treated as the oracle on its tagged pair, which no theorem justifies.
+The honest scalars of the game include zero, which EthLib's secret keys exclude.
+The forger chooses the store, so nothing ties the committee or its deposits to a run of the chain.
+Here `n` counts honest keys, not seats: a key that holds several seats counts once.
+Since the forger chooses the committee, `n` counts every honest key that it may place there, across periods for a client that follows several.
+No theorem shows that the factor `n` is needed.
+The `n` honest keys are fixed from the start, and the game has no corruption oracle.
+With no honest key no forgery wins, so `NeZero n` only lets the bound name the guess.
+The premise `0 < q` excludes `q = 0`; the game's verification always hashes the message, but no theorem states that a run needs that call.
+It also assumes `2 * qD + 1 <= r`, as the deposit game does.
+The guess draws a uniform index and `n` uniform scalars, and computes the other `n - 1` public keys.
+It answers each signing request to another honest key with one hash and one scalar multiplication, and each deposit request with one hash and two, since it recomputes the key.
+The deposit game hashes no key for a proof, so the guess makes no key hash of its own.
+The step to proofs of possession then makes one key hash and draws one scalar per new deposit pair, and multiplies each deposit answer and each output deposit by a scalar.
+No theorem bounds that cost or the running time of its solver.
 The header slots of the store never move back.
 `applyLightClientUpdate_finalizedSlot_le`, `processLightClientUpdate_finalizedSlot_le` and `processLightClientStoreForceUpdate_finalizedSlot_le` show that the finalized slot never decreases.
 `applyLightClientUpdate_optimisticSlot_le`, `processLightClientUpdate_optimisticSlot_le` and `processLightClientStoreForceUpdate_optimisticSlot_le` show the same for the optimistic slot.
@@ -6600,10 +6655,20 @@ The chain from that state to the last state keeps the activity of both epochs, s
 Given a run from a state `x` from Electra to the state of the weight, `stake_sdiff_activeSetAt_le_of_run` (same file) bounds the slack by the four parts of `stake_sdiff_getActiveValidatorIndices_le_of_run` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) at the next epoch.
 Those are the validators that already exit at that epoch at `x`, the cap `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` of the exit churn and one straddling call or the exit churn left there, the same for the consolidation queue with its churn at most `cap`, and the rise of the effective balances charged at that epoch; `Run.departureAllowance` (same file) names the last three.
 No churn bounds the first part: with `x` the state of the weight it holds the whole slack, so the bound says something only for an `x` from before those exits were queued.
-The theorems take the state of the weight before Gloas, at least two slots per epoch, a seed lookahead of at least one epoch, the cap `cap` on the consolidation churn at each site of the run and the bound `big` on each charge.
+The `_of_run` theorems and `slack_le_of_mem_justifyingBalances` take the state of the weight before Gloas, at least two slots per epoch, a seed lookahead of at least one epoch, the cap `cap` on the consolidation churn at each site of the run and the bound `big` on each charge.
 The caller supplies the run from `x`: the weights come from any chain of steps, whose blocks need not be validated, while a run takes validated blocks with no upgrade due.
 No theorem gives a run to the state of a weight, even when the chain comes from a run, since `Run.chainSteps` goes only one way; a caller with only the chain cannot yet discharge this premise.
 `stake_sdiff_getActiveValidatorIndices_le_of_run` gives that bound for any epoch and the next one, when the next one is not the far future; `churnTerm_le` follows from it.
+`slack_le_of_mem_justifyingBalances_of_rates`, `stake_sdiff_activeSetAt_le_of_rates` and `stake_sdiff_getActiveValidatorIndices_le_of_rates` (same files) give the same bounds for a run from Electra that ends at any fork, Gloas included, with a cap `exitCap` on the exit churn in place of `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT`; `Run.departureAllowance` takes that cap.
+They take that the exit churn at the start of each step of the run is at most `exitCap`.
+They also take that the end of the run has 64-bit registry positions, in place of the state before Gloas.
+Before Gloas `Run.exitChurn_le_of_lt_glamsterdam` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) gives the exit cap with `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT`, and the type of the registry gives its positions; the theorems before Gloas follow so.
+From Gloas the exit churn of EIP-8061 has no cap of its own and grows with the total active balance.
+`exitChurnLimitAtFork_le_of_total` (`Consensus/Proofs/Churn.lean`) gives `exitCap` from a ceiling `wide` on the total active balance at each step: the exit churn of EIP-8061 at `wide`, rounded down to an increment.
+It is at most the envelope of `exitChurnLimitAtFork_le_gloasExitChurn` (`Consensus/Proofs/DirectSafety/GloasChurn.lean`), which rounds before the least churn; either serves a caller whose run stays in Gloas.
+The theorems above do not supply that ceiling; a caller brings it for each step of the run.
+A run that crosses into Gloas needs one cap for both forks: `exitChurnLimitAtFork_le_exitChurnFor`, `exitChurnFor_le_exitCapFor` and `exitCapFor_mono` (`Consensus/Proofs/DirectSafety/GloasChurn.lean`) give `exitCapFor` at `wide` at every fork.
+From Gloas the type of the registry has no limit; `Run.invariant` (`Consensus/Proofs/Transition/ChainRoots.lean`) gives the 64-bit positions to a run from a state with the invariant, such as genesis.
 The churn would not bound the rest of the change term alone: the inactivity leak, penalties and slashings lower effective balances outside any churn, so a bound over a window also needs a budget for those losses, which the drift below gives.
 
 `change_le_forkDrift_of_mem_justifyingBalances` (`Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) bounds the change term of `accountable_safety_of_change_slack` under each weight of a checkpoint along a chain, at every fork, by the drift of direct safety and two terms for slashed validators.
@@ -6752,6 +6817,7 @@ The rise stays a term of the statement; `Run.departureRise_le`, in the weak subj
 With no rise, no exits at the epoch at `x`, and both queues at `x` before the epoch, the stake is at most the two churns and two straddling calls.
 Each straddling call counts at most a bound `big` that the caller supplies on every charge; `Run.departureCharge_amount_le` gives `MAX_EFFECTIVE_BALANCE_ELECTRA` when `x` is reached from genesis and the preset orders its caps.
 `departure_charges_at_epoch_le` (same file) gives the bound of the charges, and `Run.exitingStake_le` adds the other two parts.
+`stake_sdiff_getActiveValidatorIndices_le_of_rates` (same file) gives the same bound at every fork, with a cap `exitCap` on the exit churn that the caller supplies, as the slack paragraph above describes; `churnTerm_le` stays before Gloas.
 So one step gives the stake condition of a supermajority link of the model, up to that term.
 The beacon chain leaves slashed attesters out, and the model counts them, so the converse does not hold.
 The ancestry of the blocks of the link is not shown yet.
@@ -11021,6 +11087,9 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   Ethereum registers keys with deposit signatures under the message tag instead, which that game does not model.
   `LightClientForgery.forgeAdvantage_le` bounds the probability that the light client accepts a forged signature of one designated honest member, when every signer carries a proof of possession that passes PopVerify, §3.3.3.
   `LightClientForgery.multiForgeAdvantage_le` bounds a forged signature of any of `n` honest keys, at a factor `n`.
+  `LightClientForgery.depositForgeAdvantage_le` bounds the same event when every signer carries a deposit signature that passes the byte deposit check, in the deposit game's model.
+  That game hashes deposit pairs `(key, extra)` under a tag of their own, not signing roots under the message tag.
+  So applying it to Ethereum's keys relies on the two assumptions stated for the deposit game under direct accountable safety, below.
   The relation of real signatures relates a key held by the adversary to every message, and an honest member to the roots it signed.
   For it, the assumption says that no honest member whose bit is set was forged on the accepted call of the update.
   Given an accepted update, this is close to the conclusion; the theorems add that the client's check is that call, and the bound on participants.

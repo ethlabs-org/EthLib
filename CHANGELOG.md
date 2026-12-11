@@ -14,6 +14,31 @@ Not yet released.
   `Spec.invSbox_sbox` (new, same file) proves that this inverse S-box undoes the S-box of the model, as FIPS 197 §5.3.2 defines INVSBOX.
   EthLib has no AES-192, so no theorem covers it.
 
+- In Lean, in a run that succeeds, every frame that the observed run of a call or a creation steps is reached from its start (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `processMessageWith_inv_of_reaches` and `processCreateMessageWith_inv_of_reaches` (new, `Execution/Proofs/Evm/Call/ReachedRun.lean`) state it for a record of the run.
+  `processMessageWith_inv_of_accessListWarm` and `processCreateMessageWith_inv_of_accessListWarm` (new, `Execution/Proofs/Transactions/AccessListWarm.lean`) give that the access list of a transaction is warm in each frame that the run of its first frame steps, with `AccessListWarm` (new, same file) naming that fact.
+  `accessListWarm_of_runReaches` (new, same file) gives it for each frame that such a run reaches.
+  `process_inv_of_frames` (new, `Execution/Proofs/Evm/Call/ObserveFrames.lean`) is the induction over an observed run that both the depth bound and this result read, for any property of frames that the run keeps.
+  `RunReaches.trans` (new, `Execution/Proofs/Evm/Call/BurnRun.lean`) joins two reached runs.
+  `BurnStart.child_eq_call` and `BurnStart.child_eq_create` (new, same file) give the start of a message by its target.
+
+
+- In Lean, `LightClientForgery.depositForgeAdvantage_le` (new, `Consensus/Proofs/LightClient/UnforgeableDeposits.lean`) bounds a light-client forger whose signers carry deposit signatures, against `n` honest keys at once (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It holds in the model of the deposit game, whose one random oracle hashes the pair of a key and its extra data, for a forger within `q` message and `qD` deposit hash calls.
+  The forger wins when the light client accepts the update, some honest key is among the signers and never signed the root, and every signer's deposit passes the byte deposit check.
+  Ethereum's deposits sign a signing root under the message tag instead, so applying the bound to Ethereum relies on the deposit game's two assumptions in SOUNDNESS.md, A4.
+  The bound is `Deposit.multiByteForgeAdvantage_le_coCdhAdvantage`'s, through `Deposit.prEvent_multiRunAt_le`.
+  `LightClientForgery.Forgery.byteFastAggregateVerify_of_accepted` (new, `Consensus/Proofs/LightClient/Unforgeable.lean`) is the step from an accepted update to the byte fast aggregate check, which both light-client bounds now use.
+  No existing statement changes.
+
+- In Lean, `slack_le_of_mem_justifyingBalances_of_rates` (new, `Consensus/Proofs/Transition/FfgSlackChurn.lean`) bounds the slack of a checkpoint along a chain under each of its weights by the departure queues, for a run from Electra that ends at any fork, Gloas included, with a cap `exitCap` on the exit churn and 64-bit registry positions that the caller supplies (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `stake_sdiff_activeSetAt_le_of_rates` (new, same file) and `stake_sdiff_getActiveValidatorIndices_le_of_rates` (new, `Consensus/Proofs/Transition/DepartureQueue/Window.lean`) are its steps.
+  `stake_sdiff_getActiveValidatorIndices_le_of_run`, `stake_sdiff_activeSetAt_le_of_run` and `slack_le_of_mem_justifyingBalances` now follow from them, with `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` as the cap.
+  `Run.departureAllowance` takes the cap `exitCap` as an argument, before `cap`; the theorems before Gloas pass `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT`.
+  `Run.exitChurn_le_of_lt_glamsterdam` (new, `DepartureQueue/Window.lean`) gives that cap before Gloas.
+  `exitChurnLimitAtFork_le_of_total` (new, `Consensus/Proofs/Churn.lean`) gives the cap from Gloas, from a ceiling on the total active balance; it replaces the private `gloasExitRate_le` of `ForkChoice/FastConfirmation/PinDriftBound/ExitCharges.lean`, with the term of the pin unfolded.
+  For a run that crosses into Gloas, `exitCapFor` (`DirectSafety/GloasChurn.lean`) gives one cap at every fork.
+
 - In Lean, `change_le_forkDrift_of_mem_justifyingBalances` (new, `Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) bounds the joins, twice the leaves and the change of weights in the change hypothesis of `accountable_safety_of_change_slack`, under each weight of a checkpoint along a chain, by the a priori drift of the window, at every fork (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The reference is the unslashed active set of a state `x`, with its effective balances.
   It takes a run from `x` to the state of the weight, which no theorem yet gives from the chain.
@@ -151,7 +176,7 @@ Not yet released.
   A run from a state `x` from Electra bounds it by the validators already exiting there at `x`, a term per queue (one churn and one straddling call when the queue at `x` is before that epoch, the churn left there when it is at it, nothing after), and the rise of the charged effective balances (`Run.departureRise`, new).
   `Run.departureRise` reads any set of exit epochs, and `chargedRise` (`DirectSafety/ExitCarry.lean`) is now its window case, with the same value.
   `departure_charges_at_epoch_le` (new, `DepartureQueue/Window.lean`) bounds the charges of a run at one exit epoch, through `DepartureQueueTrace.epoch_le_weighted` (new, `DepartureQueue/Trace.lean`).
-  `Run.exitingStake_le` (new, `DepartureQueue/Window.lean`) bounds the stake that exits at one epoch by those charges, and `Run.departure_origin_of_lt_glamsterdam` (new, `DepartureQueue/Charges.lean`) finds the charge of each exit.
+  `Run.exitingStake_le` (new, `DepartureQueue/Window.lean`) bounds the stake that exits at one epoch by those charges, and `Run.exit_inherited_or_charged` (new, `DepartureQueue/Charges.lean`) finds the charge of each exit.
   `Run.departureCharge_amount_le` (`DepartureQueue/Window.lean`) moves from a private lemma of `DirectSafety/ExitCarry.lean`, which reads it.
   No existing theorem statement changes; the body of `chargedRise` changes, not its value.
 
@@ -227,9 +252,9 @@ Not yet released.
 - In Lean, `PinDrift.Internal.indexable_of_early` (new, `Consensus/Proofs/ForkChoice/FastConfirmation/PinDriftBound/Keys.lean`) gives 64-bit registry positions before Gloas (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
 
 - In Lean, a step leaves the validators it appends with no assigned epoch at every fork (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
-  `Step.new_validators_unassigned_any_fork` (new, `Consensus/Proofs/ForkChoice/BlockRuns.lean`) states it: from Gloas a block appends no validator.
+  `Step.new_validators_unassigned` (`Consensus/Proofs/Transition/RegistryLifecycle.lean`) states it.
+  It holds from Gloas too, since the steps of a block before its operations keep the size of the registry.
   `advanceSlotAcross_new_validators_unassigned` (new, `Consensus/Proofs/Transition/RegistryLifecycle.lean`) states the slot case, which holds at every fork.
-  The pin of the fast confirmation rule reads it where it read the before-Gloas form.
 
 - In Lean, the proof that the departure charges of the counting branch of the fast confirmation rule's pin fit the reserve's queue window no longer reads the setting's premise that it is before Gloas; its Gloas case reads the exit and consolidation churns of EIP-8061 (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   `PinTerms.exitChurnGloas` (new, `Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) names the Gloas exit churn that `pinTerms` reads, with the same value; `pinTerms` reads the Gloas consolidation churn through `DirectSafety.Apriori.gloasConsolidationChurn`, also with the same value.
@@ -1517,7 +1542,7 @@ Not yet released.
   A key that has begun to exit before the step must be activated, as a hypothesis, and a block never appends a slashed key.
   The pin's closure of the created keys reads it.
 
-- `Step.new_validators_unassigned` says that a step from Electra and before Gloas leaves every validator it appends with no activation or exit epoch; the pin's `created_first_state` reads it.
+- `Step.new_validators_unassigned` says that a step leaves every validator it appends with no activation or exit epoch; the pin's `created_first_state` reads it.
 
 - A signing root in one domain type is never one in another, unless SHA-256 collides on the signing data ([#3433](https://github.com/ethereum/EthLib/issues/3433)).
   `computeSigningRoot_ne_or_collision_of_domain_ne` states it for two different domains, and `computeSigningRoot_ne_or_collision_of_domainType_ne` for two domain types at any fork versions and chains.
@@ -2812,6 +2837,27 @@ Not yet released.
   No statement that stays changes.
 
 ### Changes that break callers
+
+- In Lean, the departure lemmas below change, move or go away, so that the slack bound holds at every fork; migrate each call as listed (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  - `Step.new_validators_unassigned` drops `early`.
+  - `Run.chargedExitStake_le` drops `early`.
+  - `Run.exitingStake_le` drops `early`.
+  - `Run.exit_inherited_or_charged` was `Run.departure_origin_of_lt_glamsterdam`, and drops `early`.
+  - `Step.new_validators_unassigned_any_fork` is removed; use `Step.new_validators_unassigned`.
+  - `Run.departureAllowance` takes the exit cap `exitCap` before `cap`; before Gloas, pass `config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat`.
+    The conclusions of `stake_sdiff_getActiveValidatorIndices_le_of_run`, `churnTerm_le`, `stake_sdiff_activeSetAt_le_of_run`, `slack_le_of_mem_justifyingBalances`, `stake_sdiff_processSlot_le_of_run` and `LinkWithChurn.le_of_run` pass that argument; no hypothesis changes.
+  - `Run.steps_indexable` was `PinDrift.Internal.Run.steps_indexable` (`ForkChoice/FastConfirmation/PinDriftBound/Band.lean`) and moves to `Transition/Trace.lean`.
+
+- In Lean, the relation of the two Gloas removals of an invalid payload now holds past a first removal (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `onInvalidatedPayload_removeFullDescendants` (`Consensus/Proofs/ForkChoice/OptimisticSync.lean`) takes `closed : store.AncestorClosed forkChoice` in place of `same : store.blocks = forkChoice.blocks`, and a new premise `tracked` that the fork choice store knows the root.
+  `OptimisticStore.AncestorClosed` (new, same file) asks that each fork choice block be a block of the optimistic store, unchanged, and keep each parent that the optimistic store knows.
+  `AncestorClosed.onInvalidatedPayload_removeFullDescendants` (new, same file) shows, from Gloas, that both removals of one invalid payload keep those premises, linked bids and `ParentsBelow`.
+  It combines `AncestorClosed.removeFullDescendants` and `contains_of_removeFullDescendants` (new, same file), which give the closure and the known roots apart.
+  `AncestorClosed.of_eq` and `contains_of_onInvalidatedPayload` (new, same file) give both premises from the same blocks, the second from the invalidation, at every fork.
+  `AncestorClosed.unknown` (new, same file) says that the fork choice store does not know a root that the optimistic store lacks.
+  `ParentsBelow.mono` (new, `Consensus/Proofs/ForkChoice/Ghost.lean`), `ParentsBelow.removeBlocks`, `blocks_of_removeBlocks`, `mem_of_parentRoot_mem`, `blocks_of_removeFullDescendants`, `parent_of_removeFullDescendants` and `ParentsBelow.removeFullDescendants` (new, `Consensus/Proofs/ForkChoice/Optimistic.lean`) are the shared steps.
+
+  Migration: use `AncestorClosed.of_eq same` for `same`, and `contains_of_onInvalidatedPayload same invalidated root optimistic` for `tracked`.
 
 - In Lean, `withdrawalMaxEffectiveBalance` (`Consensus/Credentials.lean`) becomes `maxEffectiveBalanceAtFork`, with the lemmas whose names contain it.
   It is the cap on the effective balance of a validator at a fork, which deposits and effective-balance updates read as well as withdrawals.
