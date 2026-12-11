@@ -6866,6 +6866,8 @@ Each block step of the chain after `x` must also be validated with no upgrade du
 `accountable_safety_slack_of_run` (same file) takes a chain that starts at `x`, a run from `x` to its last state and `ChainRootsDistinct`, and discharges that premise by `Run.exists_prefix_of_chainSteps`.
 It needs no premise that the blocks of the chain are validated: under the assumption, each state of the window is a state of the run.
 Two parts of the run premise stay assumed: the run from `x` to the last state, and `ChainRootsDistinct`, a modelling assumption that no theorem derives.
+As for `accountable_safety_slack_of_runs`, under the ancestry of roots, checkpoints of one chain conflict only when block roots collide, though no theorem states it, so the conclusion is weak.
+`ChainRootsDistinct` speaks of state roots, not block roots, and no theorem relates the two, so no theorem shows that its premises and a conflict hold together.
 It assumes the bounds on the churns, the charges and the rise of each prefix of the run that ends at the state of a weight, since `Run.exists_prefix_of_chainSteps` gives such a prefix but does not say which.
 For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so the bound counts that stake twice more.
 
