@@ -1500,7 +1500,10 @@ theorem getHead_eq_ghost {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
       (some store.justifiedCheckpoint.root) = some head.root := by
   have later : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   simp only [getHead, later, false_and, ↓reduceIte, tree, bind, Except.bind] at found
-  exact getHeadFrom_eq_ghost before noBoost (justifiedTally_of_state justifiedState) tree rfl
+  have tally : store.getCheckpointState config store.justifiedCheckpoint = .ok state := by
+    rw [Store.getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))]
+    exact justifiedState
+  exact getHeadFrom_eq_ghost before noBoost (justifiedTally_of_state tally) tree rfl
     (.refl _) found
 
 variable (lower) in
@@ -1530,7 +1533,10 @@ theorem getHead_eq_ghost_withBoost {nodes : List ForkChoiceNode} {head : ForkCho
       (some store.justifiedCheckpoint.root) = some head.root := by
   have later : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   simp only [getHead, later, false_and, ↓reduceIte, tree, bind, Except.bind] at found
-  exact getHeadFrom_eq_ghost_withBoost before (justifiedTally_of_state justifiedState) tree rfl
+  have tally : store.getCheckpointState config store.justifiedCheckpoint = .ok state := by
+    rw [Store.getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))]
+    exact justifiedState
+  exact getHeadFrom_eq_ghost_withBoost before (justifiedTally_of_state tally) tree rfl
     (.refl _) found
 
 /-- Before Gloas, the walk from a viable node reaches the slot of each viable ancestor. -/
@@ -1637,8 +1643,8 @@ theorem isAncestor_getHead_of_majority_withBoost {nodes : List ForkChoiceNode}
     (found : store.getHead config = .ok head) :
     -- The ancestor check of the store returns true from the head back to that node.
     store.isAncestor head node = .ok true := by
-  have above := ancestor_getHead_of_majority_withBoost lower before justifiedState tree viable votes
-    majority found
+  have above := ancestor_getHead_of_majority_withBoost lower before justifiedState tree viable
+    votes majority found
   obtain ⟨-, ⟨nodeBlock, nodeFound⟩, -⟩ := filterNodeTree_mem tree node viable
   have nodePending : node.payloadStatus = .pending := by
     rcases (filterNodeTree_parent before rfl tree node viable).2 with rfl | ⟨pending, -⟩
