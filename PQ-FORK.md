@@ -997,7 +997,9 @@ So two branches that split before PQ can register keys `kA` and `kB` for one ind
 After their upgrades the index signs under `kA` on one branch and `kB` on the other, so its double votes name no single key, and no two keys collide.
 At `1747ff569` the PQ upgrade read the registrations of each branch with no finality check ([`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators)), and the removed review control `HezeKeyControl.heze_keys_split` built this case.
 From `895561cf3` the upgrade applies only finalized registrations ([the entry above](#the-upgrade-applies-only-finalized-registrations)), so that control no longer holds: a write after the finalized slot gives the derived key, which no one can sign with.
-The premise stays for branches whose upgrades read different finalized checkpoints, where one validator can still hold a usable key on each branch; narrowing it is the `PqInSharedPrefix` follow-up task.
+The premise stays for branches where one branch's pre-upgrade finalized checkpoint is missing from the other, where one validator can still hold a usable key on each branch.
+Two different finalized checkpoints that both lie in the shared prefix give no second usable key: a write after the split is not finalized on its own branch.
+Narrowing the premise to that case is the `PqInSharedPrefix` follow-up task.
 The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
 
 **Ruling r1098, accepted for all six theorems (r1171).** Cross-family (GPT) review of the theorem changes: clean (8a4e, r1176).

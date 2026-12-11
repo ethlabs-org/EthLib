@@ -140,7 +140,9 @@ From pq-orbit 895561cf3 the upgrade drops each registration written after the fi
 
 So such a validator takes its derived key on that branch, which no one can sign with.
 
-Branches whose upgrades read different finalized checkpoints can still carry two usable keys.
+Two usable keys remain when one branch's pre-upgrade finalized checkpoint is not on the other.
+
+Two finalized checkpoints that both lie in the shared prefix give no second usable key.
 
 Form (ii) applies when the last shared finalized checkpoint is at or after the fork.
 
