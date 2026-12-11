@@ -27,6 +27,24 @@ echo "ProofCoverageTest.sync ProofCoverageTest.sync_bounded  # Altair to Shapell
 cat >"$WORK/expected" <<'END'
 # Written by `lake exe proof-coverage --update`; CONTRIBUTING.md says when to update it.
 # Each line is a tier, a beacon fork and a consensus rule, for each pair above executable.
+touched phase0 ProofCoverageTest.conjoined
+touched altair ProofCoverageTest.conjoined
+touched bellatrix ProofCoverageTest.conjoined
+touched shapella ProofCoverageTest.conjoined
+touched dencun ProofCoverageTest.conjoined
+touched pectra ProofCoverageTest.conjoined
+touched fusaka ProofCoverageTest.conjoined
+touched glamsterdam ProofCoverageTest.conjoined
+touched hegota ProofCoverageTest.conjoined
+touched phase0 ProofCoverageTest.conjoinedVar
+touched altair ProofCoverageTest.conjoinedVar
+touched bellatrix ProofCoverageTest.conjoinedVar
+touched shapella ProofCoverageTest.conjoinedVar
+touched dencun ProofCoverageTest.conjoinedVar
+touched pectra ProofCoverageTest.conjoinedVar
+touched fusaka ProofCoverageTest.conjoinedVar
+touched glamsterdam ProofCoverageTest.conjoinedVar
+touched hegota ProofCoverageTest.conjoinedVar
 touched phase0 ProofCoverageTest.early
 touched phase0 ProofCoverageTest.eligible
 touched altair ProofCoverageTest.eligible
@@ -48,8 +66,19 @@ touched fusaka ProofCoverageTest.gated
 touched glamsterdam ProofCoverageTest.gated
 touched hegota ProofCoverageTest.gated
 touched pq ProofCoverageTest.gated
+touched phase0 ProofCoverageTest.guarded
+touched altair ProofCoverageTest.guarded
+touched bellatrix ProofCoverageTest.guarded
+touched shapella ProofCoverageTest.guarded
+touched dencun ProofCoverageTest.guarded
+touched pectra ProofCoverageTest.guarded
+touched fusaka ProofCoverageTest.guarded
+touched glamsterdam ProofCoverageTest.guarded
+touched hegota ProofCoverageTest.guarded
+touched pq ProofCoverageTest.guarded
 touched pq ProofCoverageTest.late
 touched glamsterdam ProofCoverageTest.payload
+touched pq ProofCoverageTest.pinnedEq
 characterized altair ProofCoverageTest.sync
 characterized bellatrix ProofCoverageTest.sync
 characterized shapella ProofCoverageTest.sync
@@ -78,12 +107,12 @@ fi
 # The counts at each fork, and the rule and the theorem whose fork hypothesis is unread.
 coverage >"$WORK/report"
 for line in \
-  "proof-coverage: 11 rules, 8 property theorems" \
-  "phase0: 6 rules, 3 touched, 0 characterized" \
-  "altair: 7 rules, 4 touched, 1 characterized" \
-  "fusaka: 7 rules, 4 touched, 0 characterized" \
-  "glamsterdam: 8 rules, 5 touched, 0 characterized" \
-  "pq: 8 rules, 4 touched, 0 characterized" \
+  "proof-coverage: 15 rules, 12 property theorems" \
+  "phase0: 10 rules, 6 touched, 0 characterized" \
+  "altair: 11 rules, 7 touched, 1 characterized" \
+  "fusaka: 11 rules, 7 touched, 0 characterized" \
+  "glamsterdam: 12 rules, 8 touched, 0 characterized" \
+  "pq: 12 rules, 6 touched, 0 characterized" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.odd" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_mixed" \
   "unread fork hypotheses, at no fork: ProofCoverageTest.shielded_ne" \

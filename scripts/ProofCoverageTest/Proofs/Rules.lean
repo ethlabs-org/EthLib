@@ -34,6 +34,22 @@ theorem shielded_ne {t : Tagged} (_after : .altair ≤ t.fork) (_h : t.fork ≠ 
 theorem shielded_mixed {fork : Fork} {t : Tagged} (_f : .altair ≤ fork) (_after : .altair ≤ t.fork)
     (_h : t.fork ≠ .pq) : shieldedMixed 0 = 0 := rfl
 
+/-- An equality in the guard of a conditional picks a branch: the statement holds at every fork. -/
+theorem guarded_split (t : Tagged) (n : Nat) : guarded (if t.fork = .pq then n else 0) ≤ n := by
+  unfold guarded
+  split <;> omega
+
+/-- An equality premise on the fork of a value is no guard: PQ only. -/
+theorem pinnedEq_pq {t : Tagged} (_h : t.fork = .pq) : pinnedEq 0 = 0 := rfl
+
+/-- A bound in a conjunction with a number still bounds the fork: Phase 0 to Heze, not PQ. -/
+theorem conjoined_bounded {t : Tagged} {n : Nat} (_h : t.fork < .pq ∧ 0 < n) :
+    conjoined n = n := rfl
+
+/-- The same for a fork variable. -/
+theorem conjoinedVar_bounded {fork : Fork} {n : Nat} (_h : fork < .pq ∧ 0 < n) :
+    conjoinedVar n = n := rfl
+
 /-- A bound from PQ, so PQ only. -/
 theorem late_zero {fork : Fork} (pq : .pq ≤ fork) : late fork pq = 0 := rfl
 
