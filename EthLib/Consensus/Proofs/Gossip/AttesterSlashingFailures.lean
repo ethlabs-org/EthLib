@@ -6,17 +6,15 @@ public import EthLib.Consensus.Proofs.Gossip.AttesterSlashingOrder
 # Proofs: competing failures of an attester slashing at PQ
 
 From PQ the topic checks the structure of both indexed attestations before the slashable validator
-and before any signature.
-
-For each attestation it checks, in this order, that the indices are nonempty, that they are sorted
-and unique, and that the signature has one XMSS signature for each index. The first attestation
-comes before the second.
-
-These theorems give the reason when several checks fail at once: the earliest failing check names it.
-
-An attestation with no indices never reaches its own check, since the slashing then names no
-validator in common, and the topic ignores it first.
+and before any signature. When several checks fail at once, the earliest failing check names it.
 -/
+
+-- For each attestation the structure checks run in this order: the indices are nonempty, they are
+-- sorted and unique, and the signature has one XMSS signature for each index.
+-- The first attestation comes before the second.
+--
+-- An attestation with no indices never reaches its own check, since the slashing then names no
+-- validator in common, and the topic ignores it first.
 
 @[expose] public section
 
@@ -120,6 +118,32 @@ theorem validateAttesterSlashing_structure_both {reason1 reason2 : String}
     range1 range2 bad1
 
 end Chain
+
+/-- An index out of range in the second attestation is the reason, before any structure failure.
+
+Spec: `validate_attester_slashing_gossip` in `specs/_features/pq/p2p-interface.md`, consensus-specs
+`3d396fa7a`, checks both ranges before the structure of either attestation. -/
+theorem validateAttesterSlashing_range2_before_structure {reason : String}
+    (pq : Fork.pq ≤ fork) (head : store.headState config = .ok state)
+    (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
+      .ok valid1)
+    (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
+      .ok valid2)
+    (fits : attesterSlashingSignaturesFit slashing = true)
+    (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
+    (data : isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
+    (range1 : indicesInRange state slashing.attestation1 = true)
+    (range2 : indicesInRange state slashing.attestation2 = false)
+    (_bad1 : indexedAttestationStructure pq 1 slashing.attestation1 = .reject reason) :
+    validateAttesterSlashing config checks seen store slashing =
+      .ok (.reject "validator index out of range in indexed attestation 2") := by
+  have freshAny : (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) =
+      true := by
+    obtain ⟨index, mem, unseen⟩ := fresh
+    simpa [seenKeys_contains_eq_false] using ⟨index, mem, unseen⟩
+  rw [validateAttesterSlashing_eq head attestation1 attestation2]
+  simp [pq, fits, freshAny, data, range1, range2, ValidationResult.andThen, rejectUnless,
+    ignoreUnless]
 
 /-- An attestation with no indices makes the topic ignore the slashing: no validator is in common.
 

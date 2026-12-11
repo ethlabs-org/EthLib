@@ -4111,6 +4111,7 @@ Statement changes (**cross-family (GPT) review pending**):
 Competing failures (kernel-checked, `Proofs/Gossip/AttesterSlashingFailures`):
 
 - Within one attestation the first failing check names the reason: no indices, then order, then signature length.
+- An index out of range in the second attestation beats a structure failure of the first, since both ranges are checked before any structure (`validateAttesterSlashing_range2_before_structure`).
 - A structure failure of the first attestation beats one of the second, and either beats a missing slashable validator and an invalid signature.
 - An attestation with no indices is never rejected for it: the slashing names no common validator, so the topic ignores it first (`validateAttesterSlashing_of_empty`).
   The reject for no indices is unreachable in the topic.
