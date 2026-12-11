@@ -1487,8 +1487,9 @@ A number has the mantissa and the exponent that its digits write, an array keeps
 The model has no lone surrogate escape, which the grammar of §7 admits.
 A text of the model is a list of Unicode scalar values, so no surrogate code point stands unescaped in it, though the range of `unescaped` holds those code points; the encoding of §8 is outside the model.
 The reader of a number is greedy: it reads the digits, a fraction and an exponent as far as they go.
-So `Base.Json.number_eq_some_of_number`, which proves that the number reader reads a number of the model, assumes that a character that may follow a value comes after the number (`Follows`): whitespace, a comma, a closing bracket or brace, or the end of the text.
-The proof of the main theorem supplies that character at each place where the model puts a value.
+So `Base.Json.number_eq_some_of_number` proves that the number reader reads a number of the model when the next character continues no number (`EndsNumber`): it is no digit, no decimal point and no exponent letter, or the text ends.
+Each character that may follow a value in the model is such a character: whitespace, a comma, or a closing bracket or brace.
+The proof of the main theorem supplies one, or the end of the text, at each place where the model puts a value.
 `Base.Json.exists_number_of_number_eq_some` proves that a number that the number reader returns is a number of the model, and `Base.Json.unescapes_iff_chars` that the relation of the string theorems above is the string rule of the model.
 These theorems do not establish HMAC unforgeability.
 

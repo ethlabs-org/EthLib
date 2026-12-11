@@ -12,7 +12,7 @@ Not yet released.
 - In Lean, `Base.Json.read_eq_some_iff` (new, `Base/Proofs/Json/Rfc8259.lean`) shows that the JSON reader returns a value for a text exactly when the model of the grammar of RFC 8259 derives the text with that value (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Base.Json.exists_read_of_jsonText` (new, same file) shows that the reader returns a value for each text of the model, whatever value the model derives it with, and that its fuel of twice the length of the text plus one is enough.
   `Base.Json.jsonText_unique` (new, same file) shows that the model derives a text with at most one value.
-  `Base.Json.number_eq_some_of_number` (new, same file) shows that the number reader, which is greedy, reads a number of the model when a character of `Base.Json.Follows` (new, same file) comes after it: whitespace, a comma, a closing bracket or brace, or the end of the text.
+  `Base.Json.number_eq_some_of_number` (new, same file) shows that the number reader, which is greedy, reads a number of the model when the next character continues no number: `Base.Json.EndsNumber` (new, same file) asks for no digit, no decimal point and no exponent letter, or the end of the text.
   `Base.Json.Value.toModel_inj` (new, same file) shows that two values of the reader that are one value of the model are equal, and `Base.Json.dropWhile_ws_append` (new, same file) that dropping whitespace drops whitespace of the model.
   `Base.Json.string_of_unescapes` (`Base/Proofs/Json/Escape.lean`) becomes public, with its statement unchanged.
   No existing statement changes.

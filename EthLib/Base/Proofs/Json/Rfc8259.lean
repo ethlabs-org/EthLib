@@ -371,7 +371,7 @@ private theorem foldl_digitStep_append {whole fd : List Char}
   rw [foldl_digitStep fdDigits, foldl_digitStep wholeDigits, Rfc8259.decimal, List.foldl_append]
 
 /-- A number that the reader returns is a number of the model, with its mantissa and exponent. -/
-theorem exists_number_eq_some_of_number_eq_some {p q : text.Pos} {n : Number}
+theorem exists_number_of_number_eq_some {p q : text.Pos} {n : Number}
     (h : number p = some (n, q)) :
     ∃ cs, after p = cs ++ after q ∧ Rfc8259.Number cs n.mantissa n.exponent := by
   rw [number_eq] at h
@@ -636,7 +636,7 @@ private theorem valueSound_succ {n : Nat} (arrays : ArraySound text n)
                 obtain ⟨⟨num, q1⟩, readNumber, h⟩ := Option.bind_eq_some_iff.mp h
                 simp only [pure, Option.some.injEq, Prod.mk.injEq] at h
                 obtain ⟨rfl, rfl⟩ := h
-                obtain ⟨cs, eq2, isNumber⟩ := exists_number_eq_some_of_number_eq_some readNumber
+                obtain ⟨cs, eq2, isNumber⟩ := exists_number_of_number_eq_some readNumber
                 exact ⟨w0, cs, space0, by rw [eq0, eq2]; simp, .number isNumber⟩
 
 /-- At any fuel, what the three readers return is in the model. -/
@@ -676,15 +676,21 @@ private theorem takeWhile_dropWhile_append {f : Char → Bool} {run tail : List 
   · have fails : ¬f c = true := by simpa using stop c rfl
     simp [List.takeWhile_cons_of_neg fails, List.dropWhile_cons_of_neg fails]
 
+/-- The next character continues no number: no digit, no decimal point and no exponent letter.
+
+The end of the text continues none either. -/
+def EndsNumber (rest : List Char) : Prop :=
+  ∀ c ∈ rest.head?, digit c = false ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E'
+
 /-- The characters that may follow a value: whitespace, a comma, or a closing bracket or brace.
 
-The grammar puts no other character after a value, and nothing may follow it at all. -/
-def Follows (rest : List Char) : Prop :=
+Nothing may follow it at all. -/
+private def Follows (rest : List Char) : Prop :=
   ∀ c ∈ rest.head?, whitespace c = true ∨ c = ',' ∨ c = ']' ∨ c = '}'
 
 /-- A character that may follow a value continues no number. -/
-private theorem Follows.stop {rest : List Char} (follows : Follows rest) :
-    ∀ c ∈ rest.head?, digit c = false ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E' := by
+private theorem Follows.endsNumber {rest : List Char} (follows : Follows rest) :
+    EndsNumber rest := by
   intro c mem
   have cases := follows c mem
   simp only [whitespace, Bool.or_eq_true, decide_eq_true_eq] at cases
@@ -692,7 +698,7 @@ private theorem Follows.stop {rest : List Char} (follows : Follows rest) :
 
 /-- An exponent of the model starts with no digit and no decimal point. -/
 private theorem head_exp {e tail : List Char} {x : Int} (exp : Rfc8259.Exp e x)
-    (stop : ∀ c ∈ tail.head?, digit c = false ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E') :
+    (stop : EndsNumber tail) :
     ∀ c ∈ (e ++ tail).head?, digit c = false ∧ c ≠ '.' := by
   cases exp with
   | none => exact fun c mem => ⟨(stop c mem).1, (stop c mem).2.1⟩
@@ -726,7 +732,7 @@ private theorem exponentSign_of_after {q : text.Pos} {minus : Bool} {sign rest :
 private theorem exponentStage_of_exp {negative : Bool} {mantissa fractionCount : Nat}
     {p : text.Pos} {e tail : List Char} {x : Int} (exp : Rfc8259.Exp e x)
     (eq : after p = e ++ tail)
-    (stop : ∀ c ∈ tail.head?, digit c = false ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E') :
+    (stop : EndsNumber tail) :
     ∃ q, exponentStage negative mantissa fractionCount p =
         some (⟨if negative then -(mantissa : Int) else mantissa, x - fractionCount⟩, q) ∧
       after q = tail := by
@@ -794,7 +800,7 @@ private theorem exponentStage_of_exp {negative : Bool} {mantissa fractionCount :
 private theorem fractionStage_of_frac {negative : Bool} {whole : Nat} {p : text.Pos}
     {f fd e tail : List Char} {x : Int} (frac : Rfc8259.Frac f fd) (exp : Rfc8259.Exp e x)
     (eq : after p = f ++ (e ++ tail))
-    (stop : ∀ c ∈ tail.head?, digit c = false ∧ c ≠ '.' ∧ c ≠ 'e' ∧ c ≠ 'E') :
+    (stop : EndsNumber tail) :
     ∃ q, fractionStage negative whole p =
         some (⟨if negative then -((fd.foldl digitStep whole : Nat) : Int)
           else (fd.foldl digitStep whole : Nat), x - fd.length⟩, q) ∧
@@ -829,12 +835,12 @@ private theorem digit_of_intPart {ds : List Char} (int : Rfc8259.IntPart ds) :
   · simp [digit]
   · exact fun c mem => digit_iff.mpr (digits.2 c mem)
 
-/-- The reader reads a number of the model that a character after a value follows. -/
+/-- The reader reads a number of the model when the next character continues no number. -/
 theorem number_eq_some_of_number {p : text.Pos} {cs rest : List Char} {mantissa exponent : Int}
     (number : Rfc8259.Number cs mantissa exponent) (eq : after p = cs ++ rest)
-    (follows : Follows rest) :
+    -- Assume the character after the number is no digit, decimal point or exponent letter.
+    (stop : EndsNumber rest) :
     ∃ q, Json.number p = some (⟨mantissa, exponent⟩, q) ∧ after q = rest := by
-  have stop := follows.stop
   -- Both cases of the sign read one way.
   obtain ⟨negative, whole, f, fd, e, x, int, frac, exp, rfl, rfl, rfl⟩ :
       ∃ (negative : Bool) (whole f fd e : List Char) (x : Int),
@@ -1177,7 +1183,7 @@ private theorem valueComplete_succ {n : Nat} (arrays : ArrayComplete text n)
     obtain ⟨space, quote, brace, bracket, t, f, n', -⟩ := starts_number start
     rw [List.cons_append, List.dropWhile_cons_of_neg (by simp [space])] at eq
     obtain ⟨notEnd, letter, -⟩ := after_eq_cons eq
-    obtain ⟨q, read, eq1⟩ := number_eq_some_of_number isNumber (by simpa using eq) follows
+    obtain ⟨q, read, eq1⟩ := number_eq_some_of_number isNumber (by simpa using eq) follows.endsNumber
     exact ⟨.num ⟨mantissa, exponent⟩, q, [],
       by simp [notEnd, letter, quote, brace, bracket, t, f, n', read, bind, Option.bind], rfl,
       ws_nil, eq1⟩
