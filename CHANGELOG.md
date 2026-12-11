@@ -18,6 +18,9 @@ Not yet released.
   The open inputs that `chain` carried for its chosen witness return to their own field `epochsOpen`, for each witness of a held state.
   `HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness` from them and `epochsOpen`.
 
+- In Lean, `Run.sharedNextCore_eq` proves that two PQ branches read the same attesting set for the epoch after their split.
+  Its corollary `Run.sharedNextCore_difference` gives zero stake in the difference of those cores.
+
 - In Lean, `updateHysteresisAt_of_advanceSlot` drops `fork < .pq`: an epoch-boundary slot establishes the update bands at every fork.
 - In Lean, `hysteresis_of_advanceSlot` drops `fork < .pq`: the update bands imply full hysteresis at every fork.
 - In Lean, `updateHysteresisAt_of_processSlots` drops `fork < .pq`: the last slot establishes the update bands at every fork.
