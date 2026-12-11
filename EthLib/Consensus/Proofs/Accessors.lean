@@ -942,6 +942,41 @@ theorem getCommitteeCountPerSlotChecked_ok {state : BeaconState preset fork} {ep
   obtain ⟨-, value⟩ := ofNatChecked_ok_iff.mp convertedOk
   rw [getCommitteeCountPerSlot, ← value, Nat.toUInt64_eq, UInt64.ofNat_toNat]
 
+/-- A successful shuffle of an epoch has checked its committee count too.
+
+The shuffle has checked every active position, and the active count fits 64 bits. -/
+theorem getCommitteeCountPerSlotChecked_of_attesterShuffle {state : BeaconState preset fork}
+    {epoch : Epoch} {active : Array ValidatorIndex} {shuffled : Array UInt64}
+    (computed : attesterShuffle state epoch = .ok (active, shuffled)) :
+    getCommitteeCountPerSlotChecked state epoch = .ok (getCommitteeCountPerSlot state epoch) := by
+  have checked := getActiveValidatorIndicesChecked_of_attesterShuffle computed
+  simp only [attesterShuffle, bind_ok_iff] at computed
+  obtain ⟨_, _, indices, indicesOk, count, countOk, -⟩ := computed
+  rw [checked, Except.ok.injEq] at indicesOk
+  subst indicesOk
+  simp only [List.size_toArray] at countOk
+  simp only [getCommitteeCountPerSlotChecked, getCommitteeCountPerSlot, checked, countOk, bind,
+    Except.bind, pure, Except.pure, Except.ok.injEq]
+  -- The checked conversion keeps the count of the active validators.
+  obtain ⟨-, value⟩ := ofNatChecked_ok_iff.mp (mapError_ok_iff.mp countOk)
+  rw [← value, Nat.toUInt64_eq, UInt64.ofNat_toNat]
+
+/-- A successful shuffle of an epoch has at most `2^40` active validators. -/
+theorem length_getActiveValidatorIndices_le_of_attesterShuffle
+    {state : BeaconState preset fork} {epoch : Epoch} {active : Array ValidatorIndex}
+    {shuffled : Array UInt64} (computed : attesterShuffle state epoch = .ok (active, shuffled)) :
+    (getActiveValidatorIndices state epoch).length ≤ 2 ^ 40 := by
+  have checked := getActiveValidatorIndicesChecked_of_attesterShuffle computed
+  obtain ⟨_, -, permuted, -⟩ := attesterShuffle_ok computed
+  simp only [attesterShuffle, bind_ok_iff] at computed
+  obtain ⟨_, _, indices, indicesOk, count, countOk, -⟩ := computed
+  rw [checked, Except.ok.injEq] at indicesOk
+  subst indicesOk
+  -- The count fits 64 bits, so the shuffle bounds the count itself.
+  obtain ⟨fits, -⟩ := ofNatChecked_ok_iff.mp (mapError_ok_iff.mp countOk)
+  have bounded := (computeShuffledPermutation_ok permuted).1
+  rwa [UInt64.toNat_ofNat_of_lt' fits, List.size_toArray] at bounded
+
 /-- A beacon committee that has a value is one committee cut from the active indices.
 
 Its position counts the committees of the earlier slots of the epoch, then its index.
@@ -1048,6 +1083,21 @@ theorem getBeaconCommittee_exists {state : BeaconState preset fork} {slot : Slot
   simp only [getBeaconCommittee, shuffleOk, bind, Except.bind]
   exact beaconCommitteeOf_ok_of_lt positive countFits
     (by simpa only [List.size_toArray] using activeFits) below
+
+/-- Every committee of a slot has a value, when the bounds of a single committee fit. -/
+theorem getBeaconCommittees_exists {state : BeaconState preset fork} {slot : Slot}
+    (seedRoom : (computeEpochAtSlot preset slot).toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (few : state.validators.data.size ≤ 2 ^ 40)
+    (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
+    ∃ committees, (List.range
+        (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat).mapM
+      (fun position => getBeaconCommittee state slot position.toUInt64) = .ok committees :=
+  mapM_exists_ok fun _ inside => getBeaconCommittee_exists seedRoom lookahead few committeeRoom
+    positive (toUInt64_lt_of_lt (List.mem_range.mp inside))
 
 /-- Each member of a committee is active in the epoch of its slot. -/
 theorem mem_getActiveValidatorIndices_of_getBeaconCommittee {state : BeaconState preset fork}

@@ -11,15 +11,143 @@ Not yet released.
 
 - In Lean, `Run.exists_prefix_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there, when no two states of those chains share a hash tree root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   That assumption, `ChainRootsDistinct` (new, same file), is a modelling assumption: collision freedom of SHA-256 on those states.
-  `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) uses it to drop the premise of a run to each weight state from FFG accountable safety along a chain that starts at `x`.
+  `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) uses it to drop the premise of a run to each weight state from FFG accountable safety along one chain that starts at a state `x` from Electra.
+  As for that theorem, checkpoints of one chain conflict only when roots collide, so the conclusion is weak; `ChainRootsDistinct` is the part of the run premise that stays assumed.
   `processSlot_stateRoots`, `processJustificationAndFinalization_stateRoots`, `processBlock_stateRoots`, `processUpgrades_stateRoots`, `advanceSlotAcross_stateRoots`, `ChainStep.slot_or_header`, `slot_le_of_chainSteps` and `Run.exists_last_slot` (new) follow the buffer of state roots and the slot through each step.
   `eq_of_chainSteps_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) shows that a chain has no cycle, so no run from a state reaches a state before it on the chain.
   `ChainStep.slot_of_block` (new, same file) shows that a slot takes at most one block.
 
-- In Lean, `accountable_safety_slack_of_runs` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) gives Casper FFG accountable safety along a chain at every fork: two conflicting finalized checkpoints of the slack refinement have slashable validators of at least a third of the unslashed active stake of a state `x`, less two thirds of a bound, under the effective balances of `x` (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
-  The bound is the a priori drift of the window and the queues at `x`, plus three bounds that the caller supplies: for the exits already set at `x`, for the rise of the charged balances, and for the two terms of slashed validators.
-  `exists_state_of_mem_justifyingBalances` (new, `Consensus/Proofs/Transition/FfgSlackActive.lean`) opens a weight of a checkpoint as a state on the chain and an epoch, and the slack and change bounds along a chain now follow from it with their statements unchanged.
+- In Lean, `accountable_safety_slack_of_runs` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) gives Casper FFG accountable safety along one chain, for a state `x` from Electra, Gloas included (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Two conflicting finalized checkpoints of the slack refinement have slashable validators, unslashed at `x`, of at least a third of the unslashed active stake of `x`, less two thirds of a bound, under the effective balances of `x`.
+  The bound is the a priori drift of the window plus `slashed`, plus twice the queue terms at `x`, `inherited` and `rise`.
+  The caller supplies `inherited`, `rise` and `slashed`: bounds for the exits already set at `x`, for the rise of the charged balances, and for the two terms of slashed validators.
+  The sets and weights of every checkpoint come from one chain, so a fork of two chains is outside the theorem.
+  Under the ancestry of roots, checkpoints of one chain conflict only when roots collide, though no theorem states it, so the theorem is a step toward a form for two chains.
+  Offenders slashed on the chain inside the window count in `slashed`, twice under the weights of `x`, so they can push the guaranteed share below a third.
+  `exists_state_of_mem_justifyingBalances` (new, `Consensus/Proofs/Transition/FfgSlackActive.lean`) opens a weight of a checkpoint as a state on the chain, followed by a slot step, and an epoch; the slack and change bounds along a chain follow from it, with their statements unchanged.
   `change_le_forkDrift_of_chainSteps` (new, `Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) states the change bound for a given state, and `Run.departureAllowance_le` (new, `Consensus/Proofs/Transition/DepartureQueue/Window.lean`) bounds the departure allowance by the queues at `x` and the rise.
+  `Models.stake_supported` (new, `Consensus/Proofs/Models/Stake.lean`) gives the stake of a set under a weight supported on another set.
+
+- In Lean, `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) show that each peer's Noise XX transport succeeds after message 3 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Their keys are the two HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
+  The remote ephemeral key in them is the first 32 bytes of message 2 for the initiator and of message 1 for the responder.
+  The remote static key in them is the one that the final state stores.
+  Their proofs use `remoteEphemeral_readMessage` and `transport_eq_ok_iff` (new, `Networking/Proofs/Noise.lean`).
+  `chainingKey_initializeSymmetric` (new, same file) states that the first chaining key is the 32-byte protocol name.
+  `chainingKey_mixKey` and `mixKey_cipher` move from private lemmas of `Noise/Handshake.lean` to public ones in `Networking/Proofs/Noise.lean`, with their statements unchanged.
+  Each received message may be any bytes that reading accepts, so the theorems hold whatever the other peer sent.
+  Secrecy and the libp2p suite stay open.
+  No existing statement changes.
+
+- In Lean, `finality_after_leakRun` (new, `Consensus/Proofs/PlausibleLivenessLeak.lean`) shows that finality can resume after an inactivity leak that stays within one fork, at every fork from Altair (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Either some epoch of the leak run does not leak or raises the finalized epoch, or an honest run of the voters from its end finalizes the next epoch.
+  No voter becomes slashable in that run.
+  It assumes that the voters' stake at the end covers twice the number of absent validators times the threshold, the margin of plausible liveness and three times `removed`.
+  Here `removed` bounds the voters' stake in any removal of `bound` validators.
+  It also assumes that the voters meet the other premises of plausible liveness at the end.
+  The leak does not supply them, and two of them can fail.
+  Each earlier vote of a voter needs a source at most the justified epoch and a target at most the epoch at the end.
+  With two slots or more in an epoch, the last slot of each of the next two epochs needs an honest proposer.
+  `AbsentLeakRun` (new, `Consensus/Proofs/Transition/InactivityLeakRun.lean`) bundles the premises of a leak run on its absent validators.
+  `absents_effectiveBalance_le_of_leakRun` (new, same file) bounds the effective balance of each absent validator by the threshold, unless the leak stops or finality rises, and `twoThirdsMargin_of_leakRun` (new, same file) gives the margin after the leak.
+  `activeStake_le_of_effectiveBalance_le` (new, `Consensus/Proofs/Transition/InactivityLeakStake.lean`) bounds the active stake, and `Models.two_mul_stake_add_le_three_mul_stake_sdiff` (new, `Consensus/Proofs/Models/Stake.lean`) keeps the margin under a removal.
+  `twoThirds_of_leakRun` keeps its statement.
+
+- In Lean, `onChainAggregate_checks_of_gossip_of_runKept` (new, `Consensus/Proofs/OnChainAggregate.lean`) carries, from Electra and within one fork, the two checks of `onChainAggregate_checks_of_gossip` from the vote state to a later state, when both follow one common state by runs (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It asks that the epoch of the slot be at most the current epoch of the common state plus `MIN_SEED_LOOKAHEAD`, and that each run end before the mix for that epoch is written again, with a preset whose `MIN_SEED_LOOKAHEAD` is at most its `MAX_SEED_LOOKAHEAD`, as mainnet and minimal have.
+  `runKept_attestationsPrefix` (new, `Consensus/Proofs/Transition/SigningContextKept.lean`) gives such a run from the state before a block to the state after the steps before its operations, its slashings and any attestations, which is where the block runs both checks of its next attestation; it reads `kept_attestationsPrefix` (new, `Consensus/Proofs/Transition/ActiveKept.lean`).
+  `SigningContextKept` (new, `SigningContextKept.lean`) names what a run keeps for a signature check: the registry keys as a prefix, the fork versions and the genesis validators root; `SigningContextKept.of_frame`, `signingContextKept_advanceSlot`, `signingContextKept_processBlock`, `signingContextKept_processSlots` and `signingContextKept_stateTransition` build it, as their `runKept_` counterparts build `RunKept`.
+  It replaces a private copy of it in `Consensus/Proofs/ForkChoice/JustifiedVotes.lean`.
+  `SigningContextKept.isValidIndexedAttestation` and `RunKept.attestationChecks` (new, `SigningContextKept.lean`) carry the indexed check, when the signers are in the common registry, and, from Electra, both checks under the bounds above, between two states that follow one common state.
+  The first reads `isValidIndexedAttestation_of_common_keys` (new, `Consensus/Proofs/Transition/ValidatorKeys.lean`), the sibling of `isValidIndexedAttestation_of_keys` for a common state before both.
+  `CommitteesKept.attestationCommitteesSize` and `CommitteesKept.checkAttestationCommittees` (new, `Consensus/Proofs/Transition/Committees.lean`) carry the walk over the committees and, from Electra, the committee check between two states with the same committees.
+  `RunKept.of_frame` (new, `Consensus/Proofs/Transition/RunKept.lean`) builds a run within one slot from a frame, and `relation_of_processSlots` and `relation_of_stateTransition` (new, `Consensus/Proofs/Transition/StateTransition.lean`) build a relation over slots and a block from its steps; `runKept_processBlock` follows from the first, and `runKept_processSlots` and `runKept_stateTransition` from the other two.
+  No existing statement changes.
+
+- In Lean, `shuffleRoom_of_size_le` and `committees_of_size_le` (new, `Consensus/Proofs/PlausibleLiveness.lean`) show that, under bounds on the preset, a state with at most `2^40` keys meets the two committee conditions of the plausible liveness continuation (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The active validators times the committees of its epoch fit in 64 bits, and every committee of each slot of that epoch has a value.
+  `getBeaconCommittees_exists` (new, `Consensus/Proofs/Accessors.lean`) gives the committees of one slot, from the bounds of a single committee.
+  `Preset.ContinuationCommitteesFit` (new, same file as the first) names the bounds on the preset beyond `DirectSafety.Parameters`; `Preset.continuationCommitteesFit_mainnet` and `Preset.continuationCommitteesFit_minimal` (new, same file) prove them for mainnet and minimal.
+  `ContinuationSteps` and `ForkContinuationSteps` (new, same file) are the conditions of the continuation without the two committee conditions, and their `toConditions` (new) add them back.
+  `plausible_liveness_beacon_of_steps` and `plausible_liveness_beacon_fork_of_steps` (new, same file) restate the two plausible liveness theorems with those conditions and the bounds on the preset.
+  No existing statement changes.
+
+- In Lean, `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_signedCalls_le_coCdhAdvantage_of_blockCount_le` (new, `Consensus/Proofs/DirectSafety/SignedCallsForgeryStep.lean`) bounds the probability that a header or aggregate call of two runs wins at the oracle's hashes, in one deposit game, for one forger (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It reads each header call as the aggregate call of its one key, among `DirectSafety.TwoRuns.signedCalls` (new, same file).
+  It assumes a bound `B` on the blocks of the shared, left and right runs of the forger's output.
+  Its key count takes each key every time a call lists it.
+  Applying it to Ethereum relies on the deposit game's two assumptions in SOUNDNESS.md, A4.
+  An honest key signs only its own deposits and only Ethereum signing roots, and the hash to `G2` of a deposit signing root stands for the oracle.
+  `DirectSafety.exists_winsOn_signedCalls_of_not_bls` (new, same file) shows that a forgery that EthLib's aggregate check accepts on an aggregate call, or its single check on a header call, is a winning call at concrete hashes.
+  `byteFastAggregateVerify_singleton` (new, `Cryptography/Proofs/Bls/Security/PopRefinement.lean`) shows that the byte fast aggregate check of one key is the byte check under that key.
+  `DirectSafety.TwoRunsAggregateForgery.byteVerify_depositOf` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) shows that, with the BLS checks, the accepted deposit of a key passes the byte check, which the aggregate case now reads.
+  `DirectSafety.TwoRunsAggregateForgery.keyCount_aggregateCallList_le` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgeryStep.lean`) bounds the keys of the list of a forger's output, and the existing corollary now reads it.
+  No existing statement changes.
+
+- In Lean, the bound on a forged aggregate call of two runs now holds for any set of calls of the runs (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Before, it held only for their aggregate calls.
+  `DirectSafety.TwoRunsAggregateForgery.WinsOn` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) is the win among a set of calls `S`, and `DirectSafety.TwoRuns.aggregateCalls` (new, same file) is the set of aggregate calls of two runs.
+  `DirectSafety.twoRunsAggregateForgeAdvantageOn_le_coCdhAdvantage` (new, same file), `DirectSafety.twoRunsAggregateFailProbabilityOn_le_coCdhAdvantage` and `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_le_coCdhAdvantage` (both new, `Consensus/Proofs/DirectSafety/SignedAggregateForgeryStep.lean`) state the bounds for any `S`.
+  The win only reads `S` for the membership of the call, so the proofs are those of the aggregate calls.
+  Each existing declaration that reads the win keeps its statement and is now the form at the aggregate calls of the runs.
+  No existing statement changes.
+
+- In Lean, `ciphInv_eq_spec` (new, `Cryptography/Proofs/Aes/Block.lean`) proves that the inverse ciphers of AES-128 and AES-256 equal a model of FIPS 197 §5.3, Algorithm 3, for every key and every block (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The model builds its inverse S-box from the inverse of the affine map (5.3) and `b^254`, with no table.
+  `invSbox_eq_spec` (new, same file) checks Table 6 against it, entry by entry, with the kernel.
+  `Spec.invSbox_sbox` (new, same file) proves that this inverse S-box undoes the S-box of the model, as FIPS 197 §5.3.2 defines INVSBOX.
+  EthLib has no AES-192, so no theorem covers it.
+
+- In Lean, ChaCha20-Poly1305 equals a model of RFC 8439 §§2.1 to 2.6 and 2.8, within its limits (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Cryptography/Proofs/Models/Rfc8439.lean` (new) holds the model, which imports nothing from the code.
+  `block_eq_spec`, `poly1305_eq_spec` and `poly1305Key_eq_spec` (new, `Cryptography/Proofs/ChaCha20Poly1305/Rfc8439.lean`) tie the block, Poly1305 and the one-time key to it, with helper lemmas in the same file.
+  `crypt_eq_ok_iff_spec`, `encrypt_eq_ok_iff_spec` and `decrypt_eq_ok_iff_spec` (new, same file) tie the cipher and the AEAD to it, within the limits of §§2.3 and 2.8.
+  `toNat_rotl32` and `toNat_uint32OfBytes` (new, `Base/Proofs/Word32.lean`) give the value of a rolled word and of a word read from four bytes.
+  `byteAtOrZero_of_lt` (new, `Base/Proofs/Bytes.lean`) reads a byte within a buffer.
+  No existing statement changes.
+
+- In Lean, `Run.headerCallList` (new, `Consensus/Proofs/DirectSafety/HeaderCalls.lean`) lists the header calls of a run by replaying each of its blocks up to its operations (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Run.mem_headerCallList` (new, same file) shows that each header call of the run is in the list.
+  `Run.verifyCalls_finite` (new, same file) shows that the header calls of a run are finite.
+  `Run.length_headerCallList_le` (new, same file) bounds the list by `2 * MAX_PROPOSER_SLASHINGS` calls for each block of the run.
+  `Run.stepList` (new, `Consensus/Proofs/Transition/Trace.lean`) lists the values that a function of the steps gives at each step of a run.
+  Its lemmas cover two runs in sequence, membership and length.
+  `Run.headerCallList` and `Run.aggregateCallList` are both instances of it, and the lemmas of each follow from those of `Run.stepList`.
+  `DirectSafety.TwoRuns.stepList` (new, `Consensus/Proofs/DirectSafety/SignedForgery.lean`) joins the lists of the shared, left and right runs of two runs, each run once.
+  `DirectSafety.TwoRuns.mem_stepList` and `DirectSafety.TwoRuns.length_stepList_le` (new, same file) give its membership and its length for a bound on the blocks.
+  `DirectSafety.TwoRuns.headerCallList` (new, `Consensus/Proofs/DirectSafety/SignedForgeryStep.lean`) and `DirectSafety.TwoRunsAggregateForgery.aggregateCallList` are both that join.
+  `DirectSafety.TwoRuns.mem_headerCallList` (new, same file) shows that each header call of the two runs is in it.
+  `DirectSafety.CheckSite.stateBeforeOperations_eq` (new, `Consensus/Proofs/DirectSafety/Signatures.lean`) states that the steps before the operations of a checked block reach the state at which they start; both call lists read it.
+  `DirectSafety.twoRunsFailProbability_le_coCdhAdvantage_of_blockCount_le` (new, `SignedForgeryStep.lean`) discharges the list premise of the header-call bound with that list.
+  It assumes a bound `B` on the blocks of the shared, left and right runs of the forger's output, each block counted once.
+  The definitions of `DirectSafety.verifyCalls` and of the two aggregate call lists change; see Changes that break callers.
+
+- In Lean, `sharedSecret_p256_agree` (new, `Networking/Proofs/Quic/Tls/Crypto.lean`) proves P-256 ECDHE agreement for the key share and shared secret functions that the QUIC TLS handshake calls: when both key shares succeed, both peers accept one shared secret, the x-coordinate of `(d e) G`, for the scalars `d` and `e` of the two private keys and the generator `G` (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It derives from `sharedSecret_p256_eq_ok_iff` (new, same file), which gives the shared secret as SEC 1 v2 §3.3.1 computes it, and `keyShare_p256_eq_ok_iff` (new, same file), which gives the key share as the uncompressed encoding of `d G`.
+  `Ecdsa.Curve.Laws.mul_mul` (new, `Cryptography/Proofs/Ecdsa/Curve.lean`) states `d (e P) = (d e) P` for a point on a curve that satisfies the shared laws, and `Secp256r1.Point.mul_mul` (new, `Cryptography/Proofs/Secp256r1/Ecdsa.lean`) is its P-256 instance.
+  `Secp256k1.mul_mul_generator_comm` now follows from it; its statement is unchanged.
+  `sharedSecret_p256_eq_ok_of_valid` (new, `Networking/Proofs/Quic/Tls/Crypto.lean`) shows that the P-256 shared secret succeeds for every private key in `[1, n - 1]` and every share that decodes, and `keyShare_p256_eq_ok_of_valid` (new, same file) shows the same for the key share.
+  It reads `Ecdsa.Curve.Laws.mul_ne_infinity` (new, `Cryptography/Proofs/Ecdsa/Curve.lean`), whose P-256 instance is `Secp256r1.Point.mul_ne_infinity` (new, `Cryptography/Proofs/Secp256r1/Ecdsa.lean`); `Secp256k1.mul_ne_infinity` now follows from it, and its statement is unchanged.
+  `Secp256r1.Point.decodeUncompressed_encodeUncompressed` (new, `Cryptography/Proofs/Secp256r1/Encoding.lean`) decodes the uncompressed encoding of a point of the curve other than `O` back to that point.
+  Handshake unforgeability stays open.
+  No existing statement changes.
+
+- In Lean, `branchWins_of_isValidLightClientHeader` (new, `Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) composes the block hash check of a light client header of a fork from Gloas with the branch experiment of `BranchRandomOracle.lean` (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Two valid headers with one body root and different block hashes, at slots from Capella that pick one index, win the branch experiment at the depth of that index, with SHA-256 as the node hash.
+  `executionBlockHashGindexAtSlot` (new, `Consensus/Proofs/LightClient/Execution.lean`) names the index that the slot picks, and `two_le_executionBlockHashGindexAtSlot` (new, same file) shows that it names a node below the root.
+  `branchWins_of_isValidNormalizedMerkleBranch` and `normalizedClaim` (new, `Serialization/Proofs/Ssz/BranchRandomOracle.lean`) give the step for any two normalized branches, and `isValidMerkleBranch_of_isValidNormalizedMerkleBranch` (new, `Serialization/Proofs/Ssz/Merkle/Branch.lean`) reads the rest of a normalized branch as a branch of the exact depth.
+
+- In Lean, `onChainAggregate_checks_of_gossip` (new, `Consensus/Proofs/OnChainAggregate.lean`) shows that, from Electra, when network aggregates of one data that gossip accepts, with distinct committees, join into an attestation, it passes `checkAttestationCommittees` and `isValidIndexedAttestation` with the BLS checks at the state that gossip reads for their vote (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Gossip may accept each aggregate against its own store, as long as each store gives that state for the vote.
+  It takes the registry bound of `nodup_flatten_of_distinct_committees` at that state from Gloas, and a preset that allows fewer than `2^24` committees in an epoch, as mainnet and minimal do.
+  `onChainAggregate_checks_of_gossip_of_runKept` (above) carries the checks to a later state, such as the one at which a block runs the attestation, given runs from one common state.
+  `AggregateChecksPass` and `AggregateChecksPass.of_accept` (new, `Consensus/Proofs/Gossip/Attestation.lean`) name and read five checks that an aggregate accepted in a committee passes at that state.
+  `validateAggregateAndProof_eq_accept_iff_of_electra` (new, same file) states that, from Electra, gossip accepts an aggregate exactly when its data index is allowed and it is accepted in the one committee that it names.
+  `AggregateChecksPass.checkAttestationCommittees` (new, `OnChainAggregate.lean`) gives the committee check from those checks, from Electra.
+  `AggregateChecksPass.length_mul_lt` (new, same file) gives the 64-bit bound from those checks, for such a preset.
+  `getCommitteeCountPerSlotChecked_of_attesterShuffle` and `length_getActiveValidatorIndices_le_of_attesterShuffle` (new, `Consensus/Proofs/Accessors.lean`) give the checked committee count and at most `2^40` active validators from a successful shuffle.
+
+  `getCommitteeCountPerSlotChecked_of_attesterShuffle` (new, `Consensus/Proofs/Accessors.lean`) gives the checked committee count from a successful shuffle.
 
 - In Lean, an accepted slashing slashes only validators that were slashable before it (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `processAttesterSlashing_slashed_or_slashable` (new, `Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) shows that a validator an accepted attester slashing leaves slashed was slashed already, or is in both attestations and was slashable at the epoch of the state before it.
@@ -2882,9 +3010,18 @@ Not yet released.
   `UpgradeFrame.of_carried` takes an argument `stateRoots` after `blockRoots`.
   An anonymous constructor adds the field, usually `rfl`.
 
+- In Lean, `DirectSafety.verifyCalls` (`Consensus/Proofs/DirectSafety/Signatures.lean`) now holds the calls that `DirectSafety.headerCall` (new, same file) gives for the two headers of its accepted checks, so the reads of a header call are written once (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `DirectSafety.headerCall_eq_some_iff` (new, same file) gives the old form: the domain and the signing root compute, and the call holds the key, the root and the signature.
+  So the set is the same, but a proof that builds or takes apart a member with the old anonymous constructor now goes through that lemma.
+
+- In Lean, `isValidLightClientHeader_blockHashBranch` (`Consensus/Proofs/LightClient/Execution.lean`) states its index as `executionBlockHashGindexAtSlot`, definitionally the same as its old `if` chain (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  A caller that simplifies the index adds `executionBlockHashGindexAtSlot` to its simp set.
+
 - In Lean, `DirectSafety.aggregateCalls` (`Consensus/Proofs/DirectSafety/Signatures.lean`) now holds the calls that `DirectSafety.indexedCall` (new, same file) gives for its accepted checks, so the reads of a call are written once (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `DirectSafety.indexedCall_eq_some_iff` (new, same file) gives the old form: the reads of the keys, the domain and the signing root succeed, and the call holds them with the signature.
   So the set is the same, but a proof that builds or takes apart a member with the old anonymous constructor now goes through that lemma.
+  `Run.aggregateCallList` (`Consensus/Proofs/DirectSafety/AttestationCalls.lean`) and `DirectSafety.TwoRunsAggregateForgery.aggregateCallList` (`Consensus/Proofs/DirectSafety/SignedAggregateForgeryStep.lean`) now go through `Run.stepList` and `DirectSafety.TwoRuns.stepList`, with the same values.
+  A proof that unfolds either one also unfolds `Run.stepList` or `DirectSafety.TwoRuns.stepList`, or rewrites with `Run.stepList_append`.
 
 - In Lean, the departure lemmas below change, move or go away, so that the slack bound holds at every fork; migrate each call as listed (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   - `Step.new_validators_unassigned` drops `early`.

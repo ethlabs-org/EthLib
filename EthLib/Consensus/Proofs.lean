@@ -74,6 +74,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.FundingBlock
 public import EthLib.Consensus.Proofs.DirectSafety.FundingEpoch
 public import EthLib.Consensus.Proofs.DirectSafety.FundingSlot
 public import EthLib.Consensus.Proofs.DirectSafety.GloasChurn
+public import EthLib.Consensus.Proofs.DirectSafety.HeaderCalls
 public import EthLib.Consensus.Proofs.DirectSafety.Includable
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
 public import EthLib.Consensus.Proofs.DirectSafety.LeakBudget
@@ -86,6 +87,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.SlashedRise
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.DirectSafety.SignedAggregateForgery
 public import EthLib.Consensus.Proofs.DirectSafety.SignedAggregateForgeryStep
+public import EthLib.Consensus.Proofs.DirectSafety.SignedCallsForgeryStep
 public import EthLib.Consensus.Proofs.DirectSafety.SignedForgery
 public import EthLib.Consensus.Proofs.DirectSafety.SignedForgeryStep
 public import EthLib.Consensus.Proofs.DirectSafety.Signatures
@@ -107,6 +109,7 @@ public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.PlausibleLiveness
+public import EthLib.Consensus.Proofs.PlausibleLivenessLeak
 public import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 public import EthLib.Consensus.Proofs.Preset
 public import EthLib.Consensus.Proofs.Proposers
@@ -368,6 +371,7 @@ public import EthLib.Consensus.Proofs.Transition.RiseBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.RootLinks
 public import EthLib.Consensus.Proofs.Transition.RunKept
 public import EthLib.Consensus.Proofs.Transition.Schedule
+public import EthLib.Consensus.Proofs.Transition.SigningContextKept
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.Transition.SlashedFlags
 public import EthLib.Consensus.Proofs.Transition.SlashedPersistence
