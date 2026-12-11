@@ -20,6 +20,11 @@ Not yet released.
 - In Lean, `hysteresis_of_run_slot` drops `middle.fork < .pq` and guards `unraised` by both a pre-PQ start and a PQ end; a PQ start needs no unraised-cap evidence.
   These six declarations are in `Consensus/Proofs/Transition/EffectiveKept.lean`; callers remove the discarded arguments and supply the extra antecedent of `unraised` where needed.
 
+- In Lean, `HeldHeadAdvanceInputs.advance` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldHeadAdvance.lean`) shows that from PQ a block state that an honest store holds advances to the start of each later epoch up to the horizon, within the registry limit.
+  `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives the `ShufflingSourcesAdvance` that the PQ committee reads need when no block ran an epoch.
+  The inputs include `HeldCandidatesFloor` (`FastConfirmation/HistoricalStatements.lean`), a new liveness premise: at each epoch end reached from a held state before the horizon, at least `SLOTS_PER_EPOCH` candidates for the epoch that the transition draws.
+  `Transition/Totality/CandidateDraws.lean` splits the draw premise `DrawsEnd` into that floor and a remainder, the draws ending once their lists have entries, and `pqProposerCandidates_nonempty_of_processEpoch` shows that a PQ epoch transition fails without a candidate.
+
 - In Lean, `runCoreOpeningWithin_of_run`, `runCoreChurnWithin_of_run` and `runCoreDepartedWithin_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreReserves.lean`) produce three of the PQ run reserves of `MemberObligations` for a source that a run from genesis reaches.
   The bounds are `MAX_EFFECTIVE_BALANCE_PQ` for the opening `core_entry_balance`, `coreEntryChurnCap` for the core entry churn from PQ, and `CORE_SIZE * MAX_EFFECTIVE_BALANCE_PQ` for the departed core stake.
   `Run.coreEntryWithin` shows that a run from genesis keeps `core_entry_balance` at most `MAX_EFFECTIVE_BALANCE_PQ`.

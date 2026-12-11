@@ -712,6 +712,34 @@ def HeldTerminalStakeFloor (horizon : Epoch) (last : Nat) : Prop :=
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)
 
+/-- From PQ, each epoch end reached from a held honest state has `SLOTS_PER_EPOCH` candidates.
+
+The epoch ends are those that processing slots reaches, in epochs before the horizon.
+
+The candidates are those of the epoch that the transition at that end draws.
+
+A liveness assumption on the registry. -/
+-- One candidate is enough for the proposer draw to have a list.
+--
+-- `SLOTS_PER_EPOCH` are enough for each payload timeliness draw to have one.
+--
+-- That needs the lookahead and orbit bounds of `EpochDrawsEnd.of_candidates`.
+--
+-- Neither makes the draws end; `EpochDrawsEndOfCandidates` states the rest.
+--
+-- Without a candidate the epoch transition fails (`pqProposerCandidates_nonempty_of_processEpoch`).
+def HeldCandidatesFloor (horizon : Epoch) (last : Nat) : Prop :=
+  ∀ w ∈ J, ∀ k, (e.world k).time ≤ last → ∀ (root : Root) (state : BeaconState preset fork),
+    ((e.world k).state w).blockStates[root]? = some state →
+    ∀ reached : BeaconState preset fork,
+      (reached = state ∨ ∃ slot, processSlots config .bls state slot = .ok reached) →
+      (reached.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      (getCurrentEpoch reached).toNat < horizon.toNat →
+      ∀ (pq : .pq ≤ fork) (candidates : Array ValidatorIndex),
+        pqProposerCandidates reached pq
+            (getCurrentEpoch reached + preset.MIN_SEED_LOOKAHEAD + 1) = .ok candidates →
+          preset.SLOTS_PER_EPOCH.toNat ≤ candidates.size
+
 /-- An honest store has two runs from the anchor to held states that give direct-safety evidence.
 
 With enough churn since the anchor, the stake inequality holds with no accountable key. -/
