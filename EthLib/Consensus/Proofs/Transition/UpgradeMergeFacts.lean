@@ -411,12 +411,10 @@ theorem upgradeValidatorRegistrations_merge {pre merged : BeaconState preset .he
       (List.map fun k : Cryptography.Bls.BLSPubkey => computeLegacyXmssPubkey k.bytes)
       (mergeConsolidationRegistrations_pubkeys ok)
     simpa [List.map_map, Function.comp_def] using same
-  show ((merged.validatorPqRegistrations (by decide)).data.filter fun r =>
-      !(merged.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
-        (pqKey r.pqData)) = _
-  rw [legacy, mergeConsolidationRegistrations_registrations_eq ok]
+  rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy,
+    mergeConsolidationRegistrations_registrations_eq ok]
   apply Array.toList_inj.mp
-  simp only [Array.toList_filter, upgradeValidatorRegistrations, List.filter_filter]
+  simp only [Array.toList_filter, List.filter_filter]
   exact List.filter_congr fun r _ => Bool.and_comm _ _
 
 /-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
