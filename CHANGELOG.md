@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `finality_after_leakRun` (new, `Consensus/Proofs/PlausibleLivenessLeak.lean`) shows that finality can resume after an inactivity leak, from Altair (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Either some epoch of the leak run does not leak or raises the finalized epoch, or an honest run from its end finalizes the next epoch and no voter becomes slashable.
+  It assumes that the voters' stake at the end covers twice the absent bound, the margin of plausible liveness and three removals, and the other premises of plausible liveness for the voters.
+  `twoThirdsMargin_of_leakRun` and `absentLow_of_leakRun` (new, `Consensus/Proofs/Transition/InactivityLeakRun.lean`) give the margin after the leak.
+  `activeStake_le_of_effectiveBalance_le`, `twoThirdsMargin_of_effectiveBalance_le` and `twoThirdsMargin_sdiff` (new, `InactivityLeakStake.lean`) bound the active stake and keep the margin under removals.
+
 - In Lean, `change_le_forkDrift_of_mem_justifyingBalances` (new, `Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) bounds the joins, twice the leaves and the change of weights in the change hypothesis of `accountable_safety_of_change_slack`, under each weight of a checkpoint along a chain, by the a priori drift of the window, at every fork (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The reference is the unslashed active set of a state `x`, with its effective balances.
   It takes a run from `x` to the state of the weight, which no theorem yet gives from the chain.
