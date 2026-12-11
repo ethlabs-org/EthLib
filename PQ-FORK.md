@@ -1,6 +1,6 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [55b1cd6c3](https://github.com/ethlabs-org/consensus-specs/tree/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [a04235c40](https://github.com/ethlabs-org/consensus-specs/tree/a04235c400846a5032011160afabd641892332a3/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
@@ -13,7 +13,7 @@ The port of [pq-orbit-swarm#207](https://github.com/ethlabs-org/pq-orbit-swarm/i
 At PQ, the attester-slashing list limit changes from 1 to 64 on mainnet and 32 on minimal.
 `parameters.MAX_ATTESTER_SLASHINGS` supplies that limit to `AttesterSlashings`, including its SSZ decoder; earlier forks keep their limits.
 The new preset field `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` limits the sum of both indexed attestations of every slashing to 128 on mainnet and 64 on minimal.
-The total signature limit still includes those signatures and the set aggregation bits, at 1,024 and 128 respectively.
+The total signature limit still includes those signatures and the set aggregation bits, at 1,024 on mainnet and 128 on minimal.
 
 `getAttesterSlashingSignatureCount` extracts the slashing part of `getAttestationSignatureCount`, without changing the total.
 `hasValidSignatureCounts` checks both limits, and both `processOperationsGloas` and block gossip use it.
@@ -30,7 +30,8 @@ Block gossip's rejection reason changes from `too many attestation signatures` t
 
 The honest-block readers keep their statements: their attester-slashing lists are empty, so the additional count is zero.
 The slashing-gossip proofs keep their statements through `attesterSlashingSignaturesFit`, whose bound changes as above.
-The new known answers compare a block with 32 one-validator slashings to the pyspec post-state and reject a block with 66 slashing signatures below the total limit of 128.
+The new known answers compare a block with 32 one-validator slashings to the pyspec post-state and reject blocks with 65 and 66 slashing signatures below the total limit of 128.
+Block gossip checks the budget rejection reason at 64 and 65 signatures; slashing-topic checks cover sums of 32 + 32, 33 + 32 and 1 + 64.
 The cap, the 896-signature floor and the two-slot fit proofs belong to #132 and are not added here.
 
 ## The shared next core at a split
