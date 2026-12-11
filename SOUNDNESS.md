@@ -3931,7 +3931,9 @@ For this form, EthLib takes two readings:
 `checkHeaders_eq_ok_iff` (`Execution/Proofs/Network/Blocks.lean`) states the conditions under which an answer passes: it holds at most as many headers as asked, its first header is the start block, and each header follows the one before it.
 `followsIn_eq_ok_iff` states that one header follows another exactly when it has the next number of the request and, when the request skips no block, the later block names the earlier one by its hash.
 `headerParent_of_checkHeaders` draws the consequence for a whole answer to a request that skips no block.
-Block numbers start at 0, so a falling answer ends at a header numbered below `skip + 1` (`HeaderRequest.next_eq_none_iff`).
+`headerNumber_eq_add_of_checkHeaders` and `headerNumber_eq_sub_of_checkHeaders` give the number of each header of an answer from the number of the first.
+`mul_le_headerNumber_of_checkHeaders` shows that the subtraction of the falling form is exact, and `headerNumber_getElem_zero_of_checkHeaders` gives the first number of a request by number.
+Block numbers start at 0, so a falling answer ends at a header numbered below `skip + 1` (`HeaderRequest.nextNumber_eq_none_iff`).
 A header after it fails with `pastGenesis`, which carries the two numbers and no expected one (`followsIn_eq_error_pastGenesis`).
 No theorem checks a header against the chain or its validity rules.
 
@@ -6555,7 +6557,20 @@ Nothing excludes other weights from a set, and the zero weights make every order
 `accountable_safety_dynamic_slack`, `accountable_safety_reference_slack` and `accountable_safety_of_change_slack` (`AccountableSafety.lean`) take slack links, with a validator set and a set of weights for each checkpoint.
 They measure every stake under reference weights, and lose the slack of the two links that they find and the change from the reference weights to the weights under which those links hold.
 In that change a gain of weight counts once, like an activation, and a loss twice, like an exit.
-Nothing ties the second sets to the validator sets, so these bounds say something only when the slack is bounded, as the exit churn would bound it; no theorem states that bound yet.
+Nothing in the model ties the second sets to the validator sets, so these bounds say something only when the slack is bounded.
+Along a chain, the refinement of `slackJustifiedCheckpoints_activeSetAt_of_chainSteps` takes the active set of the next epoch, in the last state, as the second set of a checkpoint.
+`slack_le_of_mem_justifyingBalances` (`Consensus/Proofs/Transition/FfgSlackChurn.lean`) bounds the slack of a checkpoint under each of its weights by the departure queues, before Gloas.
+Each weight is the effective balances of a state whose epoch step may justify the checkpoint, of its current or previous epoch.
+The slack under it is the stake, in Gwei of those effective balances, of the validators active in the epoch of the checkpoint and not in the next epoch.
+The chain from that state to the last state keeps the activity of both epochs, since a step sets an activation or an exit only after the current epoch plus `MAX_SEED_LOOKAHEAD` (`activeSetAt_eq_of_chainSteps`); the theorem takes that lookahead to be at least one epoch.
+Given a run from a state `x` from Electra to the state of the weight, `stake_sdiff_activeSetAt_le_of_run` (same file) bounds the slack by the four parts of `stake_sdiff_getActiveValidatorIndices_le_of_run` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) at the next epoch.
+Those are the validators that already exit at that epoch at `x`, the cap `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` of the exit churn and one straddling call or the exit churn left there, the same for the consolidation queue with its churn at most `cap`, and the rise of the effective balances charged at that epoch; `Run.departureAllowance` (same file) names the last three.
+No churn bounds the first part: with `x` the state of the weight it holds the whole slack, so the bound says something only for an `x` from before those exits were queued.
+The theorems take the state of the weight before Gloas, at least two slots per epoch, a seed lookahead of at least one epoch, the cap `cap` on the consolidation churn at each site of the run and the bound `big` on each charge.
+The caller supplies the run from `x`: the weights come from any chain of steps, whose blocks need not be validated, while a run takes validated blocks with no upgrade due.
+No theorem gives a run to the state of a weight, even when the chain comes from a run, since `Run.chainSteps` goes only one way; a caller with only the chain cannot yet discharge this premise.
+`stake_sdiff_getActiveValidatorIndices_le_of_run` gives that bound for any epoch and the next one, when the next one is not the far future; `churnTerm_le` follows from it.
+The rest of the change term of `accountable_safety_of_change_slack` stays open: no theorem bounds the change of the validator sets or of the weights, which activations, exits and changes of effective balances drive, among them the losses below.
 The churn would not bound the change of weights alone: the inactivity leak, penalties and slashings lower effective balances outside any churn, so a bound over a window also needs a budget for those losses.
 
 `accountable_safety_dynamic` (`AccountableSafety.lean`) is Gasper Theorem 8.3.
@@ -6656,7 +6671,6 @@ For the current epoch the term is zero.
 For the previous epoch, `exists_exitEpoch_eq_of_mem_sdiff_active` shows that it counts only validators that exit at the current epoch, when the registry stays within the limit of the preset.
 The theorem reads the unchecked active indices, and the bound makes each index equal to its registry position.
 `churnTerm_le` (`Consensus/Proofs/Transition/DepartureQueue/Window.lean`) bounds that stake, before Gloas, at the end of a run from a state `x` from Electra.
-The justification step of the next slot reads the same validators, through `processSlot`; no theorem states that link yet.
 The state `x` need not be reached from genesis.
 The stake weighs the effective balances at the end of the run, as the link does.
 The theorem also takes at least two slots per epoch, so that the current epoch is not the far future; before Gloas the registry stays within the preset's limit.
@@ -6677,6 +6691,12 @@ Each straddling call counts at most a bound `big` that the caller supplies on ev
 So one step gives the stake condition of a supermajority link of the model, up to that term.
 The beacon chain leaves slashed attesters out, and the model counts them, so the converse does not hold.
 The ancestry of the blocks of the link is not shown yet.
+The justification step of the next slot reads the state that caches the roots of the last slot of the run of `churnTerm_le`.
+Caching keeps the registry, the effective balances and the slot, so that state has the same stake outside the current active set (`stake_sdiff_getActiveValidatorIndices_processSlot`, `Consensus/Proofs/Transition/FfgSlackChurn.lean`).
+`stake_sdiff_processSlot_le_of_run` (same file) bounds the stake behind the churn term at that state, for the current or the previous epoch, by the bound of `churnTerm_le` at the end of the run, read from `x`; for the current epoch that stake is zero.
+`LinkWithChurn.le_of_run` (same file) states the link for a link of the current or the previous epoch at that state, the form that `processJustificationAndFinalization_linkWithChurn` gives, with its churn term at most twice that bound.
+It takes the premises of `churnTerm_le`: `x` from Electra, the end `y` before Gloas, at least two slots per epoch, the cap `cap` on the consolidation churn at each site of the run and the bound `big` on each charge.
+It also takes the link itself; it does not show that the step justifies a link.
 
 `processJustificationAndFinalization_finalizesTwoEpochs` (`Consensus/Proofs/Transition/FfgTwoEpochs.lean`) is the converse step that plausible liveness needs.
 It takes two steps of justification at the ends of two consecutive epochs.
@@ -10986,7 +11006,20 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   When more than half but not all sign, it reads one point, that aggregate key less the sum of the keys of the members that did not sign.
   Tying either point to the members' keys needs the aggregate key of each sync committee of the run to be the sum of its members' keys.
   `getNextSyncCommittee_eq_ok_iff` (`Consensus/Proofs/SyncCommittee.lean`) gives that sum for each committee that a draw returns.
-  No theorem carries it along a run, so for those two cases the step stays open.
+  [`get_next_sync_committee`](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/altair/beacon-chain.md#get_next_sync_committee) computes the aggregate key that way, by `eth_aggregate_pubkeys` of the drawn keys.
+  `Run.syncCommittee_aggregate` (`Consensus/Proofs/Transition/SyncCommitteeProvenance.lean`) carries it to every state `x` of a run from genesis with `altair : .altair ≤ x.fork`: `aggregatePubkeys` of the keys of the current and of the next committee of `x` returns its aggregate key.
+  The upgrade to Altair draws both committees, each rotation draws the next one, and every other step keeps both; `Run.syncCommittees_of_draw` carries any such property of a draw along the run.
+  So each key of the committee passes key validation, and their sum compresses to the aggregate key.
+  `DirectSafety.syncAggregateChecks_keyScalar_sum` (`Consensus/Proofs/DirectSafety/Signatures.lean`) then ties all three cases to the members that signed, for each accepted sync check of a run from a Phase 0 genesis built from deposits.
+  It states that the scalars of the keys that the check reads sum to the scalars of the members whose bit is set.
+  The scalar of a key is the multiple of the generator that it encodes when it passes key validation, and 0 otherwise (`Signatures.keyScalar`).
+  Each member key passes key validation, so the scalar of each member is the one that its key encodes.
+  In the first two cases the check reads the encoding of a point that represents the sum of the signers' scalars, and `Signatures.keyScalar_pointToPubkey` gives that sum as the scalar of the key.
+  When that sum is 0, the point is the point at infinity: its encoding fails key validation, and its scalar is 0 as well.
+  So the theorem holds for every accepted check, under any signature checks, and also when no bit is set, where both sums are 0.
+  `DirectSafety.syncAggregateChecks_represents` (same file) states the same of points: when the keys that the check reads have a key sum, that point represents the sum of the signers' scalars.
+  The key sum has no value when no bit is set, or when the check reads the encoding of the point at infinity.
+  `syncParticipantPubkeys_keyScalar_sum` and `syncParticipantPubkeys_represents` (`Consensus/Proofs/Transition/SyncAggregateKeys.lean`) are the same facts for one committee whose aggregate key is the aggregate of its keys, with no run.
   The aggregate game itself is proved only in a stronger model than Ethereum's hash.
   A reduction on that hash must embed the challenge in the point of every adversarial deposit and not in any point the honest key signs.
   A signing root hides both its domain and its key, so a guess per point loses a factor exponential in the number of adversarial keys of the forgery.
