@@ -121,7 +121,7 @@ The pre-PQ source read still takes `CheckpointStakeCeiling` from the call contex
 
 ## The core rise cap rests on two run assumptions
 
-**From PQ, `RunKeyRiseUpTo.of_gaps_credits` (DirectSafety/CoreRiseCredits) gives each core key's effective-balance rise cap as `gapOf v + creditOf v`. It takes two assumptions on the runs from the source; neither is proved** (§4c stage 2b, #14/7604703222).
+**From PQ, `RunKeyRiseUpTo.of_gaps_credits` (DirectSafety/CoreRiseCredits) gives each core key's effective-balance rise cap as `gapOf v + creditOf v`. It takes two assumptions on the runs from the source; neither is proved** (§4c stage 2b).
 Both read only the keys of a core that the later state reads (`CoreKeyAt`), and both hold vacuously before PQ.
 - `RunKeyGapUpTo source high gapOf`: take a state on a run from the source, followed by a run to a state at an epoch at most `high + 1`. At it, each such core key has a balance at most `gapOf v` above its effective balance. The intended instance is the upward hysteresis band, 1.25 ETH on mainnet, plus the credits of one epoch. That instance is an assumption: it can fail when a key's balance exceeds its cap, since `UpdateHysteresisAt` bounds the gap only below the cap. Open; owner lane D.
 - `RunKeyCreditUpTo source high creditOf`: over every run between such states, the replayed balance events credit each such key at most `creditOf v`. The intended instance sums the per-key rows for rewards, top-up deposits and consolidation inflow. Open; owner lane D.
