@@ -248,8 +248,8 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   refine ⟨mid, ?_⟩
   unfold upgradeToPq
   simp only [liftArith, Uint64.divChecked, slots, ite_false, computeStartSlotAtEpoch,
-    Uint64.mulChecked_of_lt finalized.finalizedSlot_lt, mergeOk, liftAccessor, Except.mapError, bind, Except.bind,
-    upgraded]
+    Uint64.mulChecked_of_lt finalized.finalizedSlot_lt, mergeOk, liftAccessor, Except.mapError,
+    bind, Except.bind, upgraded]
 
 /-- With a seed lookahead of one epoch or more, the seed room of the upgrade's lookahead gives the
 seed room of the epoch after the upgrade. -/
