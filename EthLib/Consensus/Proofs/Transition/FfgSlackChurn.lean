@@ -8,7 +8,11 @@ import EthLib.Consensus.Proofs.Transition.Committees
 /-!
 # Proofs: the departures of a run bound the churn and the slack of Casper FFG links
 
-Before Gloas, a run from Electra bounds both by the exits and the consolidations that it queues.
+A run from Electra bounds both by the exits and the consolidations that it queues.
+
+The slack bound holds at every later fork, given an exit churn cap and 64-bit registry positions.
+
+The churn bound holds before Gloas.
 
 The churn term of a link is the stake of the validators of its epoch outside the current active set.
 
@@ -25,15 +29,15 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- At every fork, a run from Electra bounds the slack of a recent checkpoint at its end.
+/-- A run from Electra bounds the slack of a recent checkpoint at its end, Gloas included.
 
 The slack is the stake of the validators active in the epoch and not in the next one.
 
 The sets are read at a state that a chain reaches from the end of the run.
 
-Each charge of the run is at most `big`, and each exit churn it reads at most `exitCap`.
+It assumes each charge is at most `big`, and the exit churn at each step start at most `exitCap`.
 
-Each consolidation churn it reads is at most `cap`, and its end has 64-bit registry positions. -/
+It assumes each consolidation churn it reads is at most `cap`, and 64-bit positions at the end. -/
 theorem stake_sdiff_activeSetAt_le_of_rates {x forked last : ForkedBeaconState preset}
     (toLast : Relation.ReflTransGen (ChainStep config checks) forked last)
     (tail : Run config checks x forked)
@@ -121,11 +125,15 @@ theorem stake_sdiff_activeSetAt_le_of_run {x forked last : ForkedBeaconState pre
     (BeaconState.RegistryWithinLimit.indexable (forked.state.validators.size_le early))
     (tail.exitChurn_le_of_lt_glamsterdam early) rates bounded recent
 
-/-- At every fork, departures bound the slack of a checkpoint along a chain under each weight.
+/-- Departures bound the slack of a checkpoint along a chain under each weight, Gloas included.
 
 Each weight is the effective balances of a state whose epoch step may justify the checkpoint.
 
-Any run from Electra to that state, with each exit churn at most `exitCap`, bounds the slack. -/
+Any run from Electra to that state, with each exit churn at most `exitCap`, bounds the slack.
+
+It also assumes 64-bit registry positions at that state.
+
+It also assumes each consolidation churn at most `cap` and each charge at most `big`. -/
 theorem slack_le_of_mem_justifyingBalances_of_rates {β : Type*} {block : Root → β}
     {first last : ForkedBeaconState preset} {c : Models.Ffg.Checkpoint β}
     {weights : ValidatorIndex → ℕ}
@@ -139,13 +147,17 @@ theorem slack_le_of_mem_justifyingBalances_of_rates {β : Type*} {block : Root �
         -- The run ends at the state that membership picks; the caller cannot choose it.
         ∀ {x : ForkedBeaconState preset} (tail : Run config checks x forked)
           (electra : .pectra ≤ x.fork) (exitCap cap big : Nat)
+          -- Assume the state of the weight has 64-bit registry positions.
           (_indexable : forked.state.RegistryIndexable)
+          -- Assume the exit churn at the start of each step is at most `exitCap`.
           (_exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
             tail.Contains step → ∀ rate : Gwei,
               exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+          -- Assume the consolidation churn at each site of the run is at most `cap`.
           (_rates : ∀ site ∈ tail.consolidationSites,
             ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
               getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap)
+          -- Assume each charge of the run is at most `big`.
           (_bounded : ∀ charge ∈ tail.departureCharges, charge.amount ≤ big),
           Models.stake weights
               (activeSetAt last.state c.epoch \ activeSetAt last.state (c.epoch + 1)) ≤
@@ -168,7 +180,7 @@ theorem slack_le_of_mem_justifyingBalances_of_rates {β : Type*} {block : Root �
 
 Each weight is the effective balances of a state whose epoch step may justify the checkpoint.
 
-Before Gloas, any run from Electra to that state bounds the slack under it by its departures. -/
+Any run from Electra to that state bounds the slack under it by its departures. -/
 theorem slack_le_of_mem_justifyingBalances {β : Type*} {block : Root → β}
     {first last : ForkedBeaconState preset} {c : Models.Ffg.Checkpoint β}
     {weights : ValidatorIndex → ℕ}
