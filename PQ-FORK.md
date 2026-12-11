@@ -294,8 +294,14 @@ Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.l
 A producer from PQ (the rest of leaf L11) still needs these:
 - a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
 - a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
-- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`) and of the run builders in `QuorumDrift.lean`, which take `fork < .pq`;
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
 - a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
+An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.
+Past that epoch no boundary step crosses into PQ, and `hysteresis_of_run_slot` needs no unraised caps.
+At the PQ fork epoch the boundary is the upgrade slot, whose merge can raise a stored cap.
+So a PQ producer needs `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, a new premise of the PQ headline that awaits a ruling.
 
 The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
 Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them, from Electra to before Gloas only.
