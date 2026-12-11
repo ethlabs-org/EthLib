@@ -1682,6 +1682,8 @@ One public definition changes (cross-family (GPT) review pending):
 
 - `MergeKept` (`Proofs/Transition/UpgradeMergeTotal`) reads one state, `MergeKept pre b`, instead of a pair of a state and a target list. The targets now come from `getConsolidationTargets` before the moves, so the moves no longer carry them; `getConsolidationTargets_mem` gives that each target is in the registry. Only `mergeConsolidationRegistrations_exists_ok` reads it.
 
+The new public helpers `findLastValidatorByPubkey`, `consolidationTargetStep`, `setConsolidationTarget`, `lookupConsolidationTarget`, `mergeKeyHolders` and `mergeConsolidationEntries` (`Transition/UpgradeMerge.lean`) are additions only: no statement before this cut names them.
+
 Two hypotheses are no longer used, and stay so that no statement changes:
 
 - `mergeConsolidationRegistrations_eq_self` keeps `SLOTS_PER_EPOCH ≠ 0`, which the pin no longer needs when no entry qualifies.
