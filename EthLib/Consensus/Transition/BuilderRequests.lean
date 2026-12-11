@@ -118,13 +118,6 @@ def credentialAddress (credentials : Bytes32) : ExecutionAddress :=
   -- Byte `i` of the address is byte `i + 12` of the credentials.
   Vector.ofFn fun i => credentials[i.val + 12]
 
-/-- PQ spec `cfb86f3eb`, `is_builder_xmss_pubkey`: only a name in the registry holds a key. -/
-def isBuilderXmssPubkey (state : BeaconState preset fork) (heze : .hegota ≤ fork)
-    (key : Vector UInt8 36) : Bool :=
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
-  (state.builderPqRegistrations heze).data.any fun r =>
-    r.pqData == key && (findBuilderByPubkey state gloas r.builderPubkey).isSome
-
 /-- From PQ, the preregistration of the key that a builder deposit names.
 
 The key is `compute_deposit_pubkey` of the request's key, legacy or not.

@@ -116,34 +116,42 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     | none => registrations.push registration
   return { state with builderPqRegistrations := fun _ => ⟨registrations⟩ }
 
-/-- Store a binding only for a new XMSS key not already named by the pending deposits. -/
+/-- PQ `process_validator_preregistration_request` at 3d396fa7a (beacon-chain.md:3043–3068).
+
+It stores a preregistration unless the list is full, or the key is already preregistered.
+
+It also refuses the key of a validator, and a key that a pending deposit names.
+
+A pending deposit names `compute_deposit_pubkey` of its key, legacy or not (`is_pending_validator`).
+
+From PQ a validator holds the request form of its XMSS key, which the key test compares. -/
 def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
-    (request : ValidatorPreregistrationRequest) : Except TransitionError (BeaconState preset fork) := do
+    (request : ValidatorPreregistrationRequest) :
+    Except TransitionError (BeaconState preset fork) := do
   let entries := (state.validatorPreregistrations pq).data
   if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
-  let regs := (state.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data
-  if regs.any (pqKey ·.pqData == request.pubkey) then return state
-  let key : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 12 (0 : UInt8) ++ request.pubkey⟩
-  if state.validators.data.any (·.pubkey == key) ||
-      (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any (·.pubkey == key) then
+  if state.validators.data.any (·.pubkey == requestPubkey request.pubkey) ||
+      (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any
+        (computeDepositPubkey ·.pubkey.bytes == request.pubkey) then
     return state
-  let expiry ← liftAccessor (liftArith (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
+  let expiry ← liftAccessor (liftArith
+    (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
   return { state with validatorPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
 
-/-- PQ spec `bda788d40`, `process_builder_preregistration_request`.
+/-- PQ `process_builder_preregistration_request` at 3d396fa7a (beacon-chain.md:3078–3099).
 
-A builder binding checks only names and held keys in the builder set. -/
+It stores a preregistration unless the list is full, or the key is already preregistered.
+
+It also refuses the key of a builder, which from PQ holds the request form of its XMSS key. -/
 def processBuilderPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (request : BuilderPreregistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   let entries := (state.builderPreregistrations pq).data
   if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
-  have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-  if isBuilderXmssPubkey state heze request.pubkey then return state
-  let name : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 12 (0 : UInt8) ++ request.pubkey⟩
-  if (findBuilderByPubkey state (Nat.le_trans (by decide) heze) name).isSome then return state
+  if (findBuilderByPubkey state (Nat.le_trans (by decide) pq) (requestPubkey request.pubkey)).isSome
+  then return state
   let expiry ← liftAccessor (liftArith
     (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
   return { state with builderPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
