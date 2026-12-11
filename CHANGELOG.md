@@ -9,6 +9,14 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the bound on a forged aggregate call of two runs now holds for any set of calls of the runs (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Before, it held only for their aggregate calls.
+  `DirectSafety.TwoRunsAggregateForgery.WinsOn` (new, `Consensus/Proofs/DirectSafety/SignedAggregateForgery.lean`) is the win among a set of calls `S`, and `DirectSafety.TwoRuns.aggregateCalls` (new, same file) is the set of aggregate calls of two runs.
+  `DirectSafety.twoRunsAggregateForgeAdvantageOn_le_coCdhAdvantage` (new, same file), `DirectSafety.twoRunsAggregateFailProbabilityOn_le_coCdhAdvantage` and `DirectSafety.twoRunsAggregateAnyFailProbabilityOn_le_coCdhAdvantage` (both new, `Consensus/Proofs/DirectSafety/SignedAggregateForgeryStep.lean`) state the bounds for any `S`.
+  The win only reads `S` for the membership of the call, so the proofs are those of the aggregate calls.
+  Each existing definition and theorem of those files keeps its statement and is now the form at the aggregate calls of the runs.
+  No existing statement changes.
+
 - In Lean, `Run.headerCallList` (new, `Consensus/Proofs/DirectSafety/HeaderCalls.lean`) lists the header calls of a run by replaying each of its blocks up to its operations (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Run.mem_headerCallList` (new, same file) shows that each header call of the run is in the list, so the header calls of a run are finite.
   `Run.length_headerCallList_le` (new, same file) bounds the list by `2 * MAX_PROPOSER_SLASHINGS` calls for each block of the run.
