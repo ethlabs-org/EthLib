@@ -226,6 +226,101 @@ No PQ analogue exists.
 It would be a pin setting with the core as the counted set, and it first needs the producers of the core's opening, churn and departed bounds on runs (leaf L9).
 This is leaf L8 of the plan, and it is optional: the headline can keep the premise.
 
+### A held head advances through an epoch that no block ran, given a candidate floor
+
+**Status: new lemmas, cross-family review pending.
+No existing statement changes, and the headline keeps its premises until leaves L3 and L4 land.**
+
+**Only the PQ read runs an epoch transition from a held head.**
+Before PQ, `Store.getSlotCommittee` (`Consensus/ForkChoice/FastConfirmation.lean`) takes the shuffling from the head state, `store.blockState head`, and cuts the committees with that state's seed under the seed lookahead.
+It runs no epoch transition.
+From PQ it reads the slot's shuffling source: the head's ancestor at the slot, processed to the start of the slot's epoch with `processSlots config .bls source start` when the ancestor's state is behind.
+When no block of the head's chain ran that epoch, this runs the epoch transitions from a held state itself.
+L3 (`ReceiverCommitteeWindowsRead`) and L4 (`NearWindowCounts`) read such advances, and leaf L12 supplies them.
+
+**An advance can fail on a reachable run: the chain halts when its candidates leave.**
+This is the general case behind L2's `origin` restriction.
+Not kernel-checked: the run below is written out against the code, and its construction from genesis is not in Lean.
+- Mainnet at PQ, where `MIN_SEED_LOOKAHEAD = 1` and `MAX_SEED_LOOKAHEAD = 4`.
+  `S` is the state after the last block `H` of epoch `A`, and every validator of `S` has `exitEpoch ≤ A + 2`.
+- Every validator exits by PQ voluntary exit requests (`requests.voluntaryExits`, `Transition/ParentPayload.lean`, then `initiateValidatorExit`), with the last exit at `A + 2`.
+  Each epoch transition through the end of `A - 1` draws for epochs up to `A + 1`, where the last of them are still active.
+  So the chain runs normally through `A`.
+- The transition at the end of `A` draws the proposers of `A + 2`.
+  Before that draw, the registry updates activate only at `A + 5`, and no stage raises an exit epoch.
+  The list `pqProposerCandidates` is empty, and `computeBalanceWeightedSelection` throws `noCandidates`.
+- So no block of `A + 1` exists.
+  An up-to-date honest receiver in `A + 1` has head `H`, and its read of `start(A + 1)` runs that transition from `S` and fails.
+- No other premise of the headline excludes the run.
+  The stake floors, the Byzantine bound, `QuorumDriftWithin`, `JustifiedPinned` and `TargetIncluded` read only states at epoch `A` or earlier.
+  With every validator honest and no duty after `A`, `ValidatedDutyVotes` and `AssignmentWindowAgreement` hold.
+  `counts` fails on the same run, for the same reason.
+
+The spec halts the same way: phase0 `compute_proposer_index` asserts `len(indices) > 0`, and Gloas `compute_balance_weighted_selection` asserts `total > 0` for `total = len(indices)`.
+`pqProposerCandidates_nonempty_of_processEpoch` (`Transition/Totality/CandidateDraws.lean`, new) is the kernel-checked witness.
+From PQ, an epoch transition that succeeds had a nonempty `pqProposerCandidates` for the epoch `current + MIN_SEED_LOOKAHEAD + 1`.
+Its premises are `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH`.
+
+The run needs a small registry, or a long time, since the exit churn bounds how fast the candidates leave.
+From Gloas an epoch exits at most `max(MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA, T / CHURN_LIMIT_QUOTIENT_GLOAS)` of the active stake `T` (EIP-8061, uncapped).
+That is `max(128 ETH, T / 32,768)` on mainnet and `max(64 ETH, T / 16)` on minimal.
+So a mainnet-sized registry of about 3.4·10^7 ETH drains in about 1.0·10^5 epochs of maximal exits.
+About 6.9·10^4 of them are proportional exits down to 2^22 ETH, and 32,768 are at the 128 ETH floor.
+The whole registry leaves within one epoch's churn only when its stake is at most 128 ETH, or 64 ETH on minimal.
+
+**The floor needs `SLOTS_PER_EPOCH` candidates, not one.**
+The same transition draws a payload timeliness committee for each slot of that epoch, from the members of the slot's beacon committees.
+Those committees are cut from the attesting set that the transition just wrote.
+Its core is a subset of the candidates (`computeCoreIndicesFrom_spec`), and its orbit is drawn from the other candidates.
+So with fewer than `SLOTS_PER_EPOCH` candidates some slot has no member, and its draw throws `noCandidates` (written out, not kernel-checked).
+With at least `SLOTS_PER_EPOCH`, every slot has a member (`slotCommitteeMembers_ne_empty`).
+The threshold is 32 on mainnet and 8 on minimal.
+
+**The floor is the PQ arm of the floor family, a liveness assumption on the registry.**
+`HeldCandidatesFloor (e := e) horizon limit` (`FastConfirmation/HistoricalStatements.lean`, new) sits beside `HeldRunStakeFloor` and `HeldTerminalStakeFloor`.
+It covers every held state of an honest store up to the limit, and every epoch end that `processSlots config .bls` reaches from it, with epoch at most `horizon + 1`, as `DrawsEnd` covers the states a run reaches.
+For each, the candidates of the epoch that its transition draws are at least `SLOTS_PER_EPOCH`.
+It quantifies over the states reached, not only the held ones.
+During a run of empty epochs the inactivity leak ejects validators, so a held state's candidates do not bound those of a later epoch end.
+It replaces the premise `HeldHeadEpochTotal` that leaf L3 had proposed, and it holds while the chain is live.
+It covers L2's all-exit case by assumption: that run breaks the floor at the end of `A`.
+
+**The draw premise splits into the floor and a hash-only remainder.**
+Each existing law reads `DrawsEnd`, which states that each draw ends.
+`ProposersDrawEnd` and `PtcDrawsEnd` fail on an empty list, so `DrawsEnd` already implies the floor.
+`Transition/Totality/CandidateDraws.lean` (new) splits it, and leaves `DrawsEnd` and `EpochDrawsEnd` unchanged:
+- `CandidatesFill` and `CandidatesFillAtEnds`: the floor, at one state and at each epoch end of a run;
+- `EpochDrawsEndOfCandidates` and `DrawsEndOfCandidates`: the draws end once their lists are not empty, which depends on the hashes only;
+- `EpochDrawsEnd.of_candidates` and `DrawsEnd.of_candidates` prove the existing premises from the two.
+  From PQ they prove the arms `proposers` and `ptcPq`.
+  Before PQ the remainder is `EpochDrawsEnd` itself.
+
+The proofs read three facts: the stages before a draw keep its candidates (`EpochTrace.pqProposerCandidates_eq`, from `ActiveKept` and the new `EpochTrace.slashedFlagAt_eq`); the update writes a set of at least `min ORBIT_SIZE candidates` members (`processAttestingSetUpdate_written`); and a committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committeeCountOf_mul_le`).
+They need `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `SLOTS_PER_EPOCH ≤ ORBIT_SIZE`, which mainnet and minimal meet.
+
+**The advance theorem.**
+`HeldHeadAdvanceInputs start step budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
+`HeldHeadAdvanceInputs.advance` proves that such a state advances to the start of each later epoch up to the horizon, within the registry limit, when the horizon precedes the next fork.
+`HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives `ShufflingSourcesAdvance` for any honest store up to the limit: the receiver's read for L3, and the caller's for L4.
+When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its corollaries take this structure in place of `windowsRead`, and L4 drops `counts` through the same theorem.
+
+| Field | What it says | How it is discharged |
+|---|---|---|
+| `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
+| `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: depends on the hashes only, as `DrawsEnd` |
+| `chain` | each held state has a `ChainWitness`: `ChainHolds` at a spend within the allowance, with epochs reaching the horizon | by the Run → `ChainReaches` bridge, pq-orbit-swarm #184 |
+| `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
+| `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
+| `epochsOpen` | `PqEpochsOpen` from each held state of a chain up to the horizon | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)) |
+| `lookahead` | `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` | `seedLookaheadLonger_mainnet`, `_minimal` |
+| `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
+| `delays : config.UpgradeDelayFits` | an input of the chain law | `Config.upgradeDelayFits_mainnet`, `_minimal` |
+| `projection`, `rootsNonzero`, `mixesNonzero`, `slashingsNonzero` | the instances the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
+
+The other inputs of the chain law are derived, not assumed.
+From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
+`DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
+
 ### The PQ headline takes no premise on the upgrade epoch
 
 The plan allowed a premise `upgraded : config.PQ_FORK_EPOCH ≤ anchor.justifiedCheckpoint.epoch`, to be included only if the proof reads it.
