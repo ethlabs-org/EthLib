@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.ForkChoice.PayloadVotes
+public import EthLib.Consensus.Transition.StateTransition
 
 /-!
 # `Consensus.ForkChoice.Head`
@@ -165,6 +166,12 @@ def checkpointState (checkpoint : Checkpoint) : Except ForkChoiceError (BeaconSt
   | some state => return state
   | none => throw (.unknownCheckpointState checkpoint)
 
+/-- The state after a known block, or an error when the store holds none. -/
+def blockState (root : Root) : Except ForkChoiceError (BeaconState preset fork) :=
+  match store.blockStates[root]? with
+  | some state => return state
+  | none => throw (.unknownBlockState root)
+
 /-- The state of a block, advanced to the start of an epoch when the block is earlier. -/
 def blockStateAtEpoch (checks : SignatureChecks) (root : Root) (epoch : Epoch) :
     Except ForkChoiceError (BeaconState preset fork) := do
@@ -210,15 +217,9 @@ def getCheckpointState (checkpoint : Checkpoint) :
   -- From PQ the checkpoint of an epoch before the upgrade is the upgrade epoch at the same root.
   if .pq ≤ fork ∧ checkpoint.epoch < config.PQ_FORK_EPOCH then
     let upgraded : Checkpoint := ⟨config.PQ_FORK_EPOCH, checkpoint.root⟩
-    let store ← store.storeTargetCheckpointState config .bls upgraded
-    store.checkpointState upgraded
+    let stored ← store.storeTargetCheckpointState config .bls upgraded
+    stored.checkpointState upgraded
   else store.checkpointState checkpoint
-
-/-- The state after a known block, or an error when the store holds none. -/
-def blockState (root : Root) : Except ForkChoiceError (BeaconState preset fork) :=
-  match store.blockStates[root]? with
-  | some state => return state
-  | none => throw (.unknownBlockState root)
 
 /-- The node that a latest vote supports.
 
@@ -322,12 +323,12 @@ def getAttestationScore (node : ForkChoiceNode) (state : BeaconState preset fork
 The head computation builds it once, and every weight it compares reads it. -/
 def justifiedTally : Except ForkChoiceError VoteTally :=
   -- The tally of the state of the justified checkpoint.
-  return store.tallyVotes (← store.getCheckpointState store.justifiedCheckpoint)
+  return store.tallyVotes (← store.getCheckpointState config store.justifiedCheckpoint)
 
 /-- The boost of a timely block, from the state of the justified checkpoint. -/
 def getProposerScore : Except ForkChoiceError Gwei := do
   -- The boost computed on the state of the justified checkpoint.
-  computeProposerScore config (← store.getCheckpointState store.justifiedCheckpoint)
+  computeProposerScore config (← store.getCheckpointState config store.justifiedCheckpoint)
 
 /-- Whether a head holds less weight than a share of a committee.
 
@@ -335,7 +336,7 @@ Its weight counts its votes in the justified state, and every equivocator of its
 PQ, every such equivocator whose votes fork choice counts, as `is_head_weak` at spec 0272625d3. -/
 def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   -- The threshold is `REORG_HEAD_WEIGHT_THRESHOLD` percent of a committee, in the justified state.
-  let justifiedState ← store.getCheckpointState store.justifiedCheckpoint
+  let justifiedState ← store.getCheckpointState config store.justifiedCheckpoint
   let reorgThreshold ← calculateCommitteeFraction justifiedState config.REORG_HEAD_WEIGHT_THRESHOLD
   let headState ← store.blockState headRoot
   let headBlock ← store.block headRoot
@@ -560,7 +561,7 @@ def getHead : Except ForkChoiceError ForkChoiceNode := do
   --
   -- Each weight counts every vote, as `w(G, B, M)` does, where Gasper restricts it to `G'`.
   else
-    store.getHeadFrom config store.justifiedTally nodes
+    store.getHeadFrom config (store.justifiedTally config) nodes
       ⟨store.justifiedCheckpoint.root, .pending⟩
 
 end Store

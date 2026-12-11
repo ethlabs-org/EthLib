@@ -817,6 +817,48 @@ sets the direct-safety issuance readers' forms. Their bounds that cover only pre
   42 at PQ, for the source and target flags.
 - `syncCredit_le` requires `fork < .pq`: the PQ sync reward is zero and reads no slot count.
 
+## The checkpoint read is lazy across the upgrade
+
+**Status: cross-family review pending.**
+
+Spec `pq-orbit` `f7dcb5cba` replaces the eager store-state rewrite with a lazy `get_checkpoint_state`.
+It removes the PQ overrides of `update_checkpoints`, `on_tick_per_slot` and `store_target_checkpoint_state`, and pre-upgrade blocks and checkpoints keep their pre-upgrade states, as at every earlier upgrade.
+EthLib's store holds one fork, so it never modelled the rewrite, and the port drops the PQ override that mirrored it.
+
+```text
+old: Store.updateCheckpointsPq (ForkChoice/Handlers.lean): updateCheckpoints, and from PQ
+       a newer justified checkpoint also stores its state (spec 11946ee99)
+new: Store.updateCheckpoints alone, so a new-epoch tick and a new block move the checkpoints
+     as phase0 update_checkpoints does and store no state
+```
+
+The callers `computePulledUpTip`, `onTickPerSlot` and `addBlock` write the checkpoints alone, and a newer justified checkpoint no longer stores its state there.
+Every reader re-proves against `updateCheckpoints`: `CheckpointBlocks`, `Checkpoints`, `HonestEquivocators`, `HonestProposal`, `HonestProposalHead`, `HeadTotality`, `RealizedJustification`, `StoreEntries` and `UnrealizedCheckpoints` (`Consensus/Proofs/ForkChoice/`).
+The step lemmas hold with `CheckpointStatesStep.of_eq rfl`, since `updateCheckpoints` adds no state, and the frames hold outright.
+The state that the removed call stored is read on demand by the new `getCheckpointState`, which computes it the same way: the state of the checkpoint's block, advanced to the start of an epoch with `processSlots`.
+A state that `updateCheckpointsPq` stored and a later `getCheckpointState` computes are therefore the same state.
+
+`Store.getCheckpointState` (`ForkChoice/Head.lean`) is new, and mirrors phase0 `get_checkpoint_state` at `f7dcb5cba`: the state that `checkpointStates` holds for the checkpoint.
+From PQ a checkpoint from before the upgrade reads at the upgrade epoch, as `(PQ_FORK_EPOCH, checkpoint.root)`, through `storeTargetCheckpointState`.
+The state that the remap computes is not kept in the store; a read that needs it again computes it again, and gives the same state.
+`blockStateAtEpoch`, `computeCheckpointState` and `storeTargetCheckpointState` move from `ForkChoice/Handlers.lean` to `ForkChoice/Head.lean`, beside the read, with their names unchanged.
+
+The nine reads of the spec route through it.
+In Lean the phase0 and Gloas forms share one definition, so five sites cover them:
+`getProposerScore`, `justifiedTally` (the source of `getWeight`) and `isHeadWeak` (`ForkChoice/Head.lean`) for `get_proposer_score`, `get_weight` and `is_head_weak`;
+`isParentStrong` (`ForkChoice/ProposerHead.lean`) for `is_parent_strong`;
+`validateOnAttesterSlashing` (`ForkChoice/Handlers.lean`) for `on_attester_slashing`;
+and the two balance sources of the fast confirmation walk (`ForkChoice/FastConfirmation.lean`) for `get_previous_balance_source` and `get_current_balance_source`.
+
+`on_attester_slashing` reads the justified checkpoint instead of the state of its block, which phase0 changed at `f7dcb5cba` as well.
+The two attestations are valid in the state at the start of the justified epoch, not in the state right after the checkpoint's block.
+An empty first slot of the epoch tells the two apart: the block state is the state of the last block of the previous epoch, and the checkpoint state has the empty slots of the epoch start processed.
+The acceptance of a slashing follows the committees of the checkpoint state, as the spec reads.
+
+In a PQ-anchored store every block is a PQ block, so the remap matters only at a pre-`PQ_FORK_EPOCH` anchor checkpoint.
+EthLib's single-fork store cannot hold the Heze states that pre-upgrade blocks keep under the lazy rule, so `get_slot_committee` for slots before the upgrade, which now reads real Heze committees, is outside the model.
+Fast confirmation across the upgrade, under the lazy checkpoint read with J < F, can see core drift: late F−1 registrations, exits, consolidations and balance changes miss J, and consolidations at F move weight between indices in different F−1 Heze slots. Covering it needs a store spanning both forks, which is outside EthLib's single-fork store. P4 at `f7dcb5cba` found no wrong confirmation.
+
 ## Fork choice counts the current core at PQ
 
 Spec `b9cc5af44` removes the store and epoch-gap check from `get_fork_choice_indices`.

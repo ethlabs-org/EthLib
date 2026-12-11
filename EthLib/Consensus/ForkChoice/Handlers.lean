@@ -504,7 +504,7 @@ def validateOnAttesterSlashing (checks : SignatureChecks)
     throw (.notSlashable slashing.attestation1.data slashing.attestation2.data)
   -- Both attestations are valid in the state of the justified checkpoint, which
   -- phase0 `on_attester_slashing` at spec f7dcb5cba reads through `get_checkpoint_state`.
-  let state ← store.getCheckpointState store.justifiedCheckpoint
+  let state ← store.getCheckpointState config store.justifiedCheckpoint
   unless ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
       .transition do
     throw (.invalidIndexedAttestation slashing.attestation1.data)

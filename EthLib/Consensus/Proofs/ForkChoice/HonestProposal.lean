@@ -57,10 +57,10 @@ theorem addBlock_proposerBoostRoot_of_ne_zero {checks : SignatureChecks}
     after.proposerBoostRoot = store.proposerBoostRoot := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨_, _, _, _, voted, vote, recorded, record, _, boost, moved, move, added⟩ := added
+  obtain ⟨_, _, _, _, voted, vote, recorded, record, _, boost, added⟩ := added
   obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
   have kept := recordBlockTimeliness_boost record
-  rw [computePulledUpTip_boost added, (updateCheckpointsPq_kept move).2.1,
+  rw [computePulledUpTip_boost added, updateCheckpoints_boost,
     updateProposerBoostRoot_of_ne_zero (kept ▸ boosted) boost, kept]
 
 /-- A block keeps a boost that another block already holds. -/
@@ -150,11 +150,10 @@ theorem addBlock_proposerBoostRoot {checks : SignatureChecks} {sources : BlockSo
     after.proposerBoostRoot = blockRoot := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨_, _, read, readOk, voted, vote, recorded, record, boosted, boost, moved, move,
-    added⟩ := added
+  obtain ⟨_, _, read, readOk, voted, vote, recorded, record, boosted, boost, added⟩ := added
   rw [headOk, Except.ok.injEq] at readOk
   subst readOk
-  rw [computePulledUpTip_boost added, (updateCheckpointsPq_kept move).2.1]
+  rw [computePulledUpTip_boost added, updateCheckpoints_boost]
   obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
   -- The record finds the block timely, and keeps the boost, the blocks and the clock.
   obtain ⟨block, now, elapsed, limit, found, nowOk, elapsedOk, limitOk, timely⟩ :=
@@ -1102,7 +1101,7 @@ private theorem exists_takes_execution {anchorState : BeaconState preset fork}
       slotted, startOk, dueOk, Store.updateProposerBoostRoot, Store.getCurrentStoreEpoch,
       computeEpochAtSlot_one epochs, Store.getShufflingDependentRoot, dependent,
       anchorWalk, blockWalk, notMem, Store.computePulledUpTip, Store.blockState,
-      Store.updateCheckpointsPq, bind, Except.bind, pure, Except.pure, Except.mapError]
+      Store.updateCheckpoints, bind, Except.bind, pure, Except.pure, Except.mapError]
     -- Whether or not the block takes the boost, the store then has a pulled-up tip.
     have slotted' : computeSlotAtTimeMs config store.genesisTimeMs (UInt64.ofNat start) = .ok 1 :=
       slotted

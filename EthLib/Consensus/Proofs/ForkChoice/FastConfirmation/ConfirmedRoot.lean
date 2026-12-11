@@ -206,7 +206,7 @@ private theorem findLatestConfirmedDescendant_walk {fcr : FastConfirmationStore}
     (found : store.findLatestConfirmedDescendant config optimistic fcr head start = .ok root) :
     root = start ∨
       (∃ balanceSource chain later,
-        store.checkpointState fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
+        store.getCheckpointState config fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
         store.getAncestorRoots head start = .ok (chain ++ root :: later) ∧
         ∀ member ∈ chain ++ [root], store.isOneConfirmed config optimistic head balanceSource
           (store.tallyVotes balanceSource) member = .ok true) ∧
@@ -570,7 +570,7 @@ theorem findLatestConfirmedDescendant_eq_or {fcr : FastConfirmationStore}
     (found : store.findLatestConfirmedDescendant config optimistic fcr head start = .ok root) :
     root = start ∨ ∃ balanceSource chain later,
       -- The votes are those of the state of the observed justified checkpoint.
-      store.checkpointState fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
+      store.getCheckpointState config fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
       -- The walk goes from the head back to the start, without the start.
       --
       -- Its oldest root comes first.
@@ -590,7 +590,7 @@ private theorem getLatestConfirmed_walk {fcr : FastConfirmationStore} {head root
       (root = start ∨ store.FastConfirmationChecked config fcr head start root ∧
         store.findLatestConfirmedDescendant config optimistic fcr head start = .ok root ∧
         ∃ balanceSource chain later,
-          store.checkpointState fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
+          store.getCheckpointState config fcr.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
           store.getAncestorRoots head start = .ok (chain ++ root :: later) ∧
           ∀ member ∈ chain ++ [root], store.isOneConfirmed config optimistic head balanceSource
             (store.tallyVotes balanceSource) member = .ok true) := by
@@ -778,7 +778,7 @@ theorem onFastConfirmation_checked {fcr after : FastConfirmationStore}
         after.confirmedRoot ≠ start ∧
         store.FastConfirmationChecked config after head.root start after.confirmedRoot ∧
         ∃ balanceSource chain later,
-          store.checkpointState after.currentEpochObservedJustifiedCheckpoint =
+          store.getCheckpointState config after.currentEpochObservedJustifiedCheckpoint =
             .ok balanceSource ∧
           store.getAncestorRoots head.root start = .ok (chain ++ after.confirmedRoot :: later) ∧
           ∀ member ∈ chain ++ [after.confirmedRoot], store.isOneConfirmed config optimistic
@@ -835,7 +835,7 @@ theorem onFastConfirmation_confirmedRoot {fcr after : FastConfirmationStore}
         -- The observed justified checkpoint is that of the store after the call.
         --
         -- The rule reads it there.
-        store.checkpointState after.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
+        store.getCheckpointState config after.currentEpochObservedJustifiedCheckpoint = .ok balanceSource ∧
         -- A later block is a root of the walk from the start to the head.
         store.getAncestorRoots head.root start = .ok (chain ++ after.confirmedRoot :: later) ∧
         -- That block and each root before it in the walk are one-confirmed.

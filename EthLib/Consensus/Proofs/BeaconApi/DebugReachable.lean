@@ -36,7 +36,7 @@ private theorem forkChoiceResponse_exists_ok_of_nodes
     -- Each node of a held block has a weight.
     (weight : ∀ (node : ForkChoiceNode) (block : BeaconBlock preset fork),
       store.blocks[node.root]? = some block →
-        ∃ w, store.getWeight config store.justifiedTally node = .ok w)
+        ∃ w, store.getWeight config (store.justifiedTally config) node = .ok w)
     -- Each node of the tree has a validity.
     (validity : ∀ node ∈ treeNodes store, ∃ v, nodeValidity optimistic node = .ok v) :
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
@@ -64,8 +64,8 @@ theorem forkChoiceResponse_exists_ok (before : fork < .glamsterdam)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- The proposer boost must fit the cap of `2 * 10^17` Gwei.
     (fits : config.ProposerScoreFits preset (2 * 10 ^ 17)) {state : BeaconState preset fork}
-    -- The store must hold the state of the justified checkpoint.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    -- The lazy read of the justified checkpoint holds its state.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- That state must have active stake at most `2 * 10^17` Gwei.
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17) :
@@ -92,8 +92,8 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     (fits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     -- The head reads must fit that cap too.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17)) {state : BeaconState preset fork}
-    -- The store must hold the state of the justified checkpoint.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    -- The lazy read of the justified checkpoint holds its state.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- That state must have its registry within the limit.
     --
     -- Each held state must have its registry within the limit too.

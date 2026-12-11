@@ -47,9 +47,9 @@ theorem onBlock_proposerBoostRoot_cases {checks : SignatureChecks}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨_, _, read, -, voted, vote, recorded, record, boosted, boost, moved, move, final⟩ :=
+    obtain ⟨_, _, read, -, voted, vote, recorded, record, boosted, boost, final⟩ :=
       added
-    rw [computePulledUpTip_boost final, (updateCheckpointsPq_kept move).2.1]
+    rw [computePulledUpTip_boost final, updateCheckpoints_boost]
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     -- The record reads the clock of the store, and the boost update reads the record.
     obtain ⟨block, now, elapsed, limit, found, nowOk, -, -, timely⟩ :=
@@ -131,7 +131,9 @@ theorem ForwardReachable.proposerBoostRoot_current
         split at step
         · -- A tick to a new slot drops the boost.
           rename_i moved
-          simp [(updateCheckpointsPq_kept step).2.1, moved.1] at boosted
+          simp only [pure, Except.pure, Except.ok.injEq] at step
+          subst step
+          simp [updateCheckpoints_boost, moved.1] at boosted
         · simp only [pure, Except.pure, Except.ok.injEq] at step
           subst step
           by_cases moved : old < new

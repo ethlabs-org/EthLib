@@ -672,7 +672,7 @@ theorem Reachable.getHead_eq_ghost {state : BeaconState preset fork}
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (unknown : store.blocks[anchorBlock.parentRoot]? = none)
     (before : fork < .glamsterdam) (noBoost : store.proposerBoostRoot = Vector.replicate 32 0)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (found : store.getHead config = .ok head) :
     ghost (voters state) (balanceAt state) (view (reachable.parentsBelow anchorSlot unknown) nodes)
@@ -687,7 +687,7 @@ theorem Reachable.getHead_eq_ghost_withBoost {state : BeaconState preset fork}
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The parent root of the anchor must name no known block.
     (unknown : store.blocks[anchorBlock.parentRoot]? = none) (before : fork < .glamsterdam)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (found : store.getHead config = .ok head) :
     -- The boost is one more vote, for the boosted block, and its stake is the score of the boost.
@@ -710,7 +710,7 @@ theorem Reachable.getHead_eq_ghost_withBoost_of_gloas {state : BeaconState prese
     --
     -- So no viable block, the justified block included, may sit at the slot before the current one.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- Some node must be viable.
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     (found : store.getHead config = .ok head) :

@@ -2007,7 +2007,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     {current first finish shortLast : Slot} {epoch : Epoch}
     {members participants : Std.TreeSet ValidatorIndex} {nodes : List ForkChoiceNode}
     (headRead : ((e.world n).state u).getHead config = .ok head)
-    (stateRead : ((e.world n).state u).checkpointState
+    (stateRead : ((e.world n).state u).getCheckpointState config
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world n).state u).getFilteredNodeTree config = .ok nodes)
     (found : ((e.world n).state u).blocks[root]? = some block)
@@ -2205,7 +2205,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
       cases nodes with
       | nil => cases viable
       | cons _ _ => rfl
-    have walk : store.getHeadFrom config store.justifiedTally nodes
+    have walk : store.getHeadFrom config (store.justifiedTally config) nodes
         ⟨store.justifiedCheckpoint.root, .pending⟩ = .ok head := by
       simpa [Store.getHead, tree, nonempty, bind, Except.bind] using headRead
     have parentBelowHead : (Store.nodeTree lower).Ancestor start head.toModel :=

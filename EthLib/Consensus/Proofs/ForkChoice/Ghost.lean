@@ -1485,7 +1485,7 @@ variable (lower) in
 Each known block must sit at a later slot than its known parent. -/
 theorem getHead_eq_ghost {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     (before : fork < .glamsterdam) (noBoost : store.proposerBoostRoot = Vector.replicate 32 0)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (found : store.getHead config = .ok head) :
     -- The voters of the model are the validators active and not slashed in the justified state.
@@ -1509,7 +1509,7 @@ variable (lower) in
 Each known block must sit at a later slot than its known parent. -/
 theorem getHead_eq_ghost_withBoost {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     (before : fork < .glamsterdam)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (found : store.getHead config = .ok head) :
     -- The voters of the model are the validators active and not slashed in the justified state.
@@ -1580,7 +1580,7 @@ The head is then in its subtree.
 That holds before Gloas, when each known block sits after its known parent. -/
 theorem ancestor_getHead_of_majority_withBoost {nodes : List ForkChoiceNode}
     {node head : ForkChoiceNode} {score : Gwei} (before : fork < .glamsterdam)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the block are counted at its node.
     (votes : store.getAttestationScore node state = .ok score)
@@ -1623,7 +1623,7 @@ That holds before Gloas, when each known block sits after its known parent. -/
 theorem isAncestor_getHead_of_majority_withBoost {nodes : List ForkChoiceNode}
     {node head : ForkChoiceNode} {score : Gwei} (lower : store.ParentsBelow)
     (before : fork < .glamsterdam)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the block are counted at its node.
     (votes : store.getAttestationScore node state = .ok score)
@@ -1684,7 +1684,7 @@ Its stake is its effective balance, and the votes of the block are counted at it
 theorem ancestor_getHead_of_majority {nodes : List ForkChoiceNode} {node head : ForkChoiceNode}
     {score : Gwei} (before : fork < .glamsterdam)
     (noBoost : store.proposerBoostRoot = Vector.replicate 32 0)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     (votes : store.getAttestationScore node state = .ok score)
     (majority : Models.stake (balanceAt state) (voters state) < 2 * score.toNat)
@@ -1699,7 +1699,7 @@ That holds before Gloas and without a boost, when each known block sits after it
 theorem isAncestor_getHead_of_majority {nodes : List ForkChoiceNode} {node head : ForkChoiceNode}
     {score : Gwei} (lower : store.ParentsBelow) (before : fork < .glamsterdam)
     (noBoost : store.proposerBoostRoot = Vector.replicate 32 0)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the block are counted at its node.
     (votes : store.getAttestationScore node state = .ok score)

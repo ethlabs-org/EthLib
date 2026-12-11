@@ -156,7 +156,7 @@ def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : Validat
     ((e.world n).state u).getCurrentSlot config = .ok slot →
     ((e.world n).state u).SelectsStart config (optimistic n) after fcr.confirmedRoot head.root slot
       start →
-    ((e.world n).state u).checkpointState after.currentEpochObservedJustifiedCheckpoint =
+    ((e.world n).state u).getCheckpointState config after.currentEpochObservedJustifiedCheckpoint =
       .ok source →
     ((e.world n).state u).getAncestorRoots head.root start =
       .ok (chain ++ after.confirmedRoot :: later) →

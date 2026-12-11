@@ -274,10 +274,24 @@ theorem getNodeChildren_ok_of_known {root : Root} {status : PayloadStatus}
     · simp [Store.block, found, bind, Except.bind, pure, Except.pure]
     · exact ⟨_, rfl⟩
 
-/-- The tally of the justified state, when the store holds that state. -/
+/-- Before PQ the lazy read of a checkpoint is the plain one. -/
+theorem getCheckpointState_of_lt_pq {checkpoint : Checkpoint} (before : fork < .pq) :
+    store.getCheckpointState config checkpoint = store.checkpointState checkpoint := by
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  unfold getCheckpointState
+  exact if_neg fun both => notPq both.1
+
+/-- From PQ a checkpoint at or after the upgrade epoch reads as the plain one. -/
+theorem getCheckpointState_of_ge {checkpoint : Checkpoint}
+    (ge : ¬ checkpoint.epoch < config.PQ_FORK_EPOCH) :
+    store.getCheckpointState config checkpoint = store.checkpointState checkpoint := by
+  unfold getCheckpointState
+  exact if_neg fun both => ge both.2
+
+/-- The tally of the justified state, when the lazy read holds that state. -/
 theorem justifiedTally_of_state {state : BeaconState preset fork}
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state) :
-    store.justifiedTally = .ok (store.tallyVotes state) := by
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state) :
+    store.justifiedTally config = .ok (store.tallyVotes state) := by
   simp [justifiedTally, justifiedState, bind, Except.bind, pure, Except.pure]
 
 /-- Before Gloas and without a boost, the weight of a node is its votes in the given tally. -/
@@ -804,6 +818,9 @@ theorem getAttestationScore_ok_of_getHead (before : fork < .glamsterdam)
     (headOk : store.getHead config = .ok head) :
     ∃ score, store.getAttestationScore ⟨root, .pending⟩ state = .ok score := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
+  have tallyOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state := by
+    rw [getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))]
+    exact stateOk
   simp only [getHead, notGloas, false_and, ↓reduceIte, tree, bind, Except.bind] at headOk
   have parentPath : store.getAncestor head parent.slot = .ok ⟨block.parentRoot, .pending⟩ := by
     simp only [isAncestor, block_ok_iff.mpr parentKnown, notGloas, ↓reduceIte,
@@ -822,7 +839,7 @@ theorem getAttestationScore_ok_of_getHead (before : fork < .glamsterdam)
       by simpa using viable⟩
   obtain ⟨weighed, _, weightOk⟩ := exists_mem_of_mapM_ok weightedOk member
   have weightOk := (weighNode_ok_iff.mp weightOk).2.1
-  simp only [getWeight, notGloas, ↓reduceIte, justifiedTally_of_state stateOk,
+  simp only [getWeight, notGloas, ↓reduceIte, justifiedTally_of_state tallyOk,
     bind, Except.bind, pure, Except.pure, Bool.false_eq_true] at weightOk
   cases scoreOk : store.scoreFromTally (store.tallyVotes state) ⟨root, .pending⟩ with
   | error error => simp [scoreOk] at weightOk
@@ -867,7 +884,7 @@ theorem checkpointState_justified_of_getHead
       store.getCurrentSlot config = .ok current ∧
       store.blocks[store.justifiedCheckpoint.root]? = some justifiedBlock ∧
       justifiedBlock.slot.toNat + 1 < current.toNat) :
-    ∃ state, store.checkpointState store.justifiedCheckpoint = .ok state := by
+    ∃ state, store.getCheckpointState config store.justifiedCheckpoint = .ok state := by
   have walk : store.filterNodeTree config ⟨store.justifiedCheckpoint.root, .pending⟩ =
       .ok nodes := tree
   have nonemptyNodes : nodes.isEmpty = false := by
@@ -878,9 +895,9 @@ theorem checkpointState_justified_of_getHead
     Except.bind] at found
   -- The first step of the walk weighs the children of the justified block among the nodes.
   rw [getHeadFrom] at found
-  obtain ⟨result, chosen⟩ : ∃ result, store.heaviestChild config store.justifiedTally nodes
+  obtain ⟨result, chosen⟩ : ∃ result, store.heaviestChild config (store.justifiedTally config) nodes
       ⟨store.justifiedCheckpoint.root, .pending⟩ = .ok result := by
-    cases step : store.heaviestChild config store.justifiedTally nodes
+    cases step : store.heaviestChild config (store.justifiedTally config) nodes
         ⟨store.justifiedCheckpoint.root, .pending⟩ with
     | error e => simp [step, bind, Except.bind] at found
     | ok result => exact ⟨result, rfl⟩
@@ -902,7 +919,7 @@ theorem checkpointState_justified_of_getHead
     (List.mem_filter.mpr ⟨childMem, by simpa using childIn⟩)
   -- Weighing the child forces the tally of the justified state.
   have weightOk := (weighNode_ok_iff.mp weighedOk).2.1
-  cases stateOk : store.checkpointState store.justifiedCheckpoint with
+  cases stateOk : store.getCheckpointState config store.justifiedCheckpoint with
   | ok state => exact ⟨state, rfl⟩
   | error e =>
   by_cases gloas : .glamsterdam ≤ fork

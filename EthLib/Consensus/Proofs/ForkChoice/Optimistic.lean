@@ -705,7 +705,7 @@ theorem Linked.getHead_eq_ghost_of_onInvalidPayload {config : Config} {orphanPar
     (linked : store.Linked orphanParent)
     (invalidated : store.onInvalidPayload block latestValidHash = .ok after)
     (before : fork < .glamsterdam) (noBoost : after.proposerBoostRoot = Vector.replicate 32 0)
-    (justifiedState : after.checkpointState after.justifiedCheckpoint = .ok state)
+    (justifiedState : after.getCheckpointState config after.justifiedCheckpoint = .ok state)
     (tree : after.getFilteredNodeTree config = .ok nodes)
     (found : after.getHead config = .ok head) :
     Models.ForkChoice.ghost (voters state) (balanceAt state)
@@ -727,7 +727,7 @@ theorem Linked.getHead_eq_ghost_withBoost_of_onInvalidPayload {config : Config}
     (linked : store.Linked orphanParent)
     (invalidated : store.onInvalidPayload block latestValidHash = .ok after)
     (before : fork < .glamsterdam)
-    (justifiedState : after.checkpointState after.justifiedCheckpoint = .ok state)
+    (justifiedState : after.getCheckpointState config after.justifiedCheckpoint = .ok state)
     (tree : after.getFilteredNodeTree config = .ok nodes)
     (found : after.getHead config = .ok head) :
     Models.ForkChoice.ghost (voters state).insertNone

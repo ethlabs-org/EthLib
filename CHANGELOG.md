@@ -2223,6 +2223,11 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Store.updateCheckpointsPq` (`Consensus/ForkChoice/Handlers.lean`) is removed, and PQ `update_checkpoints` is the phase0 one: the new-epoch tick, a new block and the pull-up of a tip move the checkpoints and store no state (spec `f7dcb5cba`, cross-family review pending, PQ-FORK "The checkpoint read is lazy across the upgrade").
+  The state of a newer justified checkpoint is read on demand by the new `Store.getCheckpointState` (`Consensus/ForkChoice/Head.lean`), which mirrors phase0 `get_checkpoint_state`: from PQ a checkpoint from before the upgrade reads at `(PQ_FORK_EPOCH, checkpoint.root)` through `storeTargetCheckpointState`.
+  `getProposerScore`, `justifiedTally`, `isHeadWeak`, `isParentStrong`, `validateOnAttesterSlashing` and the two balance sources of the fast confirmation walk read it, and `validateOnAttesterSlashing` now validates a slashing in the state of the justified checkpoint instead of the state of its block.
+  `blockStateAtEpoch`, `computeCheckpointState` and `storeTargetCheckpointState` move to `Consensus/ForkChoice/Head.lean` with their names unchanged.
+  A caller of the removed theorems `updateCheckpointsPq_eq`, `updateCheckpointsPq_frame`, `updateCheckpointsPq_step`, `updateCheckpointsPq_kept` and `updateCheckpointsPq_sameCheckpoints` proves against `updateCheckpoints` and the simp lemmas `updateCheckpoints_blocks`, `updateCheckpoints_blockStates`, `updateCheckpoints_timeMs` and `updateCheckpoints_genesisTimeMs`, which the removed forms followed from.
 - In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) takes both vote arrays and returns `Except ForkChoiceError` with both of them, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.
   It writes the timeliness and then the availability at each position, so the first failing write is the first that the order of the source meets.
   A position past the end of an array, which the function skipped before, fails with the new `ForkChoiceError.ptcPositionOutOfRange position size`, code 55.
