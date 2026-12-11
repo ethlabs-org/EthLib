@@ -77,9 +77,11 @@ variable {preset : Preset}
 def regsOf (state : BeaconState preset .pq) : List ValidatorPQRegistration :=
   (state.validatorPqRegistrations (by decide)).data.toList
 
-/-- The PQ key of a validator, its XMSS key then its VRF root, as the record holds them from the
-upgrade on (`state.validators[index].pubkey` and `.vrf_root`, ring spec 1747ff569); `none` past the
-registry. -/
+/-- The PQ key of a validator, its XMSS key then its VRF root, as the record holds them.
+
+They are `state.validators[index].pubkey` and `.vrf_root` from the upgrade on (ring spec 1747ff569).
+
+It is `none` past the registry. -/
 def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Vector UInt8 72) :=
   (state.validators.data[index.toNat]?).map fun v => v.xmssPubkey ++ v.vrfRoot
 
@@ -154,7 +156,8 @@ From the upgrade on, no PQ step writes the key fields of an existing validator. 
 structure KStep (before after : BeaconState preset .pq) (L L' : ValidatorIndex → Prop) :
     Prop where
   clock : (getCurrentEpoch before).toNat ≤ (getCurrentEpoch after).toNat
-  kept : ∀ i : ValidatorIndex, i.toNat < before.validators.data.size → keyOf after i = keyOf before i
+  kept : ∀ i : ValidatorIndex, i.toNat < before.validators.data.size →
+    keyOf after i = keyOf before i
   grows : before.validators.data.size ≤ after.validators.data.size
   exited : ∀ F, LegacyExited L F before → LegacyExited L' F after
 
@@ -272,7 +275,9 @@ theorem KChain.legacy_not_active {F e : Epoch} {r s : BeaconState preset .pq}
 
 /-- How an exit or an activation may move one validator's epochs: the activation epoch stays, or
 it was `FAR_FUTURE_EPOCH` and becomes later than `cur`; the exit epoch stays, or it was
-`FAR_FUTURE_EPOCH`. The key fields stay. -/
+`FAR_FUTURE_EPOCH`.
+
+The key fields stay. -/
 def EpochsMoved (cur : Nat) (v w : Validator) : Prop :=
   (w.activationEpoch = v.activationEpoch ∨
       (v.activationEpoch = FAR_FUTURE_EPOCH ∧ cur < w.activationEpoch.toNat)) ∧
@@ -522,26 +527,34 @@ theorem KStep.of_processRegistryUpdates {config : Config} {s t : RingState prese
     unfold getCurrentEpoch; rw [slot]
   exact .of_frame (Nat.le_of_eq (by rw [clock])) size moved
 
-/-! ## The new-validator branch of `apply_pending_deposit` at 1747ff569 (beacon-chain.md:2142–2177) -/
+/-! ## The new-validator branch of `apply_pending_deposit` at 1747ff569 (beacon-chain.md:2142) -/
 
-/-- PQ `is_legacy_pubkey` of a deposit: its key field names a BLS key, so the validator it creates
-holds keys derived from that BLS key and exits at once. -/
+/-- PQ `is_legacy_pubkey` of a deposit: its key field names a BLS key.
+
+The validator it creates holds keys derived from that BLS key, and exits at once. -/
 def depositIsLegacy (deposit : PendingDeposit) : Bool :=
   isLegacyPubkey deposit.pubkey.bytes
 
-/-- The validator that `add_validator_to_registry` appends for a deposit at 1747ff569: the
-deposit's validator, with the XMSS key of `compute_deposit_pubkey` and the VRF root of
-`compute_deposit_vrf_root`. The 48-byte key field takes the request form of the XMSS key. -/
+/-- The validator that `add_validator_to_registry` appends for a deposit at 1747ff569.
+
+It is the deposit's validator, with the key of `compute_deposit_pubkey`.
+
+Its VRF root is that of `compute_deposit_vrf_root`.
+
+The 48-byte key field takes the request form of the XMSS key. -/
 def depositValidatorPq (preset : Preset) (deposit : PendingDeposit) : Validator :=
   let key := computeDepositPubkey deposit.pubkey.bytes
   { getValidatorFromDeposit preset .pq (requestPubkey key) deposit.withdrawalCredentials
       deposit.amount with
     xmssPubkey := key, vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature }
 
-/-- The new-validator branch of `apply_pending_deposit` [Modified in PQ:EIP8530] (1747ff569
-:2142–2177), from `index = get_index_for_new_validator(state)` on, after the checks that precede
-it: the new validator with the keys its deposit names, and, for a legacy deposit, its exit at once
-without exit churn. -/
+/-- The new-validator branch of `apply_pending_deposit` [Modified in PQ:EIP8530] (1747ff569).
+
+It runs from `index = get_index_for_new_validator(state)` on (:2142–2177), after the checks.
+
+It appends the new validator with the keys its deposit names.
+
+For a legacy deposit it exits the validator at once, without exit churn. -/
 def addValidatorPq (config : Config) (state : BeaconState preset .pq) (deposit : PendingDeposit) :
     Except TransitionError (BeaconState preset .pq) := do
   let index ← liftAccessor (getIndexForNewValidator state)
@@ -573,8 +586,9 @@ theorem addValidatorToRegistry_regsOf {s t : BeaconState preset .pq}
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
   rfl
 
-/-- What a successful `addValidatorPq` does: the deposit's validator at index `n`, the old size,
-with the keys its deposit names; for a legacy deposit, its exit at once. -/
+/-- What a successful `addValidatorPq` does: the deposit's validator at index `n`, the old size.
+
+It holds the keys its deposit names; for a legacy deposit, it exits at once. -/
 theorem addValidatorPq_cases {config : Config} {s t : BeaconState preset .pq}
     {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t) :
     ∃ (index : ValidatorIndex) (u : BeaconState preset .pq)
@@ -628,8 +642,11 @@ theorem addValidatorPq_cases {config : Config} {s t : BeaconState preset .pq}
 
 /-- Everything the stamped-step laws read of a successful `addValidatorPq`.
 
-The new validator is at the old size `n`. It holds the XMSS key and VRF root its deposit names,
-is not activated, and has exited at once exactly when its deposit is legacy. -/
+The new validator is at the old size `n`.
+
+It holds the XMSS key and VRF root its deposit names, and is not activated.
+
+It has exited at once exactly when its deposit is legacy. -/
 theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
     {deposit : PendingDeposit} (ok : addValidatorPq config s deposit = .ok t) :
     ∃ index : ValidatorIndex, index.toNat = s.validators.data.size ∧
