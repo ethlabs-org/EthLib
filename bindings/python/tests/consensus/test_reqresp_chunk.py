@@ -189,6 +189,17 @@ def test_digest_of_the_last_scheduled_fork() -> None:
     assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
 
 
+def test_scheduled_pq_digest_is_not_a_beacon_block_type() -> None:
+    config = LAST_FORKS_CONFIG
+    digest = consensus.compute_fork_digest("mainnet", ROOT, config["PQ_FORK_EPOCH"], config)
+    protocol = _id("beacon_blocks_by_root", 2)
+    low, _ = consensus.reqresp_response_bounds("hegota", protocol)
+    data = _success(digest, bytes(low))
+    with raises(ConsensusError, "message types are not specified for pq") as info:
+        consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
+    assert info.value.code == 307
+
+
 # Fulu p2p-interface.md:775–779 lists fulu.DataColumnSidecar for by-root responses from Fulu on.
 # Gloas p2p-interface.md:135–156 replaces that layout; Heze and PQ inherit the Gloas container.
 @pytest.mark.parametrize("name", ["data_column_sidecars_by_root", "data_column_sidecars_by_range"])
