@@ -11,8 +11,8 @@ Not yet released.
 
 - In Lean, `Execution.callerEpochWindowsRead_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CallerWindows.lean`) proves `CallerEpochWindowsRead` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `callerWindows`.
   **Statement change:** after `.pq ≤ fork`, `CallerEpochWindowsRead` also takes a block of the window's epoch that the caller's head descends from.
-  Without that block the read can run an epoch transition that no block ran, and fail; PQ-FORK "`CallerEpochWindowsRead` is proved for windows that the head's chain reaches" gives the counterexample.
-  A caller that supplies the premise passes that block; `duty_of_active`, its only reader, already has it.
+  Without that block the read can run an epoch transition that no block ran, and fail; PQ-FORK "`CallerEpochWindowsRead` is proved for windows that the head's chain reaches" gives a separator on a constructed state.
+  `duty_of_active`, the premise's only reader, passes that block, and a producer of the premise accepts it as a hypothesis.
 
 - In Lean, `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` (`Consensus/Proofs/Transition/Withdrawals.lean`) states when a validator is partially withdrawable from Electra.
   Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.

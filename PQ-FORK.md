@@ -195,24 +195,25 @@ The premise is narrowed first, because its form with the anchor guard is false.
     `duty_of_active` is the only reader that applies the premise: its window is the epoch of a known origin block, and the head descends from that block.
     Every other reader passes the premise on, and `CallerEpochWindowsRead.mono` and `callerEpochWindowsRead_of_lt` keep their proofs.
   - The general case, an epoch transition from a held head state that no block ran, belongs to a separate totality leaf (pq-orbit-swarm #160).
-- **The old form is false, with the anchor guard.** This counterexample follows the code at this pin. It is not kernel-checked.
-  - Take the minimal preset, where `MIN_SEED_LOOKAHEAD` is 1, and a PQ anchor at the start slot of an epoch `A ≥ 1`, reached by a run from genesis.
-    Every validator of the anchor state is unslashed and has `exit_epoch = A + 2`.
-    No validator awaits activation (each has activation eligibility at the far future), and no deposit or consolidation is pending.
-    A registry reaches this state when every validator exits in epoch `A` and the exits fit the exit churn of `A`, since `compute_activation_exit_epoch(A) = A + 2`.
+- **The old form fails on a constructed state, with the anchor guard.** This is a conditional separator: it shows that the old statement can fail, not that a run from genesis reaches the state. It follows the code at this pin, and it is not kernel-checked.
+  - Take the minimal preset, where `MIN_SEED_LOOKAHEAD` is 1, and an anchor state at the start slot of an epoch `A ≥ 1`.
+    Every validator of the anchor state is unslashed, has an activation epoch at most `A`, and has `exit_epoch = A + 2`.
+    So registry updates activate no validator, since activation needs an activation epoch of `FAR_FUTURE_EPOCH` (`isEligibleForActivation`).
+    No deposit or consolidation is pending.
+    A run from genesis does not give this state directly: on minimal, `MAX_SEED_LOOKAHEAD` is 4, so an exit started in epoch `A` takes effect at `A + 5` at the earliest. A reachable trace would book every exit by `A - 3` with no queue delay, and would also show that the head read succeeds. Neither is shown here.
   - Every honest store stays the anchor store, ticked to the start of `A + 2`, and holds no other block.
-    Take an event where the caller's head read succeeds.
+    Take an event where the caller's head read succeeds; this is a condition of the separator.
     The head is the anchor, the head state is the anchor state, `boundary` is the start of `A + 2`, `epoch` is `A + 1`, `first` is the start of `A + 1`, and `last` is `boundary - 1`.
     The guard holds: `anchorBlock.slot`, the start of `A`, is at most `first`.
   - For each slot of `A + 1` the shuffling source is the anchor state, at epoch `A`, behind `A + 1`.
     So `getSlotCommittee` runs `processSlots config .bls anchorState first`, which crosses the end of `A`.
-    `processEpoch` ends with `processProposerLookahead`, which draws the proposers of `A + 2` (`getBeaconProposerIndices`).
+    `processEpoch` calls `processProposerLookahead`, which draws the proposers of `A + 2` (`getBeaconProposerIndices`) with `MIN_SEED_LOOKAHEAD`.
     No validator is active at `A + 2`, so `pqProposerCandidates` is empty, and `computeBalanceWeightedSelection` throws `.noCandidates`.
     If an earlier step of `processEpoch` fails first, the read fails all the same.
   - So `getCommitteesBetweenSlots config hd.root first last` errors, and the old premise has no `participants`.
     The new form excludes this window: the head is the anchor, in epoch `A`, so it descends from no block of `A + 1`.
 - **The proof.** Take a slot `s` of the window and the head's ancestor `a` at `s`.
-  When `a`'s state is behind the epoch, the walk from the head passed a block `c` above `s` whose parent is `a`: the head is at or after the origin, so after `first`.
+  When `a`'s state is behind the epoch, the walk from the head passed a block `c` above `s` whose parent is `a`: the head is at or after the origin, so at or after `first`.
   The transition of `c` ran `processSlots` from `a`'s state to the slot of `c`, after `first`, with `.bls` checks, so `processSlots_split` gives the run to `first`.
   The anchor's room keeps that state's registry within the limit (`registryWithinLimit_of_anchorRoom`).
   That is `ShufflingSourcesAdvance`, so `Store.Reachable.getCommitteesBetweenSlots_exists_of_pq` reads the window, and `Store.ForwardReachableWith.mem_getCommitteesBetweenSlots_of_active_of_pq` covers the epoch.
