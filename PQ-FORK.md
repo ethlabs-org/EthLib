@@ -46,6 +46,169 @@ At 80% and 90% participation, case A then affords 1 and 3 whole epochs respectiv
 Even with zero block credits, the remaining charges are 214,358.667584768 ETH per epoch before the opening charge, above case B's 90% margin of 137,625.6 ETH.
 These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
 
+## Fast confirmation safety has a PQ headline, and each open premise has a name
+
+**Status: cross-family review pending.**
+`Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
+The root that an honest call stores is an ancestor of every up-to-date honest head, from the start of the following slot through the limit.
+Otherwise one of the alternatives holds.
+It is a skeleton.
+The proof below it is the fork-generic chain of the theorem before Gloas.
+Every premise that no theorem derives from PQ is a named premise, so that each can be discharged on its own.
+The plan and the leaves `L1` to `L11` are in ethlabs-org/pq-orbit-swarm, `notes/analysis/2026-12-11-fcr-core-proof-plan.md` (task #134 there).
+`Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement word for word.
+No headline covers Gloas and Heze, which lie between the two.
+
+### The call invariant no longer stops before PQ
+
+`Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`FastConfirmation/ConfirmedCallStep.lean`) took `early : fork < .pq`, marked temporary, so they said nothing at PQ.
+Both drop it, with the private `callInvariant_step` between them.
+
+```text
+old: (early : fork < .pq)
+     … : CallInvariant … ∨ Bad (e := e) pre limit                          (callInvariant_of_run)
+     … : HonestHeadsCover … ∨ HonestCollision … ∨ (four kinds of evidence)  (confirmedRoot_covers)
+
+new: (pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit)
+     (pqFits : .pq ≤ fork →
+       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
+     … : (CallInvariant … ∨ Bad (e := e) pre limit) ∨ LegacyKeyCollision pre.legacyKeys
+     … : (HonestHeadsCover … ∨ HonestCollision … ∨ (four kinds of evidence)) ∨
+           LegacyKeyCollision pre.legacyKeys
+```
+
+`early` did four things, and each is replaced on its own:
+
+- It made the field `pqFits` of `StepCtx` vacuous.
+  `pqFits` is now a premise from PQ: four attesting sets at the PQ cap fit a Gwei value.
+  `windowVoterStakeFits_mainnet` and `windowVoterStakeFits_minimal` (`FastConfirmation/ReceiverExits.lean`) prove it on both presets.
+- It fed `Execution.quorumDriftWithin`, which still takes `fork < .pq`.
+  That producer now runs from Altair up to PQ.
+  From PQ the bound is the premise `pqDrift`, an [open gap](#open-quorumdriftwithin-has-no-producer-from-pq).
+  `beforeAltair` is unchanged.
+- It made the ring window of `walk_inputs` vacuous.
+  `walk_inputs` now reads the premise `ringWindow`, which both theorems already took.
+- It proved `NoLegacyKeyCollision pre` through `NoLegacyKeyCollision.of_lt_pq`, for `Execution.justifiedHonestlySigned` and for the `keys` of `callInvariant_step`.
+  From PQ that has no proof, so both theorems end in the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it.
+
+**The new alternative.**
+`LegacyKeyCollision pre.legacyKeys` says that two different BLS keys of the run to the anchor derive one XMSS key at the upgrade to PQ.
+It is reachable only through a collision of the hash that derives the legacy keys, SHAKE256.
+A run that ends before PQ derives no key, so before PQ the alternative is empty (`NoLegacyKeyCollision.of_lt_pq`).
+The shape is that of [the 23 lemmas below these theorems](#checkpoint-ancestry-and-fast-confirmation-end-in-the-collision-alternative) and of [the accountability theorems of cut 4](#direct-accountable-safety-when-the-upgrade-lies-in-the-shared-prefix).
+The old conclusion is one parenthesized alternative, and no public theorem states a safety result under `keys`.
+
+**No reader before PQ gains an alternative or a premise.**
+Before PQ both new premises are vacuous, and `NoLegacyKeyCollision.of_lt_pq` removes the alternative.
+The build checks this at both readers:
+- `Execution.confirmedWalk_end_on_honest_heads` reads `callInvariant_of_run` this way, and its statement is unchanged.
+- `Execution.confirmedRoot_covers_of_lt_pq` (new) has the old statement of `confirmedRoot_covers`, with `early` and the old conclusion.
+  A caller of `confirmedRoot_covers` before PQ renames its call.
+  The library has no such caller.
+
+Removing `early` changes nothing in `FastConfirmation/ConfirmedCalls.lean`: `StepCtx.pqFits` and the ring window of `walk_inputs` already had their PQ forms.
+`SOUNDNESS.md` describes the new premises and the new alternative of both theorems where it described the old ones ("Fast confirmation rule", the paragraphs on `Execution.confirmedRoot_covers` and `Execution.callInvariant_of_run`).
+
+### Two premises of the call invariant are weakened
+
+The cross-family review of this entry found two premises stronger than the proof needs.
+Both changes weaken a premise of `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers`, and of the fields of `StepCtx` (`FastConfirmation/ConfirmedCalls.lean`) that carry them.
+
+```text
+windowsRead
+old: .glamsterdam ≤ fork → ∀ parentRoot parent n,
+       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+new: .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
+       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
+
+counts
+old: .pq ≤ fork → ∀ parentRoot parent n callerHead,
+       NearWindowCounts (e := e) parentRoot parent u n callerHead limit
+new: .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
+       NearWindowCounts (e := e) parentRoot parent u n callerHead limit
+
+stale
+old: StaleHeadVotersInWindow (e := e) limit
+new: fork < .pq → StaleHeadVotersInWindow (e := e) limit
+```
+
+- **`windowsRead` and `counts` are asked only for a parent at or after the slot of the anchor block.**
+  Both definitions take the window from `parent.slot + 1` and bind `parentRoot` and `parent` independently.
+  So the old premises also spoke of parents before the anchor.
+  Take a PQ anchor at an epoch boundary and a `parent` at slot `anchorBlock.slot - 2`: the old premise demands a committee at slot `anchorBlock.slot - 1`, before the history of the anchor.
+  That is a premise stronger than the proof needs, not a reachable failure.
+  The one reader, `segmentMembers_cover`, applies both to a parent that the caller's store holds, and a held block is at or after the anchor block (`Store.Reachable.anchorSlot_le`).
+  The premises still leave `parentRoot` and `parent` unrelated, as the two definitions do.
+- **`stale` is asked only before PQ.**
+  Its one reader, `Execution.honestTargetVotes_of_byzantineStakeAtMost`, takes `fork < .pq → StaleHeadVotersInWindow …`, and `walk_inputs` passed it `fun _ => ctx.stale`.
+  From PQ the premise was asked and never read.
+
+The PQ headline and its two corollaries take `windowsRead` and `counts` in the new form, without the fork gate, and take no `stale`.
+Before PQ no statement changes: `Execution.confirmedWalk_end_on_honest_heads` and `Execution.confirmedRoot_covers_of_lt_pq` keep theirs, and pass their unrestricted premises to the weaker ones.
+
+### The premises of the PQ headline
+
+The headline takes `pq : .pq ≤ fork` in place of `before : fork < .glamsterdam`.
+Its other premises are those of the theorem before Gloas, with these changes.
+The premises that were gated on a fork are stated without the gate.
+
+| Premise | What it says | From PQ | Leaf |
+|---|---|---|---|
+| `drift : QuorumDriftWithin (e := e) horizon limit` | the stake of each call's voters drifts by at most the call's reserve | [open](#open-quorumdriftwithin-has-no-producer-from-pq) | L11 |
+| `pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit` | an honest set of each call's voters pins the justified checkpoints of the call's epoch | [open](#open-justifiedpinned-has-no-producer-from-pq) | L8 |
+| `callerWindows : CallerEpochWindowsRead (e := e) limit` | each caller's window of an epoch reads and covers the epoch's active validators | open | L2 |
+| `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
+| `counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot → NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window, for the same parents | open | L4 |
+| `voterTotals : CheckpointVoterTotalsRead (e := e) limit` | each honest store reads the fork-choice voters of its justified state, and their total | open | L5 |
+| `supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit` | honest justified states bound each weight of the weak-head test | open | L6 |
+| `ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit` | honest checkpoint states hold at most `2 * 10 ^ 17` Gwei of active stake | open: `CheckpointStakeCeiling.of_depositBudget` holds before PQ only | L7 |
+| `pqFits` | four attesting sets at the PQ cap fit a Gwei value | proved on both presets (`windowVoterStakeFits_mainnet`, `_minimal`) | L1 |
+| `ringWindow : RingWindow preset` | the ring window of the preset | proved on both presets (`RingWindow.mainnet`, `RingWindow.minimal`) | |
+| `weights : config.HeadWeightsFit preset (2 * 10 ^ 17)` | the head weights of the configuration fit | proved on both (`Config.headWeightsFit_mainnet`, `_minimal`) | |
+| `room : AnchorRegistryRoom preset anchorState horizon` | the anchor's registry leaves room up to the horizon | an assumption on the anchor, as from Gloas | |
+
+`pinned` replaces the two premises `pinned` and `pinOrGuard` of the theorem before Gloas, whose guard route (`justifiedPinned_of_setting`) holds from Electra up to Gloas only.
+`ceiling` was a premise already; the table lists it because its producer stops before PQ.
+
+The run premises that the theorem before Gloas also takes stay premises:
+- `ByzantineCountedStake`, the safety assumption itself, whose total is the balance of the core from PQ;
+- `TargetIncluded`, `HeldRunStakeFloor` and `HeldTerminalStakeFloor`;
+- each call's `CallObligations`.
+
+`StaleHeadVotersInWindow` is not among them: [it is read only before PQ](#two-premises-of-the-call-invariant-are-weakened).
+The conclusion is `(the conclusion before Gloas) ∨ LegacyKeyCollision pre.legacyKeys`, for the reason above.
+
+`Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits` and `weights`.
+Their other preset and configuration facts stay premises, as in the theorem before Gloas.
+
+### OPEN: `QuorumDriftWithin` has no producer from PQ
+
+The PQ headline takes `QuorumDriftWithin (e := e) horizon limit` as a premise, and so do `callInvariant_of_run` and `confirmedRoot_covers` from PQ (`pqDrift`).
+Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.lean`), takes `fork < .pq`.
+A producer from PQ needs `quorumReserve`'s headroom restated at the fork's own cap: `MAX_EFFECTIVE_BALANCE_PQ` from PQ, Electra's 2,048 ETH before.
+[The entry above](#open-the-pq-quorum-reserve-clips-retained-gains-above-2048-eth) gives the threshold calculation at the present cap.
+This is leaf L11 of the plan, which reports the mainnet reserve before it lands.
+If the wider headroom leaves the reserve no useful margin, the bound stays an open premise.
+
+### OPEN: `JustifiedPinned` has no producer from PQ
+
+The PQ headline takes `JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit` as a premise.
+Before Electra, and from Gloas, it was a premise already.
+From Electra up to Gloas `justifiedPinned_of_setting` (`FastConfirmation/PinJustified.lean`) derives it from the guard `PinGuarded` and the preset facts.
+No PQ analogue exists.
+It would be a pin setting with the core as the counted set, and it first needs the producers of the core's opening, churn and departed bounds on runs (leaf L9).
+This is leaf L8 of the plan, and it is optional: the headline can keep the premise.
+
+### The PQ headline takes no premise on the upgrade epoch
+
+The plan allowed a premise `upgraded : config.PQ_FORK_EPOCH ≤ anchor.justifiedCheckpoint.epoch`, to be included only if the proof reads it.
+The proof does not read it: it is one application of `callInvariant_of_run`, and no step compares an epoch with `PQ_FORK_EPOCH`.
+So the headline is stated without it.
+The store is single-fork: its anchor, and every block and state it holds, are of the fork of the headline, at or after PQ.
+An execution that confirms across the upgrade would hold states of two forks, so the headline's executions exclude that case; they do not cover it.
+The specification's guard against fast confirmation across the upgrade ([rules across the upgrade](#fork-choice-rules-across-the-upgrade)) is a note on `pq-orbit`, not code.
+A theorem that discharges the cross-upgrade case from that guard is `T2` of the plan, and it cannot be stated until the store spans the upgrade.
+
 ## Validators and builders hold their XMSS keys from PQ
 
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
@@ -325,7 +488,8 @@ Only a collision of legacy keys in the run to the anchor can then break distinct
   Their conclusions are the distinct keys of a held state and a stake floor on its counted run, not accountability statements.
   `Execution.justifiedSigned_at` is their one consumer, through `counted_stake_large`, and `Execution.justifiedHonestlySigned` consumes that.
 - The lemmas below them take `keys : NoLegacyKeyCollision pre` after `pre`, as upstream `8c63b62c4` and `9da3be19` do.
-  Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.callInvariant_of_run`, `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
+  Each theorem with a bound before Gloas or PQ discharges it with `NoLegacyKeyCollision.of_lt_pq`, so `Execution.honestHeadsExist_or_evidence`, `Execution.honestHeadsCover_of_historical_anchor` and `Execution.honestHeadsCover_of_signed_justification` keep their statements.
+  `Execution.callInvariant_of_run` kept its statement in the same way until [it dropped its bound before PQ](#the-call-invariant-no-longer-stops-before-pq), and now ends in the collision alternative.
 
 ### Frames keep all three key fields
 
@@ -380,8 +544,14 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
   So the upgrade derives one legacy key per validator to filter, plus one per unregistered validator and at most one per deposit for the new keys.
   `upgradePqDataMap_getElem?` proves that the map holds `upgradePqData pre index` at each index, the last registration of the index, as the dictionary of `compute_validators` keeps it; `upgradePqDataMap_contains` proves that it holds an index exactly when `pqRegisteredIndices pre` does.
   The wrappers `computeValidators delay pre` and `computePendingDeposits pre` build the map themselves and keep their signatures and statements, and so does `upgradeToPqMerged`; `computeValidators_spec` and `upgradeToPqMerged_pendingKey` still read `upgradePqData` and `pqRegisteredIndices`.
-  Each deposit still scans the registry for the first validator with its key, as `validator_pubkeys.index` does in the specification.
-  The scan compares 48-byte keys and derives none, so it stays; an index of keys would cost a second map and a proof that it finds the first position, for a pass that runs once.
+  Two lookups are indexed (r1189).
+  `upgradeValidatorRegistrations` puts the derived keys in a search tree, in place of a scan of the derived keys for each registration.
+  `computePendingDepositsWith` reads each deposit's validator from `firstKeyPositions`, the first position of each key, built once with `insertIfNew` so that the first match wins, in place of a scan of the registry for each deposit, as `validator_pubkeys.index` does.
+  Building the first-position index and looking up all `D` deposit keys takes `O((V + D) log(V + 2))` key comparisons, for `V` validators; filtering `R` validator registrations against derived keys takes `O((V + R) log(V + 2))`.
+  The scans took `D · V` and `R · V` comparisons, `V²` when `D = V`; the queue of pending deposits is not bounded by the 16 deposits that an epoch processes.
+  Every statement keeps its form.
+  The lemmas `upgradeValidatorRegistrations_eq_filter` and `computePendingDepositsWith_eq_scan` state the two scans of the specification, and `firstKeyPositions_getElem?` gives `(firstKeyPositions validators)[key]? = (validators.findFinIdx? (·.pubkey == key)).map (·.val)`; the proofs that unfolded the scans rewrite with them.
+  The builder registrations still scan the derived keys of the builders, which are few.
   `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPqMerged_pendingAmounts` keep their statements.
 - `upgradeToPq_merged`: before, the merged upgrade gave `mid` and `restartDepartureQueues config mid = .ok post`.
   Now its last conjunct is `mid = post`.
@@ -1133,7 +1303,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
 - `Transition.RunKept` (r738, forms [#13/7569484967](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7569484967)): **the window of a run shrinks by one epoch, from `end ≤ e + 2` to `end ≤ e + 1`.** A run that starts at `c₀ = e` and ends at `e + 2` crosses a second epoch transition, at `e + 1`. That transition writes the set of `e + 3` into the slot of `e`, so the read of `e` fails with `attestingSetNotHeld e (e + 3)`, where before it returned the set. The exact premise is `RingApart state after e`: no epoch transition of the run writes the slot of `e`. 8a4e's r760 change also accepted an epoch before the fork epoch, which `get_attesting_set` then answered without the ring; since 48c8fb1c7 (b9c6b9238) every epoch reads the ring, so that case is dropped. On both presets, `RingApart.of_window` establishes `RingApart` from `e ≤ c₀ + 1` and `end ≤ e + 1`. `RecordsHeld` and the `records` field are gone, and the public readers change only in this PQ premise.
 - **Fork choice readers of RunKept (r756, forms [#13/7570496620](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7570496620), accepted provisionally in r788):**
   - **`active_or_newlyActive_of_voteOrigin` widens what PQ fast confirmation must account for.** From PQ the orbit is redrawn each epoch, so a validator that votes in the target epoch need not be in the attesting set of the epoch before, even when it is not newly active. The old third case, "its attester record starts at the target", has no ring analogue. The new third case is "it joined the attesting set at the target": `∃ _ : .pq ≤ fork, validator ∈ getActiveValidatorIndices targetState target ∧ validator ∉ getActiveValidatorIndices targetState previous`. Each orbit redraw can put such voters in that case, so it is no longer a rare activation edge. `HistoricalTransport` (:566), and so PQ fast confirmation, must count them as votes from validators that were not in the window of the previous epoch. The head bound becomes `head ≤ previous + 1`.
-  - `committeesKept_of_voteOrigin`: the head bound narrows from `e + 2` to `e + 1`, the RunKept window. `HistoricalTransport` :480 discharges it from `horizon : epoch ≤ parent + 2` and the vote not being before the parent, so it used the extra epoch. On the ring a head state two epochs after `e` no longer holds the set of `e` (RingHolds), so its own committee read of the vote's slot gives `head ≤ e + 1`. To be checked when the reader is ported.
+  - `committeesKept_of_voteOrigin`: the head bound narrows from `e + 2` to `e + 1`, the RunKept window. `HistoricalTransport` :480 discharges it from `horizon : epoch ≤ parent + 2` and the vote not being before the parent, so it used the extra epoch. On the ring a head state two epochs after `e` no longer holds the set of `e` (RingHolds), so its own committee read of the vote's slot gives `head ≤ e + 1`. **Closed: moot from PQ.** The narrowed bound is the premise `headRecent`, which applies only from PQ, and no fast-confirmation reader has to discharge it. On the PQ branch `HistoricalTransport` :775 reads `committeesKept_of_slotShufflingSource_of_voteOrigin`, which compares the target state with the shuffling source of the vote's slot and takes no bound on the head state. It calls `committeesKept_of_voteOrigin` only before PQ (:782), where `headRecent` says nothing. `SourceWindowMargin` (:685, :692), `Committees` (:134, :143) and `SiblingCap` (:280, :290) split the same way, and `TargetCount` :421 calls it under `early : fork < .pq`. The one caller from PQ is the shuffling-source lemma itself (`CommitteeAgreement` :682), which supplies `headRecent` for a source state no later than the vote's epoch.
   - `Store.Reachable.recordsHeld_of_blockState` and `Store.ForwardReachableWith.recordsHeld_of_checkpointState` retire with `RecordsHeld`. Their nine readers drop the call: `HeadTotality`, `JustifiedVotes`, `HistoricalTransport`, `IncludedVotes`, `ReceiverExits`, `HistoricalCoverage`, `RootViability`, `SourceWindowMargin` and `TargetCount`.
   - `FastConfirmation.IncludedVotes` (r868, r871): `includedVotes_votingSource_ge` asks voter activity at the target epoch only in block states above the seed that are in the seed's epoch (`getCurrentEpoch Ps = getCurrentEpoch seedState →`), which strengthens the theorem; its proof reads the premise nowhere else. The pulled-up state `W` and `Ps` are then in one epoch, so `RingApart Ps W` holds with no epoch transition between them, and the retired `recordsHeld_of_blockState` call is gone. The broad premise, over every state above the seed, is not provable at PQ: L6's control, checked by `decide` on an arbitrary state, not shown reachable, takes a PQ signer active at epoch 12, replaced at 11 with handover at 17 and refilled at 18 with activation 23, after which `isActiveValidatorAtFork .pq v 12 = false` (#14/7573558419).
   - **The `creditBound` band (r887, r935, r941).** `Preset.creditBound` takes an additional `fork` argument: callers use `preset.creditBound fork budget leavers`.
@@ -1145,14 +1315,17 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
     With `OrbitScaleFitAt` for both recent epochs, the `_of_fit` corollaries instead use `max 1 scale * preset.creditBound .pq budget leavers`.
     At a mainnet budget of `2^57` Gwei and zero leaver stake, the base credit bound is 5,857,072,447 Gwei before PQ and 6,074,001,057 Gwei at PQ.
   - `RingWindow preset` (`ForkChoice.CommitteeAgreement`, r840/r843) is `MIN_SEED_LOOKAHEAD = 1 ∧ ATTESTING_SET_EPOCHS = 3`, with `RingWindow.mainnet` and `.minimal`. `Execution.exists_sent_of_votesBelow` takes it, and a PQ-guarded `AttestingSetsInRange anchorState`, in place of `sound`. `HistoricalSigners.justifiedSigned_at` and `justifiedHonestlySigned` take `window : .pq ≤ fork → RingWindow preset`. ConfirmedCallStep and PinJustified discharge it by contradiction, since they run before PQ. HistoricalCoverage is generic over the fork, so it threads the guard as `ringWindow` through `honestHeadsCover_of_byzantine_bound`, `honestHeadsCover_of_checked_call` and `rootViable_of_checked_call`. None of these three has a caller outside the file.
-  - `FastConfirmation.TargetCount` (r840–r853): `TargetCountBounds` names the read of the unslashed active balances, now an `Except`: `∀ balances, unslashedActiveBalances state = .ok balances → …`, same meaning. Every reader takes its balances from `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so none relies on a failed read. `getCurrentTargetScore_eq_stake` takes `AttestingSetsNodup` in place of `AttesterRecordsUnique`. **Closed (r863–r877):** `honestTargetVotes_of_byzantineStakeAtMost` replaces the interim `early : fork < .pq` guard with `pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧ AttestingSetsWellFormed anchorState ∧ MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, whose `checks` conjunct is the real signature checks (`SignatureChecks.bls`), and asks `StaleHeadVotersInWindow` only before PQ (`stale : fork < .pq → …`). `walk_inputs` takes only `.pq ≤ fork → RingWindow preset`: `StepCtx.bls` gives the checks, the ring window with `exitWindow` gives the lookahead, and `AttestingSetsWellFormed.of_run_of_lt` on the run from genesis gives the anchor's sets. ConfirmedCallStep runs before PQ and discharges the window by contradiction. The PQ cases the guard supplied are now proved:
+  - `FastConfirmation.TargetCount` (r840–r853): `TargetCountBounds` names the read of the unslashed active balances, now an `Except`: `∀ balances, unslashedActiveBalances state = .ok balances → …`, same meaning. Every reader takes its balances from `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so none relies on a failed read. `getCurrentTargetScore_eq_stake` takes `AttestingSetsNodup` in place of `AttesterRecordsUnique`. **Closed (r863–r877):** `honestTargetVotes_of_byzantineStakeAtMost` replaces the interim `early : fork < .pq` guard with `pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧ AttestingSetsWellFormed anchorState ∧ MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, whose `checks` conjunct is the real signature checks (`SignatureChecks.bls`), and asks `StaleHeadVotersInWindow` only before PQ (`stale : fork < .pq → …`). `walk_inputs` takes only `.pq ≤ fork → RingWindow preset`: `StepCtx.bls` gives the checks, the ring window with `exitWindow` gives the lookahead, and `AttestingSetsWellFormed.of_run_of_lt` on the run from genesis gives the anchor's sets. `callInvariant_step` (ConfirmedCallStep) holds at every fork and passes the ring window of the step context, `ctx.ringWindow`. The PQ cases the guard supplied are now proved:
     - the committees the rule reads: `mem_window_of_target_pq` reads the vote's slot in its shuffling source (lane D's `SlotShufflingSource`, `mem_getCommitteesBetweenSlots_of_pq` and the new `exists_slotShufflingSource_of_getSlotCommittee`), which keeps the target state's committees (`committeesKept_of_slotShufflingSource`). From PQ this holds for every head, so `StaleHeadVotersInWindow` is asked only before PQ;
     - nodup and in-range of the pulled-up head state's sets: from `attestingSetsWellFormed_of_getPulledUpHeadState` on the anchor premise;
     - `ForkChoiceVotersCover`: the pulled-up state is in the store's current epoch (`getCurrentEpoch_getPulledUpHeadState`), so `ForkChoiceVotersCover.of_onTime` gives it;
     - `ForkChoiceVotersAttest` is no longer used. It remains unproved from PQ, since it asks a member of only the next epoch's set to attest now (r684). The proof only needs the counted equivocators to attest, and they are members of the committees the rule reads. Each such member attests in the pulled-up state, because the slot's shuffling source and the pulled-up state have the same active indices in the epoch (`activeIndices_of_slotShufflingSource`).
   - PQ committee agreement for the fork-choice rule (`committeesKept_of_slotShufflingSource`) is proved for stores that run the real signature checks, `checks = SignatureChecks.bls` (BLS before PQ, leanXMSS from PQ). The rule replays the shuffling source with those checks. Under other checks, such as `acceptAll`, pending-deposit processing can differ, so committee membership is not guaranteed to agree. A source-level mechanism, which is constructed and has not been checked as a run: a permissive checker admits an invalid key, and a second deposit to it changes the deposit churn. A later top-up then crosses an incumbent's effective balance, which changes the selected core index. Readers on the PQ path (TargetCount, Committees, SiblingCap) take the real signature checks on that path only; their pre-PQ statements keep generic `checks` (r863, r866).
   - Cross-branch committee agreement (`committeesKept_of_slotShufflingSource_of_voteOrigin`, r880, r882) holds for any `checks`, with no checkpoint-equality premise. The rule's shuffling source for a vote's slot, on the head's branch, keeps the vote's target state's committees of the vote's epoch e whenever the head and the voted node descend from a known block at most one epoch before e: the caps' own `near` bound. With `MIN_SEED_LOOKAHEAD = 1` the seed of e reads the mix of e − 2, and the transition out of e − 2 writes e's attesting set, so both are fixed in the common block's state. A source behind e is replayed with the real checks within the ring window, so the two replays are never compared, and the r866 narrowing does not reach Committees, SiblingCap or SourceWindowMargin through this lemma.
-  - Committees and SiblingCap no longer take the interim `before : fork < .pq` (#14/7574497153, 7574528793; cross-family review pending, r889). From PQ they read each slot's shuffling source and use the cross-branch lemma; before PQ they read the head state as before, with generic `checks`. Both take `window : .pq ≤ fork → RingWindow preset`. `lt_two_mul_honest_supportersOf_of_partialRange` and the two SiblingCap bounds take the r684 premises (`ForkChoiceVotersAttest`, `ForkChoiceVotersCover`) that the guard discharged by `.of_lt`, since from PQ the store weighs only committee members that are voters of fork choice. SiblingCap's `inside` asks, from PQ, voter membership instead of activity, the shape of `stake_le_computeCommitteeWeightBetweenSlots_of_reads`.
+  - Committees and SiblingCap no longer take the interim `before : fork < .pq` (#14/7574497153, 7574528793; cross-family review pending, r889). From PQ they read each slot's shuffling source and use the cross-branch lemma; before PQ they read the head state as before, with generic `checks`. Both take `window : .pq ≤ fork → RingWindow preset`. `lt_two_mul_honest_supportersOf_of_partialRange` takes `ForkChoiceVotersCover` over the active members of the committees it reads.
+    The two SiblingCap bounds (`weight_add_weight_add_stake_le_withBoost`, `weight_add_weight_le_withBoost`) take `ForkChoiceVotersCover` over the union of the two children's supporters, with the window and the `near` epoch bound.
+    The r684 `ForkChoiceVotersAttest` premise is gone.
+    `ForkChoiceVotersCover` is the r684 premise that `.of_lt` discharges before PQ, since from PQ the store weighs only committee members that are voters of fork choice. SiblingCap's `inside` asks, from PQ, voter membership instead of activity, the shape of `stake_le_computeCommitteeWeightBetweenSlots_of_reads`.
   - **Open (r894, r915):** from PQ the SiblingCap bounds take the epoch bound `near : .pq ≤ fork → epoch(currentSlot) ≤ epoch(parent.slot) + 1`; `near_of_partialRange` gives it from a count range without a whole epoch. Before PQ the count's own range gives it. Whether the bounds hold from PQ without `near` is unproven: neither a proof nor a counterexample is claimed. The cross-branch lemma reaches only votes at most one epoch after the parent, and from PQ the rule has no whole-epoch shortcut.
   - New: `Store.Reachable.attestingSetsWellFormed_of_blockState` and `_of_getPulledUpHeadState` (`ForkChoice.AttestingSetsHold`) give well formed attesting sets for every block state and pulled-up head state of a reachable store, from `AttestingSetsWellFormed anchorState` and `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`. The anchor premise holds before PQ by `AttestingSetsWellFormed.of_lt`, and at or after the upgrade on any anchor that a run reaches from a state before PQ (`AttestingSetsWellFormed.of_run_of_lt`, through `upgradeToPq_attestingSetsWellFormed`). **It is not discharged** for an anchor at or after PQ given only as a state, such as a checkpoint-sync anchor supplied without a run witness: there it stays a premise, as `Invariant anchorState` is. `TargetCount` replaces `AttesterRecordsUnique` with the `nodup` field of this result.
 - `Transition.Totality.FlagsAttesting` (Q-mono, r903, L8's form [#14/7573327296](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7573327296) with addenda 7573343898 and 7574329711, accepted by L8 in [#14/7578469754](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7578469754); cross-family review pending): the attester records are gone, so a flagged validator attests when it is in the attesting set of the flag's epoch (`isAttestingAtFork`), read over the registry entry at its position.
@@ -1227,12 +1400,15 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   - **Statement change:** the margin weights are `voterBalanceAt store state v`, the receiver store's `forkChoiceBalances` voters, as in `WindowMarginDriftNear`. Before PQ these are the unslashed active validators.
   - The window weight's rise is `windowRise store before after`. Before PQ it is the active balance at each position; from PQ it is that of the store's `getForkChoiceIndices` voters. `Store.computeCommitteeWeightBetweenSlots_le_add_windowRise` holds at every fork, and `windowRise_of_lt` gives the old `activeRise`.
   - **Statement change:** `RunDriftReserve`, `RunFallWithin` and `RunRiseWithin` quantify over the reading store. `RunDriftReserve` and `RunFallWithin` ask that the store read the later state's voters.
-  - **New premise, open from PQ:** `Execution.windowMarginDriftNear_of_runDriftReserve` takes `voterReads`: from PQ, each honest store reads the voters of its justified state. A successful `getHead` does not give that read, because the head walk need not score the justified state. HistoricalTransport's open `CheckpointVoterTotalsRead` (r886) implies it. Before PQ the read always succeeds (`forkChoiceBalances_exists_of_lt`).
-  - **New reserve:** from PQ, `calculateCommitteeFraction` totals the unslashed members of the next epoch's attesting set, not the fork-choice voters. So the window rise does not bound the proposer score's rise. `runDriftReserve_of_within` takes `RunScoreRiseWithin source r` on `scoreStake`, the stake that the score totals. Before PQ `runScoreRiseWithin_of_lt` discharges it from the active rise, as before.
+  - **Premise dropped (pq-orbit-swarm #147, from the #125 recheck):** `Execution.windowMarginDriftNear_of_runDriftReserve` no longer takes `voterReads`, which said that from PQ each honest store reads the voters of its justified state.
+    - Old: `… (reserve : RunDriftReserve source shift) (voterReads : .pq ≤ fork → ∀ w ∈ J, ∀ k state, (e.world k).time ≤ last → ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state → ∃ balances, Store.forkChoiceBalances state = .ok balances) : WindowMarginDriftNear … ∨ HonestCollision e last`.
+    - New: the same statement without `voterReads`.
+    - Why the premise is derivable: the proof already holds `scoreOk : computeProposerScore config state = .ok score` for the receiver's justified state. From PQ, `calculateCommitteeFraction` binds `getForkChoiceIndices state pq`, which is the read that `forkChoiceBalances` binds, so a successful score gives the read. Before PQ the read always succeeds (`forkChoiceBalances_exists_of_lt`). The private `forkChoiceBalances_exists_of_computeProposerScore` proves both cases. `ConfirmedCalls` no longer derives the read from the ring.
+  - **New reserve:** from PQ, `calculateCommitteeFraction` totals the unslashed members of the current core. So the window rise does not bound the proposer score's rise. `runDriftReserve_of_within` takes `RunScoreRiseWithin source r` on `scoreStake`, the stake that the score totals. Before PQ `runScoreRiseWithin_of_lt` discharges it from the active rise, as before.
   - **The window rise from PQ (r913, r917, r932; form [#14/7579567378](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7579567378); a5f9 accepted the inequality and the bridge, r932).** `windowRise` reads the raw `getForkChoiceIndices` (`readsVoterAt`). The rise is summed over the window's deduplicated member positions `W` (`windowRiseOn`, `WindowSet`), not the whole registry: `Store.computeCommitteeWeightBetweenSlots_le_add_windowRiseOn`. `runRiseWithin_of_pq` gives `RunRiseWithin source (arrive + stale + rise)`, each term a run reserve over `W`:
     - `RunArrivalsWithin`: positions the store counts in the reached state outside the source union `windowVoters source` pay their full later weight.
     - `RunVoterRiseWithin`: counted positions inside the union pay their rise over the source balance. Arrivals and within-union rises are disjoint, so no rise counts twice.
-    - `RunStaleWithin`: the source stake on `W ∩ reachedRawVoters ∩ sourceUnion \ sourceRawVoters`, the positions a stale read of the source left out. It is zero when the source read is fresh, and when a stale core is unchanged.
+    - `RunStaleWithin`: the source stake on `W ∩ reachedRawVoters ∩ sourceUnion \ sourceRawVoters`, the positions a stale read of the source left out. It is zero when no position with a positive source balance meets its charged conditions (`MarginDrift.lean:1366–1369`), and when a stale core is unchanged.
     - **Cost (r928 item 1, r932).** `staleCharge source = orbitStakeAt source c + orbitStakeAt source (c + 1) + coreEntryNext source` is one sufficient discharge (`runStaleWithin_of_staleCharge`): the price of this sufficient bound, not an established honest-run drift, and there is no witness either way. With an identical source and reached state the true quantity is zero. The denominator is `T(c)`, the source's stake of its attesting set of `c` (`CORE_SIZE = 6144`, `ORBIT_SIZE = 2048`). Worst case of `staleCharge` at a uniform effective balance: the two full orbits weigh half of `T(c)`, before core entrants. Reference capacity of a window (r932; orbit only, uniform EB, full 8192-seat set, at 32 ETH or 8192 ETH alike): 3.125%, 25% and 25% of `T(c)` for 1, 8 and 32 slots, **if** `W`'s shuffle set is the source epoch's set. That alignment is not proved, so the reserve keeps the actual intersection; a window across an epoch boundary splits per epoch. This is capacity, not drift.
     - **OPEN (r939): the short-window discharge.** `shift` and `stale` are fixed before the quantifier over every readable window, so the short-window capacity cannot be used yet. A window-length parameter `n`, shared with R4a, threads through `WindowSet`, `RunStaleWithin`, `RunDriftReserve` and the bridge, and the universal form stays as its corollary.
     - **Tighter discharges (open, no owner):** bound `RunStaleWithin` by `min(orbit, window capacity)` per epoch once the alignment is proved, sharing a pure set containment with R4a's `voterLoss` (r932); R4a's run invariant `orbit EB ≤ min core EB` (r928 item 1) bounds each orbit by a third of its core's stake.
@@ -1242,7 +1418,7 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
 - `LivenessVotes` (L6; form [#14/7579406389](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7579406389); **cross-family review pending**, r890): `Run.Honest.vote_eq` reads that a validator sits in at most one committee of an epoch from `AttestingSetsNodup`, in place of the retired `AttesterRecordsUnique`.
   - **Statement change:** it takes `lookahead : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `sets : AttestingSetsWellFormed x.state`. Each vote reads an intermediate state of the run, which `Run.attestingSetsWellFormed` covers. It drops the unread `holds : Invariant x.state` (r873). No PQ coverage is lost: `sets` holds by `.of_lt` from a pre-PQ start, and `lookahead` holds on mainnet and minimal. Its reader is PlausibleLiveness.
 - `FastConfirmation.HistoricalAnchor` (lane E, [#14/7576785946](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7576785946); cross-family review pending, r890): ported to the ring.
-  - The committee reads (`computeCommitteeWeightBetweenSlots`, `getCommitteesBetweenSlots`) and the vote tally (`tallyVotes`) take `config`, and `WindowExitBoundWith` takes `(config := config)`.
+  - The committee reads (`computeCommitteeWeightBetweenSlots`, `getCommitteesBetweenSlots`) take `config`, and `WindowExitBoundWith` takes `(config := config)`.
   - `isAncestor_getHead_of_historical_anchor_with` passes `ringWindow`, `voterTotals`, `pqWindows` and `callerAdvances` to `source_surplus_or_historical_evidence_with`.
   - `isAncestor_getHead_of_historical_anchor` holds before Gloas and discharges all four with `fork < .pq`.
   - HistoricalCoverage supplies `pqWindows` from `fit`. Its `NearWindowCounts` gives `callerAdvances` for each near up-to-date receiver from the call to the horizon. `StepCtx` and `callInvariant_*` carry `voterTotals` and `counts`.
@@ -1348,7 +1524,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   Retired with the reserve: `reserveEntry`, `getReserveValidatorIndices_exists_ok`, `getTotalReserveBalance_le`, `getTotalReserveBalance_eq`, `sum_getReserveValidatorIndices`, `reserveEffectiveSum`, `activeSum_add_reserveSum_le`, `reserveDepartingSum`, `reserveEffectiveSum_previous_le`, `getBaseRewardTotal_le_deficit` and the private `foldlM_reserveSum_ok`.
   New: `stakeEffectiveSum`, `stakeEffectiveSum_le` and `getTotalActiveStake_exists_ok`. `getBaseRewardTotal_le_sum` and `_le` keep their statements.
   `getBaseRewardTotal_congr` drops its `records` premise. `sumMarked_le_of_previous` bounds by `stakeEffectiveSum` at the current epoch plus `exitingStake`, in place of the active and reserve sums, whose sum on the pin it equals.
-- `FastConfirmation.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
+- `Transition.DepartureQueue.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
 - `Totality.Bound` `Config.PqQuotientsFit` asks nothing: the ring reads no PQ quotient, and it no longer asks for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes (r625). `Run`, `RunStep`, `ChainHolds` and `ChainRun` no longer take it (R1, r858).
 - `Transition.EpochDecomposition` follows the epoch of spec 0ea9ee01d (r628, r629): `EpochStage` drops `reserveRewards` and `seats` and adds `attestingSetUpdate` (`processAttestingSetUpdate`) after `proposerLookahead` and before `ptcWindow`, with `preregistrationExpiry` last. `prefixStages` has eight stages, so `EpochPrefix`, `EpochPaymentsRun`, `epochBeforePayments`, `EpochPrefix.epochBeforePayments`, `EpochTrace.through_effectiveBalances`, `processEpoch_registryCut` and `processEpoch_randaoCut` lose the reserve and seat states and their equations, and the last two name the attesting set update.
 - `Transition.Invariants` follows the ring (r625.2). `EpochBaseLaws` replaces `recordsPush`, `recordsPrune` and `recordsSet` with `coreEntryBalance` and `attestingSets`, the two writes of the new `EpochBaseLaws.processAttestingSetUpdate`, which `epochEdge` reads for `.attestingSetUpdate`. `Invariant` drops `records` (`RecordsKept` is gone), so `Frame.invariant` drops its `records` premise. Retired with the attester records and the seat pass: `EpochBaseLaws.moveToAttestingSet`, `.replaceAttestingValidator`, `.pruneAttesterRecords`, `.processSeatUpdates`, `.exitUnseatedEntrants`, `.increaseFrozenEffectiveBalance`, the `attesterRecords_*` lemmas of a block, `activationKept_processBlock` and `RecordsKept.of_processBlock`. `passPendingConsolidations` and `processRegistryUpdates` are proved from the library definitions, which no longer raise a frozen balance or run a PQ registry pass. a5f9 accepts these frame laws as a sufficient law, not a clean proof gate: replacing `coreEntryBalance` or `attestingSets` arbitrarily is no membership invariant, and dropping `RecordsKept` leaves a reachable ring invariant open. At spec e181c0d1e (r646) `processParentExecutionPayload_step_of` drops its `late` premise and `frame_processValidatorPqRegistrationRequestPq` retires, since the ring runs no late registration; `applyPendingDeposit` covers the exit of an unregistered new validator; `Genesis` drops its `records` arguments.
@@ -1554,12 +1730,14 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   `FastConfirmation.Basic` restricts to before PQ the statements of the head-state shuffle and of the whole-epoch shortcut: `computeCommitteeWeightBetweenSlots_of_covered`, `mem_getSlotCommittee`, `mem_getCommitteesBetweenSlots`, `mem_getCommitteesBetweenSlots_of_active`, `getCommitteesBetweenSlots_exists` (in place of `AttesterRecordsUnique`), and the two `_congr` lemmas, whose count premise is now the checked count. `computeAdversarialWeight_of_gt` takes the voter read from PQ.
   The delayed case of `getForkChoiceIndices` (the core of the state's epoch only) is not shown sound; readers that need it take it as an explicit hypothesis (r684).
   `ForkChoice.Supporters` (option (A), r708): `supportersOf config state node` is the voters that `forkChoiceBalances` reads whose vote counts for the node, and `∅` when that read fails. Both stake lemmas hold at every fork: `stake_supportersOf` (their stake is the score) takes no new premise, and `stake_supportersOf_eq_sum` takes a successful read of the balances (`forkChoiceBalances config state = .ok balances`) and sums over them. `voteCountsFor_of_mem_supportersOf` is unchanged.
-  `attesting_of_mem_supportersOf` and `isActiveAt_of_mem_supportersOf` keep their conclusion, that a supporter attests (is active) in the state's epoch J, and take `votersAttest : ForkChoiceVotersAttest config state`: from PQ every index of `getForkChoiceIndices` attests in J. Before PQ it holds by `ForkChoiceVotersAttest.of_lt`.
-  **Counterexample without the premise:** on time the voters are the attesting sets of J and J+1. A validator that enters the set of J+1 and is not in the set of J is a voter and can be a supporter, yet it does not attest in J. So from PQ "a supporter attests in J" is not a theorem, and `FastConfirmation.SourceWindowMargin` must carry the premise visibly: its caller of `attesting_of_mem_supportersOf` (:607) is not ported yet, and lane D ports it.
+  `attesting_of_mem_supportersOf` and `isActiveAt_of_mem_supportersOf` keep their conclusion, that a supporter attests (is active) in the state's epoch J.
+  They take no voter premise: the attesting form needs only the registry within its limit, and the active form adds `AttestingSetsActive`.
+  From PQ a successful voter read returns only the current core, and the core belongs to the current attesting set.
+  So the supporter attests without the premise.
   `ForkChoice.Ghost` (form [#13/7567888991](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7567888991)): `computeProposerScore_exists` takes `fork < .pq` and no attesting-set premise (r776). From PQ, `computeProposerScore_exists_of_pq` (form [#13/7570335022](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7570335022)) follows the committee fraction over the next epoch: it takes a checked `getCurrentEpoch state + 1 = next`, `AttestingSetHeld state next`, the registry within its limit, and the stake of `getActiveValidatorIndices state next` at most the cap, with the same `ProposerScoreFits` arithmetic. `getAttestationScore_eq_weight_of_reads` states the score as the weight of the new `Store.forkVoters config state`, the positions of the voters of fork choice (none when their read fails), and `forkVoters_of_lt` equates it with `voters state` before PQ. The pre-Gloas `getAttestationScore_eq_weight` keeps its statement over `voters state`.
   `ForkChoice.PayloadGhost` and `ForkChoice.ProposerBoost` (form [#13/7568170373](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7568170373)): the Gloas GHOST-equivalence theorems, which cover PQ, state their weights over `store.forkVoters config state`, and `stakeAgainstNode` takes the config and counts the fork-choice voters. Between Gloas and PQ these are `voters state` by `forkVoters_of_lt`. The pre-Gloas theorems keep `voters state`.
   `FastConfirmation.Indicators` (form [#13/7568289893](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7568289893)): from PQ the committee weight and the node support count a committee member only if it is a voter of fork choice. `stake_le_computeCommitteeWeightBetweenSlots_of_reads` and the voter characterization of `exists_stake_of_getNodeSupportBetweenSlots` say "active before PQ, a voter from PQ", with no premise. `stake_le_computeCommitteeWeightBetweenSlots`, whose members attest in J, takes `ForkChoiceVotersCover`: from PQ every validator attesting in J is a voter. **Counterexample without it:** when the state is delayed only the core of J votes, so an orbit member of J attests and is not weighed. `attestsIn_of_attesting`, `exists_attesting_of_attestsIn` and `stake_le_computeCommitteeWeightBetweenSlots_of_covered` take `fork < .pq`; Indicators no longer reads the PQ branch of `attestsIn`.
-  `FastConfirmation.Sets` (option (A), form [#13/7568640089](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7568640089)): the new `countedMembers config` is the committee members the store counts, active before PQ and from PQ held voters of fork choice. `equivocatorsOf` and `parentVotersOf` take the config and build on it, so `stake_equivocatorsOf` and the discount's stake equation hold at every fork. `countedMembers_subset_activeMembers` takes `ForkChoiceVotersAttest`, and the Lemmas 4 and 3 theorems take it (and `ForkChoiceVotersCover` where they bound the committee weight by members that attest); the whole-epoch one holds before PQ. The discount witness `exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount` takes the voter read, since the empty range reads it; the bound `le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount` does not (r783): at the slot after the parent its discount is zero, and otherwise the store's support read gives the voters.
+  `FastConfirmation.Sets` (option (A), form [#13/7568640089](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7568640089)): the new `countedMembers config` is the committee members the store counts, active before PQ and from PQ held voters of fork choice. `equivocatorsOf` and `parentVotersOf` take the config and build on it, so `stake_equivocatorsOf` and the discount's stake equation hold at every fork. `countedMembers_subset_activeMembers` takes no premise, and the Lemmas 4 and 3 theorems take `ForkChoiceVotersCover` over the active members of the committees; the whole-epoch one holds before PQ. The discount witness `exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount` takes the voter read, since the empty range reads it; the bound `le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount` does not (r783): at the slot after the parent its discount is zero, and otherwise the store's support read gives the voters.
   `DirectSafety.Identity` (r783): `selected_vote_key` takes `start : AttestingSetsInRange g.state`, the run's start with every attesting-set member in its registry, so that a voter of the run is a position of the registry where it votes. `Run.attestingSetsInRange` carries the range alone along a run, without the lookahead bound of `Run.attestingSetsWellFormed`. `DirectSafety.Fields` passes `AttestingSetsInRange.of_lt` at the phase-0 genesis, so `quorum_attestations`, `view_quorum_attestations` and `DirectSafety.Parameters` keep their statements.
   `FastConfirmation.Supporters` (form [#13/7568965686](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7568965686)): `isAncestor_getHead_of_duty_support` takes the voter read and states its honest duty majority over the voters of fork choice, since from Gloas the GHOST weight counts `forkVoters`; before PQ the read is the active, unslashed list.
 - **Scope limit, fast confirmation across the upgrade** (r705, ring 0272625d3): a block is not fast-confirmed across the upgrade until the justified checkpoint reaches it, because pre-upgrade committees read as empty from upgraded states. The proofs make no fast-confirmation claim across the upgrade; the Basic lemmas above hold before PQ, and their PQ forms are follow-up rows.
@@ -1604,7 +1782,9 @@ Retired or changed by the port of the base reward total and the handover (r614, 
 - `DirectSafety.FundingSlot` follows the ring's PQ upgrade merge (R2, r873/r875). The merge moves each consolidation source's balance to its target, so the upgrade can raise the funded stake by the balance it credits; the replay already records it as the one `.crossing` event, bounded by `mergeLimit`. `funding_slot_of`'s `upgradeBound` now reads the upgrades' crossings, `potential y ≤ potential advanced + (crossings.map fundingCredit).sum`, and `funding_slot` drops `signers` and `settled` after `funding_epoch`. The merge step is proved per position: one counted after the merge was counted before (the merge keeps activations and exits only at the current epoch), and its `max(effective, balance)` rises by at most its balance rise (a written effective balance is at most the balance). Reader `IntervalBounds:70` passes the dropped `signers`/`settled`.
 - `DepartureQueue.Sites`: from Gloas every prefix of a block up to a consolidation site keeps the attesting sets and the registry size of the block's input, proved from the request handlers that prefix runs: a deposit request only queues a pending deposit (`processDepositRequest_registry_balances`), and the withdrawal and consolidation requests write registry entries in place (`sameSizes_*`). With one registry size an index outside the registry fails both total reads alike, so `consolidationSite_rate` keeps its statement with no range premise. The builder requests and the Heze and PQ requests of the parent payload run after the consolidation requests (ParentPayload:166–181), so no site reads them, and this frame does not cover them.
 - `DepartureQueue.PreElectra`: `activeCount_le_size` and `validatorChurnLimit_le_cohortCap` take `fits : .pq ≤ fork → activeCount s ≤ size` in place of the retired attester-record premise. Every caller is before PQ and passes the same argument. `fits` is sufficient, not necessary: a reader that needs only a bound on `activeCount` uses `validatorChurnLimit_le_of_active` directly, and a PQ caller discharges `fits` from `AttestingSetsNodup` and `AttestingSetsInRange` (`length_getActiveValidatorIndices_le`). Separator: without `Nodup`, an attesting set holding index 0 twice over a one-validator registry has `activeCount = 2 > 1`.
-- **`ExitReserveBound` on the ring (L7, r830, r832, r837, r847; form #13/7572713774; cross-family review pending, r890):** `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read R3's cut trace and hold from PQ again. **Unbuilt on pq-ring f0ec28a7e** (r940): blocked by `DirectSafety.IntervalBounds` and `Transition.RegistryKept`; it also reads the undeclared `isAttestingValidator_eq_true_iff` (r936). Still **unbuilt on pq-ring 273d555cd** (r952) after L7's e7aef964c, blocked by `DirectSafety.IntervalBounds`; PinJustified (L7, 00787d5bb) is unbuilt too, blocked by IntervalBounds and HistoricalCoverage.
+- **`ExitReserveBound` on the ring (L7, r830, r832, r837, r847; form #13/7572713774; cross-family review pending, r890):** `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read R3's cut trace and hold from PQ again. **Builds on pq-ring c64d57ac7.**
+  The blockers at f0ec28a7e (`DirectSafety.IntervalBounds`, `Transition.RegistryKept`, the undeclared `isAttestingValidator_eq_true_iff` read at r936) and at 273d555cd after L7's e7aef964c (`DirectSafety.IntervalBounds`) are resolved.
+  PinJustified (L7, 00787d5bb), blocked by IntervalBounds and HistoricalCoverage, builds with them.
   - The near exit reserve counts exits only, on every fork (group 1's `exitReserveWithin`, r832). It counts the voters with an assigned exit `c < exit ≤ c + n`, with the same voters and effective balance weights. So it bounds a smaller quantity than all voter departures: from PQ an orbit redraw or a core displacement leaves the voter set without an exit, and the reserve does not count it.
   - **Why every window member is charged:** the attesting set update pays core entry from `coreEntryBalance` and writes no validator. The only exits PQ writes outside the queues are at most the current epoch: the upgrade's merge and lowered exits, and a new validator that may not enter. So every exit in the window comes from a queue call.
   - **The restart, once:** the exit trace splits at the run's Heze→PQ upgrade (`Run.PqUpgrade`). The calls after the cut start from the restarted queue, whose carry is the exit churn of the PQ state, a state of the run. So from PQ the right-hand side adds `capMaxAt preset fork + epochs * exitCapAt T`: one more window of exit churn and one overshoot. Before PQ it is unchanged. **Since 1747ff569** the upgrade carries the exit queue, and the calls after the cut start from the churn the earlier calls leave; the statement and its PQ term stay ([key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits)), but the tight forms `Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` state the bound without it, and the PQ term survives only in the corollaries `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` ([The near exit reserve bound drops its PQ term](#the-near-exit-reserve-bound-drops-its-pq-term)).
@@ -1612,7 +1792,7 @@ Retired or changed by the port of the base reward total and the handover (r614, 
   - **r936 (aea8 rejected 50d0f279c):** `active_of_attestingAtFork` is dropped. It was false from PQ, where attesting means membership of an attesting set (`review/pq-ring-exit-reserve-bound`), and it cited a lemma the ring no longer has. `mem_exitWindow` drops `indexable` and its activation conjunct: it reads the lookup, `exit ≠ FAR` and `c < exit ≤ c + epochs` from the window filter at every fork. The new `mem_exitWindow_activated` gives `activation ≤ c` only from `AttestingSetsInRange` and `AttestingSetsActive`. The bound never read activity, and the restart term is unchanged. Unbuilt on pq-ring 313853719: blocked upstream by RegistryKept (L8, 5db21bf62), IntervalBounds (L6) and the Apriori cone that `PinDriftBound.Keys` imports.
 - `DirectSafety.CountPath`: `activeCount_le_refCount` takes `sets : AttestingSetsNodup x.state` in place of the retired `Invariant.records` (form #14/7574456721, accepted provisionally at r897; **cross-family review pending**, r890). From PQ `activeCount` is the length of the attesting set, so the bound needs the set to repeat no member. New: `activeCount_le_refCount_of_lookahead` discharges `sets` on a run from genesis through `Run.attestingSetsWellFormed`. It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal; `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` discharge it, so a caller on a shipped preset carries nothing. Both readers, `Ceiling.windowAssignments_le_budget` and `Penalties.pre_cohort_cap`, are before PQ and pass `(AttestingSetsWellFormed.of_lt _ _).nodup` (R2).
 - **Open PQ bound, owned by L7:** `ExitReserveBound`'s public bounds `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read `Run.departureCallTraces_seats`, whose handover clause is retired (r777). Until L7 restates them on the ring, charging the exit restart once at the `Run.PqUpgrade` cut, they are not established from PQ. **Unbuilt on pq-ring 4d876cf00** (r936): restored because its closure by 50d0f279c is not verified (r947).
-- `DirectSafety.IntervalBounds`: `funding_step_of_run` drops its `roots` and `signers` premises (form #14/7575378504; **cross-family review pending**, r890). R2's `funding_slot` (ffa021c8f, r902) no longer reads the signers or the activity of a slot, so neither premise was read; dropping them strengthens the theorem (r873). Its reader `Apriori/Branch.lean` drops the two arguments (lane D). **Fails on pq-ring f0ec28a7e** (r940) at :2114. The ring's `upgradeBalanceReplay` records the PQ merge of consolidations as a crossing event with limit `mergeLimit`, which may be positive. So the upgrade sites have two kinds of crossing (Dencun to Electra with limit 0, and Heze to PQ), `Step.balanceEvents_credit_sources_any_fork` lists the crossing source after PQ, and it and `Step.balanceEvents_withdrawals_any_fork` take `registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze`, the `CapStep.run` shape, since only the upgrade to PQ reads the registrations (r952 option (a), r956). A run from genesis gives it by `Run.registeredEligible`; the private site steps pass it through slots and upgrades. Ported from R2's main-line draft aec596418 by a three-way merge. **Cross-family review pending** (r890).
+- `DirectSafety.IntervalBounds`: `funding_step_of_run` keeps `delays : .pq ≤ a.fork → config.UpgradeDelayFits` from the posted form and drops its `roots` and `signers` premises (form #14/7575378504). The proof reads only the delay inequality, for the pending consolidations of a slot (`pendingConsolidation_invariant`). R2's `funding_slot` (ffa021c8f, r902) no longer reads the signers or the activity of a slot, so neither dropped premise was read; dropping them strengthens the theorem (r873). Its reader `Apriori/Branch.lean` drops the two arguments (lane D). The ring's `upgradeBalanceReplay` records the PQ merge of consolidations as a crossing event with limit `mergeLimit`, which may be positive. So the upgrade sites have two kinds of crossing (Dencun to Electra with limit 0, and Heze to PQ), and `Step.balanceEvents_credit_sources_any_fork` lists the crossing source after PQ. It and `Step.balanceEvents_withdrawals_any_fork` take no `registered` premise ([The DirectSafety recheck drops unneeded premises](#the-directsafety-recheck-drops-unneeded-premises)). Ported from R2's main-line draft aec596418 by a three-way merge.
 - `Transition.ReachedExitKept` takes the same premise through the ring's merge and restart (L2's main-line dee774720, form [#13/7563699706](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7563699706), ported unchanged): the merge raises a reached exit of an already-exited consolidation source to the upgrade epoch on an arbitrary Heze state.
   `upgradeToPq_reachedExitsKept` adds `RegisteredValidatorsEligible pre`. `upgradeNext_reachedExitsKept`, `ChainStep.reachedExitsKept` and `Run.reachedExitsKept` add the r668 guarded premise on their start, and the new `Run.reachedExitsKept_of_genesis run shared genesis` discharges it. No reader outside the file.
 - `Transition.ValidatorStep` follows the ring: the seat, freeze and reserve steps retire, the deposit's exit-at-once arm is a cap step, and the PQ upgrade reads each validator through the merge.
@@ -1627,6 +1807,31 @@ Retired or changed by the port of the base reward total and the handover (r614, 
     Their conclusions are unchanged.
   - `CapStep.run_of_genesis` needs no premise: a genesis anchor is Phase 0, so `registered` is vacuous. `CapStep.run_of_lt_pq` needs none either, for a run that ends before PQ.
   - Open: a run from an arbitrary checkpoint anchor at Heze needs `registered` at that anchor, which the state alone does not give.
+
+## The DirectSafety recheck drops unneeded premises
+
+The cross-family recheck of the DirectSafety entries at pq-ring c64d57ac7 found five statements in `DirectSafety.IntervalBounds` and the `Internal` namespace of `PinDriftBound` that asked for more than their proofs need, or documented a case that cannot occur.
+Each change below only weakens a premise or removes an unreachable disjunct, so each new statement implies the old one, and the build proves it.
+
+- **`Step.balanceEvents_credit_sources_any_fork`** (`Proofs/DirectSafety/IntervalBounds`).
+  - Old: the conclusion allowed `(.pq ≤ y.fork ∧ e.source = .reserve)` among the sources with credit, and the lemma took `registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
+  - New: no reserve disjunct and no `registered`.
+  - Why: no step records a reserve event (`Step.balanceEvents_no_reserve`, `IntervalFunding`), so the disjunct never held, and the docstring now says so. The source and fork classification of an event never read the registrations: a block event comes from the block's replay, an epoch event cannot be a withdrawal, and the upgrade replay records only `.crossing`.
+  - Callers: `Step.balanceEvents_credit_sources_of_lt_hegota` and `Step.balanceEvents_credit_sources` drop the argument and one case.
+- **`Step.balanceEvents_withdrawals_any_fork`** (`Proofs/DirectSafety/IntervalBounds`).
+  - Old: took the same `registered`. New: takes none.
+  - Why: the withdrawals event of a block comes from the block's replay, which reads no registration. Its in-file caller drops the argument.
+- **The lifecycle keeps `registered`, privately.** `intervalLoss_step_sites` no longer takes it. The three lifecycle conjuncts of `intervalLoss_EventBetween` are guarded by `intervalLoss_Registered x y`, the same premise, and `intervalLoss_EventBetween.lifecycleTo` takes it. Only the upgrade to PQ needs it: there `compute_validators` can lower an exit, and the registrations bound which exits it lowers. `intervalLoss_SiteStep` takes a guard `P` (default `True`) on its lifecycle field, so the upgrade sites carry it and every other site is unchanged.
+- **`PinDrift.Internal.cap_le_cap_of_run`** (`PinDriftBound/BalanceBounds`).
+  - Old: `early : y.fork < .pq`. New: `range : y.fork < .pq ∨ .pq ≤ z.fork`.
+  - Why: the old premise excluded every run that ends at PQ, but the cap falls only on a run that crosses into PQ. The pre-PQ arm is the old proof, and the PQ-start arm is the proof that `capCeil_path` already used (no upgrade is due from PQ, so each step keeps the key's own cap). A run from before PQ to PQ stays excluded: the cap can fall at the upgrade (the control under `PinDriftBound` follows the ring, above). `effective_le_cap_at` keeps `early`.
+  - Callers: every caller passes `.inl`, and `capCeil_path` passes `.inr` from PQ.
+- **`PinDrift.Internal.inactive_from_exit`** (`PinDriftBound/BalanceBounds`) and **`PinDrift.Internal.inactive_of_exited`** (`PinDriftBound/CreditBudgets`).
+  - Old: `registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze`. New: `registered : .pq ≤ y.fork → ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze`.
+  - Why: a run that ends before PQ keeps each assigned epoch exactly (`Run.registryLifecycleTo_of_lt`), so it needs no registrations. A Heze-only run whose start has none is now covered.
+  - Callers: the callers in `BalanceBounds`, `CreditBudgets` and `Whistleblower` pass `fun _ => toFin.registeredEligible h.genesis`.
+- **Voters lemmas:** unchanged. `active_of_activeVoters`, `activated_of_activeVoters` and `activated_of_quorum` consume only the range and activity parts of `sets`, as the PinDriftBound entry says.
+- **Review:** cross-family review pending.
 
 ## An exit before entry is a named PQ exception
 
@@ -1734,6 +1939,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (T-6de4662d, discharge (a1) by `Run.leaverStake_le`, #13/7545925474) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch (#13/7545583926) | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with T-bdd057f0's `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)) | open; leaves L2 to L8 and L11 of the fast confirmation plan | cross-family review pending |
 | **`CallerEpochWindowsRead`: open, on the fast-confirmation headline** (`StepCtx.callerWindows`, r952, r970) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read ([control](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7602477102)). A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch: with 32 attesters and one committee in each of 32 slots, the first slot holds one attester ([committee-slicing example](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7581710207)). | Vacuous before PQ. From PQ, successful slot reads and full-epoch shuffle coverage are separate obligations ([entry](#proofs-that-the-ring-breaks)). | r970; a5f9 review |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | r987 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | 9762 ACCEPT-WITH-CHANGE (#13/7572755313); r972 §2 cross-family review pending (r890) |
@@ -1831,9 +2037,12 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
 - `PendingTail`: the old clause, or at PQ `epoch + 1 + MAX_SEED_LOOKAHEAD ≤ activationEpoch`.
   The eligibility clause is dropped at PQ because refill and reserve top-ups reset eligibility.
   Control: `freshAdmission_leaves_pendingTail` (Pari's [09c14861a](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7506574298)), a constructed minimal PQ state; the bound is met with equality, 15 = 10 + 1 + 4.
-- `active_registry_of_pendingTail`, `registered_of_shared_checkpoint` and the committee-window readers take `.pq ≤ fork → epoch < C + 1 + MAX_SEED_LOOKAHEAD`, carried up to their public consumers.
+- The window premises are gone.
+  `active_registry_of_pendingTail` (`Transition/PendingTail.lean:490`) holds at every fork with only `tail` and `contains`.
+  `registered_of_shared_checkpoint` and the committee-window readers hold in their general forms at every fork, with no `.pq ≤ fork → epoch < C + 1 + MAX_SEED_LOOKAHEAD` premise carried to their public consumers.
+  This matters for PQ fast confirmation, which reads the general forms at PQ forks.
   The `_of_beforePq` forms keep the old statements.
-  Lane 2's [reader analysis and tail controls](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7506394611) show containment holds at 16 and fails at 17 and 40 for `C = 12`, lookahead 4.
+  The reader analysis and tail controls show containment holds at 16 and fails at 17 and 40 for `C = 12`, lookahead 4.
 - Later work: a conclusion about keys rather than indices could recover coverage under non-finality.
 - [Ruling](https://github.com/ethlabs-org/workbench/issues/2#issuecomment-7507072996); independent GPT review pending.
 
@@ -2237,6 +2446,35 @@ The write preserves each array's size.
 An independent OpenAI reviewer approved both Anthropic-authored statements at that revision, checked the vector-to-array bridge and tested empty, short and unequal arrays with distinct vote values.
 Both declarations used only the standard axioms; no direct callers were found.
 This check did not build the later `HistoricalTransport` and `SiblingCap` caller repairs at `3cd8e984e`.
+
+`setPtcVotes` now returns `Except ForkChoiceError`, and `recordPtcVotes` propagates it.
+It folds once over the positions of the message, with both arrays, and at each position writes the timeliness and then the availability.
+A write at a position past the end of an array fails with the new `ForkChoiceError.ptcPositionOutOfRange position size` (code 55).
+The earlier `setIfInBounds` and `mapIdx` forms skipped such a position without a word.
+The spec writes both lists by index, position by position, so such a store makes it raise an `IndexError` at the first failing write; the Python rejection table records that.
+The error carries the position and the size of that array, so the order matters.
+With positions 0 and 2, and arrays of sizes 2 and 0, the first failure is the availability write at position 0, and `setPtcVotes_error_order` pins it.
+`emptyPtcVotes` sizes each array to the committee at the fork of its block.
+The new failure needs a store whose array is shorter than the committee of the message's fork, so a store built by EthLib's handlers behaves as before whenever the committee does not grow across forks.
+`setPtcVotes_spec` replaces `size_setPtcVotes`, `setPtcVotes_get_of_not_mem` and `setPtcVotes_get_of_mem`.
+It takes the premise that the call succeeds, and gives the sizes, the unselected positions and the selected positions of both arrays.
+`setPtcVotes_ok_of_inside` and `setPtcVotes_error_of_outside` state when the call succeeds and when it fails, and `setPtcVote_of_inside`, `setPtcVote_of_outside` and `setPtcVote_ok` do so for one write.
+The statements of `recordPtcVotes_onlyPtcVotes` and `onPayloadAttestationMessage_onlyPtcVotes` keep their conclusions.
+`onPayloadAttestationMessage_votes` drops its two premises, old → new:
+
+```text
+old: (timelySized : ∀ votes, (store.payloadTimelinessVote gloas)[root]? = some votes →
+        (ptcSize preset fork).toNat ≤ votes.size)
+     (availableSized : the same for payloadDataAvailabilityVote)
+new: no premise on the vote arrays; the conclusion is unchanged
+```
+
+The conclusion speaks only of the positions that the message selects, and an accepted vote has written each of them.
+A write succeeds only at a seat, so the success of those writes puts each selected position inside both arrays.
+The old premises asked for a seat at every position of the committee, which the conclusion does not use.
+For example, with only position 0 selected and arrays of length 1 in a larger committee, the new theorem applies and the old one did not.
+The old statement is an instance of the new one, so no caller loses a fact.
+The theorem has no callers in the repository.
 
 `Store.counts` uses `isActiveValidatorAtFork fork` in place of `isActiveValidator` to match `unslashedActiveBalances`.
 A replaced PQ signer can still have a supporting vote but contributes no weight to the attestation score; before PQ the predicates agree.
@@ -2882,7 +3120,7 @@ The three generic request-root equalities and the private attestation signing eq
 #### Fork-choice rules across the upgrade
 
 The specification pinned at `b002504af` adds two fork-choice rules at the upgrade ([fork-choice.md:34–45](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/fork-choice.md#L34-L45), workbench#13 r433).
-They are not translated, because the store is single-fork.
+The first is not translated, because the store is single-fork; the second is.
 
 - **Owner:** lane D (T-01a253c0-14af, Caspar side).
 - **End state:** a store over either fork, translated with the port of that specification.
@@ -2891,7 +3129,8 @@ They are not translated, because the store is single-fork.
   Any other state is first processed by Heze up to the upgrade epoch.
   Today: `Store preset fork` holds its blocks, block states and checkpoint states at one fork, and `computeCheckpointState` advances a block state with no upgrade.
 - **Pre-PQ attestations ignored.** An attestation whose target epoch is before `PQ_FORK_EPOCH` is ignored.
-  Today: `validateOnAttestation` has no such check, and a single-fork PQ store holds no Heze state.
+  Today: from PQ `validateOnAttestation` rejects such a target with `targetBeforeUpgrade` (`Consensus/ForkChoice/Handlers.lean` :464–466), as `validate_on_attestation` asserts `target.epoch >= PQ_FORK_EPOCH`.
+  A single-fork PQ store holds no Heze state.
 - **Scope of the store theorems.** They hold for a single-fork store: its anchor and every block are of one fork, so none of them crosses the upgrade.
 - **Fast confirmation across the upgrade.** The specification itself says fast confirmation should not confirm a block across the upgrade until the justified checkpoint is at or after the upgrade epoch ([fork.md:71–77](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/fork.md#L71-L77)).
   The fast-confirmation theorems state nothing across the upgrade either, so this cut matches the specification.
@@ -3382,9 +3621,10 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
 
 ### Effective-balance statements at PQ
 
-- `EpochStage.Edge.balances_eq` also excludes `reserveRewards`; control `balances_eq_six_fails`.
 - `DirectSafety.total_active_congr` is false at PQ under `ActiveKept`.
   `total_active_congr_atFork` takes `ForkActiveKept` at every fork; the old name takes `fork < .pq`.
+  From PQ it also takes the equal attesting-set reads of the epoch and `AttestingSetsInRange` on both states.
+  `ForkActiveKept` alone does not carry it across the upgrade boundary.
 - The hysteresis theorems fail at PQ under a frozen cap.
   `hysteresis_of_advanceSlot`, `_of_processSlots`, `_of_run_slot` and `_of_crossing_slot` take `fork < .pq`.
   `updateHysteresisAt_of_advanceSlot` and `_of_processSlots` also take `fork < .pq`, as the next section explains.
@@ -3395,9 +3635,12 @@ Both cases need kernel controls before any statement changes; the five pre-PQ re
 These follow the executed spec and are unchanged before PQ.
 
 - `rewardPasses` and `attestationCredit` take the configuration and read `getBaseRewardTotal`, as `processAttestationAltair` does.
-- `mem_keysAt_epoch_of_indexable` concludes `isActiveValidatorAtFork`, because replaced signers are not active at PQ.
-- `activeBalanceTotal` sums over `isActiveAtFork`.
-  At epoch 5 a validator with activation 0, eligibility 5 and exit `FAR` is active by `isActiveAt` but not at PQ.
+- `mem_keysAt_epoch_of_indexable` concludes `isAttestingAtFork`.
+  A key of the epoch belongs to a validator that attests in it, and from PQ an active validator that its epoch's attesting set omits does not count.
+- `activeBalanceTotal` sums over the active indices of the current epoch.
+  From PQ those indices are the epoch's attesting set, so the attesting balance differs from the all-active total that `getBaseRewardTotal` reads.
+  At epoch 5 a validator with activation 0 and exit `FAR` that its epoch's attesting set omits is active by `isActiveAt`.
+  It is absent from the attesting balance and still counted in the base-reward total.
 - `processRewardsAndPenalties_balance_le_of_inactivityUpdates` reads the base reward at `getBaseRewardTotal config`.
 - Independent GPT review pending.
 
@@ -4095,7 +4338,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   `Setting.beforePq` gives the second conjunct from `Setting.early`.
 - **No other guards:** the voter, exit, proposer and compounding readers keep their statements at every fork.
   `Internal.active_of_activeVoters`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum` read ordinary activity through `isActiveValidator_of_isAttestingAtFork`.
-  `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` read `Run.registryLifecycleTo`, which never raises an assigned exit, even across PQ.
+  `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` read `Run.registryLifecycleTo` on a run that reaches PQ, and `Run.registryLifecycleTo_of_lt` on one that ends before it; neither raises an assigned exit.
   `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades, including the one to PQ (`computeValidators_kept`).
 - **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
   So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
@@ -4256,10 +4499,10 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - `DirectSafety.LeakFloor` and `PinDriftBound.SeatDebits` **elaborate** (R4b, r976, proof-only, no statement change; cross-family review pending): LeakFloor drops the retired `reserveRewards` case and restores the pre-PQ rewrite of the cap bound (`capBoundAt_of_lt_pq`) after `validatorCap_mono`; SeatDebits drops the retired reserve stage from its stage list and bounds `effectiveAt_le_capMax` by `Run.effectiveBalance_capped`.
 - `PinDriftBound` (Setting, ExitCharges, BalanceBounds, CreditBudgets, HeaderSupplies, Whistleblower, ActiveRise, PreviousEpochRise) follows the ring (R4b, r976; form [#14/7583538878](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7583538878); **cross-family review pending**): the retired reserve stage and the seats case leave Setting and SeatDebits, and `applyPendingDeposit_cases` and `upgradeNext_validators_of_pq` have the ring's shapes. Seven statements, all in `Internal`, take one premise each, with conclusions unchanged. Every caller sits in a `Setting`, which is before PQ (`h.beforePq`), so no public statement changes.
   - `sets : AttestingSetsWellFormed s` on `active_of_activeVoters`, `activated_of_activeVoters` and `activated_of_quorum`: from PQ an index of an attesting set is a registry position and active only through `AttestingSetsInRange` and `AttestingSetsActive`, and the proofs use only those two. A `Setting` passes `.of_lt h.beforePq _`, so valid PQ sets keep the coverage.
-  - `early : y.fork < .pq` on `cap_le_cap_of_run`: the cap `withdrawalMaxEffectiveBalance` can fall at the upgrade to PQ. T-bdd057f0's kernel-checked control: a Fulu 0x02 validator with padded cap 100 and effective balance 2048 is capped at 100 at the first PQ update (lane D's first-drop form #14/7582255664). The ring proves only that `capBoundAt` does not fall (r619).
+  - `range : y.fork < .pq ∨ .pq ≤ z.fork` on `cap_le_cap_of_run` (it took `early : y.fork < .pq`; [The DirectSafety recheck drops unneeded premises](#the-directsafety-recheck-drops-unneeded-premises)): the cap `withdrawalMaxEffectiveBalance` can fall at the upgrade to PQ. T-bdd057f0's kernel-checked control: a Fulu 0x02 validator with padded cap 100 and effective balance 2048 is capped at 100 at the first PQ update (lane D's first-drop form #14/7582255664). The ring proves only that `capBoundAt` does not fall (r619).
   - `early : z.fork < .pq` on `effective_le_cap_at`: the same control gives, at a PQ state, an effective balance of 2048 above the cap 100.
   - `capCeil_path` takes no `early` and is **proved** at every fork (R4b, r989a follow-up): `back : e.fork ≤ c.fork` keeps the run at one fork. Before PQ it is `cap_le_cap_of_run`. From PQ an induction on the suffix run, with `withdrawalMaxEffectiveBalance_advanceSlot`, `withdrawalMaxEffectiveBalance_processBlock` and `processUpgrades_eq_of_pq` (no upgrade is due), keeps the key's own cap; a key absent at the start has cap zero. `CapStep` gains no field.
-  - `registered` (the Heze-window form of `Run.registryLifecycleTo`) on `inactive_from_exit` and `inactive_of_exited`: callers pass `toFin.registeredEligible h.genesis`, since the run starts at the finalized state.
+  - `registered : .pq ≤ y.fork → …` (the Heze-window form of `Run.registryLifecycleTo`, guarded by reaching PQ) on `inactive_from_exit` and `inactive_of_exited`: callers pass `fun _ => toFin.registeredEligible h.genesis`, since the run starts at the finalized state.
 - **Unbuilt readers on pq-ring f0ec28a7e** (r940): `DirectSafety.LeakFloor` and `PinDriftBound` (Band, CreditBudgets, EventsKept, ExitCharges, HeaderSupplies, Keys, Whistleblower) are blocked by `DirectSafety.IntervalBounds`; all but Band also by `Transition.RegistryKept`.
 - **No seat or reserve stage:** the ring retired `.seats` and `.reserveRewards`.
   `funding_epoch_site` holds at every fork and states its events with `epoch.recorded`; `funding_epoch_site_seats`, `EpochStage.Edge.seats_sameSizes`, `EpochStage.Edge.seats_balances` and `reserveReplay_events` retire.
@@ -4870,7 +5113,7 @@ See [r1039](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596
 ## PQ root viability is conditional on bounded core drift
 
 The caller supplies `QuorumDriftWithin` for the current core totals and the same target voters at both endpoints.
-[CoreDrift](EthLib/Consensus/Proofs/DirectSafety/CoreDrift.lean) prices removals under three run assumptions; retained balance gains remain unbounded by those assumptions.
+[CoreDrift](EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/CoreDrift.lean) prices removals under three run assumptions; retained balance gains remain unbounded by those assumptions.
 `TargetIncluded` uses two thirds of the current core at PQ and requires target-core signers.
 With active stake 96, core stake 48 and signed stake 32, the core threshold holds at equality while the active threshold fails.
 Before PQ the inclusion condition is unchanged.

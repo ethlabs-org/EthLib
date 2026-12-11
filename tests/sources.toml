@@ -55,6 +55,26 @@ directories = ["tests/consensus/pq"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
+# The PQ presets that a Python test reads as values.
+# No vector directory comes from these commits.
+[repositories."ethlabs-org/consensus-specs (current PQ presets)"]
+commit = "bda788d4083c74cf06d86acf4c46eed105f319e9"
+directories = []
+
+[repositories."ethlabs-org/consensus-specs (PQ subnets per node)"]
+commit = "2536cc1d6fef7ca4184b03874f0fb2e52011af11"
+directories = []
+
+[repositories."ethlabs-org/consensus-specs (PQ attestation limit)"]
+commit = "a76ac920db5d38bef7c8088e4d90e5e00ff9544f"
+directories = []
+
+# The PQ mainnet preset with the payload committee at 32, which a Python test reads as a value.
+# No vector directory comes from this commit.
+[repositories."ethlabs-org/consensus-specs (PQ mainnet payload committee size)"]
+commit = "50b6e6f2f325780a527b1ca97042251d076074fb"
+directories = []
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]
