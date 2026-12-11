@@ -856,9 +856,10 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
       payment.weight.toNat + budget < 2 ^ 64)
     (pqRoom : BaseRewardRoom state)
     {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {groups : List (AttestationData × List SingleAttestationPq)}
     {out : Array (Attestation preset .pq)}
-    (collected : CollectedGroups config .bls state singles groups out)
+    (collected : CollectedGroups config .bls state singles attesterSlashings groups out)
     (room : budget + (groups.map (·.2.length)).sum *
       (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
         (groups.map (·.2.length)).sum * (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)

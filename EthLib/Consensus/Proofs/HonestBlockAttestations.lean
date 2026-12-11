@@ -21,7 +21,9 @@ It skips a single that fails a check, and one whose attester its group already h
 
 It also skips a new root once the groups reach `MAX_ATTESTATIONS_PQ`.
 
-It stops once it holds `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
+It stops once it holds its signature budget.
+
+The budget is `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less the signatures of the attester slashings.
 
 This file proves three facts about a successful run.
 
@@ -31,6 +33,7 @@ This file proves three facts about a successful run.
   That needs the eligible pairs of that prefix to fit both caps.
 * `computeBlockAttestations_ok`: the run succeeds when every check reads.
   It also needs the data of one root to agree, and the signature cap to fit an attestation.
+  The signatures of the attester slashings must be within the signature cap.
 
 It also gives the reads of the attestation step of an emitted group.
 
@@ -50,6 +53,11 @@ variable {preset : Preset}
 
 /-- A group of the collector: the root of its data, its data and its members, newest first. -/
 abbrev CollectorGroup := Root × AttestationData × List SingleAttestationPq
+
+/-- No attester slashing carries no signature. -/
+@[simp] theorem slashingSignatureCount_nil {fork : Fork} :
+    slashingSignatureCount ([] : List (AttesterSlashing preset fork)) = 0 :=
+  rfl
 
 /-- The checks of the collector on one single attestation, in its order, without its two caps.
 
@@ -118,24 +126,30 @@ def CollectedGroup (config : Config) (checks : SignatureChecks)
       ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).flatMap
         (fun m => m.signature.toList)).toArray
 
-/-- All emitted groups, in output order, within both caps of the collector. -/
+/-- All emitted groups, in output order, within both caps of the collector.
+
+The signatures of the block's attester slashings count toward the signature cap. -/
 def CollectedGroups (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
+    (attesterSlashings : List (AttesterSlashing preset .pq))
     (groups : List (AttestationData × List SingleAttestationPq))
     (out : Array (Attestation preset .pq)) : Prop :=
   groups.length ≤ preset.MAX_ATTESTATIONS_PQ.toNat ∧
-  (groups.map (·.2.length)).sum ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧
+  (groups.map (·.2.length)).sum + slashingSignatureCount attesterSlashings ≤
+    preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧
   List.Forall₂ (fun g a => CollectedGroup config checks state singles g.1 g.2 a) groups out.toList
 
 /-! ## The loop of the collector -/
 
-/-- One step of the loop of the collector, as the routine elaborates it. -/
+/-- One step of the loop of the collector, as the routine elaborates it.
+
+The loop stops at `signatureBudget` signatures. -/
 def collectBody (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
-    (s : SingleAttestationPq) (acc : Array CollectorGroup × Nat) :
+    (signatureBudget : Nat) (s : SingleAttestationPq) (acc : Array CollectorGroup × Nat) :
     Except ProposerError (ForInStep (Array CollectorGroup × Nat)) :=
   let groups := acc.fst
   let count := acc.snd
-  if count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then pure (.done (groups, count))
+  if count == signatureBudget then pure (.done (groups, count))
   else
     let epoch := computeEpochAtSlot preset s.data.slot
     do
@@ -182,24 +196,25 @@ def collectAdmit (groups : Array CollectorGroup) (count : Nat) (s : SingleAttest
     if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then (groups, count)
     else (groups.push (r, s.data, [s]), count + 1)
 
-/-- A loop step stops at the signature cap, skips an ineligible single, or admits one. -/
+/-- A loop step stops at the signature budget, skips an ineligible single, or admits one. -/
 theorem collectBody_ok {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {s : SingleAttestationPq} {groups : Array CollectorGroup}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {s : SingleAttestationPq}
+    {groups : Array CollectorGroup}
     {count : Nat} {step : ForInStep (Array CollectorGroup × Nat)}
-    (stepped : collectBody config checks state s (groups, count) = .ok step) :
-    (count = preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧ step = .done (groups, count)) ∨
-    (count ≠ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧
+    (stepped : collectBody config checks state signatureBudget s (groups, count) = .ok step) :
+    (count = signatureBudget ∧ step = .done (groups, count)) ∨
+    (count ≠ signatureBudget ∧
       collectCheck config checks state s = .ok none ∧ step = .yield (groups, count)) ∨
-    (count ≠ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧
+    (count ≠ signatureBudget ∧
       ∃ r, collectCheck config checks state s = .ok (some r) ∧
         step = .yield (collectAdmit (preset := preset) groups count s r)) := by
   unfold collectBody at stepped
-  by_cases full : count = preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+  by_cases full : count = signatureBudget
   · left
     simp only [full, beq_self_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped
     exact ⟨full, by rw [← stepped, full]⟩
   right
-  have notFull : (count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) = false := by
+  have notFull : (count == signatureBudget) = false := by
     simpa using full
   simp only [notFull, Bool.false_eq_true, ↓reduceIte] at stepped
   unfold collectCheck
@@ -294,9 +309,11 @@ theorem mem_demandPairs {config : Config} {checks : SignatureChecks}
       obtain ⟨root, index⟩ := p
       simp only [Option.some.injEq, Prod.mk.injEq, Except.ok.injEq]
 
-/-- What a loop holds after reading the singles `read`, in groups `groups` and count `count`. -/
+/-- What a loop holds after reading the singles `read`, in groups `groups` and count `count`.
+
+The loop stops at `signatureBudget` signatures. -/
 structure CollectInv (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (read : List SingleAttestationPq)
+    (state : BeaconState preset .pq) (signatureBudget : Nat) (read : List SingleAttestationPq)
     (groups : Array CollectorGroup) (count : Nat) : Prop where
   /-- No two groups have one root. -/
   roots : (groups.toList.map (·.1)).Nodup
@@ -304,8 +321,8 @@ structure CollectInv (config : Config) (checks : SignatureChecks)
   pairs : (admittedPairs groups.toList).Nodup
   /-- The count is the number of pairs held. -/
   counted : (admittedPairs groups.toList).length = count
-  /-- The count stays within the signature cap. -/
-  capped : count ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+  /-- The count stays within the signature budget. -/
+  capped : count ≤ signatureBudget
   /-- The groups stay within the group cap. -/
   sized : groups.size ≤ preset.MAX_ATTESTATIONS_PQ.toNat
   /-- A group has a member, one with its data, and only eligible read singles of its root. -/
@@ -314,8 +331,8 @@ structure CollectInv (config : Config) (checks : SignatureChecks)
 
 /-- The loop starts with no group. -/
 theorem CollectInv.start {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} :
-    CollectInv config checks state [] #[] 0 where
+    {state : BeaconState preset .pq} {signatureBudget : Nat} :
+    CollectInv config checks state signatureBudget [] #[] 0 where
   roots := List.nodup_nil
   pairs := List.nodup_nil
   counted := rfl
@@ -325,10 +342,11 @@ theorem CollectInv.start {config : Config} {checks : SignatureChecks}
 
 /-- Reading one more single keeps the invariant when the groups stay. -/
 theorem CollectInv.extend {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {read : List SingleAttestationPq}
-    {groups : Array CollectorGroup} {count : Nat} (inv : CollectInv config checks state read
-      groups count) (x : SingleAttestationPq) :
-    CollectInv config checks state (read ++ [x]) groups count :=
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {read : List SingleAttestationPq}
+    {groups : Array CollectorGroup} {count : Nat}
+    (inv : CollectInv config checks state signatureBudget read groups count)
+    (x : SingleAttestationPq) :
+    CollectInv config checks state signatureBudget (read ++ [x]) groups count :=
   { inv with
     group := fun g mem => by
       obtain ⟨nonempty, witness, members⟩ := inv.group g mem
@@ -337,9 +355,9 @@ theorem CollectInv.extend {config : Config} {checks : SignatureChecks}
 
 /-- The pairs held come from eligible read singles. -/
 theorem CollectInv.admitted_subset {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {read : List SingleAttestationPq}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {read : List SingleAttestationPq}
     {groups : Array CollectorGroup} {count : Nat}
-    (inv : CollectInv config checks state read groups count) :
+    (inv : CollectInv config checks state signatureBudget read groups count) :
     admittedPairs groups.toList ⊆ demandPairs config checks state read := by
   intro p mem
   simp only [admittedPairs, List.mem_flatMap, List.mem_map] at mem
@@ -349,9 +367,9 @@ theorem CollectInv.admitted_subset {config : Config} {checks : SignatureChecks}
 
 /-- The roots of the groups are roots of the demand of the read singles. -/
 theorem CollectInv.roots_subset {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {read : List SingleAttestationPq}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {read : List SingleAttestationPq}
     {groups : Array CollectorGroup} {count : Nat}
-    (inv : CollectInv config checks state read groups count) :
+    (inv : CollectInv config checks state signatureBudget read groups count) :
     groups.toList.map (·.1) ⊆ ((demandPairs config checks state read).map (·.1)).dedup := by
   intro r mem
   obtain ⟨g, gMem, rfl⟩ := List.mem_map.mp mem
@@ -381,13 +399,13 @@ private theorem admittedPairs_set_perm {l : List CollectorGroup} {i : Nat} (hi :
 
 It holds the pair of the single, unless the group cap rejects a new root. -/
 theorem CollectInv.admit {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {read : List SingleAttestationPq}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {read : List SingleAttestationPq}
     {groups : Array CollectorGroup} {count : Nat}
-    (inv : CollectInv config checks state read groups count)
-    (notFull : count ≠ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    (inv : CollectInv config checks state signatureBudget read groups count)
+    (notFull : count ≠ signatureBudget)
     {x : SingleAttestationPq} {r : Root}
     (eligible : collectCheck config checks state x = .ok (some r)) :
-    CollectInv config checks state (read ++ [x])
+    CollectInv config checks state signatureBudget (read ++ [x])
       (collectAdmit (preset := preset) groups count x r).1
       (collectAdmit (preset := preset) groups count x r).2 ∧
     admittedPairs groups.toList ⊆
@@ -544,26 +562,28 @@ private theorem CollectCov.step {config : Config} {checks : SignatureChecks}
 
 /-- A successful loop ends in groups that keep the invariant over some prefix of the input.
 
-When the eligible pairs of a prefix `pre` fit both caps, the groups hold the pair of each of them.
+When the eligible pairs of a prefix `pre` fit both limits, the groups hold the pair of each of them.
+
+The limits are the signature budget and the group cap.
 
 Those are the pairs of the eligible singles of `pre`. -/
 theorem collect_loop {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {pre suf : List SingleAttestationPq}
-    {out : Array CollectorGroup × Nat}
+    {state : BeaconState preset .pq} {signatureBudget : Nat}
+    {pre suf : List SingleAttestationPq} {out : Array CollectorGroup × Nat}
     (looped : forIn (pre ++ suf) ((#[] : Array CollectorGroup), 0)
-      (collectBody config checks state) = .ok out)
-    (signatures : (demandPairs config checks state pre).length ≤
-      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+      (collectBody config checks state signatureBudget) = .ok out)
+    (signatures : (demandPairs config checks state pre).length ≤ signatureBudget)
     (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
       preset.MAX_ATTESTATIONS_PQ.toNat) :
-    (∃ read, read <+: pre ++ suf ∧ CollectInv config checks state read out.1 out.2) ∧
+    (∃ read, read <+: pre ++ suf ∧
+      CollectInv config checks state signatureBudget read out.1 out.2) ∧
     ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
       (r, v.attesterIndex) ∈ admittedPairs out.1.toList := by
-  -- The coverage of every single of `pre` when the signature cap stops the loop.
+  -- The coverage of every single of `pre` when the signature budget stops the loop.
   have atStop : ∀ read groups count, read <+: pre ++ suf →
-      CollectInv config checks state read groups count →
+      CollectInv config checks state signatureBudget read groups count →
       CollectCov config checks state pre read groups →
-      count = preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat →
+      count = signatureBudget →
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
         (r, v.attesterIndex) ∈ admittedPairs groups.toList := by
     intro read groups count readPrefix inv cov full v vIn r ok
@@ -582,9 +602,11 @@ theorem collect_loop {config : Config} {checks : SignatureChecks}
     · rw [List.prefix_nil.mp past] at vIn
       cases vIn
   refine forIn_ok_invariant
-    (fun read st => read <+: pre ++ suf ∧ CollectInv config checks state read st.1 st.2 ∧
+    (fun read st => read <+: pre ++ suf ∧
+      CollectInv config checks state signatureBudget read st.1 st.2 ∧
       CollectCov config checks state pre read st.1)
-    (fun st => (∃ read, read <+: pre ++ suf ∧ CollectInv config checks state read st.1 st.2) ∧
+    (fun st => (∃ read, read <+: pre ++ suf ∧
+        CollectInv config checks state signatureBudget read st.1 st.2) ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
         (r, v.attesterIndex) ∈ admittedPairs st.1.toList)
     ⟨List.nil_prefix, CollectInv.start, start⟩ ?_ ?_ ?_ looped
@@ -847,15 +869,60 @@ theorem groupSeats_nodup {state : BeaconState preset .pq} (within : state.Regist
       (Array.mem_toList_iff.mp vIn')).2
     exact tailDistinct.1 (same ▸ jIn)
 
-/-- The collector is its loop, then the emission of each group. -/
+/-- The collector fails when the slashings' signatures exceed the signature cap.
+
+Otherwise it is its loop at the signature budget they leave, then the emission of each group. -/
 theorem computeBlockAttestations_eq {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {singles : List SingleAttestationPq} :
-    computeBlockAttestations config checks state singles =
-      (forIn singles ((#[] : Array CollectorGroup), 0) (collectBody config checks state)) >>=
-        fun r => r.1.mapM (emitGroup state) :=
-  rfl
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)} :
+    computeBlockAttestations config checks state singles attesterSlashings =
+      if slashingSignatureCount attesterSlashings ≤
+          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then
+        (forIn singles ((#[] : Array CollectorGroup), 0) (collectBody config checks state
+          (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+            slashingSignatureCount attesterSlashings))) >>=
+          fun r => r.1.mapM (emitGroup state)
+      else .error (.arith (.underflow preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+        (slashingSignatureCount attesterSlashings).toUInt64)) := by
+  by_cases fits : slashingSignatureCount attesterSlashings ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+  · have notOver : ¬preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat <
+        slashingSignatureCount attesterSlashings := Nat.not_lt.mpr fits
+    rw [ite_eq_left fits]
+    unfold computeBlockAttestations
+    simp only [notOver, ↓reduceIte]
+    rfl
+  · have over : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat <
+        slashingSignatureCount attesterSlashings := Nat.lt_of_not_le fits
+    rw [ite_eq_right fits]
+    unfold computeBlockAttestations
+    simp only [over, ↓reduceIte]
+    rfl
+
+/-- The collector fails with an underflow when the slashings' signatures exceed the cap. -/
+theorem computeBlockAttestations_eq_error_of_lt {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
+    (over : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat <
+      slashingSignatureCount attesterSlashings) :
+    computeBlockAttestations config checks state singles attesterSlashings =
+      .error (.arith (.underflow preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+        (slashingSignatureCount attesterSlashings).toUInt64)) := by
+  rw [computeBlockAttestations_eq, ite_eq_right (Nat.not_le.mpr over)]
 
 /-! ## The collector -/
+
+/-- A successful run of the collector has slashings whose signatures are within the cap. -/
+theorem slashingSignatureCount_le_of_computeBlockAttestations {config : Config}
+    {checks : SignatureChecks} {state : BeaconState preset .pq}
+    {singles : List SingleAttestationPq} {attesterSlashings : List (AttesterSlashing preset .pq)}
+    {out : Array (Attestation preset .pq)}
+    (computed : computeBlockAttestations config checks state singles attesterSlashings = .ok out) :
+    slashingSignatureCount attesterSlashings ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+  by_contra over
+  rw [computeBlockAttestations_eq, ite_eq_right over] at computed
+  cases computed
 
 /-- An eligible single has a committee index below the count of its slot.
 
@@ -922,13 +989,13 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
 theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq}
     (reads : ∃ result, collectCheck config checks state s = .ok result)
-    (acc : Array CollectorGroup × Nat) :
-    ∃ step, collectBody config checks state s acc = .ok step := by
+    (signatureBudget : Nat) (acc : Array CollectorGroup × Nat) :
+    ∃ step, collectBody config checks state signatureBudget s acc = .ok step := by
   obtain ⟨result, checked⟩ := reads
   obtain ⟨groups, count⟩ := acc
   unfold collectBody
   unfold collectCheck at checked
-  by_cases full : (count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) = true
+  by_cases full : (count == signatureBudget) = true
   · exact ⟨_, by simp only [full, ↓reduceIte]; rfl⟩
   simp only [full, Bool.false_eq_true, ↓reduceIte]
   cases perSlotOk : getCommitteeCountPerSlotChecked state
@@ -1026,14 +1093,15 @@ private theorem length_le_admittedPairs {l : List CollectorGroup} {g : Collector
 
 /-- The group facts of an emitted group, from the invariant of the loop. -/
 private theorem collectedGroup_of_inv {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {singles read : List SingleAttestationPq}
+    {state : BeaconState preset .pq} {signatureBudget : Nat}
+    {singles read : List SingleAttestationPq}
     {groups : Array CollectorGroup} {count : Nat}
     (within : state.RegistryWithinLimit)
     (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles) (readIn : read ⊆ singles)
-    (inv : CollectInv config checks state read groups count) {g : CollectorGroup}
+    (inv : CollectInv config checks state signatureBudget read groups count) {g : CollectorGroup}
     (gIn : g ∈ groups.toList) {a : Attestation preset .pq} (emitted : emitGroup state g = .ok a) :
     CollectedGroup config checks state singles g.2.1 g.2.2 a := by
   obtain ⟨key, data, members⟩ := g
@@ -1086,31 +1154,42 @@ The registry must stay within its limit, with room for the committees of an epoc
 Eligible singles with one data root must have one data. -/
 theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {pre suf : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {out : Array (Attestation preset .pq)}
-    (computed : computeBlockAttestations config checks state (pre ++ suf) = .ok out)
+    (computed :
+      computeBlockAttestations config checks state (pre ++ suf) attesterSlashings = .ok out)
     (within : state.RegistryWithinLimit)
     (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The eligible pairs of the prefix, with earlier competition, fit both caps.
-    (signatures : (demandPairs config checks state pre).length ≤
-      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    --
+    -- The signatures of the slashings count toward the signature cap.
+    (signatures : (demandPairs config checks state pre).length +
+      slashingSignatureCount attesterSlashings ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
       preset.MAX_ATTESTATIONS_PQ.toNat)
     (sameData : SameDataAtRoot config checks state (pre ++ suf)) :
-    ∃ groups, CollectedGroups config checks state (pre ++ suf) groups out ∧
+    ∃ groups, CollectedGroups config checks state (pre ++ suf) attesterSlashings groups out ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
         ∃ g ∈ groups, g.1 = v.data ∧ ∃ m ∈ g.2, m.attesterIndex = v.attesterIndex := by
-  rw [computeBlockAttestations_eq, bind_ok_iff] at computed
+  have fits : slashingSignatureCount attesterSlashings ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat :=
+    Nat.le_of_add_left_le signatures
+  rw [computeBlockAttestations_eq, ite_eq_left fits, bind_ok_iff] at computed
   obtain ⟨st, looped, emitted⟩ := computed
-  obtain ⟨⟨read, readPrefix, inv⟩, cov⟩ := collect_loop looped signatures groupLimit
+  obtain ⟨⟨read, readPrefix, inv⟩, cov⟩ := collect_loop looped (by omega) groupLimit
   have emits := forall₂_of_array_mapM emitted
   refine ⟨st.1.toList.map fun g => (g.2.1, g.2.2), ⟨?_, ?_, ?_⟩, ?_⟩
   · simpa using inv.sized
-  · rw [← inv.counted] at *
+  · -- The pairs held are within the budget, so with the slashings they are within the cap.
     have capped := inv.capped
     rw [← inv.counted] at capped
-    simpa [admittedPairs, List.length_flatMap, Function.comp_def] using capped
+    have total : (admittedPairs st.1.toList).length +
+        slashingSignatureCount attesterSlashings ≤
+          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+      omega
+    simpa [admittedPairs, List.length_flatMap, Function.comp_def] using total
   · rw [List.forall₂_map_left_iff]
     exact forall₂_imp_mem emits fun g gIn a emitted =>
       collectedGroup_of_inv within nodup inRange room sameData readPrefix.subset inv gIn emitted
@@ -1127,24 +1206,27 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
 /-- Every successful run of the collector emits its groups in order, within both caps. -/
 theorem computeBlockAttestations_groups {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {out : Array (Attestation preset .pq)}
-    (computed : computeBlockAttestations config checks state singles = .ok out)
+    (computed : computeBlockAttestations config checks state singles attesterSlashings = .ok out)
     (within : state.RegistryWithinLimit)
     (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (sameData : SameDataAtRoot config checks state singles) :
-    ∃ groups, CollectedGroups config checks state singles groups out := by
+    ∃ groups, CollectedGroups config checks state singles attesterSlashings groups out := by
+  have fits := slashingSignatureCount_le_of_computeBlockAttestations computed
   obtain ⟨groups, collected, -⟩ := computeBlockAttestations_covers (pre := []) (suf := singles)
-    computed within nodup inRange room (by simp [demandPairs]) (by simp [demandPairs]) sameData
+    computed within nodup inRange room (by simpa [demandPairs] using fits) (by simp [demandPairs])
+    sameData
   exact ⟨groups, collected⟩
 
 /-- A group of a successful collector loop holds eligible singles of the input with its data. -/
 theorem collected_group_members {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {singles : List SingleAttestationPq}
     {st : Array CollectorGroup × Nat}
-    (looped : forIn singles ((#[] : Array CollectorGroup), 0) (collectBody config checks state) =
-      .ok st)
+    (looped : forIn singles ((#[] : Array CollectorGroup), 0)
+      (collectBody config checks state signatureBudget) = .ok st)
     (sameData : SameDataAtRoot config checks state singles)
     {key : Root} {data : AttestationData} {members : List SingleAttestationPq}
     (gIn : (key, data, members) ∈ st.1.toList) :
@@ -1164,24 +1246,32 @@ Eligible singles with one data root must have one data.
 
 The signature cap must fit the signatures of an attestation.
 
+The signatures of the attester slashings must be within the signature cap.
+
 The committees of each group that the collector loop forms must fit the bits of an attestation.
 
 The emission checks that (`HonestProposer.lean:353–368`). -/
 theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     (reads : ∀ s ∈ singles, ∃ result, collectCheck config checks state s = .ok result)
     (sameData : SameDataAtRoot config checks state singles)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (slashingsFit : slashingSignatureCount attesterSlashings ≤
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0)
-        (collectBody config checks state) = .ok st →
+        (collectBody config checks state (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+          slashingSignatureCount attesterSlashings)) = .ok st →
       ∀ key data members, (key, data, members) ∈ st.1.toList →
       ∀ committees, List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c)
         (sortedSet (members.map (·.committeeIndex))) committees →
       (committees.map Array.size).sum ≤ maxAttesters preset .pq) :
-    ∃ out, computeBlockAttestations config checks state singles = .ok out := by
+    ∃ out, computeBlockAttestations config checks state singles attesterSlashings = .ok out := by
   obtain ⟨st, looped⟩ := forIn_exists_ok ((#[] : Array CollectorGroup), 0)
-    fun s mem acc => collectBody_exists_ok (reads s mem) acc
+    fun s mem acc => collectBody_exists_ok (reads s mem)
+      (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+        slashingSignatureCount attesterSlashings) acc
   obtain ⟨⟨read, readPrefix, inv⟩, -⟩ := collect_loop (pre := []) (suf := singles) looped
     (by simp [demandPairs]) (by simp [demandPairs])
   obtain ⟨out, emitted⟩ := array_mapM_exists_ok (f := emitGroup state) (xs := st.1) fun g gIn => by
@@ -1206,11 +1296,11 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
       have sum := committeesFit st looped key data members gIn' committees committeesRead
       rw [bitsEq]
       simpa [groupSeats, List.length_flatMap] using sum
-    -- The members number at most the pairs held, so at most the signature cap.
+    -- The members number at most the pairs held, so at most the budget and the signature cap.
     have few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
       refine Nat.le_trans (length_le_admittedPairs gIn') ?_
       rw [inv.counted]
-      exact inv.capped
+      exact inv.capped.trans (Nat.sub_le _ _)
     have fits : (List.foldl (fun acc s => acc ++ s.signature.toArray) #[]
         (members.mergeSort fun a b => decide (a.attesterIndex ≤ b.attesterIndex))).size ≤
         preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat *
@@ -1219,7 +1309,7 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
       exact Nat.mul_le_mul_right _ (few.trans budget)
     simp only [bind, Except.bind, bitsFit, fits, ↓reduceDIte]
     exact ⟨_, rfl⟩
-  exact ⟨out, by rw [computeBlockAttestations_eq, looped]; exact emitted⟩
+  exact ⟨out, by rw [computeBlockAttestations_eq, ite_eq_left slashingsFit, looped]; exact emitted⟩
 
 /-! ## The signature count of the groups -/
 
@@ -1239,9 +1329,10 @@ theorem CollectedGroup.count_bits {config : Config} {checks : SignatureChecks}
 The body must have the output as its attestations. -/
 theorem CollectedGroups.counts {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {groups : List (AttestationData × List SingleAttestationPq)}
     {out : Array (Attestation preset .pq)}
-    (collected : CollectedGroups config checks state singles groups out) :
+    (collected : CollectedGroups config checks state singles attesterSlashings groups out) :
     List.Forall₂ (fun a members => a.aggregationBits.bits.count true =
       (members.map SingleAttestationPq.attesterIndex).toFinset.card)
       out.toList (groups.map (·.2)) := by
@@ -1821,12 +1912,13 @@ theorem CollectedGroup.transport {config : Config} {checks : SignatureChecks}
 /-- Each emitted group has at most the signature cap of members. -/
 theorem CollectedGroups.length_le {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {groups : List (AttestationData × List SingleAttestationPq)}
     {out : Array (Attestation preset .pq)}
-    (collected : CollectedGroups config checks state singles groups out) :
+    (collected : CollectedGroups config checks state singles attesterSlashings groups out) :
     ∀ g ∈ groups, g.2.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
   intro g gIn
-  refine Nat.le_trans ?_ collected.2.1
+  refine Nat.le_trans ?_ (Nat.le_of_add_right_le collected.2.1)
   clear collected
   induction groups with
   | nil => cases gIn

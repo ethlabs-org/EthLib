@@ -1322,7 +1322,9 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     {singles : List SingleAttestationPq}
     {groups : List (AttestationData × List SingleAttestationPq)}
-    (collected : CollectedGroups config .bls state singles groups block.body.attestations.data)
+    -- An honest block carries no attester slashing, so the collector takes none.
+    (collected :
+      CollectedGroups config .bls state singles [] groups block.body.attestations.data)
     (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
     (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
@@ -1419,7 +1421,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
             domain := fun _ => by
               simp only [getDomain, kept.forkVersions, kept.genesisValidatorsRoot, Option.getD_some]
             keys := by unfold XmssKeysKept validatorKeyFields; rw [kept.validators] }
-      have collectedI : CollectedGroups config .bls input singles groups
+      have collectedI : CollectedGroups config .bls input singles [] groups
           block.body.attestations.data :=
         ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2
           fun g _ member group => group.transport (readsI g member)⟩

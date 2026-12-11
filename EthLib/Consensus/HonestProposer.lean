@@ -322,16 +322,32 @@ def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
           committees.contains index.val.toUInt64⟩ }
   else throw (.tooManyBits bits.size (maxAttesters preset fork))
 
+/-- From PQ: the signatures that attester slashings carry.
+
+Each attesting index of both attestations of a slashing has its own signature. -/
+def slashingSignatureCount (attesterSlashings : List (AttesterSlashing preset fork)) : Nat :=
+  (attesterSlashings.map fun slashing => slashing.attestation1.attestingIndices.data.size +
+    slashing.attestation2.attestingIndices.data.size).sum
+
 /-- PQ `compute_block_attestations`. The caller supplies includable singles in priority order.
 
-The signature limit here counts singles only; the block check also counts slashing evidence. -/
+It also takes the attester slashings of the block, whose signatures count toward the block's cap.
+
+It fails when those signatures alone exceed `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`. -/
 def computeBlockAttestations (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (singles : List SingleAttestationPq) :
+    (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
+    (attesterSlashings : List (AttesterSlashing preset .pq)) :
     Except ProposerError (Array (Attestation preset .pq)) := do
+  -- The signatures of the slashings; more of them than the cap of a block is an underflow.
+  let slashed := slashingSignatureCount attesterSlashings
+  if preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat < slashed then
+    throw (.arith (.underflow preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK slashed.toUInt64))
+  -- The signature budget of the attestations is the cap less the signatures of the slashings.
+  let signatureBudget := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat - slashed
   let mut groups : Array (Root × AttestationData × List SingleAttestationPq) := #[]
   let mut count := 0
   for s in singles do
-    if count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then break
+    if count == signatureBudget then break
     let epoch := computeEpochAtSlot preset s.data.slot
     if s.committeeIndex ≥ (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) then
       continue
