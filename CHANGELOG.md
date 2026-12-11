@@ -15,6 +15,7 @@ Not yet released.
   `Base.Json.Value.toModel` (new, same file as the first) reads a value of the reader as a value of the model.
   `Base.Json.exists_number_of_number_eq_some` (new, same file) shows that a number that the number reader returns is a number of the model, with the mantissa and the exponent that its digits write.
   `Base.Json.unescapes_iff_chars` (new, same file) shows that `Unescapes`, the relation of `string_eq_some_iff`, is the string rule of the model; `Base.Json.ws_iff` and `Base.Json.ws_takeWhile` (new, same file) relate the whitespace of the reader and of the model.
+  `Base.Json.expect_cases` and `Base.Json.expect_bind` (new, `Base/Proofs/Json/Text.lean`) state what reading one character gives: the character comes next exactly when it is read, and it is read before the rest of a reader that succeeds.
   No existing statement changes.
 
 - In Lean, `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) show that each peer's Noise XX transport succeeds after message 3 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
