@@ -5417,7 +5417,10 @@ private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, read, keep⟩ := keeps.2 i _ (Array.getElem?_eq_getElem inPre)
   rw [Array.getElem?_eq_getElem inMerged] at read
   obtain rfl := Option.some.inj read
-  obtain ⟨_, credentials, effective, _⟩ := upgradePqValidator_epochs (spec i inMerged inside)
+  obtain ⟨u, stepped, keys⟩ := spec i inMerged inside
+  obtain ⟨_, credentials, effective, _⟩ := upgradePqValidator_epochs stepped
+  rw [keys]
+  -- The keys are fields that the cap does not read.
   exact (mergeCap_capBound caps keep credentials effective).2
     (capped _ (Array.getElem_mem inPre))
 
@@ -5456,15 +5459,17 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   -- Each validator is the old one through the merge, then `upgradePqValidator`.
   have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :
       ∃ m w, post.validators.data[i]? = some w ∧
-        MergeCap (preset := preset) True (getCurrentEpoch pre) v m ∧ ∃ registered,
+        MergeCap (preset := preset) True (getCurrentEpoch pre) v m ∧ ∃ registered data u,
           upgradePqValidator (getCurrentEpoch pre)
-            config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w := by
+            config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok u ∧
+          w = upgradePqKeys data u := by
     obtain ⟨m, read, keep⟩ := keeps.2 i v before
     obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
     have inPost : i < post.validators.data.size := size ▸ inMerged
-    have stepped := spec i inMerged inPost
+    obtain ⟨u, stepped, keys⟩ := spec i inMerged inPost
     rw [readEq, mergedEpoch] at stepped
-    exact ⟨m, post.validators.data[i], Array.getElem?_eq_getElem inPost, keep, _, stepped⟩
+    exact ⟨m, post.validators.data[i], Array.getElem?_eq_getElem inPost, keep, _, _, u, stepped,
+      keys⟩
   -- An exit before the merge stays through it: a source had none.
   have kept {v m : Validator} (keep : MergeCap (preset := preset) True (getCurrentEpoch pre) v m)
       (exited : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -5497,20 +5502,21 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   · intro capped w member
     obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
     have insideOld : i < pre.validators.data.size := sizePre ▸ inside
-    obtain ⟨m, w', read, keep, _, stepped⟩ := each i _ (Array.getElem?_eq_getElem insideOld)
+    obtain ⟨m, w', read, keep, _, _, u, stepped, rfl⟩ :=
+      each i _ (Array.getElem?_eq_getElem insideOld)
     rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
-    subst read
+    rw [read]
     obtain ⟨_, credentials, effective, _⟩ := upgradePqValidator_epochs stepped
     exact (mergeCap_capBound caps keep credentials effective).2
       (capped _ (Array.getElem_mem insideOld))
   · intro i v found
-    obtain ⟨m, w, read, keep, _, stepped⟩ := each i v found
+    obtain ⟨m, w, read, keep, _, _, _, stepped, rfl⟩ := each i v found
     obtain ⟨_, credentials, effective, _⟩ := upgradePqValidator_epochs stepped
-    exact ⟨w, read, (mergeCap_capBound caps keep credentials effective).1⟩
+    exact ⟨_, read, (mergeCap_capBound caps keep credentials effective).1⟩
   · rw [getCurrentEpoch, getCurrentEpoch, slot]
     exact UInt64.le_refl _
   · intro _ i v w before after retiredExit flag withdrawn
-    obtain ⟨m, w', read, keep, _, stepped⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, u, stepped, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨exitSame, withdrawSame⟩ := kept keep (below retiredExit)
     obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
@@ -5518,7 +5524,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     exact ⟨slashed.trans (keep.1.trans flag), mRetired.1.trans exitSame,
       mRetired.2.trans withdrawSame⟩
   · intro i v w before after
-    obtain ⟨m, w', read, keep, _, stepped⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, u, stepped, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨slashed, _, _, _, lower, keptSlashed, _⟩ := upgradePqValidator_epochs stepped
     refine ⟨fun flag assigned => ?_, ?_⟩
@@ -5526,6 +5532,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
       have mFlag : m.slashed = true := keep.1.trans flag
       refine ⟨slashed.trans mFlag, ?_, (keptSlashed mFlag).trans withdrawSame⟩
       intro far
+      replace far : u.exitEpoch = FAR_FUTURE_EPOCH := far
       rw [far, exitSame] at lower
       exact assigned (UInt64.le_antisymm (by
         have bound := v.exitEpoch.toNat_lt
@@ -5538,7 +5545,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     have inside := (Array.getElem?_eq_some_iff.mp after).1
     omega
   · intro i v w before after assigned
-    obtain ⟨m, w', read, keep, _, stepped⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, u, stepped, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨exitSame, -⟩ := kept keep assigned
     obtain ⟨_, credentials, _, exit, _⟩ := upgradePqValidator_epochs stepped
@@ -5547,13 +5554,15 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
       · exact .inl (same.trans exitSame)
       · exact .inr ⟨Nat.le_refl _, lowered.trans due⟩
     · rw [← keep.2.1]
-      simpa only [hasCompoundingWithdrawalCredential, credentials] using compound
+      simpa only [hasCompoundingWithdrawalCredential, upgradePqKeys_withdrawalCredentials,
+        credentials] using compound
   · intro i v w before after assigned
-    obtain ⟨m, w', read, keep, _, stepped⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, u, stepped, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨exitSame, -⟩ := kept keep assigned
     obtain ⟨_, _, _, _, lower, _⟩ := upgradePqValidator_epochs stepped
     intro far
+    replace far : u.exitEpoch = FAR_FUTURE_EPOCH := far
     rw [far, exitSame] at lower
     exact assigned (UInt64.le_antisymm (by
       have bound := v.exitEpoch.toNat_lt
@@ -6036,7 +6045,7 @@ private theorem CapStep.run_of {g s t : ForkedBeaconState preset}
           finiteBefore capped
           valid.balancesMatch
           (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-            (shared.append pre).chainSteps).2
+            (shared.append pre).chainSteps (Nat.lt_trans early (by decide))).2
           (fun altair => ((shared.append pre).syncCommittee_activation_assigned genesis altair).1)
           held
       | slot ok =>
@@ -6103,7 +6112,7 @@ private theorem run_scheduled_walk {g x : ForkedBeaconState preset}
           capped valid.balancesMatch
           (by obtain ⟨_, _, _, _, initialized⟩ := genesis
               exact (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-                pre.chainSteps).2)
+                pre.chainSteps (Nat.lt_trans before (by decide))).2)
           (fun altair => (pre.syncCommittee_activation_bounded genesis altair).1)
           (held finiteA)
       | slot ok =>
@@ -6489,7 +6498,7 @@ theorem preKeyCharge_run {g x u : ForkedBeaconState preset}
           have charge := (CapStepR.block caps ok).2.2.2.1 previous.1 earlyA
             (first.proposers earlyA initialProposers) valid.balancesMatch
             (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-              reachable.chainSteps).2
+              reachable.chainSteps (Nat.lt_trans earlyA (by decide))).2
             (fun altair => (reachable.syncCommittee_activation_assigned
               ⟨_, _, _, phase0, initialized⟩ altair).1) candidate
           have summed := Finset.sum_le_sum (s := Finset.range after.validators.data.size)
@@ -6923,10 +6932,10 @@ private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
   · obtain ⟨m, read, keep⟩ := keeps.2 i v before
     obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
     have inside : i < post.validators.data.size := size ▸ inMerged
-    have stepped := spec i inMerged inside
+    obtain ⟨u, stepped, keys⟩ := spec i inMerged inside
     rw [readEq, mergedEpoch] at stepped
-    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at after
-    rw [after] at stepped
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq, keys] at after
+    subst after
     obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
     -- Through the merge the two epochs stay, or become the current epoch.
     have bounds : m.exitEpoch ≤ getCurrentEpoch pre ∧

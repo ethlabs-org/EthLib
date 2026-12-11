@@ -65,7 +65,7 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
     (ok : upgradeToPq config pre = .ok post) : CapsRise pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   -- The upgrade restarts the queues at an exit epoch after the upgrade epoch, so that is not FAR.
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
@@ -78,9 +78,11 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := spec i inMerged inPost
+  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨_, credentials, effective, _, lower, _⟩ := upgradePqValidator_epochs stepped
+  simp only [upgradePqKeys_withdrawalCredentials, upgradePqKeys_effectiveBalance,
+    upgradePqKeys_exitEpoch] at credentials effective lower
   refine ⟨_, Array.getElem?_eq_getElem inPost,
     (mergeCap_capBound caps keep credentials effective).1, fun assigned => ⟨?_, ?_⟩⟩
   · -- The merge keeps the exit or sets the upgrade epoch, and the upgrade only lowers it.

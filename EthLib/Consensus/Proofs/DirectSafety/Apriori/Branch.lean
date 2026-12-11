@@ -1397,6 +1397,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
       (Nat.lt_trans zEarly (by decide)) (Nat.lt_trans wEarly (by decide))
   have unique : PubkeysDistinct run.epoched := by
     have distinct := (shared.snoc (.slot boundary)).pubkeysDistinct genesis
+      (Nat.lt_trans wEarly (by decide))
     unfold PubkeysDistinct validatorKeys at distinct ⊢
     rwa [registry] at distinct
   have weights : ∀ i, effectiveAt w i = effectiveAt ⟨z.fork, run.epoched⟩ i := fun i => by

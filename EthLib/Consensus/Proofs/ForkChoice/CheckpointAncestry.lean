@@ -363,7 +363,11 @@ The store imported each block with the signature checks of a run from a genesis 
 
 No upgrade is due at a held slot, so the chain of a held state extends that run to the state.
 
-Such a run never gives one key to two validators. -/
+Such a run gives one key to two validators only through a collision of legacy keys at the
+upgrade to PQ.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
@@ -375,6 +379,7 @@ theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Confi
       store.blockStates[root]? = some state →
       state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (pre : Run config checks g ⟨fork, anchorState⟩) (genesis : Genesis config checks g)
+    (keys : NoLegacyKeyCollision pre)
     {root : Root} {state : BeaconState preset fork}
     (held : store.blockStates[root]? = some state) :
     PubkeysDistinct state := by
@@ -382,7 +387,8 @@ theorem Store.ForwardReachableWith.pubkeysDistinct_of_blockState {config : Confi
   obtain ⟨tail, -⟩ := reachable.exists_run_of_blockState
     (reachable.linked_of_unknown anchorSlot unknownParent) forward.blockStatesFromParents early
     pre held
-  exact (pre.append tail).pubkeysDistinct genesis
+  exact (pre.append tail).pubkeysDistinct_of_keys genesis
+    (keys.append tail (PqUncrossed.refl _))
 
 /-- An index outside the registry has no key and contributes no balance. -/
 private theorem stake_keysAt_eq {fork : Fork} {state : BeaconState preset fork}
@@ -438,7 +444,10 @@ theorem stake_justificationKeys_eq {fork : Fork} {state : BeaconState preset for
         (justificationVoters state (getCurrentEpoch state)).toFinset :=
   stake_keysAt_eq _ unique
 
-/-- The active indices of a state counted at an epoch boundary carry enough stake. -/
+/-- The active indices of a state counted at an epoch boundary carry enough stake.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
@@ -450,6 +459,7 @@ theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
       store.blockStates[root]? = some state →
       state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (enough : ∀ (root : Root) (state : BeaconState preset fork),
       store.blockStates[root]? = some state →
       ∀ tail : Run config checks ⟨fork, anchorState⟩ ⟨fork, state⟩,
@@ -546,7 +556,7 @@ theorem Store.ForwardReachableWith.countedRun_enoughStake {config : Config}
   -- The keys of a run from a genesis built from deposits are distinct.
   --
   -- With distinct keys, the stake of the active keys is that of the active indices.
-  have unique := call.pubkeysDistinct genesis
+  have unique := call.pubkeysDistinct_of_keys genesis (keys.append tail (PqUncrossed.refl _))
   rwa [stake_justificationKeys_eq unique] at floor
 
 /-- After the anchor epoch, a store checkpoint is a field of a terminal view of a held state.
@@ -607,7 +617,10 @@ private theorem Store.Reachable.terminalView_of_after {config : Config}
 
 /-- After the anchor epoch, one store's finalized checkpoint is on a given justified chain.
 
-Otherwise two runs bound the accountable stake, or show hash evidence. -/
+Otherwise two runs bound the accountable stake, or show hash evidence.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -617,6 +630,7 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {confi
     (parameters : DirectSafety.Parameters preset)
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (unknownEarlier : earlier.blocks[anchorBlock.parentRoot]? = none)
     (importedEarlier : earlier.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
@@ -730,9 +744,9 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {confi
       rw [← fieldA]
       simpa only [DirectSafety.Conflict, UInt64.min_def, ite_eq_left ordered] using paths
     exact .inr ⟨stateA, left, va, ⟨rootA, heldA⟩, fieldA.symm,
-      DirectSafety.accountable_safety_justified_terminal pre left right va vb parameters genesis j
-        (enough (.inl heldA) left) (enough (.inr heldB) right) terminalA terminalB (.inr fieldB)
-        (fieldA ▸ ordered) conflict⟩
+      DirectSafety.accountable_safety_justified_terminal pre left right va vb parameters genesis
+        (PqUncrossed.refl _) (PqUncrossed.refl _) keys j (enough (.inl heldA) left)
+        (enough (.inr heldB) right) terminalA terminalB (.inr fieldB) (fieldA ▸ ordered) conflict⟩
 
 
 /-- One store's finalized checkpoint is early, or on the justified chain of another store.
@@ -741,7 +755,10 @@ The justified checkpoint is the realized or the unrealized one.
 
 Otherwise runs to held states of the two stores bound accountable stake, or show hash evidence.
 
-The bound's drift counts from the anchor, up to one epoch past the justified epoch. -/
+The bound's drift counts from the anchor, up to one epoch past the justified epoch.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 private theorem Store.Reachable.finalized_ancestor_or_accountable_between {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -752,6 +769,7 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_between {confi
     (parameters : DirectSafety.Parameters preset)
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (unknownParent : store.blocks[anchorBlock.parentRoot]? = none)
     (unknownEarlier : earlier.blocks[anchorBlock.parentRoot]? = none)
@@ -805,7 +823,7 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_between {confi
       (fun _ _ held => heldEnough (.inr held)) (·.currentJustifiedCheckpoint) _ afterJ
       (.inl ⟨rfl, selected⟩)
   rcases reachable.finalized_ancestor_or_accountable_of_view reachableEarlier parameters genesis
-      pre anchorSlot unknownEarlier importedEarlier earlyEarlier afterF ordered
+      pre keys anchorSlot unknownEarlier importedEarlier earlyEarlier afterF ordered
       heldB fieldB selectedB terminalB pathB enough (fun _ _ held => heldEnough (.inl held)) with
     read | ⟨stateA, left, va, heldA, fieldA, bound⟩
   · exact .inr (.inl read)
@@ -814,7 +832,10 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_between {confi
 
 /-- The finalized checkpoint of a store is early, or on the chain of its justified checkpoint.
 
-Otherwise two runs to held states bound the accountable stake, or show hash evidence. -/
+Otherwise two runs to held states bound the accountable stake, or show hash evidence.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -826,6 +847,7 @@ theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
     -- We assume a run from a genesis built from deposits to the anchor state.
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     -- The anchor block is at or before the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store does not hold the parent of the anchor.
@@ -887,7 +909,7 @@ theorem Store.Reachable.finalized_ancestor_or_accountable {config : Config}
       DirectSafety.AccountableOrHashEvidence pre left right
         store.justifiedCheckpoint.epoch.toNat := by
   exact reachable.finalized_ancestor_or_accountable_between reachable parameters genesis pre
-    anchorSlot unknownParent unknownParent imported imported early early (.inl rfl)
+    keys anchorSlot unknownParent unknownParent imported imported early early (.inl rfl)
     (Store.Reachable.ordered (DirectSafety.run_justified_separated pre genesis).1 reachable).1.1
     (fun _ _ held => enough (held.elim id id))
     (fun _ _ held => heldEnough (held.elim id id))
@@ -952,7 +974,10 @@ theorem Store.Reachable.getCheckpointBlock_anchor {config : Config}
 
 /-- One store's finalized checkpoint is on the justified chain of a held state of another store.
 
-Otherwise runs to held states of the two stores give accountable stake or hash evidence. -/
+Otherwise runs to held states of the two stores give accountable stake or hash evidence.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 private theorem Store.Reachable.held_finalized_read_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -962,6 +987,7 @@ private theorem Store.Reachable.held_finalized_read_or_accountable {config : Con
     (parameters : DirectSafety.Parameters preset)
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1038,7 +1064,7 @@ private theorem Store.Reachable.held_finalized_read_or_accountable {config : Con
       (reachable.linked_of_unknown (UInt64.le_of_eq anchorSlot) unknownParent) imported early pre
       held
     rcases reachable.finalized_ancestor_or_accountable_of_view reachableEarlier parameters genesis
-        pre (UInt64.le_of_eq anchorSlot) unknownEarlier importedEarlier earlyEarlier
+        pre keys (UInt64.le_of_eq anchorSlot) unknownEarlier importedEarlier earlyEarlier
         (UInt64.not_le.mp atAnchor) ordered (vb := .realized) held rfl (.inl rfl) trivial path
         enough (fun _ _ found => heldEnough (.inl found)) with
       ⟨-, read⟩ | ⟨stateA, left, va, heldA, fieldA, bound⟩
@@ -1052,7 +1078,10 @@ The justified checkpoint is the realized or the unrealized one.
 
 Both stores start at the same epoch-boundary anchor with a nonzero state root.
 
-The evidence is accountable stake relative to the anchor, or hash evidence of the two runs. -/
+The evidence is accountable stake relative to the anchor, or hash evidence of the two runs.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -1063,6 +1092,7 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
     (parameters : DirectSafety.Parameters preset)
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1103,7 +1133,7 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
       DirectSafety.AccountableOrHashEvidence pre left right
         j.epoch.toNat := by
   rcases reachable.finalized_ancestor_or_accountable_between reachableEarlier parameters genesis
-      pre (UInt64.le_of_eq anchorSlot) unknownParent unknownEarlier imported importedEarlier
+      pre keys (UInt64.le_of_eq anchorSlot) unknownParent unknownEarlier imported importedEarlier
       early earlyEarlier selected ordered enough heldEnough with atAnchor | ⟨-, read⟩ | evidence
   · have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
     have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by have := parameters.slots; omega
@@ -1132,7 +1162,10 @@ theorem Store.Reachable.finalized_prefix_or_accountable {config : Config}
 
 Each checkpoint is the justified or unrealized justified checkpoint of its store.
 
-The evidence is runs to held states that bound accountable stake, or hash evidence. -/
+The evidence is runs to held states that bound accountable stake, or hash evidence.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -1142,6 +1175,7 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     (parameters : DirectSafety.Parameters preset)
     (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
     (unknownParent : store.blocks[anchorBlock.parentRoot]? = none)
@@ -1232,7 +1266,8 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     rw [getCurrentEpoch_toNat] at epochLt
     exact Nat.le_of_lt ((Nat.div_lt_iff_lt_mul positive).mp epochLt)
   rcases DirectSafety.accountable_justified_unique_terminal pre left right va vb parameters
-      genesis first second (enough (.inl heldA) left) (enough (.inr heldB) right) terminalA
+      genesis (PqUncrossed.refl _) (PqUncrossed.refl _) keys first second
+      (enough (.inl heldA) left) (enough (.inr heldB) right) terminalA
       terminalB (.inr fieldA) (.inr fieldB) epoch starts with
     same | bound
   · exact .inl same
@@ -1332,7 +1367,10 @@ private theorem Execution.held_floors {ν κ : Type*} [DecidableEq ν]
 
 /-- One honest node's finalized checkpoint is on another's justified chain, or there is evidence.
 
-That chain is of the realized or the unrealized justified checkpoint. -/
+That chain is of the realized or the unrealized justified checkpoint.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1344,6 +1382,7 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1411,7 +1450,7 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
   obtain ⟨calls, terminal⟩ := e.held_floors enough heldEnough honestA honestB timeA timeB
     inHorizon
   rcases (forward j b honestB).reachable.finalized_prefix_or_accountable
-      (forward i a honestA).reachable parameters genesis pre anchorSlot boundary nonzero
+      (forward i a honestA).reachable parameters genesis pre keys anchorSlot boundary nonzero
       (unknown b honestB j timeB) (unknown a honestA i timeA)
       (forward j b honestB).blockStatesFromParents (forward i a honestA).blockStatesFromParents
       (early b honestB j timeB) (early a honestA i timeA) selected ordered calls terminal with
@@ -1422,7 +1461,10 @@ theorem Execution.finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
 
 /-- The earlier finalized checkpoint is on the later justified chain at every honest node.
 
-Otherwise a bounded pair of events gives accountable stake or hash evidence from held states. -/
+Otherwise a bounded pair of events gives accountable stake or hash evidence from held states.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1434,6 +1476,7 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1502,14 +1545,17 @@ theorem Execution.finalized_prefix_or_accountable {ν κ : Type*} [DecidableEq �
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have ordered := UInt64.le_trans (e.checkpointsAdvance_of_le w later).2.epoch_le
     (forward.reachable.finalized_le_justified sound)
-  rcases e.finalized_read_or_accountable anchored start parameters genesis pre anchorSlot boundary
-      nonzero unknown early enough heldEnough honest honest earlyTime inTime (.inl rfl)
+  rcases e.finalized_read_or_accountable anchored start parameters genesis pre keys anchorSlot
+      boundary nonzero unknown early enough heldEnough honest honest earlyTime inTime (.inl rfl)
       (bounded w honest k inTime) ordered with
     read | ⟨-, -, evidence⟩
   · exact absurd read failed
   · exact .inr ⟨w, honest, i, k, later, inTime, ordered, failed, evidence⟩
 
-/-- Justified checkpoints of one epoch agree at honest nodes, or two held states give evidence. -/
+/-- Justified checkpoints of one epoch agree at honest nodes, or two held states give evidence.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1521,6 +1567,7 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
     (unknown : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
@@ -1574,7 +1621,7 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
   obtain ⟨calls, terminal⟩ := e.held_floors enough heldEnough honestA honestB timeA timeB
     inHorizon
   exact (forward i a honestA).reachable.justified_eq_or_accountable
-    (forward j b honestB).reachable parameters genesis pre anchorSlot nonzero
+    (forward j b honestB).reachable parameters genesis pre keys anchorSlot nonzero
     (unknown a honestA i timeA) (unknown b honestB j timeB)
     (forward i a honestA).blockStatesFromParents (forward j b honestB).blockStatesFromParents
     (early a honestA i timeA) (early b honestB j timeB) selectedFirst selectedSecond epoch
@@ -1582,7 +1629,10 @@ theorem Execution.justified_eq_or_accountable {ν κ : Type*} [DecidableEq ν]
 
 /-- One honest node's finalized checkpoint is on the justified chain of another's held state.
 
-Otherwise runs from the anchor to held states of the two stores give evidence. -/
+Otherwise runs from the anchor to held states of the two stores give evidence.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableEq ν]
     {config : Config} {checks : SignatureChecks} {sources : BlockSources preset fork}
     {signed : Message preset fork → Set (ν × κ)}
@@ -1594,6 +1644,7 @@ theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableE
     (start : ∀ w ∈ J, e.start w = anchor)
     (parameters : DirectSafety.Parameters preset) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
     (boundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
     (nonzero : anchorBlock.stateRoot ≠ Vector.replicate 32 0)
@@ -1655,7 +1706,7 @@ theorem Execution.held_finalized_read_or_accountable {ν κ : Type*} [DecidableE
   obtain ⟨calls, terminal⟩ := e.held_floors enough heldEnough honestA honestB timeA timeB
     inHorizon
   exact (forward j b honestB).reachable.held_finalized_read_or_accountable
-    (forward i a honestA).reachable parameters genesis pre anchorSlot boundary nonzero
+    (forward i a honestA).reachable parameters genesis pre keys anchorSlot boundary nonzero
     (unknown b honestB j timeB) (unknown a honestA i timeA)
     (forward j b honestB).blockStatesFromParents (forward i a honestA).blockStatesFromParents
     (early b honestB j timeB) (early a honestA i timeA) held after ordered calls terminal

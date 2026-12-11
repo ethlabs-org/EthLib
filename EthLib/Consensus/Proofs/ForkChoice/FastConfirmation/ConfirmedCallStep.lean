@@ -831,10 +831,14 @@ A call keeps the call invariant, given the invariant at every earlier call.
 
 /-- One call of one honest validator keeps the call invariant, given it at every earlier call.
 
-The alternatives are an honest-store collision and four kinds of accountable-safety evidence. -/
+The alternatives are an honest-store collision and four kinds of accountable-safety evidence.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : ℕ}
     {anchor : Store preset fork} {limit : ℕ} {horizon anchorEpoch : Epoch}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     -- The execution verifies signatures with BLS, as the pulled-up head state of the rule does.
     (bls : checks = .bls)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
@@ -1014,7 +1018,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   · exact .inr bad
   have inputs := walk_inputs ctx calls nBound (fun pq => absurd pq (Nat.not_le_of_lt early)) headOk
     slotOk selects checked sourceOk walked confirmedAll obligations startInv
-  rcases walk_holds ctx calls nBound headOk slotOk selects checked sourceOk walked
+  rcases walk_holds ctx keys calls nBound headOk slotOk selects checked sourceOk walked
       confirmedAll obligations with holds | bad
   swap
   · exact .inr bad
@@ -1199,8 +1203,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded enough
-    terminal
+    anchorZero slots parameters ringWindow delay genesis pre (.of_lt_pq pre early) roots absent
+    heldEarly bounded enough terminal
     afterAnchor byzantine
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
@@ -1230,7 +1234,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   -- The call invariant holds at every call by the limit, by strong induction on the index.
   induction i using Nat.strong_induction_on generalizing n fcr after with
   | _ i earlier =>
-    rcases e.callInvariant_step pre bls anchorGenesis sync slots minLookahead exitWindow ring
+    rcases e.callInvariant_step pre (.of_lt_pq pre early) bls anchorGenesis sync slots minLookahead
+      exitWindow ring
       room weights supply ringWindow windowsRead callerWindows voterTotals counts
       admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling

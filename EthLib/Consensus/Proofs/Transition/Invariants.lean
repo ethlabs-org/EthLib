@@ -171,11 +171,15 @@ structure Frame (state after : BeaconState preset fork) : Prop where
   partialWithdrawalsInside : PartialWithdrawalsInside state → PartialWithdrawalsInside after
   -- When each position of the registry fits a 64-bit index before it, each does after it.
   registryIndexable : state.RegistryIndexable → after.RegistryIndexable
+  -- The key fields of the validators before it are a prefix of those after it.
+  --
+  -- From PQ these are the XMSS key and VRF root as well as the 48-byte key.
+  keyFieldsPrefix : validatorKeyFields state <+: validatorKeyFields after
 
 theorem Frame.refl (state : BeaconState preset fork) : Frame state state :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, List.prefix_refl _, id,
     fun _ _ _ old found => by cases old.symm.trans found; exact id, id, id,
-    fun _ => id, id, id, id, id⟩
+    fun _ => id, id, id, id, id, List.prefix_refl _⟩
 
 theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame first second)
     (two : Frame second third) : Frame first third := by
@@ -192,7 +196,8 @@ theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame 
     two.sweepStartInside ∘ one.sweepStartInside,
     two.builderSweepStartInside ∘ one.builderSweepStartInside,
     two.partialWithdrawalsInside ∘ one.partialWithdrawalsInside,
-    two.registryIndexable ∘ one.registryIndexable⟩
+    two.registryIndexable ∘ one.registryIndexable,
+    one.keyFieldsPrefix.trans two.keyFieldsPrefix⟩
   -- The registry never shrinks, so a position before both steps is a position between them.
   intro position old validator before after slashed
   have inside := (Array.getElem?_eq_some_iff.mp before).1
@@ -234,7 +239,8 @@ theorem Frame.of_registry (sizes : SameSizes state after)
     fun ordered => by rw [ExitsOrdered, validators]; exact ordered,
     fun _ holds => by rw [EffectiveBalancesAligned, validators]; exact holds, sweepStartInside,
     builderSweepStartInside, partialWithdrawalsInside,
-    fun indexable => by unfold BeaconState.RegistryIndexable; rw [validators]; exact indexable⟩
+    fun indexable => by unfold BeaconState.RegistryIndexable; rw [validators]; exact indexable,
+    by rw [validatorKeyFields, validatorKeyFields, validators]; exact List.prefix_refl _⟩
 
 /-- A step that keeps the slot, the checkpoints, the justification bits and the registry.
 
@@ -487,6 +493,23 @@ theorem validatorKeys_setValidatorAt {position : Nat} {validator old : Validator
   rw [← atKey]
   exact List.set_getElem_self _
 
+/-- A write of a validator that keeps the key fields at its position keeps those of the registry. -/
+theorem validatorKeyFields_setValidatorAt {position : Nat} {validator old : Validator}
+    (set : state.setValidatorAt position validator = .ok after)
+    (found : getValidatorAt state position = .ok old) (key : validator.keyFields = old.keyFields) :
+    validatorKeyFields after = validatorKeyFields state := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  have oldEq : state.validators.data[position] = old := by
+    simpa [getValidatorAt, inside] using found
+  simp only [validatorKeyFields, BeaconState.putValidator, RootedForkList.data_set,
+    Array.toList_set, List.map_set]
+  rw [key, ← oldEq]
+  have atKey :
+      (state.validators.data.toList.map (·.keyFields))[position]'(by simpa using inside) =
+        state.validators.data[position].keyFields := by simp
+  rw [← atKey]
+  exact List.set_getElem_self _
+
 /-- A write of a validator that keeps the key at its index keeps the keys of the registry. -/
 theorem validatorKeys_setValidator {index : ValidatorIndex} {validator old : Validator}
     (set : state.setValidator index validator = .ok after)
@@ -499,8 +522,8 @@ theorem validatorKeys_setValidator {index : ValidatorIndex} {validator old : Val
 theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validator}
     (set : state.setValidatorAt position validator = .ok after)
     (found : getValidatorAt state position = .ok old)
-    -- The new one must keep the public key of the old one.
-    (key : validator.pubkey = old.pubkey)
+    -- The new one must keep the key fields of the old one.
+    (key : validator.keyFields = old.keyFields)
     -- It must be slashed when the old one is.
     (slashed : old.slashed = true → validator.slashed = true)
     -- It must exit no later than it withdraws.
@@ -511,7 +534,8 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     MutatorFrame state after := by
-  have keys := validatorKeys_setValidatorAt set found key
+  have keys := validatorKeys_setValidatorAt set found (congrArg Prod.fst key)
+  have fields := validatorKeyFields_setValidatorAt set found key
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   have sizes := sameSizes_putValidator state inside validator
   have oldEq : state.validators.data[position] = old := by
@@ -523,7 +547,8 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     fun maxAligned holds =>
       effectiveBalancesAligned_setValidatorAt holds (whole maxAligned holds) set,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
-    .of_kept (Nat.le_of_eq sizes.1.symm) rfl, Nat.le_trans (Nat.le_of_eq sizes.1)⟩,
+    .of_kept (Nat.le_of_eq sizes.1.symm) rfl, Nat.le_trans (Nat.le_of_eq sizes.1),
+    by rw [fields]; exact List.prefix_refl _⟩,
     rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
   -- Only the written position changes, and the new validator there is slashed if the old one was.
   intro i previous next before after marked
@@ -542,8 +567,8 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
 theorem frame_setValidator_of_whole {index : ValidatorIndex} {validator old : Validator}
     (set : state.setValidator index validator = .ok after)
     (found : getValidator state index = .ok old)
-    -- The new one must keep the public key of the old one.
-    (key : validator.pubkey = old.pubkey)
+    -- The new one must keep the key fields of the old one.
+    (key : validator.keyFields = old.keyFields)
     -- It must be slashed when the old one is.
     (slashed : old.slashed = true → validator.slashed = true)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
@@ -558,7 +583,7 @@ theorem frame_setValidator_of_whole {index : ValidatorIndex} {validator old : Va
 
 /-- Replacing a validator by one with the same effective balance forms a mutator frame.
 
-The new one must keep the public key of the old one.
+The new one must keep the key fields of the old one.
 
 It must be slashed when the old one is.
 
@@ -566,7 +591,7 @@ It must exit no later than it withdraws. -/
 theorem frame_setValidator {index : ValidatorIndex} {validator old : Validator}
     (set : state.setValidator index validator = .ok after)
     (found : getValidator state index = .ok old)
-    (key : validator.pubkey = old.pubkey)
+    (key : validator.keyFields = old.keyFields)
     (slashed : old.slashed = true → validator.slashed = true)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) :
@@ -777,6 +802,10 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
   have kept : validatorKeys state <+: validatorKeys after := by
     rw [keys]
     exact List.prefix_append _ _
+  have fields : validatorKeyFields state <+: validatorKeyFields after := by
+    simp only [validatorKeyFields, addValidatorToRegistry_validators_eq_push computed,
+      Array.toList_push, List.map_append]
+    exact List.prefix_append _ _
   -- Distinct keys stay distinct.
   have distinct : PubkeysDistinct state → PubkeysDistinct after := by
     unfold PubkeysDistinct
@@ -824,7 +853,7 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
     -- The new validator gets a zero byte of flags at the registry size, and each other byte stays.
     refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, grows, kept, distinct, slashed, balances,
       exits, aligned, .of_kept grows rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
-      .of_kept grows rfl, indexable⟩, rfl, rfl, rfl, rfl⟩,
+      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl⟩,
       fun _ position flags => ⟨fun found => ?_, fun found => ?_⟩⟩
     · rw [setOrAppendList_getElem? previousOk] at found
       split at found
@@ -840,7 +869,7 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
   · cases computed
     exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, grows, kept, distinct, slashed, balances,
       exits, aligned, .of_kept grows rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
-      .of_kept grows rfl, indexable⟩, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
+      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
   · cases computed
 
 /-- The base laws that carry a reflexive, transitive relation through most steps of an epoch.
@@ -860,8 +889,8 @@ structure EpochCoreLaws (R : BeaconState preset fork → BeaconState preset fork
     {validator old : Validator},
     state.setValidatorAt position validator = .ok after →
     getValidatorAt state position = .ok old →
-    -- It keeps the public key of the old validator.
-    validator.pubkey = old.pubkey →
+    -- It keeps the key fields of the old validator: its key, and from PQ its XMSS key and VRF root.
+    validator.keyFields = old.keyFields →
     -- It keeps the slashed flag of the old validator.
     validator.slashed = old.slashed →
     -- Its exit comes no later than its withdrawal, when the exits of the state are ordered.
@@ -1072,10 +1101,10 @@ theorem foldlM {α ε : Type} {step : BeaconState preset fork → α → Except 
 theorem setValidator {index : ValidatorIndex} {validator old : Validator}
     (set : state.setValidator index validator = .ok after)
     (found : getValidator state index = .ok old)
-    -- It keeps the public key of the old validator.
+    -- It keeps the key fields of the old validator.
     --
     -- It keeps the slashed flag of the old validator.
-    (key : validator.pubkey = old.pubkey) (flag : validator.slashed = old.slashed)
+    (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     -- Its exit comes no later than its withdrawal, when the exits of the state are ordered.
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     -- Its effective balance is a whole number of increments, when the preset and state are aligned.
@@ -1086,13 +1115,13 @@ theorem setValidator {index : ValidatorIndex} {validator old : Validator}
 
 /-- A validator write that keeps the effective balance follows the relation.
 
-It must also keep the public key and the slashed flag.
+It must also keep the key fields and the slashed flag.
 
 It must exit no later than it withdraws, when the exits of the state are ordered. -/
 theorem setValidator_of_sameBalance {index : ValidatorIndex} {validator old : Validator}
     (set : state.setValidator index validator = .ok after)
     (found : getValidator state index = .ok old)
-    (key : validator.pubkey = old.pubkey) (flag : validator.slashed = old.slashed)
+    (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) : R state after :=
   laws.setValidator set found key flag le fun _ holds => by
@@ -1101,13 +1130,13 @@ theorem setValidator_of_sameBalance {index : ValidatorIndex} {validator old : Va
 
 /-- A validator write at a plain position follows the relation when it keeps the balance.
 
-It must keep the public key and the slashed flag of the old validator.
+It must keep the key fields and the slashed flag of the old validator.
 
 Its exit must come no later than its withdrawal, when the exits of the state are ordered. -/
 theorem setValidatorAt_of_sameBalance {position : Nat} {validator old : Validator}
     (set : state.setValidatorAt position validator = .ok after)
     (found : getValidatorAt state position = .ok old)
-    (key : validator.pubkey = old.pubkey) (flag : validator.slashed = old.slashed)
+    (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) : R state after :=
   laws.setValidatorAt set found key flag le fun _ holds => by
@@ -1125,8 +1154,8 @@ theorem processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
   obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
   have found := run.validatorOk
   have set := run.nextOk
-  exact laws.setValidator_of_sameBalance set found rfl rfl fun ordered =>
-    ordered run.validator (mem_of_getValidator found)
+  exact laws.setValidator_of_sameBalance set found (by simp only [Validator.keyFields]) rfl
+    fun ordered => ordered run.validator (mem_of_getValidator found)
 
 theorem applySyncReward {reward proposerReward : Gwei}
     {proposer : Except AccessorError ValidatorIndex} {member : ValidatorIndex × Bool}
@@ -2584,9 +2613,9 @@ private theorem queueForActivation_effectiveBalance {validator queued : Validato
   rcases queueForActivation_cases computed with rfl | ⟨_, rfl⟩ <;> rfl
 
 /-- Joining the activation queue keeps the public key. -/
-private theorem queueForActivation_pubkey {validator queued : Validator}
+private theorem queueForActivation_keyFields {validator queued : Validator}
     (computed : queueForActivation state validator = .ok queued) :
-    queued.pubkey = validator.pubkey := by
+    queued.keyFields = validator.keyFields := by
   rcases queueForActivation_cases computed with rfl | ⟨_, rfl⟩ <;> rfl
 
 namespace EpochCoreLaws
@@ -2636,7 +2665,7 @@ theorem updateRegistryEntry {index : Nat}
   have flag : queued.slashed = validator.slashed := by
     rcases queueForActivation_cases queuedOk with rfl | ⟨_, rfl⟩ <;> rfl
   have set : R state marked := laws.setValidatorAt_of_sameBalance markedOk found
-    (queueForActivation_pubkey queuedOk) flag fun ordered => by
+    (queueForActivation_keyFields queuedOk) flag fun ordered => by
       rw [exitSame, withdrawableSame]
       exact ordered validator (mem_of_getValidatorAt found)
     (balance := queueForActivation_effectiveBalance queuedOk)

@@ -1009,15 +1009,14 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
   obtain ⟨u, role, keys⟩ := each p hi ho
   have eqw := upgradePqValidator_eq role
   rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi, keys]
-  simp only [Option.map_some, Option.getD_some, upgradePqKeys_activationEpoch,
-    upgradePqKeys_exitEpoch]
+  simp only [Option.map_some, Option.getD_some]
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, Bool.not_eq_true']
   rw [active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega),
     active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega), eqw]
   split
   · exact Iff.rfl
-  · simp only [min_toNat]
+  · simp only [upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch, min_toNat]
     omega
 
 /-- The merge before the upgrade to PQ keeps each departure before the current epoch.

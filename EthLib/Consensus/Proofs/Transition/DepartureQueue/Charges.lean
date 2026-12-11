@@ -93,7 +93,7 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
     ExitsAssigned pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
     obtain ⟨_, _, first, -⟩ := upgradeToPq_departureQueues ok
@@ -105,9 +105,10 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := spec i inMerged inPost
+  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, -, lower, -⟩ := Internal.upgradePqValidator_epochs stepped
+  rw [upgradePqKeys_exitEpoch] at lower
   refine ⟨_, Array.getElem?_eq_getElem inPost, fun far => ?_⟩
   have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
@@ -604,7 +605,7 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   have assignedAll := exitsAssigned_upgradeToPq ok
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
@@ -614,9 +615,10 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, mRead, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp mRead
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := spec i inMerged inPost
+  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, upgraded, -⟩ := Internal.upgradePqValidator_epochs stepped
+  rw [upgradePqKeys_exitEpoch] at upgraded
   obtain rfl : post.validators.data[i] = w :=
     Option.some.inj ((Array.getElem?_eq_getElem inPost).symm.trans read)
   have exit : post.validators.data[i].exitEpoch = v.exitEpoch ∨

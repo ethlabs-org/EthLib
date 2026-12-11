@@ -44,6 +44,23 @@ def BalancesMatch (state : BeaconState preset fork) : Prop :=
 def validatorKeys (state : BeaconState preset fork) : List BLSPubkey :=
   state.validators.data.toList.map (·.pubkey)
 
+/-- The fields that name a validator: its 48-byte key and, from PQ, its XMSS key and VRF root.
+
+From PQ the keys live in the record, so a step that keeps a validator keeps all three. -/
+def _root_.EthLib.Consensus.Validator.keyFields (v : Validator) :
+    BLSPubkey × Vector UInt8 36 × Vector UInt8 36 :=
+  (v.pubkey, v.xmssPubkey, v.vrfRoot)
+
+/-- The key fields of the validators, in the order of the registry. -/
+def validatorKeyFields (state : BeaconState preset fork) :
+    List (BLSPubkey × Vector UInt8 36 × Vector UInt8 36) :=
+  state.validators.data.toList.map (·.keyFields)
+
+/-- The public keys are the first of the key fields. -/
+theorem validatorKeys_eq_map_keyFields (state : BeaconState preset fork) :
+    validatorKeys state = (validatorKeyFields state).map (·.1) := by
+  simp [validatorKeys, validatorKeyFields, Validator.keyFields, Function.comp_def]
+
 /-- When the old keys are a prefix of the new ones and the size stays, the keys stay the same. -/
 theorem validatorKeys_eq_of_prefix_size {post : Fork} {state : BeaconState preset fork}
     {after : BeaconState preset post} (pref : validatorKeys state <+: validatorKeys after)

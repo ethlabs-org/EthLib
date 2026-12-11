@@ -266,7 +266,7 @@ theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
               else min builder.withdrawableEpoch (getCurrentEpoch m) } := by
     intro index
     rw [builders, ← mBuilders]
-    simp only [computeBuilders, Builders, Array.getElem?_map, isRegisteredBuilder_eq_isSome]
+    simp only [computeBuilders, Array.getElem?_map, isRegisteredBuilder_eq_isSome]
     congr 1
     funext builder
     cases upgradeBuilderPqData m builder.pubkey <;> rfl

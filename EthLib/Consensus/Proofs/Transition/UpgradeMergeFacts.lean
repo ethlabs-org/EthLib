@@ -534,6 +534,42 @@ theorem mergeConsolidationRegistrations_registrations_eq {pre merged : BeaconSta
   obtain ⟨vs, bs, rfl⟩ := one.trans two
   rfl
 
+
+/-- The merge keeps the public key at every position. -/
+theorem mergeConsolidationRegistrations_pubkeys {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    merged.validators.data.toList.map (·.pubkey) = pre.validators.data.toList.map (·.pubkey) := by
+  have positions := mergeConsolidationRegistrations_positions ok
+  refine List.ext_getElem (by simp [positions.1]) fun i inMerged inPre => ?_
+  simp only [List.length_map, Array.length_toList] at inMerged inPre
+  obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
+  simp only [List.getElem_map, Array.getElem_toList,
+    Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)]
+  exact keep.1
+
+/-- The registrations that the upgrade reads after the merge are those it reads before it, without
+the consolidation entries.
+
+The merge keeps the keys, so the same keys derive the legacy XMSS keys. -/
+theorem upgradeValidatorRegistrations_merge {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    upgradeValidatorRegistrations merged =
+      (upgradeValidatorRegistrations pre).filter (!isPqConsolidation ·.pqData) := by
+  have legacy : merged.validators.data.map (fun v => computeLegacyXmssPubkey v.pubkey.bytes) =
+      pre.validators.data.map (fun v => computeLegacyXmssPubkey v.pubkey.bytes) := by
+    apply Array.toList_inj.mp
+    have same := congrArg
+      (List.map fun k : Cryptography.Bls.BLSPubkey => computeLegacyXmssPubkey k.bytes)
+      (mergeConsolidationRegistrations_pubkeys ok)
+    simpa [List.map_map, Function.comp_def] using same
+  show ((merged.validatorPqRegistrations (by decide)).data.filter fun r =>
+      !(merged.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+        (pqKey r.pqData)) = _
+  rw [legacy, mergeConsolidationRegistrations_registrations_eq ok]
+  apply Array.toList_inj.mp
+  simp only [Array.toList_filter, upgradeValidatorRegistrations, List.filter_filter]
+  exact List.filter_congr fun r _ => Bool.and_comm _ _
+
 /-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
 def ExitsFromFar (e : Epoch) (v w : Validator) : Prop :=
   (w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨

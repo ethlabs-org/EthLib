@@ -192,16 +192,6 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
 
 /-! ## The keys along a run -/
 
-/-- No upgrade starts at PQ, the last fork. -/
-theorem fork_lt_pq_of_upgradeNext {s : ForkedBeaconState preset}
-    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) : s.fork < .pq := by
-  have bound := t.property
-  generalize t.val.fork = later at bound
-  obtain ⟨fork, _⟩ := s
-  dsimp only at bound ⊢
-  cases fork <;> cases later <;> first | decide | exact absurd bound (by decide)
-
 /-- An upgrade that reaches PQ keeps the keys distinct, unless two keys derive one XMSS key.
 
 The registrations before it must hold distinct keys and owners. -/

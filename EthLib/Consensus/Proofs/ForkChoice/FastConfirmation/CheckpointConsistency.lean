@@ -805,7 +805,10 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
 
 The checkpoint is of the call's epoch or earlier.
 
-Otherwise two honest stores collide on a block, or hold conflicting justified checkpoints. -/
+Otherwise two honest stores collide on a block, or hold conflicting justified checkpoints.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {Δ time T : ℕ}
     {anchorEpoch horizon : Epoch} {margin : ℕ} {g : ForkedBeaconState preset}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -822,6 +825,7 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (absent : AnchorParentAbsent (e := e) time) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -858,7 +862,7 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
   swap
   · exact .inr (.inl collision)
   rcases e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre heldEarly enough terminal with selected | evidence
+      genesis pre keys heldEarly enough terminal with selected | evidence
   swap
   · exact .inr (.inr evidence)
   exact .inl (justified_comparable_of_pin anchored sound anchorSlot anchorBoundary start
@@ -937,9 +941,12 @@ The honest call is at a slot start and passes the no-conflict test.
 
 Its target's epoch is after the anchor's justified epoch.
 
-It assumes origin coverage, the reserved count, the pin and held states before the next fork. -/
+It assumes origin coverage, the reserved count, the pin and held states before the next fork.
+
+It assumes that no two different keys of the run to the anchor derive one legacy key at the
+upgrade to PQ, which would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
-    (early : HeldStatesBeforeUpgrade (e := e) time)
+    (keys : NoLegacyKeyCollision pre) (early : HeldStatesBeforeUpgrade (e := e) time)
     (pins : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch margin 0 time) :
     ((e.world k).state w).justifiedCheckpoint = target ∨ HonestCollision (e := e) time ∨
       CrossStoreJustifiedEvidence (e := e) pre time := by
@@ -947,7 +954,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
   swap
   · exact .inr (.inl collision)
   rcases e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre early enough terminal with selected | evidence
+      genesis pre keys early enough terminal with selected | evidence
   swap
   · exact .inr (.inr evidence)
   left

@@ -1207,8 +1207,8 @@ theorem effectiveRise_le
   have keptZ : EffectiveKept r zs := toZ.effectiveKept_of_same_epoch zEpoch
   have growsP := registryGrows_of_chainSteps tailP.chainSteps
   have growsZ := registryGrows_of_chainSteps toZ.chainSteps
-  have keysP := (validatorKeys_prefix_and_distinct_of_chainSteps tailP.chainSteps).1
-  have keysZ := (validatorKeys_prefix_and_distinct_of_chainSteps toZ.chainSteps).1
+  have keysP := (validatorKeys_prefix_and_distinct_of_chainSteps tailP.chainSteps (.refl _)).1
+  have keysZ := (validatorKeys_prefix_and_distinct_of_chainSteps toZ.chainSteps (.refl _)).1
   have committeeP := Run.currentSyncCommittee_eq_of_same_epoch tailP callEpoch
   have committeeZ := Run.currentSyncCommittee_eq_of_same_epoch toZ zEpoch
   -- The reachable invariants.

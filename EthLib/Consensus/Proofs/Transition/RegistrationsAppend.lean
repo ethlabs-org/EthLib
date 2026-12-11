@@ -20,7 +20,7 @@ From PQ no step removes or rewrites the PQ registration of a validator.
 A block keeps the registrations.
 An epoch appends a registration only for a validator that it adds to the registry.
 
-So from PQ each validator of a state has the same XMSS key in every later state of the run.
+The XMSS key of a validator lives in its record from PQ, so the frames carry it as a key field.
 -/
 
 @[expose] public section
@@ -64,27 +64,6 @@ theorem of_eq {s t : BeaconState preset fork}
     (same : .pq ≤ fork → t.validatorPqRegistrations = s.validatorPqRegistrations) :
     RegistrationsAppend s t :=
   ⟨size, fun pq => ⟨[], by rw [same pq, List.append_nil], by simp⟩⟩
-
-/-- From PQ, a validator of the earlier state has the same XMSS key in the later state. -/
-theorem xmssPubkey_eq {s t : BeaconState preset fork} (kept : RegistrationsAppend s t)
-    (pq : .pq ≤ fork) {index : ValidatorIndex} (inside : index.toNat < s.validators.data.size) :
-    getValidatorXmssPubkey t (Nat.le_trans (by decide) pq) index =
-      getValidatorXmssPubkey s (Nat.le_trans (by decide) pq) index := by
-  obtain ⟨extra, extended, fresh⟩ := kept.2 pq
-  -- No new registration names the index, so the first one that does is the old one.
-  have none : extra.find? (·.validatorIndex == index) = none := by
-    refine List.find?_eq_none.mpr fun r mem named => ?_
-    have bound := fresh r mem
-    rw [beq_iff_eq.mp named] at bound
-    omega
-  have found : (t.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.find?
-      (·.validatorIndex == index) =
-      (s.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.find?
-        (·.validatorIndex == index) := by
-    rw [← Array.find?_toList, ← Array.find?_toList, extended, List.find?_append, none,
-      Option.or_none]
-  unfold getValidatorXmssPubkey
-  rw [found]
 
 end RegistrationsAppend
 
