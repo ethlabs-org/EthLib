@@ -10,7 +10,7 @@ A triple under an assumption on the frames that end messages holds under each ru
 
 The runner of the interpreter runs each message of a call with the code that the message names.
 
-When that code has a specification with no message, the runner meets the assumption it gives.
+When that code has a specification, the runner meets the assumption it gives, with or without value.
 
 It also meets a weaker form, which leaves open the gas of the frame that ends the message.
 -/
@@ -235,6 +235,33 @@ theorem Meets.upToGas {code : ByteArray} {G : Message fork → TransactionState 
     Meets (RunsAsUpToGas code G Q) runChild :=
   ⟨fun caller message lt child ran => (h.ok caller message lt child ran).upToGas, h.aborts⟩
 
+/-- A message ends at a stopped frame of `Q` when its code runs to `Q` from its start frame.
+
+The message must end as that run ends, rolled back to `snapshot` on a failure.
+
+`ended` is the frame that ends the message, or its error. -/
+theorem stopped_of_specUnder {code : ByteArray}
+    {A : Evm fork Nat → Message fork → Evm fork Nat → Prop} {Q : Evm fork Nat → Prop}
+    {message : Message fork} {start snapshot : TransactionState}
+    {substate : Substate} {ended : Except EvmError (Evm fork Nat)} {child : Evm fork Nat}
+    (hspec : SpecUnder fork A (At code message 0 [] .empty message.gas start substate .empty) Q)
+    (hcode : message.code = code) (meets : ∀ bound, Meets A (processRunner fork bound))
+    -- The message ends as the run of its code from the frame that it starts.
+    (ends : ∀ {held result}, runFrame (step fork) (step_decreases fork) message.gas
+      (processRunner fork message.gas)
+      (startFrame message start substate (GasMeter.start message.gas message.reservoir)) held =
+        result → ended = result.map (rollbackOnError snapshot))
+    (hended : ended = .ok child) :
+    ∃ stopped, Q stopped ∧ child = rollbackOnError snapshot stopped := by
+  rcases hspec.runFrame (meets message.gas) (at_startFrame hcode _ _) (Nat.le_refl _) with
+    ⟨stopped, hrun, hq⟩ | ⟨e, hrun, -⟩
+  · have h := ends hrun
+    rw [hended] at h
+    exact ⟨stopped, hq, Except.ok.inj h⟩
+  · have h := ends hrun
+    rw [hended] at h
+    cases h
+
 /-- The runner of the interpreter meets the assumption of a specification of the code of a callee.
 
 The callee may send messages: its specification is a triple under an assumption `A`.
@@ -258,15 +285,10 @@ theorem meets_of_specUnder {code : ByteArray}
     (meets_process fork bound).aborts⟩
   obtain ⟨target, ht⟩ := Option.isSome_iff_exists.mp htarget
   simp only [processRunner, ht] at ran
-  rcases (hspec message caller.state caller.substate.child hcode hg).runFrame
-      (meets message.gas) (at_startFrame hcode _ _) (Nat.le_refl _) with
-    ⟨stopped, hrun, hq⟩ | ⟨e, hrun, -⟩
-  · have h := processMessage_map_val (state := caller.state) noValue noPrecompile hrun
-    rw [ran] at h
-    exact ⟨stopped, hq, Except.ok.inj h⟩
-  · have h := processMessage_map_val (state := caller.state) noValue noPrecompile hrun
-    rw [ran] at h
-    cases h
+  exact stopped_of_specUnder (ended := (processMessage fork message caller.state
+      caller.substate.child).map Subtype.val)
+    (hspec message caller.state caller.substate.child hcode hg) hcode meets
+    (fun run => processMessage_map_val noValue noPrecompile run) (by rw [ran]; rfl)
 
 /-- The runner of the interpreter meets the assumption of a specification with no message.
 
@@ -282,6 +304,81 @@ theorem meets_of_spec {code : ByteArray} {G : Message fork → TransactionState 
   meets_of_specUnder (A := fun _ _ _ => True)
     (fun message state substate hcode hg =>
       SpecUnder.of_spec (hspec message state substate hcode hg))
+    (meets_process fork) bound
+
+/-- The assumption that a call with value runs as a specification of its code says.
+
+It is `RunsAs` for a message that moves a value that is not 0. -/
+def RunsAsValue (code : ByteArray) (G : Message fork → TransactionState → Substate → Prop)
+    (Q : Message fork → TransactionState → Substate → Evm fork Nat → Prop)
+    (caller : Evm fork Nat) (message : Message fork) (child : Evm fork Nat) : Prop :=
+  -- The message runs that code, has a target, moves a value, and runs no precompile.
+  message.code = code → message.target.isSome →
+    message.shouldTransferValue = true ∧ message.value ≠ 0 →
+    precompileAddress fork message = none → G message caller.state caller.substate.child →
+    -- Then the frame that ends it is a stopped frame of `Q`, rolled back to the caller's state.
+    ∃ stopped, Q message caller.state caller.substate.child stopped ∧
+      child = rollbackOnError caller.state stopped
+
+/-- The runner of the interpreter meets the assumption of a specification of a callee with value.
+
+The specification holds from the state after the move of the value, with the transfer log. -/
+theorem meets_of_specUnder_value {code : ByteArray}
+    {G : Message fork → TransactionState → Substate → Prop}
+    {Q : Message fork → TransactionState → Substate → Evm fork Nat → Prop}
+    {A : Evm fork Nat → Message fork → Evm fork Nat → Prop}
+    -- The specification holds of every message with that code and `G`, after its value moves.
+    (hspec : ∀ message state substate movedState, message.code = code →
+      G message state substate →
+      (startState fork message state).moveEther fork message.caller message.currentTarget
+        message.value = .ok movedState →
+      SpecUnder fork A
+        (At code message 0 [] .empty message.gas movedState
+          { substate with
+            logs := pushTransferLog fork substate.logs message.caller message.currentTarget
+              message.value
+            simulatedLogs := pushSimulatedTransferLog fork substate.simulatedLogs
+              message.caller message.currentTarget message.value message.isCallCode }
+          .empty)
+        (Q message state substate))
+    -- The runner of the interpreter must meet `A` for every bound on the gas of messages.
+    (meets : ∀ bound, Meets A (processRunner fork bound)) (bound : Nat) :
+    Meets (RunsAsValue code G Q) (processRunner fork bound) := by
+  refine ⟨fun caller message _ child ran hcode htarget transfers noPrecompile hg => ?_,
+    (meets_process fork bound).aborts⟩
+  obtain ⟨target, ht⟩ := Option.isSome_iff_exists.mp htarget
+  simp only [processRunner, ht] at ran
+  -- A message with value that ends has moved its value.
+  obtain ⟨movedState, moved⟩ := moveEther_of_processMessage_eq_ok transfers ran
+  exact stopped_of_specUnder (ended := (processMessage fork message caller.state
+      caller.substate.child).map Subtype.val)
+    (hspec message caller.state caller.substate.child movedState hcode hg moved) hcode meets
+    (fun run => processMessage_map_val_value transfers moved noPrecompile run) (by rw [ran]; rfl)
+
+/-- The runner of the interpreter meets the assumption of a specification with value and no message.
+
+The callee then sends no message itself. -/
+theorem meets_of_spec_value {code : ByteArray}
+    {G : Message fork → TransactionState → Substate → Prop}
+    {Q : Message fork → TransactionState → Substate → Evm fork Nat → Prop}
+    (hspec : ∀ message state substate movedState, message.code = code →
+      G message state substate →
+      (startState fork message state).moveEther fork message.caller message.currentTarget
+        message.value = .ok movedState →
+      Spec fork
+        (At code message 0 [] .empty message.gas movedState
+          { substate with
+            logs := pushTransferLog fork substate.logs message.caller message.currentTarget
+              message.value
+            simulatedLogs := pushSimulatedTransferLog fork substate.simulatedLogs
+              message.caller message.currentTarget message.value message.isCallCode }
+          .empty)
+        (Q message state substate))
+    (bound : Nat) :
+    Meets (RunsAsValue code G Q) (processRunner fork bound) :=
+  meets_of_specUnder_value (A := fun _ _ _ => True)
+    (fun message state substate movedState hcode hg moved =>
+      SpecUnder.of_spec (hspec message state substate movedState hcode hg moved))
     (meets_process fork) bound
 
 /-- The assumption that a call with value to no code moves the value and ends with no error.

@@ -2297,7 +2297,11 @@ It asks that the runner meet `A` at every bound.
 `meets_of_spec` is its case with the assumption that always holds.
 `processMessage_map_val` proves that a message that moves no value and has no precompile ends as the run of its code ends, for every lawful meter.
 `processMessage_map_val_value` proves the same for a message that moves value, from the state after the transfer.
-No theorem yet proves that this runner meets an assumption for a callee that sends value or is a precompile.
+`meets_of_specUnder_value` and `meets_of_spec_value` prove that this runner meets `RunsAsValue`, the assumption of `RunsAs` for a message that moves a value that is not 0.
+The specification then holds from the state after the move of the value, with the transfer log in the substate.
+`stopped_of_specUnder` gives both cases from the run of the code from the frame that the message starts.
+No theorem yet proves that this runner meets an assumption for a callee that is a precompile.
+No rule of the logic covers CALL with a value, since it would also need the cost of the value and the stipend that the callee receives.
 No theorem reasons about a callee that calls back into its caller and depends on the state that the caller wrote.
 `SpecUnder fork callee P Q` holds under every runner that meets `callee`, and for every bound that holds the gas of the frame.
 From every frame of `P`, the steps of `StepBy` reach a stopped frame of `Q`, or a frame whose runner fails on its message.

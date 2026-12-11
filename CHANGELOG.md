@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `meets_of_specUnder_value` and `meets_of_spec_value` (new, `Execution/Proofs/Evm/Logic/Callee.lean`) prove that the runner of the interpreter meets the assumption `RunsAsValue` (new, same file) for a callee that receives a value that is not 0 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The specification of the callee holds from the state after the move of the value, with the transfer log in the substate.
+  `stopped_of_specUnder` (new, same file) serves the cases with and without value.
+  Precompiles and a rule for CALL with a value stay open.
+  No existing statement changes.
+
 - In Lean, `shuffleRoom_of_size_le` and `committees_of_size_le` (new, `Consensus/Proofs/PlausibleLiveness.lean`) show that, under bounds on the preset, a state with at most `2^40` keys meets the two committee conditions of the plausible liveness continuation (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The active validators times the committees of its epoch fit in 64 bits, and every committee of each slot of that epoch has a value.
   `getBeaconCommittees_exists` (new, `Consensus/Proofs/Accessors.lean`) gives the committees of one slot, from the bounds of a single committee.
