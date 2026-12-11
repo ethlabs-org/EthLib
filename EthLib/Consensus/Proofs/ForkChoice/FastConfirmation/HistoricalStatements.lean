@@ -317,7 +317,8 @@ def ActiveStakeAtMost (cap : Nat) (state : BeaconState preset fork) : Prop :=
 /-- Every honest checkpoint state read before the deadline has active stake at most the cap. -/
 def CheckpointStakeCeiling (cap last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k checkpoint state, (e.world k).time ≤ last →
-    ((e.world k).state w).checkpointState checkpoint = .ok state → ActiveStakeAtMost cap state
+    ((e.world k).state w).getCheckpointState config checkpoint = .ok state →
+    ActiveStakeAtMost cap state
 
 /-! ## From Gloas: honest registries stay within the limit -/
 

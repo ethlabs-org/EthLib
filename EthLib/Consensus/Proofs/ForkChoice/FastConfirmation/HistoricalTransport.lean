@@ -2475,14 +2475,16 @@ private theorem registry_of_justified_window {anchor : Store preset fork}
     {head : ForkChoiceNode} {state : BeaconState preset fork}
     {first finish : Slot} {members : Std.TreeSet ValidatorIndex}
     (same : head.root = ((e.world n).state u).justifiedCheckpoint.root)
-    (cached : ((e.world n).state u).checkpointState
+    (cached : ((e.world n).state u).getCheckpointState config
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first finish =
       .ok members) :
     ∀ v ∈ members, ∃ validator, validatorAt state v = .ok validator := by
   obtain ⟨base, start, baseFound, _, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp cached)
+      (Store.checkpointState_ok_iff.mp (by
+        rw [← Store.getCheckpointState_of_lt_pq before]
+        exact cached))
   have held : ((e.world n).state u).blockState head.root = .ok base :=
     Store.blockState_ok_iff.mpr (same ▸ baseFound)
   intro v member
@@ -2509,7 +2511,7 @@ private theorem registry_of_genesis_window {anchor : Store preset fork}
     (unknown : ((e.world n).state u).blocks[anchorBlock.parentRoot]? = none)
     (headFound : ((e.world n).state u).blocks[head.root]? = some headBlock)
     (headStateFound : ((e.world n).state u).blockStates[head.root]? = some headState)
-    (cached : ((e.world n).state u).checkpointState
+    (cached : ((e.world n).state u).getCheckpointState config
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
@@ -2522,7 +2524,9 @@ private theorem registry_of_genesis_window {anchor : Store preset fork}
   obtain ⟨epochEq, hashed⟩ := reached.reachable.finalized_eq_anchor_of_epoch_le atAnchor
   obtain ⟨base, target, baseFound, _, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp cached)
+      (Store.checkpointState_ok_iff.mp (by
+        rw [← Store.getCheckpointState_of_lt_pq before]
+        exact cached))
   obtain ⟨block, found⟩ := reached.reachable.known_of_blockState baseFound
   have startOk : computeStartSlotAtEpoch preset
       ((e.world n).state u).finalizedCheckpoint.epoch = .ok 0 := by
@@ -2567,7 +2571,7 @@ private theorem registry_of_nongenesis_window {anchor : Store preset fork}
     (parentFound : ((e.world n).state u).blocks[parentRoot]? = some parent)
     (unknown : ((e.world n).state u).blocks[anchorBlock.parentRoot]? = none)
     (parentNext : addChecked parent.slot 1 = .ok first)
-    (cached : ((e.world n).state u).checkpointState
+    (cached : ((e.world n).state u).getCheckpointState config
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
@@ -2583,7 +2587,9 @@ private theorem registry_of_nongenesis_window {anchor : Store preset fork}
   obtain ⟨headBlock, headFound⟩ := reached.reachable.known_of_blockState headStateFound
   obtain ⟨base, target, baseFound, targetOk, advanced⟩ :=
     e.checkpointStates_fixedChecks anchorStore anchored honest
-      (Store.checkpointState_ok_iff.mp cached)
+      (Store.checkpointState_ok_iff.mp (by
+        rw [← Store.getCheckpointState_of_lt_pq before]
+        exact cached))
   obtain ⟨block, found⟩ := reached.reachable.known_of_blockState baseFound
   have ordered := reached.reachable.finalized_le_justified anchorInvariant
   obtain ⟨start, boundaryBlock, startOk, boundaryFound, _, _⟩ :=
@@ -2653,7 +2659,7 @@ private theorem registry_of_head_window {anchor : Store preset fork}
     (unknown : ((e.world n).state u).blocks[anchorBlock.parentRoot]? = none)
     (parentNext : addChecked parent.slot 1 = .ok first)
     (headRead : ((e.world n).state u).getHead config = .ok head)
-    (cached : ((e.world n).state u).checkpointState
+    (cached : ((e.world n).state u).getCheckpointState config
       ((e.world n).state u).justifiedCheckpoint = .ok state)
     (window : ((e.world n).state u).getCommitteesBetweenSlots config head.root first last =
       .ok members) :
@@ -2665,7 +2671,9 @@ private theorem registry_of_head_window {anchor : Store preset fork}
     (fun w member => (anchored w member) ▸ Store.ForwardReachableWith.anchor anchorStore)
     n u honest
   obtain ⟨base, _, baseFound, _, _⟩ := e.checkpointStates_fixedChecks anchorStore anchored honest
-    (Store.checkpointState_ok_iff.mp cached)
+    (Store.checkpointState_ok_iff.mp (by
+      rw [← Store.getCheckpointState_of_lt_pq before]
+      exact cached))
   obtain ⟨justified, justifiedFound⟩ := reached.reachable.known_of_blockState baseFound
   obtain ⟨headBlock, headFound, _⟩ := Store.slot_le_of_isAncestor justifiedFound
     (Store.isAncestor_getHead headRead)
@@ -2730,7 +2738,8 @@ It is an open assumption on the run: the voters read by `balancesOk` (HeadTotali
 total by the held sets in the registry and a cap on the effective balances (PQ-FORK). -/
 @[expose] public def CheckpointVoterTotalsRead (time : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ time →
-    ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
+    ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).VoterTotalRead config state
 
 /-- A nonempty caller range supplies arithmetic for the receiver's full-window maximum.
@@ -2765,7 +2774,7 @@ public theorem receiver_fullMaximum_of_head_window_of_read {anchor : Store prese
     (parentSafe : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (headOk : ((e.world k).state w).getHead config = .ok head)
-    (cached : ((e.world k).state w).checkpointState
+    (cached : ((e.world k).state w).getCheckpointState config
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
     (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
@@ -2837,7 +2846,7 @@ public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (parentSafe : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (headOk : ((e.world k).state w).getHead config = .ok head)
-    (cached : ((e.world k).state w).checkpointState
+    (cached : ((e.world k).state w).getCheckpointState config
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
     (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
@@ -2883,7 +2892,7 @@ public theorem receiver_fullMaximum_of_head_window_of_beforePq {anchor : Store p
     (parentSafe : ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true)
     (firstOk : addChecked parent.slot 1 = .ok first)
     (headOk : ((e.world k).state w).getHead config = .ok head)
-    (cached : ((e.world k).state w).checkpointState
+    (cached : ((e.world k).state w).getCheckpointState config
       ((e.world k).state w).justifiedCheckpoint = .ok state)
     (lastOk : subChecked current 1 = .ok finish)
     (windowOk : ((e.world k).state w).getCommitteesBetweenSlots config head.root first finish =
