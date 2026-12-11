@@ -855,6 +855,9 @@ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` overflowing for a validator that t
 Any attester records or attesting sets it writes into the beacon state stay unread. -/
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
+  -- `epoch = heze.get_current_epoch(pre)` comes first (fork.md :499 at 3d396fa7a), and fails for
+  -- `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
+  let _ ← arith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
   let pre ← accessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config pre
   -- The builders that did not register exit (as in EIP-8530).

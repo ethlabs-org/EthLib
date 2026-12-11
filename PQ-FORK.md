@@ -1606,7 +1606,7 @@ The result changes in four cases:
 - A source with several qualifying entries moves its balance once, to the target of its last entry, at the position of its first entry in `target_of`. Before, each entry moved the balance the source had then.
 - A validator that holds a key and also registers an entry can be both a target and a source, and the moves follow `target_of`, so its balance can stay on it after it exits.
 - A public key names the last validator with it (the dictionary of :93–95). Before, the first.
-- The merge reads the epoch only when a source moves, so with no qualifying entry it succeeds even at `SLOTS_PER_EPOCH = 0`. `upgradeToPq` now reads the epoch before the merge, as `upgrade_to_pq` does (:499), so the upgrade still fails there.
+- The merge reads the epoch only when a source moves, so with no qualifying entry it succeeds even at `SLOTS_PER_EPOCH = 0`. `upgradeToPq` and the ring model's `upgradeToPqRing` now read the epoch before the merge, as `upgrade_to_pq` does (:499), so the upgrade still fails there.
 
 The first two need two registrations of one validator, which `RegisteredValidatorsEligible` excludes; the third needs two validators with one public key; the fourth needs a generic preset.
 
