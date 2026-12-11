@@ -30,6 +30,10 @@ theorem tagged_bounded {t : Tagged} (_altair : .altair ≤ t.fork) (_before : t.
 theorem shielded_ne {t : Tagged} (_after : .altair ≤ t.fork) (_h : t.fork ≠ .pq) :
     shielded 0 = 0 := rfl
 
+/-- An independent fork variable does not make the disequality on the value's fork readable. -/
+theorem shielded_mixed {fork : Fork} {t : Tagged} (_f : .altair ≤ fork) (_after : .altair ≤ t.fork)
+    (_h : t.fork ≠ .pq) : shieldedMixed 0 = 0 := rfl
+
 /-- A bound from PQ, so PQ only. -/
 theorem late_zero {fork : Fork} (pq : .pq ≤ fork) : late fork pq = 0 := rfl
 

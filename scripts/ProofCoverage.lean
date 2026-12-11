@@ -209,11 +209,13 @@ def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (
     let mut vars : Array FVarId := #[]
     for x in xs do
       if (← inferType x).isConstOf forkType then vars := vars.push x.fvarId!
+    -- A disequality on a fork that a value holds is no bound, as for a fork variable.
+    --
+    -- It leaves the forks unread whether or not the statement also has a fork variable.
+    for x in xs do
+      let t ← inferType x
+      if (← isProp t) && isForkDisequality env t then return none
     if vars.isEmpty then
-      -- A disequality on a fork that a value holds is no bound, as for a fork variable.
-      for x in xs do
-        let t ← inferType x
-        if (← isProp t) && isForkDisequality env t then return none
       let named := namedForks env type
       let atNamed := if named.isEmpty then cols else cols.filter named.contains
       -- The premises that bound a fork of a value, each with the bounds of its expression.
