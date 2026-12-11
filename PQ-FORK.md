@@ -294,8 +294,24 @@ Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.l
 A producer from PQ (the rest of leaf L11) still needs these:
 - a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
 - a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
-- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`) and of the run builders in `QuorumDrift.lean`, which take `fork < .pq`;
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
 - a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
+An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.
+Past that epoch no boundary step crosses into PQ, and `hysteresis_of_run_slot` needs no unraised caps.
+**The builders' guard is per target: `config.PQ_FORK_EPOCH < target.epoch`, strict.**
+At target epoch `PQ_FORK_EPOCH` the boundary is the upgrade slot.
+The upgrade's merge can raise a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capRaised`).
+So `hysteresis_of_run_slot` needs unraised caps there, and the bands that the drift bound reads can fail.
+One proposed way to discharge the per-target guard is a premise on the PQ headline and its corollaries, in the leaf that discharges `drift`:
+- `config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState`, non-strict, if every target the producer reads is at or after the first call's epoch.
+  The headline's `anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot firstSlot` then gives `PQ_FORK_EPOCH ≤ anchor epoch < target.epoch`, so anchors in the upgrade epoch stay covered.
+  The leaf checks that chain of inequalities.
+- `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, strict, only if the targets can reach back to the anchor's own epoch.
+  That is a coverage restriction of one epoch of anchors, those in `PQ_FORK_EPOCH` itself (ruled acceptable).
+
+What would lift either premise: an unraised-cap fact for the upgrade slot, derived from the merge rule (`mergeConsolidationRegistrations`), or a proof that a raised cap never matters to the quorum's drift.
 
 The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
 Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them, from Electra to before Gloas only.
