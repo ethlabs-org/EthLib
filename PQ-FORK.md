@@ -2786,7 +2786,8 @@ Cross-family review pending.
   `upgrade_registered_of_active` → `upgrade_legacy_not_active`: the old form took `segment : KChain r.beacon s` and concluded `(keyOf s i).isSome` for a validator active at `e ≥ epoch(pre)`.
   `upgradeToPqRing_exited`: the old form was `(ok) : Exited (getCurrentEpoch pre) r.beacon`, with no `merge`.
   `cohortKey_kept`, `carried_keys_agree_ring` and `upgrade_depositKey`: each `segment : KChain r.beacon s` becomes `segment : KChain r.beacon s L L'`, with `{L L' : ValidatorIndex → Prop}` implicit; their conclusions are unchanged.
-  `upgradeLegacy_keyOf` (reader corollary of `upgradeLegacy_complete`): `(ok) (merge) (notLegacy : ¬ upgradeLegacy merged i) : keyOf r.beacon i = hezeKeyOf pre i`.
+  `upgradeLegacy_registeredKey` (reader corollary of `upgradeLegacy_complete`, r1124, r1125): `(ok) (merge) (inside : i < |r.beacon.validators|) (notLegacy : ¬ upgradeLegacy merged i) : ∃ reg ∈ upgradeValidatorRegistrations merged, reg.validatorIndex = i ∧ keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72)`: outside `L₀` the key is that of a registration `get_validator_pq_registrations` keeps on the merged Heze state, the last one naming `i`, from the public `pqRegisteredIndices_named`.
+  It supersedes `upgradeLegacy_keyOf`, which gave only U4.2's `keyOf r.beacon i = hezeKeyOf pre i` and is removed.
 - **A3 (`PqRing.AccountableSafety`, the form of #14/7610743055).** `branch₁ : KChain x s₁.beacon L₀ L₁`, `branch₂ : KChain x s₂.beacon L₀ L₂` and `exited : LegacyExited L₀ F x` replace `Exited F x`; the key conjunct `(keyOf x i).isSome` becomes `(keyOf x i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i`.
   A common signer is active at `e₁ ≥ F`, so K0 holds it off `L₁`, and `KChain.legacy_lt_size_iff` gives the same on the second branch, since it is in the registry of `X`.
   `keyOf_eq_of_lt_size` takes the sets; `accountable_safety_next` and `no_conflict_of_byzantine` take no `KChain` since r1023.

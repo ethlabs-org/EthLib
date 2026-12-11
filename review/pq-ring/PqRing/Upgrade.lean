@@ -492,17 +492,53 @@ theorem upgradeLegacy_complete {merged : BeaconState preset .hegota} {i : Valida
   | true => rfl
   | false => exact absurd ⟨inside, named⟩ notLegacy
 
-/-- Outside `L₀`, a validator keeps the key the upgrade reads from the Heze state.
+/-- **Outside `L₀`, a validator holds the key of a kept registration (r1124, r1125).**
 
-That is U4.2 (`upgradeToPqRing_keyOf`) read through `upgradeLegacy_complete`.
+Take an index of the registry after the upgrade that is not in `L₀`.
 
-The index is registered, so `hezeKeyOf` reads its registered data. -/
-theorem upgradeLegacy_keyOf {config : Config} {rc : RingConfig}
+A registration that `get_validator_pq_registrations` keeps on the merged Heze state names it.
+
+Its key after the upgrade is that registration's: the XMSS key, then the VRF root, of its PQ data.
+
+It is the last kept registration naming the index, as `compute_validators` reads the dictionary.
+
+The premise `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies such a `merged`. -/
+theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     {pre merged : BeaconState preset .hegota} {r : RingState preset} {i : ValidatorIndex}
     (ok : upgradeToPqRing config rc pre = .ok r)
-    (_merge : mergeConsolidationRegistrations pre = .ok merged)
-    (_notLegacy : ¬ upgradeLegacy merged i) : keyOf r.beacon i = hezeKeyOf pre i :=
-  upgradeToPqRing_keyOf ok i
+    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (inside : i.toNat < r.beacon.validators.data.size) (notLegacy : ¬ upgradeLegacy merged i) :
+    ∃ reg ∈ upgradeValidatorRegistrations merged, reg.validatorIndex.toNat = i.toNat ∧
+      keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72) := by
+  obtain ⟨merged', mergedOk, validators, -, -, -⟩ := upgradeToPqRing_cases ok
+  rw [merge] at mergedOk
+  cases mergedOk
+  obtain ⟨size, each⟩ := computeValidators_ring_spec validators
+  have hj : i.toNat < merged.validators.data.size := size ▸ inside
+  have registered := upgradeLegacy_complete hj notLegacy
+  -- The dictionary entry is the last kept registration that names the index.
+  obtain ⟨named, namedMem, namedAt⟩ := pqRegisteredIndices_named registered
+  cases found : (upgradeValidatorRegistrations merged).findRev? (·.validatorIndex.toNat == i.toNat)
+    with
+  | none =>
+    exfalso
+    rw [Array.findRev?_eq_find?_reverse, Array.find?_eq_none] at found
+    have := found named (Array.mem_reverse.mpr namedMem)
+    simp [namedAt] at this
+  | some reg =>
+    rw [Array.findRev?_eq_find?_reverse] at found
+    have holds := Array.find?_some found
+    have member := Array.mem_reverse.mp (Array.mem_of_find?_eq_some found)
+    have at_i : reg.validatorIndex.toNat = i.toNat := by simpa using holds
+    have data : upgradePqData merged i.toNat = some reg.pqData := by
+      unfold upgradePqData
+      rw [Array.findRev?_eq_find?_reverse, found]
+      rfl
+    refine ⟨reg, member, at_i, ?_⟩
+    have record := (each _ hj inside).1 registered
+    unfold keyOf
+    rw [Array.getElem?_eq_getElem inside, record, data]
+    rfl
 
 /-- **The base of K0.** At the upgrade epoch `F`, every validator of `L₀` has exited by `F`. -/
 theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
@@ -608,7 +644,7 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
 #print axioms cohortKey_kept
 #print axioms upgradeLegacy_complete
 #print axioms upgrade_legacy_not_active
-#print axioms upgradeLegacy_keyOf
+#print axioms upgradeLegacy_registeredKey
 #print axioms upgrade_depositKey
 
 end EthLib.Consensus.Ring

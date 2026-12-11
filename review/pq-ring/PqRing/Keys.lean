@@ -11,7 +11,7 @@ import EthLib.Consensus.DepositPubkey
 
 Ring lane R2, rows K0–K2 (#13 r640, a5f9's scoping, r667's separator).
 
-Spec: consensus-specs `pq-fast/gloas-min-ring` at 1747ff569, `specs/_features/pq/`.
+Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/`.
 
 There the record holds the key, and no PQ step writes the key fields of an existing validator.
 
