@@ -794,32 +794,15 @@ theorem twoRunsAggregateAnyFailProbability_le_coCdhAdvantage [NeZero n]
 The calls of the shared run are listed once, not once for each of the two runs. -/
 def TwoRunsAggregateForgery.aggregateCallList (f : TwoRunsAggregateForgery preset) :
     List (Array BLSPubkey × ByteArray × BLSSignature) :=
-  f.shared.aggregateCallList ++ f.left.aggregateCallList ++ f.right.aggregateCallList
+  f.stepList Step.aggregateCallList
 
 /-- Each aggregate call of the two runs of a forger's output is in their list. -/
 theorem TwoRunsAggregateForgery.mem_aggregateCallList (f : TwoRunsAggregateForgery preset)
     {call : Array BLSPubkey × ByteArray × BLSSignature}
     (member : call ∈ aggregateCalls (f.shared.append f.left) ∪
       aggregateCalls (f.shared.append f.right)) :
-    call ∈ f.aggregateCallList := by
-  unfold TwoRunsAggregateForgery.aggregateCallList
-  rcases member with inRun | inRun <;>
-  · have listed := Run.mem_aggregateCallList inRun
-    rw [Run.aggregateCallList_append] at listed
-    simp only [List.mem_append] at listed ⊢
-    tauto
-
-/-- The list of a forger's output has at most the bound on the calls of a block, for each block.
--/
-theorem TwoRunsAggregateForgery.length_aggregateCallList_le (f : TwoRunsAggregateForgery preset) :
-    f.aggregateCallList.length ≤
-      (f.shared.blockCount + f.left.blockCount + f.right.blockCount) *
-        preset.largestAggregateCallsPerBlock := by
-  have sharedCalls := f.shared.length_aggregateCallList_le
-  have leftCalls := f.left.length_aggregateCallList_le
-  have rightCalls := f.right.length_aggregateCallList_le
-  simp only [TwoRunsAggregateForgery.aggregateCallList, List.length_append, Nat.add_mul]
-  omega
+    call ∈ f.aggregateCallList :=
+  f.mem_stepList _ (member.imp Run.mem_aggregateCallList Run.mem_aggregateCallList)
 
 /-- The calls of a forger's output list at most the bound on an attestation's validators, per call.
 
@@ -829,7 +812,8 @@ theorem TwoRunsAggregateForgery.keyCount_aggregateCallList_le
     (f.aggregateCallList.map fun call => call.1.size).sum ≤
       f.aggregateCallList.length * preset.largestAttesters :=
   sum_map_le fun _ member => by
-    simp only [TwoRunsAggregateForgery.aggregateCallList, List.mem_append] at member
+    simp only [TwoRunsAggregateForgery.aggregateCallList, TwoRuns.stepList, List.mem_append]
+      at member
     rcases member with (listed | listed) | listed <;>
       exact Run.keys_size_le_of_mem_aggregateCallList listed
 
@@ -861,7 +845,7 @@ theorem twoRunsAggregateAnyFailProbability_le_coCdhAdvantage_of_blockCount_le [N
     (fun _ z _ _ member => z.1.mem_aggregateCallList member) hq (fun a z hz => ?_) hchar
   -- The replay lists at most `H` calls, with at most `K` keys counted each time a call lists them.
   have calls : z.1.aggregateCallList.length ≤ B * preset.largestAggregateCallsPerBlock :=
-    z.1.length_aggregateCallList_le.trans (Nat.mul_le_mul_right _ (hB a z hz))
+    z.1.length_stepList_le _ Run.length_aggregateCallList_le (hB a z hz)
   exact ⟨calls, z.1.keyCount_aggregateCallList_le.trans (Nat.mul_le_mul_right _ calls)⟩
 
 end EthLib.Consensus.DirectSafety

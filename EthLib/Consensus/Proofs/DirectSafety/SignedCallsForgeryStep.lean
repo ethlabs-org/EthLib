@@ -140,15 +140,16 @@ theorem twoRunsSignedAnyFailProbability_le_coCdhAdvantage_of_blockCount_le [NeZe
   · unfold TwoRunsAggregateForgery.signedCallList
     rcases member with aggregate | ⟨c, header, rfl⟩
     · exact List.mem_append_left _ (z.1.mem_aggregateCallList aggregate)
-    · exact List.mem_append_right _ (List.mem_map_of_mem (TwoRuns.mem_headerCallList header))
+    · exact List.mem_append_right _ (List.mem_map_of_mem (z.1.toTwoRuns.mem_headerCallList header))
   -- The aggregate calls and the header calls each have at most their share of `H` and `K`.
   · have blocks := hB a z hz
-    have aggregateCalls := z.1.length_aggregateCallList_le.trans
-      (Nat.mul_le_mul_right preset.largestAggregateCallsPerBlock blocks)
+    have aggregateCalls : z.1.aggregateCallList.length ≤ B * preset.largestAggregateCallsPerBlock :=
+      z.1.length_stepList_le _ Run.length_aggregateCallList_le blocks
     have aggregateKeys := z.1.keyCount_aggregateCallList_le.trans
       (Nat.mul_le_mul_right preset.largestAttesters aggregateCalls)
-    have headerCalls := z.1.toTwoRuns.length_headerCallList_le.trans
-      (Nat.mul_le_mul_right (2 * preset.MAX_PROPOSER_SLASHINGS.toNat) blocks)
+    have headerCalls : z.1.toTwoRuns.headerCallList.length ≤
+        B * (2 * preset.MAX_PROPOSER_SLASHINGS.toNat) :=
+      z.1.toTwoRuns.length_stepList_le _ Run.length_headerCallList_le blocks
     unfold TwoRunsAggregateForgery.signedCallList
     simp only [List.length_append, List.length_map, List.map_append, List.sum_append,
       List.map_map, Function.comp_def, headerAggregateCall, List.size_toArray,

@@ -416,8 +416,21 @@ With SHA-256 as the answer table, `executionWins_sha256_iff` shows that a win is
 `executionWins_of_isValidLightClientHeader` gives such a win for two valid headers with one body root and different execution headers.
 It needs both slots from Capella, and from Deneb when the fork is Deneb or later, so that the execution root of each header is the root of its execution header.
 A header from Deneb to Fulu at a slot before Deneb climbs from the root of its header cut to the fields of Capella, and no theorem bounds that case.
-Carrying the bound over to SHA-256 is the idealisation of A4, not a theorem.
-From Gloas the header carries the parent block hash instead, which climbs by a normalized branch, and no theorem composes that check with the branch bound.
+From Gloas the header carries a block hash instead: the parent block hash at a slot from Gloas, else the block hash of the execution payload.
+It climbs by a normalized branch to the body root.
+Its slot picks the generalized index: 2856 from Gloas, else 812 from Deneb, else 412 from Capella.
+`branchWins_of_isValidNormalizedMerkleBranch` (`Serialization/Proofs/Ssz/BranchRandomOracle.lean`) takes two different leaves whose normalized branches pass at one index and one root.
+It reads them as a win of the branch experiment at the depth of that index, with SHA-256 as the node hash.
+`branchWins_of_isValidLightClientHeader` (`Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) gives such a win for two valid headers of a fork from Gloas with one body root and different block hashes.
+It assumes that each slot is from Capella and that both slots pick one index.
+The depths of the three indices are 11, 9 and 8, so `prEvent_branchWins_le_of_adversary` bounds a win by `(q + 22)^2 / 2^256`, `(q + 18)^2 / 2^256` or `(q + 16)^2 / 2^256` for an adversary of at most `q` queries.
+The leaf is the block hash itself, so no extraction of whole values runs, and no call count is left open.
+Each bound holds for an adversary that picks any index among the nodes at the depth of that index.
+No theorem bounds an adversary that may choose the depth, which the slots of its headers fix.
+Two headers whose slots pick different indices open different nodes of one body, so they can carry different block hashes without any collision, and no such bound holds for them.
+Before Capella the check asks the block hash and each node of the branch to be zero, and reads no body root.
+So two headers before Capella carry one block hash, and a header before Capella can share its body root with a later header of another block hash, without any collision.
+Carrying either bound over to SHA-256 is the idealisation of A4, not a theorem.
 
 ### RLP
 
@@ -5918,7 +5931,15 @@ It also shows that the contributions name distinct subcommittees below the numbe
 Every check reads that one state: the shuffle of the epoch of the slot, the committees at the slot, the keys of the registry and the domain of the target epoch.
 The network aggregates share one data, and each names exactly one committee of its slot, with one aggregation bit per member of it.
 `validateAggregateAndProof` checks each aggregate alone: it rejects an aggregate that names other than one committee or has other than one bit per member of it.
-It reads that committee in the state of the vote's target, and no theorem relates that state to the state of the theorem.
+It reads that committee in the state of the voted block, advanced to the start of the target epoch when the block is earlier (`Store.blockStateAtEpoch`).
+consensus-specs reads it in the head state instead; EthLib reads the voted block's state, so that the committee is the vote's own on its branch.
+From Electra, `onChainAggregate_checks_of_gossip` (`Consensus/Proofs/OnChainAggregate.lean`) takes that state as the state of the theorem.
+Gossip may accept each network aggregate at its own time, against its own store, and the theorem asks that each of those stores give that state for the vote.
+`AggregateChecksPass.of_accept` (`Consensus/Proofs/Gossip/Attestation.lean`) reads from the acceptance of each the checks that it passes there: the target is the epoch of the slot, the committee index is below the count, the bits have one bit per member, the aggregate has an attester, and its indexed form passes `isValidIndexedAttestation`.
+When their committees differ, the on-chain aggregate of them then passes `checkAttestationCommittees` and `isValidIndexedAttestation` with the BLS checks at that state.
+From Gloas, the theorem also takes the registry bound of `nodup_flatten_of_distinct_committees` at that state, which gossip does not check; before Gloas the type of the state gives it.
+It takes the 64-bit bound of that theorem from the shuffle that gossip runs, which has at most `2^40` active validators, when the preset allows fewer than `2^24` committees in an epoch, as the mainnet and minimal presets do.
+No theorem relates that state to the state of the block that includes the aggregate.
 Nothing in gossip makes aggregates share one data; the proposer, not gossip, groups the aggregates by their data.
 Their committees differ, and no validator attests in two of them.
 A proposer that joins two aggregates of one committee breaks the condition that the committees differ, and the theorem then says nothing.
@@ -11159,12 +11180,19 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   A caller discharges it with the two signed headers of each proposer slashing in the blocks of the runs.
   Those are the headers that phase0 `process_proposer_slashing` checks with `bls.Verify`.
   `Run.headerCallList` (`Consensus/Proofs/DirectSafety/HeaderCalls.lean`) builds that list by replaying each block of a run up to its operations.
-  It lists the two header calls of each proposer slashing whose reads succeed, under the key of the proposer in the state the check reads.
-  `Run.mem_headerCallList` (same file) shows that each header call of the run is in that list, and `Run.verifyCalls_finite` (same file) that the header calls of a run are finite.
+  It lists the call of each header of a proposer slashing whose domain and signing root compute, under the key of the proposer in the state the check reads.
+  `Run.mem_headerCallList` (same file) shows that each header call of the run is in that list.
+  `Run.verifyCalls_finite` (same file) shows that the header calls of a run are finite.
   `Run.length_headerCallList_le` (same file) bounds the list by `2 * MAX_PROPOSER_SLASHINGS` calls for each block of the run, 32 on the mainnet preset.
   `DirectSafety.twoRunsFailProbability_le_coCdhAdvantage_of_blockCount_le` (`Consensus/Proofs/DirectSafety/SignedForgeryStep.lean`) applies the bound with that list, at `H = B * (2 * MAX_PROPOSER_SLASHINGS)`.
   It assumes that the shared, left and right runs of each output of the forger have at most `B` blocks in all.
-  As for the aggregate calls, `Run.blocks_le_slots` makes the premise hold at `B = 3 * 2^64`, and a useful bound needs a much smaller `B`, which no theorem gives.
+  `Run.blocks_le_slots` (`Consensus/Proofs/Transition/Trace.lean`) gives a run at most one block for each of its 64-bit slots, so the premise holds at `B = 3 * 2^64`.
+  A useful bound needs a much smaller `B`, which no theorem gives.
+  The solver of the bound is not an algorithm as stated.
+  Its forger decides the win classically: whether a call is among the header calls of the runs, a set.
+  It also names the honest key of a call through a classical choice among the indices that hold the call's key bytes.
+  The list replays the runs, but the win test still asks whether a call is in the set, not in that list.
+  So reading the bound as the advantage of an efficient co-CDH solver needs that test and that choice to be efficient, and the replay to be fast, which no theorem shows.
   The bound covers no other single check of the runs: not the block signature (`verifyBlockSignature`), the RANDAO reveal (`processRandao`), voluntary exits (`processVoluntaryExit`), BLS-to-execution changes (`processBlsToExecutionChange`) or deposit signatures (`isValidDepositMessageSignature`), nor from Gloas the bid and envelope signatures (`verifyExecutionPayloadBidSignature`, `verifyExecutionPayloadEnvelopeSignature`).
   No theorem proves the converse: that every win of `withCalls` is a failure of the assumption.
   Each bound loses `log2 n` bits plus `log2` of its hash-call count against the co-Diffie-Hellman solver: `q` for a forger that names its call, `q + H + 1` for one that outputs only runs.
@@ -11297,7 +11325,7 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   Those types include the proposer domain under which a header is signed.
   The hash to `G2` of a deposit signing root is treated as the oracle on its tagged pair.
   Its solver is the aggregate bound's solver for the list of these calls.
-  It makes `H` more message and at most `2 * K` more deposit hash calls than the forger, and decides the win classically.
+  It makes `H` more message and at most `2 * K` more deposit hash calls than the forger.
   Its win test and deposit choice are classical, as above, so it is not an algorithm and has no running time to bound.
   `Run.blocks_le_slots` bounds the blocks of the forger's runs only at `B = 3 * 2^64`, and no theorem gives a smaller `B`.
   It covers no single check other than those of slashed headers, and no aggregate of sync committees or payload attestations.
