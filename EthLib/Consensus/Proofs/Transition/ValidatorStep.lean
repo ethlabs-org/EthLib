@@ -6693,7 +6693,7 @@ theorem CapStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
     (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
-      RegisteredValidatorsEligible s.state ⟨heze, before⟩)
+      RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t)
     (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStep config s.state t.val.state ∧
@@ -6703,8 +6703,7 @@ theorem CapStep.upgrade {s : ForkedBeaconState preset}
           v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset s.fork v) →
         UnassignedEligibleBalance s.state → UnassignedEligibleBalance t.val.state) ∧
       (ScheduledEligibleBalance s.state → ScheduledEligibleBalance t.val.state) := by
-  obtain ⟨step, partials, funded, scheduled⟩ :=
-    CapStepR.upgrade caps (fun pq heze before => (registered pq heze before).eligible) ok due
+  obtain ⟨step, partials, funded, scheduled⟩ := CapStepR.upgrade caps registered ok due
   exact ⟨step.toCapStep, fun early held => (partials early False held.at).old, funded,
     fun held early =>
       scheduled (Nat.lt_trans early (by decide))

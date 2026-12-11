@@ -374,9 +374,14 @@ A deposit whose key is the BLS key of a validator (the first one, as `validator_
 - **Cost: the dictionary of registrations is built once (r1181; cross-family (GPT) review pending).**
   `upgradePqData pre index` filters the registrations, which derives the legacy key of every validator, on each call.
   `computeValidators` called it for each validator, and the r1177 form of `computePendingDeposits` for each deposit that names a validator, so both passes were quadratic in the registry.
-  `upgradePqDataMap pre` folds the filtered registrations once into a `Std.TreeMap` by index, and both passes read it, so each derives one legacy key per validator plus at most one per deposit.
-  `upgradePqDataMap_getElem?` proves that the map holds `upgradePqData pre index` at each index, the last registration of the index, as the dictionary of `compute_validators` keeps it.
-  `computeValidators`, `computePendingDeposits` and `upgradeToPqMerged` keep their statements; `computeValidators_spec` and `upgradeToPqMerged_pendingKey` still read `upgradePqData`.
+  `upgradePqDataMap pre` folds the filtered registrations once into a `Std.TreeMap` by index.
+  `upgradeToPqMerged` binds it once and passes it to the two workers `computeValidatorsWith` and `computePendingDepositsWith`, so one upgrade filters the registrations once.
+  The registered test of `compute_validators` reads the map too (`data.contains i`), in place of the separate set `pqRegisteredIndices`, which filtered the registrations a third time.
+  So the upgrade derives one legacy key per validator to filter, plus one per unregistered validator and at most one per deposit for the new keys.
+  `upgradePqDataMap_getElem?` proves that the map holds `upgradePqData pre index` at each index, the last registration of the index, as the dictionary of `compute_validators` keeps it; `upgradePqDataMap_contains` proves that it holds an index exactly when `pqRegisteredIndices pre` does.
+  The wrappers `computeValidators delay pre` and `computePendingDeposits pre` build the map themselves and keep their signatures and statements, and so does `upgradeToPqMerged`; `computeValidators_spec` and `upgradeToPqMerged_pendingKey` still read `upgradePqData` and `pqRegisteredIndices`.
+  Each deposit still scans the registry for the first validator with its key, as `validator_pubkeys.index` does in the specification.
+  The scan compares 48-byte keys and derives none, so it stays; an index of keys would cost a second map and a proof that it finds the first position, for a pass that runs once.
   `upgradeToPqMerged_pendingDeposit_topUp` and `upgradeToPqMerged_pendingAmounts` keep their statements.
 - `upgradeToPq_merged`: before, the merged upgrade gave `mid` and `restartDepartureQueues config mid = .ok post`.
   Now its last conjunct is `mid = post`.
@@ -466,7 +471,8 @@ These are constructed lists, not states of a run.
   Along a run from the upgrade to Heze, the stronger predicate costs no premise: every run theorem discharges it, as the next bullet shows.
   A theorem that takes the predicate for an arbitrary input state, such as a preservation step `processBlock_registeredEligible` or a field of `ChainHolds` given by a caller, now asks that caller for owner uniqueness as well.
   A theorem that reads only the first part takes `RegisteredValidatorsEligible.Eligible`, the premise it took before this change, and its callers pass `.eligible`.
-  They are the public `mergeConsolidationRegistrations_exits`, `registryLifecycleTo_upgradeToPq`, `upgradeToPq_reachedExitsKept` and `upgradeNext_reachedExitsKept`, and the private `mergeCap_merge`, `CapStepR.upgradeToPq`, `CapStepR.upgrade` (`ValidatorStep.lean`) and `departs_merge` (`Totality/ChainHolds.lean`).
+  They are the public `mergeConsolidationRegistrations_exits`, `registryLifecycleTo_upgradeToPq`, `upgradeToPq_reachedExitsKept`, `upgradeNext_reachedExitsKept` and `CapStep.upgrade`, and the private `mergeCap_merge`, `CapStepR.upgradeToPq`, `CapStepR.upgrade` (`ValidatorStep.lean`), `departs_merge` and `departedSince_merge` (`Totality/ChainHolds.lean`).
+  `CapStep.upgrade` (r1182): `registered : t.val.fork = .pq → ∀ heze before, RegisteredValidatorsEligible s.state ⟨heze, before⟩` → `… RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩`, a weaker premise; its callers outside PQ pass an absurd case and need no change.
   So their statements match the ones before the swap-remove.
 - For the results of a run from genesis the new part is an invariant, not a premise.
   A preservation theorem for an arbitrary input state, as in the bullet above, still takes it as a premise.

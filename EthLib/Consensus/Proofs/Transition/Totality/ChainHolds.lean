@@ -1076,7 +1076,7 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
 /-- The merge before the upgrade to PQ keeps the count of departures since an epoch. -/
 private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) (first : Nat) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) (first : Nat) :
     departedSince merged first = departedSince pre first := by
   have epoch : getCurrentEpoch merged = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame ok).1]
@@ -1089,7 +1089,7 @@ private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
   rw [departingAt_eq_countP, departingAt_eq_countP, size]
   congr 1
   funext p
-  exact departs_merge ok registered.eligible (by omega)
+  exact departs_merge ok registered (by omega)
 
 /-- The upgrades due at a slot keep the count of departures since an epoch.
 
@@ -1124,7 +1124,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)) first))
+              (show Fork.hegota < Fork.pq by decide)).eligible first))
     ⟨rfl, rfl, registered⟩ computed).1
 
 /-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/

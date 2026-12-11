@@ -46,6 +46,28 @@ theorem upgradePqDataMap_getElem? (pre : BeaconState preset .hegota) (index : Na
     · cases found : rest.reverse.find? (·.validatorIndex.toNat == index) <;>
         simp [Std.TreeMap.getElem?_insert, hit]
 
+/-- An index is registered exactly when the dictionary of `compute_validators` holds data for it.
+-/
+theorem upgradePqDataMap_contains (pre : BeaconState preset .hegota) (index : Nat) :
+    (upgradePqDataMap pre).contains index = (pqRegisteredIndices pre).contains index := by
+  unfold upgradePqDataMap pqRegisteredIndices
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  -- Both folds insert the same indices, so they agree on every index from equal starts.
+  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (Vector UInt8 72))
+      (s : Std.TreeSet Nat), (∀ k, m.contains k = s.contains k) →
+      (l.foldl (fun data r => data.insert r.validatorIndex.toNat r.pqData) m).contains index =
+        (l.foldl (fun keys r => keys.insert r.validatorIndex.toNat) s).contains index by
+    exact step _ {} {} fun k => by simp
+  intro l
+  induction l with
+  | nil => intro m s same; exact same index
+  | cons r rest ih =>
+    intro m s same
+    refine ih _ _ fun k => ?_
+    by_cases hit : r.validatorIndex.toNat = k
+    · simp [Std.TreeMap.contains_insert, Std.TreeSet.contains_insert, hit]
+    · simp [Std.TreeMap.contains_insert, Std.TreeSet.contains_insert, same k]
+
 /-- Each index of the old registry maps to the validator assigned that index's role.
 
 It holds the keys that `compute_validators` gives it. -/
@@ -56,7 +78,7 @@ theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array V
         upgradePqValidator (getCurrentEpoch pre) delay
           ((pqRegisteredIndices pre).contains i) pre.validators.data[i] = .ok w ∧
         out[i] = upgradePqKeys (upgradePqData pre i) w := by
-  unfold computeValidators at ok
+  unfold computeValidators computeValidatorsWith at ok
   obtain ⟨len, mapped⟩ := array_mapM_ok ok
   refine ⟨by simpa using len, fun i hi ho => ?_⟩
   have atIndex := mapped i (by simpa using hi) ho
@@ -65,7 +87,7 @@ theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array V
   split at atIndex
   · cases atIndex
   · rename_i w computed
-    exact ⟨w, by simpa using computed,
+    exact ⟨w, by simpa [upgradePqDataMap_contains] using computed,
       by simpa [upgradePqDataMap_getElem?] using (Except.ok.inj atIndex).symm⟩
 
 /-- The keys are the only fields that `upgradePqKeys` writes. -/
@@ -846,6 +868,7 @@ theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState p
   subst ok
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [upgradeAttestingSets_frame setsOk]
+  rfl
 
 /-- The upgrade of a merged Heze state keeps the amount of each pending deposit.
 
@@ -855,7 +878,7 @@ theorem upgradeToPqMerged_pendingAmounts {config : Config} {pre : BeaconState pr
     (post.pendingDeposits (by decide)).data.map (·.amount) =
       (pre.pendingDeposits (by decide)).data.map (·.amount) := by
   rw [upgradeToPqMerged_pendingDeposits ok]
-  unfold computePendingDeposits
+  unfold computePendingDeposits computePendingDepositsWith
   apply Array.toList_inj.mp
   simp only [Array.toList_map, List.map_map]
   refine List.map_congr_left fun deposit _ => ?_
