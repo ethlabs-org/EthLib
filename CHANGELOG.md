@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `PqEpochSupplyOpenAt.counterexample_mainnet` (`Consensus/Proofs/Transition/Totality/ChainHolds.lean`) checks an arithmetic obstruction for the open PQ run supply bound.
+  It takes three numerical bounds — a previous attesting set of 20,971,520 candidates at the registry load of the mainnet chain, a base reward of `64 · 10^6` Gwei for a validator that holds the whole active stake of 10^12 Gwei, and 10,240 seats over the `min 2048` orbit — leaves `slack` unbounded, and shows that every witness with at least those bounds exceeds the epoch's allowance of `24,296,004,096 + 10,891,518,894,144` Gwei, with both issuance bounds only growing.
+  The check runs on the numbers alone: neither a state that satisfies the facts of a chain nor reachability from genesis is shown, and derivability from all chain-shape facts stays open.
+  PQ-FORK records the obstruction in the row of the open PQ run supply bound.
 - In Lean, `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` (`Consensus/Proofs/Transition/Withdrawals.lean`) states when a validator is partially withdrawable from Electra.
   Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
   `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
