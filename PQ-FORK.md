@@ -2623,7 +2623,7 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 
 ## Ring: K0 reads a ghost legacy set
 
-`PqRing.Keys` restates K0 over a ghost set of legacy validators (r1097, r1105; #14/7608496611 option (b)).
+`PqRing.Keys` restates K0 over a ghost set of legacy validators (r1097, r1105, r1107, r1108; #14/7608496611 option (b)).
 Cross-family review pending.
 
 - **Why.** The key-model lane moved `keyOf` to the record keys (r1095, r1096), so every validator of the registry has a key.
@@ -2634,13 +2634,19 @@ Cross-family review pending.
   `registered_of_active` and `KChain.registered_of_active`: under `Exited F`, a validator active at `e ≥ F` has a key.
 - **K0, after:** `LegacyExited L F s := ∀ i, L i → i < |s.validators| ∧ ∀ v, s.validators[i]? = some v → v.exitEpoch ≤ cur ∧ (v.activationEpoch = FAR ∨ v.exitEpoch < v.activationEpoch ∨ v.exitEpoch ≤ F)`.
   `legacy_not_active` and `KChain.legacy_not_active (segment : KChain r s L₀ L) (exited : LegacyExited L₀ F r) (legacy : L i) (found) (active : isActiveValidator v e) (late : F ≤ e) : False`: every legacy validator has exited.
-  A legacy index is in the registry, so a later deposit never lands on one.
+  A legacy index is in the registry, so a later deposit never creates a validator at one; a legacy top-up only raises an existing validator's balance.
+- **The legacy set is fixed, not chosen (r1108).** Each step of a `KChain` sets the set after it by the exact law `legacyNext`:
+  `L' i ↔ L i ∨ (i = n ∧ LegacyCreated before after)`, with `n = |before.validators|` and `LegacyCreated before after := n < |after.validators| ∧ ∃ v, after.validators[n]? = some v ∧ v.exitEpoch = get_current_epoch(before)`, the validator the step creates at `n` exiting at once.
+  Frames and registry updates keep the size, so `L' = L` (`legacyNext_of_size`).
+  From 1747ff569 a deposit exits its new validator at once exactly when `is_legacy_pubkey(deposit.pubkey)`; this preview still models the ff6b25d3e deposit, which exits the new validator exactly when it leaves it unregistered, and the lane's port to 1747ff569 (cut 3c) proves the law against `is_legacy_pubkey`.
+  So the set at the end of a segment is determined by the set at its start and the states.
+  With `L₀` a definition at the upgrade (below), no caller can weaken K0, for example with `L₀ = ∅`.
 - **Stamped steps (public statement change).** `KStep before after` becomes `KStep before after L L'` and `KChain x s` becomes `KChain x s L L'`.
-  `KStep` drops `exited : ∀ F, Exited F before → Exited F after` and gains `legacyGrows : L ⊆ L'`, `legacyFresh : L' i → ¬ L i → |before.validators| ≤ i` and `exited : ∀ F, LegacyExited L F before → LegacyExited L' F after`.
-  `KStep.refl`, `.trans`, `KChain.keeps`, `.append` and `.registrationsKept` take the sets; `KStep.of_frame` and `.of_processRegistryUpdates` keep the set (`L' = L`).
-  `KStep.of_addValidatorPq` keeps it too on this preview, which still models the ff6b25d3e deposit; with the deposit's port to 1747ff569 in cut 3c it becomes `L' = L ∪ {n | is_legacy_pubkey deposit.pubkey}`.
-  New: `EpochsMoved.exited`, an exit or an activation keeps the K0 clause of one validator.
-- **Still to do.** The base at the upgrade, `upgradeToPqRing_exited` and `upgrade_legacy_not_active` with `L₀` the indices the merged Heze state does not register, moves to `PqRing.Upgrade` once it builds on the key-model head; no caller premise is expected there.
+  `KStep` replaces `exited : ∀ F, Exited F before → Exited F after` with `exited : ∀ F, LegacyExited L F before → LegacyExited L' F after`; a `KStep` of a whole segment composes (`KStep.trans`, `KChain.keeps`), and the exact law is on each `KChain.step`.
+  `KStep.refl`, `.trans`, `KChain.keeps`, `.append` and `.registrationsKept` take the sets; `KStep.of_frame`, `.of_processRegistryUpdates` and `.of_addValidatorPq` conclude `KStep before after L (legacyNext before after L)`.
+  New: `LegacyCreated`, `legacyNext`, `legacyNext_of_size` and `EpochsMoved.exited`, an exit or an activation keeps the K0 clause of one validator.
+- **Builders.** The upgrade also gives every unregistered builder a derived key and exits it (pq/fork.md `compute_builders`); K0 has no analogue for legacy builders.
+- **Still to do.** In `PqRing.Upgrade`, once it builds on the key-model head: export `L₀ pre := {i | i < |pre.validators| ∧ no registration of get_validator_pq_registrations(merged) names i}`, read from the filtered registrations of the merged Heze state, with completeness `∀ i < |validators|, ¬ L₀ i → i is registered`; then `upgradeToPqRing_exited` (`LegacyExited L₀ F r`) and `upgrade_legacy_not_active` with no caller premise.
   The readers of `KChain` in `PqRing.Upgrade` and `PqRing.AccountableSafety` take the sets then; A3's key conjunct reads K0 as "a common signer is not legacy", and that statement change comes to #14 first.
 
 ## Ring: accountable safety counts the core only
