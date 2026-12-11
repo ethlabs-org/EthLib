@@ -3886,9 +3886,16 @@ No reserve has a producer in the library yet: no theorem concludes `RunCoreOpeni
   `CoreEntryWithin` bounds each update's entry budget by `MAX_EFFECTIVE_BALANCE_PQ` on runs whose effective balances stay within their caps, but no theorem lifts it to `RunCoreOpeningUpTo`.
   No theorem bounds the core entry churn or the per-key fall along a run yet.
 
-Take one mainnet day (225 epochs) and a full core with no departures, falls or rises.
-Then `driftPq` is 396,288 ETH plus the turnovers that `x` reads, 0.79% of the core.
-With r1025a's worst-case booking and lane D's rise rows it is about 5.28M ETH, 10.5% of the core.
+Take one mainnet day and these inputs of `driftPq` ([CoreStateBound](EthLib/Consensus/Proofs/DirectSafety/CoreStateBound.lean)).
+The window has `E = high + 1 - c = 225` epochs, with `churn` 512 ETH and `opening` 8,192 ETH.
+Every departed share is 0, so `dmax` is 0, and `fall` and `rise` are 0.
+`x` reads no turnover: `coreTurnoverNext x` and `coreInTurnoverNext x` are 0, and `coreBoundaryAt x` is at most 8,704 ETH, so `B` is `opening + churn`, 8,704 ETH.
+Then `driftPq` is 2 · (8,192 + 225 · 512) + (8,192 + 225 · 512 + 8,704) + 2 · 8,704 = 396,288 ETH.
+A full core fixes a count of 6,144 members, not their weight.
+With every member at 8,192 ETH the core holds 50,331,648 ETH, and the figure is 0.79% of it, with turnover excluded.
+With r1025a's worst-case booking and lane D's rise rows it is about 5.28M ETH, 10.5% of that core.
+That figure is conditional on the global premise of `CoreWindowReserves.rises`: one `riseOf` for every reachable tail, whose mass `rise` bounds every set of reached core keys.
+The rows give credit totals per tail, and they do not establish that global mass per key.
 The [r1009 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590544782) and its [addendum](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7590713749) give the changes, and r1008 gives the FFG readers that it reads.
 
 - `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
