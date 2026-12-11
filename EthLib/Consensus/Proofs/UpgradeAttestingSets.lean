@@ -311,7 +311,7 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     AttestingSetsWellFormed post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, merged, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 

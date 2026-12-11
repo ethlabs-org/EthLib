@@ -1402,32 +1402,18 @@ private def MergedOrTarget (pre s : BeaconState preset .hegota)
     (targets : List ValidatorIndex) : Prop :=
   ∀ i, MergedAt pre s i ∨ ∃ t ∈ targets, t.toNat = i
 
-/-- One step of the merge's first pass: it keeps the state, or one source gives its balance to a
-target and exits with nothing. -/
-private def SourceStep (b : BeaconState preset .hegota) (T : List (ValidatorIndex × ValidatorIndex))
-    (source : ValidatorIndex) (b' : BeaconState preset .hegota)
-    (T' : List (ValidatorIndex × ValidatorIndex)) : Prop :=
-  (b' = b ∧ T' = T) ∨
-    ∃ (target : ValidatorIndex) (d : Gwei) (sv : Validator) (e : Epoch) (b1 b2 : _),
-      increaseBalance b target d = .ok b1 ∧ b1.setBalance source 0 = .ok b2 ∧
-      b2.setValidator source
-        { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b' ∧
-      T' = T.filter (·.1 != source) ++ [(source, target)]
-
-/-- A source with no earlier pair ends merged; its target joins the targets. -/
-private theorem MergedOrTarget.source {pre b b' : BeaconState preset .hegota}
-    {T T' : List (ValidatorIndex × ValidatorIndex)} {source : ValidatorIndex}
-    (held : MergedOrTarget pre b (T.map (·.2))) (fresh : source ∉ T.map (·.1))
-    (step : SourceStep b T source b' T') : MergedOrTarget pre b' (T'.map (·.2)) := by
-  rcases step with ⟨rfl, rfl⟩ | ⟨target, d, sv, e, b1, b2, inc, zero, set, rfl⟩
-  · exact held
+/-- One move of the merge: the source ends merged with nothing, and its target is one of the
+targets still to take its effective balance. -/
+private theorem MergedOrTarget.move {pre b b1 b2 b' : BeaconState preset .hegota}
+    {targets : List ValidatorIndex} {source target : ValidatorIndex} {d : Gwei} {sv : Validator}
+    {e : Epoch} (held : MergedOrTarget pre b targets) (isTarget : target ∈ targets)
+    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (set : b2.setValidator source
+      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b') :
+    MergedOrTarget pre b' targets := by
   obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
   obtain ⟨_, rfl⟩ := setBalance_ok zero
   obtain ⟨_, rfl⟩ := setValidator_ok set
-  have kept : T.filter (·.1 != source) = T := List.filter_eq_self.mpr fun p member => by
-    simp only [bne_iff_ne, ne_eq]
-    exact fun same => fresh (List.mem_map.mpr ⟨p, member, same⟩)
-  rw [kept]
   intro i
   by_cases isSource : source.toNat = i
   · subst isSource
@@ -1437,53 +1423,20 @@ private theorem MergedOrTarget.source {pre b b' : BeaconState preset .hegota}
     apply UInt64.toNat_inj.mp
     rw [targetEffective_toNat]
     simp
-  by_cases isTarget : target.toNat = i
-  · exact .inr ⟨target, by simp, isTarget⟩
+  by_cases here : target.toNat = i
+  · exact .inr ⟨target, isTarget, here⟩
   rcases held i with (⟨v, bal⟩ | ⟨w, bb, v, bal, eff⟩) | ⟨t, member, same⟩
   · refine .inl (.inl ⟨?_, ?_⟩)
     · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
         using v
     · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
-        isTarget] using bal
+        here] using bal
   · refine .inl (.inr ⟨w, bb, ?_, ?_, eff⟩)
     · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
         using v
     · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
-        isTarget] using bal
-  · exact .inr ⟨t, by simp only [List.map_append, List.mem_append]; exact .inl member, same⟩
-
-/-- The first pass of the merge, over registrations with distinct owners: every position ends
-merged, or is a target that the pass records. -/
-private theorem MergedOrTarget.first
-    {g : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex) →
-      ValidatorPQRegistration →
-      Except AccessorError (BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex))}
-    (spec : ∀ b T r b' T', g (b, T) r = .ok (b', T') → SourceStep b T r.validatorIndex b' T')
-    {pre : BeaconState preset .hegota} :
-    ∀ (rs : List ValidatorPQRegistration) (b b' : BeaconState preset .hegota)
-      (T T' : List (ValidatorIndex × ValidatorIndex)),
-      (rs.map (·.validatorIndex)).Nodup → (∀ r ∈ rs, r.validatorIndex ∉ T.map (·.1)) →
-      MergedOrTarget pre b (T.map (·.2)) → rs.foldlM g (b, T) = .ok (b', T') →
-      MergedOrTarget pre b' (T'.map (·.2))
-  | [], b, b', T, T', _, _, held, ok => by
-    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨rfl, rfl⟩ := ok
-    exact held
-  | r :: rest, b, b', T, T', owners, fresh, held, ok => by
-    simp only [List.foldlM_cons, bind_ok_iff] at ok
-    obtain ⟨⟨m, M⟩, first, ok⟩ := ok
-    have step := spec b T r m M first
-    have owners' := List.nodup_cons.mp owners
-    refine MergedOrTarget.first spec rest m b' M T' owners'.2 (fun r' member => ?_)
-      (held.source (fresh r (by simp)) step) ok
-    rcases step with ⟨-, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, rfl⟩
-    · exact fresh r' (by simp [member])
-    · simp only [List.map_append, List.mem_append, List.map_cons, List.map_nil,
-        List.mem_singleton, not_or]
-      refine ⟨fun inFilter => ?_, fun same => ?_⟩
-      · obtain ⟨p, pIn, pSame⟩ := List.mem_map.mp inFilter
-        exact fresh r' (by simp [member]) (List.mem_map.mpr ⟨p, (List.mem_filter.mp pIn).1, pSame⟩)
-      · exact owners'.1 (List.mem_map.mpr ⟨r', member, same⟩)
+        here] using bal
+  · exact .inr ⟨t, member, same⟩
 
 /-- One step of the merge's second pass: a target takes its balance in whole increments, up to
 the PQ cap, as its effective balance. -/
@@ -1522,36 +1475,26 @@ private theorem MergedOrTarget.second {g : BeaconState preset .hegota → Valida
       · exact absurd same here
       · exact .inr ⟨t', inRest, same⟩
 
-/-- With distinct registration owners, the merge leaves each position as it was, or gives it its
-balance in whole increments, up to the PQ cap, as its effective balance. -/
+/-- The merge leaves each position as it was, or gives it its balance in whole increments, up to
+the PQ cap, as its effective balance.
+
+From spec 3d396fa7a the targets are found before any move, so distinct owners are not needed. -/
 private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
-    (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
+    (_owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
       (·.validatorIndex)).Nodup)
     (ok : mergeConsolidationRegistrations pre = .ok merged) (i : Nat) : MergedAt pre merged i := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨epoch, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
-  have one : MergedOrTarget pre first (targetOf.map (·.2)) := by
-    refine MergedOrTarget.first (fun b T r b' T' step => ?_) _ pre first [] targetOf owners
-      (by simp) (fun i => .inl (.inl ⟨rfl, rfl⟩)) firstFold
-    unfold mergeConsolidationEntry at step
-    dsimp only at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact .inl ⟨rfl, rfl⟩
-      | exact .inr ⟨_, _, _, _, _, _, by assumption, by assumption, by assumption, rfl⟩
+  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  have one : MergedOrTarget pre first (targetOf.map (·.2)) :=
+    (applyUpgradeConsolidations_invariant (fun b => MergedOrTarget pre b (targetOf.map Prod.snd))
+      (fun _ source target _ _ _ _ _ member _ held _ inc zero _ set =>
+        held.move (List.mem_map.mpr ⟨(source, target), member, rfl⟩) inc zero set)
+      (fun i => .inl (.inl ⟨rfl, rfl⟩)) firstFold).1
   have two : MergedOrTarget pre second [] := by
     refine MergedOrTarget.second (fun b t b' step => ?_) _ first second
       (fun i => (one i).imp_right fun ⟨t, member, same⟩ =>
         ⟨t, List.mem_eraseDups.mpr member, same⟩) secondFold
-    unfold setTargetEffectiveBalance at step
+    unfold settleConsolidationTarget at step
     repeat' first
       | (simp only [bind_ok_iff] at step)
       | (split at step)

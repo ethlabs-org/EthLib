@@ -58,7 +58,7 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-! ## The merge (fork.md:145–206, EthLib's `mergeConsolidationRegistrations`) -/
+/-! ## The merge (fork.md:188–212 at 3d396fa7a, EthLib's `mergeConsolidationRegistrations`) -/
 
 /-- What the merge's balance and validator writes keep of a Heze state. -/
 def MergeKept (pre a : BeaconState preset .hegota) : Prop :=
@@ -125,46 +125,23 @@ theorem mergeConsolidationRegistrations_spec {pre merged : BeaconState preset .h
       merged.validators.data.size = pre.validators.data.size ∧
       ∀ i : Nat, merged.validators.data[i]?.map (·.activationEligibilityEpoch) =
         pre.validators.data[i]?.map (·.activationEligibilityEpoch) := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  split at ok
-  · cases ok
-  split at ok
-  · cases ok
-  next result firstOk =>
-  obtain ⟨one, targetOf⟩ := result
-  have keptOne : MergeKept pre one := by
-    refine foldlM_invariant (P := fun acc => MergeKept pre acc.1) ?_ (MergeKept.refl pre) firstOk
-    rintro ⟨a, t⟩ registration ⟨b, t'⟩ kept step
-    unfold mergeConsolidationEntry at step
-    simp only [bind, Except.bind, pure, Except.pure] at step
-    repeat' split at step
-    all_goals (first
-      | (cases step; done)
-      | (cases step; exact kept)
-      | (cases step; skip))
-    have found := getValidator_eq_ok_iff.mp
-      ‹getValidator a registration.validatorIndex = Except.ok _›
-    have increased := ‹increaseBalance a _ _ = Except.ok _›
-    have zeroed := ‹BeaconState.setBalance _ registration.validatorIndex 0 = Except.ok _›
-    have foundLater := found
-    rw [← increaseBalance_validators increased, ← setBalance_validators zeroed] at foundLater
-    have written := ‹BeaconState.setValidator _ registration.validatorIndex _ = Except.ok _›
-    exact ((kept.increaseBalance increased).setBalance zeroed).setValidator foundLater (by rfl) written
-  split at ok
-  · cases ok
-  next two secondOk =>
+  obtain ⟨targetOf, one, two, -, firstOk, secondOk, rfl⟩ := mergeConsolidationRegistrations_ok ok
+  have keptOne : MergeKept pre one :=
+    (applyUpgradeConsolidations_invariant (MergeKept pre)
+      (fun _ _ _ _ _ _ _ _ _ _ kept _ increased zeroed found written =>
+        ((kept.increaseBalance increased).setBalance zeroed).setValidator
+          (getValidator_eq_ok_iff.mp found) (by rfl) written)
+      (MergeKept.refl pre) firstOk).1
   have keptTwo : MergeKept pre two := by
     refine foldlM_invariant (P := MergeKept pre) ?_ keptOne secondOk
     intro a target b kept step
-    unfold setTargetEffectiveBalance at step
+    unfold settleConsolidationTarget at step
     simp only [bind, Except.bind] at step
     repeat' split at step
     all_goals (first | (cases step; done) | skip)
     all_goals
       exact kept.setValidator (getValidator_eq_ok_iff.mp ‹getValidator a target = Except.ok _›)
         (by simp [setMaxEffectiveBalance]) step
-  cases ok
   obtain ⟨regs, finalized, slot, size, eligible⟩ := keptTwo
   exact ⟨by rw [← regs], finalized, slot, size, eligible⟩
 

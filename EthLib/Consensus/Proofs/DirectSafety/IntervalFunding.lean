@@ -2573,45 +2573,24 @@ private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hego
 /-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises. -/
 private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeDrop pre merged := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, -, ok⟩ := ok
-  obtain ⟨⟨first, targetOf⟩, firstFold, ok⟩ := ok
-  obtain ⟨second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
+  obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
+    mergeConsolidationRegistrations_ok ok
   have start : MergeDrop pre pre := ⟨rfl, fun _ less => absurd less (lt_irrefl _), le_rfl⟩
   have one : MergeDrop pre first := by
-    refine foldlM_ok_invariant_of_mem
-      (fun (bt : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) =>
-        MergeDrop pre bt.1) ?_ (b := (pre, [])) start firstFold
-    intro ⟨b, t⟩ registration ⟨b', t'⟩ member held step
-    -- A registration that holds a key moves nothing.
-    by_cases consolidation : isPqConsolidation registration.pqData = true
-    swap
-    · simp only [mergeConsolidationEntry, consolidation, Bool.not_false, ↓reduceIte, pure,
-        Except.pure, Except.ok.injEq, Prod.mk.injEq] at step
-      obtain ⟨rfl, -⟩ := step
-      exact held
-    have sourced : registration.validatorIndex.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
+    refine (applyUpgradeConsolidations_invariant (MergeDrop pre) ?_ start firstFold).1
+    intro b source target d b1 b2 sv b' member _ held balance inc zero _ set
+    -- The source's consolidation entry names it.
+    obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
+    have sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
       simp only [mergeSources, show Fork.hegota ≤ Fork.hegota from Nat.le_refl _, ↓reduceDIte,
-        List.mem_toFinset, List.mem_map, List.mem_filter]
-      exact ⟨registration, ⟨member, consolidation⟩, rfl⟩
-    unfold mergeConsolidationEntry at step
-    dsimp only at held step ⊢
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact held
-      | exact held.source_step sourced (by assumption) (by assumption) (by assumption)
-          (by assumption)
+        List.mem_toFinset, List.mem_map]
+      exact ⟨r, rIn, by rw [named]⟩
+    exact held.source_step sourced balance inc zero set
   -- The effective balances of the targets write no balance.
   have kept := foldlM_ok_invariant (fun b : BeaconState preset .hegota =>
       b.balances = first.balances)
     (fun _ _ _ held step => by
-      unfold setTargetEffectiveBalance at step
+      unfold settleConsolidationTarget at step
       simp only [bind_ok_iff] at step
       obtain ⟨_, -, _, -, step⟩ := step
       repeat' split at step

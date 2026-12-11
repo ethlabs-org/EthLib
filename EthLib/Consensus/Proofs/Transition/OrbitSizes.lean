@@ -106,7 +106,7 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
 theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) : OrbitSizes config post := by
   simp only [upgradeToPq, bind_ok_iff] at ok
-  obtain ⟨_, -, upgraded⟩ := ok
+  obtain ⟨-, -, _, -, upgraded⟩ := ok
   unfold upgradeToPqMerged at upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded

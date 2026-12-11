@@ -171,7 +171,7 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
     CoreEntryWithin post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, merged, -, upgraded⟩ := ok
   have held : CoreEntryWithin post := by
     unfold upgradeToPqMerged at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
