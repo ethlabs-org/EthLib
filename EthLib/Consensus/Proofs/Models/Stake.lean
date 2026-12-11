@@ -41,6 +41,12 @@ theorem stake_congr {w' : ν → ℕ} {S : Finset ν} (agree : ∀ v ∈ S, w v 
 theorem stake_mono {S T : Finset ν} (h : S ⊆ T) : stake w S ≤ stake w T :=
   Finset.sum_le_sum_of_subset h
 
+/-- A set weighs at most its size times a cap on each weight. -/
+theorem stake_le_card_mul {cap : ℕ} (capped : ∀ v, w v ≤ cap) (S : Finset ν) :
+    stake w S ≤ S.card * cap := by
+  unfold stake
+  simpa using Finset.sum_le_card_nsmul S w cap fun v _ => capped v
+
 theorem stake_union_le [DecidableEq ν] (S T : Finset ν) :
     stake w (S ∪ T) ≤ stake w S + stake w T := by
   have hsum : stake w (S ∪ T) + stake w (S ∩ T) = stake w S + stake w T :=

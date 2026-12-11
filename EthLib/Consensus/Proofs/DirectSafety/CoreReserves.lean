@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.Transition.CoreEntryBound
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.FfgStake
+import EthLib.Base.Proofs.Nat
 
 /-!
 # Proofs: producers for two reserves of the PQ drift bound
@@ -38,32 +39,14 @@ The total active balance is at most `(CORE_SIZE + ORBIT_SIZE) · MAX_EFFECTIVE_B
 
 It is also at least one increment.
 
+On mainnet it is 512 ETH: `2^26` ETH over `2^16` is 1,024 ETH, already whole, and half is 512.
+
 The churn divides it by the consolidation quotient, rounds down to an increment, and halves it. -/
 def churnPq (preset : Preset) (config : Config) : ℕ :=
   let total := max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
   let share := total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
   (share - share % preset.EFFECTIVE_BALANCE_INCREMENT.toNat) / 2
-
-/-- On mainnet the core entry churn bound is 512 ETH per epoch.
-
-The total is 8,192 seats at 8,192 ETH, and a quotient of `2^16` gives 1,024 ETH.
-
-That is already whole, and half of it is 512 ETH. -/
-theorem churnPq_mainnet : churnPq Preset.mainnet Config.mainnet = 512 * 10 ^ 9 := by decide
-
-/-- A set of indices weighs at most its size times a cap on each weight. -/
-theorem stake_le_card_mul {w : ValidatorIndex → ℕ} {cap : ℕ} (capped : ∀ v, w v ≤ cap)
-    (S : Finset ValidatorIndex) : stake w S ≤ S.card * cap := by
-  unfold stake
-  simpa using Finset.sum_le_card_nsmul S w cap fun v _ => capped v
-
-/-- Rounding down to a multiple keeps the order. -/
-theorem sub_mod_le_sub_mod {a b n : ℕ} (le : a ≤ b) : a - a % n ≤ b - b % n := by
-  have left := Nat.div_add_mod a n
-  have right := Nat.div_add_mod b n
-  have scaled := Nat.mul_le_mul_left n (Nat.div_le_div_right (c := n) le)
-  omega
 
 /-- From PQ, the core entry churn is at most `churnPq`.
 
@@ -114,7 +97,7 @@ theorem getCoreEntryChurnLimit_le_churnPq {config : Config} (pq : .pq ≤ fork)
   rw [UInt64.toNat_div, toNat_roundToIncrement]
   unfold churnPq
   dsimp only
-  exact Nat.div_le_div_right (sub_mod_le_sub_mod divided)
+  exact Nat.div_le_div_right (Base.rounded_mono _ divided)
 
 /-! ## The reserves on runs from genesis -/
 

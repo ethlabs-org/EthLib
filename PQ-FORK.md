@@ -3870,7 +3870,14 @@ The tails stay at PQ, since no fork follows PQ.
 The reserves are premises.
 They bound the entry budget of each update input, the core entry churn and the departed core stake of each update, with a largest share `dmax` over the window's epochs before `high`.
 They also cap the fall and the rise of each key, with total masses `fall` and `rise`.
-No reserve has a producer in the library yet: no theorem concludes `RunCoreOpeningUpTo`, `RunCoreChurnUpTo`, `RunCoreDepartedUpTo`, `RunKeyFallUpTo` or `RunKeyRiseUpTo`.
+Two of the five reserves have producers, on runs from a genesis built from deposits, for a preset that orders its caps ([CoreReserves](EthLib/Consensus/Proofs/DirectSafety/CoreReserves.lean)).
+`Run.coreOpeningUpTo` gives the entry budget at most `MAX_EFFECTIVE_BALANCE_PQ`, through `Run.coreEntryWithin`.
+`Run.coreChurnUpTo` gives the core entry churn at most `churnPq`.
+From PQ the total active balance counts at most `CORE_SIZE + ORBIT_SIZE` members, each at most `MAX_EFFECTIVE_BALANCE_PQ`.
+`churnPq` divides that total by the consolidation quotient, rounds down to an increment and halves it, in the order of the code.
+On mainnet the total is 8,192 · 8,192 = 2^26 ETH, divided by 2^16 it is 1,024 ETH, and half of that is 512 ETH.
+`accountable_safety_pq_of_run` is `accountable_safety_pq` with these two produced.
+No theorem concludes `RunCoreDepartedUpTo`, `RunKeyFallUpTo` or `RunKeyRiseUpTo`.
 
 - `departed` alone depends on outside events, the slashings, and the block limits give it no producer.
   The departed stake of an update is the stake of the core members that are slashed, not active two epochs on, or missing from the registry (`leftCandidates`, [CoreDisplacement](EthLib/Consensus/Proofs/CoreDisplacement.lean)).
@@ -3881,10 +3888,9 @@ No reserve has a producer in the library yet: no theorem concludes `RunCoreOpeni
   The reference loss already skips keys slashed at `y`.
   But the budget that they free still funds entrants and displacements, the refills that r1015 subtracts.
   The exit part has r1025a's scenario term of 19,456 ETH per epoch, and no theorem discharges it yet.
-- The other four are open bounds of the transition.
+- `rise` and the fall are open bounds of the transition.
   `rise` waits on lane D's producer from the PQ credit bound, its stage 2.
-  `CoreEntryWithin` bounds each update's entry budget by `MAX_EFFECTIVE_BALANCE_PQ` on runs whose effective balances stay within their caps, but no theorem lifts it to `RunCoreOpeningUpTo`.
-  No theorem bounds the core entry churn or the per-key fall along a run yet.
+  No theorem bounds the per-key fall along a run yet.
 
 Take one mainnet day (225 epochs) and a full core with no departures, falls or rises.
 Then `driftPq` is 396,288 ETH plus the turnovers that `x` reads, 0.79% of the core.
