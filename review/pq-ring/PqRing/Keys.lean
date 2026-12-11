@@ -31,32 +31,38 @@ The statements, over `KChain r s L₀ L`, a PQ segment of stamped steps from the
   The invariant is `LegacyExited L F`: every validator of `L` has exited by the current epoch.
 
   It also was never activated, activates only after its exit, or exited by `F`.
-- **K2** `addValidatorPq_new` and `KChain.depositKey_kept`: a validator created at PQ either holds
-  the key its deposit registered, in the one registration that names its index, or is
-  unregistered and exited; later steps keep both. It needs only that no registration names the
-  new index (r667's separator, weakest form); otherwise an older registration naming that index
-  gives the new validator its key. `InRange`, kept by every step (`KStep.inRange`), implies it
-  (`InRange.unnamed`). That the key bytes are unique across indices is not claimed: a `KStep` may
-  append the same bytes for a fresh index.
-- **Proposers are covered by composition, not by a ring corollary proved here.** A drawn proposer
-  is in the draw's candidate list (EthLib `mem_of_computeProposerIndices`, Proofs/Proposers.lean:
-  36–48). The ring's `getBeaconProposerIndices` lists only validators active at the epoch and not
-  slashed (Model.lean:692–698).
+- **Proposers are covered by composition, not by a ring corollary proved here.**
+
+  A drawn proposer is in the draw's candidate list (`mem_of_computeProposerIndices`).
+
+  That lemma is EthLib's Proofs/Proposers.lean:36–48.
+
+  The ring's `getBeaconProposerIndices` lists only validators active and not slashed.
+
+  That is Model.lean:692–698.
 
   K0 on the stamped segment then puts a proposer drawn for an epoch from `F` outside the legacy set.
 
   This gives neither a full-run nor a cross-branch result.
-- **K1** for the upgrade cohort is in `PqRing.Upgrade`, with the base of `LegacyExited` and
-  `InRange` and the headlines from the upgrade (`upgrade_legacy_not_active`,
-  `upgrade_depositKey`).
+- **K1** for the upgrade cohort is in `PqRing.Upgrade`, with the base of `LegacyExited`.
 
-`KStep` is an abstract stamped step: the fields are the laws a PQ step keeps. `KChain` is a
-sequence of them, not a lift over EthLib's `Run`, which has no ring steps. Its instances are
-the deposit (`KStep.of_addValidatorPq`), the ring's `processRegistryUpdates`
-(`KStep.of_processRegistryUpdates`), and any step that changes no registration, keeps the size of
-the registry, and changes epochs only as an exit or an activation does (`KStep.of_frame`). That
-these cover every PQ step is a census of the spec, not a Lean fact, until the ring's transition
-is assembled.
+  So are the headlines from the upgrade, `upgrade_legacy_not_active` and `upgrade_depositKey`.
+
+`KStep` is an abstract stamped step: the fields are the laws a PQ step keeps.
+
+`KChain` is a sequence of them, not a lift over EthLib's `Run`, which has no ring steps.
+
+Its instances are the deposit (`of_addValidatorPq`) and the registry updates.
+
+The registry updates are `KStep.of_processRegistryUpdates`.
+
+So is a step that keeps the registry's size and keys and moves epochs as an exit or an activation.
+
+That one is `KStep.of_frame`.
+
+That these cover every PQ step is a census of the spec, not a Lean fact.
+
+It stays so until the ring's transition is assembled.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -171,9 +177,7 @@ theorem KStep.trans {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : Validator
 
 It appends a validator there, and that validator exits at the step's epoch.
 
-From 1747ff569 a deposit exits its new validator exactly when its key is legacy.
-
-The ff6b25d3e deposit that this file still models exits the validator it leaves unregistered. -/
+From 1747ff569 a deposit exits its new validator exactly when its key is legacy. -/
 def LegacyCreated (before after : BeaconState preset .pq) : Prop :=
   before.validators.data.size < after.validators.data.size ∧
     ∃ v, after.validators.data[before.validators.data.size]? = some v ∧
@@ -343,8 +347,9 @@ theorem EpochsMoved.exited {cur cur' : Nat} {F : Epoch} {v w : Validator}
       · exact .inr (.inr (by omega))
     · omega
 
-/-- **A step that keeps the size of the registry, and moves epochs only as an exit or an
-activation does, keeping every key, is a stamped step.**
+/-- **A step that keeps the registry's size and keys, moving epochs as exits do, is stamped.**
+
+It moves epochs only as an exit or an activation does.
 
 It keeps the legacy set (`legacyNext_of_size`). -/
 theorem KStep.of_frame {before after : BeaconState preset .pq} {L : ValidatorIndex → Prop}
