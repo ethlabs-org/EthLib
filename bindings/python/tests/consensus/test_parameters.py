@@ -50,6 +50,8 @@ def pq_config(name: str) -> dict[str, JsonValue]:
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
         "CORE_SIZE": "6144",
         "ORBIT_SIZE": "2048",
+        # From configs/{name}.yaml of the PQ spec at 2536cc1d6.
+        "SUBNETS_PER_NODE_PQ": "1",
     }
 
 
@@ -61,6 +63,8 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "ATTESTING_SET_EPOCHS": "3",
         "ATTESTING_SET_LIMIT": "16384",
         "MAX_EFFECTIVE_BALANCE_PQ": "8192000000000",
+        # From presets/{name}/pq.yaml of the PQ spec at a76ac920d.
+        "MAX_ATTESTATIONS_PQ": "16",
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
         "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",

@@ -1699,7 +1699,7 @@ This summary repeats, in short, what the entries below record; each item links t
 |---|---|---|---|
 | `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | forced by the spec: the upgrade gives attester records only to its signers, so an unregistered active validator splits the two reads of that epoch ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)) | open by design; lifting it would change the model | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE (#13/7544134527), docs fixed in `de6d6aab6` |
 | `separated : ForkEpochsSeparated` | excludes one slot that upgrades to both Electra and PQ; no planned network does ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | none needed on mainnet; minimal never starts Electra | aea8 ACCEPT on F2's receiver bound (#13/7544104925) |
-| `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_honestSigner` under Model A, given the registered key, an unreserved leaf and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE (#13/7543395608), docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142` (#13/7544164513), re-checked at `c701bc5b8` (#13/7545557858) |
+| `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_honestSigner` under Model A, given the registered key and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE (#13/7543395608), docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142` (#13/7544164513), re-checked at `c701bc5b8` (#13/7545557858) |
 | `xmssVotes` (PQ GathersVotes arm) | the attester analogue of Model B (#13/7545829829) | open; pending row (Q-mono's PQ GathersVotes arm, #13/7545829829) | pending |
 | `distinctRoots`, restated as a collision disjunct (r415) | the collector groups votes by data root; the restated form concludes the gathering or two different `AttestationData` of one epoch with one root | pending row (Q-mono's PQ GathersVotes arm, restated per r415, #13/7546013105) | pending |
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (T-6de4662d, discharge (a1) by `Run.leaverStake_le`, #13/7545925474) | pending |
@@ -2741,7 +2741,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   `leanXmssVerify` accepts the padded root under the proposer's registered key.
 - **Use:** `verifyBlockSignature_of_honestXmss` turns it into the PQ check of `verifyBlockSignature`.
   `applySignedBlock_of_processBlock_pq` takes it, guarded by `.pq ≤ fork`.
-  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the honest-signer model `honestSignerBlockSignature` ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544153488)): the registered key is the encoding of the signer's key, the leaf is unreserved, and the signer finds a signature.
+  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the honest-signer model `honestSignerBlockSignature` ([form](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7544153488)): the registered key is the encoding of the signer's key, and the signer finds a signature.
   It derives the premise from them with `honestXmssBlockSignature_of_honestSigner`.
   Before PQ nothing changes: the BLS signer still signs.
 - **Against the spec:** `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)) computes `get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))`, then `compute_signing_root(block, domain)`, then `xmss_sign(privkey, leaf_index, signing_root)`.
@@ -2757,12 +2757,11 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The `HezeKeyControl` review fixture ranks both cores at upgrade epoch 10 with balances of 8192 and 32 ETH; the same validator carries different keys on its two branches.
   With no matching registration the lookup returns zero.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
-- **Leaf:** `leanXmssVerify` rejects leaves below `XMSS_RESERVED_LEAVES`.
-  The guide's protection rules (validator.md, *Protection best practices*) require every message the beacon chain verifies to use a leaf at or above it, so the honest signer's leaf passes that test.
-- **Cryptography:** that `xmss_sign` at an unreserved leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
+- **Leaf:** `leanXmssVerify` checks the signature at the leaf it carries, whatever the leaf ([entry](#pq-accepts-a-signature-at-any-xmss-leaf)).
+- **Cryptography:** that `xmss_sign` at a leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
   The proofs-side model discharges this premise with `SingleTree.verify_sign`.
   `honestXmssBlockSignature_of_honestSigner` in `Proofs/HonestXmssSigner` discharges the premise for a block that `honestSignerBlockSignature` signs.
-  That theorem still takes the registered key, the unreserved leaf and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
+  That theorem still takes the registered key and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
 - **Not translated: the PQ `get_block_signature`.**
   The specification layer has no PQ `get_block_signature`.
   `honestSignerBlockSignature` takes a seed and derives the full-range key in the proof model.
@@ -2777,12 +2776,12 @@ This is an assumption, not a proof, like the honest XMSS votes above.
 ### An honest PQ block cannot gather every vote of a long gap
 
 - **Obstruction:** `GathersVotes` says that after one honest block every honest member of every committee of the gap holds the timely target flag.
-  From PQ each vote is a single XMSS signature, and a block carries at most `MAX_ATTESTATIONS_ELECTRA` attestations, one per data, and `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
+  From PQ each vote is a single XMSS signature, and a block carries at most `MAX_ATTESTATIONS_PQ` attestations, one per data, and `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signatures.
   The PQ validator guide says so ([validator.md:345–347](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)): "After missed slots, the single attestations of several slots wait for one block and can exceed these limits."
 - **Evidence (kernel-checked):** `computeBlockAttestations_caps` in `Proofs/HonestBlockAttestationCap`.
-  The attestations that `computeBlockAttestations` builds are at most `MAX_ATTESTATIONS_ELECTRA`, and their signers sum to at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
+  The attestations that `computeBlockAttestations` builds are at most `MAX_ATTESTATIONS_PQ`, and their signers sum to at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
   With `MAX_ACTIVE_VALIDATORS = 2^14` and 32 slots, a mainnet slot's committees hold up to 512 attesters, so a gap of 3 slots holds up to 1536 > 1024 = `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` honest votes.
-  Honest votes of one slot share one data, so a gap of more than 8 slots also exceeds `MAX_ATTESTATIONS_ELECTRA`.
+  Honest votes of one slot share one data, so a gap of more than 16 slots also exceeds `MAX_ATTESTATIONS_PQ`.
 - **No state-level control:** a counterexample on a concrete `BeaconState` would need committees from `get_beacon_committee`, whose shuffle does not reduce in the kernel.
   So the evidence is the cap lemma and the arithmetic, not a state.
 - **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
@@ -2793,8 +2792,8 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The other disjunct gives two slots of the current epoch before the state, with honest vote data (`IsVoteData`) that differ but have one `hash_tree_root`.
   The collector groups singles by data root (validator.md:281–347), so such a collision would merge two slots under one data.
   The library assumes no injectivity of `hash_tree_root`, so the theorem returns the collision instead of excluding it.
-- **Not covered: a gap of more than `MAX_ATTESTATIONS_ELECTRA` slots.**
-  The arm holds only when the gap is at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, which `ProposalConditions.capacity` states at PQ.
+- **Not covered: a gap of more than `MAX_ATTESTATIONS_PQ` slots.**
+  The arm holds only when the gap is at most `MAX_ATTESTATIONS_PQ` (16) slots, which `ProposalConditions.capacity` states at PQ.
   Then every data group fits, and any order of the singles admits them up to the signature cap.
   Over a longer gap the guide's own sentence applies, "the single attestations of several slots wait for one block and can exceed these limits" (validator.md:345–347).
   Which votes a block keeps then depends on its priority order (validator.md:348–361), which lane E's arm encodes.
@@ -2805,7 +2804,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   - `pqRoom`: `BaseRewardRoom.of_deficit`, from a bound on the sum of the effective balances.
 - **Premises assumed:**
   - `inTree`: the slot is below `2^VRF_TREE_DEPTH`, the bound that `processBlock_honestBlock` also takes, since the honest reveal of a later slot opens no leaf.
-  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at an unreserved leaf.
+  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at a leaf of its own.
     The honest-signer model finds its signature of each honest block.
     `honestXmssBlockSignature_of_honestSigner` proves that the found signature verifies.
   - `xmssVotes`: the leanXMSS signature of each honest voter of the gap on its vote root verifies under its registered key, the attester analogue of Model B.
@@ -2870,7 +2869,7 @@ They are not translated, because the store is single-fork.
 
 ### A long gap is covered only in its source-timely slots
 
-- **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_ELECTRA` (8) slots, the bound that `ProposalConditions.capacity` states at PQ.
+- **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_PQ` (16) slots, the bound that `ProposalConditions.capacity` states at PQ.
   A longer gap is covered only at block level, by `processBlock_honestBlock_gathersTimely` in `Proofs/HonestBlockAttestationOrder`, and only in its source-timely slots ([#13 r428](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7548493335)).
 - **The block-level theorem:** `processBlock_honestBlock_gathersTimely` holds for a gap of any length, and concerns `processBlock` only, not a signed liveness step.
   Under the block-processing premises, for collector output on class-ordered singles with one data per slot and the stated epoch, delay, source and index conditions, the covered timely prefix contains at least min(signature cap, distinct collector-eligible timely (data root, attester) pairs).
@@ -2884,8 +2883,8 @@ They are not translated, because the store is single-fork.
   The theorem does not check the former; the latter is vacuous under one data per slot.
 - **Timely segment and covered prefix:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
   `computeBlockAttestations_covers_timely` covers a prefix of that segment, which may be shorter: ordering does not put every timely single in the covered prefix.
-  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_ELECTRA`.
-- **The unordered remainder:** the other `MAX_ATTESTATIONS_ELECTRA − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
+  The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_PQ`.
+- **The unordered remainder:** the other `MAX_ATTESTATIONS_PQ − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
   So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered ([#13 r409](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7545550127)).
 - **No hash injectivity:** the collector groups singles by data root, so `computeBlockAttestations_covers_timely_or_collision` concludes the cover or two singles of the input with different data and the same `hash_tree_root`.
   The collision is a disjunct of the conclusion, not an assumption ([#13 r415](https://github.com/ethlabs-org/workbench/issues/13#issuecomment-7546013105)).
@@ -4679,6 +4678,40 @@ Subscriptions produce one zero per subscription index, so two indices give `[0, 
 `validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` no longer assume a successful subnet calculation.
 The PQ validator compares the message's topic with subnet zero directly.
 
+### PQ caps a block at 16 attestations and subscribes to one subnet
+
+Ring spec `a76ac920d` adds `MAX_ATTESTATIONS_PQ` (16, in both presets) and uses it from PQ in place of `MAX_ATTESTATIONS_ELECTRA` (8).
+`parameters` gives `MAX_ATTESTATIONS_PQ` as `MAX_ATTESTATIONS` from PQ, so the progressive list `body.attestations` is bounded by 16, and `computeBlockAttestations` stops opening groups at 16 (`maxAttestations_of_pq`, `maxAttestations_presets`).
+`Attestations` is a progressive list, so the root of a block with at most 8 attestations does not change.
+The preset and the Beacon API config name `MAX_ATTESTATIONS_PQ`.
+
+Ring spec `2536cc1d6` adds `SUBNETS_PER_NODE_PQ` (1) to the config.
+From PQ `computeSubscribedSubnets` takes it in place of `SUBNETS_PER_NODE`, so mainnet PQ returns `[0]`, not `[0, 0]` (`computeSubscribedSubnets_mainnet_pq`).
+`Attnets` keeps its `ATTESTATION_SUBNET_COUNT` bits, so the ENR and `MetaData` readers do not change.
+
+Statement changes (**cross-family (GPT) review pending**):
+
+- `OperationsGloasRun.attestationsBounded` reads `≤ (parameters preset fork).MAX_ATTESTATIONS` in place of `≤ MAX_ATTESTATIONS_ELECTRA`.
+  The old bound is false at PQ: by `maxAttestations_presets` the type of `body.attestations` admits 16 attestations, and a block with 9 passes the type and breaks the bound.
+  Before PQ the two bounds are equal.
+- The `counted` premises of the honest-block theorems in `Proofs/HonestBlock` read the same parameter.
+  They are premises, so at PQ they now ask for 16, not 8.
+- `CollectedGroups`, `computeBlockAttestations_caps` and the other collector theorems of `HonestBlockAttestations`, `HonestBlockAttestationCap` and `HonestBlockAttestationOrder` read `MAX_ATTESTATIONS_PQ`.
+  The collector of validator.md opens a group only below that cap, so the old conclusion `≤ MAX_ATTESTATIONS_ELECTRA` does not follow from the new spec.
+  `timelyFit` now asks `integer_squareroot(SLOTS_PER_EPOCH) ≤ MAX_ATTESTATIONS_PQ`.
+  It reads the fork's own attestation cap.
+  On mainnet and minimal that cap grows from 8 to 16, so the premise is weaker there.
+  For a preset whose PQ cap is below its Electra cap, it is stronger.
+- `exists_honestBlock_gathersVotesPq` keeps its statement, and `ProposalConditions.capacity` already reads `parameters`, so its gap bound is now 16 slots at PQ, not 8.
+- `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_PQ` at PQ, in its length and in the `2^63` premise.
+  The old length `SUBNETS_PER_NODE` is wrong at PQ with the mainnet value 2.
+- `parameters_of_fusaka` (`ExitCharges.lean:307`) gains the premise `early : fork < .pq`.
+  The old statement is false at PQ: by `maxAttestations_presets`, `MAX_ATTESTATIONS` is 16 at PQ and 8 at Fusaka.
+  Nothing reads it.
+
+`ATTESTATION_SUBNET_COUNT_PQ` (1) is in the configs of the spec at `7122a2a9d`, and Lean does not read it: `computeSubscribedSubnets` and `computeSubnetForAttestation` hard-code 1 for it (`Gossip/Topics.lean:189`, `:238`).
+It stays implicit as 1, and this change adds no `Config` field for it.
+
 ### PQ sizes the mainnet payload committee at 32
 
 Ring spec `50b6e6f2f` sets `PTC_SIZE_PQ` to 32 on mainnet (it was 128), and keeps 8 on minimal.
@@ -4691,12 +4724,78 @@ The live payload thresholds read the length of the stored vote list, as Gloas do
 The only readers of `ptcThreshold`, a fixed half of `PTC_SIZE`, are `payloadTimeliness_of_verified_of_size` and `payloadDataAvailability_of_verified_of_size`.
 Both require `votes.size = PTC_SIZE`, so they apply before PQ and nowhere else, and `ptcMajority_not_both` keeps its statement.
 
+### PQ accepts a signature at any XMSS leaf
+
+Ring spec `f7f5bf997` drops `XMSS_RESERVED_LEAVES`, so `xmss_verify` accepts a signature at any leaf that its key verifies.
+`leanXmssVerify` decodes the key and the signature and returns `SingleTree.verify`, with no test of the leaf.
+The `XMSSLeafCounter` example in validator.md is guidance for a signer, so it is not an apply-time rule and Lean does not model it.
+The guide's leaf 0 for the proof of possession of EIP-8483 stays a signer convention, not a check.
+
+Statement changes (**cross-family (GPT) review pending**):
+
+- `honestXmssBlockSignature_of_honestSigner` drops its premise `XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
+  The premise was needed while the verifier rejected leaves below `2^15`: a block signed at leaf 0 did not verify.
+  The theorem now holds at every leaf, as `verify_sign` gives, and the proof reads no leaf.
+- The `xmssSigns` premises of `exists_signed_of_processBlock`'s PQ arm and of `exists_honestBlock_gathersVotesPq` drop the same conjunct.
+  Both premises are weaker, so the theorems cover more signers.
+- The known-answer cases `general/pq/xmss/verify/verify_leaf_32256` and `verify_leaf_32767` now expect `true`.
+  So do the three signature cases at leaf 32,767, renamed `self_build_high_leaf`, `high_leaf` (PTC message) and `high_leaf` (proposer preferences).
+  The generator writes them from `bda788d40` with the lines of `f7f5bf997` that drop the leaf test, pinned as consensus-specs `2a84dcf61`.
+  The state layout of the fixtures is that of `bda788d40`, which `f7f5bf997` does not descend from, so the cases are not generated at `f7f5bf997` itself.
+  The four `xmss_verify` cases have the same bytes at `f7f5bf997`, and no other file of the fixtures changes.
+  `2a84dcf61` is an interim pin, kept on consensus-specs branch `work/fradamt/ring-any-leaf-bda788d40`.
+  The key-model landing regenerates these cases at the final ring pin and removes it.
+  The test key starts at leaf 32,256, so no fixture signs below that leaf.
+
 ### PQ checks attester slashing ranges before signatures
 
 Ring spec `eff870613` checks both index ranges and finds a slashable validator before validating either indexed attestation.
 `validateAttesterSlashing_eq` gives that order at PQ and keeps the pre-PQ order.
 Its `_eq_accept` and `_ignored` readers keep their statements.
 See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7589327603).
+
+### The payload window refuses a drawn epoch that ends at slot 2^64 - 1
+
+Spec `3d396fa7a` `process_ptc_window` (gloas/beacon-chain.md, which PQ inherits) draws `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
+Its end is a 64-bit sum, so the epoch two after the current one (with `MIN_SEED_LOOKAHEAD = 1`) is refused when its last slot is 2^64 - 1.
+`processPtcWindow` checked each slot alone and accepted it; it now fails with an overflow, and `processPtcWindow_eq_error_of_end` states this.
+`processPtcWindow_minimal_last_slot` (minimal, current epoch `2^61 - 3`) and `processPtcWindow_mainnet_last_slot` (mainnet, 32 slots, current epoch `2^59 - 3`) are new theorems for the two edges.
+`initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot and has no such end, so `initializePtcWindow` keeps its check.
+At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 - 4` runs; the Python test `test_ptc_window_needs_the_end_of_the_drawn_epoch` runs both.
+`processPtcWindow_ok` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64.
+`processEpoch_total_of_electra` keeps `slotRoom` at most 2^64 and adds `gloasRoom`, which asks the strict bound from Gloas on, so Electra and Fulu keep their earlier hypothesis.
+The run conditions (`RunConditions.slotRoom`) already were strict.
+Cross-family (GPT) review clean at `77e741673` (r1172).
+
+### PQ checks attester slashing structure before the slashable validator
+
+Ring spec `536d5326b` adds a loop to `validate_attester_slashing_gossip`, between the index ranges and the slashable validator.
+For each indexed attestation, first one and then two, it rejects an attestation with no indices, with indices that are not sorted and unique, and with a signature whose length is not one `XMSS_SIGNATURE_SIZE` for each index.
+`indexedAttestationStructure` states the three checks, and `validateAttesterSlashing` runs it from PQ.
+No signature is verified before it, and none changes.
+
+Statement changes (cross-family (GPT) review by 9762; its findings are fixed, and its recheck of `2e1abaf3e` is clean, r1185):
+
+- `validateAttesterSlashing_eq` has the two structure checks in its PQ chain, after the second range and before the slashable validator.
+  The old chain is false at PQ: for a first attestation with unsorted indices and no slashable validator in the intersection, the old chain rejects with "no slashable validators in intersection", and the new rule rejects for the order of the indices (`validateAttesterSlashing_structure_first`).
+- `validateAttesterSlashingCheapFirst` takes its shape checks from `attestationShapes`: the structure checks from PQ, `indicesWellShaped` before.
+  `validateAttesterSlashingCheapFirst_eq` states that chain.
+  At PQ the cheapest order is now the topic itself, reasons included (`validateAttesterSlashingCheapFirst_eq_of_pq`).
+  Before PQ the old reasons stay, so `validateAttesterSlashingCheapFirst_withoutReason` is the comparison there, and it keeps its statement for every fork.
+  `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements: an attestation that checks as valid passes the structure checks (`structure_of_valid`).
+
+Competing failures (kernel-checked, `Proofs/Gossip/AttesterSlashingFailures`):
+
+- Within one attestation the first failing check names the reason: no indices, then order, then signature length.
+- An index out of range in the second attestation beats a structure failure of the first, since both ranges are checked before any structure (`validateAttesterSlashing_range2_before_structure`).
+- A structure failure of the first attestation beats one of the second, and either beats a missing slashable validator and an invalid signature.
+- An attestation with no indices is never rejected for it: the slashing names no common validator.
+  So the topic ignores it first when the combined signature count fits (`validateAttesterSlashing_of_empty`).
+  When the count does not fit, the topic rejects for too many signatures before it ignores.
+  The reject for no indices is unreachable in the topic.
+- The four lemmas that stop at a failure before any signature is verified take no validity premise.
+  `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` no longer assume `isValidIndexedAttestation … = .ok valid1` and `… = .ok valid2`: the topic returns before it calls either one.
+  Each holds for more slashings than a statement with those two premises.
 
 ## The orbit v2 control reads the 144-bit wire
 

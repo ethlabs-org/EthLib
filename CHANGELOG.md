@@ -2255,6 +2255,39 @@ Not yet released.
 - The PQ state no longer holds `validator_pq_registrations` and `builder_pq_registrations` (ring `pq-orbit` `3d396fa7a`): positions 46 and 47 stay empty, so the PQ state root changes.
   In Lean the two fields are `During .hegota .pq`, and the Heze-only registration rules and predicates take `.hegota ≤ fork ∧ fork < .pq`.
   `RegistrationsAppend`, ring U4.1 `upgradeToPqRing_registrations` and U4.6 `upgradeToPqRing_distinct` are removed; `PQ-FORK.md` lists each statement that changes.
+- In Lean, `Preset` has a new required field `MAX_ATTESTATIONS_PQ` and `Config` a new required field `SUBNETS_PER_NODE_PQ`.
+  A preset or a configuration built field by field needs both; a record built `with` from `Preset.mainnet`, `Preset.minimal` or `Config.mainnet` inherits them.
+  From PQ, `parameters` gives `MAX_ATTESTATIONS_PQ` (16) as `MAX_ATTESTATIONS` and `computeSubscribedSubnets` reads `SUBNETS_PER_NODE_PQ` (1), so the type of the attestations of a PQ block admits 16 and a PQ node subscribes once.
+  These statements are restated: `OperationsGloasRun.attestationsBounded` and the `counted` premises of the honest block theorems read `(parameters preset fork).MAX_ATTESTATIONS`; `CollectedGroups` and the collector theorems of `HonestBlockAttestations`, `HonestBlockAttestationCap` and `HonestBlockAttestationOrder` read `MAX_ATTESTATIONS_PQ`; `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_PQ` at PQ; `parameters_of_fusaka` takes `fork < .pq`.
+  PQ-FORK.md gives the reason for each.
+- In Lean, `honestXmssBlockSignature_of_honestSigner` (`Consensus/Proofs/HonestXmssSigner.lean`) drops its premise `unreserved : XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
+  The `xmssSigns` premises of `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotesPq` (`Consensus/Proofs/LivenessBlock.lean`) drop the same conjunct.
+  From spec `f7f5bf997`, `xmss_verify` accepts a signature at any leaf, so the theorems hold at every leaf.
+  A caller that passes the premise as an argument, or builds the conjunct, removes it.
+  `leanXmssVerify_eq_verify` states that the check reads no leaf.
+  The known-answer cases of `tests/consensus/pq` at leaves 32,256 and 32,767 now expect `true`, and the cases `reserved_leaf` and `self_build_reserved_leaf` are `high_leaf` and `self_build_high_leaf`.
+- In Lean and Python, the move of the payload timeliness window fails when the slot after the epoch it draws does not fit in 64 bits.
+  The spec's range of slots has that slot as its exclusive end.
+  This holds from Gloas (`processPtcWindow`, the epoch step `ptc_window`), so also at PQ.
+  Spec `process_ptc_window` fills the new epoch with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`, and computes that end in 64 bits.
+  Before, each slot was checked alone, so a drawn epoch whose last slot is 2^64 - 1 was accepted.
+  `processPtcWindow_eq` restates the new check, and `processPtcWindow_eq_error_of_end` (new) states the overflow when the slot after the drawn epoch is 2^64 or more.
+  `processPtcWindow_minimal_last_slot` (current epoch 2^61 - 3) and `processPtcWindow_mainnet_last_slot` (current epoch 2^59 - 3) (new) state the overflow for the epoch that ends at slot 2^64 - 1.
+  `initializePtcWindow` keeps its check: spec `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot, so a last slot of 2^64 - 1 is accepted there.
+  The totality theorems `processPtcWindow_ok` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
+  `processEpoch_total_of_electra` keeps the bound at most 2^64 and takes the new `gloasRoom`, the strict bound from Gloas on, so Electra and Fulu keep their hypothesis.
+  Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
+- In Lean, `validateAttesterSlashing_eq` (`Consensus/Proofs/Gossip/Operations.lean`) and `validateAttesterSlashingCheapFirst_eq` (`Consensus/Proofs/Gossip/AttesterSlashingOrder.lean`) state a different chain from PQ.
+  The chain of `validateAttesterSlashing_eq` has two new checks from `indexedAttestationStructure`, one for each attestation.
+  They come after the second range check and before the slashable validator.
+  `validateAttesterSlashingCheapFirst_eq` takes its shape checks from `attestationShapes`: the structure checks from PQ, `indicesWellShaped` before.
+  The old statement of `validateAttesterSlashing_eq` is false at PQ.
+  For unsorted indices in the first attestation and no slashable validator, it gives "no slashable validators in intersection".
+  The topic rejects for the order of the indices.
+  A proof that rewrites with either theorem and then simplifies the chain must now handle the two structure checks.
+  `validateAttesterSlashingCheapFirst_withoutReason`, `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements.
+  `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` (`Consensus/Proofs/Gossip/AttesterSlashingFailures.lean`) state which reason wins when several checks fail.
+  None of the four takes `isValidIndexedAttestation … = .ok valid1` or `… = .ok valid2`: the topic returns before it calls either one, so each statement holds without them.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

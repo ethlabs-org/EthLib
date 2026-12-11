@@ -2256,8 +2256,9 @@ structure OperationsGloasRun (config : Config) (checks : SignatureChecks)
   /-- The block holds at most the limit of attester slashings. -/
   attesterSlashingsBounded :
     body.attesterSlashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat
-  /-- The block holds at most the limit of attestations. -/
-  attestationsBounded : body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat
+  /-- The block holds at most the limit of attestations, `MAX_ATTESTATIONS_PQ` from PQ. -/
+  attestationsBounded :
+    body.attestations.data.size ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat
   /-- From PQ the attestations and both sides of each attester slashing share a signature limit. -/
   signaturesBounded : .pq ≤ fork →
     getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
@@ -2331,9 +2332,7 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
   have attesters : body.attesterSlashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat :=
     by simpa [parameters, show Fork.pectra ≤ fork from Nat.le_trans (by decide) gloas] using
       body.attesterSlashings.bound
-  have attestations : body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
-    simpa [parameters, show Fork.pectra ≤ fork from Nat.le_trans (by decide) gloas] using
-      body.attestations.bound
+  have attestations := body.attestations.bound
   have payloads : body.payloadVotes.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat := by
     unfold BeaconBlockBody.payloadVotes
     split

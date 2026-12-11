@@ -8,12 +8,11 @@ The fixture sources below record the commits used to generate the bytes.
 
 ## The cases
 
-`general/pq/xmss/verify/` pins the reserved leaves of `xmss_verify`.
-A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of system contracts, so no signature at such a leaf is accepted.
+`general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
+The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
 
-- `verify_leaf_32256` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
-- `verify_leaf_32768` holds a valid signature at the first leaf that is not reserved, and the output is `true`.
-- `verify_leaf_32768_wrong_message` holds the same signature over another message, and the output is `false`, so at that leaf the signature still decides.
+- `verify_leaf_32256`, `verify_leaf_32767` and `verify_leaf_32768` hold valid signatures at those leaves, and the output is `true`.
+- `verify_leaf_32768_wrong_message` holds the same signature as `verify_leaf_32768` over another message, and the output is `false`, so the signature still decides.
 
 Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `signature` in hex.
 It also holds the boolean `output` of `xmss_verify`.
@@ -52,16 +51,16 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
 
 - `execution_payload_envelope` pins `verify_execution_payload_envelope_signature`.
   A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
-  The cases signed at reserved leaf 32,767 or with the key of another validator give `false`.
+  The cases signed at leaf 32,767 (`self_build_high_leaf`) give `true`, and the case signed with the key of another validator gives `false`.
   The envelope cases use spec `5e16bff5669d2a7f5118782ff291d9a867cdb801`, whose request container reserves position 8.
 
 - `payload_attestation_message` pins the leanXMSS check of a PTC message in `on_payload_attestation_message`.
   The message of validator 0 is signed over its data under `DOMAIN_PTC_ATTESTER`, with the XMSS key of the validator.
-  The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
+  The case signed at leaf 32,767 (`high_leaf`) gives `true`, and the case signed with the key of validator 1 gives `false`.
 
 - `proposer_preferences` pins the leanXMSS check of the `proposer_preferences` gossip topic.
   The preferences of validator 0 are signed under `DOMAIN_PROPOSER_PREFERENCES` at the fork version of the proposal epoch, with the XMSS key of the validator.
-  The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
+  The case signed at leaf 32,767 (`high_leaf`) gives `true`, and the case signed with the key of validator 1 gives `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
 `minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
@@ -122,6 +121,13 @@ The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
 The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
 The payload attestation and proposer preferences pre-states use the generation commit above.
 The consolidation merge case uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
+
+The `xmss_verify` cases and the three cases signed at leaf 32,767 use `2a84dcf61ebfbb196b4e82d2d5686323075f03dc`.
+That commit is `bda788d4083c74cf06d86acf4c46eed105f319e9` with the lines of the `pq-orbit` commit "Accept any XMSS leaf, as in upstream pq" that drop `XMSS_RESERVED_LEAVES` and the leaf test of `xmss_verify`.
+The state layout of these fixtures is that of `bda788d40`, and that `pq-orbit` commit is not a descendant of it.
+At `bda788d40` before that change, the generator writes every case of `general/pq/xmss/verify` and `minimal/pq/signatures` byte for byte.
+This pin is interim, and the key-model landing regenerates these cases at the final ring pin.
+The test key starts at leaf 32,256, so no case signs below that leaf.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.

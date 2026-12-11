@@ -20,7 +20,7 @@ It carries honest attestations of some committees, or from Electra honest aggreg
 
 From PQ it carries the groups that the honest collector emits.
 
-On mainnet a block holds at most 128 attestations before Electra, and 8 from Electra.
+On mainnet a block holds at most 128 attestations before Electra, 8 from Electra, and 16 from PQ.
 
 From Gloas the honest block builds its own payload, and the parent payload carries no request.
 -/
@@ -347,7 +347,7 @@ private theorem processOperations_honest
       (processDeposit config .bls before) attested = .ok deposited)
     (sameAtGloas : .glamsterdam ≤ fork → deposited = attested)
     (countedGloas : .glamsterdam ≤ fork →
-      block.body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+      block.body.attestations.data.size ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (signedPq : .pq ≤ fork →
       getAttestationSignatureCount block.body ≤
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
@@ -492,7 +492,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
         (64 * preset.baseRewardCeiling) / 448) +
           ((block.body.deposits before).data.toList.map (·.data.amount.toNat)).sum < 2 ^ 64)
     (countedGloas : .glamsterdam ≤ fork →
-      block.body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+      block.body.attestations.data.size ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (signedPq : .pq ≤ fork →
       getAttestationSignatureCount block.body ≤
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
@@ -837,7 +837,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
     (depositRoom : fork < .pectra → ∀ before : fork < .hegota, budget + votes.length *
       (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) +
         ((block.body.deposits before).data.toList.map (·.data.amount.toNat)).sum < 2 ^ 64)
-    (counted : .glamsterdam ≤ fork → votes.length ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (counted : .glamsterdam ≤ fork →
+      votes.length ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (recent : ∀ vote ∈ votes, vote.1.target.epoch = getPreviousEpoch state ∨
       vote.1.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ vote ∈ votes, vote.1.target.epoch = computeEpochAtSlot preset vote.1.slot)
@@ -1085,7 +1086,8 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
     (room : budget + datas.length * (state.validators.data.size *
       (64 * preset.baseRewardCeiling) / 448) +
         state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
-    (counted : .glamsterdam ≤ fork → datas.length ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (counted : .glamsterdam ≤ fork →
+      datas.length ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (recent : ∀ data ∈ datas, data.target.epoch = getPreviousEpoch state ∨
       data.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ data ∈ datas, data.target.epoch = computeEpochAtSlot preset data.slot)

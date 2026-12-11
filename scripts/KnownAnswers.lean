@@ -140,9 +140,7 @@ def sha256 (root : System.FilePath) : IO Tally := do
 
 /-- The PQ `xmss_verify` vectors: each case gives a key, a message, a signature and the verdict.
 
-A valid signature below `XMSS_RESERVED_LEAVES` is rejected.
-
-At or above that boundary, the verifier checks the signature.
+The verifier checks the signature at any leaf.
 
 `tests/consensus/pq/README.md` describes the files and how they were written.
 -/

@@ -203,7 +203,7 @@ The counts must be positive, and the prefix must have at most 40 bits.
 
 The epoch must leave room for one subscription period.
 
-The subnets per node must be at most 2^63.
+The subnets per node, `SUBNETS_PER_NODE_PQ` from PQ, must be at most 2^63.
 -/
 theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
     {nodeId : NodeID} {epoch : Epoch}
@@ -213,14 +213,17 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
       (if .pq ≤ config.forkAtEpoch epoch then 1 else config.ATTESTATION_SUBNET_COUNT).toNat +
       config.ATTESTATION_SUBNET_EXTRA_BITS.toNat ≤ 40)
     (period : epoch.toNat + config.EPOCHS_PER_SUBNET_SUBSCRIPTION.toNat ≤ 2 ^ 64)
-    (perNode : config.SUBNETS_PER_NODE.toNat ≤ 2 ^ 63) :
+    (perNode : (if .pq ≤ config.forkAtEpoch epoch then config.SUBNETS_PER_NODE_PQ
+      else config.SUBNETS_PER_NODE).toNat ≤ 2 ^ 63) :
     ∃ subnets, computeSubscribedSubnets preset config nodeId epoch = .ok subnets ∧
-      subnets.length = config.SUBNETS_PER_NODE.toNat ∧
+      subnets.length = (if .pq ≤ config.forkAtEpoch epoch then config.SUBNETS_PER_NODE_PQ
+        else config.SUBNETS_PER_NODE).toNat ∧
       ∀ subnet ∈ subnets,
         if .pq ≤ config.forkAtEpoch epoch then subnet = 0
         else subnet < config.ATTESTATION_SUBNET_COUNT := by
   let base := config.toSubnetParameters
-  let params := if .pq ≤ config.forkAtEpoch epoch then { base with ATTESTATION_SUBNET_COUNT := 1 }
+  let params := if .pq ≤ config.forkAtEpoch epoch then
+      { base with ATTESTATION_SUBNET_COUNT := 1, SUBNETS_PER_NODE := config.SUBNETS_PER_NODE_PQ }
     else base
   have countEq : params.ATTESTATION_SUBNET_COUNT =
       (if .pq ≤ config.forkAtEpoch epoch then 1 else config.ATTESTATION_SUBNET_COUNT) := by
@@ -229,7 +232,9 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
     dsimp [params]; split <;> rfl
   have epochsEq : params.EPOCHS_PER_SUBNET_SUBSCRIPTION = config.EPOCHS_PER_SUBNET_SUBSCRIPTION := by
     dsimp [params]; split <;> rfl
-  have perNodeEq : params.SUBNETS_PER_NODE = config.SUBNETS_PER_NODE := by
+  have perNodeEq : params.SUBNETS_PER_NODE =
+      (if .pq ≤ config.forkAtEpoch epoch then config.SUBNETS_PER_NODE_PQ
+        else config.SUBNETS_PER_NODE) := by
     dsimp [params]; split <;> rfl
   obtain ⟨subnets, chosen⟩ := Networking.Proofs.Gossip.Subnet.computeSubscribedSubnets_exists
     (config := params) (nodeId := nodeId) (epoch := epoch)
@@ -246,5 +251,36 @@ theorem computeSubscribedSubnets_ok {preset : Preset} {config : Config}
     change subnet.toNat < 1 at small
     exact UInt64.toNat_inj.mp (show subnet.toNat = 0 by omega)
   · exact bound
+
+/-- From PQ one subscription gives the one subnet, once, not once for each of two.
+
+On mainnet before PQ a node has two subscriptions, and from PQ `SUBNETS_PER_NODE_PQ` is 1.
+
+Here PQ starts at epoch 0, and the epoch leaves room for one subscription period. -/
+theorem computeSubscribedSubnets_mainnet_pq {nodeId : NodeID} {epoch : Epoch}
+    (period : epoch.toNat + Config.mainnet.EPOCHS_PER_SUBNET_SUBSCRIPTION.toNat ≤ 2 ^ 64) :
+    Config.mainnet.SUBNETS_PER_NODE = 2 ∧
+    computeSubscribedSubnets Preset.mainnet { Config.mainnet with PQ_FORK_EPOCH := 0 } nodeId
+      epoch = .ok [0] := by
+  refine ⟨rfl, ?_⟩
+  let config : Config := { Config.mainnet with PQ_FORK_EPOCH := 0 }
+  have pq : .pq ≤ config.forkAtEpoch epoch := by simp [Config.forkAtEpoch, config]; decide
+  have extra : config.ATTESTATION_SUBNET_EXTRA_BITS.toNat = 0 := rfl
+  have one : config.SUBNETS_PER_NODE_PQ.toNat = 1 := rfl
+  have depth : Serialization.Ssz.depthFor (UInt64.toNat 1) = 0 :=
+    Nat.le_zero.mp (Serialization.Ssz.depthFor_le_of_le_two_pow
+      (by rw [show UInt64.toNat 1 = 1 from rfl]))
+  obtain ⟨subnets, ok, length, zero⟩ := computeSubscribedSubnets_ok (preset := Preset.mainnet)
+    (config := config) (nodeId := nodeId) (epoch := epoch)
+    (by simp only [pq, ↓reduceIte]; decide)
+    (by show Config.mainnet.EPOCHS_PER_SUBNET_SUBSCRIPTION ≠ 0; decide)
+    (by simp only [pq, ↓reduceIte, extra, depth]; decide) period
+    (by simp only [pq, ↓reduceIte, one]; decide)
+  simp only [pq, ↓reduceIte] at length zero
+  rw [one] at length
+  match subnets, length, zero with
+  | [subnet], _, zero => rw [ok, zero subnet (List.mem_singleton_self _)]
+  | [], length, _ => simp at length
+  | _ :: _ :: _, length, _ => simp at length
 
 end EthLib.Consensus.Proofs.Gossip.Topics
