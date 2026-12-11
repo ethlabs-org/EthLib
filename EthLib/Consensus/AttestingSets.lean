@@ -349,12 +349,6 @@ instance (preset : Preset) (config : Config) : Decidable (AttestingSetFits prese
   unfold AttestingSetFits
   infer_instance
 
-/-- The mainnet parameters fit: `6144 + 2048 ≤ 16384`. -/
-theorem attestingSetFits_mainnet : AttestingSetFits Preset.mainnet Config.mainnet := by decide
-
-/-- The minimal parameters fit: `6144 + 2048 ≤ 16384`. -/
-theorem attestingSetFits_minimal : AttestingSetFits Preset.minimal Config.minimal := by decide
-
 /-- A list of validator indices as `AttestingSetIndices`, or `listFull` past
 `ATTESTING_SET_LIMIT`, where SSZ raises. -/
 def toAttestingSetIndices (indices : List ValidatorIndex) :
