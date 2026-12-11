@@ -216,3 +216,72 @@ theorem Run.coreChurnUpTo {config : Config} {checks : SignatureChecks}
   simpa only [capMaxAt, pq, ↓reduceIte] using top
 
 end EthLib.Consensus.Models.Network
+
+namespace EthLib.Consensus.DirectSafety
+
+open Base Cryptography.Bls Models.Network
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- The window's reserves on a run from genesis, with the opening and the churn produced.
+
+The departed shares, the falls and the rises stay premises. -/
+theorem CoreWindowReserves.of_run {g : ForkedBeaconState preset} {fork : Fork}
+    {x : BeaconState preset fork} (pq : .pq ≤ fork) (shared : Run config checks g ⟨fork, x⟩)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    {high dmax fall rise : ℕ} {departed : ℕ → ℕ}
+    (departs : RunCoreDepartedUpTo config checks x high departed)
+    (bounded : ∀ e, (getCurrentEpoch x).toNat ≤ e → e < high → departed e ≤ dmax)
+    (fallsIn : ∃ fallOf, RunKeyFallUpTo config checks x high fallOf ∧
+      RunKeyFallReachedUpTo config checks x high fallOf ∧
+      KeyMassOn (· ∈ sourceCore x) fallOf fall)
+    (rises : ∃ riseOf, RunKeyRiseUpTo config checks x high riseOf ∧
+      KeyMassOn (fun v => ∃ y, ReachedUpTo config checks x y high ∧ CoreKeyAt y v) riseOf rise) :
+    CoreWindowReserves config checks pq x high preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+      (churnPq preset config) dmax fall rise departed :=
+  ⟨shared.coreEntryWithin genesis caps pq,
+    Models.Network.Run.coreOpeningUpTo shared genesis caps high,
+    Models.Network.Run.coreChurnUpTo pq shared genesis caps high, departs, bounded, fallsIn, rises⟩
+
+/-- **Direct accountable safety from PQ, with the opening and the churn produced.**
+
+It is `accountable_safety_pq` on a run from genesis, for a preset that orders its caps.
+
+The core entry budget is at most `MAX_EFFECTIVE_BALANCE_PQ`, and the churn at most `churnPq`.
+
+The departed shares, the falls and the rises stay premises. -/
+theorem accountable_safety_pq_of_run {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ x.fork)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (nextFits : (getCurrentEpoch x.state).toNat + 1 < 2 ^ 64)
+    {dmax fall rise : ℕ} {departed : ℕ → ℕ}
+    (departs : RunCoreDepartedUpTo config checks x.state
+      b.state.finalizedCheckpoint.epoch.toNat departed)
+    (bounded : ∀ e, (getCurrentEpoch x.state).toNat ≤ e →
+      e < b.state.finalizedCheckpoint.epoch.toNat → departed e ≤ dmax)
+    (fallsIn : ∃ fallOf,
+      RunKeyFallUpTo config checks x.state b.state.finalizedCheckpoint.epoch.toNat fallOf ∧
+      RunKeyFallReachedUpTo config checks x.state b.state.finalizedCheckpoint.epoch.toNat fallOf ∧
+      KeyMassOn (· ∈ sourceCore x.state) fallOf fall)
+    (rises : ∃ riseOf,
+      RunKeyRiseUpTo config checks x.state b.state.finalizedCheckpoint.epoch.toNat riseOf ∧
+      KeyMassOn (fun v => ∃ y, ReachedUpTo config checks x.state y
+        b.state.finalizedCheckpoint.epoch.toNat ∧ CoreKeyAt y v) riseOf rise) :
+    Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          2 * driftPq x.state b.state.finalizedCheckpoint.epoch.toNat
+            preset.MAX_EFFECTIVE_BALANCE_PQ.toNat (churnPq preset config) dmax fall rise departed ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) :=
+  accountable_safety_pq shared left right parameters genesis lookahead three pq enoughA enoughB
+    ordered conflict start nextFits
+    (CoreWindowReserves.of_run pq shared genesis caps departs bounded fallsIn rises)
+
+end EthLib.Consensus.DirectSafety
