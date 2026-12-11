@@ -4092,7 +4092,10 @@ Statement changes (**cross-family (GPT) review pending**):
   They are premises, so at PQ they now ask for 16, not 8.
 - `CollectedGroups`, `computeBlockAttestations_caps` and the other collector theorems of `HonestBlockAttestations`, `HonestBlockAttestationCap` and `HonestBlockAttestationOrder` read `MAX_ATTESTATIONS_PQ`.
   The collector of validator.md opens a group only below that cap, so the old conclusion `≤ MAX_ATTESTATIONS_ELECTRA` does not follow from the new spec.
-  `timelyFit` now asks `integer_squareroot(SLOTS_PER_EPOCH) ≤ MAX_ATTESTATIONS_PQ`, which is weaker than the old premise.
+  `timelyFit` now asks `integer_squareroot(SLOTS_PER_EPOCH) ≤ MAX_ATTESTATIONS_PQ`.
+  It reads the fork's own attestation cap.
+  On mainnet and minimal that cap grows from 8 to 16, so the premise is weaker there.
+  For a preset whose PQ cap is below its Electra cap, it is stronger.
 - `exists_honestBlock_gathersVotesPq` keeps its statement, and `ProposalConditions.capacity` already reads `parameters`, so its gap bound is now 16 slots at PQ, not 8.
 - `computeSubscribedSubnets_ok` reads `SUBNETS_PER_NODE_PQ` at PQ, in its length and in the `2^63` premise.
   The old length `SUBNETS_PER_NODE` is wrong at PQ with the mainnet value 2.
