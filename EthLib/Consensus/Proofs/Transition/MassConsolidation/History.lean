@@ -5,7 +5,7 @@ public import Std
 /-!
 # Cycles before the fork's target filter
 
-For consensus-specs #5987, an edge records a non-self registration, including a stale one.
+An edge records a non-self registration, including a stale one.
 The new target has a self-registration and hence no outgoing edge before the write.
 Raising only its rank preserves every old inequality and makes the new one strict.
 -/

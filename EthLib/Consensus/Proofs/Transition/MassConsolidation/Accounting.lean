@@ -8,8 +8,8 @@ public import Std
 We follow each initial balance to its destination. A transfer changes the destination of every
 balance currently at its source. If no target is a source, each balance moves at most once.
 
-The model uses natural numbers. The proof that a checked state update implements `move` belongs
-to the refinement of `apply_upgrade_consolidation` in consensus-specs #5989.
+The model uses natural numbers. Applying these results to the fork requires a separate proof
+that each successful checked state update implements `move`.
 -/
 
 @[expose] public section
