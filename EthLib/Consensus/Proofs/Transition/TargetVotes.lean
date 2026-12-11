@@ -77,8 +77,9 @@ def TargetFlagsVoted (votes : Set (ValidatorIndex × AttestationData))
 It keeps the slot, the checkpoints, the fork versions and the genesis validators root. -/
 structure VoteFrame (votes : Set (ValidatorIndex × AttestationData))
     (state after : BeaconState preset fork) : Prop extends Frame state after where
-  -- It also keeps the block roots.
+  -- It also keeps the block roots and the state roots.
   blockRoots : after.blockRoots = state.blockRoots
+  stateRoots : after.stateRoots = state.stateRoots
   -- A target flag after the step was there before, or comes from a vote of the set.
   --
   -- That vote is for the link of the epoch of the flag, at the position of the flag.
@@ -107,7 +108,7 @@ theorem LinkVote.of_voteFrame {votes : Set (ValidatorIndex × AttestationData)}
     link
 
 theorem VoteFrame.refl (state : BeaconState preset fork) : VoteFrame ∅ state state :=
-  ⟨Frame.refl state, rfl, fun _ _ _ flagged => .inl flagged⟩
+  ⟨Frame.refl state, rfl, rfl, fun _ _ _ flagged => .inl flagged⟩
 
 /-- Two steps chain, with the union of their votes. -/
 theorem VoteFrame.trans {first second third : BeaconState preset fork}
@@ -115,7 +116,7 @@ theorem VoteFrame.trans {first second third : BeaconState preset fork}
     (one : VoteFrame votes first second) (two : VoteFrame votes' second third) :
     VoteFrame (votes ∪ votes') first third := by
   refine ⟨one.toFrame.trans two.toFrame, two.blockRoots.trans one.blockRoots,
-    fun altair current position flagged => ?_⟩
+    two.stateRoots.trans one.stateRoots, fun altair current position flagged => ?_⟩
   rcases two.flags altair current position flagged with old | ⟨vote, chosen, link⟩
   · exact (one.flags altair current position old).imp_right
       fun ⟨vote, chosen, link⟩ => ⟨vote, .inl chosen, link⟩
@@ -126,7 +127,7 @@ theorem VoteFrame.trans {first second third : BeaconState preset fork}
 theorem VoteFrame.mono {votes votes' : Set (ValidatorIndex × AttestationData)}
     (frame : VoteFrame votes state after) (sub : votes ⊆ votes') :
     VoteFrame votes' state after :=
-  ⟨frame.toFrame, frame.blockRoots, fun altair current position flagged =>
+  ⟨frame.toFrame, frame.blockRoots, frame.stateRoots, fun altair current position flagged =>
     (frame.flags altair current position flagged).imp_right
       fun ⟨vote, chosen, link⟩ => ⟨vote, sub chosen, link⟩⟩
 
@@ -134,6 +135,7 @@ theorem VoteFrame.mono {votes votes' : Set (ValidatorIndex × AttestationData)}
 theorem VoteFrame.of_blockFrame (frame : BlockFrame state after) : VoteFrame ∅ state after where
   toFrame := frame.toFrame
   blockRoots := frame.blockRoots
+  stateRoots := frame.stateRoots
   flags _ _ _ flagged := .inl (flagged.of_flagsKeptOrZero frame.flags)
 
 /-- With more votes, each target flag still comes from a vote of the set. -/
@@ -175,8 +177,11 @@ private theorem voteFrame_processAttestationAltair {attestation : Attestation pr
     exact BlockFrame.of_validators ⟨rfl, rfl⟩
   have kept := (frame_increaseBalance run.raisedOk).toBlockFrame.trans last
   generalize (attestation.data.target.epoch == getCurrentEpoch state) = same at kept
-  refine ⟨frame, ?_, fun altair' current position flagged => ?_⟩
+  refine ⟨frame, ?_, ?_, fun altair' current position flagged => ?_⟩
   · rw [kept.blockRoots]
+    unfold setEpochParticipation
+    split <;> rfl
+  · rw [kept.stateRoots]
     unfold setEpochParticipation
     split <;> rfl
   · rcases flagsOf current position flagged with old | ⟨other, otherOk, -, -, member, link⟩
