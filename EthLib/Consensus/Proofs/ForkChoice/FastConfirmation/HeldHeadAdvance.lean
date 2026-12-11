@@ -75,6 +75,24 @@ theorem eq_or_processSlots_of_advanceSlots {state reached : BeaconState preset f
     rw [target, Nat.add_sub_cancel_left]
     exact computed
 
+/-- The conditions of a chain give the preset facts that the advance reads.
+
+The vectors of block roots and of mixes are not empty, and an epoch has a slot.
+
+The longest seed lookahead is longer than the shortest. -/
+theorem ChainConditions.advanceFacts {start : RunStart} {step : BlockStep}
+    {budget epochs lastEpoch : Nat}
+    (conditions : ChainConditions preset config start step budget epochs lastEpoch) :
+    NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat ∧
+      NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat ∧
+      preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat ∧
+      0 < preset.SLOTS_PER_EPOCH.toNat := by
+  have reach := conditions.run.roots.reach
+  have twoSlots := conditions.run.roots.twoSlots
+  have apart := conditions.run.apart
+  have seedRoom := conditions.run.ring.seedRoom
+  exact ⟨⟨by omega⟩, ⟨by omega⟩, by omega, by omega⟩
+
 end EthLib.Consensus
 
 namespace EthLib.Consensus.Models.Network
@@ -114,15 +132,13 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : 
     (budget epochs lastEpoch : Nat) (horizon : Epoch) (limit : Nat) : Prop where
   /-- The state type has a lawful SSZ projection at every fork, as on mainnet and minimal. -/
   projection : ∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)
-  /-- The vectors of block roots, mixes and slashed balances are not empty. -/
-  rootsNonzero : NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat
-  mixesNonzero : NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat
+  /-- The vector of slashed balances is not empty. -/
   slashingsNonzero : NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat
-  /-- The longest seed lookahead is longer than the shortest, as on mainnet and minimal. -/
-  lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat
   /-- The orbit is at least as large as the slots of an epoch, as on mainnet and minimal. -/
   orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat
-  /-- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay. -/
+  /-- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
+
+  The chain law asks it at every slot that ends at PQ, with or without an upgrade. -/
   delays : config.UpgradeDelayFits
   /-- The conditions of the chain hold. -/
   conditions : ChainConditions preset config start step budget epochs lastEpoch
@@ -181,7 +197,6 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {state : BeaconState preset fork}
     (held : HeldHonestState (e := e) limit state)
@@ -191,6 +206,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
         blocks := by
   have bls := inputs.checksBls
   subst bls
+  obtain ⟨-, -, -, positive⟩ := inputs.conditions.advanceFacts
   obtain ⟨w, member, k, time, root, found⟩ := held
   obtain ⟨startEpoch, blocks, anchorHolds, fits, cover⟩ := inputs.anchorChain
   -- A run from the anchor state whose epoch ends meet the open inputs gives a witness.
@@ -281,7 +297,6 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {state : BeaconState preset fork}
     (held : HeldHonestState (e := e) limit state)
@@ -289,9 +304,8 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     (within : epoch ≤ horizon) (startOk : computeStartSlotAtEpoch preset epoch = .ok startSlot) :
     ∃ shuffled, processSlots config .bls state startSlot = .ok shuffled ∧
       shuffled.RegistryWithinLimit := by
+  obtain ⟨rootsNonzero, mixesNonzero, lookahead, positive⟩ := inputs.conditions.advanceFacts
   have := inputs.projection
-  have := inputs.rootsNonzero
-  have := inputs.mixesNonzero
   have := inputs.slashingsNonzero
   have stateWithin : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat := by
     have behindNat := UInt64.lt_iff_toNat_lt.mp behind
@@ -300,7 +314,8 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
       simp [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
     omega
   obtain ⟨spent, startEpoch, blocks, witness⟩ :=
-    inputs.chainWitness positive forkWindow pq held stateWithin
+    inputs.chainWitness forkWindow pq held stateWithin
+  have epochsOpen := inputs.epochsOpen state spent startEpoch blocks held witness
   obtain ⟨spentLe, holds, fits, cover⟩ := witness
   have conditions := inputs.conditions.spend spentLe
   obtain ⟨w, member, k, time, root, found⟩ := held
@@ -370,26 +385,26 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     intro steps below reached reachedOk boundary pq' candidates candidatesOk
     obtain ⟨ended, endedOk, rfl⟩ := stays steps below reached reachedOk
     have endedSlot := advanceSlots_slot steps endedOk
-    have endedEpoch : (getCurrentEpoch ended).toNat ≤ horizon.toNat + 1 := by
+    -- The epoch end is before the target's start slot, so its epoch is before the horizon.
+    have endedEpoch : (getCurrentEpoch ended).toNat < horizon.toNat := by
       have : (getCurrentEpoch ended).toNat = ended.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
         simp [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
       rw [this]
-      have := Nat.div_le_div_right (c := preset.SLOTS_PER_EPOCH.toNat)
-        (show ended.slot.toNat ≤ startSlot.toNat by omega)
-      rw [startEpochEq] at this
+      have endedLt : ended.slot.toNat < startSlot.toNat := by omega
+      have := Nat.div_lt_of_lt_mul (n := preset.SLOTS_PER_EPOCH.toNat) (k := epoch.toNat)
+        (by rw [Nat.mul_comm, ← startNat]; exact endedLt)
       omega
     exact inputs.floor w member k time root state found ended
       (eq_or_processSlots_of_advanceSlots endedOk (by have := startSlot.toNat_lt; omega))
       boundary endedEpoch pq' candidates candidatesOk
   have draws : DrawsEnd config .bls ⟨fork, state⟩ count :=
-    DrawsEnd.of_candidates inputs.lookahead positive inputs.orbit fill
+    DrawsEnd.of_candidates lookahead positive inputs.orbit fill
       (inputs.draws state ⟨w, member, k, time, root, found⟩ count bound)
   have heldState : HeldHonestState (e := e) limit state := ⟨w, member, k, time, root, found⟩
   obtain ⟨after, afterOk, afterHolds⟩ := ChainHolds.processSlotsAcross_exists_ok conditions fits
     inputs.delays holds later (by rw [startEpochEq]; omega) signers draws
     (inputs.sized state heldState count bound) epochLimit pqOk
-    (inputs.epochsOpen state spent startEpoch blocks heldState ⟨spentLe, holds, fits, cover⟩
-      count bound)
+    (epochsOpen count bound)
   rw [processSlotsAcross_of_before before] at afterOk
   cases processed : processSlots config .bls state startSlot with
   | error => simp [processed, Except.map] at afterOk
@@ -414,7 +429,6 @@ theorem HeldHeadAdvanceInputs.shufflingSourcesAdvance {start : RunStart} {step :
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {w : ValidatorIndex} (member : w ∈ J) {k : Nat}
     (time : (e.world k).time ≤ limit) {head : Root} {first last : Slot}
@@ -428,7 +442,7 @@ theorem HeldHeadAdvanceInputs.shufflingSourcesAdvance {start : RunStart} {step :
       simp only [pure, Except.pure, Except.ok.injEq] at sourceOk
       rw [read, sourceOk]
     · cases sourceOk
-  refine inputs.advance positive forkWindow pq ⟨w, member, k, time, ancestor.root, found⟩ behind
+  refine inputs.advance forkWindow pq ⟨w, member, k, time, ancestor.root, found⟩ behind
     ?_ startOk
   -- The slot's epoch is at most the epoch of the window's end.
   refine UInt64.le_trans ?_ inHorizon

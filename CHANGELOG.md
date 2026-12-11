@@ -15,6 +15,7 @@ Not yet released.
   `Run.signersAtEnds_of_pq` shows that a run from a PQ state meets `Run.SignersAtEnds`.
   PQ-FORK "Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs" says why the bridge starts at the anchor and not at genesis.
   `HeldHeadAdvanceInputs` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldHeadAdvance.lean`) drops its field `chain` and takes `anchorChain`, `depositBudget` and `charged` in its place, with the anchor and preset facts the bridge reads; it also takes `limits : BlockLimits`.
+  The open inputs that `chain` carried for its chosen witness return to their own field `epochsOpen`, for each witness of a held state.
   `HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness` from them and `epochsOpen`.
 
 - In Lean, `updateHysteresisAt_of_advanceSlot` drops `fork < .pq`: an epoch-boundary slot establishes the update bands at every fork.
@@ -27,8 +28,8 @@ Not yet released.
 
 - In Lean, `HeldHeadAdvanceInputs.advance` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldHeadAdvance.lean`) shows that from PQ a block state that an honest store holds advances to the start of each later epoch up to the horizon, within the registry limit.
   `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives the `ShufflingSourcesAdvance` that the PQ committee reads need when no block ran an epoch.
-  The inputs include `HeldCandidatesFloor` (`FastConfirmation/HistoricalStatements.lean`), a new liveness premise: at each epoch end reached from a held state, at least `SLOTS_PER_EPOCH` candidates for the epoch that the transition draws.
-  `Transition/Totality/CandidateDraws.lean` splits the draw premise `DrawsEnd` into that floor and a remainder that depends on the hashes only, and `pqProposerCandidates_nonempty_of_processEpoch` shows that a PQ epoch transition fails without a candidate.
+  The inputs include `HeldCandidatesFloor` (`FastConfirmation/HistoricalStatements.lean`), a new liveness premise: at each epoch end reached from a held state before the horizon, at least `SLOTS_PER_EPOCH` candidates for the epoch that the transition draws.
+  `Transition/Totality/CandidateDraws.lean` splits the draw premise `DrawsEnd` into that floor and a remainder, the draws ending once their lists have entries, and `pqProposerCandidates_nonempty_of_processEpoch` shows that a PQ epoch transition fails without a candidate.
 
 - In Lean, `runCoreOpeningWithin_of_run`, `runCoreChurnWithin_of_run` and `runCoreDepartedWithin_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreReserves.lean`) produce three of the PQ run reserves of `MemberObligations` for a source that a run from genesis reaches.
   The bounds are `MAX_EFFECTIVE_BALANCE_PQ` for the opening `core_entry_balance`, `coreEntryChurnCap` for the core entry churn from PQ, and `CORE_SIZE * MAX_EFFECTIVE_BALANCE_PQ` for the departed core stake.
@@ -2254,6 +2255,14 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
+  Its headroom reads `MAX_EFFECTIVE_BALANCE_PQ`.
+  Its gain adds `coreJoining`, the core(E+1) balance less the core(E) balance at the call's state.
+  Its flag credit reads the fork's weights (`participationFlagWeight`, 56 of 64 from PQ) and drops the participation ratio, which is at most one from PQ.
+  `orbitScaleAt` scales the base reward in the credits and penalties of the previous epoch's orbit members that sit in core(E) or core(E+1).
+  `proposerCredit` becomes `(∑ i ∈ positions with recent i, base i * attesterScaleAt state i) + syncProposer`, where `attesterScaleAt` scales the orbit members of E−1 and E, and `maskBudget` reads the new `proposerCredit`.
+  `QuorumDriftWithin`, and `CallObligations` through `pinReserve`, read the new reserve from PQ; PQ-FORK "The PQ quorum reserve reads the PQ cap, the next core and the orbit scale" gives the reasons and the mainnet values.
+  `QuorumDriftWithin` still has no producer from PQ.
 - In Lean, `setPtcVotes` (`Consensus/ForkChoice/Handlers.lean`) takes both vote arrays and returns `Except ForkChoiceError` with both of them, and `recordPtcVotes` and `onPayloadAttestationMessage` pass its error on.
   It writes the timeliness and then the availability at each position, so the first failing write is the first that the order of the source meets.
   A position past the end of an array, which the function skipped before, fails with the new `ForkChoiceError.ptcPositionOutOfRange position size`, code 55.

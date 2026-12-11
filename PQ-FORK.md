@@ -33,20 +33,98 @@ A step that starts before PQ and ends at PQ still needs the unraised-cap conditi
 The `stable` premise of the crossing theorem is retained; the theorem does not assert that an arbitrary upgrade keeps the bands.
 The direct callers remove only the discarded arguments or add the unused antecedent of the guarded condition.
 
-## OPEN: the PQ quorum reserve clips retained gains above 2,048 ETH
+## The PQ quorum reserve reads the PQ cap, the next core and the orbit scale
 
-`quorumReserve` caps its headroom calculation at Electra's 2,048 ETH per validator.
-A retained PQ validator can have an 8,192 ETH cap.
-At an effective balance of 2,048 ETH its calculated headroom is zero.
-On mainnet, an actual balance of 2,049.25 ETH leaves its effective balance unchanged.
-One more Gwei raises its effective balance to 2,049 ETH.
-If all 6,144 seats make this step and voter stake stays fixed, the drift inequality needs 12,288 ETH of reserve: twice the 6,144 ETH core gain.
-This is a threshold calculation, not a reachable-chain failure of the whole reserve.
+**Status: statement step of leaf L11; cross-family review pending.**
+`quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ in five terms, by the integrator's rulings on L11.
+Before PQ every term is unchanged, so `quorumDrift_le_quorumReserve`, the pin proofs and the theorem before Gloas keep their statements.
+`QuorumDriftWithin` still has [no producer from PQ](#open-quorumdriftwithin-has-no-producer-from-pq).
 
-PQ fast confirmation still requires the caller to supply `QuorumDriftWithin`.
-It uses `quorumReserve`; no producer yet proves the hypothesis from a run.
-Raising the cap alone gives 37,748,736 ETH of raw headroom in this example, before the minimum with the credit bound.
-Ruling r1056a keeps the reserve and the caller hypothesis unchanged.
+```text
+old: capMax := if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+new: capMax := if .pq ≤ fork then MAX_EFFECTIVE_BALANCE_PQ
+               else if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+
+old: gain := joining + min headroom (crossing + …)
+new: gain := joining + (coreJoining state + min headroom (crossing + …))
+
+old: flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+     credit i := (if .altair ≤ fork then base i * flagWeight * num / (WEIGHT_DENOMINATOR * den) else …) + …
+new: flagWeight := if .pq ≤ fork then Σ over the flags of (participationFlagWeight fork flag).toNat
+                   else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+     credit i := (if .altair ≤ fork then
+                    (if .pq ≤ fork then base i * orbitScaleAt state i * flagWeight / WEIGHT_DENOMINATOR
+                     else base i * flagWeight * num / (WEIGHT_DENOMINATOR * den))
+                  else …) + …
+
+old: penalty i := (if .altair ≤ fork then base i else 3 * base i) + …
+new: penalty i := (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + …
+
+old: proposerCredit := (∑ i ∈ positions with recent i, base i) + syncProposer
+new: proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) + syncProposer
+
+old: maskBudget := min (proposerCredit + whistleblowerP) (MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP * (capMax - MIN_ACTIVATION_BALANCE))
+new: the same expression, which reads the new proposerCredit and, from PQ, the PQ capMax
+```
+
+- **The cap.** A retained PQ validator can have an 8,192 ETH cap, and the old headroom was zero at an effective balance of 2,048 ETH.
+  On mainnet, an actual balance of 2,049.25 ETH and one Gwei raises such an effective balance by 1 ETH.
+  If all 6,144 seats take this step with voter stake fixed, the drift inequality needs 12,288 ETH of reserve.
+  At the old cap the reserve of that state is 166 ETH; at the PQ cap it is 23,770 ETH.
+- **`coreJoining`.** The epoch transition fixes each core two epochs ahead (`processAttestingSetUpdate`), so the call's state at epoch E already holds core(E+1).
+  A counting state at E+1 sums core(E+1), and the call sums core(E).
+  An active validator that `updateCore` admits raises the counting total by its effective balance, and `joiningStake` counts only activations.
+  `coreJoining` is the core(E+1) balance less the core(E) balance, both read at the call's state, and `0` before PQ.
+  Threshold: 6,143 core seats of 160 ETH with a banked `coreEntryBalance` of 8,192 ETH leave the reserve at 2,471 ETH without it.
+  If an 8,192 ETH validator takes the free seat, the inequality needs 16,384 ETH; with `coreJoining` the reserve is 18,855 ETH.
+- **The flag credit.** From PQ the three flags weigh 15, 27 and 14, so 56 of 64, where Altair's weigh 54 (`participationFlagWeight`).
+  A flag pays `floor(b * w * P / (N * 64))`, and from PQ `N` is the balance of the previous attesting set (`flagRewardBalance`), which holds every participant.
+  So `P / N` is at most one on a successful read, and the credit is `base i * scale * flagWeight / 64`.
+  The old credit fell short: with 6,144 × 2,048 ETH, full participation and scale 1, the base reward is 1,167,360 Gwei, the flags pay 1,021,440 Gwei and the old credit was 984,960 Gwei.
+- **`orbitScaleAt`.** The reserve sums `credit` over every validator active in the next epoch and `penalty` over every validator active now, orbit members included.
+  At the E→E+1 transition `scaleOrbitDeltas` scales the flag rewards and penalties of orbit(E−1) by `C / K`, rounded down.
+  The quorum reads only core(E), the voters, and core(E+1), the next total.
+  The pool of orbit(E−1) is the candidates outside core(E−1), and core(E) admits its entrants from the same candidates.
+  So an orbit(E−1) member can sit in core(E) or core(E+1).
+  `orbitScaleAt state i` is `max 1 ⌈C / K⌉` for a member of orbit(E−1) in core(E) or core(E+1), read at the call's state, and `1` for every other validator and before PQ.
+- **`attesterScaleAt`.** From PQ a block's proposer reward reads `getAttesterBaseReward`, which scales an orbit attester's base reward by `C / K` of the attestation's target epoch.
+  Any validator, a core(E+1) member included, can collect it as proposer.
+  `attesterScaleAt state i` is the larger of `max 1 ⌈C_e / K_e⌉` over the epochs `e` of E−1 and E whose orbit holds `i`, read at the call's state, and `1` otherwise and before PQ.
+  The target epoch E+1 cannot enter.
+  A block accepts an attestation only for the previous or the current epoch of its state (`processAttestationAltair`), so the blocks of epoch E carry targets E−1 and E only.
+  A block of E+1 runs after the E→E+1 transition, and an effective balance stays fixed from that transition to the counting state, which is in E+1 at the latest (`Run.effectiveKept_of_same_epoch`).
+  So the rewards for E+1 targets reach no effective balance that the counting state reads.
+
+These are threshold calculations on the definition, not reachable-chain witnesses.
+Inputs, every row: mainnet preset, the call's state at the last slot of its epoch, a full epoch of blocks, no queued deposits or consolidations, no carry of deposit balance, inactivity scores 0, no slashed validator, every validator active in E−1, E and E+1.
+Actual equals effective balance except in the threshold row.
+The deposit churn reads the current attesting balance: 256 ETH in the threshold and 8,192 ETH orbit rows, 128 ETH in the others.
+In the three rows of 1,062,500 validators the orbit factor is `⌈1,056,356 / 2,048⌉ = 516`.
+In the free-seat row the orbit is the entrant alone, so its factor is 1.
+Every reserve stays below the vote margin `(3p − 2) · C0`:
+
+| State | Reserve | Margin at 80% | Margin at 90% |
+|---|---:|---:|---:|
+| Threshold: 6,144 core seats at 2,048 ETH effective, 2,049.25 ETH + 1 Gwei actual, cap 8,192 ETH, no other validators (C0 12,582,912 ETH) | 23,770 ETH | 5,033,165 ETH | 8,808,038 ETH |
+| Quiet: 1,062,500 validators at 32 ETH, cap 32 ETH; a core of 6,144 and two disjoint orbits of 2,048 for E−1 and E (C0 196,608 ETH) | 20,567 ETH | 78,643 ETH | 137,626 ETH |
+| The same, with 512 orbit(E−1) members compounding (cap 2,048 ETH) and in core(E) or core(E+1) | 20,633 ETH | 78,643 ETH | 137,626 ETH |
+| The quiet row, with both orbits made of 8,192 ETH validators, none of them in core(E) or core(E+1), `coreJoining` 0 | 77,731 ETH | 78,643 ETH | 137,626 ETH |
+| One free seat: 6,143 core seats of 160 ETH, an 8,192 ETH entrant in core(E+1) and orbit(E), `coreJoining` 8,192 ETH (C0 982,880 ETH) | 18,855 ETH | 393,152 ETH | 688,016 ETH |
+
+**The both-orbits-of-8,192-ETH row leaves 912 ETH of margin at 80% participation (77,731 ETH against 78,643 ETH), and 59,895 ETH at 90%.**
+In such a state, confirmations at 80% participation may vanish: the reserve takes all but 912 ETH of the vote margin.
+The state is transient.
+The core ranks higher effective balances first, so an 8,192 ETH validator outside a core of 32 ETH validators outranks its last member.
+The row's attesting balance is 16,973,824 ETH, so the fresh entry allowance is `floor(16,973,824 / 65,536) / 2 = 129.5` ETH per epoch.
+With zero carry and no departures, 64 such accruals fund the first entrant.
+The table does not establish how fast later entrants follow.
+An entrant that displaces a 32 ETH member raises `C0` by 8,160 ETH, and the margin at 80% by 3,264 ETH.
+The row also takes both orbits to be drawn only from the 4,096 validators of 8,192 ETH.
+`computeOrbitIndices` draws each orbit uniformly from the 1,056,356 candidates outside the core, so that draw is a worst case, not a likely one.
+The bound is sound; the integrator ruled not to tighten it unless a reviewer finds a term that is loose.
+The scaled proposer credit adds 1,334 ETH to the quiet row and 42,424 ETH to the 8,192 ETH orbit row: it enters the gain twice and `maskBudget` three times.
+
+The reserve, `QuorumDriftWithin` and `CallObligations` (through `pinReserve`) read the new terms from PQ only.
 
 **Historical illustration (r1056).**
 Ruling r1056 adopts none of the illustrative caller caps as premises or hypotheses.
@@ -212,10 +290,15 @@ Their other preset and configuration facts stay premises, as in the theorem befo
 
 The PQ headline takes `QuorumDriftWithin (e := e) horizon limit` as a premise, and so do `callInvariant_of_run` and `confirmedRoot_covers` from PQ (`pqDrift`).
 Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.lean`), takes `fork < .pq`.
-A producer from PQ needs `quorumReserve`'s headroom restated at the fork's own cap: `MAX_EFFECTIVE_BALANCE_PQ` from PQ, Electra's 2,048 ETH before.
-[The entry above](#open-the-pq-quorum-reserve-clips-retained-gains-above-2048-eth) gives the threshold calculation at the present cap.
-This is leaf L11 of the plan, which reports the mainnet reserve before it lands.
-If the wider headroom leaves the reserve no useful margin, the bound stays an open premise.
+[The reserve now reads the PQ cap, `coreJoining` and the orbit scale](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), and its mainnet values stay below the vote margin.
+A producer from PQ (the rest of leaf L11) still needs these:
+- a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
+- a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`) and of the run builders in `QuorumDrift.lean`, which take `fork < .pq`;
+- a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
+Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them, from Electra to before Gloas only.
 
 ### OPEN: `JustifiedPinned` has no producer from PQ
 
@@ -238,65 +321,49 @@ From PQ it reads the slot's shuffling source: the head's ancestor at the slot, p
 When no block of the head's chain ran that epoch, this runs the epoch transitions from a held state itself.
 L3 (`ReceiverCommitteeWindowsRead`) and L4 (`NearWindowCounts`) read such advances, and leaf L12 supplies them.
 
-**An advance can fail on a reachable run: the chain halts when its candidates leave.**
-This is the general case behind L2's `origin` restriction.
-Not kernel-checked: the run below is written out against the code, and its construction from genesis is not in Lean.
-- Mainnet at PQ, where `MIN_SEED_LOOKAHEAD = 1` and `MAX_SEED_LOOKAHEAD = 4`.
-  `S` is the state after the last block `H` of epoch `A`, and every validator of `S` has `exitEpoch ≤ A + 2`.
-- Every validator exits by PQ voluntary exit requests (`requests.voluntaryExits`, `Transition/ParentPayload.lean`, then `initiateValidatorExit`), with the last exit at `A + 2`.
-  Each epoch transition through the end of `A - 1` draws for epochs up to `A + 1`, where the last of them are still active.
-  So the chain runs normally through `A`.
-- The transition at the end of `A` draws the proposers of `A + 2`.
-  Before that draw, the registry updates activate only at `A + 5`, and no stage raises an exit epoch.
-  The list `pqProposerCandidates` is empty, and `computeBalanceWeightedSelection` throws `noCandidates`.
-- So no block of `A + 1` exists.
-  An up-to-date honest receiver in `A + 1` has head `H`, and its read of `start(A + 1)` runs that transition from `S` and fails.
-- No other premise of the headline excludes the run.
-  The stake floors, the Byzantine bound, `QuorumDriftWithin`, `JustifiedPinned` and `TargetIncluded` read only states at epoch `A` or earlier.
-  With every validator honest and no duty after `A`, `ValidatedDutyVotes` and `AssignmentWindowAgreement` hold.
-  `counts` fails on the same run, for the same reason.
-
-The spec halts the same way: phase0 `compute_proposer_index` asserts `len(indices) > 0`, and Gloas `compute_balance_weighted_selection` asserts `total > 0` for `total = len(indices)`.
-`pqProposerCandidates_nonempty_of_processEpoch` (`Transition/Totality/CandidateDraws.lean`, new) is the kernel-checked witness.
+**Without a candidate, the epoch transition from a held head fails.**
+`pqProposerCandidates_nonempty_of_processEpoch` (`Transition/Totality/CandidateDraws.lean`, new) is kernel-checked.
 From PQ, an epoch transition that succeeds had a nonempty `pqProposerCandidates` for the epoch `current + MIN_SEED_LOOKAHEAD + 1`.
 Its premises are `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH`.
+So a held state whose registry has no unslashed validator active in that epoch cannot advance past its epoch end, and a read that needs the advance fails.
+The spec halts the same way: phase0 `compute_proposer_index` asserts `len(indices) > 0`, and Gloas `compute_balance_weighted_selection` asserts `total > 0` for `total = len(indices)`.
+This is the general case behind L2's `origin` restriction.
 
-The run needs a small registry, or a long time, since the exit churn bounds how fast the candidates leave.
-From Gloas an epoch exits at most `max(MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA, T / CHURN_LIMIT_QUOTIENT_GLOAS)` of the active stake `T` (EIP-8061, uncapped).
-That is `max(128 ETH, T / 32,768)` on mainnet and `max(64 ETH, T / 16)` on minimal.
-So a mainnet-sized registry of about 3.4·10^7 ETH drains in about 1.0·10^5 epochs of maximal exits.
-About 6.9·10^4 of them are proportional exits down to 2^22 ETH, and 32,768 are at the 128 ETH floor.
-The whole registry leaves within one epoch's churn only when its stake is at most 128 ETH, or 64 ETH on minimal.
+The statement is conditional: this entry exhibits no run from genesis that reaches such a held state while meeting the other premises of the headline.
+A schedule in which the validators exit would also have to pass the earlier payload timeliness draws, which read the committees of every slot.
+Such a chain may halt earlier, on a slot whose committee has no member.
+The exit churn from PQ reads the balance of the current attesting set, so no bound on the time to such a state is claimed.
 
-**The floor needs `SLOTS_PER_EPOCH` candidates, not one.**
+**The floor asks for `SLOTS_PER_EPOCH` candidates, enough for every draw of the epoch to have a list.**
+One candidate is enough for the proposer draw.
 The same transition draws a payload timeliness committee for each slot of that epoch, from the members of the slot's beacon committees.
-Those committees are cut from the attesting set that the transition just wrote.
-Its core is a subset of the candidates (`computeCoreIndicesFrom_spec`), and its orbit is drawn from the other candidates.
-So with fewer than `SLOTS_PER_EPOCH` candidates some slot has no member, and its draw throws `noCandidates` (written out, not kernel-checked).
-With at least `SLOTS_PER_EPOCH`, every slot has a member (`slotCommitteeMembers_ne_empty`).
+Those committees are cut from the attesting set that the transition just wrote, whose core is a subset of the candidates (`computeCoreIndicesFrom_spec`) and whose orbit is drawn from the other candidates.
+At least `SLOTS_PER_EPOCH` candidates give every slot a member (`slotCommitteeMembers_ne_empty`), under `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `SLOTS_PER_EPOCH ≤ ORBIT_SIZE`.
 The threshold is 32 on mainnet and 8 on minimal.
+It is a sufficient condition for the lists to have entries, not a threshold for the draws to end.
+The draws still read the seeds, the effective balances and, at a sync committee period, the validity of the keys.
 
 **The floor is the PQ arm of the floor family, a liveness assumption on the registry.**
 `HeldCandidatesFloor (e := e) horizon limit` (`FastConfirmation/HistoricalStatements.lean`, new) sits beside `HeldRunStakeFloor` and `HeldTerminalStakeFloor`.
-It covers every held state of an honest store up to the limit, and every epoch end that `processSlots config .bls` reaches from it, with epoch at most `horizon + 1`, as `DrawsEnd` covers the states a run reaches.
+It covers every held state of an honest store up to the limit, and every epoch end that `processSlots config .bls` reaches from it in an epoch before the horizon.
 For each, the candidates of the epoch that its transition draws are at least `SLOTS_PER_EPOCH`.
 It quantifies over the states reached, not only the held ones.
 During a run of empty epochs the inactivity leak ejects validators, so a held state's candidates do not bound those of a later epoch end.
-It replaces the premise `HeldHeadEpochTotal` that leaf L3 had proposed, and it holds while the chain is live.
-It covers L2's all-exit case by assumption: that run breaks the floor at the end of `A`.
+It replaces the premise `HeldHeadEpochTotal` that leaf L3 had proposed.
+A held state with no candidate for its drawn epoch breaks the floor, so the floor excludes L2's all-exit case by assumption.
 
-**The draw premise splits into the floor and a hash-only remainder.**
-Each existing law reads `DrawsEnd`, which states that each draw ends.
-`ProposersDrawEnd` and `PtcDrawsEnd` fail on an empty list, so `DrawsEnd` already implies the floor.
-`Transition/Totality/CandidateDraws.lean` (new) splits it, and leaves `DrawsEnd` and `EpochDrawsEnd` unchanged:
+**The draw premise splits into the floor and a remainder.**
+`Transition/Totality/CandidateDraws.lean` (new) adds the split, and leaves `DrawsEnd` and `EpochDrawsEnd` unchanged:
 - `CandidatesFill` and `CandidatesFillAtEnds`: the floor, at one state and at each epoch end of a run;
-- `EpochDrawsEndOfCandidates` and `DrawsEndOfCandidates`: the draws end once their lists are not empty, which depends on the hashes only;
+- `EpochDrawsEndOfCandidates` and `DrawsEndOfCandidates`: the draws end once their lists have entries;
 - `EpochDrawsEnd.of_candidates` and `DrawsEnd.of_candidates` prove the existing premises from the two.
   From PQ they prove the arms `proposers` and `ptcPq`.
   Before PQ the remainder is `EpochDrawsEnd` itself.
 
-The proofs read three facts: the stages before a draw keep its candidates (`EpochTrace.pqProposerCandidates_eq`, from `ActiveKept` and the new `EpochTrace.slashedFlagAt_eq`); the update writes a set of at least `min ORBIT_SIZE candidates` members (`processAttestingSetUpdate_written`); and a committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committeeCountOf_mul_le`).
-They need `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `SLOTS_PER_EPOCH ≤ ORBIT_SIZE`, which mainnet and minimal meet.
+The proofs read three facts.
+The stages before a draw keep its candidates (`EpochTrace.pqProposerCandidates_eq`, from `ActiveKept` and the new `EpochTrace.slashedFlagAt_eq`).
+The update writes a set of at least `min ORBIT_SIZE candidates` members (`processAttestingSetUpdate_written`).
+A committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committeeCountOf_mul_le`).
 
 **The advance theorem.**
 `HeldHeadAdvanceInputs start step budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
@@ -307,23 +374,23 @@ When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its
 | Field | What it says | How it is discharged |
 |---|---|---|
 | `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
-| `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: depends on the hashes only, as `DrawsEnd` |
+| `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: the draws end once their lists have entries |
 | `anchorChain` | the anchor state keeps `ChainHolds` at an epoch whose chain reaches the horizon | open: an assumption on the anchor, like `room` |
 | `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
 | `charged` | on each such run, each block's orbit charge is within the step's orbit bound (`Run.PqBlocksCharged`) | open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor` |
+| `epochsOpen` | `PqEpochsOpen` up to the horizon, from each held state and each of its chain witnesses | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)); it also gives `Run.PqSupplyOpenAtEnds` on the ancestry run |
 | `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet |
 | `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
 | `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
-| `epochsOpen` | `PqEpochsOpen` from each held state of a chain up to the horizon | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)) |
-| `lookahead` | `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` | `seedLookaheadLonger_mainnet`, `_minimal` |
 | `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
-| `delays : config.UpgradeDelayFits` | an input of the chain law | `Config.upgradeDelayFits_mainnet`, `_minimal` |
-| `projection`, `rootsNonzero`, `mixesNonzero`, `slashingsNonzero` | the instances the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
+| `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet` and `Config.upgradeDelayFits_minimal` (`Transition/PqUnqueuedExit.lean`), so it costs nothing on the shipped presets |
+| `projection`, `slashingsNonzero` | the SSZ projection and the slashings-vector instance that the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
 
 `HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness`, which the field `chain` assumed before.
 It builds the store's own ancestry run from the anchor state, block by block, and passes it to `Run.chainHolds_of_inputs` (`ForkChoice/HeldChainHolds.lean`).
 At each block, the parent's witness and `epochsOpen` give the open supply inputs of the slots before the block, so `Run.PqSupplyOpenAtEnds` is derived, not assumed.
 The other inputs of the chain law are derived, not assumed.
+`ChainConditions.advanceFacts` reads the nonempty vectors of roots and mixes, `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH` from `conditions.run` (`roots`, `apart`, `ring.seedRoom`).
 From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
 `DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
 
