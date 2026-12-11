@@ -23,7 +23,9 @@ namespace EthLib.Consensus.MassConsolidation
 def ActiveSurvivor (fork activation exit : Nat) (registered : Bool) : Prop :=
   registered = true ∧ activation ≤ fork ∧ fork < exit
 
-/-- The exit after transfers and key conversion, assuming sources do not hold a surviving key. -/
+/-- The exit after transfers and key conversion, assuming sources do not hold a surviving key.
+
+`apply_upgrade_consolidation` exits the source at the fork (fork.md:117–130 at 05eaf56ec). -/
 def exitAfter (fork exit : Nat) (registered moved : Bool) : Nat :=
   if moved then fork else if registered then exit else min exit fork
 
@@ -40,7 +42,7 @@ theorem cutoff_iff (fork activation exit written cutoff : Nat) (eligible : Bool)
       ActiveSurvivor fork activation exit eligible ∧ written ≤ cutoff := by
   simp [ActiveSurvivor, and_assoc, and_left_comm, and_comm]
 
-/-- Active survivors cannot carry stale excess if the stored cap reads back correctly. -/
+/-- A registered validator's weight is at most its cap. -/
 theorem activeWeightBound {fork activation exit : Nat} {registered : Bool}
     (active : ActiveSurvivor fork activation exit registered) (target moved : Bool)
     (inc high base balance old stored : Nat) :
@@ -54,11 +56,28 @@ theorem activeWeightBound {fork activation exit : Nat} {registered : Bool}
 variable {ι : Type} {xs : List ι} {fork : Nat} {activation exit : ι → Nat}
   {registered moved : ι → Bool}
 
-/-- The exact nonemptiness premise for the indices active at the upgrade epoch. -/
+/-- This tests only for active key holders at the upgrade epoch, not readiness.
+
+Attesting candidates must also be unslashed, with activity checked at the fork and next epoch.
+
+See `get_attesting_candidates` (pq/beacon-chain.md:1396–1404 at 05eaf56ec). -/
 theorem candidates_iff (disjoint : ∀ i ∈ xs, registered i → moved i = false) :
     (∃ i ∈ xs, activation i ≤ fork ∧ fork < exitAfter fork (exit i) (registered i) (moved i)) ↔
       ∃ i ∈ xs, ActiveSurvivor fork (activation i) (exit i) (registered i) := by
   exact exists_congr fun i => and_congr_right fun hi => active_iff (disjoint i hi) _ _ _
+
+/-- On the upgraded snapshot, test either epoch with its own activation and exit bounds. -/
+theorem attestingCandidates_iff (disjoint : ∀ i ∈ xs, registered i → moved i = false)
+    (slashed : ι → Bool) {epoch : Nat} (after : fork ≤ epoch) :
+    (∃ i ∈ xs, activation i ≤ epoch ∧ epoch < exitAfter fork (exit i) (registered i) (moved i) ∧
+      slashed i = false) ↔
+      ∃ i ∈ xs, registered i ∧ activation i ≤ epoch ∧ epoch < exit i ∧ slashed i = false := by
+  apply exists_congr
+  intro i
+  apply and_congr_right
+  intro hi
+  have h := disjoint i hi
+  cases r : registered i <;> cases m : moved i <;> simp [r, m, exitAfter] at h ⊢ <;> omega
 
 /-- A registration alone cannot establish readiness when every eligible key is pending. -/
 theorem noCandidates (disjoint : ∀ i ∈ xs, registered i → moved i = false)
@@ -144,7 +163,7 @@ private theorem member_le_sum {f : ι → Nat} {i : ι} (hi : i ∈ xs) : f i �
     · omega
     · exact Nat.le_add_left_of_le (ih h)
 
-/-- A bound on the initial total rules out overflow at every transfer, including the last. -/
+/-- The initial supply bound prevents overflow at every transfer, including the last. -/
 theorem transferFits [DecidableEq ι] (unique : xs.Nodup) {b : ι → Nat}
     (supply : (xs.map b).sum < 2 ^ 64) {s t : ι}
     (valid : ∀ e ∈ es ++ [(s, t)], e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2) :

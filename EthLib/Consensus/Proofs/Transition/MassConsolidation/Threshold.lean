@@ -73,6 +73,19 @@ theorem storage (pos : 0 < inc) (le : base ≤ high) (aligned : inc ∣ base)
   change c / inc % 2 ^ 16 * inc = c
   rw [Nat.mod_eq_of_lt small, Nat.mul_comm, Nat.mul_div_cancel' dvd]
 
+/-- The cap fits in two bytes of increments and stays inside the compounding credential range.
+
+See `get_max_effective_balance` (pq/beacon-chain.md:1235–1251 at 05eaf56ec).
+
+Outside that range the reader would return the Electra maximum. -/
+theorem readBack (raw : UInt16) (pos : 0 < inc) (lo : low ≤ fallback) (hi : fallback ≤ high)
+    (aligned : inc ∣ fallback) (top : inc ∣ high) (fits : high < inc * 2 ^ 16) (balance : Nat) :
+    let c := cap inc high (requested raw inc low high fallback) balance
+    low ≤ c ∧ c ≤ high ∧ c / inc < 2 ^ 16 ∧ (UInt16.ofNat (c / inc)).toNat * inc = c := by
+  obtain ⟨lower, upper, whole⟩ := requested_bounds raw lo hi aligned
+  obtain ⟨raised, bounded⟩ := bounds pos upper balance
+  exact ⟨Nat.le_trans lower raised, bounded, storage pos upper whole top fits balance⟩
+
 private theorem floor_le (aligned : inc ∣ base) (h : balance < base + inc) :
     balance - balance % inc ≤ base := by
   have hd : balance / inc < base / inc + 1 := by
@@ -143,7 +156,9 @@ theorem wholeExcess (pos : 0 < inc) (within : balance ≤ high) :
   have := Nat.mod_lt balance pos
   split <;> omega
 
-/-- Even a larger request can lower the cap when it lands exactly one increment below balance. -/
+/-- A larger request can lower the cap when it lands exactly one increment below the balance.
+
+At 65 ETH with one-ETH increments, requesting 63 gives a cap of 65, but requesting 64 gives 64. -/
 theorem boundaryDrop (pos : 0 < inc) (aligned : inc ∣ balance) (within : balance ≤ high)
     (smaller : base + inc < balance) :
     cap inc high base balance = cap inc high (balance - inc) balance + inc := by
@@ -151,7 +166,7 @@ theorem boundaryDrop (pos : 0 < inc) (aligned : inc ∣ balance) (within : balan
   rw [Nat.mod_eq_zero_of_dvd aligned]
   split <;> split <;> omega
 
-/-! ## Alternative policy, outside the draft
+/-! ## Alternative policy: not the pin (05eaf56ec)
 
 Raising at equality would remove the drop without changing any other comparison.
 -/
@@ -163,7 +178,7 @@ def inclusive (inc high base balance : Nat) : Nat :=
   if base + inc ≤ balance then min (balance - balance % inc) high else base
 
 /-- The two policies agree off the boundary. -/
-theorem agrees (ne : balance ≠ base + inc) (high : Nat) :
+theorem agrees (ne : balance ≠ base + inc) :
     inclusive inc high base balance = cap inc high base balance := by
   unfold inclusive cap
   split <;> split <;> omega
@@ -178,7 +193,7 @@ theorem formula (pos : 0 < inc) (aligned : inc ∣ base) (le : base ≤ high) (b
   · have := floor_le (balance := balance) aligned (by omega)
     omega
 
-/-- Increasing the resolved request can no longer lower the cap. -/
+/-- A larger resolved request never lowers the cap. -/
 theorem monotone {other : Nat} (pos : 0 < inc) (a : inc ∣ base) (b : inc ∣ other)
     (order : base ≤ other) (le : other ≤ high) (balance : Nat) :
     inclusive inc high base balance ≤ inclusive inc high other balance := by
