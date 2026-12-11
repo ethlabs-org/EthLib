@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `accountable_safety_slack_of_runs` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) gives Casper FFG accountable safety along a chain at every fork: two conflicting finalized checkpoints of the slack refinement have slashable validators of at least a third of the unslashed active stake of a state `x`, less two thirds of a bound (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The bound is the a priori drift of the window and the queues at `x`, plus two bounds that the caller supplies: one for the exits already set at `x` and the rise of the charged balances, and one for the two terms of slashed validators.
+  `exists_state_of_mem_justifyingBalances` (new, `Consensus/Proofs/Transition/FfgSlackActive.lean`) opens a weight of a checkpoint as a state on the chain and an epoch, and the slack and change bounds along a chain now follow from it with their statements unchanged.
+  `change_le_forkDrift_of_chainSteps` (new, `Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) states the change bound for a given state, and `Run.departureAllowance_le` (new, `Consensus/Proofs/Transition/DepartureQueue/Window.lean`) bounds the departure allowance by the queues at `x` and the rise.
+
 - In Lean, `slack_le_of_mem_justifyingBalances_of_rates` (new, `Consensus/Proofs/Transition/FfgSlackChurn.lean`) bounds the slack of a checkpoint along a chain under each of its weights by the departure queues at every fork, with a cap `exitCap` on the exit churn that the caller supplies (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `stake_sdiff_activeSetAt_le_of_rates` (new, same file) and `stake_sdiff_getActiveValidatorIndices_le_of_rates` (new, `Consensus/Proofs/Transition/DepartureQueue/Window.lean`) are its steps, and the theorems before Gloas now follow from them with `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` as the cap.
   `Run.departureAllowance` takes the cap `exitCap` as an argument, before `cap`; the theorems before Gloas pass `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT`.
