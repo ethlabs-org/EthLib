@@ -27,7 +27,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock
     assignment genesisTimeMs) J}
 
-/-- From PQ, a state with sized sets lists at most `CORE_SIZE + ORBIT_SIZE` active validators. -/
+/-- From PQ, a state with sized sets lists at most `CORE_SIZE + ORBIT_SIZE` selected validators. -/
 theorem card_getActiveValidatorIndices_le_of_sized (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (sized : AttestingSetsSized config state) (epoch : Epoch) :
     (getActiveValidatorIndices state epoch).toFinset.card ≤
@@ -60,7 +60,7 @@ theorem CheckpointStakeCeiling.of_run_of_pq {anchor : Store preset fork} {cap la
   have early : g.fork < .pq := by
     rw [genesis.phase0]
     decide
-  -- Its active validators number at most `CORE_SIZE + ORBIT_SIZE`.
+  -- The ceiling counts at most `CORE_SIZE + ORBIT_SIZE` selected validators (core plus orbit).
   have count := card_getActiveValidatorIndices_le_of_sized pq
     (run.attestingSetsSized_of_lt early) (getCurrentEpoch state)
   -- Each effective balance is at most the PQ cap.

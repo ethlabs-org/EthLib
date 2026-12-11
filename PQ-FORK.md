@@ -317,9 +317,10 @@ new: (stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
 
 The proof has three steps:
 - Each honest checkpoint state follows from genesis by a run (`Execution.run_to_checkpointState`).
-- From PQ the active validators of a state at an epoch are the members of its attesting set, core and orbit together.
+- From PQ `getActiveValidatorIndices` lists the selected validators of a state at an epoch: the members of its attesting set, core and orbit together.
+  Registry-active validators outside the selected set still count in `getTotalActiveStake`, but not in `ActiveStakeAtMost`.
   A run from before PQ keeps each set within `CORE_SIZE` and `ORBIT_SIZE` (`Run.attestingSetsSized_of_lt`).
-  So at most `CORE_SIZE + ORBIT_SIZE` validators are active (`card_getActiveValidatorIndices_le_of_sized`).
+  So the checkpoint ceiling counts at most `CORE_SIZE + ORBIT_SIZE` selected validators, the current core plus the orbit, which is 8,192 on mainnet and minimal (`card_getActiveValidatorIndices_le_of_sized`).
 - `ActiveStakeAtMost` sums `balanceAt`, the effective balance.
   A run from genesis keeps each effective balance at most `capMaxAt`, which is `MAX_EFFECTIVE_BALANCE_PQ` from PQ (`Run.effectiveBalance_capped`).
   It reads `caps : CapOrder preset`, which the headline already takes.
