@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, ChaCha20-Poly1305 equals a model of RFC 8439 §§2.1 to 2.8, for every input (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Cryptography/Proofs/ChaCha20Poly1305/Spec.lean` (new) holds the model, `ChaCha20Poly1305.Spec`, which shares no definition with the code.
+  `block_eq_spec`, `poly1305_eq_spec` and `poly1305Key_eq_spec` (new, same file) tie the block, Poly1305 and the one-time key to it.
+  `crypt_eq_ok_iff_spec`, `encrypt_eq_ok_iff_spec` and `decrypt_eq_ok_iff_spec` (new, same file) tie the cipher and the AEAD to it, within the limits of §2.8.
+  No existing statement changes.
+
 - In Lean, in a run that succeeds, every frame that the observed run of a call or a creation steps is reached from its start (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `processMessageWith_inv_of_reaches` and `processCreateMessageWith_inv_of_reaches` (new, `Execution/Proofs/Evm/Call/ReachedRun.lean`) state it for a record of the run.
   `processMessageWith_inv_of_accessListWarm` and `processCreateMessageWith_inv_of_accessListWarm` (new, `Execution/Proofs/Transactions/AccessListWarm.lean`) give that the access list of a transaction is warm in each frame that the run of its first frame steps, with `AccessListWarm` (new, same file) naming that fact.
