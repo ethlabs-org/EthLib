@@ -4096,6 +4096,7 @@ See the [r1006 form](https://github.com/ethlabs-org/workbench/issues/14#issuecom
 Spec `3d396fa7a` `process_ptc_window` (gloas/beacon-chain.md, which PQ inherits) draws `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
 Its end is a 64-bit sum, so the epoch two after the current one (with `MIN_SEED_LOOKAHEAD = 1`) is refused when its last slot is 2^64 - 1.
 `processPtcWindow` checked each slot alone and accepted it; it now fails with an overflow, and `processPtcWindow_eq_error_of_end` states this.
+`processPtcWindow_minimal_last_slot` (minimal, current epoch `2^61 - 3`) and `processPtcWindow_mainnet_last_slot` (mainnet, 32 slots, current epoch `2^59 - 3`) are new theorems for the two edges.
 `initialize_ptc_window` adds an index below `SLOTS_PER_EPOCH` to the first slot and has no such end, so `initializePtcWindow` keeps its check.
 At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 - 4` runs; the Python test `test_ptc_window_needs_the_end_of_the_drawn_epoch` runs both.
 The totality theorems `processPtcWindow_ok`, `processEpoch_total_of_electra` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64; the run conditions (`RunConditions.slotRoom`) already did.
