@@ -2222,6 +2222,17 @@ Not yet released.
   The totality theorems `processPtcWindow_ok` and `processEpoch_total_of_pq` bound the first slot of the epoch after the drawn one strictly below 2^64, in place of at most 2^64.
   `processEpoch_total_of_electra` keeps the bound at most 2^64 and takes the new `gloasRoom`, the strict bound from Gloas on, so Electra and Fulu keep their hypothesis.
   Prior art: ethereum/EthLib `fc95bade96` makes the same change for its Gloas window.
+- In Lean, `validateAttesterSlashing_eq` (`Consensus/Proofs/Gossip/Operations.lean`) and `validateAttesterSlashingCheapFirst_eq` (`Consensus/Proofs/Gossip/AttesterSlashingOrder.lean`) state a different chain from PQ.
+  The chain of `validateAttesterSlashing_eq` has two new checks from `indexedAttestationStructure`, one for each attestation.
+  They come after the second range check and before the slashable validator.
+  `validateAttesterSlashingCheapFirst_eq` takes its shape checks from `attestationShapes`: the structure checks from PQ, `indicesWellShaped` before.
+  The old statement of `validateAttesterSlashing_eq` is false at PQ.
+  For unsorted indices in the first attestation and no slashable validator, it gives "no slashable validators in intersection".
+  The topic rejects for the order of the indices.
+  A proof that rewrites with either theorem and then simplifies the chain must now handle the two structure checks.
+  `validateAttesterSlashingCheapFirst_withoutReason`, `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements.
+  `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` (`Consensus/Proofs/Gossip/AttesterSlashingFailures.lean`) state which reason wins when several checks fail.
+  None of the four takes `isValidIndexedAttestation … = .ok valid1` or `… = .ok valid2`: the topic returns before it calls either one, so each statement holds without them.
 - In Lean, `verifyExecutionPayloadEnvelope` (`Consensus/Transition/Payload.lean`) reports the first failing check in the order of consensus-specs #5771.
   The signature is checked after the timestamp and the withdrawals, and the fields run through `executionPayloadEnvelopeMatchesBlock`.
   `verifyExecutionPayloadEnvelope_ok_iff` keeps its statement, so the same envelopes pass; only the error of a rejected envelope can differ.

@@ -4160,6 +4160,36 @@ At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 
 The run conditions (`RunConditions.slotRoom`) already were strict.
 Cross-family (GPT) review pending.
 
+### PQ checks attester slashing structure before the slashable validator
+
+Ring spec `536d5326b` adds a loop to `validate_attester_slashing_gossip`, between the index ranges and the slashable validator.
+For each indexed attestation, first one and then two, it rejects an attestation with no indices, with indices that are not sorted and unique, and with a signature whose length is not one `XMSS_SIGNATURE_SIZE` for each index.
+`indexedAttestationStructure` states the three checks, and `validateAttesterSlashing` runs it from PQ.
+No signature is verified before it, and none changes.
+
+Statement changes (**cross-family (GPT) review pending**):
+
+- `validateAttesterSlashing_eq` has the two structure checks in its PQ chain, after the second range and before the slashable validator.
+  The old chain is false at PQ: for a first attestation with unsorted indices and no slashable validator in the intersection, the old chain rejects with "no slashable validators in intersection", and the new rule rejects for the order of the indices (`validateAttesterSlashing_structure_first`).
+- `validateAttesterSlashingCheapFirst` takes its shape checks from `attestationShapes`: the structure checks from PQ, `indicesWellShaped` before.
+  `validateAttesterSlashingCheapFirst_eq` states that chain.
+  At PQ the cheapest order is now the topic itself, reasons included (`validateAttesterSlashingCheapFirst_eq_of_pq`).
+  Before PQ the old reasons stay, so `validateAttesterSlashingCheapFirst_withoutReason` is the comparison there, and it keeps its statement for every fork.
+  `validateAttesterSlashingCheapFirst_eq_accept_iff`, `validateAttesterSlashing_ignored` and `validateAttesterSlashing_eq_accept` keep their statements: an attestation that checks as valid passes the structure checks (`structure_of_valid`).
+
+Competing failures (kernel-checked, `Proofs/Gossip/AttesterSlashingFailures`):
+
+- Within one attestation the first failing check names the reason: no indices, then order, then signature length.
+- An index out of range in the second attestation beats a structure failure of the first, since both ranges are checked before any structure (`validateAttesterSlashing_range2_before_structure`).
+- A structure failure of the first attestation beats one of the second, and either beats a missing slashable validator and an invalid signature.
+- An attestation with no indices is never rejected for it: the slashing names no common validator.
+  So the topic ignores it first when the combined signature count fits (`validateAttesterSlashing_of_empty`).
+  When the count does not fit, the topic rejects for too many signatures before it ignores.
+  The reject for no indices is unreachable in the topic.
+- The four lemmas that stop at a failure before any signature is verified take no validity premise.
+  `validateAttesterSlashing_structure_first`, `validateAttesterSlashing_structure_second`, `validateAttesterSlashing_structure_both` and `validateAttesterSlashing_range2_before_structure` no longer assume `isValidIndexedAttestation … = .ok valid1` and `… = .ok valid2`: the topic returns before it calls either one.
+  Each holds for more slashings than a statement with those two premises.
+
 ## The orbit v2 control reads the 144-bit wire
 
 `OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
