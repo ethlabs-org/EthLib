@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.Bytes
+public import EthLib.Base.Fork
 public import EthLib.Cryptography.Bls.Types
 public import EthLib.Cryptography.Hash.Keccak
 
@@ -72,5 +73,29 @@ A PQ deposit does not sign with that field. -/
 def computeDepositVrfRoot (key : Vector UInt8 48) (signature : Vector UInt8 96) :
     Vector UInt8 36 :=
   if isLegacyPubkey key then computeLegacyVrfRoot key else signature.extract 0 36
+
+/-- The 48-byte key by which a deposit names its validator or builder.
+
+Before PQ it is the key of the deposit.
+
+From PQ it is the request form of `compute_deposit_pubkey` of that key.
+
+A PQ record holds the request form of its XMSS key in its 48-byte key (`upgradePqKeys`).
+
+So this compares the XMSS keys, as `validator_pubkeys.index(pubkey)` does at 1747ff569. -/
+def depositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey) :
+    Cryptography.Bls.BLSPubkey :=
+  if .pq ≤ fork then requestPubkey (computeDepositPubkey pubkey.bytes) else pubkey
+
+/-- The 48-byte key by which a builder exit request names its builder.
+
+Before PQ it is the key of the request.
+
+From PQ it is the request form of `XMSSPubkey(request.pubkey[12:])`, legacy or not.
+
+That is `process_builder_exit_request` at 3d396fa7a (beacon-chain.md:2835–2842). -/
+def builderExitRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey) :
+    Cryptography.Bls.BLSPubkey :=
+  if .pq ≤ fork then requestPubkey (requestXmssPubkey pubkey.bytes) else pubkey
 
 end EthLib.Consensus

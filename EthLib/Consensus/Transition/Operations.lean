@@ -477,18 +477,6 @@ def addValidatorToRegistry (state : BeaconState preset fork) (pubkey : BLSPubkey
           ⟨state.balances.data.push amount, fun _ => by simp only [Array.size_push]; omega⟩ }
     else .error (.registryFull preset.VALIDATOR_REGISTRY_LIMIT.toNat)
 
-/-- The 48-byte key by which a deposit names its validator.
-
-Before PQ it is the key of the deposit.
-
-From PQ it is the request form of `compute_deposit_pubkey` of that key.
-
-A PQ record holds the request form of its XMSS key in its 48-byte key (`upgradePqKeys`).
-
-So this compares the XMSS keys, as `validator_pubkeys.index(pubkey)` does at 1747ff569. -/
-def depositRecordPubkey (fork : Base.Fork) (pubkey : BLSPubkey) : BLSPubkey :=
-  if .pq ≤ fork then requestPubkey (computeDepositPubkey pubkey.bytes) else pubkey
-
 /-- The position of the first validator that a deposit to a key reaches, if any.
 
 It is the first validator with the key `depositRecordPubkey`.
