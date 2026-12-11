@@ -141,7 +141,7 @@ def retargetPendingOperations (pre : BeaconState preset .hegota)
     pendingConsolidations := fun _ => ⟨consolidations, fun h => absurd h (by decide)⟩
     pendingPartialWithdrawals := fun _ => ⟨withdrawals, fun h => absurd h (by decide)⟩ }
 
-/-- PQ `remove_unfinalized_registrations`, at spec [cf754297d].
+/-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
 
 It removes each validator registration last written after the finalized slot.
 
@@ -149,9 +149,7 @@ The finalized slot is the first slot of the finalized epoch.
 
 Its validator counts as unregistered, even if an earlier version of the registration was finalized.
 
-Consolidation entries are removed by the same rule.
-
-[cf754297d]: https://github.com/ethlabs-org/consensus-specs/blob/cf754297dd9184bcb7eacfc8e3f7f86096aab3b7/specs/_features/pq/fork.md#new-remove_unfinalized_registrations -/
+Consolidation entries are removed by the same rule. -/
 abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
     BeaconState preset .hegota :=
   -- A registration stays when its slot `s` has `s <= e * SLOTS_PER_EPOCH`, for finalized epoch `e`.

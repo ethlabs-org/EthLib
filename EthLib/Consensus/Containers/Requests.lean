@@ -158,11 +158,9 @@ instance : SszType ValidatorPQRegistrationRequest :=
 
 /-- From Heze: the PQ data that the state holds for a validator.
 
-From [cf754297d] it also holds the slot in which it was last written.
+From spec cf754297d it also holds the slot in which it was last written.
 
-The upgrade to PQ then applies only finalized registrations, as pending deposits wait for finality.
-
-[cf754297d]: https://github.com/ethlabs-org/consensus-specs/blob/cf754297dd9184bcb7eacfc8e3f7f86096aab3b7/specs/heze/beacon-chain.md#validatorpqregistration -/
+The upgrade to PQ then applies only finalized registrations, as pending deposits wait for finality. -/
 structure ValidatorPQRegistration where
   /-- The validator. -/
   validatorIndex : ValidatorIndex
