@@ -215,10 +215,10 @@ deposit signature of a new BLS key in `apply_pending_deposit`.
 def getCheckpointState (checkpoint : Checkpoint) :
     Except ForkChoiceError (BeaconState preset fork) := do
   -- From PQ the checkpoint of an epoch before the upgrade is the upgrade epoch at the same root.
-  if .pq ≤ fork ∧ checkpoint.epoch < config.PQ_FORK_EPOCH then
-    let upgraded : Checkpoint := ⟨config.PQ_FORK_EPOCH, checkpoint.root⟩
-    let stored ← store.storeTargetCheckpointState config .bls upgraded
-    stored.checkpointState upgraded
+  if .pq ≤ fork ∧ checkpoint.epoch < config.PQ_FORK_EPOCH then do
+    let stored ← store.storeTargetCheckpointState config .bls
+      ⟨config.PQ_FORK_EPOCH, checkpoint.root⟩
+    stored.checkpointState ⟨config.PQ_FORK_EPOCH, checkpoint.root⟩
   else store.checkpointState checkpoint
 
 /-- The node that a latest vote supports.

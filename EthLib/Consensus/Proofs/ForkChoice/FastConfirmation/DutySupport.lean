@@ -683,17 +683,37 @@ private theorem justified_registry_within_limit {anchor : Store preset fork} {ti
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     {u : ValidatorIndex} (honest : u ∈ J) {j : ℕ} (before : (e.world j).time ≤ time)
     {state : BeaconState preset fork}
-    (stateOk : ((e.world j).state u).checkpointState ((e.world j).state u).justifiedCheckpoint =
-      .ok state) :
+    (stateOk : ((e.world j).state u).getCheckpointState config
+      ((e.world j).state u).justifiedCheckpoint = .ok state)
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
+    -- registry no state of the run bounds.
+    (preAnchor : .pq ≤ fork →
+      ((e.world j).state u).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
+      state.RegistryWithinLimit) :
     state.RegistryWithinLimit := by
+  by_cases remap : Fork.pq ≤ fork ∧
+    ((e.world j).state u).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
+  · exact preAnchor remap.1 remap.2
   by_cases gloas : .glamsterdam ≤ fork
   · have forward := e.forwardReachable
       (fun u hu => (start u hu) ▸ Store.ForwardReachable.anchor anchored) j u honest
     obtain ⟨epoch, epochOk, inside⟩ :=
       current_epoch_in_horizon anchored start slots anchorSlot inHorizon honest before
+    have plain : ((e.world j).state u).checkpointState
+        ((e.world j).state u).justifiedCheckpoint = .ok state := by
+      by_cases pq : Fork.pq ≤ fork
+      · rw [← Store.getCheckpointState_of_ge (fun lt => remap ⟨pq, lt⟩)]
+        exact stateOk
+      · rw [← Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)]
+        exact stateOk
     exact (forward.registriesWithinLimit_of_room gloas sound (UInt64.le_of_eq anchorSlot) epochOk
-      inside (room gloas)).2 state stateOk
-  · exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) state
+      inside (room gloas) (fun pq lt => absurd lt (fun h => remap ⟨pq, h⟩))).2 state stateOk
+  · have plain : ((e.world j).state u).checkpointState
+        ((e.world j).state u).justifiedCheckpoint = .ok state := by
+      rw [← Store.getCheckpointState_of_lt_pq
+        (Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide))]
+      exact stateOk
+    exact BeaconState.registryWithinLimit_of_lt (Nat.lt_of_not_le gloas) state
 
 /-- Restrict finalized-prefix compatibility to ordered events of one honest validator. -/
 private theorem finalized_prefix_of_chain {anchor : Store preset fork} {time : ℕ} {horizon : Epoch}
@@ -1053,8 +1073,8 @@ private theorem Execution.isAncestor_getHead_of_duty_epoch_core {Δ : ℕ} (sync
     (known : ((e.world k).state w).blocks[root]? = some block)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     -- The registry of the justified state must be within the limit.
-    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
-      .ok state) (within : state.RegistryWithinLimit)
+    (stateOk : ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state) (within : state.RegistryWithinLimit)
     (tree : ((e.world k).state w).getFilteredNodeTree config = .ok nodes)
     (coverage : ((e.world k).state w).isAncestor
       ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
@@ -1195,8 +1215,13 @@ theorem Execution.isAncestor_getHead_of_duty_epoch {Δ : ℕ} (sync : e.Synchron
       ((e.world k).state w))
     (known : ((e.world k).state w).blocks[root]? = some block)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
-    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
-      .ok state)
+    (stateOk : ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state)
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
+    -- registry no state of the run bounds.
+    (preAnchor : .pq ≤ fork →
+      ((e.world k).state w).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
+      state.RegistryWithinLimit)
     (tree : ((e.world k).state w).getFilteredNodeTree config = .ok nodes)
     (coverage : ((e.world k).state w).isAncestor
       ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
@@ -1230,7 +1255,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch {Δ : ℕ} (sync : e.Synchron
     (finalized_prefix_of_chain anchored sound start slots anchorSlot chain inHorizon)
     nonzero anchorParent safe parentSafe receiver atTime upToDate known stateOk
     (justified_registry_within_limit anchored start sound slots anchorSlot inHorizon room receiver
-      (by omega) stateOk)
+      (by omega) stateOk preAnchor)
     tree coverage margin headOk
 
 private theorem duty_prefix_bounds {anchor : Store preset fork} {time : ℕ} {horizon : Epoch}
@@ -1443,8 +1468,13 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
       ((e.world k).state w))
     (known : ((e.world k).state w).blocks[root]? = some block)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
-    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
-      .ok state)
+    (stateOk : ((e.world k).state w).getCheckpointState config
+      ((e.world k).state w).justifiedCheckpoint = .ok state)
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
+    -- registry no state of the run bounds.
+    (preAnchor : .pq ≤ fork →
+      ((e.world k).state w).justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
+      state.RegistryWithinLimit)
     (tree : ((e.world k).state w).getFilteredNodeTree config = .ok nodes)
     (coverage : ((e.world k).state w).isAncestor
       ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
@@ -1509,7 +1539,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
       anchored anchorSlot anchorBoundary start started chain nonzero anchorParent safe parentSafe
       receiver atTime upToDate known stateOk
       (justified_registry_within_limit anchored start sound slots anchorSlot inHorizon room
-        receiver (by omega) stateOk)
+        receiver (by omega) stateOk preAnchor)
       tree coverage margin headOk)
   · exact .inr evidence
   · exact absurd collision keys

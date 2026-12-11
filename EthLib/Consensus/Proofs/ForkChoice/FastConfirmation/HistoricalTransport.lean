@@ -2059,7 +2059,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
         {v ∈ ((e.world n).state u).parentVotersOf source participants block parent | v ∈ J}))
     (scoreOk : computeProposerScore config state = .ok (score : Gwei))
     (registries : .glamsterdam ≤ fork → ∀ w ∈ J, ∀ k, (e.world k).time ≤ last →
-      ∀ state : BeaconState preset fork, ((e.world k).state w).checkpointState
+      ∀ state : BeaconState preset fork, ((e.world k).state w).getCheckpointState config
         ((e.world k).state w).justifiedCheckpoint = .ok state → state.RegistryWithinLimit) :
     ((e.world n).state u).isAncestor head ⟨root, .pending⟩ = .ok true ∨
     HonestCollision (e := e) last := by

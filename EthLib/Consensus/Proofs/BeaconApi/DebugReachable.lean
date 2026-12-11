@@ -116,6 +116,10 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
     (registered : ActiveEquivocatorsRegistered store state)
+    -- From PQ a checkpoint before the upgrade reads at the upgrade epoch, whose voters
+    -- the ring of the anchor does not describe.
+    (preAnchor : .pq ≤ fork → store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
+      ∃ balances, Store.forkChoiceBalances state = .ok balances)
     -- The optimistic store holds the blocks of the store, as the exports build it.
     (sameBlocks : optimistic.blocks = store.blocks) :
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
@@ -124,10 +128,22 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     by_cases pq : Fork.pq ≤ fork
     · exact anchorHeld_of_window anchor anchorSlot (recent pq)
     · exact .of_lt (Nat.lt_of_not_le pq) _ _
+  -- The voters of the justified state are read, through the plain read before PQ and from the
+  -- upgrade epoch on, and by the caller's premise at a checkpoint before the upgrade.
+  have balancesOk : ∃ balances, Store.forkChoiceBalances state = .ok balances := by
+    by_cases remap : Fork.pq ≤ fork ∧ store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
+    · exact preAnchor remap.1 remap.2
+    · have plain : store.checkpointState store.justifiedCheckpoint = .ok state := by
+        by_cases pq : Fork.pq ≤ fork
+        · exact (Store.getCheckpointState_of_ge
+            (fun lt => remap ⟨pq, lt⟩)).symm.trans stateOk
+        · exact (Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)).symm.trans stateOk
+      exact forward.reachable.forkChoiceBalances_of_checkpointState window (fun _ => anchor)
+        plain
   refine forkChoiceResponse_exists_ok_of_nodes forward
     (fun _ _ found => Store.getWeight_exists_of_gloas gloas forward anchorSlot unknown fit fits
       weights stateOk within held ring lookahead window anchor anchorHeld
-      (forward.reachable.forkChoiceBalances_of_checkpointState window (fun _ => anchor) stateOk)
+      balancesOk
       heads registered found) fun node mem => ?_
   obtain ⟨block, found⟩ := known_of_isTreeNode (mem_treeNodes.mp mem)
   -- The payload chain of the block is read, as the blocks are those of the store.

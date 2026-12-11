@@ -77,8 +77,9 @@ def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChec
   -- REJECT unless the two data are slashable together: a double vote or a surround vote.
   (rejectUnless (isSlashableAttestationData slashing.attestation1.data
     slashing.attestation2.data) "attestation data is not slashable").andThenM fun _ => do
-  -- The checks that follow read the state after the head.
-  let state ← store.headState config
+  -- The checks that follow read the state after the head, which PQ `get_head_state` at spec
+  -- a5e2fd145 reads through the lazy checkpoint read.
+  let state ← store.getHeadState config
   -- REJECT unless every index of each attestation names a validator of that state.
   (rejectUnless (indicesInRange state slashing.attestation1)
     "validator index out of range in indexed attestation 1").andThenM fun _ =>
@@ -108,7 +109,7 @@ theorem indicesInRange_eq_true {attestation : IndexedAttestation preset fork} :
 
 This holds once the head state and the validity of both attestations are computed. -/
 theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 : Bool}
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
@@ -157,7 +158,7 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
       (validateAttesterSlashing config checks seen store slashing).map withoutReason := by
   by_cases pq : Fork.pq ≤ fork
   · rw [validateAttesterSlashingCheapFirst_eq_of_pq pq]
-  cases head : store.headState config with
+  cases head : store.getHeadState config with
   | error e =>
     -- Both orders read the head state after the same two checks, so they fail alike.
     unfold validateAttesterSlashingCheapFirst validateAttesterSlashing

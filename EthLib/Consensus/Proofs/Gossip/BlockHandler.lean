@@ -381,11 +381,20 @@ theorem validateBeaconBlock_reject_of_onBlock_of_lt_gloas (before : fork < .glam
   -- The head state may be on another branch than the parent.
   --
   -- It may then hold other validators or fork versions.
-  rcases head : store.headState config with _ | state
+  --
+  -- Before Gloas the fork is before PQ, so the lazy head read is the plain one, and the state
+  -- it gives is one the store keeps.
+  rcases head : store.getHeadState config with _ | state
   · simp only [head] at rejected
     repeat' split at rejected
     all_goals simp at rejected
-  obtain ⟨_, headKept⟩ := Store.exists_blockStates_of_headState head
+  have headPlain : store.headState config = .ok state := by
+    have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+    have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+    have lazy : store.getHeadState config = store.headState config := by
+      simp [Store.getHeadState, Store.headState, notPq, false_and, ↓reduceIte]
+    exact lazy.symm.trans head
+  obtain ⟨_, headKept⟩ := Store.exists_blockStates_of_headState headPlain
   rcases outcome : payloadOutcome config state (Nat.lt_of_not_le gloas) signed.message
     (statuses.get signed.message.parentRoot) with _ | payload
   · simp only [head, outcome] at rejected

@@ -347,7 +347,7 @@ theorem getHead_eq_of_proposal (before : fork < .glamsterdam) {anchor : Store pr
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)
@@ -398,7 +398,7 @@ theorem getHead_root_eq_of_proposal_of_gloas (gloas : .glamsterdam ≤ fork)
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)
@@ -518,7 +518,7 @@ theorem getHead_eq_of_synchronous_proposal (before : fork < .glamsterdam)
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)
@@ -588,7 +588,7 @@ theorem getHead_root_eq_of_synchronous_proposal_of_gloas (gloas : .glamsterdam �
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)

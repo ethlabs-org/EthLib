@@ -1101,7 +1101,7 @@ private theorem exists_takes_execution {anchorState : BeaconState preset fork}
       slotted, startOk, dueOk, Store.updateProposerBoostRoot, Store.getCurrentStoreEpoch,
       computeEpochAtSlot_one epochs, Store.getShufflingDependentRoot, dependent,
       anchorWalk, blockWalk, notMem, Store.computePulledUpTip, Store.blockState,
-      Store.updateCheckpoints, bind, Except.bind, pure, Except.pure, Except.mapError]
+      bind, Except.bind, pure, Except.pure, Except.mapError]
     -- Whether or not the block takes the boost, the store then has a pulled-up tip.
     have slotted' : computeSlotAtTimeMs config store.genesisTimeMs (UInt64.ofNat start) = .ok 1 :=
       slotted

@@ -930,10 +930,17 @@ theorem Store.ForwardReachable.registriesWithinLimit_of_room {config : Config}
     (forward : Store.ForwardReachable config anchorState anchorBlock store)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     {horizon epoch : Epoch} (epochOk : store.getCurrentStoreEpoch config = .ok epoch)
-    (inHorizon : epoch ≤ horizon) (room : AnchorRegistryRoom preset anchorState horizon) :
+    (inHorizon : epoch ≤ horizon) (room : AnchorRegistryRoom preset anchorState horizon)
+    -- From PQ a justified checkpoint before the upgrade reads at the upgrade epoch, whose
+    -- registry no state of the run bounds.
+    (preAnchor : .pq ≤ fork → store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH →
+      ∀ state : BeaconState preset fork,
+        store.getCheckpointState config store.justifiedCheckpoint = .ok state →
+        state.RegistryWithinLimit) :
     HeldRegistriesWithinLimit store ∧
     ∀ state : BeaconState preset fork,
-      store.checkpointState store.justifiedCheckpoint = .ok state → state.RegistryWithinLimit := by
+      store.getCheckpointState config store.justifiedCheckpoint = .ok state →
+        state.RegistryWithinLimit := by
   -- The store's clock reads a slot, so slots have a positive duration.
   have slots : 0 < config.SLOT_DURATION_MS := by
     unfold Store.getCurrentStoreEpoch at epochOk
@@ -951,7 +958,15 @@ theorem Store.ForwardReachable.registriesWithinLimit_of_room {config : Config}
   have blockLe := forward.blockState_epoch_le_current slots anchorSlot epochOk
   refine ⟨fun root state held => within state (UInt64.le_trans (blockLe root state held) inHorizon)
     (blockBound root state held), fun state stateOk => ?_⟩
-  have found := Store.checkpointState_ok_iff.mp stateOk
+  by_cases remap : Fork.pq ≤ fork ∧ store.justifiedCheckpoint.epoch < config.PQ_FORK_EPOCH
+  · exact preAnchor remap.1 remap.2 state stateOk
+  have plain : store.checkpointState store.justifiedCheckpoint = .ok state := by
+    by_cases pq : Fork.pq ≤ fork
+    · rw [← Store.getCheckpointState_of_ge (fun lt => remap ⟨pq, lt⟩)]
+      exact stateOk
+    · rw [← Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)]
+      exact stateOk
+  have found := Store.checkpointState_ok_iff.mp plain
   refine within state ?_ (checkpointBound _ state found)
   -- The justified state is a held block state, or that state processed to its epoch's start.
   obtain ⟨base, startSlot, baseHeld, startOk, kept⟩ :=

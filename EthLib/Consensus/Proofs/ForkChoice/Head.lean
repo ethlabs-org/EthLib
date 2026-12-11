@@ -811,16 +811,14 @@ theorem getAttestationScore_ok_of_getHead (before : fork < .glamsterdam)
     (parentKnown : store.blocks[block.parentRoot]? = some parent)
     (justifiedKnown : store.blocks[store.justifiedCheckpoint.root]? = some justified)
     (below : justified.slot ≤ parent.slot)
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (viable : (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes)
     (parentAbove : store.isAncestor head ⟨block.parentRoot, .pending⟩ = .ok true)
     (headOk : store.getHead config = .ok head) :
     ∃ score, store.getAttestationScore ⟨root, .pending⟩ state = .ok score := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
-  have tallyOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state := by
-    rw [getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))]
-    exact stateOk
+  have tallyOk := stateOk
   simp only [getHead, notGloas, false_and, ↓reduceIte, tree, bind, Except.bind] at headOk
   have parentPath : store.getAncestor head parent.slot = .ok ⟨block.parentRoot, .pending⟩ := by
     simp only [isAncestor, block_ok_iff.mpr parentKnown, notGloas, ↓reduceIte,
