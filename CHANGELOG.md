@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `runCoreOpeningWithin_of_run`, `runCoreChurnWithin_of_run` and `runCoreDepartedWithin_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreReserves.lean`) produce three of the PQ run reserves of `MemberObligations` for a source that a run from genesis reaches.
+  The bounds are `MAX_EFFECTIVE_BALANCE_PQ` for the opening `core_entry_balance`, `coreEntryChurnCap` for the core entry churn from PQ, and `CORE_SIZE * MAX_EFFECTIVE_BALANCE_PQ` for the departed core stake.
+  `Run.coreEntryWithin` shows that a run from genesis keeps `core_entry_balance` at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
 - In Lean, `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` (`Consensus/Proofs/Transition/Withdrawals.lean`) states when a validator is partially withdrawable from Electra.
   Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
   `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
