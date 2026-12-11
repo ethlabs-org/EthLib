@@ -7,17 +7,11 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 /-!
 # Proofs: the stake ceiling of honest checkpoint states from PQ
 
-`CheckpointStakeCeiling` bounds the active stake of each honest checkpoint state up to a time.
+`CheckpointStakeCeiling.of_run_of_pq` bounds the active stake of honest checkpoint states from PQ.
 
-From PQ the active validators of a state at an epoch are the members of its attesting set.
+Each such state follows from genesis by a run, which keeps its attesting sets and balances sized.
 
-A run from genesis keeps each attesting set within `CORE_SIZE` and `ORBIT_SIZE` validators, and each
-effective balance within `MAX_EFFECTIVE_BALANCE_PQ`.
-
-Each honest checkpoint state follows from genesis by a run, so its active stake is at most
-`(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ`.
-
-On mainnet and minimal that is `8192 * 8192 * 10^9` Gwei, below `2 * 10^17`.
+On mainnet and minimal the bound is `8192 * 8192 * 10^9` Gwei, below `2 * 10^17`.
 -/
 
 @[expose] public section
@@ -33,8 +27,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock
     assignment genesisTimeMs) J}
 
-/-- From PQ, a state with sized attesting sets lists at most `CORE_SIZE + ORBIT_SIZE` validators as
-active at an epoch. -/
+/-- From PQ, a state with sized sets lists at most `CORE_SIZE + ORBIT_SIZE` active validators. -/
 theorem card_getActiveValidatorIndices_le_of_sized (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (sized : AttestingSetsSized config state) (epoch : Epoch) :
     (getActiveValidatorIndices state epoch).toFinset.card ≤

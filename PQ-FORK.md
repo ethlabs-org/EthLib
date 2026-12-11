@@ -207,7 +207,8 @@ On mainnet and minimal the bound is `(6,144 + 2,048) · 8,192` ETH, that is `6.7
 The SSZ limit of a set does not give the ceiling: two lists of `ATTESTING_SET_LIMIT` = `2^14` members at 8,192 ETH hold about `2.68 · 10^17` Gwei.
 
 `stakeFits` is a fact of the preset and the configuration, not an assumption on the run.
-A configuration whose `CORE_SIZE + ORBIT_SIZE` times `MAX_EFFECTIVE_BALANCE_PQ` exceeds `2 * 10^17` Gwei does not bound the active stake by `2 * 10^17` through the sizes, so the general theorem keeps it as a premise.
+When `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ` exceeds `2 * 10^17` Gwei, the set sizes give no ceiling of `2 * 10^17`.
+So the theorem at every preset keeps `stakeFits` as a premise.
 Before PQ nothing changes: `CheckpointStakeCeiling.of_depositBudget` still gives the ceiling, and `Execution.confirmedWalk_end_on_honest_heads` keeps `ceiling`.
 
 ### OPEN: `QuorumDriftWithin` has no producer from PQ

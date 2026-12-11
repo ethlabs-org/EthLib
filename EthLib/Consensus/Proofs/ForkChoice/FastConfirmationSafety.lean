@@ -379,8 +379,6 @@ The preset gives the ring window and the fit of four attesting sets at the PQ ca
 
 The configuration gives the fit of the head weights.
 
-With the preset it caps the active stake of honest checkpoint states.
-
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
@@ -531,8 +529,6 @@ local notation "Ready" i:arg x:arg =>
 The preset gives the ring window and the fit of four attesting sets at the PQ cap.
 
 The configuration gives the fit of the head weights.
-
-With the preset it caps the active stake of honest checkpoint states.
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
