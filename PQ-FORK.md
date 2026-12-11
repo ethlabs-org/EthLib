@@ -86,6 +86,24 @@ Under the new model an unregistered original builder signs with a key derived fr
 `upgradeValidatorRegistrations`, `upgradeBuilderRegistrations` and `pqRegisteredIndices` read the filtered lists.
 For an index with several registrations the dictionary of `compute_validators` keeps the last one (`upgradePqData`, `upgradeBuilderPqData`); unit 1 proves owners distinct along Heze runs, but the mirror does not rely on it.
 
+### More statements that change with the key model
+
+- `UpgradeFrame.pubkeysPrefix` and `UpgradeFrame.pubkeysDistinct` take `post < .pq`.
+  The upgrade to PQ rewrites every key field, so it keeps no prefix, and two keys after it meet only on a collision of derived keys.
+- `Run.pubkeysDistinct_or_legacyKeyCollision` (new) gives `PubkeysDistinct a.state ∨ LegacyKeyCollision run.legacyKeys` for a run from genesis, and `Run.pubkeysDistinct_of_noLegacyKeyCollision` (new) gives `PubkeysDistinct a.state` under `NoLegacyKeyCollision run`.
+- `computeValidators_registered`: before, `out[i]? = some (computeRegisteredValidator pre v)`; now `out[i]? = some (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v))`.
+- `pqRegisteredIndices_contains` and `PqUpgradeReady.of_keyOnly` read `upgradeValidatorRegistrations pre`, the registrations that `get_validator_pq_registrations` keeps, in place of all of `pre.validatorPqRegistrations`.
+- `frame_setBuilders` takes `Since .glamsterdam fork (Builders fork)`: the builder list names its fork.
+- `setOrAppendRooted`, `setOrAppendRooted_getElem?`, `setOrAppendRooted_size` and `setOrAppendRooted_toForkList` take the element codec `codec` of the rooted list.
+- Ring `keyOf_isSome_iff`: before, `(keyOf s i).isSome ↔ ∃ r ∈ regsOf s, r.validatorIndex = i`; now `(keyOf s i).isSome ↔ i.toNat < s.validators.data.size`, since the record holds the key.
+- Ring `KStep.of_processRegistryUpdates` drops `twoSlots`.
+- Ring `processParentPqRegistrations_regsNaming` adds the conjunct `after.validators = state.validators`.
+- Ring `addValidatorPq_cases` describes the 1747ff569 deposit: the pushed validator holds `requestPubkey (computeDepositPubkey deposit.pubkey.bytes)`, the registrations stay, and the validator is `depositValidatorPq preset deposit`, exited at once when `depositIsLegacy deposit = true`.
+  Before, it described the ff6b25d3e deposit, which could append a registration and exited an unregistered validator.
+- `upgradeToPq_exists_ok_of_run` and `PqUpgradeTotal.obligations` read `PqUpgradeObligations pre`, which no longer takes `config` (cut 3b).
+- Until the deposit port of cut 3c, EthLib's `applyPendingDeposit` at PQ creates a validator with the zero XMSS key and VRF root (`getValidatorFromDeposit`).
+  Such a validator cannot sign; the ring model's `addValidatorPq` already gives it the keys of its deposit.
+
 ### Distinct keys from PQ assume no collision of legacy keys
 
 The upgrade gives every validator that did not register a key derived from its BLS key, by SHAKE256.
