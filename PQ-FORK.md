@@ -687,7 +687,8 @@ They are internal-grade, and no public theorem states a safety result under `key
 ### Stake-form companions for branches that split before PQ (r1171 b)
 
 **Status: cross-family review pending.** This entry cannot land until that review is clean.
-The form departs from the sketch of r1171(b) in four points, marked **(form)** below, and the integrator has not ruled on them.
+The form departs from the sketch of r1171(b) in five points, and one condition on the drift by position also needs a ruling.
+These six points are marked **(form)** below, and the integrator has not ruled on them.
 
 This entry adds theorems and changes no statement.
 The six theorems of the entry above keep their statements and their premise `upgraded`, and `Safety.lean` and `Signatures.lean` are unchanged.
@@ -707,6 +708,9 @@ A vote is read at its registry position, with the key that the registry holds th
 `SlashableAt left right i first second` says that position `i` cast two votes whose data a slashing would punish, the first under the key `first` and the second under `second`.
 - `evidenceKeys` holds the reference keys whose position at `x` cast such votes under one key (`EvidenceAt`), or that a state of a tail holds slashed (`SlashedOnTail`).
   `slashable_of_slashableAt` gives `Slashable left right key` from `SlashableAt left right i key key`, so the first case is the slashable evidence of the six theorems.
+  After an upgrade `evidenceKeys` is not a subset of `accountableKeys`: it holds the key of `x` at the position, and the votes were cast under the key that the upgrade wrote there.
+- **(form)** `SlashedOnTail` counts a position whose validator a state of a tail holds slashed.
+  It reads the slashed flag by position, where `accountableKeys` reads a slashing in a block of a tail that names the key.
 - `keySplitKeys` holds the reference keys whose position cast such votes under two different keys (`KeySplitAt`).
 - **(form)** The two sets are stated together, as r1171(b) allows.
   The proof takes two conflicting quorums, finds the positions that both count and splits each on its two keys, so neither set reaches the threshold alone.
@@ -718,6 +722,8 @@ The bound by key then holds for the drift alone and says nothing about the confl
 The upgrade keeps every registry position, so `derivedPositionDrift` matches by position, with the coefficients of `stateDrift`: twice the loss, once the gain and twice the boundary stake.
 A validator that stays an FFG voter with the same effective balance across the upgrade then costs no drift.
 A validator of `x` that is outside the core after the upgrade is charged as lost, so this drift is still an observed quantity, not a bound in closed form.
+**(form)** From PQ the FFG voters are the core only, so `positionLoss` charges each reference position of `x` outside the core of a tail at its full balance, and `KeySplitStake` holds from the drift by position alone once those positions hold a quarter of the reference stake.
+A reference restricted to the positions that stay in the core, in the pattern of `stateDriftOn`, would remove this condition; this entry does not restrict it.
 
 **The companions.**
 Each concludes the alternatives of its theorem, then the collision alternative, then `KeySplitStake`:
@@ -744,7 +750,7 @@ Where it fails, one of two new theorems gives `KeySplitStake`; they take no hypo
 - `keySplitStake_of_justified_ne`: two justified fields at one epoch are equal, or `KeySplitStake` holds, or one of the two collisions does.
 
 In the split case the one-third and the signed companions give the same `KeySplitStake`, with its drift and for the votes that the runs accepted.
-A form by position with no drift, or for signed votes, would need a stability or a signature premise by position, which is a new premise.
+A form by position with no drift, or for signed votes, is not proved here.
 
 **What a key in `keySplitKeys` shows.**
 It is no evidence of a fault of the protocol, but of a key split that Heze allows.
@@ -762,7 +768,7 @@ The two general theorems and the six companions depend on `propext`, `Classical.
 Take four validators of 32 ETH at `x`, in Heze, so the reference stake is 128 ETH.
 Validators 0, 1 and 2 register one XMSS key on branch A and another on branch B, and validator 3 registers the same key on both.
 Both branches upgrade, all four validators stay FFG voters with 32 ETH, and validators 0, 1 and 2 finalize conflicting checkpoints, each with 96 of 128 ETH.
-No two of their votes share a key, so `accountableKeys` is empty.
+No two conflicting votes share a key, so `accountableKeys` is empty.
 No key of `x` has the request form of an XMSS key, so `derivedDrift` charges the four keys of `x` as lost and the four new keys as gained: at least 2 · 128 + 128 = 384 ETH.
 The bound by key then reads 128 ≤ 3 · 0 + 2 · 384 or weaker, and holds for the drift alone.
 By position the drift is 0, and `keySplitKeys` holds the keys of validators 0, 1 and 2, so `KeySplitStake` reads 128 ≤ 3 · (0 + 96) + 0.
