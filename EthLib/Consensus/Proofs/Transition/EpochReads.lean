@@ -582,10 +582,10 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
   have w0 : (participationFlagWeight fork ⟨0, by decide⟩).toNat =
       (if .pq ≤ fork then 15 else 14) := by
     by_cases pq : .pq ≤ fork <;> simp only [participationFlagWeight, pq, ↓reduceIte] <;> rfl
-  have w1 : (participationFlagWeight fork ⟨1, by decide⟩).toNat =
-      (if .pq ≤ fork then 27 else 26) := by
+  have w1 : (participationFlagWeight fork ⟨1, by decide⟩).toNat = 26 := by
     by_cases pq : .pq ≤ fork <;> simp only [participationFlagWeight, pq, ↓reduceIte] <;> rfl
-  have w2 : (participationFlagWeight fork ⟨2, by decide⟩).toNat = 14 := by
+  have w2 : (participationFlagWeight fork ⟨2, by decide⟩).toNat =
+      (if .pq ≤ fork then 15 else 14) := by
     by_cases pq : .pq ≤ fork <;> simp only [participationFlagWeight, pq, ↓reduceIte] <;> rfl
   rw [w0] at sourceUp' sourceDown'
   rw [w1] at targetUp' targetDown'
@@ -599,7 +599,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
           (if .pq ≤ fork then 56 else 54) * (base * num * s) := by
       rw [Nat.add_mul, Nat.add_mul]
       by_cases pq : .pq ≤ fork <;>
-        simp only [pq, ↓reduceIte] at sourceUp' targetUp' ⊢ <;>
+        simp only [pq, ↓reduceIte] at sourceUp' headUp' ⊢ <;>
         omega
     have := (Nat.le_div_iff_mul_le divisor).mpr sum
     have order : base * s * (if .pq ≤ fork then 56 else 54) * num =
@@ -607,7 +607,7 @@ private theorem processRewardsAndPenalties_balance_le_of_altair
     rw [order]
     omega
   · by_cases pq : .pq ≤ fork <;>
-      simp only [pq, ↓reduceIte] at sourceDown' targetDown' <;>
+      simp only [pq, ↓reduceIte] at sourceDown' headDown' <;>
       omega
 
 /-- From Altair, take the rewards pass after the update of the inactivity scores.

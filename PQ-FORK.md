@@ -607,8 +607,9 @@ The proposer test uses the 72-byte validator and 36-byte builder PQ fields from 
 
 ## PQ flag rewards use the previous attesting set
 
-Spec `cf229747e` moves the two sync reward units to the source and target flags at PQ.
-Source, target and head weigh 15, 27 and 14 out of 64.
+Spec `cf229747e` moves the two sync reward units to the participation flags at PQ.
+Spec `2bd5af717` gives one unit to the source flag and one to the head flag, so the target flag keeps its Altair weight.
+Source, target and head weigh 15, 26 and 15 out of 64.
 The proposer still weighs 8, and sync rewards weigh 0.
 Earlier forks keep the Altair weights.
 The proposer inclusion denominator stays 448.
@@ -650,8 +651,50 @@ sets the direct-safety issuance readers' forms. Their bounds that cover only pre
   `56 * perInc * (P / INC)^2` plus the orbit uplift. With full participation, an unchanged
   attesting set and a full orbit, the left side is 56 parts, so the old 54 fails.
 - `passPenalties_le_pq` charges `participationFlagWeight fork 0 + participationFlagWeight fork 1`,
-  42 at PQ, for the source and target flags.
+  41 at PQ, for the source and target flags.
 - `syncCredit_le` requires `fork < .pq`: the PQ sync reward is zero and reads no slot count.
+
+### The flag weights are 15, 26 and 15 (`2bd5af717`)
+
+`participationFlagWeight` returns 15, 26 and 15 from PQ, where it returned 15, 27 and 14.
+The three weights still add up to 56, so each statement that reads only that sum keeps its form: the issuance bounds `pqEpochIssuance` and `pqSlackIssuance`, the flag rise `pqFlagRise_le`, and the 56 parts of the EpochReads and direct-safety readers above.
+The largest PQ weight is now 26, the largest weight of the earlier forks, and the source and target penalties weigh 41 in place of 42.
+
+Each premise or conclusion that named the weight 27 names 26.
+With `b = baseRewardCeiling cap`, the fit of the scaled flag deltas changes as follows.
+
+```text
+before:  b * 27 < 2^38 * 64
+after:   b * 26 < 2^38 * 64
+```
+
+The old premise implies the new one, so each theorem that takes it is stronger, and no caller loses a premise that it could give.
+The proof is `fork_weight_le` (`Totality/Rewards`), which bounds the weight of every flag at every fork by 26, where it gave 27; with the weights of `cf229747e` it fails, since `decide` finds the target weight 27.
+
+| Statement | Before | After |
+|---|---|---|
+| `processRewardsAndPenalties_total`, `_total_of_root` (premise `pqFit`) and `_total_of_room` (premise `deltaFit`) | `b * 27 < 2^38 * 64` | `b * 26 < 2^38 * 64` |
+| `PqEpochInputs.rewardsFit` (`Totality/EpochElectra`), `PqRunInputs.rewardsFit` (`Totality/RunStep`), `PqEpochOpen.rewardsFit` (`Totality/ChainHolds`) | first part `b * 27 < 2^38 * 64` | first part `b * 26 < 2^38 * 64` |
+| `orbitDeltaFit_mainnet` (`Totality/Rewards`), the mainnet instance at the 8,192 ETH cap | `16,579,846,144 * 27 = 447,655,845,888 < 2^44` | `16,579,846,144 * 26 = 431,075,999,744 < 2^44` |
+| `scaledRewardsFit_pqChainMainnet` (`Totality/ChainRun`), the instance of the 1,894-epoch wrapper | first part at 27 | first part at 26, from `orbitDeltaFit_mainnet` |
+| `flagNumerator_le_pqEpochEnd_mainnet` (`Totality/PqFlagBalance`) | `weight ≤ 27` gives at most 17,892,589,705,217,998,848 | `weight ≤ 26` gives at most 17,229,901,197,617,332,224 |
+| `scaledOrbitRoot_le_pqEpochEnd_mainnet` (`Totality/PqFlagBalance`) | `(source * 15 + target * 27 + head * 14) / 64` | `(source * 15 + target * 26 + head * 15) / 64` |
+
+The mainnet figures follow from the constants alone.
+The base reward bound at the 8,192 ETH cap is `8192 * (64 * 10^9 / 31622) = 8192 * 2,023,907 = 16,579,846,144` Gwei, and it holds no flag weight.
+Times 26 it is 431,075,999,744, which is 40.8 times below `2^38 * 64 = 2^44`, and a scaled flag delta before scaling is at most `431,075,999,744 / 64 = 6,735,562,496` Gwei.
+At the 13 ETH floor the rate is `64 * 10^9 / 114,017 = 561,319` Gwei per increment, and a budget of `2^57` Gwei holds 144,115,188 increments.
+So the largest checked numerator of a cached PQ epoch end is `8192 * 561,319 * 26 * 144,115,188 = 17,229,901,197,617,332,224`, which is below `2^64` by a factor of 1.07; `PqFlagNumeratorFits.of_mainnet_floor` keeps its statement.
+Where the rate and the participants read one total, as before PQ and in `RewardsFitRoot`, the numerator is at most `8192 * 26 * 64 * (379,625,062 + 2) = 5,174,854,504,415,232`, a factor of 3,564 below `2^64`; that figure already used the weight 26 and does not change.
+
+The per-scale root bound of `scaledOrbitRoot_le_pqEpochEnd_mainnet` stays 30,814,898,240 Gwei.
+Each flag's base sum is at most `E = 64 * (379,625,062 + 2) + 19,456 * 561,319 = 24,296,004,096 + 10,921,022,464 = 35,217,026,560`.
+The weighted sum is largest when all three sums are `E`, where it is `E * (15 + 26 + 15) / 64 = E * 7 / 8 = 30,814,898,240`, with no remainder since 8 divides `E`.
+The split of the 56 among the flags does not enter, so 15, 27 and 14 gave the same number.
+
+The four `rewards_and_penalties` known answers of `tests/consensus/pq` are regenerated from the Python specification at `2bd5af717` (`tests/consensus/pq/README.md`).
+`orbit_flag_deltas_scaled_inactivity_not` and `orbit_inactivity_penalty_not_scaled_in_leak` hold a validator that misses its target, and they disagree under the weights 15, 27 and 14.
+The two cases with full participation agree under both: in their states the three floored shares add up to the same reward.
 
 ## Fork choice counts the current core at PQ
 
@@ -1280,9 +1323,9 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   The pending consolidations move balances only (`decreaseBalance`, `increaseBalance`), so they keep the registry and its effective-balance sum at every fork (`processPendingConsolidations_validators`, private). The PQ arm of `processPendingConsolidations_effectiveSupply_eq`, `≤ sum + passMoved`, is weaker than the truth since the freeze left (297e4786); no bound on the sum after the consolidations is assumed.
   With zero signer slack, the supply room widens by the smaller orbit bound, `min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)`: `supply_le_of_head` proves the count form and `supply_le_of_head_root` the root form (its fit from `head`'s sets and `OrbitScaleFit` and the summed effective balances), and the smaller is kept (r980).
   From r1045 `processEpoch_total_of_pq` reads the slack forms of both bounds instead (Signer slack, below).
-  **Fork flag weights ([r1042](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596874395), EpochElectra reviewed CLEAN at `3c28fde89`):** `PqEpochInputs.rewardsFit` reads weight 27, and `numerator` gives `PqFlagNumeratorFits` at the state after the scores.
+  **Fork flag weights ([r1042](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7596874395), EpochElectra reviewed CLEAN at `3c28fde89`):** `PqEpochInputs.rewardsFit` reads weight 26, the largest PQ weight since `2bd5af717` (27 at that review), and `numerator` gives `PqFlagNumeratorFits` at the state after the scores.
   `PqRunInputs.epochInputs` carries the cached bound across justification and the inactivity updates because neither changes the flag or balance reads.
-  On mainnet `PqFlagNumeratorFits.of_mainnet_floor` bounds the numerator by 17,892,589,705,217,998,848 at a floor of 13 ETH, a budget of `2^57` Gwei and a cap of 8,192 ETH.
+  On mainnet `PqFlagNumeratorFits.of_mainnet_floor` bounds the numerator by 17,229,901,197,617,332,224 at a floor of 13 ETH, a budget of `2^57` Gwei and a cap of 8,192 ETH.
   With zero signer slack, the supply room of `processEpoch_total_of_pq` charged `pqEpochIssuance`, as `supply_le_of_head` does; r1045 replaces it with `pqSlackIssuance` (below), and before PQ the core keeps `epochIssuance`.
   **Signer slack (r1045, form [#14/7597324197](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7597324197), accepted in r1045a [#14/7597359820](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7597359820)):** `processEpoch_total_of_pq` no longer takes `kept`, the bound of each flag's previous signers by the active total, which the run cannot supply (r1022a).
   It takes `ParticipatingWithin config state _ slack` instead: those signers outweigh the reward curve (`getBaseRewardTotal`) by at most `slack`, which the run caches at 19,456 ETH (r1025a).

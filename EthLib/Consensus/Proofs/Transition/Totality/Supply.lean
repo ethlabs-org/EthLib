@@ -51,7 +51,7 @@ The weights of the three flags add up to 54, out of a denominator of 64. -/
 def Preset.epochIssuance (preset : Preset) (total : Nat) : Nat :=
   preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt total + 2) * 54 / 64
 
-/-- PQ flags have weights 15, 27 and 14 (6a1619b43). This form assumes zero signer slack. -/
+/-- PQ flags have weights 15, 26 and 15 (2bd5af717). This form assumes zero signer slack. -/
 def Preset.pqEpochIssuance (preset : Preset) (total : Nat) : Nat :=
   preset.BASE_REWARD_FACTOR.toNat * (total.sqrt + 2) * 56 / 64
 
@@ -430,10 +430,12 @@ private theorem sum_orbit_flag_le (pq : .pq ≤ fork) (bound : Nat) :
       (bound * (participationFlagWeight fork flagIndex).toNat) / 64).sum ≤
       bound * 56 / 64 := by
   have weights : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
-      (participationFlagWeight fork flagIndex).toNat) = [15, 27, 14] := by simp only [participationFlagWeight, pq, ↓reduceIte]; decide
+      (participationFlagWeight fork flagIndex).toNat) = [15, 26, 15] := by
+    simp only [participationFlagWeight, pq, ↓reduceIte]
+    decide
   have shape : ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flagIndex =>
       (bound * (participationFlagWeight fork flagIndex).toNat) / 64) =
-      ([15, 27, 14].map fun w => (bound * w) / 64) := by
+      ([15, 26, 15].map fun w => (bound * w) / 64) := by
     rw [← weights, List.map_map]
     rfl
   rw [shape]

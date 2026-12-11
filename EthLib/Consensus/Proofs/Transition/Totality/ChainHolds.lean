@@ -1799,7 +1799,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   /-- The cached flag numerators fit before justification and the score updates. -/
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
   /-- The scaled rewards fit at the PQ cap. -/
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   /-- Before the attesting-set update, the largest PQ effective balance, one consolidation churn
   and the effective balances fit 64 bits. -/

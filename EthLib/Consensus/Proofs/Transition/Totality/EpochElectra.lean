@@ -64,7 +64,7 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   head : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity] state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
-  rewardsFit : preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale cap < 2 ^ 64
   -- At the state after the scores, each flag's checked numerator fits 64 bits.
   --

@@ -149,11 +149,11 @@ theorem rewardsCeiling_lt_rewardsCeilingPq_mainnet :
     Preset.baseRewardCeiling, root]
   decide
 
-/-- On mainnet, at the largest cap, the scaled flag deltas fit: `b * 27 < 2^38 * 64`.
+/-- On mainnet, at the largest cap, the scaled flag deltas fit: `b * 26 < 2^38 * 64`.
 
-The base reward bound is 16 579 846 144 Gwei, so `b * 27 / 64` is 6 994 622 592 Gwei. -/
+The base reward bound is 16 579 846 144 Gwei, so `b * 26 / 64` is 6 735 562 496 Gwei. -/
 theorem orbitDeltaFit_mainnet :
-    Preset.mainnet.baseRewardCeiling (2 ^ 13 * 10 ^ 9) * 27 < 2 ^ 38 * 64 := by
+    Preset.mainnet.baseRewardCeiling (2 ^ 13 * 10 ^ 9) * 26 < 2 ^ 38 * 64 := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [Preset.baseRewardCeiling, root]
@@ -1252,12 +1252,12 @@ private theorem pq_flag_weights (pq : .pq ≤ fork) :
   decide
 
 private theorem fork_weight_le (i : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
-    (participationFlagWeight fork i).toNat ≤ 27 := by
+    (participationFlagWeight fork i).toNat ≤ 26 := by
   revert i
   cases fork <;> decide
 
 private theorem weightedCeiling {b : Nat} (old : b * 26 < 2 ^ 64)
-    (late : .pq ≤ fork → b * 27 < 2 ^ 38 * 64) (i : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
+    (late : .pq ≤ fork → b * 26 < 2 ^ 38 * 64) (i : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     b * (participationFlagWeight fork i).toNat < 2 ^ 64 := by
   by_cases pq : .pq ≤ fork
   · exact (Nat.mul_le_mul_left b (fork_weight_le i)).trans_lt ((late pq).trans (by decide))
@@ -1273,7 +1273,8 @@ def PqFlagNumeratorFits (config : Config) (state : BeaconState preset fork) (cap
     cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat * (participationFlagWeight fork flag).toNat *
       (p / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 64
 
-/-- At the cached PQ epoch end the 13 ETH floor bounds every checked numerator, including target weight 27.
+/-- At the cached PQ epoch end the 13 ETH floor bounds every checked numerator, up to weight 26.
+
 The registry budget bounds the flag balance even when its signers have since exited. -/
 theorem PqFlagNumeratorFits.of_mainnet_floor {s : BeaconState Preset.mainnet fork} {cap : Nat}
     (capped : cap ≤ 8192 * 10 ^ 9) (budget : effectiveBalanceSum s ≤ 2 ^ 57)
@@ -1331,7 +1332,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
     -- From PQ the orbit scaling needs a scale bound `C ≤ scale * K` and room.
     (scale : Nat)
     (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
-    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
+    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget scale cap < 2 ^ 64)
     (ceilingWeighted : ∀ i, preset.baseRewardCeiling cap * (participationFlagWeight fork i).toNat < 2 ^ 64)
     (numerator : ∀ (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length)
@@ -1597,7 +1598,7 @@ theorem processRewardsAndPenalties_total {config : Config} {cap budget scoreBoun
     (scale : Nat)
     (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
     (pqNumerator : .pq ≤ fork → PqFlagNumeratorFits config state cap)
-    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
+    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget scale cap < 2 ^ 64) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧
       ∀ balance ∈ after.balances.data, balance.toNat ≤
@@ -1771,7 +1772,7 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
     (scale : Nat)
     (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
     (pqNumerator : .pq ≤ fork → PqFlagNumeratorFits config state cap)
-    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
+    (pqFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget scale cap < 2 ^ 64)
     -- The participating balance of each flag is at most the base reward total plus the slack.
     (participatingWithin : fork < .pq → ParticipatingWithin config state altair slack) :
@@ -1848,7 +1849,7 @@ theorem processRewardsAndPenalties_total_of_room {config : Config} {cap budget s
     (scale : Nat)
     (orbit : ∀ pq : .pq ≤ fork, OrbitScaleFit state pq scale)
     (pqNumerator : .pq ≤ fork → PqFlagNumeratorFits config state cap)
-    (deltaFit : .pq ≤ fork → preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
+    (deltaFit : .pq ≤ fork → preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
       preset.rewardsCeilingPq budget (preset.budgetIncrements budget) cap < 2 ^ 64)
     (room : scale ≤ preset.budgetIncrements budget) :
     ∃ after, processRewardsAndPenalties config state = .ok after ∧

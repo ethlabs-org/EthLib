@@ -1438,7 +1438,7 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
   have one := flag sourceOk sourceScaled
   have two := flag targetOk targetScaled
   have three := flag headOk headScaled
-  -- From PQ the flags weigh 15, 27 and 14 (r1021).
+  -- From PQ the flags weigh 15, 26 and 15 (r1021).
   have weights : (participationFlagWeight fork ⟨0, by decide⟩).toNat +
       (participationFlagWeight fork ⟨1, by decide⟩).toNat +
       (participationFlagWeight fork ⟨2, by decide⟩).toNat = 56 := by

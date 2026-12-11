@@ -107,7 +107,7 @@ The merge case is written by `test_merge_retargets_pending_operations` in `gener
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the consolidation merge case.
+Every case uses the generation commit, except the consolidation merge case and the four `rewards_and_penalties` cases.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -146,5 +146,12 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 ```
 
 Copy `$REF/minimal/pq/{operations,epoch_processing,fork}` under `minimal/pq/`.
+
+The four `rewards_and_penalties` cases use `2bd5af7172e96eff235714486e67532d2408b818`, which weighs the source, target and head flags 15, 26 and 15.
+Run the same command in a checkout of that commit, after `make build`, with `-k "test_full_participation_pays_flag_share_of_base_reward or test_flag_rewards_weigh_previous_attesting_set or test_orbit_inactivity_penalty_not_scaled_in_leak or test_orbit_flag_deltas_scaled_inactivity_not"`.
+For the last case, yield `pre` and `post` around the reward step as above; the run writes it under `attesting_set_update`.
+Between the generation commit and that commit, `specs/_features/pq/beacon-chain.md` changes the two weights and no other rule: its other changes are notes and a set lookup in `process_attesting_set_update`.
+Three of the cases advance the state through epochs that apply the weights, so their states before the step change too.
+The state before the step of `orbit_flag_deltas_scaled_inactivity_not` is unchanged, byte for byte, and only its `post.ssz_snappy` changes.
 The XMSS signatures come from the specification's own leanXMSS library, with the test key `privkeys[0]`.
 The generator does not import EthLib.

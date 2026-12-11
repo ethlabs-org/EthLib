@@ -51,6 +51,10 @@ directories = ["tests/consensus/pq"]
 commit = "3d396fa7aa211340a13948141768e13859c0d17e"
 directories = ["tests/consensus/pq"]
 
+[repositories."ethlabs-org/consensus-specs (PQ flag weight known answers)"]
+commit = "2bd5af7172e96eff235714486e67532d2408b818"
+directories = ["tests/consensus/pq"]
+
 [repositories."ethlabs-org/consensus-specs (PQ orbit known answers)"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
