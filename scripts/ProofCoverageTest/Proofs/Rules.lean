@@ -22,6 +22,10 @@ theorem gated_split (fork : Nat → Fork) (n : Nat) :
   unfold gated
   split <;> omega
 
+/-- A premise bounds the fork of a value, from Altair to before PQ, so neither Phase 0 nor PQ. -/
+theorem tagged_bounded {t : Tagged} (_altair : .altair ≤ t.fork) (_before : t.fork < .pq) :
+    tagged 0 = 0 := rfl
+
 /-- A bound from PQ, so PQ only. -/
 theorem late_zero {fork : Fork} (pq : .pq ≤ fork) : late fork pq = 0 := rfl
 

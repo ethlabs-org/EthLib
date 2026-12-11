@@ -111,10 +111,12 @@ def forkIndex? (env : Environment) (e : Expr) : Option Nat := do
   guard (info.induct == forkType)
   return info.cidx
 
-/-- A bound on a fork variable, as the forks it allows.
+/-- A bound on a fork expression, as the forks it allows.
 
-The bound is `.x ≤ v`, `.x < v`, `v ≤ .x`, `v < .x`, `v = .x` or `.x = v`. -/
-def bound? (env : Environment) (t : Expr) : Option (FVarId × (Nat → Bool)) :=
+The bound is `x ≤ v`, `x < v`, `v ≤ x`, `v < x`, `v = x` or `x = v`, with `v` a fork constructor.
+
+The expression `x` is a fork variable, or a fork that a value holds, such as `t.fork`. -/
+def bound? (env : Environment) (t : Expr) : Option (Expr × (Nat → Bool)) :=
   match t.getAppFnArgs with
   | (``LE.le, #[ty, _, a, b]) => if ty.isConstOf forkType then le a b else none
   | (``LT.lt, #[ty, _, a, b]) => if ty.isConstOf forkType then lt a b else none
@@ -123,24 +125,24 @@ def bound? (env : Environment) (t : Expr) : Option (FVarId × (Nat → Bool)) :=
   | (``Eq, #[ty, a, b]) => if ty.isConstOf forkType then eq a b else none
   | _ => none
 where
-  le (a b : Expr) : Option (FVarId × (Nat → Bool)) :=
-    match a, b with
-    | .fvar v, _ => (forkIndex? env b).map fun i => (v, (· ≤ i))
-    | _, .fvar v => (forkIndex? env a).map fun i => (v, (i ≤ ·))
+  le (a b : Expr) : Option (Expr × (Nat → Bool)) :=
+    match forkIndex? env a, forkIndex? env b with
+    | none, some i => some (a, (· ≤ i))
+    | some i, none => some (b, (i ≤ ·))
     | _, _ => none
-  lt (a b : Expr) : Option (FVarId × (Nat → Bool)) :=
-    match a, b with
-    | .fvar v, _ => (forkIndex? env b).map fun i => (v, (· < i))
-    | _, .fvar v => (forkIndex? env a).map fun i => (v, (i < ·))
+  lt (a b : Expr) : Option (Expr × (Nat → Bool)) :=
+    match forkIndex? env a, forkIndex? env b with
+    | none, some i => some (a, (· < i))
+    | some i, none => some (b, (i < ·))
     | _, _ => none
-  eq (a b : Expr) : Option (FVarId × (Nat → Bool)) :=
-    match a, b with
-    | .fvar v, _ => (forkIndex? env b).map fun i => (v, (· == i))
-    | _, .fvar v => (forkIndex? env a).map fun i => (v, (· == i))
+  eq (a b : Expr) : Option (Expr × (Nat → Bool)) :=
+    match forkIndex? env a, forkIndex? env b with
+    | none, some i => some (a, (· == i))
+    | some i, none => some (b, (· == i))
     | _, _ => none
 
 /-- The bounds of a hypothesis on the forks: one bound, or a conjunction of bounds. -/
-partial def bounds? (env : Environment) (t : Expr) : Option (List (FVarId × (Nat → Bool))) :=
+partial def bounds? (env : Environment) (t : Expr) : Option (List (Expr × (Nat → Bool))) :=
   match t.getAppFnArgs with
   | (``And, #[a, b]) => do return (← bounds? env a) ++ (← bounds? env b)
   | _ => (bound? env t).map ([·])
@@ -180,6 +182,10 @@ A statement with no fork variable holds at the forks it names, or at every fork 
 
 A fork that only bounds a comparison is no fork that the statement names.
 
+A hypothesis that bounds a fork that a value holds, such as `.pectra ≤ t.fork`, is a premise.
+
+The statement then holds where some such fork may be, as its bounds allow.
+
 A hypothesis on the forks alone that is no bound, nor a conjunction of bounds, gives `none`. -/
 def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (List Nat)) :=
   forallTelescope type fun xs _ => do
@@ -188,15 +194,27 @@ def window (env : Environment) (cols : List Nat) (type : Expr) : MetaM (Option (
       if (← inferType x).isConstOf forkType then vars := vars.push x.fvarId!
     if vars.isEmpty then
       let named := namedForks env type
-      return some (if named.isEmpty then cols else cols.filter named.contains)
-    let mut bounds := #[]
+      let atNamed := if named.isEmpty then cols else cols.filter named.contains
+      -- The premises that bound a fork of a value, each with the bounds of its expression.
+      let mut premises : Array (Expr × (Nat → Bool)) := #[]
+      for x in xs do
+        let t ← inferType x
+        if (← isProp t) then
+          if let some bs := bounds? env t then premises := premises ++ bs.toArray
+      if premises.isEmpty then return some atNamed
+      return some <| atNamed.filter fun c =>
+        premises.any fun (key, _) =>
+          premises.all fun (other, allows) => other != key || allows c
+    let mut bounds : Array (FVarId × (Nat → Bool)) := #[]
     for x in xs do
       let t ← inferType x
       -- A hypothesis on the forks alone mentions a fork variable and no other local.
       unless t.hasAnyFVar vars.contains && !t.hasAnyFVar (!vars.contains ·) && (← isProp t) do
         continue
       let some bs := bounds? env t | return none
-      bounds := bounds ++ bs.toArray
+      for (key, allows) in bs do
+        let .fvar v := key | return none
+        bounds := bounds.push (v, allows)
     return some <| cols.filter fun c =>
       vars.any fun v => bounds.all fun (u, allows) => u != v || allows c
 

@@ -11040,7 +11040,6 @@ touched pectra EthLib.Consensus.getActivationExitChurnLimit
 touched fusaka EthLib.Consensus.getActivationExitChurnLimit
 touched glamsterdam EthLib.Consensus.getActivationExitChurnLimit
 touched hegota EthLib.Consensus.getActivationExitChurnLimit
-touched pq EthLib.Consensus.getActivationExitChurnLimit
 touched phase0 EthLib.Consensus.getActiveValidatorIndices
 touched altair EthLib.Consensus.getActiveValidatorIndices
 touched bellatrix EthLib.Consensus.getActiveValidatorIndices
