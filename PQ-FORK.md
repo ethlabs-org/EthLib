@@ -23,7 +23,8 @@ Every PQ function that signs with `xmss_sign` is translated at `pq-orbit` [196f7
   The specification's key covers every leaf, `KeyLeaves.all`: "`privkey`, is a 32-byte seed from which its leanXMSS key is derived" (validator.md:195–196).
   The consensus tests prune their keys to the leaves 32,256 to 33,279 (`utils/xmss.py`), so their public keys are not those of the full keys.
   In a pruned key, a node with no leaf of the range below it is a surrogate.
-- `xmssSign` (`Consensus/Xmss.lean`) fails where the library raises: on a leaf index at or above `2^32`, which it does not wrap, and on a leaf outside the key's range.
+- `xmssSign` (`Consensus/Xmss.lean`) fails where the library raises.
+  It fails on a leaf index at or above `2^32`, which it does not wrap, and on a leaf outside the key's range.
   It also fails when no randomizer trial below `2^32` is admissible, which has negligible probability.
 - `SingleTree.verify_sign` (`Proofs/Xmss/SingleTreeSigner.lean`) proves that every signature the signer makes verifies under `publicKey` of its seed and range.
   It replaces the proofs-side model of the full key, so `SingleTree.SecretKey`, `keyMaterial`, `publicParam`, `chainStarts`, `leafAt`, `keyGen`, `randomizerBase`, `trialRandomizer`, the model's `sign` and `honestSignerBlockSignature` are removed.
@@ -49,7 +50,8 @@ It takes two more arguments, `leaf_index` and `key_leaves`, which are `None` bef
 From PQ, `secret_key` is the 32-byte seed and `leaf_index` is required.
 `key_leaves` is `None` for the specification's key, or the first and the last leaf of a pruned key.
 Signing with the specification's key hashes all `2^32` one-time keys, while a test key signs in about a second.
-`block`, `attestation`, `payload_attestation_message` and `proposer_preferences` sign with leanXMSS from PQ, and every other duty has code 0 there, since PQ removes aggregation and sync committees and its RANDAO reveal is a VRF proof.
+From PQ the duties `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` sign with leanXMSS.
+Every other duty has code 0 there: PQ removes aggregation and sync committees, and its RANDAO reveal is a VRF proof.
 
 Callers before PQ: `ethlib.consensus.get_validator_signature` gains the keyword arguments `leaf_index` and `key_leaves`, both `None` by default, so its calls keep their results.
 The native `consensus_get_validator_signature` takes 9 arguments in place of 7, so a direct caller of it passes `None, None` before PQ.

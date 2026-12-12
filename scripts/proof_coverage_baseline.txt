@@ -11498,6 +11498,7 @@ touched pectra EthLib.Consensus.getBlockSignature
 touched fusaka EthLib.Consensus.getBlockSignature
 touched glamsterdam EthLib.Consensus.getBlockSignature
 touched hegota EthLib.Consensus.getBlockSignature
+touched pq EthLib.Consensus.getBlockXmssSignature
 touched glamsterdam EthLib.Consensus.getBuilder
 touched hegota EthLib.Consensus.getBuilder
 touched pq EthLib.Consensus.getBuilder
@@ -15583,3 +15584,13 @@ touched pq EthLib.Consensus.writeCircularRooted
 touched pq EthLib.Consensus.writeUpgradeAttestingSet
 touched pq EthLib.Consensus.writeUpgradeAttestingSetWith
 touched pq EthLib.Consensus.writeUpgradePreviousSet
+touched phase0 EthLib.Consensus.xmssSign
+touched altair EthLib.Consensus.xmssSign
+touched bellatrix EthLib.Consensus.xmssSign
+touched shapella EthLib.Consensus.xmssSign
+touched dencun EthLib.Consensus.xmssSign
+touched pectra EthLib.Consensus.xmssSign
+touched fusaka EthLib.Consensus.xmssSign
+touched glamsterdam EthLib.Consensus.xmssSign
+touched hegota EthLib.Consensus.xmssSign
+touched pq EthLib.Consensus.xmssSign
