@@ -437,6 +437,16 @@ Heze runs them in turn (heze/beacon-chain.md:528) with Gloas's `process_builder_
 From Gloas on, the balance equation and fold theorem require only successful execution (`computed`), so they hold at Heze and at PQ.
 The rejection lemma also takes the rejection, and `builderDepositAccepted_of_pq` takes the two gates rather than success.
 `builderDepositCredit` and `acceptedBuilderDepositAmount` are nominal: a request can pass the gates and still fail, such as a top-up of 1 to a builder at balance `2^64 − 1`, and the sum then counts that request's credit but not the requests after it.
+
+## Slots keep the withdrawal cursor (mass consolidation: CursorSlots)
+
+`MassConsolidation/CursorSlots.lean` (namespace `MassConsolidation.Ranked`) proves that slots do not move the withdrawal cursor from Gloas, at consensus-specs `pq-orbit-consolidations` d6491af02.
+The cursor is `nextWithdrawalIndex` with the data of `payloadExpectedWithdrawals`.
+Only `process_withdrawals`, a step of a block, writes them (gloas/beacon-chain.md:2120–2122), and the upgrades to Heze and PQ copy both (heze/fork.md:85 and 105, pq/fork.md:558 and 581).
+With WithdrawalCursor and CursorBlock, this frame gives the uniqueness of withdrawal indices over a run; it makes no claim across the withdrawal step.
+The across-fork slot theorems assume a successful call (`ok`, `computed`) and a start at Gloas or later (`gloas`), and return the witness `target` that the state they reach is from Gloas.
+The same-fork frame lemmas need no Gloas witness.
+The result starts at Gloas; it does not cover the upgrade into Gloas.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
@@ -453,6 +463,15 @@ The fourth request repeats the third key with other credentials: on the initial 
 Validator balances and pending deposits stay unchanged.
 
 No finding. The exact debits of builders and validators are outside this leaf.
+
+| `CursorKept`, `cursorAt` | none → new definitions | `CursorKept` relates two states of one fork with the same two fields; `cursorAt` reads the index and the expected data of a state from Gloas |
+| `CursorKept.refl`, `CursorKept.trans`, `cursorKept_setValidatorAt`, `cursorKept_setValidator`, `cursorKept_setBalance`, `cursorKept_increaseBalance`, `cursorKept_decreaseBalance`, `cursorKept_initiateValidatorExit`, `cursorKept_addValidatorToRegistry`, `cursorKeptLaws` | none → the mutators keep the cursor, and `CursorKept` meets `EpochFrameLaws` | Proved from the mutators' result shapes |
+| `cursorKept_processJustificationAndFinalization`, `cursorKept_processEpoch`, `cursorKept_processSlot`, `cursorKept_advanceSlot` | none → justification, the epoch transition at every fork, the caching of a slot and one slot keep the cursor | Proved through `processEpochAltair_rotationSplit` and `processEpoch_split_of_lt_altair`; the builder payments write only the builder withdrawals and payments |
+| `upgradeToPq_cursor`, `upgradeNext_cursorAt`, `processUpgrades_cursorAt` | none → the PQ upgrade, its finality filter and registration pass included, copies the cursor; from Gloas each upgrade and the upgrades due at a slot keep it | Proved; from Gloas only the upgrades to Heze and PQ succeed |
+| `advanceSlotAcross_cursorAt`, `advanceSlotAcross_withdrawalCursor` | none → a successful slot from Gloas or later keeps `nextWithdrawalIndex` and `payloadExpectedWithdrawals.data`, with the witness that the state after it is from Gloas | Proved |
+| `advanceSlotsAcross_cursorAt`, `processSlotsAcross_cursorAt` | none → so do runs of slots and the advance to a later slot | Proved by induction on the count of slots |
+
+No finding: the spec writes the cursor only in `process_withdrawals`.
 
 ## The upgrade applies only finalized registrations
 
