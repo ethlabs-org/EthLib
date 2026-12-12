@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, P256VERIFY is checked against a model of EIP-7951 ([#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `EthLib.Cryptography.Models.Eip7951` (new, `Cryptography/Proofs/Models/Eip7951.lean`) states the EIP's constants, input checks and verification algorithm over Mathlib's elliptic curve, and takes the primality of `p` as an argument.
+  `Execution/Proofs/Evm/Precompiles/P256Verify/Eip7951.lean` (new): `modulus_eq_spec`, `order_eq_spec`, `curve_eq_spec` and `generator_eq_spec` match the code's constants with the model's.
+  `verify_eq_isValid` shows that the model accepts 160 bytes exactly when the input check of the code does.
+  `p256Verify_eq_ok_iff_spec` and `p256Verify_eq_error_iff_spec` show that the call and the model succeed and fail together, with the same output.
+
 - In Lean, `processSyncCommitteeUpdates_draw` (new, `Consensus/Proofs/Transition/EpochParticipation.lean`) shows that a successful sync committee update in the last epoch of a period stores as the next committee the draw from the state before the update ([#6106](https://github.com/ethereum/EthLib/pull/6106)).
   `getNextSyncCommitteeIndices_eq_of_eq` and `getNextSyncCommittee_eq_of_eq` (new, `Totality/SyncCommittee.lean`) show that two states with the same slot, validators and mixes, at forks on the same side of Electra, draw the same next sync committee.
   `processSyncCommitteeUpdates_boundary` (new) gives the state after the update in the last epoch of a period.

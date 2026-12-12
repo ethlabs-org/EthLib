@@ -2818,7 +2818,13 @@ Either both signatures are valid or neither is, so the call does not require a l
 The witness signs the hash 0 with the private key 1 and the nonce 1.
 So the public key and the point `R = k G` are both the base point.
 
-No theorem checks the module against the EIP-7951 pseudocode line by line.
+`EthLib/Cryptography/Proofs/Models/Eip7951.lean` models the Specification of EIP-7951 with Mathlib's elliptic curve over `ZMod p`, and imports nothing from the code.
+Its constants are copied from the text of the EIP, and its steps follow the EIP's checks and verification algorithm.
+The model takes the primality of `p` as a hypothesis; the link supplies it with `Fp.modulus_prime`.
+`modulus_eq_spec`, `order_eq_spec`, `curve_eq_spec` and `generator_eq_spec` (`Execution/Proofs/Evm/Precompiles/P256Verify/Eip7951.lean`) prove that the code uses the model's `p`, `n`, curve and base point.
+`verify_eq_isValid` proves that, on 160 bytes, the model returns the word 1 exactly when the input check of the code passes, and the empty output otherwise.
+`p256Verify_eq_ok_iff_spec` proves that the call succeeds exactly when the model does, with the model's output.
+`p256Verify_eq_error_iff_spec` proves that the call fails exactly when the model does, with the error for too little gas.
 The Python test `bindings/python/tests/precompile/test_p256verify.py` runs it on the 781 test vectors of EIP-7951, 778 of which come from Wycheproof.
 
 ### EIP-2537 precompiles
