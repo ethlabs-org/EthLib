@@ -252,6 +252,14 @@ theorem processUpgrades_blockRoots {forked after : ForkedBeaconState preset}
     (property := fun state => state.state.blockRoots = forked.state.blockRoots)
     (fun same stepOk => (upgradeFrame_upgradeNext stepOk).blockRoots.trans same) rfl computed
 
+/-- The upgrades due at a slot keep the buffer of state roots. -/
+theorem processUpgrades_stateRoots {forked after : ForkedBeaconState preset}
+    (computed : processUpgrades config checks forked = .ok after) :
+    after.state.stateRoots = forked.state.stateRoots :=
+  processUpgrades_induction
+    (property := fun state => state.state.stateRoots = forked.state.stateRoots)
+    (fun same stepOk => (upgradeFrame_upgradeNext stepOk).stateRoots.trans same) rfl computed
+
 /-- An upgrade reaches Altair or a later fork.
 
 Before Altair, only a state of Phase 0 upgrades. -/
