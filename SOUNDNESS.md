@@ -4897,8 +4897,9 @@ So its stake exceeds a third of that sum.
 The pinned-checkpoint step pays for cross-state drift with that per-call reserve, carried by the count.
 The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
 From PQ the reserve adds a core term, and `justifiedPinned_of_pq_setting` derives the pin within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
-The PQ headline supplies `PinExitEnvelopeLaw` from genesis using `pinExitEnvelopeLaw_of_run`.
 Its conclusion admits slashed core stake, `PinCoreSlashed`, as an alternative.
+The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitEnvelopeLaw_of_run`, and takes only `PinBalanceDriftWithin`.
+That premise also pays the bridge from the ledgers' update-input prices to the pin's.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
 

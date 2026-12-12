@@ -149,12 +149,110 @@ PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
 It rules out the 64-bit overflow of `compute_start_slot_at_epoch(finalized epoch)`, which the specification's upgrade now raises on: `PqFinalizedNotAhead.finalizedSlot_lt` gives `finalized epoch · SLOTS_PER_EPOCH ≤ slot < 2^64`.
 The overflow needs a finalized epoch of at least `2^59` on mainnet, and `2^61` on minimal.
 `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` take it last, and `PqUpgradeTotal` carries it.
-On a run it is a conjunct of `PqUpgradeDrawsEnd`, the run's open premise, so `PqUpgradeObligations` carries it to `upgradeToPq_exists_ok_of_run`, whose statement is unchanged, and `PqUpgradesOk.of_draws` keeps its statement.
+On a run it was first a conjunct of `PqUpgradeDrawsEnd`, the run's open premise; [the next subsection](#the-context-of-the-due-upgrade-derives-the-bound) moves it into the context of the due upgrade, which derives it.
 
 The fact itself follows from `Invariant` (`Transition/Invariants.lean`), whose `ordered` and `settled` fields give finalized ≤ previous justified ≤ current justified ≤ previous epoch.
 `Run.invariant` (`Transition/ChainRoots.lean`) carries `Invariant` from genesis and along runs, `ChainHolds` and `RunHolds` carry it, and `EpochElectra` already derives the same 64-bit bound from it.
-By the maintainers' ruling the premise stays open in this change.
+By the maintainers' ruling the premise stayed open in the change that added it.
 [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) proves the bound on reached states ([below](#the-finalized-epoch-stays-at-most-the-current-epoch-on-runs)), and [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) supplies it to the readers of the premise.
+
+#### The context of the due upgrade derives the bound
+
+[pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) splits `PqFinalizedNotAhead` out of `PqUpgradeDrawsEnd` and puts it in `PqUpgradeContext`, the facts that a run has at the due Heze state.
+`mergedDraws`, the only reader of the draws, read only the second part of the old premise, so the split changes no proof of the draws.
+`ChainHolds.advanceSlotAcross_exists_ok` is the only place that builds a `PqUpgradeContext`, and it derives the new part in three steps.
+`ChainHolds.invariant` holds at the state that the slot reaches, and `UpgradesPass.invariant` keeps it through the upgrades of the slot.
+`Invariant.finalized_le_currentEpoch` then reads the bound off it at the due Heze state.
+So the readers that receive the context stop taking the bound, and the readers on arbitrary states keep it as an argument of its own.
+This is the route the maintainers preferred over a run-aware wrapper.
+The context is built at one place, where the chain's invariant is already in hand, so no caller has to supply anything new.
+
+Each change is proved; the build checks it.
+
+```text
+PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
+  old: PqFinalizedNotAhead pre ∧
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+
+PqUpgradesDrawEnd (Totality/ChainHolds.lean), a definition; its text is unchanged:
+  old: … → PqUpgradeDrawsEnd pre, with the finalized conjunct
+  new: … → PqUpgradeDrawsEnd pre, the draws alone
+
+PqUpgradeContext (Totality/UpgradePqRun.lean), a definition:
+  old: ∃ start budget epochs lastEpoch elapsed, … ∧ MergeRatio ⟨.hegota, pre⟩
+  new: ∃ start budget epochs lastEpoch elapsed, … ∧ MergeRatio ⟨.hegota, pre⟩ ∧
+       PqFinalizedNotAhead pre
+
+PqUpgradeOkAt, PqUpgradesOk (Totality/ChainHolds.lean), definitions; their text is unchanged:
+  old: … → PqUpgradeContext config pre → ∃ post, upgradeToPq config pre = .ok post
+  new: the same, with the larger context, so each is a weaker property and easier to meet
+
+mergedDraws (Totality/UpgradePqRun.lean); its text is unchanged:
+  old: (draws : PqUpgradeDrawsEnd pre), the bound and the draws → … ProposersDrawable post …
+  new: (draws : PqUpgradeDrawsEnd pre), the draws alone → … ProposersDrawable post …, the same conclusion
+
+PqUpgradeObligations (Totality/RunStep.lean), a definition:
+  old: (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+       PqFinalizedNotAhead pre
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+
+PqUpgradeTotal.obligations (Totality/RunStep.lean); its text is unchanged:
+  old: (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre, the obligations with the bound
+  new: the same input, a total that still contains the bound, unused here;
+       it returns the obligations without the bound
+
+PqUpgradeObligations.of_run (Totality/UpgradePqRun.lean); its text is unchanged:
+  old: (draws : PqUpgradeDrawsEnd pre), with the bound → PqUpgradeObligations pre, with the bound
+  new: (draws : PqUpgradeDrawsEnd pre), the draws alone → PqUpgradeObligations pre, without the bound;
+       it takes less and returns less
+
+upgradeToPq_exists_ok_of_run (Totality/RunStep.lean):
+  old: (obligations : PqUpgradeObligations pre), with the bound
+  new: (obligations : PqUpgradeObligations pre) (finalized : PqFinalizedNotAhead pre),
+       a new explicit argument; the hypotheses together are equivalent to the old ones
+
+upgradeToPq_exists_ok_of_run_draws (Totality/UpgradePqRun.lean):
+  old: (draws : PqUpgradeDrawsEnd pre), with the bound
+  new: (draws : PqUpgradeDrawsEnd pre) (finalized : PqFinalizedNotAhead pre),
+       a new explicit argument; the hypotheses together are equivalent to the old ones
+
+upgradeToPq_exists_ok_of_context (Totality/UpgradePqRun.lean); its text is unchanged:
+  old: (context : PqUpgradeContext config pre) … (draws : PqUpgradeDrawsEnd pre), the bound in the draws
+  new: the same; the context gives the bound and the draws no longer carry it: the premise is removed
+
+PqUpgradesOk.of_draws (Totality/ChainHolds.lean); its text is unchanged:
+  old: (draws : PqUpgradesDrawEnd config checks forked count), the bound at each due upgrade
+  new: the same, the draws alone; the context of `PqUpgradesOk` gives the bound: the premise is removed
+```
+
+`upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws` keep the total of their premises: the bound leaves the obligations or the draws and becomes an argument of its own.
+This is a change to the public proof API, in `Totality/RunStep.lean` (`PqUpgradeObligations`, `PqUpgradeTotal.obligations`, `upgradeToPq_exists_ok_of_run`) and in `Totality/UpgradePqRun.lean`, not to what the success theorems assume.
+
+**Downstream readers of `PqUpgradeOkAt` and `PqUpgradesOk` change in meaning, not in text.**
+The larger context makes both properties weaker, so a producer returns less and a reader assumes less.
+Line numbers are at this change's head.
+
+- Producers that now return the weaker property: `PqUpgradesTotal.toOk` (`Totality/ChainHolds.lean:2017–2018`) and `PqUpgradesOk.mainnet` (`Totality/ChainHolds.lean:2026–2028`); `PqUpgradesOk.of_draws` (`:2065–2068`) also takes less, as above.
+- Readers that now take a weaker premise:
+  - `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean:2118`) and `RunHolds.advanceSlotAcross_exists_ok` (`Totality/Run.lean:196`), through `PqUpgradeOkAt`;
+  - `advanceSlotsAcross_exists_ok_of_run` (`Totality/Run.lean:376`) and `processSlotsAcross_exists_ok_of_run` (`Totality/Run.lean:419`);
+  - `ChainHolds.processSlotsAcross_exists_ok` (`Totality/ChainRun.lean:220`) and `processSlotsAcross_exists_ok_of_chain` (`Totality/ChainRun.lean:278`).
+
+Apart from the term in `ChainHolds.advanceSlotAcross_exists_ok` that builds the context, no proof of these theorems changes.
+Their callers that pass `PqUpgradesOk.mainnet` (`Totality/Run.lean:469`, `Totality/ChainRun.lean:603,1240`) or build `PqUpgradesOk` with no upgrade due (`FastConfirmation/HeldHeadAdvance.lean:370`) compile unchanged.
+
+**The bound stays a premise of the readers on arbitrary states.**
+These readers have no run and no invariant, only facts of one state, and nothing there bounds the finalized epoch: once it times `SLOTS_PER_EPOCH` reaches `2^64`, `compute_start_slot_at_epoch` overflows and the upgrade fails.
+
+- `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`, which read a bare Heze state;
+- `upgradeNext_exists_ok`, through `PqUpgradeTotal`, which reads `UpgradeReady` of a bare state;
+- `upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws`, whose `RunBounded` bounds sizes, balances and epochs but does not order the checkpoints.
+
+A caller with a run gets the bound from `Run.finalized_le_currentEpoch` or `finalized_le_currentEpoch_of_upgradesPass` when the run starts at genesis or at a state with the transition invariant (`Invariant`).
+A run that starts at an arbitrary state, such as `Run.nil` on it, does not give the bound.
+A caller with a `PqUpgradeContext` reads it from the context.
+No statement of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal` or `upgradeNext_exists_ok` changes.
 
 ### Lemmas and edits
 
@@ -229,15 +327,14 @@ Readers that carry an invariant can use it: the chain readers through `ChainHold
 
 #### OPEN: readers that still take `PqFinalizedNotAhead` from their caller
 
-This change does not discharge the premise of [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210): `PqUpgradeDrawsEnd` still carries it, and no reader is rewired.
-These readers have neither `ChainHolds` nor `RunHolds`, so each still takes the bound from its caller:
+This change did not discharge the premise of [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210): `PqUpgradeDrawsEnd` still carried it, and no reader was rewired.
+[pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) has since split it out of `PqUpgradeDrawsEnd` and derives it in `PqUpgradeContext` ([above](#the-context-of-the-due-upgrade-derives-the-bound)).
+`PqUpgradeObligations.of_run`, `upgradeToPq_exists_ok_of_context` and the standalone `PqUpgradesOk.of_draws` no longer take it, and `PqUpgradeTotal.obligations` no longer gives it.
+These readers have neither a run nor an invariant, so each still takes the bound from its caller:
 
 - `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`;
 - `upgradeNext_exists_ok`, through `PqUpgradeTotal`;
-- `PqUpgradeTotal.obligations`, `PqUpgradeObligations.of_run`, `upgradeToPq_exists_ok_of_run`, `upgradeToPq_exists_ok_of_run_draws` and `upgradeToPq_exists_ok_of_context`;
-- the standalone `PqUpgradesOk.of_draws`, whose slot prefixes have no starting invariant.
-
-Splitting the premise out of `PqUpgradeDrawsEnd` and deriving it at the due-upgrade context is [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308).
+- `upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws`, as an argument of its own.
 
 ## Effective-balance hysteresis at every fork
 
@@ -508,9 +605,9 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`drift : QuorumDriftWithin (e := e) horizon limit`~~ | the stake of each call's voters drifts by at most the call's reserve | no longer a premise: [proved](#quorumdriftwithin-has-a-producer-from-pq) by `Execution.quorumDriftWithin_of_pq` | L11 |
 | `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` | the anchor's epoch is after the PQ fork epoch | new, [why strict](#quorumdriftwithin-has-a-producer-from-pq) | L11 |
 | `delays : config.UpgradeDelayFits` | the withdrawability delays fit the upgrade to PQ | new; `Config.upgradeDelayFits_mainnet` and `…_minimal` discharge it | L11 |
-| `ledger : PinCoreLedgerLaw (fork := fork) config .bls g` | each branch's core updates since the split admit and displace at most the bank, the churn and the departures | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(i) |
+| ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
-| `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, within the pin's named terms | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8, balance side |
+| `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the pin's named terms | [open](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) | L8, balance side (L11) |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
 | `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
 | `counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot → NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window, for the same parents | open | L4 |
@@ -943,16 +1040,13 @@ So a consolidation that raises an exiting member after the split costs nothing m
 #### The ledger and balance premises remain open
 
 - **`PinCoreLedgerLaw` (L8(i), [#190](https://github.com/ethlabs-org/pq-orbit-swarm/issues/190)).**
-  Each branch from `S` that ends by the epoch after the call's has a ledger at the pin's prices.
-  Its budget is `o + d * c`; admissions and displacements are bounded separately, each by the budget and the departures.
-  Every member of a written core is in `S`'s next core or admitted; a member missing from a written core was displaced, departed unslashed or slashed.
-  To discharge it: EthLib PR #23's `Run.coreLedger_of_genesis`, whose sums price each index at its own update's input.
-  Re-pricing them at `S` needs a fall bound for admitted and displaced members between `S` and their update, which is the balance side's.
-  Which form discharges it, an export at these prices or the fall bound, is to be settled on #190.
+  Restated at the prices of each update's input and proved from the run ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)).
+  The PQ headline no longer takes it.
 - **`PinExitEnvelopeLaw` (L8(iii), [#192](https://github.com/ethlabs-org/pq-orbit-swarm/issues/192)).**
   A branch's unslashed departures are within `envelope(d) + pinCohort`.
   `pinExitEnvelopeLaw_of_run` proves the law using activity fixed at the split, with no inherited-queue premise.
 - **`PinBalanceDriftWithin` (the balance side).**
+  Since [#270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270) it also pays the ledger bridge `pinLedgerBridge` ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)).
   Moving the pin's sets from `S`'s prices to the effective balances of `P` and `C` costs at most `pinTerms … .total`.
   It also moves the call's turnover from `S`'s prices to `P`'s.
   It covers every pair of branches, including those that part before the target's epoch.
@@ -1028,13 +1122,169 @@ new: ∃ updates, Run.CoreLedger pq run state churn updates
        -- lastNext, cut, admitted, displaced, covered
 ```
 
-#### OPEN: endpoint support and repricing of the core ledger
+#### Endpoint support and repricing of the core ledger
 
-The ledger does not discharge `PinCoreLedgerLaw` (`FastConfirmation/PinJustifiedPq.lean`) by itself, and no theorem converts its sums to the pin's prices.
-Two steps are open, as a separate leaf:
-- **Endpoint support.** The ledger's departures are classified at each update's input; the pin classifies exits and slashings at the last state (`PinDeparted`), and also quantifies over the last state's next core, which the final update writes.
-- **Repricing.** The sums use update-input effective balances; the pin prices at `pinPrice`, which is `max(cap_P, EB_S)` on the cohort and `EB_S` elsewhere.
-  Admissions and displacements need event-price bounds separately, and departure credits need pin-priced endpoint departures without double counting.
+The ledger does not discharge the old `PinCoreLedgerLaw` (`FastConfirmation/PinJustifiedPq.lean`) by itself, and no theorem converts its sums to the pin's prices.
+[#270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270) settles both steps ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)).
+- **Endpoint support** is proved: the ledger stops before the update that writes the last state's next core, and its departure credits are classified at the last state.
+- **Repricing** moves to the balance side: the law keeps the ledger's prices, and `PinBalanceDriftWithin` pays the signed bridge to `pinPrice`.
+
+### `PinCoreLedgerLaw` holds at update-input prices, and the balance premise carries the ledger bridge
+
+**Status: statement changes and a new proof, leaf L8(i′) ([#270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270)); cross-family review pending.
+The PQ headline no longer takes `ledger`, and the balance premise that it takes is stronger.**
+
+`PinCoreLedgerLaw` priced admissions and displacements at `pinPrice`, which is at least `EB_S`, the effective balance at the split state `S`.
+`Run.CoreLedger` charges each of them at the effective balance of its own update's input.
+A partial withdrawal can lower that effective balance far below `EB_S` within the window, and the old law had no term for the fall.
+So the law now keeps the ledger's prices, and the balance premise pays the move to `pinPrice` (route 1 of the integrator's ruling on #270).
+
+#### Statement changes
+
+```text
+PinBranchLedger (FastConfirmation/PinJustifiedPq.lean)
+old: PinBranchLedger pq split last price budget :=
+       ∃ admitted displaced departed slashedOut,
+         (∀ t ≥ c + 2, cores of last ⊆ S.next ∪ admitted) ∧
+         (∀ t ≥ c + 2, removed members of S.next ∈ displaced ∪ departed ∪ slashedOut) ∧
+         (∀ t ≥ c + 3, removed members of core (t - 1) ∈ displaced ∪ departed ∪ slashedOut) ∧
+         departed are PinDeparted ∧ slashedOut are slashed core members at last ∧
+         stake price admitted ≤ budget + stake price departed + stake price slashedOut ∧
+         stake price displaced ≤ budget + stake price departed + stake price slashedOut
+new: PinBranchLedger config pq split last updates budget :=
+       ∃ departed slashedOut,
+         (∀ t, c + 2 ≤ t ≤ epoch last → cores of last ⊆ S.next ∪ coreAdmittedSet updates) ∧
+         (∀ t, c + 2 ≤ t ≤ epoch last → removed members of S.next ∈
+           coreDisplacedSet updates ∪ departed ∪ slashedOut) ∧
+         (∀ t, c + 3 ≤ t ≤ epoch last → removed members of core (t - 1) ∈
+           coreDisplacedSet updates ∪ departed ∪ slashedOut) ∧
+         PinCreditsClassified pq split last updates departed slashedOut ∧
+         coreAdmittedSum config pq updates ≤ budget + coreDepartedSum pq updates ∧
+         coreDisplacedSum config pq updates ≤ budget + coreDepartedSum pq updates
+
+PinCoreLedgerLaw config checks g
+old: … → PinBranchLedger pq split last (pinPrice split pulled fin) (o + d * c)
+new: … → ∃ updates, PinBranchUpdates config checks pq split last updates ∧
+           PinBranchLedger config pq split last updates (o + d * c)
+
+PinBalanceDriftWithin (e := e) g last
+old: … → driftLeft ≤ driftRight
+new: … → ∀ updatesA updatesB departedA slashedA departedB slashedB,
+           PinBranchUpdates config checks pq split pulled updatesA →
+           PinBranchUpdates config checks pq split counted updatesB →
+           PinCreditsClassified pq split pulled updatesA departedA slashedA →
+           PinCreditsClassified pq split counted updatesB departedB slashedB →
+           (driftLeft : ℤ) + pinLedgerBridge config pq (pinPrice split pulled fin)
+             updatesA updatesB (departedA ∪ slashedA) (departedB ∪ slashedB) ≤ (driftRight : ℤ)
+
+pinMembership, quorum_outside_lt_of_pin
+old: coverA, coverB, removedB, stepB for every t from c + 2 (stepB: c + 3)
+new: the same, for t at most the epoch of the branch's state; quorum_outside_lt_of_pin takes
+     drift in the new form of PinBalanceDriftWithin
+
+Execution.confirmedWalk_end_on_honest_heads_pq (and _mainnet, _minimal)
+old: (ledger : PinCoreLedgerLaw (fork := fork) config .bls g) (balance : …)
+new: (balance : …)
+```
+
+`driftLeft` and `driftRight` are the two sides of the old inequality, word for word; `c` is the split's epoch, `o` is `MAX_EFFECTIVE_BALANCE_PQ` and `d` is `pinDepth`.
+`PinBranchUpdates` ties `updates` to the branch: they form `Run.CoreLedger` of the run from `S` to a state `mid` that the run passes, at epoch `max(c, epoch(last) - 1)`.
+So the last of them writes the last state's current core, and none writes its next core.
+`coreAdmittedSet` and `coreDisplacedSet` collect each update's written core outside its read core, and the members it displaced.
+`PinCreditsClassified` puts each member that left the candidates at an update in `departed`, which are `PinDeparted` at the last state, or in `slashedOut`, which are slashed core members there.
+`coreDepartedSum` is the ledger's departure credit, slashed and unslashed.
+
+#### The interface restriction, (a)
+
+The three membership clauses read only epochs up to the branch's last state, and the ledger stops before the update that writes its next core.
+`pinMembership` reads only the current and previous cores of the call's and the counted states, so its six cases keep their proofs.
+The old clauses also read the last state's next core.
+At `last = c + 1` the first update writes `c + 2`.
+A member of `S`'s next core with exit epoch `c + 2` can leave that written core unslashed without being `PinDeparted` at `last`, which needs the exit by `epoch(last)`.
+That is a mismatch of the natural witnesses, not a reachable counterexample to the old law.
+The restriction weakens a premise of `justifiedPinned_of_pq_setting`, so the theorem gets stronger.
+
+#### The proof
+
+`Run.pinBranchLedger_of_genesis` (`FastConfirmation/PinCoreLedger.lean`) proves the new `PinBranchLedger` for a branch from a split that a run from genesis reaches, at most three epochs long.
+Its premises are those of `Run.coreLedger_of_genesis` (`CapOrder`, the ring window) and two slots per epoch.
+- **Endpoint reads.** The core of each epoch `t` from `c + 2` to `epoch(last)` at the last state is the core that update `t - c - 2` wrote (`Run.getAttestingSet_kept`): the next update reads it, or the state `mid` holds it as its next core.
+- **Membership.** A member of a written core was read or admitted by its update; the first update reads `S`'s next core.
+  A read member that the written core lacks was displaced, or left the candidates.
+- **Classification at the last state.** A member of the read core of `E + 1` is active at `E + 1` (`AttestingSetsWellFormed` at the state the update's slot starts from).
+  If it left the candidates at `E + 2` and is not slashed at the last state, it was not slashed at the update either (`Run.slashedPersistence`).
+  So it was inactive at `E + 2`, and activity up to the fixed epoch carries to the last state (`activeKept_of_chainSteps_of_pq`).
+  Its exit is then after `E + 1 ≥ c + 1` and by `E + 2 ≤ epoch(last)`: it is `PinDeparted`.
+- **Sums.** They are those of `Run.coreLedger_of_genesis`, with `updates.length ≤ d`.
+
+`pinCoreLedgerLaw_of_genesis` applies it on each branch: at depth 4 a branch ends at most three epochs after the split, and by `c + pinDepth`.
+The headline passes `pinCoreLedgerLaw_of_genesis caps ringWindow _ genesis` to `justifiedPinned_of_pq_setting`.
+
+#### The ledger bridge and the reserve
+
+```text
+pinLedgerBridge = (adm_B + 2·adm_A + 2·disp_B at pinPrice) − (the same at update inputs)
+                + (2·credits_A + 3·credits_B at update inputs) − (2·removed_A + 3·removed_B at pinPrice)
+```
+
+Branch `A` ends at the call's state and `B` at the counted state; `removed` is `departed ∪ slashedOut`.
+The bridge is signed, and one definition holds it.
+The ledgers give `adm_B + 2·adm_A + 2·disp_B ≤ 5·(o + d·c) + 2·credits_A + 3·credits_B` at update inputs.
+The bridge turns the credits into `2·departed_A + 3·departed_B` at `pinPrice`, and the removals of `B` add `2·departed_B`.
+So `quorum_outside_lt_of_pin` closes with `pinCoreCharge` unchanged, `5·(o + d·c) + 7·(envelope + cohort)`.
+
+**The reserve formula is unchanged, by the integrator's ruling on [pq-orbit-swarm task 270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270) (form 1, no allowance term), and the balance premise now carries more.**
+`PinBalanceDriftWithin` holds only when the existing budget `pinTerms … .total` also absorbs the signed bridge, together with the endpoint repricing that the premise already carried.
+L11 must bound that combined signed inequality; no single term of it is a required budget.
+
+On mainnet at `d = 4` the conditional separator below gives the bridge an admission contribution before offsets of 15,872 ETH on the counted branch `B` (16,384 ETH at `pinPrice`, 512 ETH at update inputs).
+On the call's branch `A`, at weight 2, its admission contribution before offsets is 31,744 ETH.
+If one continuation supplies both lists, as the separator's `pulled = last = L` does, the two add to 47,616 ETH before other terms.
+Neither figure nor their sum is a minimum allowance, and neither shows that the combined signed premise fails.
+Other bridge terms and the endpoint drift can offset them.
+These figures narrow what can discharge the open premise; they do not change the reserve.
+
+**Discharge route, for L11 ([pq-orbit-swarm task 165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)).**
+The bridge has several components, and each needs its own bound.
+- **Partial payments.** A request made after `S` cannot mature by `d = 4` (route 2 below), so in the window the payments come from the queue that `S` inherits.
+  A state read at `fin` bounds this component: the sum, over the relevant indices, of the pending partial-withdrawal amounts that fall due in the window.
+  It plays the role that the cohort charge, read at `P`, plays for departures.
+- **OPEN: cohort cap uplift.** `pinPrice` is `max(cap_P, EB_S)` on the cohort, so an admitted or displaced cohort member is priced above its effective balance at `S`.
+- **OPEN: other effective-balance changes** between `S` and each update: rewards, penalties, slashings, deposits, consolidations and rounding.
+- **OPEN: repricing of the native credits.** The credits are at update-input prices and the removals at `pinPrice`; their difference has no bound yet.
+
+If these bounds cannot be folded into the existing budget, the fallback is an allowance term equal to them, in both the balance budget and the reserve, with its mainnet number.
+That needs a later ruling; `pinLedgerBridge` is the one place to subtract it.
+
+#### The conditional separator of the old law
+
+Given a continuation from `S` at epoch `c`, the trace on #270 refutes the old law at the local origin `fin = split = S` and `pulled = last = L` at epoch `c + 2`, on mainnet.
+- At `S`, eight validators `X1…X8` with compounding credentials have `EB = 2,048 ETH`, are active, unslashed and not exiting, and are outside the cores of `c - 1`, `c` and `c + 1`.
+  Each has a pending partial withdrawal of 1,984 ETH, withdrawable in epoch `c`, and the bank is below 2,048 ETH, so the update that ended epoch `c - 1` kept it for `X1`.
+- A block of epoch `c` after `S` pays the eight withdrawals, the effective-balance update at the end of `c` sets each `EB` to 64 ETH, and the update at that boundary funds all eight for 512 ETH.
+- At `t = c + 2 = epoch(L)` the eight are in every admitted witness of the old law, and no eligible departure or slashing pays for them.
+  So the old law asks `16,384 ≤ 10,240` ETH, a gap of 6,144 ETH; the new ledger charges 512 ETH.
+
+The continuation needs all of the following, which the listed properties of `S` alone do not force:
+the requests are not legacy and are eligible; the eight sit in the payable prefix of a full-parent block with payload room (the mainnet limit is 8); after any rewards or debits their balances fall in the 64 ETH rounding bucket; there is no leak; the eight are in the funded rank prefix; the remaining transitions succeed.
+Maturity in epoch `c` does not mean that all eight were allocated the same churn epoch, since older due entries can backlog.
+**Not established: reachability from genesis.**
+The law fixes a genesis `g` and needs `g → S`, and no prefix to `S` or full signed `S → L` run was shown.
+So this is a conditional separator for the old law, not vacuity of the headline.
+It separates admissions only; displacements are not separated on their own.
+
+#### Why not a fall term in the law (route 2)
+
+A request made after `S` cannot mature by depth 4: on mainnet its earliest payment is `requestEpoch + 1 + 4 + 256`, while `last ≤ epoch(S) + 3` (`requestPartialWithdrawal`, `computeExitEpochAndUpdateChurn`).
+So new requests contribute nothing, but four epochs of current churn do not cap the inherited mature backlog: in the trace it is 8 × 1,984 = 15,872 ETH.
+The queued amount alone also does not bound how far an effective balance falls.
+Route 1 keeps every balance fall, partial withdrawals included, in one place, the balance side that L11 owns, rather than in two.
+
+#### OPEN
+
+- `PinBalanceDriftWithin` with the bridge has no producer; it is L11's.
+  Only the partial-payment component of the bridge has a proposed bound (the read at `fin`); the cohort cap uplift, the other effective-balance changes and the repricing of the native credits have none.
+- `PinExitEnvelopeLaw` is unchanged, and `pinExitEnvelopeLaw_of_run` proves it; in the trace every `Xi` keeps exit epoch `FAR_FUTURE`, so none is `PinDeparted`.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -3303,7 +3553,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | open; leaves L3 to L5, L8 and L11 of the fast confirmation plan | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinBalanceDriftWithin` (which also pays the ledger bridge), `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)); `PinCoreLedgerLaw` is proved ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)), and so is `PinExitEnvelopeLaw` ([entry](#the-split-cores-scheduled-exits)) | open; leaves L3 to L5, L8 and L11 of the fast confirmation plan | cross-family review pending |
 | **`CallerEpochWindowsRead`: proved from PQ on a narrowed form** (`StepCtx.callerWindows`, r952, r970, [entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, `Execution.callerEpochWindowsRead_of_run` proves the read and the coverage when the head descends from a block of the window's epoch; without that block the read can fail ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)). | r970; cross-family review ACCEPT-WITH-CHANGE (GPT), changes applied |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | r987 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | 9762 ACCEPT-WITH-CHANGE; r972 §2 cross-family review pending (r890) |
