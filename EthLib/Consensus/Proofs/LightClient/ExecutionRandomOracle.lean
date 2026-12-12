@@ -291,8 +291,9 @@ theorem executionWins_of_isValidLightClientHeader [NeZero preset.BYTES_PER_LOGS_
 
 /-- The claim of the execution experiment at Capella for two headers of a fork from Deneb to Fulu.
 
-It holds the body root of the first header, then each execution header cut to the fields of
-Capella, with the branch of its header. -/
+It holds the body root of the first header, and each execution header cut to Capella.
+
+Each cut comes with the branch of its header. -/
 def capellaClaim (deneb : .dencun ≤ fork) (beforeGloas : fork < .glamsterdam)
     (headers : LightClientHeader preset fork × LightClientHeader preset fork) :
     ExecutionClaim preset .shapella :=
@@ -359,11 +360,13 @@ theorem executionWins_of_isValidLightClientHeader_capella
 
 /-- The bound of the execution experiment for an adversary that outputs two headers before Gloas.
 
-The headers are of a fork from Deneb to Fulu, the claim is their `capellaClaim`, and the adversary
-makes `q` oracle calls.
+The headers are of a fork from Deneb to Fulu, and the claim is their `capellaClaim`.
 
-A win has probability at most `(q + 4 * n + 8)^2 / 2^256`, with `n` the count of a Capella
-header. -/
+The adversary makes `q` oracle calls.
+
+A win has probability at most `(q + 4 * n + 8)^2 / 2^256`.
+
+Here `n` is `headerHashBound` at Capella, the count of hashes of a Capella header. -/
 theorem prEvent_executionWins_capellaClaim_le [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     (deneb : .dencun ≤ fork) (beforeGloas : fork < .glamsterdam)
     (adversary : OracleComp (unifSpec + HashOracle)
