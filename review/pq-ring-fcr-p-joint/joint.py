@@ -109,7 +109,8 @@ def main():
     separator = 6 * TRACE_KEYS * TRACE_BALANCE
     out += [
         "",
-        "The eight-key partial-due trace on the light-orbit seat, as additive terms.",
+        "The eight-key partial-due trace on the light-orbit seat: a three-term sensitivity.",
+        "The end reserves are held steady; the trace keys do not enter the call's loss or F.",
         "",
         "| Depth | Share | Steady | Envelope | Separator | Due class | Slack |",
         "|---:|---|---:|---:|---:|---:|---:|",
@@ -124,10 +125,14 @@ def main():
             )
     out += [
         "",
-        "One cohort member on the light-orbit seat, charged at its coefficient times its cap.",
+        "One cohort member on the light-orbit seat.",
+        "The uplift slack charges only the coefficient times the cap.",
+        "It holds the core charge's cohort at zero.",
+        "The total adds `pinCoreCharge`'s `7 · pinCohort`, other inputs fixed.",
         "",
-        "| Member (split, cap) | Depth | Share | Steady | Cohort charge | Slack |",
-        "|---|---:|---|---:|---:|---:|",
+        "| Member (split, cap) | Depth | Share | Steady | Uplift charge | Uplift slack |"
+        " Total slack |",
+        "|---|---:|---|---:|---:|---:|---:|",
     ]
     for balance, cap in MEMBERS:
         for depth in (4, 2):
@@ -137,6 +142,7 @@ def main():
                 out.append(
                     f"| {balance:,} / {cap:,} ETH | {depth} | {int(share * 100)}% | {eth(steady)} |"
                     f" {eth(charge)} | {eth(steady - charge)} |"
+                    f" {eth(steady - charge - 7 * cap * GWEI)} |"
                 )
     print("\n".join(out))
 

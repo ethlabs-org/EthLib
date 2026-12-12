@@ -1791,7 +1791,7 @@ In the allowance the extras total `5·F + 6·R` at d4, `F + 3·R` at d3 and 0 at
 **The uplift: two classes, each with its own proved coefficient.**
 A key priced above its split balance by `u` adds `u` times `−A − B` to the drift, plus the bridge's admission and displacement weights, once per set, less its credit weights.
 `PinJoint.cohort_coefficients` gives 8, 6 and 3 at depths 4, 3 and 2 for the near-exit cohort, whose keys exit by the epoch after the call's, so A writes no core of that epoch with them.
-Those values take the counted state one epoch after the call; `BridgeFits` also allows it in the call's epoch, where B's counted core is the call's current core.
+Those values take the counted state one epoch after the call; `BridgeFits` also allows it in the call's epoch, where B's counted core is B's own core of that epoch: the call's current core at d2 and d3, and a core B wrote itself at d4.
 `PinJoint.coefficients_same` covers that reading: both classes stay within 8 at d4 and within 5 at d3 and d2, so **the cohort's coefficient at d2 is 5**, not 3.
 The witness is a cohort key in the call's current core, outside its next core, not a voter: `−A − B = 3 + 2`.
 The split is in `fin`'s epoch in these enumerations; a later split shortens both branches to a smaller depth's structure, whose bounds are no larger.
@@ -1810,7 +1810,7 @@ new: d4  A end S: +F;  B end S: +3·F + 3·R;  B end S+1: +F + 3·R      d3  B e
 ```
 
 **The separator for the old cohort charge.** A 32 ETH cohort key with an 8,192 ETH cap has `u` = 8,160 ETH; at d4 it needs `8 · 8,160 = 65,280` ETH against the old `6 · 8,192 = 49,152` ETH.
-A 2,048 ETH member with the same cap needs `8 · 6,144 = 49,152` ETH, exactly the new charge.
+A 2,048 ETH member with the same cap needs `8 · 6,144 = 49,152` ETH, exactly the old charge; the new charge is `8 · 8,192 = 65,536` ETH.
 
 **The timing guard.** `PinBridge.short_of_depth` proves `epoch(last) ≤ epoch(split) + 3` from `pinDepth pulled fin ≤ 4`, `epoch(last) ≤ epoch(pulled) + 1` and the run from `fin` to the split, all hypotheses of `BridgeFits`.
 That is the premise `short` of `native_credits_le_removed`: at most two updates.
@@ -1830,22 +1830,26 @@ F is 0 on every named row: no key's penalty crosses the downward band at the row
 The light-orbit seat at d4 / 80% still confirms, thinly; no row changes status.
 If the departed-rise lemma fails, R becomes `gain`, and the light-orbit seat goes to −45,645.049 ETH at d4 / 80%.
 
-**The 8-key partial-due trace**, eight 2,048 ETH keys with an 8,192 ETH cap and 1,984 ETH due at `fin`, on the light-orbit seat, is steady state plus additive terms, not a priced state.
+**The 8-key partial-due trace**, eight 2,048 ETH keys with an 8,192 ETH cap and 1,984 ETH due at `fin`, on the light-orbit seat, is the accepted three-term overlay: steady state plus the envelope, separator and due terms, with the call's full-epoch loss and F held steady, not a fully repriced trace.
 At d4 the due term adds `9 · 65,536 = 589,824` ETH to task 322's envelope (79,400 ETH) and the separator term (98,304 ETH): −764,021.049 ETH at 80% and −469,157.049 ETH at 90%.
 At d2 it adds `6 · 65,536 = 393,216` ETH: −417,941.382 and −123,077.382 ETH.
 It costs 0 on the named rows, which hold no due partial and no cohort.
-**The integrator accepts this as the result for the cap form.** The light-orbit free seat at d4 / 80% goes from +3,507 to −764,021 ETH, and it fails at every depth and share once a few compounding keys have a partial due.
+**The integrator accepts this as the result for the cap form.** The light-orbit free seat at d4 / 80% goes from +3,507 to −764,021 ETH, and with these eight keys it fails at both tested depths (4 and 2) and both shares; d3 was not priced.
 Tightening the due class to its reachable rise, through the deposit and consolidation churn, is pq-orbit-swarm task 332.
 
 **The producer's obligations.** The enumerations assume four membership facts, which task 324's producer owes for reached runs: a voter is in the call's current core; a counted quorum voter outside the call's voters is in B's counted current or previous core; a key that left the candidates at an update is in that update's read core and in no later written core; a cohort key is outside the core that A writes for the epoch after the call's.
 
-**One cohort member under the new charge**, on the light-orbit seat, as additive terms: a member with an 8,192 ETH cap, whether its split balance is 32 or 2,048 ETH, costs `8 · 8,192 = 65,536` ETH at d4, so the seat goes to −62,029.049 ETH at 80% (+232,834.951 at 90%); at d2 it costs `5 · 8,192 = 40,960` ETH (+112,018.618 at 80%).
-A 32 ETH member with a 32 ETH cap costs 256 ETH at d4: +3,250.951 ETH at 80%.
+**One cohort member under the new charge**, on the light-orbit seat, other inputs fixed. A real member also enters `pinCoreReserve`'s `7 · pinCohort`, so its total charge is the uplift coefficient times its cap plus `7 · cap`.
+A member with an 8,192 ETH cap, whether its split balance is 32 or 2,048 ETH, costs `65,536 + 57,344` ETH at d4: the seat goes to **−119,373.049 ETH** at 80% and +175,490.951 ETH at 90%. The uplift alone, with the core charge's cohort held at zero, gives −62,029.049 and +232,834.951 ETH.
+At d2 it costs `40,960 + 57,344` ETH: +54,674.618 ETH at 80% and +349,538.618 ETH at 90%.
+A 32 ETH member with a 32 ETH cap costs `256 + 224` ETH at d4: +3,026.951 ETH at 80%.
 
 **The per-key fall lemma is pending.** The falls extras pay a charged key's non-partial fall only if that fall at an end is within the key's own `fall i` share of F, the per-key form of the L11(b) bound, which is task 324's.
 If it fails, the falls extras charge the whole `loss` in place of F: `5 · loss` at d4, which moves the light-orbit seat at 80% from +3,506.951 to +3,255.828 ETH and changes no row's status (`joint.py`).
-Task 322's separator, a debit of 250,000,001 Gwei past the downward margin, lands in F, not in `loss`'s per-slot term: `BridgeFits`' clean-core hypotheses keep every held core member unslashed at both branch ends, so there is no slashing debit, and the key has nothing due, so there is no partial payment.
-The fall is therefore an epoch penalty, which `fall i` bounds through `penalty i` (base reward times scale, inactivity and sync).
+Task 322's separator checks an arithmetic debit of 250,000,001 Gwei past the downward margin, not the debit's cause on a run.
+`BridgeFits`' clean-core hypotheses keep every held core member unslashed at both branch ends, which excludes a slashing debit, and the key has nothing due, which excludes a partial payment.
+If the debit is an epoch penalty, `fall i` bounds it through `penalty i` (base reward times scale, inactivity and sync), so it lands in F, not in `loss`'s per-slot term.
+A bound for every debit is the pending per-key fall lemma, so this allocation to F is conditional on it.
 
 **The departed-rise lemma is pending.** It needs task 324's pin-only riser set: a departed key may activate only at the core it then leaves, so at an earlier end it is a pending key, not an `upcoming` one.
 Until it is proved, the rise extras charge R as ruled, and if it fails they fall back to `gain`.
