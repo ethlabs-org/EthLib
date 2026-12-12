@@ -439,6 +439,7 @@ Every statement assumes success (`ok`) where it calls the upgrade or the mature 
 In `upgradeToPq_carry`, `holds` gives the lookup (`QueueHolds.exiting`), so `found` only names the record; in `upgradeToPq_source_of_unregistered` it is the index premise, since the upgrade never reads that validator. In the mature step `ok` gives the lookup, and `found` only names the record.
 Carry takes `QueueHolds pre` for an arbitrary Heze state.
 For a reached state, `Run.queueHolds` supplies it from an initial queue invariant and a positive withdrawal delay.
+The run-level corollary of Carry follows from `Run.queueHolds` with those two premises; it is left to a follow-up.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
