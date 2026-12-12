@@ -24,8 +24,9 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 It holds for every parent, call and head of the caller, within the store epochs' horizon. -/
 public theorem HeldHeadAdvanceInputs.nearWindowCounts {start : RunStart} {step : BlockStep}
-    {budget epochs lastEpoch : ℕ} {horizon : Epoch} {limit : ℕ}
-    (inputs : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
+    {limits : BlockLimits} {budget epochs lastEpoch : ℕ} {horizon : Epoch} {limit : ℕ}
+    (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
+      limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     {u : ValidatorIndex} (caller : u ∈ J) (parentRoot : Root) (parent : BeaconBlock preset fork)

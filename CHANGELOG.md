@@ -2377,11 +2377,14 @@ Not yet released.
   The fast confirmation headline and the skeleton's read premises are unchanged.
 - In Lean, `attestingSetFits_mainnet` and `attestingSetFits_minimal` move from `Consensus/AttestingSets.lean` to `Consensus/Proofs/AttestingSetUpdate.lean`, with their names and statements unchanged, since a specification module holds no theorem.
   A caller that imports only `EthLib.Consensus.AttestingSets` now imports `EthLib.Consensus.Proofs.AttestingSetUpdate` too.
-- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `windowsRead : … ReceiverCommitteeWindowsRead …` and take `heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit`, with `start`, `step`, `budget`, `epochs` and `lastEpoch` implicit.
-  `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` (`FastConfirmation/ReceiverWindowsRead.lean`, new) proves the dropped premise from the structure and the headline's other premises; the conclusions are unchanged (PQ-FORK "The receiver's committee window read is proved from the held-head advance").
-- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries drop `counts : … NearWindowCounts …` and take no premise in its place.
+- In Lean, the PQ fast confirmation headlines (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) have two forms.
+  `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead`, `…_pq_mainnet_of_windowsRead` and `…_pq_minimal_of_windowsRead` are the earlier statements, with `windowsRead : … ReceiverCommitteeWindowsRead …`, under new names.
+  `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` take `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` in place of `windowsRead`, with `start`, `step`, `limits`, `budget`, `epochs` and `lastEpoch` implicit; their conclusions are unchanged.
+  A caller that passes `windowsRead` renames its call to the `_of_windowsRead` form.
+  `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` (`FastConfirmation/ReceiverWindowsRead.lean`, new) proves `windowsRead` from the structure and the headline's other premises (PQ-FORK "The receiver's committee window read is proved from the held-head advance").
+- In Lean, the `heldAdvance` headlines `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` drop `counts : … NearWindowCounts …` and take no premise in its place.
   `HeldHeadAdvanceInputs.nearWindowCounts` (`FastConfirmation/CallerSourcesAdvance.lean`, new) proves it from `heldAdvance`, `forkWindow`, `bounded` and `caller`; the conclusions are unchanged (PQ-FORK "The caller's near-window counts are proved from the held-head advance").
-  A caller removes the argument.
+  A caller removes the argument; the `_of_windowsRead` forms keep `counts`.
 - In Lean, `pinReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinCoreReserve`, which is `0` before PQ (`pinReserve_of_lt_pq`).
   From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
   On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.
