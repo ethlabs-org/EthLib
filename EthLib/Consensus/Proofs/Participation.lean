@@ -56,6 +56,8 @@ theorem mem_getUnslashedParticipatingIndices {state : BeaconState preset fork}
     obtain ⟨candidate, active, step⟩ := mapM_ok_mem readOk _ found
     split at step
     · rename_i flags read
+      split at step
+      · cases step
       simp only [bind_ok_iff, Except.ok.injEq, Prod.mk.injEq] at step
       obtain ⟨validator, validatorOk, rfl, rfl⟩ := step
       simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at keptTrue
@@ -77,6 +79,36 @@ theorem getActiveValidatorIndicesChecked_of_getUnslashedParticipatingIndices
   · simp only [bind_ok_iff] at computed
     obtain ⟨activeIndices, checked, -⟩ := computed
     rw [checked, getActiveValidatorIndicesChecked_ok checked]
+  · cases computed
+
+/-- A flag index of 8 or more names no flag, so a list of its participants is empty.
+
+No validator is then active in the epoch: the first active one fails with the index. -/
+theorem getUnslashedParticipatingIndices_eq_nil_of_le {state : BeaconState preset fork}
+    {altair : .altair ≤ fork} {flagIndex : UInt64} {epoch : Epoch} {result : List ValidatorIndex}
+    (large : 8 ≤ flagIndex.toNat)
+    (computed : getUnslashedParticipatingIndices state altair flagIndex epoch = .ok result) :
+    getActiveValidatorIndices state epoch = [] ∧ result = [] := by
+  unfold getUnslashedParticipatingIndices at computed
+  dsimp only at computed
+  split at computed
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨activeIndices, checked, read, readOk, rfl⟩ := computed
+    obtain rfl := getActiveValidatorIndicesChecked_ok checked
+    -- Each active index fails, once its flags are read, so there is none.
+    cases hactive : getActiveValidatorIndices state epoch with
+    | nil =>
+      rw [hactive] at readOk
+      simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at readOk
+      exact ⟨rfl, by rw [← readOk]; rfl⟩
+    | cons first rest =>
+      rw [hactive] at readOk
+      obtain ⟨one, oneOk, -⟩ := bind_ok_iff.mp (by simpa only [List.mapM_cons] using readOk)
+      split at oneOk
+      · -- The flag index is 8 or more, so the read of the first index fails.
+        simp only [throw, throwThe, MonadExceptOf.throw] at oneOk
+        cases oneOk
+      · cases oneOk
   · cases computed
 
 /-- An attestation earns flags only when its source is the justified checkpoint it should vote for.

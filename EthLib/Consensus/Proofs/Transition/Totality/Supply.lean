@@ -609,12 +609,23 @@ theorem participatingBalance_le_of_unset (altair : .altair ≤ fork) {flagIndex 
         (List.mapM (fun index =>
               match participation[UInt64.toNat index]? with
               | some flags => do
+                if 8 ≤ flagIndex.toNat then throw (AccessorError.flagIndexOutOfRange flagIndex)
                 let v ← getValidator state index
                 pure (index, hasFlag flags flagIndex && !v.slashed)
               | x => throw (AccessorError.indexOutOfRange index)) L :
           Except AccessorError (List (ValidatorIndex × Bool))) = .ok r →
           ∀ x ∈ r, x.2 = false := by
       intro participation zero L
+      -- A flag index of 8 or more fails at the first index, and below 8 the check passes.
+      by_cases big : 8 ≤ flagIndex.toNat
+      · cases L with
+        | nil => intro r h x hx; simp [pure, Except.pure] at h; subst h; simp at hx
+        | cons a t =>
+          intro r h
+          simp only [List.mapM_cons] at h
+          cases hp : participation[a.toNat]? <;>
+            simp [hp, big, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+      simp only [big, ↓reduceIte]
       induction L with
       | nil => intro r h x hx; simp [pure, Except.pure] at h; subst h; simp at hx
       | cons a t ih =>

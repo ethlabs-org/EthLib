@@ -97,15 +97,21 @@ theorem getBlockRoot_exists_ok (roots : preset.RootsReachPreviousEpoch)
   rw [mulChecked_of_lt small]
   exact read
 
+/-- The index of each flag that has a weight is below 8. -/
+theorem flagIndex_lt_eight (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
+    flag.val.toUInt64 < 8 := by
+  revert flag
+  decide
+
 /-- From Altair, the validators with a flag in a recent epoch succeed, and are in the registry.
 
 A recent epoch is the previous or the current one.
 
 The registry must stay within its limit.
 
-The lists of flags must have one entry for each validator. -/
+The lists of flags must have one entry for each validator, and the flag index must be below 8. -/
 theorem getUnslashedParticipatingIndices_exists_ok (within : state.RegistryWithinLimit)
-    (altair : .altair ≤ fork) (flagIndex : UInt64) {epoch : Epoch}
+    (altair : .altair ≤ fork) (flagIndex : UInt64) (small : flagIndex < 8) {epoch : Epoch}
     (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
     (sized : ParticipationMatches state) :
     ∃ result, getUnslashedParticipatingIndices state altair flagIndex epoch = .ok result ∧
@@ -138,7 +144,11 @@ theorem getUnslashedParticipatingIndices_exists_ok (within : state.RegistryWithi
   have found : getValidator state index = .ok state.validators.data[index.toNat] :=
     getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem lt)
   rw [Array.getElem?_eq_getElem (by omega)]
-  exact ⟨_, by simp only [found]; rfl⟩
+  have flag : ¬8 ≤ flagIndex.toNat := by
+    have := UInt64.lt_iff_toNat_lt.mp small
+    simp only [UInt64.toNat_ofNat] at this
+    omega
+  exact ⟨_, by simp only [flag, ↓reduceIte, found]; rfl⟩
 
 /-- A checked product, lifted to an error of the transition, succeeds when it fits. -/
 private theorem liftMul_exists_ok {a b : UInt64} (fits : a.toNat * b.toNat < 2 ^ 64) :
@@ -371,9 +381,9 @@ theorem processJustificationAndFinalization_total
     --
     -- The step sums the balances that vote for the previous and the current targets.
     obtain ⟨previous, previousOk, previousIn⟩ := getUnslashedParticipatingIndices_exists_ok
-      within altair TIMELY_TARGET_FLAG_INDEX (.inl rfl) sized
+      within altair TIMELY_TARGET_FLAG_INDEX (by decide) (.inl rfl) sized
     obtain ⟨current, currentOk, currentIn⟩ := getUnslashedParticipatingIndices_exists_ok
-      within altair TIMELY_TARGET_FLAG_INDEX (.inr rfl) sized
+      within altair TIMELY_TARGET_FLAG_INDEX (by decide) (.inr rfl) sized
     obtain ⟨previousBalance, previousBalanceOk, previousLe⟩ :=
       getTotalBalance_exists_ok previousIn fitsSum
     obtain ⟨currentBalance, currentBalanceOk, currentLe⟩ :=

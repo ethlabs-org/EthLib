@@ -76,6 +76,8 @@ ACCESSOR: dict[str, Kind] = {
     "invalidPubkeys": AssertionError,
     "wrongSource": AssertionError,
     "sameSlotIndexNotZero": AssertionError,
+    # The flag `2**flag_index` is a uint8 (altair/beacon-chain.md, `has_flag`).
+    "flagIndexOutOfRange": ValueError,
 }
 
 TRANSITION: dict[str, Kind] = {
