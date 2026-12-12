@@ -56,6 +56,12 @@ def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinCohortMember pulled finalizedState i,
     (pinPrice split pulled finalizedState (UInt64.ofNat i) - balanceAt split i)
 
+/-- With nothing due in the window, the bridge's partial payments and their falls are `0`. -/
+theorem pinBridgeTerms_of_none {state finalizedState : BeaconState preset fork}
+    (none : pinPartialsDue state finalizedState = []) :
+    pinBridgeBound state finalizedState = 0 ∧ pinSeparatorTerm state finalizedState = 0 := by
+  simp [pinBridgeBound, pinSeparatorTerm, none]
+
 section Execution
 
 variable {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
@@ -74,7 +80,7 @@ Each branch's drift is charged at its own epoch ends, `Run.pinEndReserve`.
 
 The cohort's price above its split balance is charged six times.
 
-Their sum is at most the call's allowance, one quorum reserve per epoch end. -/
+Their sum is at most the call's allowance, `pinCallAllowance`. -/
 def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)

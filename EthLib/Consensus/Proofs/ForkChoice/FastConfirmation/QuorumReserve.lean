@@ -1210,14 +1210,57 @@ theorem pinCoreReserve_of_lt_pq (early : fork < .pq) (config : Config)
     pinCoreReserve config state finalizedState = 0 :=
   dite_eq_right (Nat.not_le_of_lt early)
 
+/-- A state at the last slot of its epoch, with nothing else changed.
+
+A quorum reserve read there counts a full epoch of blocks. -/
+def atEpochEnd (state : BeaconState preset fork) : BeaconState preset fork :=
+  { state with slot := getCurrentEpoch state * preset.SLOTS_PER_EPOCH +
+      (preset.SLOTS_PER_EPOCH - 1) }
+
+/-- The partial withdrawals of the finalized state's queue that fall due in the pin's window.
+
+The window ends at the epoch after the state's. Before Electra there is no queue. -/
+def pinPartialsDue (state finalizedState : BeaconState preset fork) :
+    List PendingPartialWithdrawal :=
+  if electra : .pectra ≤ fork then
+    (finalizedState.pendingPartialWithdrawals electra).data.toList.filter fun w =>
+      w.withdrawableEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1
+  else []
+
+/-- The bridge's partial-payment source: three times the amounts due in the window.
+
+Branch B weighs them once and branch A twice.
+
+It covers no other repricing source of the bridge; those stay open in `BridgeFits`. -/
+def pinBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
+  3 * ((pinPartialsDue state finalizedState).map (·.amount.toNat)).sum
+
+/-- The falls of the validators with a partial due in the window, three times on each branch.
+
+It charges each one's whole effective balance at the finalized state, and `0` when nothing is due.
+-/
+def pinSeparatorTerm (state finalizedState : BeaconState preset fork) : ℕ :=
+  6 * ∑ v ∈ ((pinPartialsDue state finalizedState).map (·.validatorIndex.toNat)).toFinset,
+    balanceAt finalizedState v
+
 /-- From PQ within depth 4, the call's allowance for its balance drift since the split.
 
-It is one quorum reserve of the call for each epoch end that the two branches cross.
+It is one quorum reserve for each epoch end that the two branches cross, `2 * d - 3` at depth `d`.
 
-At depth `d` branch A crosses at most `d - 2` and branch B at most `d - 1`, so `2 * d - 3`. -/
+Each is read at a full epoch, with the partials of the finalized state, as the epoch ends read them.
+
+It adds the bridge's partial payments and their validators' falls, read at the finalized state.
+
+It adds the cohort's caps six times.
+
+The outer `max` keeps the call's own quorum reserve. -/
 def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     ℕ :=
-  max 1 (2 * pinDepth state finalizedState - 3) * quorumReserve config state ancestor
+  max (quorumReserve config state ancestor)
+      (max 1 (2 * pinDepth state finalizedState - 3) *
+        quorumReserve config (atEpochEnd state) finalizedState) +
+    pinBridgeBound state finalizedState + 6 * pinCohort state finalizedState +
+    pinSeparatorTerm state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
 
@@ -1281,7 +1324,11 @@ theorem quorumReserve_le_pinReserve (config : Config)
   rw [pinReserve]
   refine Nat.le_trans ?_ (Nat.le_add_right _ (pinCoreReserve config state finalizedState))
   split
-  · exact Nat.le_mul_of_pos_left _ (Nat.lt_of_lt_of_le Nat.one_pos (Nat.le_max_left _ _))
+  · unfold pinCallAllowance
+    have := Nat.le_max_left (quorumReserve config state ancestor)
+      (max 1 (2 * pinDepth state finalizedState - 3) *
+        quorumReserve config (atEpochEnd state) finalizedState)
+    omega
   · unfold PinTerms.total pinTerms
     dsimp only
     exact Nat.le_add_right _ _
