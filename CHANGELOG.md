@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The key premise of the draws holds only before PQ
+
+- In Lean, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Consensus/Proofs/Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Totality/CandidateDraws.lean`) asks `.altair ≤ fork ∧ fork < .pq` in place of `.altair ≤ fork`.
+  From PQ the upgrade and PQ deposits write 12 zero bytes and an XMSS key into the key field, which BLS key validation rejects.
+  So the old arm failed at a reached sync-period end whose ready stages succeed and whose registry holds such a key.
+  `processEpoch_exists_ok_of_run`, `PqRunInputs.epochInputs`, `ChainHolds.advanceSlotAcross_exists_ok`, `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain`, `_of_chain_pqMainnet` and `HeldHeadAdvanceInputs.advance` held only vacuously there; the theorems of `Totality/Run.lean` and `_of_chain_mainnet` stop before PQ by `EpochsBeforePq`.
+  The premise is weaker; a producer that refuted the guard with `.altair ≤ fork` alone takes its first half, and the statements of the readers do not change.
+- In Lean, the `draws` field of `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) is `PqDrawsEndAtEnds` in place of `DrawsEndOfCandidates`: it asks only the proposer and payload timeliness draws, `PqDrawsEndOfCandidates` (`FastConfirmation/HeldDrawsEnd.lean`, new), to end once their lists have entries.
+  It is an assumption on the hash of the draws, which the candidate floor cannot discharge.
+  `EpochDrawsEndOfCandidates.of_pq` (new) gives the other arms from PQ, and `HeldHeadAdvanceInputs.advance` keeps its statement.
+  PQ-FORK records each statement change ("The key premise of the draws failed at sync-period ends after the upgrade").
+
 ### PQ pin allowance
 
 - **Statement change:** from PQ within depth 4, `pinReserve` reads `pinCallAllowance` (new: `max 1 (2 * pinDepth - 3)` quorum reserves of the call) in place of `PinTerms.total`, whose per-key terms are pre-PQ. `PinBalanceDriftWithin` reads the same allowance, and takes the clean-core premises that `quorum_outside_lt_of_pin` already has. `quorum_outside_lt_of_pin`'s premise `drift` reads `pinCallAllowance` in place of `(pinTerms config pulled anc fin).total`. Before PQ, and from PQ past depth 4, nothing changes. `pinTerms_total_le_pinReserve` becomes `pinTerms_total_le_pinReserve_of_lt_pq`; `pinReserve_of_pq` is new.
@@ -38,6 +50,10 @@ Not yet released.
   `PQ-FORK.md` records each statement change ("The context of the due upgrade derives the bound").
 
 ### Proof additions
+
+- In Lean, `Run.pqBlocksCharged_of_floored` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldBlocksCharged.lean`) proves `Run.PqBlocksCharged` on a run of a chain from `Run.PqBlocksFloored`, `TotalActiveFloor` after each block (`Step.PqFloored` for one step), through `PqBlockCharge.of_floor`.
+  It also takes `0 < config.EJECTION_BALANCE.toNat` and `orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤ step.orbit`; for `BlockStep.pqMainnet` at the budget `2^57`, `decide` and `BlockStep.orbit_pqMainnet.ge` (new) give them.
+  A caller with a floored registry uses it to discharge `HeldHeadAdvanceInputs.charged`, which stays a field; PQ-FORK "The orbit charge of held runs follows from the active floor" says why `floor` does not give `TotalActiveFloor` and why `charged` stays.
 
 - `review/pq-ring-fcr-p-balance-fit/bridge_fit.py` computes `BridgeFits` as EthLib PR 72 codes it (landed head 928210b00) on the five steady mainnet rows of PQ-FORK's reserve table, for every count of epoch ends at depths 4 and 2, and the vote margin at 80% and 90% under the coded and the ruled allowance; `bridge_fit.md` is its output. No statement changes.
   At the maximum count the branches' end reserves fill the allowance, so the bridge and the uplift have no room; with the conditional separator's bridge and its epoch-end falls (at least 49,152 ETH per branch) `BridgeFits` fails at both depths. These are maximum-count figures, not runs; PQ-FORK "`BridgeFits` leaves the bridge no room at the maximum count in the steady mainnet rows" gives the rows, the conditions and the non-confirming rows.

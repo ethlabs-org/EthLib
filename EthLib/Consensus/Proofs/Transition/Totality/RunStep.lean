@@ -618,7 +618,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
         conditions.caps (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
-        ptcFits (draws.keys altair) (fun before => draws.sync ⟨altair, before⟩) draws.proposers
+        ptcFits (draws.keys ⟨altair, beforePq⟩) (fun before => draws.sync ⟨altair, before⟩)
+        draws.proposers
         (fun gloas => draws.ptc ⟨gloas, beforePq⟩)
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
@@ -634,7 +635,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         drawCapped summedLe tripled funded (holds.scores altair) scoreRoom invariant.ordered
         invariant.settled (ceiling := start.ceilingAt preset budget elapsed) first holds.exits
         (by omega) slashedFits slashedProduct halfway product (fun _ => by omega)
-        (fun capella => by have := holds.summaries capella; omega) (draws.keys altair)
+        (fun capella => by have := holds.summaries capella; omega) (draws.keys ⟨altair, early⟩)
         (fun _ => sizeLe.trans load.2.2)
         (fun _ => Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.1)
         (draws.sync ⟨altair, Nat.lt_trans before (by decide)⟩)

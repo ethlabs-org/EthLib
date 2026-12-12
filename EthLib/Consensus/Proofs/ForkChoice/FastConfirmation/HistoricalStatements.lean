@@ -725,7 +725,7 @@ A liveness assumption on the registry. -/
 --
 -- That needs the lookahead and orbit bounds of `EpochDrawsEnd.of_candidates`.
 --
--- Neither makes the draws end; `EpochDrawsEndOfCandidates` states the rest.
+-- Neither makes the draws end; `PqDrawsEndOfCandidates` assumes the rest from PQ.
 --
 -- Without a candidate the epoch transition fails (`pqProposerCandidates_nonempty_of_processEpoch`).
 def HeldCandidatesFloor (horizon : Epoch) (last : Nat) : Prop :=
