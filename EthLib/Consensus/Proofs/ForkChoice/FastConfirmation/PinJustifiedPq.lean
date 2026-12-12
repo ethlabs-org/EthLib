@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverExits
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalSigners
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
@@ -24,11 +24,17 @@ The proof takes three laws as assumptions, each the statement of a leaf of the p
 - `PinExitEnvelopeLaw`: what leaves the core unslashed on each branch since the split;
 - `PinBalanceDriftWithin`: how the effective balances move from the split to each branch.
 
+The core ledger prices each update at the effective balances of its own input.
+
+`pinLedgerBridge` moves those prices to the split's, and the balance law charges it.
+
 Each set of the drift is priced at the split state, `pinPrice`.
 
 The departures of the pin's cohort are priced at their caps instead.
 
 So a consolidation that raises an exiting member after the split costs nothing more.
+
+`PinCoreLedger.lean` proves `PinCoreLedgerLaw` from the run.
 -/
 
 @[expose] public section
@@ -70,52 +76,102 @@ def PinDeparted (pq : .pq ≤ fork) (split last : BeaconState preset fork) (v : 
       (getCurrentEpoch split).toNat + 1 < w.exitEpoch.toNat ∧
       w.exitEpoch.toNat ≤ (getCurrentEpoch last).toNat
 
-/-- The core updates of one branch, from the split state to its last state, at some prices.
+/-- The validators that a list of updates admits: each update's written core outside its read core.
+-/
+def coreAdmittedSet (config : Config) (pq : .pq ≤ fork) :
+    List (BeaconState preset fork) → Finset ValidatorIndex
+  | [] => ∅
+  | u :: rest => (updateWritten config pq u \ updateRead pq u) ∪ coreAdmittedSet config pq rest
 
-`admitted` holds every validator an update admitted.
+/-- The validators that a list of updates displaces while they are still candidates. -/
+def coreDisplacedSet (config : Config) (pq : .pq ≤ fork) :
+    List (BeaconState preset fork) → Finset ValidatorIndex
+  | [] => ∅
+  | u :: rest => updateDisplaced config pq u ∪ coreDisplacedSet config pq rest
 
-`displaced`, `departed` and `slashedOut` hold the three kinds of removal.
+/-- The core stake that left the cores a list of updates reads, slashed or not.
 
-Take a core of `last`, of the split's epoch plus two or later.
+These are the departure credits of the updates, each at the effective balances of its input. -/
+abbrev coreDepartedSum (pq : .pq ≤ fork) (updates : List (BeaconState preset fork)) : ℕ :=
+  coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
 
-Each of its members is in the split's next core, or was admitted.
+/-- The core updates of a branch from the split state whose written cores its last state reads.
+
+They are the run's updates up to a state `mid` that the run passes, in the run's order.
+
+`mid` is in the epoch before the last state's, or is in the split's epoch.
+
+So the last update writes the last state's current core, and none writes its next core. -/
+def PinBranchUpdates (config : Config) (checks : SignatureChecks) (pq : .pq ≤ fork)
+    (split last : BeaconState preset fork) (updates : List (BeaconState preset fork)) : Prop :=
+  ∃ (mid : BeaconState preset fork) (run : Run config checks ⟨fork, split⟩ ⟨fork, mid⟩)
+    (churn : ℕ), Run.CoreLedger pq run mid churn updates ∧
+    Nonempty (Run config checks ⟨fork, mid⟩ ⟨fork, last⟩) ∧
+    (getCurrentEpoch mid).toNat =
+      max (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1)
+
+/-- The members that left the cores a list of updates reads, classified at the branch's last state.
+
+Each member that left the candidates at its update is in `departed` or in `slashedOut`.
+
+The departures are unslashed, and the slashed removals are core members slashed by `last`. -/
+def PinCreditsClassified (pq : .pq ≤ fork) (split last : BeaconState preset fork)
+    (updates : List (BeaconState preset fork)) (departed slashedOut : Finset ValidatorIndex) :
+    Prop :=
+  (∀ u ∈ updates, ∀ v ∈ updateRead pq u, leftCandidates u (getCurrentEpoch u + 2) v = true →
+    v ∈ departed ∨ v ∈ slashedOut) ∧
+  (∀ v ∈ departed, PinDeparted pq split last v) ∧
+  (∀ v ∈ slashedOut, v ∈ heldCoreSets split pq ∪ heldCoreSets last pq ∧
+    (slashedFlagAt last v.toNat).getD false = true)
+
+/-- The core updates of one branch, from the split state to its last state, at their own prices.
+
+Take a core of `last` from the split's epoch plus two to the epoch of `last`.
+
+Each of its members is in the split's next core, or one of the updates admitted it.
 
 A member of the split's next core, or of one such core, missing from a later such core was removed.
 
-The admitted stake and the displaced stake are each at most `budget` and the departures. -/
-def PinBranchLedger (pq : .pq ≤ fork) (split last : BeaconState preset fork)
-    (price : ValidatorIndex → ℕ) (budget : ℕ) : Prop :=
-  ∃ admitted displaced departed slashedOut : Finset ValidatorIndex,
+It was displaced by an update, or it left the candidates there: then it departed or was slashed.
+
+The admitted stake and the displaced stake are each at most `budget` and the departure credits.
+
+Each stake is at the effective balances of its own update's input, as `Run.CoreLedger` sums it. -/
+def PinBranchLedger (config : Config) (pq : .pq ≤ fork) (split last : BeaconState preset fork)
+    (updates : List (BeaconState preset fork)) (budget : ℕ) : Prop :=
+  ∃ departed slashedOut : Finset ValidatorIndex,
     -- The cores written on the branch hold the split's next core and the admitted validators.
-    (∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat → ∀ v ∈ coreSetAt last pq t,
-      v ∈ coreSetAt split pq (getCurrentEpoch split + 1) ∨ v ∈ admitted) ∧
+    (∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
+      t.toNat ≤ (getCurrentEpoch last).toNat → ∀ v ∈ coreSetAt last pq t,
+        v ∈ coreSetAt split pq (getCurrentEpoch split + 1) ∨
+          v ∈ coreAdmittedSet config pq updates) ∧
     -- A member of the split's next core that a held core lacks was removed.
     (∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
-      (∃ set, getAttestingSet last pq t = .ok set) →
+      t.toNat ≤ (getCurrentEpoch last).toNat → (∃ set, getAttestingSet last pq t = .ok set) →
       ∀ v ∈ coreSetAt split pq (getCurrentEpoch split + 1), v ∉ coreSetAt last pq t →
-        v ∈ displaced ∨ v ∈ departed ∨ v ∈ slashedOut) ∧
+        v ∈ coreDisplacedSet config pq updates ∨ v ∈ departed ∨ v ∈ slashedOut) ∧
     -- A member of a written core that the next written core lacks was removed.
     (∀ t : Epoch, (getCurrentEpoch split).toNat + 3 ≤ t.toNat →
-      (∃ set, getAttestingSet last pq t = .ok set) →
+      t.toNat ≤ (getCurrentEpoch last).toNat → (∃ set, getAttestingSet last pq t = .ok set) →
       ∀ v ∈ coreSetAt last pq (t - 1), v ∉ coreSetAt last pq t →
-        v ∈ displaced ∨ v ∈ departed ∨ v ∈ slashedOut) ∧
-    -- The departures are unslashed, and the slashed removals are core members slashed by `last`.
-    (∀ v ∈ departed, PinDeparted pq split last v) ∧
-    (∀ v ∈ slashedOut, v ∈ heldCoreSets split pq ∪ heldCoreSets last pq ∧
-      (slashedFlagAt last v.toNat).getD false = true) ∧
-    -- The bank, the churn and the departures fund the admissions, and bound the displacements.
-    stake price admitted ≤ budget + stake price departed + stake price slashedOut ∧
-    stake price displaced ≤ budget + stake price departed + stake price slashedOut
+        v ∈ coreDisplacedSet config pq updates ∨ v ∈ departed ∨ v ∈ slashedOut) ∧
+    -- Every departure credit is a departure or a slashed removal at `last`.
+    PinCreditsClassified pq split last updates departed slashedOut ∧
+    -- The bank, the churn and the credits fund the admissions, and bound the displacements.
+    coreAdmittedSum config pq updates ≤ budget + coreDepartedSum pq updates ∧
+    coreDisplacedSum config pq updates ≤ budget + coreDepartedSum pq updates
 
-/-- An assumption on runs, leaf L8(i): each branch's core updates since the split, at depth 4.
+/-- Leaf L8(i′): each branch's core updates since the split, at depth 4.
 
 Take a split state between the call's finalized state and its pulled-up head state.
 
-A branch from the split that ends by the epoch after the call's has a ledger.
+A branch from the split that ends by the epoch after the call's has updates with a ledger.
 
 Its budget is the PQ cap for the opening bank and the largest core entry churn per epoch of depth.
 
-The prices are the pin's prices. -/
+The prices are those of each update's input; `pinLedgerBridge` moves them to the pin's prices.
+
+`pinCoreLedgerLaw_of_genesis` (`PinCoreLedger.lean`) proves it. -/
 def PinCoreLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeaconState preset) :
     Prop :=
   ∀ (pq : .pq ≤ fork) (fin split pulled last : BeaconState preset fork),
@@ -125,8 +181,34 @@ def PinCoreLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBea
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, last⟩) →
     pinDepth pulled fin ≤ 4 →
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
-    PinBranchLedger pq split last (pinPrice split pulled fin)
-      (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + pinDepth pulled fin * pinCoreChurn config preset)
+    ∃ updates, PinBranchUpdates config checks pq split last updates ∧
+      PinBranchLedger config pq split last updates
+        (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + pinDepth pulled fin * pinCoreChurn config preset)
+
+/-- The ledger bridge: from the event prices of the two branch ledgers to the pin's prices.
+
+Branch `A` ends at the call's state, and branch `B` at the counted state.
+
+The first part is the spend that the pin charges, at `price` less at the update inputs.
+
+That spend is `B`'s admissions, twice `A`'s, and twice `B`'s displacements.
+
+The second part is the departure credits at the update inputs, less the removals at `price`.
+
+It counts `A`'s credits and removals twice, and `B`'s three times.
+
+It is signed: a branch whose balances rose pays back what one whose balances fell takes. -/
+def pinLedgerBridge (config : Config) (pq : .pq ≤ fork) (price : ValidatorIndex → ℕ)
+    (updatesA updatesB : List (BeaconState preset fork))
+    (removedA removedB : Finset ValidatorIndex) : ℤ :=
+  ((stake price (coreAdmittedSet config pq updatesB) : ℕ) : ℤ) +
+      2 * ((stake price (coreAdmittedSet config pq updatesA) : ℕ) : ℤ) +
+      2 * ((stake price (coreDisplacedSet config pq updatesB) : ℕ) : ℤ) -
+    (((coreAdmittedSum config pq updatesB : ℕ) : ℤ) +
+      2 * ((coreAdmittedSum config pq updatesA : ℕ) : ℤ) +
+      2 * ((coreDisplacedSum config pq updatesB : ℕ) : ℤ)) +
+    (2 * ((coreDepartedSum pq updatesA : ℕ) : ℤ) + 3 * ((coreDepartedSum pq updatesB : ℕ) : ℤ) -
+      (2 * ((stake price removedA : ℕ) : ℤ) + 3 * ((stake price removedB : ℕ) : ℤ)))
 
 /-- An assumption on runs, leaf L8(iii): what leaves the core unslashed on a branch, at depth 4.
 
@@ -349,13 +431,17 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     {admA admB remB : Finset ValidatorIndex}
     (coverA : ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
+      t.toNat ≤ (getCurrentEpoch pulled).toNat →
       ∀ v ∈ coreSetAt pulled pq t, v ∈ coreSetAt split pq (getCurrentEpoch split + 1) ∨ v ∈ admA)
     (coverB : ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
+      t.toNat ≤ (getCurrentEpoch counted).toNat →
       ∀ v ∈ coreSetAt counted pq t, v ∈ coreSetAt split pq (getCurrentEpoch split + 1) ∨ v ∈ admB)
     (removedB : ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
+      t.toNat ≤ (getCurrentEpoch counted).toNat →
       (∃ set, getAttestingSet counted pq t = .ok set) →
       ∀ v ∈ coreSetAt split pq (getCurrentEpoch split + 1), v ∉ coreSetAt counted pq t → v ∈ remB)
     (stepB : ∀ t : Epoch, (getCurrentEpoch split).toNat + 3 ≤ t.toNat →
+      t.toNat ≤ (getCurrentEpoch counted).toNat →
       (∃ set, getAttestingSet counted pq t = .ok set) →
       ∀ v ∈ coreSetAt counted pq (t - 1), v ∉ coreSetAt counted pq t → v ∈ remB) :
     let curC := coreSetAt counted pq (getCurrentEpoch counted)
@@ -444,12 +530,12 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
     have eP : curP = K := keepNext runA (by omega) (by omega)
     have eQ : prevC = K := keepNext runB (by omega) (by rw [cP]; omega)
     refine ⟨fun v a b => ?_, fun v a b => ?_, fun v a _ c => ?_⟩
-    · rcases coverB _ (by omega) v a with k | adm
+    · rcases coverB _ (by omega) (by omega) v a with k | adm
       · rw [eP] at b
         exact absurd k b
       · exact .inl adm
     · rw [eP] at a
-      exact .inr (.inl (removedB _ (by omega) heldB v a b))
+      exact .inr (.inl (removedB _ (by omega) (by omega) heldB v a b))
     · rw [eQ] at a
       rw [eP] at c
       exact absurd a c
@@ -458,31 +544,31 @@ theorem pinMembership (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOT
     have eK : prevP = K := keepNext runA (by omega) (by rw [pP]; omega)
     have eQ : prevC = K := keepNext runB (by omega) (by rw [cP]; omega)
     refine ⟨fun v a b => ?_, fun v a b => ?_, fun v a b c => ?_⟩
-    · rcases coverB _ (by omega) v a with k | adm
+    · rcases coverB _ (by omega) (by omega) v a with k | adm
       · exact .inr (.inr (Finset.mem_sdiff.mpr ⟨eK ▸ k, b⟩))
       · exact .inl adm
-    · rcases coverA _ (by omega) v a with k | adm
-      · exact .inr (.inl (removedB _ (by omega) heldB v k b))
+    · rcases coverA _ (by omega) (by omega) v a with k | adm
+      · exact .inr (.inl (removedB _ (by omega) (by omega) heldB v k b))
       · exact .inl adm
     · rw [eQ] at a
       exact .inr (Finset.mem_sdiff.mpr ⟨eK ▸ a, c⟩)
   · -- The receiver three epochs after the split, the call two.
     have eK : prevP = K := keepNext runA (by omega) (by rw [pP]; omega)
     refine ⟨fun v a b => ?_, fun v a b => ?_, fun v a b c => ?_⟩
-    · rcases coverB _ (by omega) v a with k | adm
+    · rcases coverB _ (by omega) (by omega) v a with k | adm
       · exact .inr (.inr (Finset.mem_sdiff.mpr ⟨eK ▸ k, b⟩))
       · exact .inl adm
-    · rcases coverA _ (by omega) v a with k | adm
-      · exact .inr (.inl (removedB _ (by omega) heldB v k b))
+    · rcases coverA _ (by omega) (by omega) v a with k | adm
+      · exact .inr (.inl (removedB _ (by omega) (by omega) heldB v k b))
       · exact .inl adm
-    · rcases coverB _ (by rw [cP]; omega) v a with k | adm
+    · rcases coverB _ (by rw [cP]; omega) (by rw [cP]; omega) v a with k | adm
       · exact .inr (Finset.mem_sdiff.mpr ⟨eK ▸ k, c⟩)
       · -- An admitted member of the previous core that the current core lacks was removed there.
         have prior : getCurrentEpoch counted - 1 = getPreviousEpoch counted := by
           apply UInt64.toNat_inj.mp
           rw [cP, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
             rw [UInt64.toNat_one]; omega)), UInt64.toNat_one]
-        exact .inl ⟨adm, stepB _ (by omega) heldB v (prior ▸ a) b⟩
+        exact .inl ⟨adm, stepB _ (by omega) (by omega) heldB v (prior ▸ a) b⟩
 
 /-- From PQ, within depth 4, the voters of a call keep a count that the quorum outside them misses.
 
@@ -490,7 +576,7 @@ Take a split state after the call's finalized state.
 
 Runs lead from it to the pulled-up head state and to a counted state.
 
-Assume the core laws and the balance drift.
+Assume the core laws and the balance drift, which carries the ledger bridge `pinLedgerBridge`.
 
 Then the counted quorum outside the voters is below two thirds of the counted core total.
 
@@ -515,19 +601,27 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
       (slashedFlagAt counted v.toNat).getD false = false)
     {voters : Finset ValidatorIndex}
     (votersCore : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
-    (drift :
-      3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
+    -- The balance drift, with the bridge of the two branches' ledgers on its left.
+    (drift : ∀ (updatesA updatesB : List (BeaconState preset fork))
+      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+      PinBranchUpdates config checks pq split pulled updatesA →
+      PinBranchUpdates config checks pq split counted updatesB →
+      PinCreditsClassified pq split pulled updatesA departedA slashedA →
+      PinCreditsClassified pq split counted updatesB departedB slashedB →
+      ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
           3 * stake (fun v => balanceAt pulled v.toNat) voters +
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
-          coreTurnoverAt (pinPrice split pulled fin) pulled pq ≤
-        2 * stake (fun v => balanceAt counted v.toNat)
+          coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
+        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
+          (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
+      ((2 * stake (fun v => balanceAt counted v.toNat)
             (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (fun v => balanceAt pulled v.toNat)
             (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
           3 * stake (pinPrice split pulled fin) voters +
-          pinTurnover pulled pq + (pinTerms config pulled anc fin).total)
+          pinTurnover pulled pq + (pinTerms config pulled anc fin).total : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
     (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
@@ -542,11 +636,14 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   have depthNat : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2 := by
     unfold pinDepth at shallow
     omega
-  -- Each branch has a ledger and a bound on its departures.
-  obtain ⟨admA, dispA, depA, slA, coverA, -, -, departedA, slashedA, admLeA, -⟩ :=
+  -- Each branch has updates with a ledger, and a bound on its departures.
+  obtain ⟨updatesA, tieA, depA, slA, coverA, -, -, creditsA, admLeA, -⟩ :=
     ledger pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩ shallow (by omega)
-  obtain ⟨admB, dispB, depB, slB, coverB, keptB, stepB, departedB, slashedB, admLeB, dispLeB⟩ :=
+  obtain ⟨updatesB, tieB, depB, slB, coverB, keptB, stepB, creditsB, admLeB, dispLeB⟩ :=
     ledger pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ shallow near
+  have bridged := drift updatesA updatesB depA slA depB slB tieA tieB creditsA creditsB
+  obtain ⟨-, departedA, slashedA⟩ := creditsA
+  obtain ⟨-, departedB, slashedB⟩ := creditsB
   have depLeA := exits pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩
     shallow (by omega) depA departedA
   have depLeB := exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩
@@ -564,8 +661,10 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     rw [cleanB v core] at flag
     exact Bool.false_ne_true flag
   subst noSlashA noSlashB
-  simp only [stake_empty, Nat.add_zero] at admLeA admLeB dispLeB
+  simp only [Finset.union_empty] at bridged
+  unfold pinLedgerBridge at bridged
   -- A removal is a displacement or an unslashed departure.
+  set dispB := coreDisplacedSet config pq updatesB
   have remLeB := stake_union_le (w := price) dispB depB
   have intoRem {disp dep : Finset ValidatorIndex} {v : ValidatorIndex}
       (h : v ∈ disp ∨ v ∈ dep ∨ v ∈ (∅ : Finset ValidatorIndex)) : v ∈ disp ∪ dep := by
@@ -575,9 +674,10 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   have heldB := currentSet_held_of_run window pq genesis ((toFin.append fromFin).append toCounted)
   -- The membership facts, case by case of the epochs.
   obtain ⟨joined, lost, left⟩ := pinMembership window twoSlots pq toPulled toCounted heldB
-    depthNat laterNat near (admA := admA) (admB := admB) (remB := dispB ∪ depB)
-    coverA coverB (fun t ht hold v hv hn => intoRem (keptB t ht hold v hv hn))
-    (fun t ht hold v hv hn => intoRem (stepB t ht hold v hv hn))
+    depthNat laterNat near (admA := coreAdmittedSet config pq updatesA)
+    (admB := coreAdmittedSet config pq updatesB) (remB := dispB ∪ depB)
+    coverA coverB (fun t ht hl hold v hv hn => intoRem (keptB t ht hl hold v hv hn))
+    (fun t ht hl hold v hv hn => intoRem (stepB t ht hl hold v hv hn))
   have moved := PinPq.turnover_le_ledgers price joined lost left
   have split3 := PinPq.quorum_le_turnover price votersCore (quorumVoters_subset_pq pq counted)
   have turnoverEq : coreTurnoverAt price pulled pq =
@@ -622,6 +722,12 @@ The prices are those of the split, `pinPrice`.
 
 Repricing at the counted and pulled-up states' effective balances costs at most the named terms.
 
+The same terms also pay the ledger bridge, `pinLedgerBridge`, which is signed.
+
+It moves the two branches' core ledgers from the prices of their update inputs to `pinPrice`.
+
+The ledgers are those of any core updates of the branches, with their credits classified.
+
 It covers every pair of branches, including those that part before the target's epoch. -/
 def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
@@ -650,17 +756,25 @@ def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     ∀ voters : Finset ValidatorIndex,
     (∀ v ∈ voters, v ∈ J ∧ v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
       (slashedFlagAt counted v.toNat).getD false = false) →
-    3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
+    ∀ (updatesA updatesB : List (BeaconState preset fork))
+      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+    PinBranchUpdates config checks pq split pulled updatesA →
+    PinBranchUpdates config checks pq split counted updatesB →
+    PinCreditsClassified pq split pulled updatesA departedA slashedA →
+    PinCreditsClassified pq split counted updatesB departedB slashedB →
+    ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
         3 * stake (fun v => balanceAt pulled v.toNat) voters +
         2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
         stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
-        coreTurnoverAt (pinPrice split pulled fin) pulled pq ≤
-      2 * stake (fun v => balanceAt counted v.toNat)
+        coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
+      pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
+        (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
+    ((2 * stake (fun v => balanceAt counted v.toNat)
           (coreSetAt counted pq (getCurrentEpoch counted)) +
         stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
         3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
         3 * stake (pinPrice split pulled fin) voters +
-        pinTurnover pulled pq + (pinTerms config pulled anc fin).total
+        pinTurnover pulled pq + (pinTerms config pulled anc fin).total : ℕ) : ℤ)
 
 /-- From PQ, core stake was slashed near a state that an honest store reads by the limit.
 
