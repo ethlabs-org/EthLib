@@ -10,11 +10,11 @@ import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 The cursor is `nextWithdrawalIndex` with the data of `payloadExpectedWithdrawals`.
 
-At consensus-specs `pq-orbit-consolidations` d6491af02, only `process_withdrawals` writes them.
-
-It is a step of a block (gloas/beacon-chain.md:2120–2122).
+Only `process_withdrawals`, a step of a block, writes them (gloas/beacon-chain.md:2120–2122).
 
 The upgrades to Heze and PQ copy both (heze/fork.md:85, 105; pq/fork.md:558, 581).
+
+See these lines at d6491af02.
 
 So a slot keeps the cursor, with its epoch transition and every upgrade due at the slot it reaches.
 -/
