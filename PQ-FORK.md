@@ -7,6 +7,93 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The key premise of the draws failed at sync-period ends after the upgrade (pq-orbit-swarm task 317)
+
+**Status: integrator ruling on pq-orbit-swarm task 317, (a) and (b) taken; Claude Opus reading and GPT a5f9 cross-family review done, wording changes taken.**
+
+**Finding: from PQ, the `keys` arm of the draw premises failed at a reached sync-period end whose ready stages succeed and whose registry holds a validator with a key that the upgrade or a PQ deposit wrote, so the results that read it held only vacuously there.**
+An empty registry, or ready stages that fail, make the arm hold vacuously, and an arbitrary PQ state built by hand need not hold such keys.
+It is a premise that no such state can meet, not a consensus risk: the PQ epoch transition never reads these keys, so no actor gains anything.
+The finding is traced through the definitions and kernel-checked below; it is not reached on a run from genesis.
+
+From Altair, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Transition/Totality/CandidateDraws.lean`) asked that every validator's 48-byte key pass BLS `KeyValidate` at each sync-period end.
+A sync period is 256 epochs on mainnet, about 27 hours, and 8 epochs on minimal.
+From PQ the keys that the fork writes never pass that check:
+- the upgrade writes `requestPubkey key`, 12 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
+- a PQ deposit writes the same form (`depositRecordPubkey`, through `applyPendingDeposit`);
+- a first byte of `0x00` has no compression bit, so `G1.uncompress` rejects it (BLS signature draft, Appendix C.2, step 2).
+
+Only the upgrade and the creation of a validator write a key field, and the registry only grows.
+So on a run through the upgrade from a registry that is not empty, every validator holds such a key, and the arm fails at every sync-period end whose ready stages succeed.
+Its only readers are the branches of `processEpoch_exists_ok_of_run` before PQ (`Transition/Totality/RunStep.lean`), and PQ draws no sync committee (`processSyncCommitteeUpdates` takes `fork < .pq`).
+
+These results took the arm and held only vacuously there:
+- at a PQ state whose next epoch starts a sync period, whose ready stages succeed and whose registry holds such a key: `processEpoch_exists_ok_of_run` and `PqRunInputs.epochInputs` (`Totality/RunStep.lean`), which take `EpochDrawsEnd` of that state, and `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean`), which takes it at an epoch end;
+- on runs through the upgrade that reach such an end: `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain` and `processSlotsAcross_exists_ok_of_chain_pqMainnet` (`Totality/ChainRun.lean`), which take `DrawsEnd`;
+- through `DrawsEnd.of_candidates`, `HeldHeadAdvanceInputs.advance` and the PQ fast-confirmation headlines that take `heldAdvance`, for horizons with such an end after a held state.
+
+`advanceSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_mainnet` (`Totality/Run.lean`) and `processSlotsAcross_exists_ok_of_chain_mainnet` (`Totality/ChainRun.lean`) also take `DrawsEnd`.
+Their premise `EpochsBeforePq` keeps every epoch end of the run before PQ, so the arm never bound them.
+
+Kernel-checked against `work/fradamt/pq-ring` `687f94420`, in a scratch file outside the tree, with only `propext`, `Classical.choice` and `Quot.sound`:
+- `G1.keyValidatePoint (requestPubkey key).bytes = .error .invalidG1Point` for every `key`;
+- no key that `upgradePqKeys data v` or `depositRecordPubkey .pq pubkey` writes passes `G1.keyValidatePoint`;
+- a ready state that holds such a validator refutes the conclusion of the arm;
+- `drawAccepts Preset.mainnet .pq (Vector.replicate 32 1) 0 0 = .ok false` and `drawAccepts Preset.mainnet .pq (Vector.replicate 32 0) 0 0 = .ok true`, by `decide`: at one balance and one list of candidates, a draw accepts or rejects by its hash word.
+
+### (a) The `keys` arm holds only before PQ
+
+The arm now asks `.altair ≤ fork ∧ fork < .pq`, the guard of the `sync` arm beside it.
+It is a weaker premise, so each reader proves the same conclusion from less.
+
+```text
+EpochDrawsEnd.keys (Totality/RunHypotheses.lean):
+  old: .altair ≤ fork → (sync-period end) → ∀ ready, … → every key passes KeyValidate
+  new: .altair ≤ fork ∧ fork < .pq → (sync-period end) → ∀ ready, … → every key passes KeyValidate
+EpochDraws.keys (Totality/RunHypotheses.lean):
+  old: .altair ≤ fork → …, the same conclusion
+  new: .altair ≤ fork ∧ fork < .pq → …, the same conclusion
+EpochDrawsEndOfCandidates.keys (Totality/CandidateDraws.lean):
+  old: .altair ≤ fork → …, the same conclusion
+  new: .altair ≤ fork ∧ fork < .pq → …, the same conclusion
+```
+
+The statements of the readers do not change.
+The two branches of `processEpoch_exists_ok_of_run` (`RunStep.lean`) pass the guard they already hold, `fork < .pq`.
+`EpochDraws.drawsEnd` and `EpochDrawsEnd.of_candidates` copy the arm.
+The Phase 0 producer `runHypotheses_of_quiet` refutes the new guard by its first half.
+The upgrade arm of `DrawsEnd` and `UpgradeDrawsEnd` (pq-orbit-swarm task 308) do not change.
+
+### (b) The held-head advance assumes only the proposer and payload draws
+
+The `draws` field of `HeldHeadAdvanceInputs` cannot be derived from `floor`.
+The floor gives `CandidatesFillAtEnds`, and `DrawsEnd.of_candidates` needs the remainder as well (see [the split of the draw premise](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
+From PQ the remainder's live arms are the proposer and payload timeliness draws.
+Each search stops only at a counter of `2^64`, and a draw accepts a candidate of effective balance `b` when `MAX_EFFECTIVE_BALANCE_PQ · r ≤ b · 65535` for a 16-bit hash word `r` (`drawAccepts`).
+So whether a search ends is a fact about the hash of the draws, which the floor does not mention; the `drawAccepts` checks above show it.
+The field stays an assumption, narrowed to those two arms.
+
+`PqDrawsEndOfCandidates` (`FastConfirmation/HeldDrawsEnd.lean`, new) holds the two arms, `proposers` and `ptc`, with the same statements as in `EpochDrawsEndOfCandidates`.
+`PqDrawsEndAtEnds` asks them at each epoch end of a run of slots, where `DrawsEndOfCandidates` asks all of `EpochDrawsEndOfCandidates`.
+
+```text
+HeldHeadAdvanceInputs.draws (FastConfirmation/HeldHeadAdvance.lean):
+  old: ∀ state, HeldHonestState limit state → ∀ count, (within the horizon) →
+         DrawsEndOfCandidates config .bls ⟨fork, state⟩ count
+  new: ∀ state, HeldHonestState limit state → ∀ count, (within the horizon) →
+         PqDrawsEndAtEnds config .bls ⟨fork, state⟩ count
+```
+
+The new field asks less: it drops the arm before PQ, the key arm and the upgrade arm.
+`HeldHeadAdvanceInputs.advance` derives them, so its statement does not change.
+`EpochDrawsEndOfCandidates.of_pq` (new) refutes the arm before PQ and the key arm from `.pq ≤ fork`.
+No upgrade is due before the next fork, which the horizon precedes, so the upgrade arm says nothing.
+The readers of the structure (`shufflingSourcesAdvance`, `receiverCommitteeWindowsRead`, `nearWindowCounts` and the `heldAdvance` headlines) do not change.
+
+The other sites that assume the end of these draws ask more, so the field does not reuse them.
+`ProposersDrawEnd` (`Totality/ProposerLookahead.lean`) and `EpochDraws.proposersPq` and `ptcPq` ask it for any list, the empty one included, and without the bounds of the draw.
+The field keeps the predicates `ProposersDrawEndOfCandidates` and `PtcDrawsEndOfMembers` that `EpochDrawsEndOfCandidates` already reads.
+
 ## OPEN: the PQ fast-confirmation headline may confirm nothing in steady mainnet rows
 
 **This is a coverage gap, not a result.**
@@ -1509,7 +1596,7 @@ Those committees are cut from the attesting set that the transition just wrote, 
 At least `SLOTS_PER_EPOCH` candidates give every slot a member (`slotCommitteeMembers_ne_empty`), under `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `SLOTS_PER_EPOCH ≤ ORBIT_SIZE`.
 The threshold is 32 on mainnet and 8 on minimal.
 It is a sufficient condition for the lists to have entries, not a threshold for the draws to end.
-The draws still read the seeds, the effective balances and, at a sync committee period, the validity of the keys.
+The draws still read the seeds and the effective balances ([pq-orbit-swarm task 317](#b-the-held-head-advance-assumes-only-the-proposer-and-payload-draws)).
 
 **The floor is the PQ arm of the floor family, a liveness assumption on the registry.**
 `HeldCandidatesFloor (e := e) horizon limit` (`FastConfirmation/HistoricalStatements.lean`, new) sits beside `HeldRunStakeFloor` and `HeldTerminalStakeFloor`.
@@ -1543,7 +1630,7 @@ The `heldAdvance` headlines take this structure in place of `windowsRead` ([L3](
 | Field | What it says | How it is discharged |
 |---|---|---|
 | `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
-| `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: the draws end once their lists have entries |
+| `draws` | `PqDrawsEndAtEnds` from each held state up to the horizon: the proposer and payload draws end once their lists have entries | open: an assumption on the hash of the draws, which the floor cannot discharge ([pq-orbit-swarm task 317](#b-the-held-head-advance-assumes-only-the-proposer-and-payload-draws)) |
 | `anchorChain` | the anchor state keeps `ChainHolds` at an epoch whose chain reaches the horizon | open: an assumption on the anchor, like `room` |
 | `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
 | `charged` | on each such run, each block's orbit charge is within the step's orbit bound (`Run.PqBlocksCharged`) | open; `Run.pqBlocksCharged_of_floored` proves it on each run that meets its inputs, under `TotalActiveFloor` after each block ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)) |
@@ -1562,7 +1649,7 @@ At each block, the parent's witness and `epochsOpen` give the open supply inputs
 The other inputs of the chain law are derived, not assumed.
 `ChainConditions.advanceFacts` reads the nonempty vectors of roots and mixes, `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH` from `conditions.run` (`roots`, `apart`, `ring.seedRoom`).
 From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
-`DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
+`DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`; `EpochDrawsEndOfCandidates.of_pq` supplies the arms that `draws` no longer asks.
 
 #### Fields that stay named assumptions by design
 
