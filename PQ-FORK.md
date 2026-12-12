@@ -1349,7 +1349,7 @@ quorumReserve_le_pinReserve: statement unchanged, since max 1 (2 * d - 3) ≥ 1
 The split is at or after the finalized state, so branch A, to the call's state, crosses at most `d − 2`, and branch B, to the counted state one epoch later at most, crosses at most `d − 1`.
 That is 5 epoch ends at depth 4 and 1 at depth 2.
 These are maxima, reached when the split is at the finalized state's epoch and the counted state is one epoch after the call's; the actual counts are `epoch(pulled) − epoch(split)` and `epoch(counted) − epoch(split)`.
-`quorum_outside_lt_of_pin` reads the new allowance in its premise `drift` (old → new above) and through `pinReserve_of_pq`; the headline keeps its statement.
+`quorum_outside_lt_of_pin` reads the new allowance in its premise `drift` (old → new above) and through `pinReserve_of_pq`; the headline keeps its statement text, and its meaning changes through `pinReserve` and `PinBalanceDriftWithin`.
 
 **Whether one quorum reserve per epoch end suffices is open, pinned to pq-orbit-swarm task 324.**
 Per key, the drift less the call's turnover is `A·(EB_pulled − price) + B·(EB_counted − price)`; the prices cancel, apart from the cohort's uplift.
@@ -1390,8 +1390,16 @@ If it closes, the headline's premise `balance` becomes `bridgeFits`.
 
 **For pq-orbit-swarm task 320:** compute against `BridgeFits` as coded; whether the allowance suffices is open, and the definition may change after task 324.
 `BridgeFits` also moves the per-end reserves from the branches' states to the call's.
-In the steady-state rows below, the branches' five epoch ends equal the call's allowance at depth 4, so there `BridgeFits` holds only when the bridge plus six times the uplift is at most 0.
-If it does not fit, the fallback ruled on task 270 applies: an allowance term, by a later ruling.
+**Finding: `BridgeFits` fails in every steady-state row at every depth from 2 to 4 for a call before its epoch's last slot, even with a zero bridge and zero uplift.**
+`quorumReserve` grows with `nP`, the call's slot in its epoch plus one, through `debited` (`18·nP`) and `creditedP`.
+`Run.pinEndReserve` reads it at each epoch's last state (`nP = 32`), while `pinCallAllowance` reads it at the call's state; a call at an epoch's first slot has `nP = 1`.
+Per epoch end, `q(32) − q(1)` is 1,535.640 ETH (threshold), 1,534.511 (quiet), 1,540.095 (512 compounding), 1,536.468 (8,192 ETH orbits) and 1,550.755 (free seat).
+For a call at slot 0 the branches' ends exceed the allowance by `(2d − 3)` times that: in the quiet row 1,534.511, 4,603.533 and 7,672.554 ETH at depths 2, 3 and 4, and in the free-seat row 7,753.775 ETH at depth 4.
+In a steady state the two sides are equal only for a call at its epoch's last slot, the best case; there `BridgeFits` leaves the bridge and six times the uplift no room.
+The partials term pulls the same way when partials are queued, since the ends read `fin`'s queue and the call reads `anc`'s.
+Task 320 should vary the call's slot.
+Reading the call's allowance at a full epoch (`nP = SLOTS_PER_EPOCH`) would close this gap; that is a change of definition, left to a ruling (option posted on task 319), and it also bears on tasks 320 and 324.
+If the bridge does not fit, the fallback ruled on task 270 applies: an allowance term, by a later ruling.
 
 #### Mainnet: the slack of the new pin reserve
 
@@ -1425,7 +1433,8 @@ An integer model of `quorumReserve`, written apart from the code, gives these fi
 
 **The three rows of a 6,144 × 32 ETH core are non-confirming because of the core charge.**
 The core charge alone exceeds their margins, 78,643.2 ETH at 80% and 137,625.6 ETH at 90%, at every depth (`pinCoreCharge_mainnet_stress`).
-So route (b) costs no row that confirmed before; the threshold and free-seat rows keep slack at both depths and both shares.
+So route (b) costs no row that confirmed before in the slack of `pinReserve` against the margin; the threshold and free-seat rows keep slack at both depths and both shares.
+That is not coverage: with `BridgeFits` as the premise, a call before its epoch's last slot fails it in every row (the finding above).
 **Route (b) adds a second obstruction.**
 In the quiet row at depth 4 the new allowance alone, 93,688.399008160 ETH, exceeds the 80% margin of 78,643.2 ETH by 15,045.199008160 ETH, so a tighter core charge would not confirm that row at 80% until the allowance tightens too.
 In the row of 8,192 ETH orbits the allowance alone is 282,388 ETH at depth 4 and 56,478 ETH at depth 2.
