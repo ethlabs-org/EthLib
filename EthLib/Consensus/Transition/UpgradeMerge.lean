@@ -97,6 +97,17 @@ def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target 
   pre.setValidator source
     { sourceValidator with effectiveBalance := 0, exitEpoch := epoch, withdrawableEpoch := epoch }
 
+/-- The first maximum of `get_upgrade_max_effective_balance` (fork.md :151–157): the sweep
+threshold in Gwei, or the Heze maximum of the validator when the threshold is out of range. -/
+def upgradeThresholdMax (pre : BeaconState preset .hegota)
+    (registration : ValidatorPQRegistration) : Except AccessorError Gwei := do
+  let threshold ← liftArith
+    (mulChecked registration.sweepThreshold.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT)
+  if threshold < preset.MIN_ACTIVATION_BALANCE || threshold > preset.MAX_EFFECTIVE_BALANCE_PQ then
+    -- `heze.get_max_effective_balance`, by the credentials as Electra reads them.
+    return getMaxEffectiveBalance preset (← getValidator pre registration.validatorIndex)
+  return threshold
+
 /-- PQ `get_upgrade_max_effective_balance` (fork.md :143–163): the maximum effective balance for
 the validator of a registration.
 
@@ -106,15 +117,8 @@ It is raised to the balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ
 balance is more than one increment above it. -/
 def getUpgradeMaxEffectiveBalance (pre : BeaconState preset .hegota)
     (registration : ValidatorPQRegistration) : Except AccessorError Gwei := do
-  let index := registration.validatorIndex
-  let threshold ← liftArith
-    (mulChecked registration.sweepThreshold.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT)
-  let maxEffectiveBalance ←
-    if threshold < preset.MIN_ACTIVATION_BALANCE || threshold > preset.MAX_EFFECTIVE_BALANCE_PQ then
-      -- `heze.get_max_effective_balance`, by the credentials as Electra reads them.
-      pure (getMaxEffectiveBalance preset (← getValidator pre index))
-    else pure threshold
-  let balance ← getBalance pre index
+  let maxEffectiveBalance ← upgradeThresholdMax pre registration
+  let balance ← getBalance pre registration.validatorIndex
   if (← liftArith (addChecked maxEffectiveBalance preset.EFFECTIVE_BALANCE_INCREMENT)) < balance then
     -- `balance % EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment.
     if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
