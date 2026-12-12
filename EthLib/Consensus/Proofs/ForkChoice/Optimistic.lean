@@ -771,6 +771,42 @@ theorem LinkedBids.removeFullDescendants {gloas : .glamsterdam ≤ fork} {first 
   -- The dropped votes and payloads play no part in the links.
   · exact linked.removeBlocks
 
+/-- Each block that stays after a removal of descendants is a block of the store, unchanged. -/
+theorem blocks_of_removeDescendants {first : Root} {after : Store preset fork}
+    (removed : store.removeDescendants first = .ok after) {root : Root}
+    {block : BeaconBlock preset fork} (found : after.blocks[root]? = some block) :
+    store.blocks[root]? = some block := by
+  rcases removeDescendants_eq removed with ⟨-, rfl⟩ | ⟨roots, -, -, rfl⟩
+  · exact found
+  · exact blocks_of_removeBlocks found
+
+/-- A removal of descendants keeps the known parent of each block that stays.
+
+Each known parent must sit below its child. -/
+theorem parent_of_removeDescendants {first : Root} {after : Store preset fork}
+    (below : store.ParentsBelow) (removed : store.removeDescendants first = .ok after)
+    {root : Root} {block parent : BeaconBlock preset fork}
+    (found : after.blocks[root]? = some block)
+    (parentFound : store.blocks[block.parentRoot]? = some parent) :
+    after.blocks[block.parentRoot]? = some parent := by
+  rcases removeDescendants_eq removed with ⟨-, rfl⟩ | ⟨roots, -, members, rfl⟩
+  · exact parentFound
+  have known := blocks_of_removeBlocks found
+  rw [removeBlocks_blocks] at found ⊢
+  have stays : root ∉ roots := fun member => by
+    simp only [List.contains_eq_mem, member, decide_true, ↓reduceIte, reduceCtorEq] at found
+  -- A dropped parent would drop the block too, since the block descends from it.
+  have parentStays : block.parentRoot ∉ roots := fun member =>
+    stays (mem_of_parentRoot_mem below members known member)
+  simp only [List.contains_eq_mem, parentStays, decide_false, Bool.false_eq_true, ↓reduceIte,
+    parentFound]
+
+/-- A removal of descendants keeps each known parent below its child. -/
+theorem ParentsBelow.removeDescendants {first : Root} {after : Store preset fork}
+    (below : store.ParentsBelow) (removed : store.removeDescendants first = .ok after) :
+    after.ParentsBelow :=
+  below.mono fun _ _ found => blocks_of_removeDescendants removed found
+
 /-- From Gloas, each block that stays after the removal on a payload is a block of the store.
 
 The block itself is unchanged. -/
