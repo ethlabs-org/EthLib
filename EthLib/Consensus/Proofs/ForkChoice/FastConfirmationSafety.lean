@@ -414,8 +414,7 @@ The pin of each call's justification follows within depth 4 from three more assu
 
 They are the core laws of each branch since the split, and the balance drift of the pin.
 
-Each near receiver's committee window reads, and the caller's sources advance through it, by the
-held-head advance.
+The held-head advance gives each near receiver's window read and the caller's advance through it.
 -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
