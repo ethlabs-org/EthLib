@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary` (new, `Consensus/Proofs/HonestRunSlotSteps.lean`) gives the slot step from the last state of an honest run that starts at a fork from Fulu on, with a condition on the exits in place of the two hypotheses on the signers (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It assumes `NoExitAtBoundary` in the state before each slot step of the run that ends an epoch, and in the last state if the next slot ends an epoch.
+  It keeps every other hypothesis of `Run.Honest.advanceSlotAcross_exists_ok`.
+  A real chain fails `NoExitAtBoundary` in the exit epoch of an unslashed validator that was active in the epoch before, and no theorem shows the condition along a run.
+  `Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary` (new, same file) states it on mainnet, with the hypotheses of `Run.Honest.advanceSlotAcross_exists_ok_mainnet` other than the two on the signers.
+  `NoExitAtBoundary.signersWithinActive_of_processSlot` (new, `Consensus/Proofs/Transition/Totality/SignersBeforeAltair.lean`) gives the bound on the signers after the caching of a slot, from the condition on the exits and well formed pending attestations in the state before it.
+  The proof of `Run.signersAtEnds_of_noExitAtBoundary` (`Consensus/Proofs/Transition/Totality/ChainRun.lean`) reads `NoExitAtBoundary.signersWithinActive_of_processSlot`.
+  No existing statement changes.
+
 - In Lean, `DirectSafety.CheckSite.syncAggregateCall_message` (new, `Consensus/Proofs/DirectSafety/Signatures.lean`) shows that the message of the sync aggregate call of a block of a run is the signing root of the parent root that the block names, as bytes ([#6099](https://github.com/ethereum/EthLib/pull/6099), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The domain of that signing root has the type `DOMAIN_SYNC_COMMITTEE`, the genesis validators root of the run and the fork version that the state before the block reads at the epoch of the slot before the block.
   It assumes that the first state of the run, if it is after the slot of its latest block header, records the root of that header at the slot before its own.

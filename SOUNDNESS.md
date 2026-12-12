@@ -7452,7 +7452,8 @@ The other conditions are not derived from bounds at `x`.
 The slot step of each state stays an assumption.
 `advanceSlotAcross_exists_ok_of_run` (`Consensus/Proofs/Transition/Totality/ChainRun.lean`) reduces it, for any run, to the hypotheses of the totality lemmas on that run, which the paragraph on `ChainHolds.of_run` lists.
 `Run.Honest.advanceSlotAcross_exists_ok` (`Consensus/Proofs/HonestRunSlotSteps.lean`) discharges the two hypotheses on the blocks, and the epoch limit before Altair, for the honest block of the model, when the run starts at a fork from Fulu on.
-No theorem shows the other hypotheses along an honest run, and no theorem of plausible liveness reads either theorem.
+`Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary` (`Consensus/Proofs/HonestRunSlotSteps.lean`) also reduces the two hypotheses on the signers to a condition on the exits, which stays an assumption.
+No theorem shows the other hypotheses along an honest run, and no theorem of plausible liveness reads any of these three theorems.
 The proposal conditions are expected to hold on bounded states.
 With two slots or more in an epoch, the last slot of each tested epoch must have an honest proposer.
 Satisfiability was checked by argument, not by a Lean witness, since a concrete beacon state would be a kernel known-answer computation.
@@ -11596,9 +11597,14 @@ The epoch limit before Altair needs no hypothesis from Fulu.
 `chainConditions_mainnet` and `blockStep_covers_mainnet` (`Proofs/Transition/Totality/ChainRun.lean`) give the conditions of the chain and the cover there, and the mainnet preset and configuration meet the two delays and the increment.
 The mainnet form keeps as assumptions the facts of a chain at a first state from Fulu, the room for a block there, the signers, the draws, the sized state from Gloas, and the next slot within the 6500 epochs.
 The room holds when no block is counted, as above.
+`Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary` (`Consensus/Proofs/HonestRunSlotSteps.lean`) takes `NoExitAtBoundary` in place of the two hypotheses on the signers.
+It assumes `NoExitAtBoundary` at the state before each slot step of the `Run` that ends an epoch, and at the last state if the next slot ends an epoch.
+It reads `Run.signersAtEnds_of_noExitAtBoundary`, whose two other premises hold from Fulu: every state from Altair has well formed pending attestations, and the inclusion delay is assumed only before Altair.
+`Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary` (`Consensus/Proofs/HonestRunSlotSteps.lean`) is the mainnet form, with the assumptions of `Run.Honest.advanceSlotAcross_exists_ok_mainnet` other than the two on the signers.
+`NoExitAtBoundary` stays an assumption in both, for the reasons that the paragraph on `ChainHolds.of_run` gives.
 No theorem gives the facts of a chain at a state from Fulu, nor the signers or the draws along an honest `Run`: the witnesses of the facts of a run are at states before Altair or at the Altair fork epoch, and no witness covers a run across the Electra fork epoch.
 Before Fulu no theorem gives the slot step of an honest `Run`: a caller applies `advanceSlotAcross_exists_ok_of_run` to `Run.Honest.blocksBounded`, with what the blocks spend within the allowance as a further assumption.
-No theorem of plausible liveness reads `Run.Honest.advanceSlotAcross_exists_ok` or its mainnet form.
+No theorem of plausible liveness reads `Run.Honest.advanceSlotAcross_exists_ok`, `Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary` or their mainnet forms.
 
 The root of a voluntary exit request (`voluntaryExitDomain_of_requestSigningRoot`) holds for the fork info of the state under one hypothesis (`exitForkVersion_ofState`).
 The fork epoch of the state must be at least `DENEB_FORK_EPOCH` exactly when the state is from Deneb on, since the signer can tell a fork info from Deneb only by that epoch.

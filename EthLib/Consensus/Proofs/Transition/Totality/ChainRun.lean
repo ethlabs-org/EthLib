@@ -214,9 +214,7 @@ theorem Run.signersAtEnds_of_noExitAtBoundary {first last : ForkedBeaconState pr
       · obtain ⟨pre, -, -⟩ := run.contains_split (.slot ok) member
         exact pendingWellFormed_of_chainSteps (delay (Nat.lt_of_not_le altair)) pre.chainSteps
           wellFormed
-    -- The caching of the slot keeps the registry, the slot and the pending attestations.
-    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    exact (noExit ok member ends).signersWithinActive_of_pendingWellFormed formed
+    exact (noExit ok member ends).signersWithinActive_of_processSlot formed cachedOk
   | block engine signed due ok => trivial
 
 /-- A run keeps the facts of a chain, with its blocks counted.
