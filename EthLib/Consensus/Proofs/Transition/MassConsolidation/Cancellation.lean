@@ -19,7 +19,7 @@ Every entry of another owner stays, including each consolidation entry that name
 
 So a consolidation entry goes stale when its target writes other data, exits or is slashed.
 
-Nothing marks it, and the target can restore the match by writing the same data and threshold again.
+Nothing marks it. An admitted self-write of the same data and threshold by the target restores it.
 -/
 
 @[expose] public section
@@ -35,7 +35,11 @@ def cancel (entries : Array ValidatorPQRegistration) (index : ValidatorIndex) :
 
 /-- Whether a self-registration of the entry's target has the entry's data and threshold.
 
-This is the match that the consolidation guard and the upgrade's merge read. -/
+This is the Heze consolidation guard for a source other than its target and no pending blocker.
+
+It is not the PQ merge test, which also drops a self-entry whose key is a legacy key.
+
+With repeated self-entries, the merge also takes the last eligible one. -/
 def matched (entries : Array ValidatorPQRegistration) (r : ValidatorPQRegistration) : Bool :=
   entries.any fun s => s.validatorIndex == r.targetIndex && s.targetIndex == r.targetIndex &&
     s.pqData == r.pqData && s.sweepThreshold == r.sweepThreshold
@@ -148,7 +152,11 @@ theorem step_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.ta
   simp only [step, admitted, ↓reduceIte]
   exact store_restore member apart slot
 
-/-- A stale entry is not stale for good: other data, then the old tuple, makes it match again. -/
+/-- Two stored writes by the target, other data and then the old tuple, make the entry match again.
+
+These are writes of `store`, not accepted requests: `step_restore` needs the second one admitted.
+
+The target's request can fail, since another self-owner may hold its old key, or it may exit. -/
 theorem stale_then_restore (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
     (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
     {pqData : Vector UInt8 72} {threshold : UInt16} {slot later : Slot}
@@ -184,24 +192,35 @@ theorem removeValidatorPqRegistration_registrations :
   have pq : ¬.pq ≤ fork := fun h => absurd heze.2 (Nat.not_lt_of_le h)
   simp only [pq, ↓reduceIte, cancel]
 
-/-- Before PQ, an exit cancels the validator's entry, or changes nothing if it already exits. -/
+/-- Before PQ, an exit cancels the validator's entry exactly when it has not started to exit.
+
+A validator that already exits keeps every entry, as `initiate_validator_exit` returns early. -/
 theorem initiateValidatorExit_registrations
     (computed : initiateValidatorExit config state index = .ok after) :
-    (after.validatorPqRegistrations heze).data = (state.validatorPqRegistrations heze).data ∨
+    ∃ v, state.validators.data[index.toNat]? = some v ∧
       (after.validatorPqRegistrations heze).data =
-        cancel (state.validatorPqRegistrations heze).data index := by
-  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
-  · exact .inl rfl
+        if v.exitEpoch = FAR_FUTURE_EPOCH then
+          cancel (state.validatorPqRegistrations heze).data index
+        else (state.validatorPqRegistrations heze).data := by
+  obtain ⟨v, found, ⟨exiting, rfl⟩ | ⟨live, queued, _, _, queue, _, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · exact ⟨v, getValidator_eq_ok_iff.mp found, by simp [exiting]⟩
   obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
   obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact .inr removeValidatorPqRegistration_registrations
+  exact ⟨v, getValidator_eq_ok_iff.mp found, by
+    simp only [live, ↓reduceIte]
+    exact removeValidatorPqRegistration_registrations⟩
 
-/-- Before PQ, slashing cancels exactly as its exit does; its other writes keep the entries. -/
+/-- Before PQ, slashing cancels exactly as its exit does; its other writes keep the entries.
+
+So it cancels the validator's entry exactly when the validator had not started to exit. -/
 theorem slashValidator_registrations {whistleblower : Option ValidatorIndex}
     (ok : slashValidator config state index whistleblower = .ok after) :
-    (after.validatorPqRegistrations heze).data = (state.validatorPqRegistrations heze).data ∨
+    ∃ v, state.validators.data[index.toNat]? = some v ∧
       (after.validatorPqRegistrations heze).data =
-        cancel (state.validatorPqRegistrations heze).data index := by
+        if v.exitEpoch = FAR_FUTURE_EPOCH then
+          cancel (state.validatorPqRegistrations heze).data index
+        else (state.validatorPqRegistrations heze).data := by
   obtain ⟨run, rfl⟩ := slashValidator_ok ok
   have exited := initiateValidatorExit_registrations (heze := heze) run.exitedOk
   have write := run.markedOk
