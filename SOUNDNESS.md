@@ -6810,7 +6810,8 @@ An anchor whose block names a zero bid meets the second only if its state names 
 `Store.LinkedBids.onBlock` and `Store.StatesKeepBidHashes.onBlock` (`ForkChoice/Reachable.lean`) are the block steps that these proofs and `Reachable` share.
 The removal keeps the hashes of the bids (`Store.StatesKeepBidHashes.removeFullDescendants`) and keeps the store linked (`Store.Linked.removeFullDescendants`, `ForkChoice/Optimistic.lean`).
 Before Gloas, `AncestorClosed.onInvalidatedPayload_removeDescendants` shows that two successful removals keep three properties of the fork choice store: ancestor closure in the optimistic store, each known parent below its child, and knowing each optimistic root.
-They are the premises of `onInvalidatedPayload_removeDescendants_of_closed`, apart from the two success equations, which the next invalidation takes again.
+Closure and the known roots are the premises of `onInvalidatedPayload_removeDescendants_of_closed`, apart from the two success equations, which the next invalidation takes again.
+Parents below their children is what keeps closure through the fork choice removal.
 From the three properties the optimistic removal succeeds for any root, at every fork (`AncestorClosed.onInvalidatedPayload_ok`).
 The fork choice removal has a separate sufficient condition, `Store.removeDescendants_ok`: parents below their children, and each block with an unknown parent at or below every known block.
 The carry theorem does not establish that second condition.
