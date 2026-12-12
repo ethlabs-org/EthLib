@@ -40,6 +40,8 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "Each pending builder payment is kept, cleared, or cleared and appended once" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the Withdrawals leaf: a moved source exits below `FAR_FUTURE_EPOCH`, so no queued partial withdrawal pays it; the upgrade keeps each validator's credential address; and each visit of the validator sweep pays exactly `sweepPayment` at the visited validator's own address: the whole balance left when fully withdrawable, and otherwise the part above the cap only once the effective balance equals it, with a full payload the only early stop.
   All its statements are new; `PQ-FORK.md` "A moved source takes no queued partial, and a sweep visit pays its own address" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the CursorBlock leaf: from Gloas, a successful block keeps `nextWithdrawalIndex` and `payloadExpectedWithdrawals` from the state before it to its headed state, and from its withdrawn state to the state after it; no statement describes the withdrawal step itself.
+  All its statements are new; `PQ-FORK.md` "A block moves the withdrawal cursor only in its withdrawal step" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)

@@ -649,6 +649,22 @@ Reversibility: the source's queued instruction is not transferred and the droppe
 The usability difference is that an owner can now cause the lapse by a voluntary action, which Electra rules out; the fork note states it.
 The full sweep pays later credits to the source's own address, as it pays any withdrawable validator in Heze: the destination matches that baseline, and the timing is the sweep's.
 
+## A block moves the withdrawal cursor only in its withdrawal step (mass consolidation: CursorBlock)
+
+`MassConsolidation/CursorBlock.lean` (namespace `MassConsolidation.Ranked`) proves that, from Gloas, a successful `processBlock` keeps the withdrawal cursor outside its withdrawal step, at consensus-specs `pq-orbit-consolidations` d6491af02 (`process_block`, gloas/beacon-chain.md:1795–1812, heze/beacon-chain.md:468–479 and pq/beacon-chain.md:2112–2121).
+The cursor is the pair `nextWithdrawalIndex` and `payloadExpectedWithdrawals`.
+The states are those of `processBlock_gloas_steps`: the parented, headed and withdrawn states.
+No statement here describes the withdrawal step itself, which can move both fields.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `processBlock_cursorHead` | none → from Gloas, the parent payload and the header keep both fields of the state before the block, whole | Proved for an empty parent, which changes nothing, and for a full parent: its payment and the five common request lists. After them Gloas has no extra requests, Heze processes the validator and builder PQ registrations, and PQ replaces those with the validator and builder preregistrations and the voluntary exit requests. Then the parent writes its availability bit and block hash. The header writes only the latest block header |
+| `processBlock_cursorTail` | none → from Gloas, for the states that the parent payload, the header and the withdrawals give, the state after the block has both fields of the withdrawn state, whole | Proved: each step is a function of its input, and from Gloas no payload reaches the withdrawals, so these are the states of the block. The bid writes the payments and the latest bid, and the RANDAO reveal writes a mix. Before Heze the vote on the deposit contract writes the votes and the data. The operations, at every fork, and before PQ the sync aggregate, write through the registry mutators or their own fields |
+| `processBlock_cursorBlock` | none → from Gloas, a successful block has parented, headed and withdrawn states, given by `processBlock_gloas_steps`, with `nextWithdrawalIndex` and `payloadExpectedWithdrawals.data` the same from the state before the block to the headed state, and from the withdrawn state to the state after the block | Proved from the two theorems above |
+
+No finding.
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).

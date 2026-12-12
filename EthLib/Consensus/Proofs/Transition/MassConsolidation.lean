@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.BuilderQueue
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Cancellation
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Caps
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Carry
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.CursorBlock
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.CursorSlots
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Deposits
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
