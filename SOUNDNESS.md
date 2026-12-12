@@ -6666,9 +6666,11 @@ They rest on `removeDescendants_ok` and `removeFullDescendants_ok` respectively,
 `onInvalidatedPayload_ok` shows that the optimistic removal succeeds, at every fork, under two conditions.
 Each optimistic root names a known block, and each known parent sits at a lower slot than its child.
 `onInvalidatedPayload_ok_of_reachable` takes the second from a reachable store of the fork choice.
-`AncestorClosed.onInvalidatedPayload_ok` is its sibling with a condition on the fork choice store only: that store is ancestor closed in the optimistic store, has each known parent below its child, and knows each optimistic root.
-The payload chain of an optimistic root then walks only blocks of the fork choice store, so the blocks that it dropped need no condition.
 The optimistic store must hold exactly its blocks, and its anchor must meet the same two conditions.
+`AncestorClosed.onInvalidatedPayload_ok` is a sibling that needs no equal blocks: the fork choice store is ancestor closed in the optimistic store, has each known parent below its child, and knows each optimistic root.
+Only the condition that parents sit below their children is restricted to blocks of the fork choice store.
+Agreement on blocks, ancestor closure and the known roots still relate the two stores.
+The walk reads the optimistic store, and ancestor closure lets it use the order of the fork choice store.
 `onValidPayload_known` and `onInvalidatedPayload_known` show that both updates of the optimistic store keep the first.
 The Heze `onValidatedPayload` keeps it too: by `OptimisticStore.onValidatedPayload_ok` it applies `onValidPayload`.
 All three keep the blocks, by their `_spec` theorems, so they keep the second condition.
@@ -6728,7 +6730,8 @@ The root joins them at the optimistic import of the payload, a separate step at 
 The envelope that carries the payload is that step together with a step of the fork choice store to one with the same blocks and states.
 `OptimisticStore.Interleaved` covers only the histories that these steps build, not every trace of events that the specification allows.
 Its invalid payload step takes both removals as successful.
-`OptimisticStore.Interleaved.removals_ok` shows that after any steps both removals succeed, for any root given as the first invalid block, so the step needs no premise beyond its first invalid block.
+`OptimisticStore.Interleaved.removals_ok` shows that after any steps both removals succeed, for any root given as the first invalid block.
+So, given an `Interleaved` history and both anchor conditions, a caller can derive the two success equations that the step takes, for any root it supplies.
 It assumes that the anchor block sits at or before the slot of the anchor state, and that the anchor state names hashes of the bid of the anchor block.
 The second assumption keeps each optimistic root known to the fork choice store through a removal, which the optimistic removal reads.
 An import also asks that the root of the new block differ from the parent root of the anchor.

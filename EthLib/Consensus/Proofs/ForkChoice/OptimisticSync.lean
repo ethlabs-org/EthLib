@@ -1372,9 +1372,9 @@ theorem AncestorClosed.unknown {forkChoice : Store preset fork}
 variable {store} in
 /-- The removal for an invalid payload succeeds, at every fork, on an ancestor-closed store.
 
-The payload chain of an optimistic root walks only blocks of the fork choice store.
+Only the order of parents below children is restricted to blocks of the fork choice store.
 
-So the theorem takes no condition on the blocks that the fork choice store dropped. -/
+Agreement on blocks, ancestor closure and the known roots still relate the two stores. -/
 theorem AncestorClosed.onInvalidatedPayload_ok {forkChoice : Store preset fork}
     -- The fork choice store is ancestor closed in the optimistic store.
     (closed : store.AncestorClosed forkChoice)

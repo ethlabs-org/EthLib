@@ -320,7 +320,9 @@ theorem Interleaved.onInvalidatedPayload_removeFullDescendants
 
 /-- From Gloas, after any steps, both removals for an invalid payload succeed.
 
-The root given as the first invalid block may be any root, known or not. -/
+The root given as the first invalid block may be any root, known or not.
+
+So a caller can derive the two success equations that the invalid payload step takes. -/
 theorem Interleaved.removals_ok {optimistic : OptimisticStore preset fork}
     {store : Store preset fork}
     (interleaved : Interleaved config anchorState anchorBlock gloas optimistic store)

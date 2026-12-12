@@ -89,12 +89,13 @@ Not yet released.
 - In Lean, `OptimisticStore.Interleaved.removals_ok` (new, `Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) shows, from Gloas, that after any steps of `OptimisticStore.Interleaved` both removals for an invalid payload succeed, for any root given as the first invalid block ([#6186](https://github.com/ethereum/EthLib/pull/6186), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   It assumes that the anchor block sits at or before the slot of the anchor state.
   It assumes that the anchor state names hashes of the bid of the anchor block.
-  So the invalid payload step of `OptimisticStore.Interleaved` needs no premise beyond its first invalid block.
+  So, given such a history and both anchor conditions, a caller can derive the two success equations that the invalid payload step takes, for any root it supplies.
   `Store.removeFullDescendants_ok` (new, `Consensus/Proofs/ForkChoice/Optimistic.lean`) shows that, from Gloas, the removal in the fork choice store succeeds when each known parent sits below its child and each known block whose parent is unknown sits at or below every known block.
   `Store.Reachable.removeFullDescendants_ok` (new, same file) shows, from Gloas, that the removal succeeds on a reachable store whose anchor block sits at or before the slot of its anchor state and whose anchor's parent root names no known block.
   The proof of `Store.removeDescendants_ok` now reads a private step that it shares with `Store.removeFullDescendants_ok`.
   `OptimisticStore.AncestorClosed.onInvalidatedPayload_ok` (new, `Consensus/Proofs/ForkChoice/OptimisticSync.lean`) shows, at every fork, that the optimistic removal succeeds when the fork choice store is ancestor closed in the optimistic store, each of its known parents sits below its child, and it knows each optimistic root.
-  It takes no condition on the blocks that the fork choice store dropped.
+  Only the condition that parents sit below their children is restricted to blocks of the fork choice store.
+  Agreement on blocks, ancestor closure and the known roots still relate the two stores.
   The proofs of `OptimisticStore.onInvalidatedPayload_ok` and `OptimisticStore.payloadChain_exists` now read private steps that they share with it.
 
 - In Lean, `processAttestation_onChainAggregate_of_gossip` (new, `Consensus/Proofs/OnChainAggregate.lean`) shows, from Electra and within one fork, that the attestation step with the BLS checks accepts the on-chain aggregate of network aggregates that gossip accepted ([#6154](https://github.com/ethereum/EthLib/pull/6154), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
