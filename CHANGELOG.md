@@ -9,6 +9,21 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, along a chain at every fork, the number of validators grows by bounded amounts, and from Gloas the anchor's registry room follows from a room at the Phase 0 genesis state ([#6192](https://github.com/ethereum/EthLib/pull/6192), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `validators_le_of_chainSteps` (new, `Consensus/Proofs/Transition/ValidatorRoom.lean`) bounds that growth by `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch and `MAX_DEPOSITS` for each slot after the first state's latest block.
+  `processUpgrades_validators_size` (new, `Consensus/Proofs/Transition/ForkBoundary.lean`) shows that the upgrades due at a slot keep the number of validators; it replaces a private copy in `Consensus/Proofs/DirectSafety/IntervalBounds.lean`.
+  `le_of_chainSteps_of_headerCharge` (new, `Consensus/Proofs/Transition/RootLinks.lean`) bounds a measure along a chain whose steps each charge for the rise of the slot of the latest block header.
+  A step may also raise the measure by the rise of an allowance, and the bound adds that rise from the first state to the last.
+  `validators_le_of_chainSteps` and the proof of `registries_le_of_chainSteps` read it.
+  `headerSlot_of_advanceSlotAcross` moves from `Consensus/Proofs/PlausibleLivenessSteps.lean` to `Consensus/Proofs/Transition/RootLinks.lean`, and `headerSlot_of_applySignedBlock` (now public, same file) takes any validation flag.
+  `GenesisRegistryRoom` (new definition, `Consensus/Proofs/ForkChoice/BlockRuns.lean`) states that the validators of a state fit in `VALIDATOR_REGISTRY_LIMIT` with `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch up to a horizon and `MAX_DEPOSITS` for each slot through the horizon's epoch.
+  `anchorRegistryRoom_of_run` (new, same file) derives the anchor's registry room from that room of the first state of a run to the anchor, for an anchor whose epoch is at most the horizon.
+  `genesisRegistryRoom_mainnet_iff` and `genesisRegistryRoom_mainnet` (new, same file) state that room on mainnet: a registry of at most `2^20` validators leaves room for every horizon up to 2082406399 epochs.
+  `Execution.finalized_ancestor_of_heads_or_apriori_of_genesisRoom` and `Execution.observedRestart_covers_or_apriori_of_genesisRoom` (new, `Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean`) take, from Gloas, that room of the Phase 0 genesis state through the horizon in place of the anchor's room.
+  `Execution.anchor_epoch_le_horizon` (new, same file) bounds the anchor's epoch by the horizon for them, from an honest store at an event by the time limit.
+  `Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom` (new, `Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) takes that room, from Gloas, through the epoch after the horizon, and that the anchor's epoch is at most the epoch after the horizon.
+  No existing statement changes.
+
 - In Lean, the errors of SELFDESTRUCT come in a fixed order, for every gas meter ([#6188](https://github.com/ethereum/EthLib/pull/6188)).
   `Execution/Proofs/Evm/Instructions/SelfDestruct.lean`: `selfdestructStep_eq_error_of_isStatic` (new) gives the error of a static frame from Glamsterdam, before any pop, and `selfdestructStep_eq_error_of_stack_eq_nil` (new) the stack underflow of an empty stack after that check.
   `selfdestructStep_eq_error_of_gasLeft_lt` (new) shows that from Glamsterdam a frame with less gas left than the price for a beneficiary with an account runs out of gas before the read of the beneficiary.

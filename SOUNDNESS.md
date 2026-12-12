@@ -5872,10 +5872,11 @@ It writes the BLS checks and the anchor epoch `anchor.justifiedCheckpoint.epoch`
 The invariant at earlier calls and the start facts of each call are derived, not assumed.
 The obligations of later calls are not read, so a caller may end the run at the call.
 
-Besides the shared run premises listed above, five premises of this endpoint lack a proof on some fork it covers.
+Besides the shared run premises listed above, five premises of this endpoint lack an unconditional proof on some fork it covers.
+The genesis-room corollary discharges `room` under the conditions below.
 No theorem derives `CallObligations`.
-From Gloas no theorem derives `room` or `supply`.
-From Gloas the registry has no limit in its type, so no premise or theorem bounds the anchor's registry, and `room` stays an assumption on the anchor.
+From Gloas no theorem derives `supply`.
+From Gloas the registry has no limit in its type, so the endpoint takes `room` as an assumption on the anchor.
 No rule caps the stake of a state, so `supply` stays an assumption on the run, as `CheckpointStakeCeiling` does; it also reads known equivocators that are not active, which that ceiling does not count.
 `weights` is a configuration fact, which `Config.headWeightsFit_mainnet` and `Config.headWeightsFit_minimal` prove.
 Before Altair the walk assumes `JustifiedPinned`.
@@ -5893,6 +5894,26 @@ Both facts read a positive least inclusion delay, as on mainnet and minimal, so 
 A genesis state built from deposits is within the bands of hysteresis (`Genesis.hysteresis`), so a call in the genesis epoch also has a boundary state.
 The reserve is loose before Altair: a Phase 0 block pays no proposer for its attestations, yet `proposerCredit` still counts the recent base rewards, and the block proposers of an epoch are likely among its includers.
 So it may overstate the drift before Altair; whether it fits the confirmation margin is open at every fork.
+
+From Gloas, a room at genesis and a bound on the anchor's epoch can replace `room`.
+`Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) takes instead, from Gloas, `GenesisRegistryRoom` of the genesis state through the epoch after the horizon.
+It also takes, from Gloas, `anchorInHorizon`, that the anchor's epoch is at most the epoch after the horizon.
+Its premises place no honest event at or before the limit, so it cannot derive that bound from the stores, as the a priori endpoints below do.
+`anchorRegistryRoom_of_run` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) carries the room along the run from genesis to the anchor.
+That genesis is the Phase 0 genesis state of deposits, the only genesis EthLib models, so the room covers a Gloas anchor reached by a run from it.
+A chain launched at a later fork, such as one with a Gloas genesis state, is not covered, nor is an anchor that no run from a Phase 0 genesis state reaches.
+Along a chain at every fork, the number of validators grows by at most `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch and `MAX_DEPOSITS` for each slot after the first state's latest block (`validators_le_of_chainSteps`, `Consensus/Proofs/Transition/ValidatorRoom.lean`).
+The bound counts validators, not pending deposits: from Gloas a payload's deposit requests have no limit in their type, so only the validators they create are counted.
+On mainnet the room of genesis reads `v + 528 H + 512 <= 2^40` for `v` validators at genesis and a horizon of `H` epochs (`genesisRegistryRoom_mainnet_iff`).
+A genesis registry of at most `2^20` validators leaves room for every horizon up to 2082406399 epochs, about 25,000 years at 12-second slots (`genesisRegistryRoom_mainnet`).
+For the call endpoint, whose room runs through the epoch after the horizon, that horizon is 2082406398 epochs.
+`Config.mainnet` sets the Gloas fork epoch to `FAR_FUTURE_EPOCH`, so these premises matter only under a configuration that schedules Gloas.
+`anchorRegistryRoom_of_run` works from any first state of a run, not only a deposited genesis.
+A caller with a run to the same anchor, at least one slot per epoch, the bound on the anchor's epoch and the matching room at the first state can supply `room` to any theorem that takes it.
+Some theorems that take `room` have no such run in their own statements, such as `registryWithinLimit_of_anchorRoom`, `Run.registryWithinLimit_of_room`, `Store.ForwardReachable.registriesWithinLimit_of_room`, `Execution.heldState_registry_small`, `Execution.honestRegistries_of_room` and `Execution.isAncestor_getHead_of_duty_epoch`.
+They can still take a `room` that a caller derives this way.
+`registryWithinLimit_of_anchorRoom` relates the state to the anchor by a size inequality and takes no run.
+It also requires the state's epoch bound and the anchor's room.
 
 `ConfirmedCalls.segmentMembers_cover` in `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCalls.lean` covers a one-confirmed segment that the call need not store, as long as its base is recent.
 The segment is the blocks of the call's head chain above a base block `a`, up to a block `b`, and each passes the call's one-confirmation test with the call's balance source.
@@ -5984,7 +6005,7 @@ Neither theorem shows that the evidence is one third of slashable stake, and nei
 At every fork, `Execution.finalized_ancestor_of_heads_or_apriori` and `Execution.observedRestart_covers_or_apriori` in `Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean` end instead in a collision or `AnchorAprioriEvidence`.
 They add `CapOrder` and `MaxEffectiveBalancesAligned`.
 From Gloas they also take the anchor's registry room through the horizon (`AnchorRegistryRoom`) and `VALIDATOR_REGISTRY_LIMIT <= 2^40`, which mainnet and minimal meet.
-From Gloas the registry has no limit in its type, so no theorem derives the room; with it, each held state has at most `2^40` keys (`Execution.heldState_registry_small`), as the a priori bound with the churns of Gloas needs.
+From Gloas the registry has no limit in its type, so the room is an assumption on the anchor; with it, each held state has at most `2^40` keys (`Execution.heldState_registry_small`), as the a priori bound with the churns of Gloas needs.
 The first also adds two slots per epoch; the second states its `1 < SLOTS_PER_EPOCH` as `2 <= SLOTS_PER_EPOCH.toNat`.
 That form reads `U <= 3 * A + 2 * drift anchor (max horizon (anchorEpoch - 1))` at the anchor, with its limits stated below.
 The drift term stays explicit by decision on [#2059](https://github.com/ethereum/EthLib/issues/2059).
@@ -5993,6 +6014,9 @@ The mainnet partition of the weak subjectivity section finalizes conflicting che
 These theorems assume synchrony among the honest stores, so that example does not refute them; it shows that churn bounds alone do not give one third.
 With empty runs, `AnchorAprioriEvidence` itself has no accountable key, so its drift-free form fails whenever `U > 0`.
 The fact-form core has no evidence alternative and no fork-boundary hypothesis.
+
+From Gloas, `Execution.finalized_ancestor_of_heads_or_apriori_of_genesisRoom` and `Execution.observedRestart_covers_or_apriori_of_genesisRoom` (`Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean`) take instead `GenesisRegistryRoom` of the Phase 0 genesis state through the horizon, as the second form of the call endpoint does.
+They need no premise on the anchor's epoch: `Execution.anchor_epoch_le_horizon` (same file) bounds it by the horizon, from an honest store at an event by the time limit.
 
 `Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean` reads each of the four evidence alternatives through the a priori drift of the anchor, at every fork.
 `CrossStoreDirectSafetyEvidence.apriori`, `CrossStoreJustifiedEvidence.apriori`, `HistoricalDirectSafetyEvidence.apriori` and `HeldStateFinalityEvidence.apriori` each give `AnchorAprioriEvidence`.
