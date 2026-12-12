@@ -65,7 +65,7 @@ theorem equivAdjoinRoot_i : equivAdjoinRoot i = AdjoinRoot.root _ := by
   rw [equivAdjoinRoot, RingEquiv.symm_apply_eq]
   simp [ofAdjoinRoot, AdjoinRoot.lift_root]
 
-/-- The isomorphism sends an element of `Fp` to its residue in `ZMod p`. -/
+/-- The isomorphism sends an element of `Fp` to the constant given by its residue in `ZMod p`. -/
 theorem equivAdjoinRoot_ofFp (x : Fp) :
     equivAdjoinRoot (ofFp x) = AdjoinRoot.of _ (Fp.toZMod x) := by
   rw [equivAdjoinRoot, RingEquiv.symm_apply_eq]
@@ -87,7 +87,7 @@ private theorem card_adjoinRoot : Nat.card (AdjoinRoot (X ^ 2 + 1 : (ZMod Fp.mod
 noncomputable def equivGaloisField : Fp2 ≃+* GaloisField Fp.modulus 2 :=
   equivAdjoinRoot.trans (GaloisField.algEquivGaloisField Fp.modulus 2 card_adjoinRoot).toRingEquiv
 
-/-- The isomorphism sends an element of `Fp` to its residue in the prime field of `GaloisField`. -/
+/-- The isomorphism sends an element of `Fp` to the image of its residue under `algebraMap`. -/
 theorem equivGaloisField_ofFp (x : Fp) :
     equivGaloisField (ofFp x) = algebraMap (ZMod Fp.modulus) _ (Fp.toZMod x) := by
   rw [equivGaloisField, RingEquiv.trans_apply, equivAdjoinRoot_ofFp]
