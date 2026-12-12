@@ -45,7 +45,7 @@ def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
   let legacy : Std.TreeSet (Vector UInt8 36) :=
     .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
   (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
-    r.targetIndex == r.validatorIndex && !legacy.contains (pqKey r.pqData)
+    !isConsolidationEntry r && !legacy.contains (pqKey r.pqData)
 
 /-- `target_of[source] = target`:
 
@@ -65,7 +65,7 @@ in `registered`, holds the same PQ data and sweep threshold. -/
 def consolidationTargetStep (registered : Array ValidatorPQRegistration)
     (targetOf : List (ValidatorIndex × ValidatorIndex)) (registration : ValidatorPQRegistration) :
     List (ValidatorIndex × ValidatorIndex) :=
-  if registration.targetIndex == registration.validatorIndex then targetOf else
+  if !isConsolidationEntry registration then targetOf else
   -- `registered[registration.target_index]`: a later registration of an index overwrites.
   match registered.findRev? (·.validatorIndex == registration.targetIndex) with
   | none => targetOf
