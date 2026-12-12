@@ -164,16 +164,21 @@ The upgrade to PQ applies only finalized registrations, as pending deposits wait
 structure ValidatorPQRegistration where
   /-- The validator. -/
   validatorIndex : ValidatorIndex
+  /-- The validator to consolidate into, or the validator itself. -/
+  targetIndex : ValidatorIndex
   /-- The registered PQ data. -/
   pqData : Vector UInt8 72
+  /-- The sweep threshold, in increments. -/
+  sweepThreshold : UInt16
   /-- The slot in which the registration was last written. -/
   slot : Slot
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistration :=
-  .container ["validator_index", "pq_data", "slot"]
-    (fun r => (r.validatorIndex, r.pqData, r.slot))
-    (fun (validatorIndex, pqData, slot) => ⟨validatorIndex, pqData, slot⟩)
+  .container ["validator_index", "target_index", "pq_data", "sweep_threshold", "slot"]
+    (fun r => (r.validatorIndex, r.targetIndex, r.pqData, r.sweepThreshold, r.slot))
+    (fun (validatorIndex, targetIndex, pqData, sweepThreshold, slot) =>
+      ⟨validatorIndex, targetIndex, pqData, sweepThreshold, slot⟩)
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
 

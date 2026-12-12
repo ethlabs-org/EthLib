@@ -245,13 +245,13 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
   -- A key entry has a key that no entry of another validator holds.
   · rename_i index _ _ _ _ _ fresh _ _ hit
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
+      (owner := (·.validatorIndex)) (item := ⟨index, index, request.pqData, 0, state.slot⟩) fresh
     exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
       (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
       fun _ y member differ _ => others y member differ
   · rename_i index _ _ _ _ _ fresh _ miss
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
+      (owner := (·.validatorIndex)) (item := ⟨index, index, request.pqData, 0, state.slot⟩) fresh
     exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
       fun _ y member differ _ => others y member differ
 
