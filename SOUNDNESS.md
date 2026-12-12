@@ -86,16 +86,16 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1464 | 14 |
-| altair | 1483 | 14 |
-| bellatrix | 1493 | 14 |
-| shapella | 1503 | 14 |
-| dencun | 1514 | 14 |
-| pectra | 1539 | 14 |
-| fusaka | 1545 | 14 |
-| glamsterdam | 1669 | 16 |
-| hegota | 1675 | 16 |
-| pq | 1659 | 16 |
+| phase0 | 1467 | 14 |
+| altair | 1486 | 14 |
+| bellatrix | 1496 | 14 |
+| shapella | 1506 | 14 |
+| dencun | 1517 | 14 |
+| pectra | 1542 | 14 |
+| fusaka | 1548 | 14 |
+| glamsterdam | 1675 | 16 |
+| hegota | 1681 | 16 |
+| pq | 1665 | 16 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4893,9 +4893,12 @@ It assumes an honest set of a call's voters that pins the justified checkpoints 
 Three times its stake exceeds the total of the call's pulled-up head state plus `margin` plus the call's pin reserve `pinReserve`.
 So its stake exceeds a third of that sum.
 The pinned-checkpoint step pays for cross-state drift with that per-call reserve, carried by the count.
-The drift bound covers only `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
+The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
+From PQ the reserve adds a core term, and `justifiedPinned_of_pq_setting` derives the pin within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
+The PQ headline supplies `PinExitEnvelopeLaw` from genesis using `pinExitEnvelopeLaw_of_run`.
+Its conclusion admits slashed core stake, `PinCoreSlashed`, as an alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
-No figure in the repository measures its cost on mainnet.
+No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
 
 `TargetIncluded` is a network-model premise.
 It adapts Assumption 3 of [arXiv 2405.00549v4](https://arxiv.org/abs/2405.00549v4) (§4.2) and is not equivalent to it.

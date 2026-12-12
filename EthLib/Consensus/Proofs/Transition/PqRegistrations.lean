@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.ParentPayload
+public import EthLib.Consensus.Transition.UpgradeMerge
 import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
 import EthLib.Consensus.Proofs.Mutators
@@ -244,13 +245,13 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
   -- A key entry has a key that no entry of another validator holds.
   · rename_i index _ _ _ _ _ fresh _ _ hit
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData⟩) fresh
+      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
     exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
       (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
       fun _ y member differ _ => others y member differ
   · rename_i index _ _ _ _ _ fresh _ miss
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData⟩) fresh
+      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
     exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
       fun _ y member differ _ => others y member differ
 
@@ -506,6 +507,13 @@ def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hego
 theorem RegisteredValidatorsEligible.eligible (held : RegisteredValidatorsEligible state heze) :
     RegisteredValidatorsEligible.Eligible state heze :=
   held.1
+
+/-- The filter of the upgrade to PQ keeps each registration eligible. -/
+theorem RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations
+    {pre : BeaconState preset .hegota}
+    (held : RegisteredValidatorsEligible.Eligible pre (by decide)) :
+    RegisteredValidatorsEligible.Eligible (removeUnfinalizedRegistrations pre) (by decide) :=
+  fun r member => held r (Array.mem_filter.mp member).1
 
 /-- No two registrations name the same validator. -/
 theorem RegisteredValidatorsEligible.ownersDistinct

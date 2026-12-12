@@ -1476,6 +1476,15 @@ private theorem MergedOrTarget.second {g : BeaconState preset .hegota → Valida
       · exact absurd same here
       · exact .inr ⟨t', inRest, same⟩
 
+/-- The filter of the upgrade keeps the owners of the registrations distinct. -/
+private theorem owners_removeUnfinalized {pre : BeaconState preset .hegota}
+    (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
+      (·.validatorIndex)).Nodup) :
+    (((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data.toList.map
+      (·.validatorIndex)).Nodup := by
+  simp only [Array.toList_filter]
+  exact owners.sublist (List.filter_sublist.map _)
+
 /-- The merge leaves each position as it was, or gives it a new effective balance.
 
 That is its balance in whole increments, up to the PQ cap.
@@ -1564,7 +1573,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     rw [balances] at read
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
-    rcases mergedAt_merge owners mergedOk position with ⟨vSame, bSame⟩ |
+    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · -- The merge left the position: its bands at Heze give the band at PQ.
       rw [vSame] at seen
@@ -1595,7 +1604,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
     rw [effective]
-    rcases mergedAt_merge owners mergedOk position with ⟨vSame, bSame⟩ |
+    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · rw [vSame] at seen
       rw [bSame] at read

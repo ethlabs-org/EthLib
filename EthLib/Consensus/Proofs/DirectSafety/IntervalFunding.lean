@@ -2600,6 +2600,17 @@ private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState p
         | (obtain ⟨_, rfl⟩ := setValidator_ok step; exact held)) rfl secondFold
   simpa only [MergeDrop, actualBalanceAt, kept] using one
 
+/-- The filter of the upgrade to PQ keeps a sublist of the registrations, so no new source. -/
+private theorem mergeSources_removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
+    {i : Nat} (member : i ∈ mergeSources ⟨.hegota, removeUnfinalizedRegistrations pre⟩) :
+    i ∈ mergeSources ⟨.hegota, pre⟩ := by
+  have heze : Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq := ⟨Nat.le_refl _, by decide⟩
+  rw [mergeSources, dite_eq_left heze] at member ⊢
+  simp only [List.mem_toFinset, List.mem_map, List.mem_filter] at member ⊢
+  obtain ⟨r, ⟨rIn, flag⟩, named⟩ := member
+  exact ⟨r, ⟨Array.mem_toList_iff.mpr (Array.mem_filter.mp (Array.mem_toList_iff.mp rIn)).1,
+    flag⟩, named⟩
+
 /-- The merge at the upgrade to PQ moves at most the balances of the sources, both up and down. -/
 private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
@@ -2610,6 +2621,13 @@ private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
   have same := upgradeToPq_balances ok mergeOk
   obtain ⟨size, fell, total⟩ := mergeConsolidationRegistrations_drop mergeOk
+  -- The filter of the upgrade keeps the balances, and its sources are sources of `pre`.
+  replace size : merged.balances.data.size = pre.balances.data.size := size
+  replace fell : ∀ i, actualBalanceAt ⟨.hegota, merged⟩ i < actualBalanceAt ⟨.hegota, pre⟩ i →
+      i ∈ mergeSources ⟨.hegota, pre⟩ :=
+    fun i less => mergeSources_removeUnfinalizedRegistrations (fell i less)
+  replace total : ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, merged⟩ i ≤
+      ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, pre⟩ i := total
   have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.hegota, merged⟩ i := by
     intro i
     simp [actualBalanceAt, same]

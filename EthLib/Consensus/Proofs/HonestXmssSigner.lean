@@ -8,11 +8,9 @@ public import EthLib.Cryptography.Proofs.Xmss.SingleTreeSigner
 
 From PQ the proposer signs its block with leanXMSS.
 
-The PQ validator guide states this in [`get_block_signature`][guide].
+The PQ validator guide states this in `get_block_signature`.
 
 The model uses a 32-byte seed and a 32-bit leaf index in the full key range.
-
-[guide]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/_features/pq/validator.md#signature
 -/
 
 @[expose] public section
