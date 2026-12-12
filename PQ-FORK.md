@@ -677,7 +677,8 @@ There the upgrade's merge can raise a stored cap, and the hysteresis band fails.
 Take a mainnet validator at 2,048 ETH effective, with 2,049.25 ETH and one Gwei of balance.
 If its cap rises from 2,048 ETH to 8,192 ETH, its balance is above the upward band.
 Its effective balance rises by 1 ETH, to 2,049 ETH; at the old cap it stays at 2,048 ETH.
-The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` checks both updates, with the cap passed in by hand; `CapCrossingControl.raised_hysteresis_fails` beside it proves the state-level band failure.
+The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` checks both updates, with the cap passed in by hand, not on a reached upgrade.
+The state-level control `CapCrossingControl.lean` beside it elaborates on this tree after its port in this PR, and `raised_hysteresis_fails` still holds: on a constructed minimal Heze state, not a run from genesis, a cap raised from 2048 to 8192 ETH at the upgrade breaks `Hysteresis`.
 **The strict premise is needed by this proof route, which reads the band; the non-strict premise is not shown false.**
 The control breaks `Hysteresis` at the upgrade slot, not `QuorumDriftWithin`: the reserve's `crossing` reads the actual balance and charges such a seat at least 1.25 ETH and one Gwei.
 Caps do not fall from PQ, and no other witness against the non-strict form is known.
@@ -739,10 +740,10 @@ Its orbit premise reads, for each member `i` of the previous epoch's orbit at th
 It takes no other new premise.
 `effectiveFall_le` keeps its statement and is the constant case, `scale := fun _ => scale`.
 A caller may pass `⌈C / K⌉` for that orbit's members and 0 for everyone else, so a voter outside the orbit is charged its unscaled base penalty, not the orbit's factor.
-Leaf L11(d) owes the bridge to the reserve: `orbitScaleAt` is 1 for orbit members outside both cores, so it cannot be passed as `scale` directly.
-L11(d) passes `⌈C / K⌉` on the previous orbit's members and 0 (or 1) elsewhere.
-It must then show, on every core(E) voter `i` of a reached state, that the charged factor `max 1 (scale i)` equals `orbitScaleAt P.state i.toNat`, using the successful reads of the previous, current and next sets.
-The raw `scale i` does not equal it: off the orbit it is 0, where `orbitScaleAt` is 1.
+`orbitScaleAt` is 1 for orbit members outside both cores, so the assembly does not pass it as `scale`.
+`quorumDrift_le_quorumReserve_of_pq` (`QuorumDriftBound.lean`) passes `⌈C / K⌉` on the previous orbit's members and 0 elsewhere.
+For each voter `i` of core(E) it shows `max 1 (scale i) ≤ orbitScaleAt pulled i`, from the reads of the previous, current and next sets at the call's state.
+A larger factor only enlarges the fall (`fall_mono`, private), so the inequality suffices; the raw `scale i` is 0 off the orbit, where `orbitScaleAt` is 1.
 
 **The core-entry step is proved** (leaf L11d, [pq-orbit-swarm#303](https://github.com/ethlabs-org/pq-orbit-swarm/issues/303); cross-family review pending).
 `Run.coreTotal_le_coreJoining_add_rises` (`Consensus/Proofs/CoreEntryStep.lean`) takes the call's state `pulled` and a counting state of the next epoch, both reached by runs from one state of the call's epoch, which genesis reaches.
@@ -6022,7 +6023,8 @@ This section records the earlier seat-based frozen cap and its controls, not the
   A cap that falls keeps the band, since the band is then read against a smaller cap (r450; the falling-cap step is L2's `banded_keep_fall`, r452).
 - **Evidence:** arbitrary-state control `review/pq-b002-upgrade-band/CapCrossingControl.lean`, kernel-checked on a constructed minimal Heze state at slot 80 that is not a run from genesis.
   Validator 0 stores 8192 ETH, with effective balance 2048 ETH and balance 2100 ETH; the Heze bands hold (`pre_bands`).
-  After the upgrade its band fails (`raised_band_fails`, `raised_hysteresis_fails`); validator 1 stores 100 ETH, and its band holds (`fallen_band_holds`).
+  After the upgrade its band fails (`raised_band_fails`, `raised_hysteresis_fails`); validator 1 stores 100 ETH, which the current pin reads as a 2048 ETH cap, and its band holds (`fallen_band_holds`).
+  The control was ported to the attesting-set state and the current validator and registration records in EthLib PR 69; `upgrade_keeps` replaces the attester-record check.
 
 ## Gossip count checks and size caps removed (#5642)
 
