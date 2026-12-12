@@ -1,12 +1,14 @@
 """
 Compute the fit of `BridgeFits` in the mainnet rows of EthLib PR 69's reserve table.
 
-The terms are those of EthLib PR 72 at its landed head 928210b00, merged into pq-ring in 801de960a.
-Its Lean equals that of 43143d2d4 apart from comments.
-`pinCallAllowance` is `max 1 (2·d − 3)` quorum reserves of the call's state, read against `anc`.
-`BridgeFits` asks that the ledger bridge, plus each branch's `Run.pinEndReserve` (one quorum
-reserve for each epoch end that the branch crosses, read against `fin`), plus `6 · pinUplift`,
-is at most that allowance.
+`BridgeFits` is EthLib PR 72's, landed at 928210b00 (Lean as at 43143d2d4).
+It asks that the ledger bridge, plus each branch's `Run.pinEndReserve` (one quorum reserve for each
+epoch end that the branch crosses, read against `fin`), plus `6 · pinUplift`, is at most
+`pinCallAllowance`.
+The allowance is the form that the integrator ruled on task 319, as EthLib PR 77 at 57bf85636 codes
+it: `(2·d − 3)` quorum reserves of the call's state at a full epoch read against `fin`, plus
+`pinBridgeBound` and `pinSeparatorTerm` read at `fin`, plus `6 · pinCohort`.
+In a steady row with the call at its epoch's last slot it equals PR 72's coded allowance.
 `python3 bridge_fit.py > bridge_fit.md` writes the committed output.
 Every amount is an exact integer in Gwei, printed in ETH.
 """
@@ -42,6 +44,7 @@ assert core_charge(0) == 155648
 # C0, the core's stake, and the call's turnover are in ETH, as PQ-FORK's slack table reads them.
 # The 512-compounding row's turnover is 3 · 512 · 32 ETH: its entrants displaced 512 members.
 # The last two fields describe one hypothetical cohort member: its cap and its uplift, in ETH.
+# Under the ruled allowance `6 · pinCohort` charges its cap; `BridgeFits` charges its uplift.
 # The free-seat row states no cap for its seats, so it has none.
 ROWS = [
     ("Threshold", 12_582_912, 23_769_589_465_088, 0, 8192, 8192 - 2048),
@@ -51,16 +54,42 @@ ROWS = [
     ("Free seat", 982_880, 18_854_770_479_672, 8192, None, None),
 ]
 
-# The conditional separator of PQ-FORK's ledger-bridge entry, from a split S at epoch c.
-# Eight validators drop from 2,048 ETH to 64 ETH at the end of c, and the update there admits them.
+# The eight-validator trace of task 270, the conditional separator, from a split S at epoch c.
+# Each validator has 2,048 ETH effective at `fin` and a partial of 1,984 ETH due in `fin`'s queue.
+# A block of c pays the partials, and the update at the end of c admits the eight at 64 ETH.
+TRACE_KEYS = 8
+TRACE_DUE = 1984
+TRACE_BALANCE = 2048
+TRACE_AFTER = TRACE_BALANCE - TRACE_DUE
 # Branch B weighs the admissions once, and branch A twice.
-ADMIT_B = 8 * (2048 - 64)
+ADMIT_B = TRACE_KEYS * (TRACE_BALANCE - TRACE_AFTER)
 ADMIT_A = 2 * ADMIT_B
 assert (ADMIT_B, ADMIT_A, ADMIT_A + ADMIT_B) == (15872, 31744, 47616)
-# At the end of c each of the eight has 2,048 ETH effective and 64 ETH actual.
-# `fin` holds its due partial of 1,984 ETH, so `fall` charges its whole 2,048 ETH, three times.
-# That sits inside the reserve of that one epoch end, once for each branch that crosses it.
-SEPARATOR_FALL = 3 * 8 * 2048
+# `pinBridgeBound`: three times the amounts due at `fin`.
+BRIDGE_BOUND = 3 * TRACE_KEYS * TRACE_DUE
+# `pinSeparatorTerm`: six times the whole balance at `fin` of each validator with a partial due.
+# The integrator ruled this form until task 324 proves the per-key decomposition.
+SEPARATOR_TERM = 6 * TRACE_KEYS * TRACE_BALANCE
+assert (BRIDGE_BOUND, SEPARATOR_TERM) == (47616, 98304)
+
+
+def trace_reserve(after_c):
+    """
+    Return what the eight validators add to `quorumReserve` at a state of the trace, in ETH.
+
+    Every reserve reads the partials due in `fin`'s queue, so `fall` charges the whole effective
+    balance, three times in the loss.
+    In epoch c that is 2,048 ETH each; after the end of c it is 64 ETH each.
+    """
+    return 3 * TRACE_KEYS * (TRACE_AFTER if after_c else TRACE_BALANCE)
+
+
+def overlay_ends(count):
+    """Return what the trace adds to the end reserves of a branch that crosses `count` ends."""
+    if count == 0:
+        return 0
+    return trace_reserve(False) + (count - 1) * trace_reserve(True)
+
 
 PARTICIPATION = [Fraction(8, 10), Fraction(9, 10)]
 
@@ -84,16 +113,28 @@ def end_counts(depth):
             yield a, b
 
 
-def separator_terms(a, b):
+def trace_bridge(a, b):
     """
-    Return the separator's bridge and its falls on A and on B, in ETH, for a split at c.
+    Return the trace's bridge in ETH for a split at c, with `a` and `b` ends on A and B.
 
-    A branch's ledger has one update fewer than its epoch ends (`PinBranchUpdates`).
+    A branch's ledger has one update fewer than its ends (`PinBranchUpdates`).
     The admission at the end of c is its first update, so it needs two ends on that branch.
-    The fall needs the branch to cross the end of c, its first end.
     """
-    bridge = (ADMIT_A if a >= 2 else 0) + (ADMIT_B if b >= 2 else 0)
-    return bridge, SEPARATOR_FALL * (a >= 1), SEPARATOR_FALL * (b >= 1)
+    return (ADMIT_A if a >= 2 else 0) + (ADMIT_B if b >= 2 else 0)
+
+
+def ruled_allowance(reserve, depth, overlay, after_c):
+    """
+    Return the ruled `pinCallAllowance` in Gwei, as EthLib PR 77 at 57bf85636 codes it.
+
+    The call's reserve is read at a full epoch, against `fin`, at the row's own state.
+    In the trace the call's state holds the eight validators, after the end of c or in c.
+    The cohort is empty, so `6 · pinCohort` is 0.
+    """
+    if not overlay:
+        return allowance_factor(depth) * reserve
+    call = reserve + trace_reserve(after_c) * GWEI
+    return allowance_factor(depth) * call + (BRIDGE_BOUND + SEPARATOR_TERM) * GWEI
 
 
 def eth(gwei):
@@ -112,28 +153,27 @@ def table(lines, header, rows):
 
 
 def fit_rows():
-    """Yield the terms and the slack of `BridgeFits` for each row, depth and count of ends."""
+    """Yield the terms and the slack of `BridgeFits` for each row, depth, case and count of ends."""
     for name, _core, reserve, *_ in ROWS:
         for depth in (4, 2):
-            allowance = allowance_factor(depth) * reserve
-            for a, b in end_counts(depth):
-                spare = allowance - (a + b) * reserve
-                bridge, fall_a, fall_b = separator_terms(a, b)
-                extra = (bridge + fall_a + fall_b) * GWEI
-                floor = allowance - extra
-                yield [
-                    name,
-                    str(depth),
-                    f"{a}, {b}",
-                    eth(allowance),
-                    eth((a + b) * reserve),
-                    eth(spare),
-                    f"{bridge:,}",
-                    f"{fall_a:,}",
-                    f"{fall_b:,}",
-                    eth(spare - extra),
-                    eth(floor),
-                ]
+            for overlay in (False, True):
+                for a, b in end_counts(depth):
+                    allowance = ruled_allowance(reserve, depth, overlay, a >= 1)
+                    ends = (a + b) * reserve
+                    bridge = 0
+                    if overlay:
+                        ends += (overlay_ends(a) + overlay_ends(b)) * GWEI
+                        bridge = trace_bridge(a, b) * GWEI
+                    yield [
+                        name,
+                        str(depth),
+                        "trace" if overlay else "steady",
+                        f"{a}, {b}",
+                        eth(allowance),
+                        eth(ends),
+                        eth(bridge),
+                        eth(allowance - ends - bridge),
+                    ]
 
 
 # A hypothetical input, not a row as stated: one member of the row's 8,192 ETH orbits.
@@ -163,55 +203,59 @@ def orbit_drops(effective, per_increment, epochs):
 
 def margin_rows():
     """Yield the vote margin that each pin reserve leaves, for each row and depth."""
-    for name, core, reserve, turnover, cap, uplift in ROWS:
+    for name, core, reserve, turnover, cap, _uplift in ROWS:
         for depth in (4, 2):
             margins = [(3 * p - 2) * core * GWEI for p in PARTICIPATION]
             assert all(m.denominator == 1 for m in margins)
             margins = [int(m) for m in margins]
             base = (core_charge(depth) + turnover) * GWEI
-            coded = allowance_factor(depth) * reserve
-            # The ruled restatement: the bridge's and both separator falls' maximum-count values.
-            a, b = list(end_counts(depth))[-1]
-            bridge, fall_a, fall_b = separator_terms(a, b)
-            restated = coded + (bridge + fall_a + fall_b) * GWEI
+            steady = ruled_allowance(reserve, depth, False, True)
+            # At the maximum count the call is after the end of c only from depth 3.
+            trace = ruled_allowance(reserve, depth, True, depth >= 3)
             # One cohort member adds its cap seven times to the core charge.
-            # It adds its uplift six times to the allowance.
-            member = None if cap is None else (7 * cap + 6 * uplift) * GWEI
-            row = [name, str(depth), *map(eth, margins), eth(base), eth(coded)]
-            row += [eth(m - base - coded) for m in margins]
-            row += [eth(restated)] + [eth(m - base - restated) for m in margins]
-            row += ["n/a" if member is None else eth(m - base - restated - member) for m in margins]
+            # It adds it six times to the allowance, through `6 · pinCohort`.
+            member = None if cap is None else 13 * cap * GWEI
+            row = [name, str(depth), *map(eth, margins), eth(base), eth(steady)]
+            row += [eth(m - base - steady) for m in margins]
+            row += [eth(trace)] + [eth(m - base - trace) for m in margins]
+            row += ["n/a" if member is None else eth(m - base - steady - member) for m in margins]
             yield row
+
+
+def check_trace():
+    """Check the integrator's accounting of the trace at depth 4, at the maximum count."""
+    reserve = ROWS[0][2]
+    rise = ruled_allowance(reserve, 4, True, True) - ruled_allowance(reserve, 4, False, True)
+    ends = overlay_ends(2) + overlay_ends(3) + trace_bridge(2, 3)
+    assert (rise, ends) == (153600 * GWEI, 150528), (rise, ends)
 
 
 def main():
     """Print the output."""
+    check_trace()
     out = [
         "# `BridgeFits` on the mainnet rows of EthLib PR 69",
         "",
         "Output of `bridge_fit.py`: `python3 bridge_fit.py > bridge_fit.md` writes it again.",
-        "Terms of EthLib PR 72 at its landed head 928210b00 (Lean as at 43143d2d4).",
+        "`BridgeFits` of EthLib PR 72 (landed head 928210b00), against the ruled allowance as",
+        "EthLib PR 77 at 57bf85636 codes it.",
         "Amounts are in ETH, exact to the Gwei.",
         "",
-        "## The slack of `BridgeFits` in each steady row, by the epoch ends each branch crosses",
+        "## The slack of `BridgeFits`, by the epoch ends each branch crosses",
         "",
-        "Each row is a steady state: every end reserve, read against `fin` with nothing queued,",
-        "equals the row's reserve, and the call is at its epoch's last slot.",
-        "At an earlier slot the allowance is smaller (PQ-FORK, the slot finding of task 319).",
-        "The cohort is empty, so `6 · pinUplift` is 0, and nothing departs.",
+        "Steady: each row as stated; every end reserve and the call's full-epoch reserve, read",
+        "against `fin` with nothing queued, equal the row's reserve, and the cohort is empty.",
+        "Trace: the same row with the eight-validator trace of task 270 queued at `fin`, a split",
+        "at its epoch c; conditional, since no row is shown to reach it.",
+        "Every reserve then reads the eight at their own state: 3 · 8 · 2,048 in epoch c and",
+        "3 · 8 · 64 after its end, for the call's reserve and each branch's end reserves alike.",
+        "The allowance adds `pinBridgeBound` (47,616) and `pinSeparatorTerm` (6 · 8 · 2,048).",
         "`A, B` are the ends crossed; the last pair at each depth is the maximum count.",
-        "Spare is the allowance less the end reserves: the slack with no bridge and no uplift.",
-        "The separator columns are conditional: they hold only for a split at the separator's",
-        "epoch c on a registry that has such a continuation, which no row is shown to have.",
-        "Its falls sit inside the reserve of the end of c, above that end's steady reserve,",
-        "on the assumption that its eight positions have no fall in the steady end.",
-        "The last column is an upper bound on the slack: it charges only the bridge and falls.",
         "Participation is not an input of `BridgeFits`.",
         "",
     ]
-    header = ["Row", "Depth", "A, B", "Allowance", "End reserves", "Spare"]
-    header += ["Separator bridge", "Fall on A", "Fall on B", "Slack with separator"]
-    table(out, header + ["Slack at most: other ends at 0"], fit_rows())
+    header = ["Row", "Depth", "Case", "A, B", "Allowance", "End reserves", "Bridge", "Slack"]
+    table(out, header, fit_rows())
     out += [
         "## A hypothetical input: one 8,192 ETH orbit member that misses its flags",
         "",
@@ -231,22 +275,20 @@ def main():
     ]
     table(out, ["Quantity", "ETH"], hypo)
     out += [
-        "## The vote margin left by the pin reserve, coded and as restated",
+        "## The vote margin left by the pin reserve",
         "",
         "The margin is `(3p − 2) · C0`; the base is `pinCoreCharge` with an empty cohort plus",
-        "`pinTurnover`.",
-        "Coded: `pinCallAllowance` at the maximum count, as PR 72 codes it.",
-        "Restated: the ruled form, plus the separator's bridge (47,616 at depth 4, 0 at depth 2)",
-        "and its falls on each branch that crosses the end of c, at their maximum-count values.",
-        "Those are the separator's figures, not proved bounds, and `6 · upliftBound` is 0.",
-        "The last two columns add one hypothetical cohort member: 7 · cap + 6 · uplift.",
+        "`pinTurnover`; the allowance is the ruled one at the maximum count.",
+        "Trace: the allowance with the trace queued at `fin`; the call is after the end of c at",
+        "depth 4 and in c at depth 2.",
+        "The last two columns add one hypothetical steady cohort member: 13 · cap.",
         "A negative figure is a non-confirming row.",
         "",
     ]
     header = ["Row", "Depth", "Margin 80%", "Margin 90%", "Core charge + turnover"]
-    header += ["Coded allowance", "Left 80%", "Left 90%", "Restated allowance"]
-    header += ["Left 80%", "Left 90%", "Left 80%, one member", "Left 90%, one member"]
-    table(out, header, margin_rows())
+    header += ["Allowance", "Left 80%", "Left 90%", "Allowance, trace"]
+    header += ["Left 80%, trace", "Left 90%, trace", "Left 80%, one member"]
+    table(out, header + ["Left 90%, one member"], margin_rows())
     print("\n".join(out).rstrip())
 
 
