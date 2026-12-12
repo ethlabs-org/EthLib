@@ -36,6 +36,8 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "The next withdrawal index advances by the batch" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the QueueOrigin leaf, in the new directory `MassConsolidationRuns/` for run-level facts: on a run before PQ from a state whose queue is empty from Electra, every pending source is exiting. This discharges the exiting premise for a run that crosses into Heze (`sourcesExiting_of_run`), and `queueHolds_upgradeToHeze_of_run` covers an upgrade applied to the Gloas state a run ends at.
   All its statements are new; `PQ-FORK.md` "Every pending source of a run before PQ is exiting" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the BuilderQueue leaf: a successful upgrade keeps a registered builder's pending payment, clears an unregistered builder's one, and appends its withdrawal exactly when its weight is at least the quorum, after the unchanged old queue, once per position and in position order.
+  All its statements are new; `PQ-FORK.md` "Each pending builder payment is kept, cleared, or cleared and appended once" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the Withdrawals leaf: a moved source exits below `FAR_FUTURE_EPOCH`, so no queued partial withdrawal pays it; the upgrade keeps each validator's credential address; and each visit of the validator sweep pays exactly `sweepPayment` at the visited validator's own address, which pays nothing above the cap until the effective balance reaches it, with a full payload the only early stop.
   All its statements are new; `PQ-FORK.md` "A moved source takes no queued partial, and a sweep visit pays its own address" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
