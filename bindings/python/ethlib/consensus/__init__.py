@@ -2115,8 +2115,13 @@ def get_validator_signature(
     Before PQ it is the 96-byte BLS signature by a BLS secret key, with no leaf index.
     From PQ it is the 1,894-byte leanXMSS signature by the key of a 32-byte seed at
     ``leaf_index``. ``key_leaves`` is ``None`` for the specification's key over every
-    leaf, which builds the whole tree of ``2**32`` one-time keys on each call, or the
-    inclusive first and last leaf of a pruned key, which derives a different public key.
+    leaf, or the inclusive first and last leaf of a pruned key, which derives a different
+    public key.
+
+    With ``key_leaves=None`` each call derives the specification's key over all
+    ``2**32`` leaves, hashing every one-time key, which is impractical: it takes far
+    longer than any duty allows. Pass a pruned range such as ``(32256, 33279)``, the
+    range of the consensus test keys, so that a call hashes only the keys of that range.
 
     The signer records no leaf, and the range check is not a check of spent leaves: the
     same seed, range and leaf index can sign a second message, and verification does not

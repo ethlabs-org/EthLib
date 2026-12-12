@@ -237,7 +237,9 @@ Otherwise they are the first and the last leaf of a pruned key, such as a consen
 
 Signing with the specification's key builds its whole tree, which hashes `2^32` one-time keys.
 
-With `None`, each call builds that whole tree again.
+With `None`, each call builds that whole tree again, which is impractical for any duty.
+
+A caller passes a pruned range instead, such as the leaves 32,256 to 33,279 of the test keys.
 
 A pruned range derives another public key than the specification's key of the same seed.
 
