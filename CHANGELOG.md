@@ -4062,6 +4062,16 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, `getUnslashedParticipatingIndices` (`Consensus/Participation.lean`) fails with `AccessorError.flagIndexOutOfRange` (new constructor, `Consensus/Accessors.lean`) for a flag index of 8 or more, as the source does, where it read the flag at the index modulo 8 ([#6208](https://github.com/ethereum/EthLib/pull/6208), closes [#6137](https://github.com/ethereum/EthLib/issues/6137)).
+  It fails at the first active validator, after the flags of that validator are read.
+  With no active validator it still returns no validator.
+  Below 8 its result does not change.
+  An exhaustive match on `AccessorError` gains the case `flagIndexOutOfRange`.
+  `getUnslashedParticipatingIndices_exists_ok` (`Consensus/Proofs/Transition/Totality/Justification.lean`) takes the premise `small : flagIndex < 8` after `flagIndex`.
+  `flagIndex_lt_eight` (new, same file) gives that premise for the index of a flag that has a weight.
+  `getUnslashedParticipatingIndices_eq_nil_of_le` (new, `Consensus/Proofs/Participation.lean`) shows that a call that succeeds at a flag index of 8 or more returns no validator, and that no validator is then active in the epoch.
+  Migration: pass `small`, for example `by decide` for a constant flag index, or `flagIndex_lt_eight flag` for a flag of `Fin PARTICIPATION_FLAG_WEIGHTS.length`.
+
 - In Lean, `registries_le_of_chainSteps` and `registriesFit_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) take a chain of forked states whose first state is from Gloas on, also one across the upgrade to Heze ([#6178](https://github.com/ethereum/EthLib/pull/6178), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The Gloas bound of the first state is the explicit argument `early`.
   Their conclusions bound the builders of the last state at each Gloas bound on its fork.
