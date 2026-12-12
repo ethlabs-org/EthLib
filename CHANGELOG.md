@@ -12,8 +12,8 @@ Not yet released.
 - In Lean, `executionWins_of_isValidLightClientHeader_capella` (new, `Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) takes two valid light client headers of a fork from Deneb to Fulu, at slots from Capella and before Deneb, with one body root and different execution headers ([#6187](https://github.com/ethereum/EthLib/pull/6187), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   It shows that their `capellaClaim` (new definition, same file), which holds both execution headers cut to the fields of Capella, wins the execution experiment at Capella with SHA-256.
   The headers keep their fork; only the claim holds the cuts.
-  `prEvent_executionWins_capellaClaim_le` (new) bounds that win for an adversary of `q` queries that outputs any two headers of a fork from Deneb to Fulu, by `Q^2 / 2^256` with `Q = q + 4 * headerHashBound preset .shapella + 8`.
-  Two headers of which only one is at a slot before Deneb stay uncovered.
+  In the random oracle model, `prEvent_executionWins_capellaClaim_le` (new) bounds the probability of a win of `capellaClaim` for an adversary of at most `q` hash queries that outputs any two headers of a fork from Deneb to Fulu, by `Q^2 / 2^256` with `Q = q + 4 * headerHashBound preset .shapella + 8`.
+  Two headers of which one is at a slot from Capella and before Deneb and the other at a slot from Deneb stay uncovered.
   No existing statement changes.
 
 - In Lean, `upgradeToGloas_builders_le` (new, `Consensus/Proofs/Transition/Upgrade.lean`) shows that the builders and the pending deposits after the upgrade to Gloas number at most the pending deposits of the Fulu state ([#6178](https://github.com/ethereum/EthLib/pull/6178), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).

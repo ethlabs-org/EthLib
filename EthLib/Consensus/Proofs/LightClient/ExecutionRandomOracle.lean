@@ -10,7 +10,9 @@ An adversary wins with two different execution headers whose branches climb to o
 
 Each branch climbs from node 25, as the light client check does from Capella to Fulu.
 
-At a fork from Deneb, the check climbs so only at a slot from Deneb.
+At a fork from Deneb, a slot from Deneb climbs from the whole header.
+
+An earlier slot from Capella climbs from the header cut to the fields of Capella, also at node 25.
 
 Every hash of the experiment is an oracle call.
 
@@ -342,9 +344,11 @@ theorem executionWins_of_isValidLightClientHeader_capella
   rw [secondExecution, Except.ok.injEq] at secondRead
   subst secondRead
   rw [← sameRoot] at secondClimbs
-  -- Before Deneb both blob gas fields are zero, so each header is the upgrade of its Capella form.
+  -- Before Deneb both blob gas fields are zero.
   --
-  -- Two different headers therefore have different Capella forms.
+  -- So each execution payload header is the upgrade of its Capella form.
+  --
+  -- Two different execution payload headers therefore have different Capella forms.
   have cutsDiffer : (first.execution ⟨capella, beforeGloas⟩).toCapella capella ≠
       (second.execution ⟨capella, beforeGloas⟩).toCapella capella := by
     intro same
@@ -362,11 +366,11 @@ theorem executionWins_of_isValidLightClientHeader_capella
 
 The headers are of a fork from Deneb to Fulu, and the claim is their `capellaClaim`.
 
-The adversary makes `q` oracle calls.
+The adversary makes at most `q` hash queries.
 
 A win has probability at most `(q + 4 * n + 8)^2 / 2^256`.
 
-Here `n` is `headerHashBound` at Capella, the count of hashes of a Capella header. -/
+Here `n` is `headerHashBound` at Capella, an upper bound on the hashes per Capella header root. -/
 theorem prEvent_executionWins_capellaClaim_le [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     (deneb : .dencun ≤ fork) (beforeGloas : fork < .glamsterdam)
     (adversary : OracleComp (unifSpec + HashOracle)

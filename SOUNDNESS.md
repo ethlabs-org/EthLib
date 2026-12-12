@@ -415,8 +415,10 @@ It would share the leaf of the empty header, and no theorem bounds that case.
 Such a header is a preimage of zero bytes under SHA-256.
 
 `isValidLightClientHeader` checks the execution branch of a header, from Capella, which also hashes with SHA-256.
-`Consensus/Proofs/LightClient/ExecutionRandomOracle.lean` composes that check with the branch bound, from Capella to Fulu, for slots from Capella, and from Deneb at a fork from Deneb.
-From Capella to Fulu, the branch climbs from the root of the execution payload header, at node 25, to the body root of the beacon header.
+`Consensus/Proofs/LightClient/ExecutionRandomOracle.lean` composes that check with the branch bound, from Capella to Fulu, in two cases.
+A header at a slot from Capella, and from Deneb at a fork from Deneb, climbs from the root of its whole execution payload header.
+A header of a fork from Deneb at a slot from Capella and before Deneb climbs from the root of that header cut to the fields of Capella.
+In both cases the branch climbs at node 25 to the body root of the beacon header.
 The preset and the fork are fixed before the run, and an adversary outputs a body root and two execution headers with a branch each.
 The extraction roots both headers with the extraction of whole values, then climbs both branches.
 The adversary wins when the headers differ, both branches have 4 nodes, and both climbs reach the body root.
@@ -432,13 +434,15 @@ On the mainnet preset that count is 23 hashes before Deneb and 39 from Deneb, so
 With SHA-256 as the answer table, `executionWins_sha256_iff` shows that a win is two different headers whose branches `isValidMerkleBranch` accepts, from the roots of the headers to the body root.
 `executionWins_of_isValidLightClientHeader` gives such a win for two valid headers with one body root and different execution headers.
 It needs both slots from Capella, and from Deneb when the fork is Deneb or later, so that the execution root of each header is the root of its execution header.
-A header from Deneb to Fulu at a slot before Deneb climbs from the root of its header cut to the fields of Capella.
-`executionWins_of_isValidLightClientHeader_capella` gives a win of the experiment at Capella for two such valid headers, at slots from Capella, with one body root and different execution headers.
+A header from Deneb to Fulu at a slot from Capella and before Deneb climbs from the root of its header cut to the fields of Capella.
+`executionWins_of_isValidLightClientHeader_capella` gives a win of the experiment at Capella for two such valid headers with one body root and different execution payload headers.
 The headers keep their fork, and the claim of the experiment, `capellaClaim`, holds their cuts.
-The cuts differ because the check accepts such a header only with both blob gas fields zero, and `eq_upgrade_toCapella` then rebuilds each header from its cut.
-`prEvent_executionWins_capellaClaim_le` bounds that win for an adversary of `q` queries that outputs two headers of their fork by `Q^2 / 2^256`, with `Q = q + 4 * n + 8` and `n` the `headerHashBound` at Capella, the number of hashes that the root of a Capella header takes.
+The cuts differ because the check accepts such a header only with both blob gas fields zero, and `eq_upgrade_toCapella` then rebuilds each execution payload header from its cut.
+That win is the fixed SHA-256 one; in the random oracle model, `prEvent_executionWins_capellaClaim_le` bounds the probability of a win of `capellaClaim`.
+It takes an adversary of at most `q` hash queries that outputs any two headers of their fork, and gives `Q^2 / 2^256`, with `Q = q + 4 * n + 8`.
+Here `n` is the `headerHashBound` at Capella, an upper bound on the hashes per root of a Capella header.
 On the mainnet preset the count of 23 above makes `Q = q + 100`; no theorem states that value.
-No theorem covers two headers of which only one is at a slot before Deneb: their leaves are the roots of two different header types.
+No theorem covers two headers of which one is at a slot from Capella and before Deneb and the other at a slot from Deneb, in either order: their leaves are the roots of two different header types.
 From Gloas the header carries a block hash instead: the parent block hash at a slot from Gloas, else the block hash of the execution payload.
 It climbs by a normalized branch to the body root.
 Its slot picks the generalized index: 2856 from Gloas, else 812 from Deneb, else 412 from Capella.
