@@ -1578,7 +1578,7 @@ These fields of `HeldHeadAdvanceInputs` stay named, and no task plans to dischar
 
 Three fields are not on this list, and at this point each keeps its type in `HeldHeadAdvance.lean`:
 - `draws`: pq-orbit-swarm task 317 restricts the `keys` arm of the draw structures to before PQ, and narrows `draws` to the PQ proposer and PTC hash arms, which then stay a named assumption beside `floor`.
-- `charged`: the field stays; task 318 proves it from an active-stake floor (`activeFloor`) on runs to held states within the horizon whose epoch ends meet the open supply inputs. Neither floor follows from the other.
+- `charged`: the field stays; task 318 proves it with `Run.pqBlocksCharged_of_floored`, from an active-stake floor (`TotalActiveFloor` after each block) on runs to held states within the horizon whose epoch ends meet the open supply inputs. Neither floor follows from the other.
 - `sized`: task 316 is to prove it ([below](#sized-is-to-be-proved-from-run-bounds-on-five-lists)).
 
 #### `sized` is to be proved from run bounds on five lists
