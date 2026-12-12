@@ -18,6 +18,12 @@ Not yet released.
   The open inputs that `chain` carried for its chosen witness return to their own field `epochsOpen`, for each witness of a held state.
   `HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness` from them and `epochsOpen`.
 
+- In Lean, `CheckpointHeadWeightCeiling.of_stakeCeiling` (`Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeads.lean`) derives `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `supply`; with `CheckpointStakeCeiling.of_run_of_pq` the headlines take neither ceiling.
+  **Statement change:** from PQ, the equivocator arm of `Store.HeadWeightAtMost` requires core membership: the validator must be a voter of fork choice of the state, as PQ `is_head_weak` requires; before PQ it is unchanged.
+  The predicate stays a conservative cap: a known equivocator in the orbit but outside the core still satisfies its active arm.
+  The earlier equivocator arm also admitted known equivocators outside the attesting set, which no premise bounds; PQ-FORK "`CheckpointHeadWeightCeiling` follows from the stake ceiling from PQ" gives the old and new forms.
+  `Store.headWeightAtMost_of_activeStake_le` (`Consensus/Proofs/ForkChoice/HeadTotality.lean`) is new.
+
 - In Lean, `CheckpointStakeCeiling.of_run_of_pq` (`Consensus/Proofs/ForkChoice/FastConfirmation/StakeCeilingPq.lean`) proves `CheckpointStakeCeiling` from PQ: each honest checkpoint state follows from genesis by a run, so the checkpoint ceiling counts at most `CORE_SIZE + ORBIT_SIZE` selected validators (current core plus orbit; 8,192 on mainnet and minimal) at `MAX_EFFECTIVE_BALANCE_PQ` each.
   `Execution.confirmedWalk_end_on_honest_heads_pq` takes `stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17` in place of `ceiling`; `…_pq_mainnet` and `…_pq_minimal` take neither (`checkpointStakeFits_mainnet`, `checkpointStakeFits_minimal`).
   `card_getActiveValidatorIndices_le_of_sized` bounds the selected validators of a state with sized attesting sets.
@@ -59,8 +65,8 @@ Not yet released.
 
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
-  Otherwise two honest stores collide, accountable-safety evidence holds, or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead` and `CheckpointHeadWeightCeiling` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
+  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
@@ -2265,6 +2271,10 @@ Not yet released.
   A Heze step after the block step and before the state root check, as its own function that can fail and returns the state with its historical roots written, breaks 141 proofs outside `Consensus/Proofs/Transition/StateTransition.lean`, against 152 before.
   Most of these proofs take the result to be the state after the block step, which the new step changes.
   No existing statement changes.
+
+### Documentation
+
+- The docstrings that quote PQ spec tags and section names match `pq-orbit` `21ca930a0`, which tags the attesting set's changes `[New in PQ:EIP8558]` and `[Modified in PQ:EIP8558]` and renames the PQ domain table "Domains". No statement changes.
 
 
 ### Changes that break callers
