@@ -149,12 +149,110 @@ PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
 It rules out the 64-bit overflow of `compute_start_slot_at_epoch(finalized epoch)`, which the specification's upgrade now raises on: `PqFinalizedNotAhead.finalizedSlot_lt` gives `finalized epoch · SLOTS_PER_EPOCH ≤ slot < 2^64`.
 The overflow needs a finalized epoch of at least `2^59` on mainnet, and `2^61` on minimal.
 `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` take it last, and `PqUpgradeTotal` carries it.
-On a run it is a conjunct of `PqUpgradeDrawsEnd`, the run's open premise, so `PqUpgradeObligations` carries it to `upgradeToPq_exists_ok_of_run`, whose statement is unchanged, and `PqUpgradesOk.of_draws` keeps its statement.
+On a run it was first a conjunct of `PqUpgradeDrawsEnd`, the run's open premise; [the next subsection](#the-context-of-the-due-upgrade-derives-the-bound) moves it into the context of the due upgrade, which derives it.
 
 The fact itself follows from `Invariant` (`Transition/Invariants.lean`), whose `ordered` and `settled` fields give finalized ≤ previous justified ≤ current justified ≤ previous epoch.
 `Run.invariant` (`Transition/ChainRoots.lean`) carries `Invariant` from genesis and along runs, `ChainHolds` and `RunHolds` carry it, and `EpochElectra` already derives the same 64-bit bound from it.
-By the maintainers' ruling the premise stays open in this change.
+By the maintainers' ruling the premise stayed open in the change that added it.
 [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) proves the bound on reached states ([below](#the-finalized-epoch-stays-at-most-the-current-epoch-on-runs)), and [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) supplies it to the readers of the premise.
+
+#### The context of the due upgrade derives the bound
+
+[pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) splits `PqFinalizedNotAhead` out of `PqUpgradeDrawsEnd` and puts it in `PqUpgradeContext`, the facts that a run has at the due Heze state.
+`mergedDraws`, the only reader of the draws, read only the second part of the old premise, so the split changes no proof of the draws.
+`ChainHolds.advanceSlotAcross_exists_ok` is the only place that builds a `PqUpgradeContext`, and it derives the new part in three steps.
+`ChainHolds.invariant` holds at the state that the slot reaches, and `UpgradesPass.invariant` keeps it through the upgrades of the slot.
+`Invariant.finalized_le_currentEpoch` then reads the bound off it at the due Heze state.
+So the readers that receive the context stop taking the bound, and the readers on arbitrary states keep it as an argument of its own.
+This is the route the maintainers preferred over a run-aware wrapper.
+The context is built at one place, where the chain's invariant is already in hand, so no caller has to supply anything new.
+
+Each change is proved; the build checks it.
+
+```text
+PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
+  old: PqFinalizedNotAhead pre ∧
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+
+PqUpgradesDrawEnd (Totality/ChainHolds.lean), a definition; its text is unchanged:
+  old: … → PqUpgradeDrawsEnd pre, with the finalized conjunct
+  new: … → PqUpgradeDrawsEnd pre, the draws alone
+
+PqUpgradeContext (Totality/UpgradePqRun.lean), a definition:
+  old: ∃ start budget epochs lastEpoch elapsed, … ∧ MergeRatio ⟨.hegota, pre⟩
+  new: ∃ start budget epochs lastEpoch elapsed, … ∧ MergeRatio ⟨.hegota, pre⟩ ∧
+       PqFinalizedNotAhead pre
+
+PqUpgradeOkAt, PqUpgradesOk (Totality/ChainHolds.lean), definitions; their text is unchanged:
+  old: … → PqUpgradeContext config pre → ∃ post, upgradeToPq config pre = .ok post
+  new: the same, with the larger context, so each is a weaker property and easier to meet
+
+mergedDraws (Totality/UpgradePqRun.lean); its text is unchanged:
+  old: (draws : PqUpgradeDrawsEnd pre), the bound and the draws → … ProposersDrawable post …
+  new: (draws : PqUpgradeDrawsEnd pre), the draws alone → … ProposersDrawable post …, the same conclusion
+
+PqUpgradeObligations (Totality/RunStep.lean), a definition:
+  old: (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+       PqFinalizedNotAhead pre
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+
+PqUpgradeTotal.obligations (Totality/RunStep.lean); its text is unchanged:
+  old: (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre, the obligations with the bound
+  new: the same input, a total that still contains the bound, unused here;
+       it returns the obligations without the bound
+
+PqUpgradeObligations.of_run (Totality/UpgradePqRun.lean); its text is unchanged:
+  old: (draws : PqUpgradeDrawsEnd pre), with the bound → PqUpgradeObligations pre, with the bound
+  new: (draws : PqUpgradeDrawsEnd pre), the draws alone → PqUpgradeObligations pre, without the bound;
+       it takes less and returns less
+
+upgradeToPq_exists_ok_of_run (Totality/RunStep.lean):
+  old: (obligations : PqUpgradeObligations pre), with the bound
+  new: (obligations : PqUpgradeObligations pre) (finalized : PqFinalizedNotAhead pre),
+       a new explicit argument; the hypotheses together are equivalent to the old ones
+
+upgradeToPq_exists_ok_of_run_draws (Totality/UpgradePqRun.lean):
+  old: (draws : PqUpgradeDrawsEnd pre), with the bound
+  new: (draws : PqUpgradeDrawsEnd pre) (finalized : PqFinalizedNotAhead pre),
+       a new explicit argument; the hypotheses together are equivalent to the old ones
+
+upgradeToPq_exists_ok_of_context (Totality/UpgradePqRun.lean); its text is unchanged:
+  old: (context : PqUpgradeContext config pre) … (draws : PqUpgradeDrawsEnd pre), the bound in the draws
+  new: the same; the context gives the bound and the draws no longer carry it: the premise is removed
+
+PqUpgradesOk.of_draws (Totality/ChainHolds.lean); its text is unchanged:
+  old: (draws : PqUpgradesDrawEnd config checks forked count), the bound at each due upgrade
+  new: the same, the draws alone; the context of `PqUpgradesOk` gives the bound: the premise is removed
+```
+
+`upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws` keep the total of their premises: the bound leaves the obligations or the draws and becomes an argument of its own.
+This is a change to the public proof API, in `Totality/RunStep.lean` (`PqUpgradeObligations`, `PqUpgradeTotal.obligations`, `upgradeToPq_exists_ok_of_run`) and in `Totality/UpgradePqRun.lean`, not to what the success theorems assume.
+
+**Downstream readers of `PqUpgradeOkAt` and `PqUpgradesOk` change in meaning, not in text.**
+The larger context makes both properties weaker, so a producer returns less and a reader assumes less.
+Line numbers are at this change's head.
+
+- Producers that now return the weaker property: `PqUpgradesTotal.toOk` (`Totality/ChainHolds.lean:2017–2018`) and `PqUpgradesOk.mainnet` (`Totality/ChainHolds.lean:2026–2028`); `PqUpgradesOk.of_draws` (`:2065–2068`) also takes less, as above.
+- Readers that now take a weaker premise:
+  - `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean:2118`) and `RunHolds.advanceSlotAcross_exists_ok` (`Totality/Run.lean:196`), through `PqUpgradeOkAt`;
+  - `advanceSlotsAcross_exists_ok_of_run` (`Totality/Run.lean:376`) and `processSlotsAcross_exists_ok_of_run` (`Totality/Run.lean:419`);
+  - `ChainHolds.processSlotsAcross_exists_ok` (`Totality/ChainRun.lean:220`) and `processSlotsAcross_exists_ok_of_chain` (`Totality/ChainRun.lean:278`).
+
+Apart from the term in `ChainHolds.advanceSlotAcross_exists_ok` that builds the context, no proof of these theorems changes.
+Their callers that pass `PqUpgradesOk.mainnet` (`Totality/Run.lean:469`, `Totality/ChainRun.lean:603,1240`) or build `PqUpgradesOk` with no upgrade due (`FastConfirmation/HeldHeadAdvance.lean:370`) compile unchanged.
+
+**The bound stays a premise of the readers on arbitrary states.**
+These readers have no run and no invariant, only facts of one state, and nothing there bounds the finalized epoch: once it times `SLOTS_PER_EPOCH` reaches `2^64`, `compute_start_slot_at_epoch` overflows and the upgrade fails.
+
+- `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`, which read a bare Heze state;
+- `upgradeNext_exists_ok`, through `PqUpgradeTotal`, which reads `UpgradeReady` of a bare state;
+- `upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws`, whose `RunBounded` bounds sizes, balances and epochs but does not order the checkpoints.
+
+A caller with a run gets the bound from `Run.finalized_le_currentEpoch` or `finalized_le_currentEpoch_of_upgradesPass` when the run starts at genesis or at a state with the transition invariant (`Invariant`).
+A run that starts at an arbitrary state, such as `Run.nil` on it, does not give the bound.
+A caller with a `PqUpgradeContext` reads it from the context.
+No statement of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal` or `upgradeNext_exists_ok` changes.
 
 ### Lemmas and edits
 
@@ -229,15 +327,14 @@ Readers that carry an invariant can use it: the chain readers through `ChainHold
 
 #### OPEN: readers that still take `PqFinalizedNotAhead` from their caller
 
-This change does not discharge the premise of [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210): `PqUpgradeDrawsEnd` still carries it, and no reader is rewired.
-These readers have neither `ChainHolds` nor `RunHolds`, so each still takes the bound from its caller:
+This change did not discharge the premise of [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210): `PqUpgradeDrawsEnd` still carried it, and no reader was rewired.
+[pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) has since split it out of `PqUpgradeDrawsEnd` and derives it in `PqUpgradeContext` ([above](#the-context-of-the-due-upgrade-derives-the-bound)).
+`PqUpgradeObligations.of_run`, `upgradeToPq_exists_ok_of_context` and the standalone `PqUpgradesOk.of_draws` no longer take it, and `PqUpgradeTotal.obligations` no longer gives it.
+These readers have neither a run nor an invariant, so each still takes the bound from its caller:
 
 - `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`;
 - `upgradeNext_exists_ok`, through `PqUpgradeTotal`;
-- `PqUpgradeTotal.obligations`, `PqUpgradeObligations.of_run`, `upgradeToPq_exists_ok_of_run`, `upgradeToPq_exists_ok_of_run_draws` and `upgradeToPq_exists_ok_of_context`;
-- the standalone `PqUpgradesOk.of_draws`, whose slot prefixes have no starting invariant.
-
-Splitting the premise out of `PqUpgradeDrawsEnd` and deriving it at the due-upgrade context is [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308).
+- `upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws`, as an argument of its own.
 
 ## Effective-balance hysteresis at every fork
 

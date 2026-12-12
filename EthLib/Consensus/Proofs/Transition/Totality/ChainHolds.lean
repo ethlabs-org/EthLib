@@ -19,6 +19,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.Slot
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
+import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import Std.Data.TreeSet.Lemmas
@@ -2228,7 +2229,9 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           obtain ⟨post, ok⟩ := pqOk advanced advancedOk _ passes due pre rfl
             ⟨_, _, _, _, _, advancedRun, bounded, by omega, by rw [epochEq]; omega, shaped,
               registrations (show Fork.hegota ≤ Fork.hegota by decide)
-                (show Fork.hegota < Fork.pq by decide), ratio first⟩
+                (show Fork.hegota < Fork.pq by decide), ratio first,
+              -- The chain's invariant, kept by the slot's upgrades, bounds the finalized epoch.
+              (passes.invariant advancedHolds.invariant).finalized_le_currentEpoch⟩
           exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
         · have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
             (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze) due
