@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreExitEnvelope
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 
 /-!
@@ -207,9 +208,11 @@ They also include two keys of the run that derive one legacy key at the upgrade 
 
 It assumes the quorum drift bound, which no theorem derives from PQ.
 
-The pin of each call's justification follows within depth 4 from three more assumptions.
+The pin of each call's justification follows within depth 4 from one more assumption.
 
-They are the core laws of each branch since the split, and the balance drift of the pin.
+It is the balance drift of the pin, which also pays the bridge from each branch's core ledger.
+
+The core ledger and the exit envelope of each branch follow from the run.
 
 It assumes that each near honest receiver reads its committee window (`windowsRead`).
 -/
@@ -277,9 +280,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The ledger prices each branch's admissions and displacements at the pin's prices.
-    (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
+    --
+    -- It also pays the bridge from each branch's core ledger to the pin's prices.
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
@@ -361,7 +364,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   rcases justifiedPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
       initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre roots absent
       bounded enough terminal unslashed
-      (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow ledger
+      (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow
+      (pinCoreLedgerLaw_of_genesis caps ringWindow (by
+        have := UInt64.lt_iff_toNat_lt.mp long
+        simp only [UInt64.toNat_one] at this
+        omega) genesis)
       (pinExitEnvelopeLaw_of_run genesis caps ringWindow.seedRoom exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long)) balance with (pinned | slashedCore) | collision
   rotate_left
@@ -409,9 +416,11 @@ They also include two keys of the run that derive one legacy key at the upgrade 
 
 It assumes the quorum drift bound, which no theorem derives from PQ.
 
-The pin of each call's justification follows within depth 4 from three more assumptions.
+The pin of each call's justification follows within depth 4 from one more assumption.
 
-They are the core laws of each branch since the split, and the balance drift of the pin.
+It is the balance drift of the pin, which also pays the bridge from each branch's core ledger.
+
+The core ledger and the exit envelope of each branch follow from the run.
 
 Each near honest receiver reads its committee window, by the held-head advance.
 -/
@@ -480,9 +489,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The ledger prices each branch's admissions and displacements at the pin's prices.
-    (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
+    --
+    -- It also pays the bridge from each branch's core ledger to the pin's prices.
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
@@ -545,7 +554,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room bounded roots
-    absent unslashed stakeFits scoreFits enough terminal ledger balance byzantine included
+    absent unslashed stakeFits scoreFits enough terminal balance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
     voterTotals reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
@@ -627,9 +636,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (scoreFits : Config.mainnet.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The ledger prices each branch's admissions and displacements at the pin's prices.
-    (ledger : PinCoreLedgerLaw (fork := fork) Config.mainnet .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
+    --
+    -- It also pays the bridge from each branch's core ledger to the pin's prices.
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
@@ -697,7 +706,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     band delay withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
     checkpointStakeFits_mainnet
-    scoreFits enough terminal ledger balance byzantine included windowsRead voterTotals
+    scoreFits enough terminal balance byzantine included windowsRead voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 
@@ -764,9 +773,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     (scoreFits : Config.mainnet.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The ledger prices each branch's admissions and displacements at the pin's prices.
-    (ledger : PinCoreLedgerLaw (fork := fork) Config.mainnet .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
+    --
+    -- It also pays the bridge from each branch's core ledger to the pin's prices.
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
@@ -830,7 +839,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal ledger balance byzantine included
+    unslashed scoreFits enough terminal balance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     voterTotals reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
@@ -912,9 +921,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (scoreFits : Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The ledger prices each branch's admissions and displacements at the pin's prices.
-    (ledger : PinCoreLedgerLaw (fork := fork) Config.minimal .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
+    --
+    -- It also pays the bridge from each branch's core ledger to the pin's prices.
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
@@ -982,7 +991,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     band delay withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
     checkpointStakeFits_minimal
-    scoreFits enough terminal ledger balance byzantine included windowsRead voterTotals
+    scoreFits enough terminal balance byzantine included windowsRead voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 
@@ -1049,9 +1058,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     (scoreFits : Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The ledger prices each branch's admissions and displacements at the pin's prices.
-    (ledger : PinCoreLedgerLaw (fork := fork) Config.minimal .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
+    --
+    -- It also pays the bridge from each branch's core ledger to the pin's prices.
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
@@ -1115,7 +1124,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal ledger balance byzantine included
+    unslashed scoreFits enough terminal balance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     voterTotals reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
