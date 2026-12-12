@@ -2294,6 +2294,15 @@ Not yet released.
 
 
 ### Changes that break callers
+- The Heze `ValidatorPQRegistration` gains a third SSZ field, `slot`, the slot of its last write, so the Heze state root changes (pq-orbit `895561cf3`).
+  `processValidatorPqRegistrationRequest` writes `state.slot` there.
+  The PQ known answers of the fork cases and of the consolidation merge case come from that commit, with three new fork cases.
+- `upgradeToPq` applies only finalized registrations: it merges `removeUnfinalizedRegistrations pre` (`Consensus/Transition/UpgradeMerge.lean`), which drops each registration written after the first slot of the finalized epoch.
+  It fails when that slot overflows 64 bits.
+  The review control `HezeKeyControl` is removed: under the filter its conclusion `heze_keys_split` is false.
+  In Lean, `upgradeToPq_merged`, `upgradeToPq_validators`, `upgradeToPq_balances`, `upgradeToPq_builderFields`, `upgradeToPq_validator_bounds`, `upgradeToPq_ne_ok_of_no_candidate`, `upgradeNext_validators_of_pq`, `effectiveBalanceSum_merged_le`, `mergedDraws` and the definitions `MergeKeepsAt`, `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeDrawsEnd` read the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
+  `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` take `finalized : PqFinalizedNotAhead pre` last, the new open premise that the finalized epoch is at most the current epoch, and `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeDrawsEnd` carry it.
+  A caller passes `RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` or `PqKeysDistinct.removeUnfinalizedRegistrations` where a merge lemma reads a registration invariant (PQ-FORK "The upgrade applies only finalized registrations").
 - In Lean, `Store.updateCheckpointsPq` (`Consensus/ForkChoice/Handlers.lean`) is removed, and PQ `update_checkpoints` is the phase0 one: the new-epoch tick, a new block and the pull-up of a tip move the checkpoints and store no state (spec `f7dcb5cba`, cross-family review pending, PQ-FORK "The checkpoint read is lazy across the upgrade").
   The state of a newer justified checkpoint is read on demand by the new `Store.getCheckpointState` (`Consensus/ForkChoice/Head.lean`), which mirrors phase0 `get_checkpoint_state`: from PQ a checkpoint from before the upgrade reads at `(PQ_FORK_EPOCH, checkpoint.root)` through `storeTargetCheckpointState`.
   Seven shared sites read it: `getProposerScore`, `justifiedTally`, `isHeadWeak`, `isParentStrong` and `validateOnAttesterSlashing` in fork choice, and the two balance sources of the fast confirmation walk.

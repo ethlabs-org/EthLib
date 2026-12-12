@@ -513,10 +513,13 @@ theorem computePendingDeposits_size (pre : BeaconState preset .hegota) :
 
 /-- A successful upgrade to PQ merges the consolidation entries, then upgrades the merged state.
 
+It first removes the registrations written after the finalized slot (spec cf754297d).
+
 From spec 1747ff569 nothing restarts the departure queues, so the result is the merged upgrade. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧
+    ∃ merged mid,
+      mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧
       upgradeToPqMerged config merged = .ok mid ∧ mid = post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
@@ -786,7 +789,7 @@ theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .
 merged state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
@@ -798,7 +801,7 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
 /-- A successful upgrade to PQ carries the balances of the merged state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     post.balances.data = merged.balances.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok
@@ -811,7 +814,7 @@ on the merged state with the pending payments and withdrawals of spec ff6b25d3e,
 latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       post.builders (by decide) = computeBuilders merged ∧
       computeBuilderPendingPayments merged = .ok (post.builderPendingPayments (by decide)) ∧
@@ -842,7 +845,8 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
 state, as `upgradePqValidator_bounds` relates them. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) {i : Nat}
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
     ∃ v, merged.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
       w.effectiveBalance = v.effectiveBalance ∧
@@ -853,7 +857,9 @@ theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState
   rw [merge] at mok
   cases mok
   subst midPost
-  rw [← mergeConsolidationRegistrations_epoch merge]
+  -- The filter keeps the slot, so the epoch.
+  rw [show getCurrentEpoch pre = getCurrentEpoch (removeUnfinalizedRegistrations pre) from rfl,
+    ← mergeConsolidationRegistrations_epoch merge]
   exact upgradeToPqMerged_validator_bounds (post := mid) upgraded found
 
 /-- The churn limits do not read the departure queues. -/
