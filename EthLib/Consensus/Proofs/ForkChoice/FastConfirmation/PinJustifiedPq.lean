@@ -621,7 +621,7 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
             (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
           3 * stake (pinPrice split pulled fin) voters +
-          pinTurnover pulled pq + (pinTerms config pulled anc fin).total : ℕ) : ℤ))
+          pinTurnover pulled pq + pinCallAllowance config pulled anc fin : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
     (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
@@ -688,10 +688,11 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
         stake price (coreSetAt pulled pq (getCurrentEpoch pulled + 1) \
           coreSetAt pulled pq (getCurrentEpoch pulled)) := rfl
   -- The reserve at depth 4 or less holds the core charge and the call's turnover.
-  have reserveEq : pinReserve config pulled anc fin = (pinTerms config pulled anc fin).total +
+  have reserveEq : pinReserve config pulled anc fin = pinCallAllowance config pulled anc fin +
       (pinCoreCharge config preset (pinDepth pulled fin) (pinCohort pulled fin) +
         pinTurnover pulled pq) := by
-    simp only [pinReserve, pinCoreReserve, pq, shallow, ↓reduceDIte, ↓reduceIte]
+    rw [pinReserve_of_pq pq config shallow]
+    simp only [pinCoreReserve, pq, shallow, ↓reduceDIte, ↓reduceIte]
   have chargeEq : pinCoreCharge config preset (pinDepth pulled fin) (pinCohort pulled fin) =
       5 * budget +
         7 * (pinExitEnvelope config preset (pinDepth pulled fin) + pinCohort pulled fin) :=
@@ -728,7 +729,11 @@ It moves the two branches' core ledgers from the prices of their update inputs t
 
 The ledgers are those of any core updates of the branches, with their credits classified.
 
-It covers every pair of branches, including those that part before the target's epoch. -/
+It covers every pair of branches, including those that part before the target's epoch.
+
+The named terms are the call's allowance `pinCallAllowance`, one quorum reserve per epoch end.
+
+No core member of the split state or of either branch's state is slashed there. -/
 def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
@@ -756,6 +761,10 @@ def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     ∀ voters : Finset ValidatorIndex,
     (∀ v ∈ voters, v ∈ J ∧ v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
       (slashedFlagAt counted v.toNat).getD false = false) →
+    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
+      (slashedFlagAt pulled v.toNat).getD false = false) →
+    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
+      (slashedFlagAt counted v.toNat).getD false = false) →
     ∀ (updatesA updatesB : List (BeaconState preset fork))
       (departedA slashedA departedB slashedB : Finset ValidatorIndex),
     PinBranchUpdates config checks pq split pulled updatesA →
@@ -774,7 +783,7 @@ def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
         3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
         3 * stake (pinPrice split pulled fin) voters +
-        pinTurnover pulled pq + (pinTerms config pulled anc fin).total : ℕ) : ℤ)
+        pinTurnover pulled pq + pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
 /-- From PQ, core stake was slashed near a state that an honest store reads by the limit.
 
@@ -969,8 +978,8 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
     have drift := balance pq u caller n node pulled anc fin target callTime nodeOk pulledOk
       targetOk ancOk finHeld finAnchor w receiver k root base state split high held reach
       ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ finalizedS laterS nearPulled shallow voters
-      fun v member => ⟨(votersOk v member).1, (votersOk v member).2,
-        unslashed w receiver k state high counts v (votersOk v member).1⟩
+      (fun v member => ⟨(votersOk v member).1, (votersOk v member).2,
+        unslashed w receiver k state high counts v (votersOk v member).1⟩) cleanA cleanB
     exact quorum_outside_lt_of_pin window twoSlots pq genesis toFin fromFin toPulled toCounted
       laterS nearPulled shallow ledger exits cleanA cleanB votersCore drift totalOkC totalOk
       quorum).resolve_right collision
