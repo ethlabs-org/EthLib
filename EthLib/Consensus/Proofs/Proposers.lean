@@ -54,17 +54,23 @@ theorem mem_of_mem_proposerCandidates {state : BeaconState preset fork}
   · exact (Array.mem_filter.mp member).1
   · exact member
 
-/-- From Gloas, each candidate to propose is among the active validators and unslashed. -/
+/-- From Gloas, each candidate to propose is among the active validators.
+
+It names a validator of the registry, and that validator is unslashed. -/
 theorem proposerCandidates_spec (gloas : .glamsterdam ≤ fork) {active : Array ValidatorIndex}
     {index : ValidatorIndex} (member : index ∈ proposerCandidates state active) :
-    index ∈ active ∧
-      ∀ validator, state.validators.data[index.toNat]? = some validator →
-        validator.slashed = false := by
+    index ∈ active ∧ ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+      validator.slashed = false := by
   simp only [proposerCandidates, gloas, ↓reduceIte, Array.mem_filter] at member
-  refine ⟨member.1, fun validator found => ?_⟩
-  have := member.2
-  rw [found] at this
-  simpa using this
+  refine ⟨member.1, ?_⟩
+  have kept := member.2
+  cases found : state.validators.data[index.toNat]? with
+  | none =>
+    rw [found] at kept
+    cases kept
+  | some validator =>
+    rw [found] at kept
+    exact ⟨validator, rfl, Bool.not_eq_true' _ |>.mp kept⟩
 
 /-- From Electra, the proposer draw of every fork is the draw on two random bytes. -/
 theorem proposerDrawAccepts_of_pectra {fork' : Base.Fork} (electra : .pectra ≤ fork)
@@ -184,10 +190,12 @@ theorem getBeaconProposerIndices_spec (gloas : .glamsterdam ≤ fork) {epoch : E
   obtain ⟨active, checked, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨seed, -, drawn⟩ := bind_ok_iff.mp computed
   intro proposer member
-  obtain ⟨listed, unslashed⟩ :=
+  obtain ⟨listed, candidate, read, unslashed⟩ :=
     proposerCandidates_spec gloas (mem_of_computeProposerIndices drawn proposer member)
   rw [← getActiveValidatorIndicesChecked_ok checked]
-  exact ⟨List.mem_toArray.mp listed, unslashed⟩
+  refine ⟨List.mem_toArray.mp listed, fun validator found => ?_⟩
+  rw [read, Option.some.injEq] at found
+  exact found ▸ unslashed
 
 /-- Each proposer of an epoch names a validator of the registry that is active in that epoch. -/
 theorem getBeaconProposerIndices_active {epoch : Epoch}

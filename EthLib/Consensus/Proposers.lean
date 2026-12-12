@@ -67,12 +67,12 @@ def computeProposerIndices (state : BeaconState preset fork) (epoch : Epoch) (se
 /-- The candidates to propose among the active validators of an epoch, unslashed from Gloas. -/
 def proposerCandidates (state : BeaconState preset fork) (active : Array ValidatorIndex) :
     Array ValidatorIndex :=
-  -- From Gloas the slashed validators are not candidates, as EIP-8045 specifies.
+  -- From Gloas only present, unslashed validators are candidates, as EIP-8045 specifies.
   if .glamsterdam ≤ fork then
     active.filter fun index =>
       match state.validators.data[index.toNat]? with
       | some validator => !validator.slashed
-      | none => true
+      | none => false
   else active
 
 /-- The proposers of the slots of an epoch. -/
