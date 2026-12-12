@@ -20,8 +20,13 @@ from consensus.test_fork_choice import (
     runs as runs_fork_choice,
 )
 from consensus.test_genesis import HANDLERS as GENESIS, runs as runs_genesis
-from consensus.test_gossip_validation import TOPICS as GOSSIP_TOPICS, runs as runs_gossip
+from consensus.test_gossip_validation import (
+    SPECIFIED as GOSSIP_FORKS,
+    TOPICS as GOSSIP_TOPICS,
+    runs as runs_gossip,
+)
 from consensus.test_light_client_data_collection import runs_data_collection
+from consensus.test_light_client_proofs import SPECIFIED as LIGHT_CLIENT_PROOF_FORKS
 from consensus.test_light_client_sync import SPECIFIED as LIGHT_CLIENT_FORKS, runs_sync
 from consensus.test_operations import HANDLERS as OPERATIONS, runs as runs_operation
 from consensus.test_rewards import HANDLERS as REWARDS, runs as runs_rewards
@@ -931,6 +936,11 @@ def runner(case: Case):
     if run is _genesis and not runs_genesis(case.fork, case.group.split("/")[1]):
         return None
     if run is _gossip and not runs_gossip(case.fork, case.group.split("/")[1]):
+        return None
+    # The Heze cases of the release hold the bid of EIP-7805, which Heze dropped, so none runs yet.
+    if run is _single_merkle_proof and case.fork not in LIGHT_CLIENT_PROOF_FORKS:
+        return None
+    if run is _gossip_data_column_sidecar and case.fork not in GOSSIP_FORKS:
         return None
     return run
 

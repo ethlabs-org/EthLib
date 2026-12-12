@@ -430,9 +430,7 @@ def updatePendingPartialWithdrawals (state : BeaconState preset fork) (electra :
 
 The list type has the limit `MAX_WITHDRAWALS_PER_PAYLOAD`, so more withdrawals are an SSZ error.
 
-Upstream commit 2465d6cdb gives `Withdrawals` that `LIMIT`; [43baf66f3] carries it.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#modified-withdrawals -/
+Upstream commit 2465d6cdb gives `Withdrawals` that `LIMIT`; spec 43baf66f3 carries it. -/
 def updatePayloadExpectedWithdrawals (state : BeaconState preset fork)
     (_gloas : .glamsterdam ≤ fork) (withdrawals : Array Withdrawal) :
     Except AccessorError (BeaconState preset fork) :=
