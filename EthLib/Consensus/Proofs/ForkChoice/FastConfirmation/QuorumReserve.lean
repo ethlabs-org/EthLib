@@ -1294,7 +1294,6 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
     else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
-  let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
   let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
   let recent (i : ℕ) := before i || current i
   let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
@@ -1357,7 +1356,8 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let creditedP :=
     (if proposerCredit = 0 ∧ seatReward = 0 ∧ positions.filter (slashed ·) = ∅ then 0 else nP) +
       blockDeposits
-  let creditMax := positions.sup fun i => if upcoming i then credit i else 0
+  -- A riser's credit may be debited inside the epoch, so the largest credit reads the risers.
+  let creditMax := positions.sup fun i => if riser i then credit i else 0
   let joining := joiningStake state
   let crossing := ∑ i ∈ positions with riser i,
     if effective i < cap i then
@@ -1449,9 +1449,11 @@ theorem reserveGainLoss_mono (config : Config) (state ancestor : BeaconState pre
       have := credit i
       split_ifs <;> omega
     · refine Finset.sup_mono_fun fun i _ => ?_
-      split
-      · exact credit i
-      · exact le_rfl
+      by_cases rises : riser i = true
+      · simp only [rises, risers i rises, ↓reduceIte]
+        exact credit i
+      · simp only [rises, Bool.false_eq_true, ↓reduceIte]
+        exact Nat.zero_le _
   · gcongr ?_ + _ + _
     exact Finset.sum_le_sum fun i _ => reserveFall_mono (Nat.add_le_add_left (penalty i) _)
 
