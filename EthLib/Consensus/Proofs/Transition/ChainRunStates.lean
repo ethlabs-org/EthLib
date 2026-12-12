@@ -49,7 +49,7 @@ theorem advanceSlotAcross_stateRoots {forked after : ForkedBeaconState preset}
 /-- A step of a chain is a slot step, or a block step that keeps the slot and the state roots.
 
 A block step needs a latest block header from an earlier slot, and leaves one at its slot. -/
-theorem ChainStep.slot_or_header {u w : ForkedBeaconState preset}
+theorem ChainStep.stateRoots_cases {u w : ForkedBeaconState preset}
     (step : ChainStep config checks u w) :
     advanceSlotAcross config checks u = .ok w ∨
       w.state.slot = u.state.slot ∧ w.state.stateRoots = u.state.stateRoots ∧
@@ -58,19 +58,19 @@ theorem ChainStep.slot_or_header {u w : ForkedBeaconState preset}
   cases step with
   | slot ok => exact .inl ok
   | block engine signed validateResult ok =>
-    obtain ⟨slot, free, spent⟩ := applySignedBlock_spends_slot ok
+    obtain ⟨-, slot, free, spent⟩ := applySignedBlock_spends_slot ok
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact .inr ⟨slot, processBlock_stateRoots blockRun.processedOk, free, spent⟩
+    exact .inr ⟨slot, processBlock_stateRoots blockRun.processedOk, free, spent.trans slot.symm⟩
 
 /-- A slot takes at most one block: a step after a block at the same slot is a slot step. -/
 theorem ChainStep.slot_of_block {u v w : ForkedBeaconState preset}
     (first : ChainStep config checks u v) (second : ChainStep config checks v w)
     (same : v.state.slot = u.state.slot) : advanceSlotAcross config checks v = .ok w := by
-  rcases first.slot_or_header with ok | ⟨-, -, -, spent⟩
+  rcases first.stateRoots_cases with ok | ⟨-, -, -, spent⟩
   · have := (advanceSlotAcross_stateRoots ok).1
     rw [same] at this
     omega
-  rcases second.slot_or_header with ok | ⟨-, -, fresh, -⟩
+  rcases second.stateRoots_cases with ok | ⟨-, -, fresh, -⟩
   · exact ok
   · rw [spent] at fresh
     exact absurd fresh (UInt64.lt_irrefl _)
@@ -83,7 +83,7 @@ private theorem ChainStep.rank_lt {u w : ForkedBeaconState preset}
     2 * u.state.slot.toNat + (if u.state.latestBlockHeader.slot < u.state.slot then 0 else 1) <
       2 * w.state.slot.toNat +
         (if w.state.latestBlockHeader.slot < w.state.slot then 0 else 1) := by
-  rcases step.slot_or_header with ok | ⟨slot, -, fresh, spent⟩
+  rcases step.stateRoots_cases with ok | ⟨slot, -, fresh, spent⟩
   · have := (advanceSlotAcross_stateRoots ok).1
     split <;> split <;> omega
   · rw [spent, slot]
@@ -126,7 +126,7 @@ theorem Run.exists_last_slot {x z : ForkedBeaconState preset} (pre : Run config 
   induction pre with
   | nil => exact absurd later (Nat.lt_irrefl _)
   | @snoc middle last pre step ih =>
-    rcases step.chainStep.slot_or_header with ok | ⟨slot, roots, -⟩
+    rcases step.chainStep.stateRoots_cases with ok | ⟨slot, roots, -⟩
     · exact ⟨middle, last, pre, pre.snoc step, ⟨.snoc .nil step, rfl⟩, ⟨.nil, rfl⟩, ok, .refl,
         rfl, rfl⟩
     · obtain ⟨y, y', first, second, ⟨rest, firstEq⟩, ⟨rest', secondEq⟩, ok, toMiddle, slotEq,
@@ -176,7 +176,7 @@ private theorem Run.exists_prefix_of_chainSteps_of_read {x last : ForkedBeaconSt
       intro y y' ok roots
       obtain ⟨-, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
       exact ⟨root, hashed, roots ▸ read⟩
-    rcases step.slot_or_header with ok | ⟨slot, roots, -⟩
+    rcases step.stateRoots_cases with ok | ⟨slot, roots, -⟩
     · -- A slot step from `u` records its root at the slot of `u`.
       obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
       obtain ⟨y, y', first, -, firstPre, -, yOk, toW, slotEq, rootsEq⟩ :=
@@ -195,7 +195,7 @@ private theorem Run.exists_prefix_of_chainSteps_of_read {x last : ForkedBeaconSt
       · -- The block follows the first state.
         subst same
         exact ⟨.nil, pre.append after, by rw [Run.nil_append, preEq]⟩
-      rcases last.slot_or_header with ok | ⟨zSlot, -, -, -⟩
+      rcases last.stateRoots_cases with ok | ⟨zSlot, -, -, -⟩
       · -- The block follows a slot step from `z`, which records the root of `z`.
         obtain ⟨moved, root, hashed, read⟩ := advanceSlotAcross_stateRoots ok
         have zLow := slot_le_of_chainSteps toZ

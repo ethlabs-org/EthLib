@@ -894,4 +894,19 @@ theorem processBlock_parentRoot {block : BeaconBlock preset fork}
   rw [header] at newer parent
   exact ⟨atSlot.trans slot, newer, parent⟩
 
+/-- A signed block that applies is at the slot of the state before it, and keeps that slot.
+
+The latest block header before it is at an earlier slot, and the one after it is at that slot. -/
+theorem applySignedBlock_spends_slot {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
+    {validateResult : Bool}
+    (computed : applySignedBlock config checks engine state signed validateResult = .ok after) :
+    signed.message.slot = state.slot ∧ after.slot = state.slot ∧
+      state.latestBlockHeader.slot < state.slot ∧ after.latestBlockHeader.slot = state.slot := by
+  obtain ⟨run, rfl⟩ := applySignedBlock_steps computed
+  obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot run.processedOk
+  obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock run.processedOk
+  refine ⟨atSlot, (frame_processBlock run.processedOk).slot, atSlot ▸ newer, ?_⟩
+  simp only [ApplySignedBlockRun.result, header, atSlot]
+
 end EthLib.Consensus

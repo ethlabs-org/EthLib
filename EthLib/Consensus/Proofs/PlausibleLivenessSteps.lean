@@ -12,7 +12,6 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Operations
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.RootLinks
-import EthLib.Consensus.Proofs.Transition.StateTransition
 
 /-!
 # Proofs: the steps of plausible liveness on the beacon chain
@@ -38,11 +37,8 @@ private theorem headerSlot_of_applySignedBlock {fork : Fork}
     {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
     (ok : applySignedBlock config checks engine before signed true = .ok after) :
     after.latestBlockHeader.slot = after.slot := by
-  obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-  have processed := run.processedOk
-  obtain ⟨atSlot, -, -⟩ := processBlock_parentRoot processed
-  obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock processed
-  rw [header, (frame_processBlock processed).slot, ← atSlot]
+  obtain ⟨-, slot, -, header⟩ := applySignedBlock_spends_slot ok
+  rw [header, slot]
 
 /-- A slot step keeps the slot of the latest block header and moves the slot on by one. -/
 theorem headerSlot_of_advanceSlotAcross {forked after : ForkedBeaconState preset}

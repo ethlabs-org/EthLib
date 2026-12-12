@@ -186,24 +186,6 @@ theorem Run.split_at_flip {x y : ForkedBeaconState preset} (tail : Run config ch
       rfl
     · exact ⟨middle, last, pre, step, .nil, rfl, inside, held⟩
 
-/-- A block keeps the slot and spends the free slot of the state before it.
-
-The latest block header of the state before it is at an earlier slot.
-
-The latest block header of the state after it is at its slot. -/
-theorem applySignedBlock_spends_slot {fork : Fork} {engine : ExecutionEngine preset fork}
-    {state after : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
-    {validateResult : Bool}
-    (computed : applySignedBlock config checks engine state signed validateResult = .ok after) :
-    after.slot = state.slot ∧ state.latestBlockHeader.slot < state.slot ∧
-      after.latestBlockHeader.slot = after.slot := by
-  obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
-  have processed := blockRun.processedOk
-  obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot processed
-  obtain ⟨_, _, kept⟩ := latestBlockHeader_processBlock processed
-  have slot := (frame_processBlock processed).slot
-  exact ⟨slot, atSlot ▸ newer, by rw [kept, slot]; exact atSlot⟩
-
 /-- One step of a chain never lowers the slot. -/
 theorem ChainStep.slot_le {a b : ForkedBeaconState preset} (step : ChainStep config checks a b) :
     a.state.slot.toNat ≤ b.state.slot.toNat := by
@@ -215,7 +197,7 @@ theorem ChainStep.slot_le {a b : ForkedBeaconState preset} (step : ChainStep con
     have moved := advanceSlot_slot slotOk
     omega
   | block engine signed validate ok =>
-    exact Nat.le_of_eq (congrArg UInt64.toNat (applySignedBlock_spends_slot ok).1).symm
+    exact Nat.le_of_eq (congrArg UInt64.toNat (applySignedBlock_spends_slot ok).2.1).symm
 
 /-- The slot never falls along a chain. -/
 theorem slot_le_of_chainSteps {u w : ForkedBeaconState preset}
@@ -611,9 +593,9 @@ theorem Run.blockCount_add_le {first last : ForkedBeaconState preset}
       split at ih <;> split <;> omega
     | @block fork before after engine signed due ok =>
       -- The block uses the free slot of the state before it, and leaves none after it.
-      obtain ⟨slot, free, atSlot⟩ := applySignedBlock_spends_slot ok
+      obtain ⟨-, slot, free, atSlot⟩ := applySignedBlock_spends_slot ok
       have spent : ¬ after.latestBlockHeader.slot < after.slot := by
-        rw [atSlot]
+        rw [atSlot, slot]
         exact UInt64.lt_irrefl _
       have slotNat : after.slot.toNat = before.slot.toNat := congrArg UInt64.toNat slot
       simp only [Run.blockCount, spent, ↓reduceIte]

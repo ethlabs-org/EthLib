@@ -20,9 +20,11 @@ Not yet released.
   As for `accountable_safety_slack_of_runs`, under the ancestry of roots, checkpoints of one chain conflict only when block roots collide, though no theorem states it.
   So the conclusion is weak, and the run from `x` to the last state and `ChainRootsDistinct` are the two parts of the run premise that stay assumed.
   `processSlot_stateRoots` (new, `Consensus/Proofs/Transition/StateTransition.lean`), `processJustificationAndFinalization_stateRoots` (new, `Consensus/Proofs/Transition/Invariants.lean`), `processBlock_stateRoots` (new, `Consensus/Proofs/Transition/TargetVotes.lean`) and `processUpgrades_stateRoots` (new, `Consensus/Proofs/Transition/TargetUpgrades.lean`) follow the buffer of state roots through each part of a step.
-  `advanceSlotAcross_stateRoots`, `ChainStep.slot_or_header` and `Run.exists_last_slot` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) follow it and the slot through a step of a chain and a run.
-  `applySignedBlock_spends_slot`, `ChainStep.slot_le` and `slot_le_of_chainSteps` (new, `Consensus/Proofs/Transition/Trace.lean`) state the slot facts of a step once.
-  The proofs of `Run.blockCount_add_le` (`Consensus/Proofs/Transition/Trace.lean`) and `Run.slot_le` (`Consensus/Proofs/DirectSafety/Hashes.lean`) now read them; no public statement changes.
+  `advanceSlotAcross_stateRoots`, `ChainStep.stateRoots_cases` and `Run.exists_last_slot` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) follow it and the slot through a step of a chain and a run.
+  `applySignedBlock_spends_slot` (new, `Consensus/Proofs/Transition/PayloadInputs.lean`) states once that a block that applies is at the slot of the state and keeps it, and that it moves the latest block header from an earlier slot to that slot.
+  The proofs of `Run.blockCount_add_le` (`Consensus/Proofs/Transition/Trace.lean`), `ChainStep.latestBlockHeader_cases` and `applySignedBlock_latestBlockHeader_slot` (`Consensus/Proofs/Transition/RootLinks.lean`) now read it.
+  `ChainStep.slot_le` and `slot_le_of_chainSteps` (new, `Consensus/Proofs/Transition/Trace.lean`) show that no step of a chain lowers the slot, and the proof of `Run.slot_le` (`Consensus/Proofs/DirectSafety/Hashes.lean`) now reads them.
+  Those older theorems keep their statements.
   `eq_of_chainSteps_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) shows that a chain has no cycle, so no run from a state reaches a state before it on the chain.
   `ChainStep.slot_of_block` (new, same file) shows that a slot takes at most one block.
 
