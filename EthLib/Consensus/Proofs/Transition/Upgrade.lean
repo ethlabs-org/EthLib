@@ -53,6 +53,7 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
   currentJustified : after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint
   justificationBits : after.justificationBits = pre.justificationBits
   blockRoots : after.blockRoots = pre.blockRoots
+  stateRoots : after.stateRoots = pre.stateRoots
   -- It also keeps the genesis validators root.
   genesisValidatorsRoot : after.genesisValidatorsRoot = pre.genesisValidatorsRoot
   -- The current fork version becomes the previous one.
@@ -102,6 +103,7 @@ theorem UpgradeFrame.of_carried {fork post : Fork} {pre : BeaconState preset for
     (currentJustified : after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint)
     (justificationBits : after.justificationBits = pre.justificationBits)
     (blockRoots : after.blockRoots = pre.blockRoots)
+    (stateRoots : after.stateRoots = pre.stateRoots)
     (genesisValidatorsRoot : after.genesisValidatorsRoot = pre.genesisValidatorsRoot)
     (previousVersion : after.forkVersions.previousVersion = pre.forkVersions.currentVersion)
     (currentVersion : after.forkVersions.currentVersion = config.forkVersion post)
@@ -130,6 +132,7 @@ theorem UpgradeFrame.of_carried {fork post : Fork} {pre : BeaconState preset for
   currentJustified := currentJustified
   justificationBits := justificationBits
   blockRoots := blockRoots
+  stateRoots := stateRoots
   genesisValidatorsRoot := genesisValidatorsRoot
   previousVersion := previousVersion
   currentVersion := currentVersion
@@ -188,6 +191,7 @@ theorem UpgradeFrame.trans_blockFrame {fork post : Fork} {pre : BeaconState pres
   currentJustified := two.currentJustified.trans one.currentJustified
   justificationBits := two.justificationBits.trans one.justificationBits
   blockRoots := two.blockRoots.trans one.blockRoots
+  stateRoots := two.stateRoots.trans one.stateRoots
   genesisValidatorsRoot := two.genesisValidatorsRoot.trans one.genesisValidatorsRoot
   previousVersion := by rw [two.forkVersions]; exact one.previousVersion
   currentVersion := by rw [two.forkVersions]; exact one.currentVersion
@@ -327,7 +331,7 @@ private theorem upgradeToAltair_frame_spec {pre : BeaconState preset .phase0}
   obtain ⟨previous, current, scores⟩ := carryFields_of_lt_altair (config := config)
     (post := .altair) pre (by decide) (by decide) (by decide) (by decide)
   refine ⟨?_, rfl, rfl, ?_, ?_, ?_, rfl, rfl⟩
-  · exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  · exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       (fun altair => absurd altair (by decide)) (fun capella => absurd capella (by decide))
       (fun gloas => absurd gloas (by decide)) fun electra => absurd electra (by decide)
   · show participation.data.size = _
@@ -486,7 +490,7 @@ private theorem upgradeToElectra_frame_spec {pre : BeaconState preset .dencun}
       ((BlockFrame.foldlM (fun _ _ _ ok => frame_queuePreActivation ok) queued).trans
         (BlockFrame.foldlM (fun _ _ _ ok => frame_queueCompoundingExcess ok) compounded)) flags
     have altair : Fork.altair ≤ Fork.dencun := by decide
-    exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       (fun _ current => by cases current <;>
         simp [recentParticipation, carryFields, carryList, altair]) (fun _ => rfl)
       (fun gloas => absurd gloas (by decide)) fun _ => rfl
@@ -514,7 +518,7 @@ private theorem upgradeToFulu_frame_spec {pre : BeaconState preset .pectra}
   obtain ⟨_, -, rfl⟩ := computed
   have altair : Fork.altair ≤ Fork.pectra := by decide
   refine ⟨?_, rfl, rfl, rfl⟩
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by
       cases current <;> simp [recentParticipation, carryFields, carryList, altair]) (fun _ => rfl)
     (fun gloas => absurd gloas (by decide)) fun _ => rfl
@@ -738,7 +742,7 @@ private theorem upgradeToGloas_frame_spec {pre : BeaconState preset .fusaka}
   obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   refine ⟨?_, rfl, rfl, rfl, rfl, rfl⟩
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by cases current <;> rfl) (fun _ => rfl) (fun _ => .inl rfl) fun _ => rfl
 
 /-- The upgrade of a Fulu state keeps its registry and balances, and the hash of its payload.
@@ -948,7 +952,7 @@ theorem upgradeToHeze_ok_iff {pre : BeaconState preset .glamsterdam}
 theorem upgradeFrame_carryFields {fork post : Fork} (pre : BeaconState preset fork)
     (upgrade : fork < post) (before : post < .glamsterdam) :
     UpgradeFrame config pre (carryFields config post pre upgrade before) :=
-  UpgradeFrame.of_carried (Nat.le_of_lt upgrade) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  UpgradeFrame.of_carried (Nat.le_of_lt upgrade) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun altair current => by
       cases current <;> simp [recentParticipation, carryFields, altair, carryList]) (fun _ => rfl)
     (fun gloas => absurd gloas (Nat.not_le_of_lt before)) fun _ => by
@@ -984,7 +988,7 @@ theorem upgradeFrame_upgradeToHeze {pre : BeaconState preset .glamsterdam}
     {after : BeaconState preset .hegota} (computed : upgradeToHeze config pre = .ok after) :
     UpgradeFrame config pre after := by
   obtain rfl := upgradeToHeze_ok_iff.mp computed
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by cases current <;> rfl) (fun _ => rfl)
     (fun _ => .inr ⟨by decide, rfl, Nat.le_refl _⟩) fun _ => rfl
 

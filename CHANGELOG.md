@@ -3744,6 +3744,10 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, `EpochFrame` and `BlockFrame` (`Consensus/Proofs/Transition/Invariants.lean`), `VoteFrame` (`Consensus/Proofs/Transition/TargetVotes.lean`) and `UpgradeFrame` (`Consensus/Proofs/Transition/Upgrade.lean`) gain a field `stateRoots`, after `blockRoots`, that keeps the buffer of state roots (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `UpgradeFrame.of_carried` takes an argument `stateRoots` after `blockRoots`.
+  An anonymous constructor adds the field, usually `rfl`.
+
 - In Lean, `Logic.popTopics_append` moves from `Execution/Proofs/Evm/Logic/Log.lean` to `Execution/Proofs/Evm/Instructions/LogData.lean`, as `popTopics_append` in the namespace `EthLib.Execution.Evm`, so that the LOG step lemmas use it ([#6047](https://github.com/ethereum/EthLib/pull/6047)).
   Its statement does not change.
 
