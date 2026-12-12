@@ -987,7 +987,16 @@ def RunStart.mainnet (startEpoch : Nat) : RunStart :=
     -- The carried exit and consolidation churns and the slashed balances are each bounded.
     --
     -- Each is at most 36 million ETH.
-    exitChurn := 36 * 10 ^ 15, consolidationChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
+    exitChurn := 36 * 10 ^ 15, consolidationChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15,
+    -- Four lists each start with at most `2^40` entries, far above any run from genesis.
+    --
+    -- They are the builder pending withdrawals, the builders and the two lists of preregistrations.
+    --
+    -- Any `UInt64` start keeps every count of the state below `2^256`.
+    --
+    -- So the value need not be tight.
+    builderWithdrawals := 2 ^ 40, builders := 2 ^ 40, validatorPreregistrations := 2 ^ 40,
+    builderPreregistrations := 2 ^ 40 }
 
 /-- On mainnet, a run from the mainnet start carries at most `2^57` Gwei of consolidation churn. -/
 theorem RunBounded.consolidationChurn_le_mainnet {startEpoch elapsed : Nat}

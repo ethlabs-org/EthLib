@@ -255,7 +255,8 @@ theorem RunBounded.raise {fork : Fork} {state : BeaconState preset fork}
   refine ⟨?_, ?_, holds.load, holds.scores, holds.exits, holds.queue, holds.consolidations,
     holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn, holds.consolidationChurn,
     holds.consolidationQueue,
-    holds.slashed.trans slashedLe, holds.coreEntry⟩
+    holds.slashed.trans slashedLe, holds.coreEntry, holds.builderWithdrawals, holds.builders,
+    holds.partialWithdrawals, holds.validatorPreregistrations, holds.builderPreregistrations⟩
   · have := holds.supply
     dsimp only
     omega

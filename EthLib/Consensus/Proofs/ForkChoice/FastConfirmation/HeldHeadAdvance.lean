@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldDrawsEnd
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldStatesSized
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
@@ -180,10 +181,6 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : 
   draws : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
     (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
       PqDrawsEndAtEnds config .bls ⟨fork, state⟩ count
-  /-- From a held honest state, the states reached up to the horizon are sized. -/
-  sized : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
-    (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
-      StatesSized config .bls ⟨fork, state⟩ count
   /-- From a held state of a chain, each epoch end within the horizon meets its open inputs. -/
   epochsOpen : ∀ state spent startEpoch blocks, HeldHonestState (e := e) limit state →
     ChainWitness config start step budget epochs lastEpoch horizon state spent startEpoch blocks →
@@ -423,10 +420,14 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     | step stepDue => exact absurd (notDue.symm.trans stepDue) Bool.false_ne_true
   have draws : DrawsEnd config .bls ⟨fork, state⟩ count :=
     DrawsEnd.of_candidates lookahead positive inputs.orbit fill ofCandidates
-  have heldState : HeldHonestState (e := e) limit state := ⟨w, member, k, time, root, found⟩
+  -- The states on the way are sized, from the run bounds of the chain.
+  have sized : StatesSized config .bls ⟨fork, state⟩ count :=
+    ChainHolds.statesSized conditions fits inputs.delays holds pq
+      (by rw [endSlot, startEpochEq]; omega) fun steps below reached reachedOk boundary cached
+        cachedOk pq' =>
+      (epochsOpen count bound steps below reached reachedOk boundary cached cachedOk pq').supplyOpen
   obtain ⟨after, afterOk, afterHolds⟩ := ChainHolds.processSlotsAcross_exists_ok conditions fits
-    inputs.delays holds later (by rw [startEpochEq]; omega) signers draws
-    (inputs.sized state heldState count bound) epochLimit pqOk
+    inputs.delays holds later (by rw [startEpochEq]; omega) signers draws sized epochLimit pqOk
     (epochsOpen count bound)
   rw [processSlotsAcross_of_before before] at afterOk
   cases processed : processSlots config .bls state startSlot with
