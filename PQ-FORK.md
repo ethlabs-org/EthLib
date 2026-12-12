@@ -365,6 +365,43 @@ No finding. On a run from genesis, at both presets, both premises hold: Heze sta
 `QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
 The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
 
+## Each pending builder payment is kept, cleared, or cleared and appended once (mass consolidation: BuilderQueue)
+
+`MassConsolidation/BuilderQueue.lean` (namespace `MassConsolidation.Ranked`) traces each position of the pending builder payments through a successful `upgradeToPq`, at consensus-specs `pq-orbit-consolidations` d6491af02 (fork.md:407–457, read at fork.md:577–579).
+The two steps read the merged Heze state, after the unfinalized registrations are removed and the registrations are applied.
+That pass writes only validators and balances, so the payments, the old withdrawals, the builders and their registrations are those of `pre`; only the quorum reads the merged state, through its total active balance.
+`upgradeClears` names a payment with an amount whose builder did not register, and `upgradeAppended pre quorum` lists, in increasing order, the positions of cleared payments whose weight is at least the quorum.
+Every upgrade theorem takes only `ok`; a nonzero payment's builder index is derived from it, not assumed.
+The theorems that name the quorum also take the successful merge and quorum calls that `ok` determines, and `upgradeToPq_quorum` derives both from `ok`.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `upgradePayments`, `upgradeClears`, `upgradeAppended` | none → new definitions | `upgradeClears` is the clearing test of `compute_builder_pending_payments`; `upgradeAppended` is the selection of `compute_builder_pending_withdrawals`, by position |
+| `computeBuilderPendingPayments_named`, `computeBuilderPendingPayments_getElem` | none → on any Heze state, a successful step names a builder for each payment with an amount, clears each payment that `upgradeClears` names and keeps every other one | Proved by unfolding the step |
+| `computeBuilderPendingWithdrawals_quorum`, `computeBuilderPendingWithdrawals_toList` | none → on any Heze state, a successful step reads the quorum, and its withdrawals are the old ones followed by the withdrawal of each position of `upgradeAppended`, in order | Proved by unfolding the step |
+| `upgradeAppended_pairwise`, `mem_upgradeAppended`, `amount_ne_zero_of_mem_upgradeAppended` | none → the appended positions are strictly increasing; a position is appended exactly when its payment is cleared and its weight is at least the quorum, so it has an amount | Proved |
+| `upgradeToPq_builderPayment` | none → after a successful upgrade, each payment with an amount names a builder of `pre`. A registered builder's payment is kept and appended at no quorum. An unregistered builder's payment is cleared, and appended exactly when the quorum is at most its weight | Proved from the general step theorems and the frame of the registration pass |
+| `upgradeToPq_builderPayment_of_zero` | none → a payment with no amount is kept and appended at no quorum | Proved |
+| `upgradeToPq_builderPayment_of_mem_upgradeAppended` | none → an appended position's payment is cleared and differs from the old one, so no payment is both kept and appended | Proved |
+| `upgradeToPq_builderPendingPayments_getElem`, `upgradeToPq_quorum` | none → each position after the upgrade is cleared or kept as `upgradeClears` on `pre` says; the upgrade reads a quorum on the merged state | Proved |
+| `upgradeToPq_builderPendingWithdrawals_toList`, `upgradeToPq_builderPendingWithdrawals_getElem?_of_lt`, `upgradeToPq_builderPendingWithdrawals_getElem?_add`, `upgradeToPq_builderPendingWithdrawals_size` | none → the withdrawals after the upgrade keep the old queue as an exact prefix, and entry `k` after it pays appended position `k`, with one entry per appended position and none after the last. Equal withdrawals at two positions give two entries | Proved |
+
+Scratch `decide +kernel` checks on the model, kept out of the tree, run a minimal Heze state with three builders, one registered, an old queue of two entries, and payments at the quorum, one below it, and two positions with the same withdrawal.
+Pyspec at the pin gives quorum 75,000,000, payments 0 and 1 kept, 2, 3, 5, 6 and 7 cleared, and six withdrawals: the two old ones, then positions 2, 5, 6 and 7.
+Copies of the two steps with the spec reading reproduce these values.
+Each wrong reading gives another result: `>` at the quorum, a registered payment cleared, appended entries reversed or sorted by amount, deduplication by value, a payment both kept and appended, and the old queue moved or dropped.
+
+Rating, against the accepted baseline: the upgrade reads each weight at the boundary, so the statement proved here is the draft as pinned, and one dimension differs from Heze.
+Under Heze, a payment of epoch F − 1 keeps gaining weight from same-slot attestations that blocks of epoch F include, and is settled at the end of F.
+At the upgrade no block of F has run, so the payment of the last slot of F − 1 has weight 0.
+An unregistered builder's payment there is cleared unpaid whatever the attesters do; earlier slots of F − 1 lose only their late attestations.
+The proposer loses the bid, the builder keeps it, once, for at most `SLOTS_PER_EPOCH` payments, with no reversal.
+The closest accepted alternative is the builder's choice not to register, which the owners accept for the builder's own weight.
+Acceptance for the proposer's payment is unclear: in Heze, the bid's builder alone cannot deny an attested payment.
+This adds no consensus risk: a proposer can see before F that a builder has not registered and decline its bid.
+It is a usability point for proposers, derived from the spec text (the same-slot weight rule and the inclusion delay of one slot), not from a run, and is left to the owners.
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
