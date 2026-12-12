@@ -9,9 +9,9 @@ import Mathlib.NumberTheory.LegendreSymbol.Basic
 /-!
 # Proofs: `Fp2` as a field built in Mathlib
 
-`Fp2` is isomorphic as a ring to `AdjoinRoot (X^2 + 1)` over `ZMod p`, with `i` sent to the root.
+`Fp2` is isomorphic, as a ring, to `AdjoinRoot (X^2 + 1)` over `ZMod p`, with `i` sent to the root.
 
-So it is isomorphic to Mathlib's `GaloisField p 2`, the field of `p^2` elements.
+So it is isomorphic, as a ring, to Mathlib's `GaloisField p 2`, the field of `p^2` elements.
 
 `X^2 + 1` is irreducible over `ZMod p`, since `p` is 3 modulo 4 and so `-1` is not a square.
 -/
@@ -34,7 +34,8 @@ theorem irreducible_X_sq_add_one : Irreducible (X ^ 2 + 1 : (ZMod Fp.modulus)[X]
       ⟨x, by simp [sq] at root; linear_combination -root⟩
     exact (ZMod.exists_sq_eq_neg_one_iff.mp square) (by decide)
 
-instance : Fact (Irreducible (X ^ 2 + 1 : (ZMod Fp.modulus)[X])) := ⟨irreducible_X_sq_add_one⟩
+/-- The field structure of `AdjoinRoot (X^2 + 1)`, for the construction below only. -/
+local instance : Fact (Irreducible (X ^ 2 + 1 : (ZMod Fp.modulus)[X])) := ⟨irreducible_X_sq_add_one⟩
 
 /-- The embedding of `ZMod p` into `Fp2`, through `Fp`, as a ring map. -/
 private def ofZModHom : ZMod Fp.modulus →+* Fp2 where
