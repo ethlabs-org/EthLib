@@ -74,7 +74,7 @@ private theorem weightOf_ofFrame (p : LogPrice) {Meter : Type} [GasMeter Meter]
 It must start with no logs, and its meter must hold no more gas after a commit.
 
 Both meters of the forks meet that, and a message that fails keeps no log. -/
-theorem processMessageCall_weightOf (p : LogPrice) {Meter : Type} [GasMeter Meter]
+private theorem processMessageCall_weightOf (p : LogPrice) {Meter : Type} [GasMeter Meter]
     [LawfulGasMeter Meter]
     (hcommit : ∀ meter : Meter, GasMeter.gasHeld (GasMeter.commit meter) ≤ GasMeter.gasHeld meter)
     {chainId : Nat} {message : Message fork} {state : State.TransactionState}

@@ -35,13 +35,13 @@ def messageAllowance (message : Message fork) : Nat :=
   else 0
 
 /-- The gas that pays, at a price, for the transfer log a message may write, beyond its gas. -/
-def LogPrice.messageAllowance (p : LogPrice) (message : Message fork) : Nat :=
+private def LogPrice.messageAllowance (p : LogPrice) (message : Message fork) : Nat :=
   if message.shouldTransferValue ∧ message.value ≠ 0 ∧ message.caller ≠ message.currentTarget then
     p.allowance fork
   else 0
 
 /-- The allowance of a message is at most the allowance of one transfer log at its fork. -/
-theorem LogPrice.messageAllowance_le (p : LogPrice) (message : Message fork) :
+private theorem LogPrice.messageAllowance_le (p : LogPrice) (message : Message fork) :
     p.messageAllowance message ≤ p.allowance fork := by
   unfold messageAllowance
   split
@@ -377,7 +377,8 @@ private theorem weightOf_entered {message : Message fork} {state entry : Transac
 The potential is the factor of a price times the weight of the logs, plus the gas held.
 
 The proof is by strong induction on the gas of the message, for calls and creations together. -/
-theorem LogPrice.processMessage_logs_induction (p : LogPrice) [LawfulGasMeter Meter] (n : Nat) :
+private theorem LogPrice.processMessage_logs_induction (p : LogPrice) [LawfulGasMeter Meter]
+    (n : Nat) :
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processMessage fork message state substate meter held = .ok ended →

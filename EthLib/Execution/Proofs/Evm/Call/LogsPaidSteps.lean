@@ -216,7 +216,7 @@ theorem potential_le_of_logs {a b : Evm fork Meter} (logs : b.substate.logs = a.
   omega
 
 /-- LOGn pays at least the factor times the weight of its log, so it raises no potential. -/
-theorem potential_logStep [LawfulGasMeter Meter] {n : Nat} {evm after : Evm fork Meter}
+private theorem potential_logStep [LawfulGasMeter Meter] {n : Nat} {evm after : Evm fork Meter}
     (h : logStep n evm = .ok after) : p.potential after ≤ p.potential evm := by
   obtain ⟨⟨st, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨⟨sz, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
@@ -259,7 +259,7 @@ theorem weightOf_pushTransferLog (logs : Array Blocks.Log) (sender recipient : A
   · omega
 
 /-- SELFDESTRUCT pays at least the allowance of one transfer log. -/
-theorem allowance_le_selfdestructCost (cold createsAccount : Bool) :
+private theorem allowance_le_selfdestructCost (cold createsAccount : Bool) :
     p.allowance fork ≤ selfdestructCost fork cold createsAccount := by
   have hle := p.transfer_le
   unfold allowance
@@ -271,7 +271,7 @@ theorem allowance_le_selfdestructCost (cold createsAccount : Bool) :
   · omega
 
 /-- SELFDESTRUCT pays for its transfer log, so it raises no potential. -/
-theorem potential_selfdestructStep [LawfulGasMeter Meter] {evm after : Evm fork Meter}
+private theorem potential_selfdestructStep [LawfulGasMeter Meter] {evm after : Evm fork Meter}
     (h : selfdestructStep fork evm = .ok after) : p.potential after ≤ p.potential evm := by
   unfold selfdestructStep at h
   by_cases hs : fork ≥ .glamsterdam ∧ evm.message.isStatic = true
@@ -360,7 +360,7 @@ theorem potential_instruction [LawfulGasMeter Meter] {op : Op}
 A call or a creation pays at least the gas of its message, plus the allowance of that message. -/
 
 /-- The price of sending value covers the stipend and the allowance of one transfer log. -/
-theorem stipend_add_allowance_le {value : U256} (h : value ≠ 0) :
+private theorem stipend_add_allowance_le {value : U256} (h : value ≠ 0) :
     CALL_STIPEND + p.allowance fork ≤ callValueCost fork value := by
   have hle := p.transfer_le
   unfold callValueCost allowance
@@ -392,7 +392,7 @@ theorem payCall_gasHeld [LawfulGasMeter Meter] {kind : CallKind} {call : CallOpe
       omega
 
 /-- A caller that takes in a child has at most the weight of the logs of both. -/
-theorem weightOf_incorporateChild (caller child : Evm fork Meter) :
+private theorem weightOf_incorporateChild (caller child : Evm fork Meter) :
     p.weightOf (incorporateChild fork caller child).substate.logs.toList ≤
       p.weightOf caller.substate.logs.toList + p.weightOf child.substate.logs.toList := by
   unfold incorporateChild
@@ -403,7 +403,7 @@ theorem weightOf_incorporateChild (caller child : Evm fork Meter) :
   · exact Nat.le_add_right _ _
 
 /-- A caller that takes in a child has at most the potential of both. -/
-theorem potential_incorporateChild [LawfulGasMeter Meter] (caller child : Evm fork Meter) :
+private theorem potential_incorporateChild [LawfulGasMeter Meter] (caller child : Evm fork Meter) :
     p.potential (incorporateChild fork caller child) ≤ p.potential caller + p.potential child := by
   have g := gasHeld_incorporateChild (fork := fork) caller child
   have l := Nat.mul_le_mul_left p.factor (p.weightOf_incorporateChild (fork := fork) caller child)

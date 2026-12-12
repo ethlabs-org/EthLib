@@ -296,6 +296,67 @@ private theorem encode_wireReceipt_size_le {r : WireReceipt fork} {e : ByteArray
   simp only [ByteArray.size_append, hempty]
   omega
 
+/-- Logs of a total `logBytes` below `2^62` join their encodings. -/
+private theorem joinEncodings_logs_ok :
+    (logs : List Log) → Evm.LogPrice.eight.weightOf logs < 2 ^ 62 →
+    ∃ payload, joinEncodings (logs.map Codec.toItem) = .ok payload
+  | [], _ => ⟨.empty, rfl⟩
+  | l :: ls, h => by
+    have hw : Evm.LogPrice.eight.weightOf (l :: ls) =
+        Evm.logBytes l + Evm.LogPrice.eight.weightOf ls := by
+      simp [Evm.LogPrice.weightOf, Evm.LogPrice.eight]
+    rw [hw] at h
+    -- The weight of four is at most `logBytes` plus 8.
+    obtain ⟨e, he, -⟩ := Evm.encode_log_size_le l (by
+      unfold Evm.logWeight
+      unfold Evm.logBytes at h
+      omega)
+    obtain ⟨tail, htail⟩ := joinEncodings_logs_ok ls (by omega)
+    exact ⟨e ++ tail, by
+      rw [List.map_cons, joinEncodings_cons]
+      simp only [Codec.encode] at he
+      simp [he, htail, bind, Except.bind, pure, Except.pure]⟩
+
+/-- A wire receipt encodes when its cumulative gas is below `2^64` and its logs weigh below `2^62`.
+
+The weight is the total `logBytes` of its logs. -/
+private theorem encode_wireReceipt_exists {r : WireReceipt fork}
+    (hcum : r.cumulativeGasUsed < 2 ^ 64) (hlogs : Evm.LogPrice.eight.weightOf r.logs < 2 ^ 62) :
+    ∃ e, encode (Codec.toItem r) = .ok e := by
+  have scalarOk : ∀ n, n < 2 ^ 64 → ∃ e, encode (Item.scalar n) = .ok e ∧ e.size ≤ 9 := by
+    intro n hn
+    have hb := bigEndian_size_le n 8 (by simpa using hn)
+    obtain ⟨e, he⟩ := (encode_bytes_succeeds_iff (bigEndian n)).mpr (by omega)
+    exact ⟨e, he, by have := (encode_bytes_size_le _ e he).2 (by omega); omega⟩
+  obtain ⟨et, het, hets⟩ := scalarOk r.txType.toNat (by have := r.txType.toNat_lt; omega)
+  replace het : encode (Codec.toItem r.txType) = .ok et := het
+  obtain ⟨eo, heo, heos⟩ : ∃ e, encode (Codec.toItem r.outcome) = .ok e ∧ e.size ≤ 33 := by
+    cases r.outcome with
+    | postState _ root =>
+      have hst : (ByteArray.mk root.toArray).size = 32 := by simp [ByteArray.size]
+      obtain ⟨e, he⟩ := (encode_bytes_succeeds_iff ⟨root.toArray⟩).mpr (by omega)
+      exact ⟨e, he, by have := (encode_bytes_size_le _ e he).2 (by omega); omega⟩
+    | status _ b =>
+      obtain ⟨e, he, hs⟩ := scalarOk b.toNat (by cases b <;> decide)
+      exact ⟨e, he, by omega⟩
+  obtain ⟨eg, heg, hegs⟩ := scalarOk r.cumulativeGasUsed hcum
+  replace heg : encode (Codec.toItem r.cumulativeGasUsed) = .ok eg := heg
+  obtain ⟨pl, hpl⟩ := joinEncodings_logs_ok r.logs hlogs
+  have hpls := joinEncodings_logs_size_le r.logs pl hpl
+  obtain ⟨el, hel⟩ := (encode_list_succeeds_iff _ pl hpl).mpr (by omega)
+  have hels := encode_list_size_le _ pl el hpl hel
+  have hJoin : joinEncodings [Codec.toItem r.txType, Codec.toItem r.outcome,
+      Codec.toItem r.cumulativeGasUsed, Codec.toItem r.logs] =
+      .ok (et ++ (eo ++ (eg ++ (el ++ .empty)))) := by
+    have hl : Codec.toItem r.logs = Item.list (r.logs.map Codec.toItem) := rfl
+    rw [hl]
+    simp only [joinEncodings_cons, het, heo, heg, hel, bind, Except.bind, pure, Except.pure]
+    rfl
+  have hempty : (ByteArray.empty).size = 0 := rfl
+  exact (encode_list_succeeds_iff _ _ hJoin).mpr (by
+    simp only [ByteArray.size_append, hempty]
+    omega)
+
 /-- Each receipt of a body that runs has the logs of its transaction, which its gas pays for.
 
 Eight times their weight is at most its gas limit, less 12000, plus 1464 for a transfer log.
@@ -348,28 +409,31 @@ private theorem applyTransactions_receipt_logs {env : Evm.BlockEnvironment fork}
 
 /-- The receipts of a block that passes its transition record their gas in 64 bits.
 
+Its transactions have gas limits below `2^64` too.
+
 That needs the gas limit of the parent, as the rule reads it, below `2^62`. -/
 private theorem cumulativeGasUsed_lt_of_stateTransitionWith {chain : BlockChain}
     {block : Block fork Transaction} {checkSeal : Bool} {result : BodyResult fork}
     (checked : stateTransitionWith .none chain block checkSeal = .ok result)
     (hParent : ∀ parent, chain.recent.getLast? = some parent →
       Fees.GasLimit.parentGasLimitForCheck parent.fork fork parent.header.gasLimit < 2 ^ 62) :
-    ∀ p ∈ result.output.receipts, p.2.cumulativeGasUsed < 2 ^ 64 := by
+    (∀ tx ∈ block.transactions, tx.gas.toNat < 2 ^ 64) ∧
+      ∀ p ∈ result.output.receipts, p.2.cumulativeGasUsed < 2 ^ 64 := by
   have hpost : stateTransition chain block checkSeal = .ok result.post := by
     rw [stateTransition, checked]
     rfl
-  obtain ⟨-, hashes, output, hHashes, hApply, hlt⟩ := stateTransition_gas_lt hpost hParent
+  obtain ⟨hgas, hashes, output, hHashes, hApply, hlt⟩ := stateTransition_gas_lt hpost hParent
   obtain ⟨hashes', hHashes', hApply', -⟩ :=
     runBody_eq_ok.mp (stateTransitionWith_eq_ok.mp checked).2.2.2.1
   rw [hHashes] at hHashes'
   cases hHashes'
   rw [hApply] at hApply'
   cases hApply'
-  exact hlt
+  exact ⟨hgas, hlt⟩
 
 /-- Each receipt of a block that passes its transition has a wire form within EIP-7975's bound.
 
-Its encoding takes at most the gas limit of its transaction divided by 8, rounded down.
+It encodes in at most its transaction's gas limit divided by 8, rounded down, in bytes.
 
 Its only premise beyond the transition is the gas limit of the parent, as read, below `2^62`. -/
 theorem WireReceipt.encode_size_le_of_stateTransitionWith {chain : BlockChain}
@@ -379,23 +443,31 @@ theorem WireReceipt.encode_size_le_of_stateTransitionWith {chain : BlockChain}
     (hParent : ∀ parent, chain.recent.getLast? = some parent →
       Fees.GasLimit.parentGasLimitForCheck parent.fork fork parent.header.gasLimit < 2 ^ 62)
     (i : Nat) (hi : i < result.output.receipts.length) :
-    ∃ ht : i < block.transactions.length, ∀ e,
-      encode (Codec.toItem (WireReceipt.ofConsensus result.output.receipts[i])) = .ok e →
+    ∃ ht : i < block.transactions.length, ∃ e,
+      encode (Codec.toItem (WireReceipt.ofConsensus result.output.receipts[i])) = .ok e ∧
         e.size ≤ block.transactions[i].gas.toNat / 8 := by
   obtain ⟨-, -, -, bodyOk, -⟩ := stateTransitionWith_eq_ok.mp checked
   obtain ⟨_, -, applied, -⟩ := runBody_eq_ok.mp bodyOk
   obtain ⟨_, _, txs, -, -, executed, receiptsEq⟩ := applyBody_receipts applied
-  have hcum := cumulativeGasUsed_lt_of_stateTransitionWith checked hParent
+  obtain ⟨hgas, hcum⟩ := cumulativeGasUsed_lt_of_stateTransitionWith checked hParent
   have hi' : i < txs.receipts.length := by rw [← receiptsEq]; exact hi
   obtain ⟨ht, hge, hlogs⟩ := applyTransactions_receipt_logs executed i hi'
-  refine ⟨ht, fun e he => ?_⟩
   have hr : result.output.receipts[i] = txs.receipts[i] := by simp [receiptsEq]
-  rw [hr] at he
-  have hsize := encode_wireReceipt_size_le
-    (hcum _ (by rw [receiptsEq]; exact List.getElem_mem hi')) he
+  have hcumi := hcum _ (by rw [receiptsEq]; exact List.getElem_mem hi')
+  have hgasi := hgas _ (List.getElem_mem ht)
+  simp only [GasCosts.TX_BASE_COST] at hge hlogs
+  refine ⟨ht, ?_⟩
+  rw [hr]
+  generalize txs.receipts[i] = q at hcumi hlogs ⊢
+  obtain ⟨t, rc⟩ := q
+  dsimp only at hlogs hcumi
+  -- The logs weigh below `2^62`, since the gas limit is below `2^64`.
+  obtain ⟨e, he⟩ := encode_wireReceipt_exists (r := WireReceipt.ofConsensus (t, rc)) hcumi
+    (by simp only [WireReceipt.ofConsensus]; omega)
+  refine ⟨e, he, ?_⟩
+  have hsize := encode_wireReceipt_size_le (r := WireReceipt.ofConsensus (t, rc)) hcumi he
   simp only [WireReceipt.ofConsensus] at hsize
   rw [Nat.le_div_iff_mul_le (by decide)]
-  simp only [GasCosts.TX_BASE_COST] at hge hlogs
   omega
 
 /-- Two lists related item by item have one length, and relate the items at each index. -/
@@ -451,7 +523,9 @@ theorem checkPartialReceipts_of_stateTransitionWith {chain : BlockChain}
       rw [List.IsPrefix.getElem first hi]
       simp
     rw [hitem] at he
-    have := hbound e he
+    obtain ⟨e', he', hle⟩ := hbound
+    rw [he] at he'
+    cases he'
     simp only [List.getElem_map]
     omega
 
@@ -467,7 +541,7 @@ The gas limits are those of its transactions, and a bound on the total replaces 
 
 The count condition stays.
 
-It needs each receipt held with the size of its encoding.
+It takes each receipt held and each receipt of a part before the last with its encoded size.
 
 The only other premise added is the gas limit of the parent, as the rule reads it, below `2^62`. -/
 theorem receiveHeldParts_receiveReceiptsPart_iff_total_of_stateTransitionWith

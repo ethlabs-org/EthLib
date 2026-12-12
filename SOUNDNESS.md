@@ -4329,7 +4329,7 @@ Here an honest server answers by the rule on the lists, `servesReceipts`, with t
 The theorem assumes that the complete list of the block, read with the sizes of its encodings, passes the checks of EIP-7975.
 The premise can fail for a valid block before London: the block counts its gas after refunds, which could reach half the gas used, while each byte of log data costs 8 gas before them.
 So the receipts of such a block can exceed its gas limit over 8 in total, and the node drops an honest part of them.
-`WireReceipt.encode_size_le_of_stateTransitionWith` (`Execution/Proofs/Network/ReceiptBinding.lean`) shows that each receipt of a block that passes its transition has a wire form whose encoding takes at most the gas limit of its transaction divided by 8, rounded down.
+`WireReceipt.encode_size_le_of_stateTransitionWith` (`Execution/Proofs/Network/ReceiptBinding.lean`) shows that each receipt of a block that passes its transition has a wire form that encodes in at most the gas limit of its transaction divided by 8, rounded down, in bytes.
 It assumes the gas limit of the parent, as the rule reads it, below `2^62`, so that the cumulative gas of each receipt has 64 bits and encodes in at most 9 bytes.
 From Fusaka, `stateTransition_gas_lt_of_fusaka` (`Execution/Proofs/Blocks/BodyGas.lean`) gives those 64 bits with no assumption, though the theorem still takes it.
 Before Fusaka no rule caps the gas limit of a block, and a cumulative gas whose encoding takes more than 1500 bytes would break the bound for a transaction of 12000 gas, whose bound is 1500 bytes.
