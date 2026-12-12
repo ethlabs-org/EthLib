@@ -1869,6 +1869,8 @@ The block rise reads the slot of the latest block header.
 Each block raises it by at least one, since `processBlockHeader` asks `latestBlockHeader.slot < block.slot`.
 Slots, epochs and upgrades keep it, so it bounds the blocks a run applied, and `BlockStep` gains no field.
 `processBlock_lists` proves the rise of each block, and each slot, epoch and upgrade producer of `RunBounded` proves that it keeps the slot.
+`Run.blockCount_le_headerSlot` (new) states the count for a whole run from Gloas: the header slot at the start plus the blocks of the run is at most the header slot at its end.
+`advanceSlotAcross_headerSlot` (new) is its slot step.
 The bound counts from slot 0, not from the run's start, so it is loose but sound.
 Before Gloas the type bounds the partial withdrawals, and Electra starts them empty.
 From Gloas each block keeps the cap once it holds (`ListsRise.partials`).
@@ -1889,7 +1891,7 @@ Statements that change, old → new:
 | `RunStart.mainnet` (`Transition/Totality/RunStep.lean`) | no start for the five lists | each new start is `2^40` |
 | `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) | field `sized : ∀ state, HeldHonestState limit state → ∀ count, (state.slot + count) / SLOTS_PER_EPOCH ≤ horizon → StatesSized config .bls ⟨fork, state⟩ count` | no `sized` field; `advance` derives it with `ChainHolds.statesSized` |
 
-New public lemmas: `ChainHolds.sized`, `ChainHolds.statesSized`, `ChainHolds.of_advanceSlotsAcross_pq` and `commitmentSized_progressiveList` (`HeldStatesSized.lean`); `processEpoch_lists`, `processBlock_lists`, `ListsRise` and `listsRise_addBuilderToRegistry` (`RunBounds.lean`); `upgradeToPq_lists` (`RunUpgrades.lean`).
+New public lemmas: `ChainHolds.sized`, `ChainHolds.statesSized`, `ChainHolds.of_advanceSlotsAcross_pq`, `commitmentSized_progressiveList`, `advanceSlotAcross_headerSlot` and `Run.blockCount_le_headerSlot` (`HeldStatesSized.lean`); `processEpoch_lists`, `processBlock_lists`, `ListsRise` and `listsRise_addBuilderToRegistry` (`RunBounds.lean`); `upgradeToPq_lists` (`RunUpgrades.lean`).
 
 Two properties of upstream Gloas are recorded here and not raised as findings:
 - The partial withdrawal check is `==`, not `>=` (electra beacon-chain.md:1896). It keeps the queue within the limit once it is within it, but gives no protection above the limit. Below Gloas the type bounds the queue, and the run keeps the cap from there.

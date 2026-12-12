@@ -8,6 +8,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 `ChainHolds.sized` proves `SszType.Sized` for a PQ state of a chain, from its run bounds.
 
 `ChainHolds.statesSized` gives `StatesSized` along a run of slots, which `advance` reads.
+
+`Run.blockCount_le_headerSlot` bounds the blocks of a run by the rise of the header slot.
 -/
 
 -- From Gloas, EIP-7688 makes twelve lists of the state progressive, with no limit in their type.
@@ -223,5 +225,78 @@ theorem ChainHolds.statesSized [∀ fork, LawfulSszProjection (BeaconState prese
   refine reachedHolds.sized conditions ?_ reachedPq
   rw [getCurrentEpoch_toNat, reachedSlot]
   exact (Nat.div_le_div_right (by omega)).trans within
+
+/-- From Gloas, a slot keeps the slot of the latest block header and stays from Gloas. -/
+theorem advanceSlotAcross_headerSlot {checks : SignatureChecks}
+    {forked next : ForkedBeaconState preset} (gloas : .glamsterdam ≤ forked.fork)
+    (computed : advanceSlotAcross config checks forked = .ok next) :
+    .glamsterdam ≤ next.fork ∧
+      next.state.latestBlockHeader.slot = forked.state.latestBlockHeader.slot := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+  -- The slot writes only the state root of the header, and the epoch keeps the header.
+  have advancedSlot : advanced.latestBlockHeader.slot = forked.state.latestBlockHeader.slot := by
+    simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at advancedOk
+    obtain ⟨_, -, cached, cachedOk, ended, endedOk, rfl⟩ := advancedOk
+    have cachedSlot : cached.latestBlockHeader.slot = forked.state.latestBlockHeader.slot := by
+      obtain ⟨_, _, written⟩ := processSlot_latestBlockHeader cachedOk
+      rw [written]
+      split <;> rfl
+    unfold epochIfLast at endedOk
+    split at endedOk
+    · rw [(processEpoch_lists endedOk).2.2.2 (Nat.le_trans (by decide) gloas), cachedSlot]
+    · simp only [pure, Except.pure, Except.ok.injEq] at endedOk
+      rw [← endedOk, cachedSlot]
+  -- From Gloas the upgrades are to Heze, which carries the header, and to PQ.
+  refine processUpgrades_induction (property := fun upgrading =>
+      .glamsterdam ≤ upgrading.fork ∧
+        upgrading.state.latestBlockHeader.slot = forked.state.latestBlockHeader.slot)
+    (forked := ⟨forked.fork, advanced⟩) (fun {pre post} holds stepOk => ?_)
+    ⟨gloas, advancedSlot⟩ upgraded
+  obtain ⟨preGloas, preSlot⟩ := holds
+  refine ⟨Nat.le_trans preGloas (Nat.le_of_lt post.property), ?_⟩
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case glamsterdam =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
+    obtain ⟨_, upgradedOk, rfl⟩ := stepOk
+    obtain rfl := upgradeToHeze_ok_iff.mp upgradedOk
+    exact preSlot
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
+    obtain ⟨_, upgradedOk, rfl⟩ := stepOk
+    exact (upgradeToPq_lists upgradedOk).1.trans preSlot
+  all_goals first
+    | (exfalso; revert preGloas; dsimp only; decide)
+    | (simp only [upgradeNext] at stepOk; cases stepOk)
+
+/-- **From Gloas, the blocks of a run are at most the rise of the slot of the latest header.**
+
+Each block raises that slot by at least one, and each slot keeps it.
+
+So the header slot at the start plus the blocks is at most the header slot at the end. -/
+theorem Run.blockCount_le_headerSlot {checks : SignatureChecks}
+    {first last : ForkedBeaconState preset} (gloas : .glamsterdam ≤ first.fork)
+    (run : Run config checks first last) :
+    first.state.latestBlockHeader.slot.toNat + run.blockCount ≤
+      last.state.latestBlockHeader.slot.toNat := by
+  suffices both : .glamsterdam ≤ last.fork ∧
+      first.state.latestBlockHeader.slot.toNat + run.blockCount ≤
+        last.state.latestBlockHeader.slot.toNat from both.2
+  induction run with
+  | nil => exact ⟨gloas, by simp [Run.blockCount]⟩
+  | snoc pre step held =>
+    obtain ⟨middleGloas, counted⟩ := held
+    cases step with
+    | slot ok =>
+      obtain ⟨nextGloas, same⟩ := advanceSlotAcross_headerSlot middleGloas ok
+      refine ⟨nextGloas, ?_⟩
+      simp only [Run.blockCount, same]
+      exact counted
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      have rise := (processBlock_lists middleGloas blockRun.processedOk).2
+      refine ⟨middleGloas, ?_⟩
+      simp only [Run.blockCount, ApplySignedBlockRun.result] at counted ⊢
+      omega
 
 end EthLib.Consensus

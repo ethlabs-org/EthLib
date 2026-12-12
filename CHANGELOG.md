@@ -12,6 +12,7 @@ Not yet released.
 - In Lean, `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) drops the field `sized`; `HeldHeadAdvanceInputs.advance` keeps its statement and derives `StatesSized` with `ChainHolds.statesSized` (`FastConfirmation/HeldStatesSized.lean`, new).
   `RunStart` gains the `UInt64` starts `builderWithdrawals`, `builders`, `validatorPreregistrations` and `builderPreregistrations`, which `RunStart.mainnet` sets to `2^40`.
   `RunBounded` gains `builderWithdrawals`, `builders`, `partialWithdrawals`, `validatorPreregistrations` and `builderPreregistrations`, the bounds of the five progressive lists that no run fact bounded.
+  `Run.blockCount_le_headerSlot` (new) bounds the blocks of a run from Gloas by the rise of the slot of the latest block header.
   A caller that builds `RunStart` or `RunBounded` supplies the new fields; PQ-FORK records each statement change ("`sized` is proved from run bounds on five lists").
 
 ### The key premise of the draws holds only before PQ
