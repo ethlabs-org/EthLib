@@ -262,6 +262,36 @@ All statements are new, so none changes an old one.
 | `store_restore`, `step_restore`, `stale_then_restore` | none → a stored self-write by the target with the entry's data and threshold keeps the entry and makes it match again, after any earlier stale write. Only `step_restore` speaks of a request, and it needs that request admitted; `store_restore` and `stale_then_restore` compose stored writes, not accepted requests | Proved; the known answers `consolidation_target_changes_pq_data` and `consolidation_target_changes_sweep_threshold` pin the stale case |
 | `removeValidatorPqRegistration_registrations`, `initiateValidatorExit_registrations`, `slashValidator_registrations`, `queueConsolidation_registrations` | none → before PQ, removal is `cancel`. An exit or a slashing cancels the validator's entry exactly when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry. A queued consolidation cancels the source's entry | Proved from the steps of each call |
 
+## A pending source holds no registration, and a pending target only a self-registration (mass consolidation: Queue)
+
+`MassConsolidation/Queue.lean` (namespace `MassConsolidation.Ranked`) proves how the pending consolidation queue and the stored registrations constrain each other from Heze until PQ, at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:610–690 and 725–792).
+`QueueHolds` holds three facts: each validator holds at most one registration, each pending source has started to exit, and `QueueExcluded`: a pending source holds no registration, and each registration of a pending target is a self-registration.
+The induction starts from empty registrations and a queue whose sources are exiting, as the upgrade to Heze leaves them, and runs over EL consolidation and withdrawal requests, PQ registration requests and whole parent payloads, in any order (`RequestSteps`).
+The EL request reads the registrations through its target guard, and the PQ request reads the queue through its pending-target guard and the exit epochs through its exit check; the steps are characterized on the stored entries (`enqueue`, Admission's `step`).
+Every theorem assumes successful calls (`ok`), and reads indices through the checks the steps already make (`SourceChecked`, `ConsolidationAccepted`, `SwitchAccepted`).
+A queued source exits at an epoch below `FAR_FUTURE_EPOCH` only when `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` is positive, so the theorems over EL requests take `delay : 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as `Run.pendingConsolidation_invariant` does; both presets meet it.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `QueueExcluded`, `enqueue`, `pendingQueue`, `SourcesExiting`, `QueueHolds` | none → new definitions | `enqueue` is the EL request on the stored entries and the queue: a request with one validator keeps both, a target with a consolidation entry of its own refuses, and otherwise the source's entry goes and the pair joins the queue |
+| `enqueue_self` | none → a switch request keeps the entries and the queue, even when its validator holds a consolidation entry | Proved; the known answer `process_consolidation_request__switch_to_compounding_with_pq_consolidation` pins it |
+| `queueExcluded_enqueue`, `queueExcluded_step` | none → with distinct owners, `enqueue` keeps the exclusions; a PQ request of a source that is no pending source keeps them | Proved on the stored entries |
+| `QueueHolds.source_unregistered`, `QueueHolds.target_self` | none → the two exclusions, read off `QueueHolds` | Projections |
+| `queueHolds_of_empty_registrations`, `queueHolds_upgradeToHeze` | none → empty registrations and exiting pending sources give `QueueHolds`; the upgrade to Heze gives it when every pending source of Gloas is exiting | Proved |
+| `exiting_of_lifecycle`, `SourcesExiting.of_lifecycle`, `QueueHolds.of_kept`, `QueueHolds.of_cancel` | none → a step that keeps the registry's lifecycle and the queue, and keeps or cancels one entry, keeps the facts | Proved from `RegistryLifecycle` and Cancellation's `mem_cancel` |
+| `registrationRequest_cases`, `admitted_kept`, `queueHolds_registrationRequest` | none → a PQ request changes nothing or passes `SourceChecked`, keeps the registry and the queue, and keeps `QueueHolds` | Proved through Admission's `request_eq` |
+| `consolidationRequest_queue`, `queueHolds_consolidationRequest` | none → an EL consolidation request keeps the entries and the queue, or is `enqueue` of its accepted indices; it keeps `QueueHolds` with `delay` | Proved from `consolidationRequest_cases` and `queueConsolidation_queued` |
+| `queueHolds_withdrawalRequest`, `queueHolds_parentExecutionPayload` | none → an EL withdrawal request keeps `QueueHolds`; so does a parent payload with `delay`, whose EL requests run before its PQ registrations | Proved |
+| `RequestSteps`, `RequestSteps.queueHolds`, `queueHolds_of_empty` | none → from empty registrations and exiting pending sources, any sequence of these steps keeps `QueueHolds`, with `delay` | Proved by induction on the steps |
+| `enqueue_orders`, `registrationRequest_refused_of_queued`, `consolidation_refused_of_registered` | none → EL first: the pair is queued and the target's PQ consolidation is refused. EL last: the PQ entry is stored and no EL consolidation into its target is accepted. The two orders end in different states | Proved; the known answers `process_validator_pq_registration_request__pending_consolidation_target` and `process_consolidation_request__target_registered_pq_consolidation` pin the two refusals, and the pyspec test `test_process_parent_execution_payload__consolidation_and_target_pq_consolidation` pins the payload order |
+| `consolidationRequest_switch_kept`, `processConsolidationRequest_eq_switch` | none → the switch exception: a request with one key keeps the entries and the queue, and a checked switch runs whatever the registrations hold | Proved |
+| `registered_of_live_source` | none → a pending source that has not started to exit can register itself, which breaks `QueueExcluded`, so the exiting premise on the starting queue cannot go | Proved; a scratch run of pyspec at the pin gives `[(0, 0, 0)]` with `[(0, 1)]` pending |
+
+No finding. On a run from genesis both premises hold: Heze starts with no registrations, and every pending source has an exit (`Run.pendingConsolidation_invariant`).
+`QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
+The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
