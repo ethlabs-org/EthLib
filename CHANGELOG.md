@@ -34,13 +34,18 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Execution.checkpointVoterTotalsRead` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalTransport.lean`) proves `CheckpointVoterTotalsRead` from the run, the ring window and the stake ceiling: from PQ each honest justified state reads its fork-choice voters, the current core, and their total.
+  `Store.Reachable.voterTotalRead_of_checkpointState` gives the same read for any checkpoint state of a reachable store whose active stake is below `2^64`.
+
 - In Lean, `Execution.quorumDriftWithin_of_pq` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDrift.lean`) proves `QuorumDriftWithin` from PQ, through `quorumDrift_le_quorumReserve_of_pq` (`QuorumDriftBound.lean`).
   **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` drops `drift` and takes `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` and `delays : config.UpgradeDelayFits`; `…_pq_mainnet` and `…_pq_minimal` drop `drift` and take `upgraded`.
+  The `_of_windowsRead` forms of the three headlines change the same way.
   `quorumReserve` reads the base reward at `getBaseRewardTotal`, which before PQ is the total active balance as before.
   `upgraded` is strict because this proof reads the hysteresis band, which fails at the upgrade slot; the non-strict form is not shown false. The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` shows the band's arithmetic: a cap raised from 2,048 ETH to 8,192 ETH lifts a 2,048 ETH effective balance with 2,049.25 ETH and one Gwei of balance to 2,049 ETH.
   The lower base also strengthens `PinBalanceDriftWithin`, which reads `quorumReserve` through `pinTerms.total`: from PQ its budget falls by the drop of the `quorum` term, 1,828.79 ETH at the mainnet separator state of PQ-FORK's ledger-bridge entry; whether the bridge fits stays open.
   `review/pq-b002-upgrade-band/CapCrossingControl.lean` is ported to the current state and records, so `raised_hysteresis_fails` elaborates again; from PQ it reads validator 1's 100 ETH stored cap as 2048 ETH.
   The PQ support rule these headlines read is the current one, `pq-orbit` c9f305954's, ported by pq-orbit-swarm task 311.
+
 - In Lean, `pinCoreLedgerLaw_of_genesis` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinCoreLedger.lean`) proves `PinCoreLedgerLaw` from PQ on every run from genesis, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `ledger`.
   **Statement change:** `PinCoreLedgerLaw` and `PinBranchLedger` keep the prices of each update's input, as `Run.CoreLedger` sums them, instead of `pinPrice`, and their membership clauses read only epochs up to the branch's last state.
   At `pinPrice` the old law can fail when a partial withdrawal lowers an entrant's effective balance after the split; PQ-FORK "`PinCoreLedgerLaw` holds at update-input prices, and the balance premise carries the ledger bridge" gives the conditional separator.
@@ -143,7 +148,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  It is a skeleton (cross-family review pending): `PinBalanceDriftWithin` and the open fields of `HeldHeadAdvanceInputs` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline"; `ReceiverCommitteeWindowsRead` and `NearWindowCounts` follow from `HeldHeadAdvanceInputs`, and `QuorumDriftWithin` (with `upgraded` and `delays`) and `CheckpointVoterTotalsRead` from the run.
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
@@ -2360,6 +2365,8 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Execution.source_surplus_or_historical_evidence_with`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_viableAt`, `Execution.honestHeadsCover_of_checked_call`, `Execution.rootViable_of_checked_call`, `Execution.callInvariant_of_run`, `Execution.confirmedRoot_covers`, `Execution.confirmedRoot_covers_of_lt_pq`, and `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` with their `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/`) drop the premise `voterTotals : … CheckpointVoterTotalsRead …`, and `StepCtx` drops its field `voterTotals`.
+  A caller removes the argument; the conclusions are unchanged, and PQ-FORK "`CheckpointVoterTotalsRead` is proved from the run" gives the reasons.
 - In Lean, `Store.computeHonestFfgSupportForCurrentTarget` takes phase0's body at every fork, against the core balance from PQ, as `pq-orbit` c9f305954 does: the weight so far is `computeCommitteeWeightBetweenSlots` and the adversarial weight `computeAdversarialWeight`, from the epoch start to `t - 1`.
   At PQ a nonempty window whose core stake is below one increment now weighs one increment (an empty window, such as the first slot of a later epoch, still weighs zero), and the call fails at slot 0; `willCurrentTargetBeJustified` and `willNoConflictingCheckpointBeJustified` follow.
   `TargetCountBounds` reads the weight so far from `computeCommitteeWeightBetweenSlots` at every fork, in place of the stake of `Store.ffgPastMembers` at PQ (PQ-FORK "Fast confirmation takes phase0's honest support").
@@ -2405,6 +2412,14 @@ Not yet released.
   The fast confirmation headline and the skeleton's read premises are unchanged.
 - In Lean, `attestingSetFits_mainnet` and `attestingSetFits_minimal` move from `Consensus/AttestingSets.lean` to `Consensus/Proofs/AttestingSetUpdate.lean`, with their names and statements unchanged, since a specification module holds no theorem.
   A caller that imports only `EthLib.Consensus.AttestingSets` now imports `EthLib.Consensus.Proofs.AttestingSetUpdate` too.
+- In Lean, the PQ fast confirmation headlines (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) have two forms.
+  `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead`, `…_pq_mainnet_of_windowsRead` and `…_pq_minimal_of_windowsRead` are the earlier statements, with `windowsRead : … ReceiverCommitteeWindowsRead …`, under new names.
+  `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` take `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` in place of `windowsRead`, with `start`, `step`, `limits`, `budget`, `epochs` and `lastEpoch` implicit; their conclusions are unchanged.
+  A caller that passes `windowsRead` renames its call to the `_of_windowsRead` form.
+  `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` (`FastConfirmation/ReceiverWindowsRead.lean`, new) proves `windowsRead` from the structure and the headline's other premises (PQ-FORK "The receiver's committee window read is proved from the held-head advance").
+- In Lean, the `heldAdvance` headlines `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` drop `counts : … NearWindowCounts …` and take no premise in its place.
+  `HeldHeadAdvanceInputs.nearWindowCounts` (`FastConfirmation/CallerSourcesAdvance.lean`, new) proves it from `heldAdvance`, `forkWindow`, `bounded` and `caller`; the conclusions are unchanged (PQ-FORK "The caller's near-window counts are proved from the held-head advance").
+  A caller removes the argument; the `_of_windowsRead` forms keep `counts`.
 - In Lean, `pinReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinCoreReserve`, which is `0` before PQ (`pinReserve_of_lt_pq`).
   From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
   On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.

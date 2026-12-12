@@ -875,8 +875,6 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
-    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
     {u : ValidatorIndex}
     -- The counts are asked only for a parent at or after the slot of the anchor block.
     (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
@@ -955,7 +953,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
-      caps, pqFits, supply, ringWindow, windowsRead, callerWindows, voterTotals, counts,
+      caps, pqFits, supply, ringWindow, windowsRead, callerWindows, counts,
       admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
@@ -1141,8 +1139,6 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
-    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
     {u : ValidatorIndex}
     -- The counts are asked only for a parent at or after the slot of the anchor block.
     (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
@@ -1299,7 +1295,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   | _ i earlier =>
     rcases e.callInvariant_step pre keys bls anchorGenesis sync slots minLookahead
       exitWindow ring
-      room weights supply ringWindow windowsRead callerWindows voterTotals counts
+      room weights supply ringWindow windowsRead callerWindows counts
       admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent pinnedRun signedAll
@@ -1357,8 +1353,6 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- From PQ each caller's window of an epoch reads and covers its active validators: an open
     -- premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
-    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
     {u : ValidatorIndex}
     -- The counts are asked only for a parent at or after the slot of the anchor block.
     (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
@@ -1496,7 +1490,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ys.length n fcr last := ⟨by simp, by simpa using prefixOk, callOk⟩
     -- The cover of the last root is the first clause of the call invariant at the last call.
     rcases e.callInvariant_of_run pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply ringWindow windowsRead callerWindows voterTotals counts
+      room weights supply ringWindow windowsRead callerWindows counts
       admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
@@ -1545,9 +1539,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     --
     -- Before PQ this premise says nothing.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
-    -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-    (voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit)
     {u : ValidatorIndex}
+    -- From PQ SourceWindowMargin's reads of the near windows' counts.
     (counts : .pq ≤ fork → ∀ parentRoot parent n callerHead,
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     (admitted : BlocksAdmitted e 0 Δ limit)
@@ -1655,7 +1648,6 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     room weights supply ringWindow
     -- The windows and the counts are given for every parent, those from the anchor on among them.
     (fun gloas parentRoot parent n _ => windowsRead gloas parentRoot parent n) callerWindows
-    voterTotals
     (fun pq parentRoot parent n callerHead _ => counts pq parentRoot parent n callerHead)
     admitted half long maxAligned votes fits prompt windows fit anchored
     anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling

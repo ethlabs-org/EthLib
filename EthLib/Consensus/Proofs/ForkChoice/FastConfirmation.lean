@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Committees
@@ -20,6 +21,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStat
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalAnchor
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalCoverage
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalSigners
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HonestHeads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.IncludedVotes
