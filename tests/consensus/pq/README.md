@@ -54,7 +54,7 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Over the three calls the builder is paid exactly its balance.
 
-`minimal/pq/fork/merge_consolidation_registrations/` pins `merge_consolidation_registrations`, the consolidation merge that `upgrade_to_pq` runs first (spec `3d396fa7aa211340a13948141768e13859c0d17e`, `fork.md` :79–212).
+`minimal/pq/fork/merge_consolidation_registrations/` pins `merge_consolidation_registrations`, the consolidation merge that `upgrade_to_pq` runs after it removes the unfinalized registrations (spec `3d396fa7aa211340a13948141768e13859c0d17e`, `fork.md` :79–212).
 The case `merge_retargets_pending_operations` holds the Heze `BeaconState` of the minimal preset before and after the merge, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Its Heze state has compounding credentials at one address, and these registrations:
 
@@ -123,6 +123,10 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: `attesting_set_update/larger_candidate_replaces_smallest_core_validator` pins the ranked cut: a 40 ETH candidate takes the seat of the last-ranked validator of a full core.
 - `epoch_processing`: `attesting_set_update/no_core_entry_during_inactivity_leak` keeps the previous core, in its order, during a leak.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
+- `fork`: `fork_drops_unfinalized_registrations` keeps a registration written at the finalized slot and drops one written a slot later, whose validator takes its derived key and exits.
+- `fork`: `fork_unfinalized_consolidation_not_merged` merges neither a consolidation entry written after the finalized slot nor a finalized entry whose target's registration is not finalized.
+- `fork`: `fork_branches_agreeing_on_finality_share_keys` upgrades one branch of two that split after the finalized checkpoint; the test asserts that both give each index the same key or the derived key.
+- `fork`: `fork_merge_above_cap`, `fork_deposit_to_merged_validator`, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped` pin the consolidation merge after the filter, with entries written at slot 0 of a state finalized at epoch 0, so the filter keeps them.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
@@ -150,7 +154,7 @@ Every expected result is what the executable specification returned or raised.
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315`
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the consolidation merge case.
+Every case uses the generation commit, except the cases of `minimal/pq/fork/`.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -160,7 +164,11 @@ For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` aft
 The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
 
 The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
-The consolidation merge case keeps its original pin: it uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
+Heze registrations record the slot of their last write from `895561cf369882efc5597d4683b96e71878a2b69`, which changes the Heze states of the fork cases and of the consolidation merge case.
+So every case of `minimal/pq/fork/` comes from that commit, with the same commands.
+There, the seven older fork cases change only in `pre.ssz_snappy`; their `post.ssz_snappy` keeps its bytes.
+The three cases of `test/pq/fork/test_pq_fork_finalized_registrations.py` and the four named above from `test/pq/fork/test_pq_fork_merge.py` are new.
+The consolidation merge case runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
 
 The block attestation cases use `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, the pin of the slashing limits: run the same command in a checkout of that commit.
 The ten cases other than `slashings_at_the_slashing_limit_0` were first generated at `fcf6be6872e91266d3b3d73228f8ffb652668c17`, and the run at `55b1cd6c3` writes the same bytes.

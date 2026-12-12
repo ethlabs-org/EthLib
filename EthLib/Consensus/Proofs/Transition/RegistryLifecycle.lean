@@ -1671,7 +1671,8 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
   have positions := mergeConsolidationRegistrations_positions merge
   refine ⟨Nat.le_of_eq (size.trans positions.1).symm, fun i v found => ?_⟩
   obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
-  obtain ⟨x', xFound', exits⟩ := mergeConsolidationRegistrations_exits merge registered i v found
+  obtain ⟨x', xFound', exits⟩ := mergeConsolidationRegistrations_exits merge
+    registered.removeUnfinalizedRegistrations i v found
   obtain rfl := Option.some.inj (xFound'.symm.trans xFound)
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
   have outside : i < post.validators.data.size := size ▸ inMerged

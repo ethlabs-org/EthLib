@@ -34,6 +34,120 @@ The new known answers compare a block with 32 one-validator slashings to the pys
 Block gossip checks the budget rejection reason at 64 and 65 signatures; slashing-topic checks cover sums of 32 + 32, 33 + 32 and 1 + 64.
 The cap, the 896-signature floor and the two-slot fit proofs belong to #132 and are not added here.
 
+## The upgrade applies only finalized registrations
+
+At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
+The finalized slot is `compute_start_slot_at_epoch` of the finalized epoch, the rule that pending deposits wait for.
+A validator whose latest registration is not finalized is unregistered at the upgrade: it takes its derived key and exits, even if an earlier version was finalized.
+Consolidation entries pass the same filter before the merge reads them.
+
+### What the library mirrors
+
+- `ValidatorPQRegistration` (`Containers/Requests.lean`) gains the field `slot`, the third SSZ field, so the Heze state root changes.
+  `processValidatorPqRegistrationRequest` writes `state.slot` there, for a new entry and for a rewrite.
+- `removeUnfinalizedRegistrations` (`Transition/UpgradeMerge.lean`) keeps the registrations with `slot ≤ e · SLOTS_PER_EPOCH`, for the finalized epoch `e`.
+  It compares in `Nat`, so it cannot fail.
+  It is an `abbrev`: a field read of the filtered state other than the registrations reduces to the read of `pre`, and proofs pass from one to the other by `rfl`.
+- `upgradeToPq` (`Transition/UpgradePq.lean`) merges `removeUnfinalizedRegistrations pre` in place of `pre`.
+  Its first check now also computes the finalized slot with `computeStartSlotAtEpoch`, so the upgrade fails where the specification raises on a 64-bit overflow of that product.
+  The check sits in the same bind as the epoch of the upgrade, so the shape of the upgrade, and every proof that unfolds it, keeps its steps.
+
+### Statements that change
+
+Each change replaces the merge of `pre` by the merge of `removeUnfinalizedRegistrations pre`, the state that the upgrade now merges, or adds the open premise `PqFinalizedNotAhead`.
+The filter forces each one: without it the statement no longer describes `upgradeToPq`.
+Each is proved; the build checks it.
+
+```text
+upgradeToPq_merged (Proofs/Transition/UpgradePq.lean):
+  old: ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧ …
+  new: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧ …
+
+upgradeToPq_validators, upgradeToPq_balances, upgradeToPq_builderFields,
+upgradeToPq_validator_bounds (Proofs/Transition/UpgradePq.lean),
+effectiveBalanceSum_merged_le, mergedDraws
+(Proofs/Transition/Totality/UpgradePqRun.lean):
+  old: (merge : mergeConsolidationRegistrations pre = .ok merged)
+  new: (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+
+upgradeToPq_ne_ok_of_no_candidate (Proofs/Transition/Totality/UpgradePqRun.lean):
+  old: (none : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
+  new: (none : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+
+upgradeNext_validators_of_pq (Proofs/Transition/ActiveKept.lean):
+  old: ∃ state merged, … ∧ mergeConsolidationRegistrations state = .ok merged ∧ …
+  new: ∃ state merged, … ∧ mergeConsolidationRegistrations (removeUnfinalizedRegistrations state) = .ok merged ∧ …
+
+MergeKeepsAt (Proofs/Transition/UpgradeMergeFacts.lean), a definition:
+  old: ∀ merged, mergeConsolidationRegistrations pre = .ok merged → …
+  new: ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged → …
+
+upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead (Proofs/Transition/Totality/UpgradeNext.lean):
+  old: (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
+  new: (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+       (finalized : PqFinalizedNotAhead pre)
+
+PqUpgradeTotal (Totality/UpgradeNext.lean), PqUpgradeObligations (Totality/RunStep.lean), definitions:
+  old: … ∧ (∀ m, mergeConsolidationRegistrations pre = .ok m → …)
+  new: … ∧ (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+       PqFinalizedNotAhead pre
+
+PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
+  old: ∀ m, mergeConsolidationRegistrations pre = .ok m → …
+  new: PqFinalizedNotAhead pre ∧
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+```
+
+### OPEN: `PqFinalizedNotAhead` is a premise of the upgrade's success
+
+`PqFinalizedNotAhead pre` (`Totality/UpgradeNext.lean`) says that the finalized epoch of the Heze state that the upgrade reads is at most its current epoch.
+It rules out the 64-bit overflow of `compute_start_slot_at_epoch(finalized epoch)`, which the specification's upgrade now raises on: `PqFinalizedNotAhead.finalizedSlot_lt` gives `finalized epoch · SLOTS_PER_EPOCH ≤ slot < 2^64`.
+The overflow needs a finalized epoch of at least `2^59` on mainnet, and `2^61` on minimal.
+`upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` take it last, and `PqUpgradeTotal` carries it.
+On a run it is a conjunct of `PqUpgradeDrawsEnd`, the run's open premise, so `PqUpgradeObligations` carries it to `upgradeToPq_exists_ok_of_run`, whose statement is unchanged, and `PqUpgradesOk.of_draws` keeps its statement.
+
+The fact itself follows from `Invariant` (`Transition/Invariants.lean`), whose `ordered` and `settled` fields give finalized ≤ previous justified ≤ current justified ≤ previous epoch.
+`Run.invariant` (`Transition/ChainRoots.lean`) carries `Invariant` from genesis and along runs, `ChainHolds` and `RunHolds` carry it, and `EpochElectra` already derives the same 64-bit bound from it.
+By the maintainers' ruling the premise stays open in this change, and [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) discharges it from `Invariant`.
+Supplying it inside `ChainHolds`, a module the maintainers own, is the integrator's call.
+
+### Lemmas and edits
+
+**New lemmas.**
+`RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
+
+**Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot`, `Apriori/Ownership`, `ExitReserveBound` and `Totality/ChainHolds`.
+Their public statements are unchanged.
+The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
+
+### The key model
+
+`LegacyKeyCollision` is unchanged: `Run.legacyKeys` lists every BLS key of the state that reaches PQ, whatever its registrations, and the filter changes only which validators take a derived key.
+The filter bears on the shared-prefix premise `PqInSharedPrefix` of the six direct accountable-safety theorems; widening that premise is a separate task, and no statement here changes for it.
+
+**The review control `HezeKeyControl` is removed, since its conclusion is false under the filter.**
+`heze_keys_split` took a minimal Heze state at slot 80 (epoch 10, `PQ_FORK_EPOCH = 10`) finalized at epoch 5, so the finalized slot is 40.
+Validator 1 registered key A on one branch and key B on the other, each at slot 80.
+Under the filter both entries have `80 > 40`, so both upgrades drop them: validator 1 takes its derived key on both branches, which no one can sign with, and exits at the upgrade.
+Its conclusions `keyOf postA 1 = some keyA` and `keyOf postB 1 = some keyB` are therefore false.
+This is a reading of the removed proof's data against `removeUnfinalizedRegistrations`, not a kernel check.
+The statement that does hold under the filter, that branches agreeing on finality give each index the same key or the derived key on one of them, is the first step of the `PqInSharedPrefix` follow-up task.
+
+**Correction.** Heze also removes a validator's registration when its exit starts and when it becomes a consolidation source (`remove_validator_pq_registration`).
+On one branch such a removal gives that index the derived key at the upgrade, which no one can sign with, so it gives no second usable key.
+
+**Mirror gap.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merges the unfiltered state; it does not apply the filter.
+
+### Known answers
+
+The fork cases and the consolidation merge case of `tests/consensus/pq` come from pyspec at `895561cf3`.
+The seven older fork cases change only in `pre.ssz_snappy`, through the new field; their `post.ssz_snappy` keeps its bytes.
+Three new fork cases pin the filter: `fork_drops_unfinalized_registrations`, `fork_unfinalized_consolidation_not_merged` and `fork_branches_agreeing_on_finality_share_keys`.
+With the filter call removed from `upgradeToPq`, `lake exe known-answers` reports those three as disagreeing, and `upgradeToPq_merged` no longer builds.
+Four more fork cases pin the merge after the filter: `fork_merge_above_cap`, `fork_deposit_to_merged_validator`, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped`.
+A filter that also drops every consolidation entry makes exactly those four disagree.
+No vendored case pins the slot that a Heze registration request writes: the fixture runner reads only PQ cases, so a Heze operations case is a follow-up.
+
 ## The shared next core at a split
 
 Before this there was no two-branch law; now two successful reads of the split state's next epoch on its branches return the same attesting set (`Run.sharedNextCore_eq`).
@@ -300,7 +414,7 @@ The premises that were gated on a fork are stated without the gate.
 |---|---|---|---|
 | `drift : QuorumDriftWithin (e := e) horizon limit` | the stake of each call's voters drifts by at most the call's reserve | [open](#open-quorumdriftwithin-has-no-producer-from-pq) | L11 |
 | `ledger : PinCoreLedgerLaw (fork := fork) config .bls g` | each branch's core updates since the split admit and displace at most the bank, the churn and the departures | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(i) |
-| `exits : PinExitEnvelopeLaw (fork := fork) config .bls g` | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(iii) |
+| ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, within the pin's named terms | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8, balance side |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
 | `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
@@ -466,7 +580,7 @@ From PQ only the core votes, and each branch rewrites the core at every epoch bo
 Before this change `pinReserve` had no term for that.
 One `update_core` on the counted branch can admit 8,192 + 512 ETH of entrants outside the call's voters, and no term charged them.
 Now the reserve has a core term from PQ, and `justifiedPinned_of_pq_setting` (`FastConfirmation/PinJustifiedPq.lean`) derives the pin from three named premises.
-The PQ headline and its two corollaries take those premises instead of `pinned`.
+The PQ headline and its two corollaries take the ledger and balance premises and prove the exit premise.
 
 #### Statement changes
 
@@ -479,7 +593,6 @@ Execution.confirmedWalk_end_on_honest_heads_pq (and _mainnet, _minimal)
 old: (pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit)
      … : (conclusion before Gloas) ∨ LegacyKeyCollision pre.legacyKeys
 new: (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
-     (exits : PinExitEnvelopeLaw (fork := fork) config .bls g)
      (balance : PinBalanceDriftWithin (e := e) g limit)
      … : (conclusion before Gloas) ∨ PinCoreSlashed (e := e) g limit ∨ LegacyKeyCollision pre.legacyKeys
 
@@ -597,13 +710,9 @@ At `p = 0.8` and today's 12.3M ETH of credentials it is 4,920,000 ETH.
 The cohort rows are illustrations, not maxima: an adversarial cohort can make the charge exceed any margin.
 No live PQ core exists, so no mainnet cohort or turnover was read; today's near-exit validators are few.
 
-**The envelope stays.**
-Pricing departures at caps does not make it redundant.
-`PinDeparted` ranges over the split's cores and the branch's last cores, and reads the exit epoch at the last state.
-The cohort reads `P`, at the caps of `P`, while `pinPrice` is the larger of the cap at `P` and the balance at `S`.
-On the call's branch a departure is in the cohort at once.
-On the counted branch that needs the exit booked before the split, the same exit epoch on both branches, and the balance at `S` at most the cap at `P`, none of which is proved.
-A later change may charge the cohort at the larger of the two prices, if the call can bound the balance at `S`.
+**The reserve keeps the envelope.**
+`pinExitEnvelopeLaw_of_run` shows the cohort alone covers `PinDeparted` at depth at most four.
+It adds the nonnegative queue envelope to recover the stated law without changing the reserve or the figures above.
 
 **Where the theorem confirms nothing.**
 Below the depth guard a call meets its count only if `C0 > charge / 0.4` at 80% participation.
@@ -624,7 +733,7 @@ A later core is a branch's, and its ledger accounts for it.
 Each set is priced at `pinPrice`: the effective balance at `S`, or at least the cap at `P` for a member of the cohort.
 So a consolidation that raises an exiting member after the split costs nothing more.
 
-#### OPEN: the three named premises
+#### The ledger and balance premises remain open
 
 - **`PinCoreLedgerLaw` (L8(i), [#190](https://github.com/ethlabs-org/pq-orbit-swarm/issues/190)).**
   Each branch from `S` that ends by the epoch after the call's has a ledger at the pin's prices.
@@ -635,9 +744,7 @@ So a consolidation that raises an exiting member after the split costs nothing m
   Which form discharges it, an export at these prices or the fall bound, is to be settled on #190.
 - **`PinExitEnvelopeLaw` (L8(iii), [#192](https://github.com/ethlabs-org/pq-orbit-swarm/issues/192)).**
   A branch's unslashed departures are within `envelope(d) + pinCohort`.
-  To discharge it: #192's `Run.splitCore_exitWeights_le` and `Run.scheduledCap_kept`, under `InheritedExitsWithin`.
-  It also needs two facts that are not proved: that each departure from `S`'s next core is in the cohort, and that exit epochs set by `S` persist to `P`.
-  The envelope stays in the bound, for the reason under the mainnet numbers.
+  `pinExitEnvelopeLaw_of_run` proves the law using activity fixed at the split, with no inherited-queue premise.
 - **`PinBalanceDriftWithin` (the balance side).**
   Moving the pin's sets from `S`'s prices to the effective balances of `P` and `C` costs at most `pinTerms … .total`.
   It also moves the call's turnover from `S`'s prices to `P`'s.
@@ -680,6 +787,47 @@ Two formulas extrapolate the charge past depth 4, before the cohort, the turnove
 
 Those are the last depths below the margin for each formula, not depths that a proof covers.
 The depth-extension leaf [pq-orbit-swarm#198](https://github.com/ethlabs-org/pq-orbit-swarm/issues/198) removes this entry.
+
+### The core chain from a split state bounds admissions and displacements at every depth
+
+**Status: new statements, cross-family review pending. No existing statement changes.**
+
+`Run.coreLedger` (`FastConfirmation/CoreChain.lean`) is new: leaf L8(i′) and the displacement law.
+For a run from PQ that crosses `d` epochs from a source `S`, it gives a list `updates` with a `Run.CoreLedger` for that run.
+The ledger ties the list to the run: the `i`-th update runs at epoch `epoch(S) + i`, so there is one per epoch boundary, in increasing order.
+It is the input of the attesting-set update of the run's own slot step from its state at that boundary (`Run.UpdateAt`, through `Run.Contains`), and a run from `S` reaches that state.
+`Run.UpdateAt` also states that the step's next slot starts an epoch (`slotRun.next % SLOTS_PER_EPOCH = 0`), so the step ran `processEpoch`; the output state alone does not show which branch `epochIfLast` took.
+The first update reads `S`'s own next core, each later one reads the core the update before it wrote (`chainRead`), and the last state's next core is the last core written.
+Over the list, the stake admitted and the stake displaced, each plus the bank left, are at most `S`'s `core_entry_balance`, `d` times the churn bound, and the slashed and unslashed core stake that left the cores read (`coreDepartedSlashedSum`, `coreDepartedUnslashedSum`).
+The two are bounded separately, not jointly.
+The bank is charged once over the run, not once per update, because each update keeps only what its budget did not spend.
+Each member that an update displaces while still a candidate weighs at most an entrant that the same update admits and keeps; the entry loop replaces only a lowest-ranked member, and rank orders by effective balance first.
+Every member of a core that the last state holds (previous, current or next epoch) was in a core that `S` holds, or one of the updates admitted it.
+All four sums price an index at the effective balance of its own update's input, which comes after that epoch's effective-balance update.
+That is neither the split state nor the counted state.
+`Run.coreLedger_of_genesis` fixes the bank at `MAX_EFFECTIVE_BALANCE_PQ` and the churn at `coreEntryChurnCap` for a source reached from genesis: on mainnet, 8,192 ETH + 512 ETH per epoch, so 10,752 ETH plus departures at `d = 5`, for each of the two sums.
+The law holds at every depth with no balance premise.
+`UpdateInputOn` is `UpdateInputWithin` without the near window's epoch bound; the churn premise reads it.
+
+The contract of the export changed during review, before it landed.
+The first form gave independent `UpdateInputOn` witnesses, each reachable by some run from `S`, so a list could be permuted, repeated or taken off the branch.
+The landed form is an exact boundary list bound to the supplied run, with the same separate sums at update-input prices.
+
+```text
+old: ∃ updates, epoch S + |updates| = epoch state ∧ (∀ u ∈ updates, UpdateInputOn S u ∧ cut u) ∧
+       admitted ∧ displaced ∧ covered
+new: ∃ updates, Run.CoreLedger pq run state churn updates
+       -- length, epochAt, onRun (Run.UpdateAt run mid updates[i], with lastSlot), readAt,
+       -- lastNext, cut, admitted, displaced, covered
+```
+
+#### OPEN: endpoint support and repricing of the core ledger
+
+The ledger does not discharge `PinCoreLedgerLaw` (`FastConfirmation/PinJustifiedPq.lean`) by itself, and no theorem converts its sums to the pin's prices.
+Two steps are open, as a separate leaf:
+- **Endpoint support.** The ledger's departures are classified at each update's input; the pin classifies exits and slashings at the last state (`PinDeparted`), and also quantifies over the last state's next core, which the final update writes.
+- **Repricing.** The sums use update-input effective balances; the pin prices at `pinPrice`, which is `max(cap_P, EB_S)` on the cohort and `EB_S` elsewhere.
+  Admissions and displacements need event-price bounds separately, and departure credits need pin-priced endpoint departures without double counting.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -1040,8 +1188,11 @@ The premise is needed, and is not a gap of the proof.
 Heze authorizes a registration only by the withdrawal address of the validator ([heze/beacon-chain.md:623–678 at `bd3d40b82`](https://github.com/ethlabs-org/consensus-specs/blob/bd3d40b82/specs/heze/beacon-chain.md)).
 So two branches that split before PQ can register keys `kA` and `kB` for one index, with no slashable message.
 After their upgrades the index signs under `kA` on one branch and `kB` on the other, so its double votes name no single key, and no two keys collide.
-`HezeKeyControl.heze_keys_split` builds this case in the kernel.
-The PQ upgrade reads the registrations of each branch with no finality check: [`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md` at `1747ff569`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators).
+At `1747ff569` the PQ upgrade read the registrations of each branch with no finality check ([`merge_consolidation_registrations`, `get_validator_pq_registrations` and `compute_validators` in `pq/fork.md`](https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators)), and the removed review control `HezeKeyControl.heze_keys_split` built this case.
+From `895561cf3` the upgrade applies only finalized registrations ([the entry above](#the-upgrade-applies-only-finalized-registrations)), so that control no longer holds: a write after the finalized slot gives the derived key, which no one can sign with.
+The premise stays for branches where one branch's pre-upgrade finalized checkpoint is missing from the other, where one validator can still hold a usable key on each branch.
+Two different finalized checkpoints that both lie in the shared prefix give no second usable key: a write after the split is not finalized on its own branch.
+Narrowing the premise to that case is the `PqInSharedPrefix` follow-up task.
 The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
 
 **Ruling r1098, accepted for all six theorems (r1171).** Cross-family (GPT) review of the theorem changes: clean (8a4e, r1176).
@@ -1517,7 +1668,9 @@ An earlier draft of this port gave six skeleton theorems a premise `preAnchor` o
 
 Spec `a5e2fd145` adds `get_head_state` and reads it in the block, attester-slashing and proposer-slashing gossip validations, so PQ signatures and fork domains verify against an upgraded state while the head block is still from before the upgrade.
 `Store.getHeadState` (`Gossip/Seen.lean`) mirrors it: the state of the head block, which from PQ a head state from before the upgrade reads at the upgrade epoch through `getCheckpointState`.
-The two block-gossip validators (`Gossip/Block.lean`) and the two slashing validators (`Gossip/Operations.lean`) read it; the other gossip topics keep the plain head state, as the spec does.
+The two block-gossip validators (`Gossip/Block.lean`) and the two slashing validators (`Gossip/Operations.lean`) read it.
+From `476f6dc50` the payload-attestation validator reads it too ([Attestation gossip guards across the upgrade](#attestation-gossip-guards-across-the-upgrade)).
+Every other gossip topic, beacon attestation among them, keeps the plain head state, as the spec does.
 The public statements about those validators change their head premise with it:
 
 ```text
@@ -1528,6 +1681,47 @@ new: (head : store.getHeadState config = .ok state)
 They are `validateBeaconBlock_eq`, `_ignored` and `_eq_accept`, and `validateGloasBeaconBlock_eq` and `_eq_accept` (`Proofs/Gossip/Block.lean`); `validateProposerSlashing_eq`, `_eq_accept` and `_ignored`, and `validateAttesterSlashing_eq`, `_eq_accept` and `_ignored` (`Proofs/Gossip/Operations.lean`); `validateAttesterSlashingCheapFirst_eq` (`Proofs/Gossip/AttesterSlashingOrder.lean`); and `validateAttesterSlashing_structure_first`, `_structure_second`, `_structure_both` and `validateAttesterSlashing_range2_before_structure` (`Proofs/Gossip/AttesterSlashingFailures.lean`).
 Before PQ `getHeadState` is `headState`.
 The same single-fork scope note applies: a pre-`PQ_FORK_EPOCH` head state reads at the upgrade epoch through the remap, which is outside the model when the head is the pre-upgrade anchor of a PQ store.
+
+## Attestation gossip guards across the upgrade
+
+**Status: cross-family review pending.**
+
+Spec `pq-orbit` `476f6dc50` adds two guards to the attestation gossip topics at the upgrade.
+
+`validatePayloadAttestationMessage` (`Gossip/Payload.lean`) serves Gloas, Heze and PQ, so its slot bound depends on the fork.
+The new `payloadAttestationEpochFloor` is `GLOAS_FORK_EPOCH` before PQ and `PQ_FORK_EPOCH` from PQ, and `payloadAttestationEpochReason` gives the matching reject reason, "pre-gloas" or "pre-pq".
+Without the PQ bound, the clock disparity at the upgrade's first slot admits a vote for the last slot before the upgrade.
+From PQ the vote's checks also read `Store.getHeadState` (`Gossip/Seen.lean`, from #156) in place of `Store.headState`, as `get_head_state` does at `a5e2fd145`.
+Before PQ `getHeadState` is the plain head state, so nothing changes before PQ.
+
+`validatePayloadAttestationMessage_of_seen` and `_recordPayloadAttestationMessage` (`Proofs/Gossip/Payload.lean`) take no head premise, and change only their floor premise:
+
+```text
+old: (gloasSlot : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
+new: (floorSlot : payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot)
+```
+
+`_recordPayloadAttestationMessage` states it for `other.data.slot`.
+`validatePayloadAttestationMessage_eq`, `_ignored` and `_eq_accept` change their head premise, and the floor in their conclusions:
+
+```text
+old: (head : store.headState config = .ok state)
+     ... config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot ...
+new: (head : store.getHeadState config = .ok state)
+     ... payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot ...
+```
+
+`_eq` also changes the reason of its first reject from "payload attestation's slot is pre-gloas" to `payloadAttestationEpochReason fork`.
+The new `validatePayloadAttestationMessage_of_before_floor` states the guard: a vote whose slot is before the floor is rejected first.
+
+`validateSingleAttestationPq` (`Gossip/Attestation.lean`) ignores a target before `PQ_FORK_EPOCH`, after the target-epoch check and before the head state is read.
+So a pre-upgrade target is not checked against a head state at all.
+The readers in `Proofs/Gossip/Attestation.lean` gain the guard: `validateSingleAttestationPq_eq` has one more `ignoreUnless` in its chain, `_eq_accept` one more conjunct `config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch`, `_ignored` one more case, and `_of_old_target` the premise `upgraded : config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch`.
+The new `validateSingleAttestationPq_of_pre_upgrade_target` states the guard.
+
+The single-fork scope of [the lazy read](#the-checkpoint-read-is-lazy-across-the-upgrade) applies here too.
+A PQ store whose head is a pre-upgrade anchor reads the head state at the upgrade epoch through the remap, and a store that holds Heze blocks is outside the model.
+The spec's unit tests of both guards (`pq/unittests/test_fork_choice_upgrade.py`) cross the upgrade, so EthLib keeps no known answers for them.
 
 ## Fork choice counts the current core at PQ
 
@@ -2678,7 +2872,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | open; leaves L3 to L5, L8 and L11 of the fast confirmation plan | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | open; leaves L3 to L5, L8 and L11 of the fast confirmation plan | cross-family review pending |
 | **`CallerEpochWindowsRead`: proved from PQ on a narrowed form** (`StepCtx.callerWindows`, r952, r970, [entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, `Execution.callerEpochWindowsRead_of_run` proves the read and the coverage when the head descends from a block of the window's epoch; without that block the read can fail ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)). | r970; cross-family review ACCEPT-WITH-CHANGE (GPT), changes applied |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | r987 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | 9762 ACCEPT-WITH-CHANGE; r972 §2 cross-family review pending (r890) |
@@ -6006,3 +6200,24 @@ From PQ, `scoreBalances` reads the current core with `getForkChoiceIndices` and 
 Membership in the next epoch's attesting set does not enter the score.
 Before PQ the score counts unslashed active validators.
 The rise inequality and reserve are unchanged; the PQ rise is still a caller assumption.
+
+## The split core's scheduled exits
+
+- No cap persistence law → `Run.scheduledCap_kept` proves that an assigned exit keeps its credential cap along a PQ run.
+  A validator with an assigned exit cannot switch to compounding.
+- No split cohort → `nearExitCore` selects the supplied core's members whose assigned exit falls in `(epoch(S), epoch(S) + d]` at S.
+  The state read requires no minimum booking weight.
+- No cohort weight bound → `Run.splitCore_exitWeights_le` charges distinct departing members of the current split core at their caps at S for `d <= 4`.
+  Each member may be weighed in a different reached state, so a later consolidation credit needs no growth allowance.
+  Applying the bound to a branch ledger still requires proving membership and counting each departure only once.
+
+No producer of `PinExitEnvelopeLaw` → `pinExitEnvelopeLaw_of_run` proves the unchanged law for runs from genesis with the headline's preset bounds.
+Unlike the split-core lemma, the law uses a set of distinct indices and reads the entire pulled registry's cohort.
+Membership in a held core gives an epoch of activity strictly before the exit.
+At depth at most four, the exit is at most three epochs after the split, so activity before and at the exit is fixed at the split.
+The validator already has an assigned exit at the split, and that epoch persists on both branches.
+Its effective balance at the split cannot exceed its cap on the pulled branch, since validator caps do not fall along the run.
+Each departing index therefore contributes at most its own summand in the pulled cohort.
+
+`Execution.confirmedWalk_end_on_honest_heads_pq`, `_pq_mainnet` and `_pq_minimal`: caller supplies `exits : PinExitEnvelopeLaw …` → remove that argument.
+The generic theorem constructs it from genesis, the cap order, the seed lookahead and the epoch length already in scope.
