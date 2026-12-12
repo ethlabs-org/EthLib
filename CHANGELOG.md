@@ -22,6 +22,14 @@ Not yet released.
   `hasValidSignatureCounts_of_onBlock` replaces `attestationSignatureCount_le_of_onBlock` with the stronger conclusion that both limits hold; callers use the shared predicate.
   `PQ-FORK.md` records each statement change and its proof.
 
+### The upgrade to PQ reads its finalized bound from the run's context
+
+- In Lean, `PqUpgradeDrawsEnd` no longer carries `PqFinalizedNotAhead`, and `PqUpgradeContext` carries it instead; `ChainHolds.advanceSlotAcross_exists_ok`, which builds the context, derives it from the chain's invariant.
+  `upgradeToPq_exists_ok_of_context`, `PqUpgradeObligations.of_run` and `PqUpgradesOk.of_draws` stop taking the bound, and `PqUpgradeObligations` drops it.
+  `upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws` take it as a new last argument `finalized`; a caller that passed `PqUpgradeTotal.obligations` passes the last part of `PqUpgradeTotal` there.
+  A caller that proves `PqUpgradeOkAt` or `PqUpgradesOk` may now read the bound from the context.
+  `PQ-FORK.md` records each statement change ("The context of the due upgrade derives the bound").
+
 ### Proof additions
 
 - In Lean, `effectiveRise_le_pq` (`Consensus/Proofs/Transition/EffectiveRise.lean`) bounds the rise of the effective balances over an epoch end at every fork from Altair.
@@ -30,7 +38,7 @@ Not yet released.
 - In Lean, `KeySplitStake` (`Consensus/Proofs/DirectSafety/KeySplit.lean`) states the direct-safety bound with validators matched by registry position, and each of the six theorems that take `upgraded` has a companion `…_or_keySplit` that drops that premise and adds this alternative; its collision alternative covers the legacy keys of both runs.
 - In Lean, `Run.finalized_le_currentEpoch` (`Consensus/Proofs/Transition/FinalizedEpoch.lean`) shows that each state a run reaches from a state with the transition invariant has its finalized epoch at most its current epoch, at every fork.
   `reachable_finalized_le_currentEpoch` states it from genesis, and `finalized_le_currentEpoch_of_upgradesPass` at each state that an upgrade of a run's slot reads, with the first slot of the finalized epoch below 2^64.
-  Readers that carry `ChainHolds` or `RunHolds` can use it for `PqFinalizedNotAhead`; the premise is not yet discharged, and its readers without either invariant still take it from their caller (PQ-FORK "readers that still take `PqFinalizedNotAhead` from their caller").
+  Readers that carry `ChainHolds` or `RunHolds` can use it for `PqFinalizedNotAhead`; the context of the due upgrade now derives it (above), and the readers on arbitrary states still take it from their caller (PQ-FORK "readers that still take `PqFinalizedNotAhead` from their caller").
 
 - In Lean, `effectiveFall_le_of_scales` (`Consensus/Proofs/Transition/EffectiveFall.lean`) bounds a voter's effective-balance fall with a per-validator orbit factor `scale : ValidatorIndex → ℕ`: from PQ voter `i`'s base penalty is `base i * max 1 (scale i)`, with `C ≤ max 1 (scale i) * K` for each member of the previous epoch's orbit.
   `effectiveFall_le` keeps its statement and is its constant case.

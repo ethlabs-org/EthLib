@@ -894,11 +894,9 @@ The payment quorum is computed.
 
 The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
 
-The merge reads the state without its unfinalized registrations.
-
-The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`). -/
+The merge reads the state without its unfinalized registrations. -/
 def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
-  (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+  ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -907,13 +905,12 @@ def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-  PqFinalizedNotAhead pre
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
 
-/-- `PqUpgradeTotal` is a sufficient discharge: its last part is the obligation. -/
+/-- `PqUpgradeTotal` is a sufficient discharge: its next to last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
     (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre :=
-  total.2.2.2.2.2.2.2.2.2.2
+  total.2.2.2.2.2.2.2.2.2.2.1
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
 theorem storedPq_mainnet :
@@ -925,12 +922,16 @@ theorem storedPq_minimal :
     Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ / Preset.minimal.EFFECTIVE_BALANCE_INCREMENT <
       2 ^ 16 := by decide
 
-/-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
+/-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations and whose
+finalized epoch is not ahead of its current epoch.
 
 The run gives the rest: the positive slots and increment, the matched balances, the registry size,
 the balance sum below `2^63`, the room of the epochs, the payload committee bound and the ring
 window. Each registration names a validator of the registry. The stored cap and `AttestingSetFits`
-are facts of the preset, proved for mainnet and minimal. -/
+are facts of the preset, proved for mainnet and minimal.
+
+`RunBounded` does not order the checkpoints, so the finalized epoch is its own premise here;
+`PqUpgradeContext` derives it. -/
 theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
@@ -938,7 +939,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
-    (obligations : PqUpgradeObligations pre) :
+    (obligations : PqUpgradeObligations pre) (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
   have sizeLe := holds.size_le
   have load := conditions.load
@@ -964,7 +965,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
       obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
-    (by rw [conditions.ring.2]; decide) obligations.1 obligations.2
+    (by rw [conditions.ring.2]; decide) obligations finalized
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=

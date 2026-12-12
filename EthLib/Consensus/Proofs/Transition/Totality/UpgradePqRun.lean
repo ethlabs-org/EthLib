@@ -63,11 +63,8 @@ A validator whose only registration is a consolidation entry counts in `pqRegist
 
 The merge drops that entry, so the upgrade exits it.
 
-The merge reads the state without its unfinalized registrations.
-
-The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`). -/
+The merge reads the state without its unfinalized registrations. -/
 def PqUpgradeDrawsEnd (pre : BeaconState preset .hegota) : Prop :=
-  PqFinalizedNotAhead pre ∧
   ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     PqUpgradeReady m ∧
     ∀ delay out, computeValidators delay m = .ok out →
@@ -390,7 +387,7 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
   intro delay out outOk post validators mixes offset within
   have epoch := mergeConsolidationRegistrations_epoch merge
-  obtain ⟨live, drawn⟩ := draws.2 m merge
+  obtain ⟨live, drawn⟩ := draws m merge
   obtain ⟨mergedSize, -, mergedCapped⟩ := mergeConsolidationRegistrations_keeps merge
   have size := (computeValidators_spec outOk).1
   have few : out.size ≤ 2 ^ 40 := by
@@ -437,7 +434,7 @@ theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
     (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
     PqUpgradeObligations pre := by
-  refine ⟨fun m merge => ?_, draws.1⟩
+  intro m merge
   have summed := effectiveBalanceSum_merged_le conditions holds counted ratio merge
   have sizeLe : m.validators.data.size ≤ start.load :=
     (mergeConsolidationRegistrations_keeps merge).1 ▸ holds.size_le
@@ -447,12 +444,16 @@ theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
   exact ⟨mergedPayments_named filtered merge, mergedQuorum_exists conditions sizeLe summed,
     mergedDraws conditions holds shaped draws merge⟩
 
-/-- On a run, the upgrade to PQ succeeds at a due Heze state.
+/-- On a run, the upgrade to PQ succeeds at a due Heze state whose finalized epoch is not ahead of
+its current epoch.
 
 Each fact it reads is a fact of the run, a fact of the preset, or the builder debt invariant.
 
 The draws of the upgrade are the one premise, `PqUpgradeDrawsEnd`: registration is voluntary, and
-without a registered candidate the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`). -/
+without a registered candidate the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`).
+
+`RunBounded` does not order the checkpoints, so `PqFinalizedNotAhead` is its own premise here;
+the context of a run gives it (`upgradeToPq_exists_ok_of_context`). -/
 theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
@@ -461,10 +462,11 @@ theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
     (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
-    (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
+    (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre)
+    (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post :=
   upgradeToPq_exists_ok_of_run conditions holds shaped counted ended registered stored fits
-    (PqUpgradeObligations.of_run conditions holds shaped counted ratio covered draws)
+    (PqUpgradeObligations.of_run conditions holds shaped counted ratio covered draws) finalized
 
 /-! ## The context of a run at a due Heze state -/
 
@@ -474,6 +476,9 @@ Some conditions of a run hold, and the state keeps the bounds of a run within th
 
 The state keeps its shape, each registered validator is eligible, and `MergeRatio` holds.
 
+The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`): the invariant of the
+transition orders the checkpoints at every state a run reaches (`UpgradesPass.invariant`).
+
 They do not name the start of the run, so a run of any start reads the same context. -/
 def PqUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop :=
   ∃ (start : RunStart) (budget epochs lastEpoch elapsed : Nat),
@@ -481,7 +486,8 @@ def PqUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop
     RunBounded config start budget elapsed pre ∧ elapsed ≤ epochs ∧
     (getCurrentEpoch pre).toNat ≤ lastEpoch ∧ Shaped pre ∧
     RegisteredValidatorsEligible pre (by decide) ∧
-    MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset)
+    MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset) ∧
+    PqFinalizedNotAhead pre
 
 /-- In the context of a run, the upgrade to PQ succeeds when its draws end and each builder's
 debt is covered. -/
@@ -489,8 +495,9 @@ theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
     (pq : PqUpgradePreset preset config) (context : PqUpgradeContext config pre)
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
-  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, registered, ratio⟩ := context
+  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, registered, ratio, finalized⟩ :=
+    context
   exact upgradeToPq_exists_ok_of_run_draws conditions holds shaped counted ended registered
-    pq.stored pq.fits ratio covered draws
+    pq.stored pq.fits ratio covered draws finalized
 
 end EthLib.Consensus
