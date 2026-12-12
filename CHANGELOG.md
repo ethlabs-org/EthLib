@@ -40,6 +40,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.pqBlocksCharged_of_floored` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldBlocksCharged.lean`) proves `Run.PqBlocksCharged` on a run of a chain from `Run.PqBlocksFloored`, `TotalActiveFloor` after each block (`Step.PqFloored` for one step), through `PqBlockCharge.of_floor`.
+  It also takes `0 < config.EJECTION_BALANCE.toNat` and `orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤ step.orbit`; for `BlockStep.pqMainnet` at the budget `2^57`, `decide` and `BlockStep.orbit_pqMainnet.ge` (new) give them.
+  A caller with a floored registry uses it to discharge `HeldHeadAdvanceInputs.charged`, which stays a field; PQ-FORK "The orbit charge of held runs follows from the active floor" says why `floor` does not give `TotalActiveFloor` and why `charged` stays.
+
 - In Lean, `Execution.checkpointVoterTotalsRead` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalTransport.lean`) proves `CheckpointVoterTotalsRead` from the run, the ring window and the stake ceiling: from PQ each honest justified state reads its fork-choice voters, the current core, and their total.
   `Store.Reachable.voterTotalRead_of_checkpointState` gives the same read for any checkpoint state of a reachable store whose active stake is below `2^64`.
 
