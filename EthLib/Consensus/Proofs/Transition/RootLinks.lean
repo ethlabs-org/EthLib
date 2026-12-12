@@ -227,11 +227,8 @@ theorem ChainStep.latestBlockHeader_cases {before last : ForkedBeaconState prese
     exact .inr ⟨next, root, read, hashed⟩
   | @block fork pre post engine signed validateResult applied =>
     -- A block step keeps the slot and leaves the header of its block.
-    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
-    obtain ⟨atSlot, -, -⟩ := processBlock_parentRoot blockRun.processedOk
-    obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock blockRun.processedOk
-    have slot := processBlock_slot blockRun.processedOk
-    exact .inl ⟨slot, by simp only [header, slot, atSlot]⟩
+    obtain ⟨-, slot, -, header⟩ := applySignedBlock_spends_slot applied
+    exact .inl ⟨slot, header.trans slot.symm⟩
 
 /-- Along a chain, a state after the slot of its latest block header records that header's root.
 
@@ -627,12 +624,9 @@ theorem applySignedBlock_latestBlockHeader_slot {fork : Fork} {engine : Executio
     (computed : applySignedBlock config checks engine state signed validateResult = .ok after) :
     state.latestBlockHeader.slot < signed.message.slot ∧
       after.latestBlockHeader.slot = signed.message.slot := by
-  obtain ⟨run, rfl⟩ := applySignedBlock_steps computed
-  have blockOk := run.processedOk
-  obtain ⟨_, -, stored⟩ := latestBlockHeader_processBlock blockOk
-  obtain ⟨-, newer, -⟩ := processBlock_parentRoot blockOk
-  refine ⟨newer, ?_⟩
-  simp only [ApplySignedBlockRun.result, stored]
+  obtain ⟨atSlot, -, newer, header⟩ := applySignedBlock_spends_slot computed
+  rw [atSlot]
+  exact ⟨newer, header⟩
 
 /-- A step of a chain never lowers the slot of the latest block header. -/
 theorem ChainStep.latestBlockHeader_slot_le {forked after : ForkedBeaconState preset}

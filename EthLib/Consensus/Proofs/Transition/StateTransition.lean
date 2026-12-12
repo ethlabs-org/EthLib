@@ -101,6 +101,18 @@ theorem processSlot_blockRoots (computed : processSlot state = .ok after) :
   obtain ⟨_, rfl⟩ := processNextPayloadAvailability_ok computed
   exact ⟨root, hashed, elements.symm⟩
 
+/-- The caching of a slot writes the root of the state, at the position of the slot. -/
+theorem processSlot_stateRoots (computed : processSlot state = .ok after) :
+    ∃ root, hashTreeRoot state = .ok root ∧
+      writeCircular state.stateRoots.elements state.slot root = .ok after.stateRoots.elements := by
+  unfold processSlot at computed
+  simp only [bind_ok_iff, liftSsz_ok, liftAccessor_ok] at computed
+  obtain ⟨root, hashed, _, written, _, _, _, _, computed⟩ := computed
+  have elements := writeCircularRooted_elements state.stateRoots state.slot root
+  rw [written] at elements
+  obtain ⟨_, rfl⟩ := processNextPayloadAvailability_ok computed
+  exact ⟨root, hashed, elements.symm⟩
+
 /-- The caching of a slot keeps the slot. -/
 theorem processSlot_slot (computed : processSlot state = .ok after) : after.slot = state.slot := by
   obtain ⟨_, rfl⟩ := processSlot_ok computed

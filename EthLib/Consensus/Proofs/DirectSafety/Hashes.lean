@@ -128,17 +128,11 @@ private theorem step_slots {before after : ForkedBeaconState preset}
     (step : Step config checks before after) :
     before.state.slot.toNat ≤ after.state.slot.toNat ∧
       ∀ header ∈ step.headers, header.slot = before.state.slot := by
+  refine ⟨step.chainStep.slot_le, ?_⟩
   cases step with
-  | slot ok =>
-    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-    obtain ⟨-, -, -, -, -, -, -, next⟩ := advanceSlot_cachedRoots advancedOk
-    have kept : after.state.slot.toNat = advanced.slot.toNat :=
-      congrArg UInt64.toNat (processUpgrades_slot upgraded)
-    exact ⟨by omega, by simp [Step.headers]⟩
+  | slot ok => simp [Step.headers]
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    have same := (frame_processBlock blockRun.processedOk).slot
-    refine ⟨by rw [same], ?_⟩
     intro header member
     simp only [Step.headers, Option.mem_toList] at member
     unfold blockHeader at member
@@ -150,10 +144,8 @@ private theorem step_slots {before after : ForkedBeaconState preset}
 /-- The slot never decreases along a run. -/
 theorem _root_.EthLib.Consensus.Run.slot_le {a b : ForkedBeaconState preset}
     (run : Run config checks a b) :
-    a.state.slot.toNat ≤ b.state.slot.toNat := by
-  induction run with
-  | nil => exact Nat.le_refl _
-  | snoc _ edge ih => exact ih.trans (step_slots edge).1
+    a.state.slot.toNat ≤ b.state.slot.toNat :=
+  slot_le_of_chainSteps run.chainSteps
 
 private theorem path_append_stable {g a b : ForkedBeaconState preset}
     (pre : Run config checks g a) (tail : Run config checks a b) (epoch : Epoch)
