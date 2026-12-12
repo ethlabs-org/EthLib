@@ -10,7 +10,9 @@ import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 Along a run, activity up to its start's fixed epoch is kept, or ended by an exit at the PQ epoch.
 
-A run that does not cross the upgrade keeps activity and the registry exactly.
+A run that does not cross the upgrade keeps activity up to the fixed epoch.
+
+It also preserves the assigned activation and exit epochs at existing indices.
 -/
 
 @[expose] public section
