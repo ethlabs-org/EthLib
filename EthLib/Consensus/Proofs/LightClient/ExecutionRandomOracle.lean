@@ -289,9 +289,10 @@ theorem executionWins_of_isValidLightClientHeader [NeZero preset.BYTES_PER_LOGS_
   exact executionWins_sha256_iff.mpr ⟨differ, _, _, firstRooted, secondRooted, firstClimbs,
     secondClimbs⟩
 
-/-- The claim that two headers of a fork from Deneb to Fulu make at Capella.
+/-- The claim of the execution experiment at Capella for two headers of a fork from Deneb to Fulu.
 
-It holds the body root of the first, and each execution header cut to the fields of Capella. -/
+It holds the body root of the first header, then each execution header cut to the fields of
+Capella, with the branch of its header. -/
 def capellaClaim (deneb : .dencun ≤ fork) (beforeGloas : fork < .glamsterdam)
     (headers : LightClientHeader preset fork × LightClientHeader preset fork) :
     ExecutionClaim preset .shapella :=
