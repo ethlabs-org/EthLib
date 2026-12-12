@@ -1,9 +1,10 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.QueueBlock
 public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.QueueOrigin
+public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.QueueRun
+public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.QueueSlot
 
 /-!
-# Proofs about mass consolidation along runs
-
-These modules read the run invariants, which the per-step proofs cannot import.
+# Proofs about mass consolidation along whole runs
 -/
