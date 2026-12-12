@@ -25,7 +25,7 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "A pending source holds no registration, and a pending target only a self-registration" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the QueueRun leaf, under `MassConsolidationRuns/`: with a positive withdrawal delay, a run from a Heze state with Queue's `QueueHolds` to a Heze state keeps it (`Run.queueHolds`), through every block and slot, and so does a run after a successful upgrade to Heze whose Gloas pending sources are exiting.
   All its statements are new; `PQ-FORK.md` "A run from Heze keeps the queue facts" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the QueueOrigin leaf, in the new directory `MassConsolidationRuns/` for run-level facts: on a run before PQ from a state whose queue is empty from Electra, every pending source is exiting, so a successful upgrade to Heze at the end of such a run starts `QueueHolds`.
+- In Lean, `MassConsolidation.Ranked` gains the QueueOrigin leaf, in the new directory `MassConsolidationRuns/` for run-level facts: on a run before PQ from a state whose queue is empty from Electra, every pending source is exiting. This discharges the exiting premise for a run that crosses into Heze (`sourcesExiting_of_run`), and `queueHolds_upgradeToHeze_of_run` covers an upgrade applied to the Gloas state a run ends at.
   All its statements are new; `PQ-FORK.md` "Every pending source of a run before PQ is exiting" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 

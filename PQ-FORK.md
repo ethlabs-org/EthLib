@@ -395,7 +395,9 @@ No finding: the statement is proved, with no premise beyond the starting `QueueH
 
 ## Every pending source of a run before PQ is exiting (mass consolidation: QueueOrigin)
 
-`MassConsolidationRuns/QueueOrigin.lean` (namespace `MassConsolidation.Ranked`) discharges the premise of `queueHolds_upgradeToHeze` that every pending source of Gloas is exiting, at consensus-specs `pq-orbit-consolidations` d6491af02.
+`MassConsolidationRuns/QueueOrigin.lean` (namespace `MassConsolidation.Ranked`) proves that every pending source is exiting along a run before PQ, at consensus-specs `pq-orbit-consolidations` d6491af02.
+Inside a run the upgrade to Heze happens within a slot, on the state that the slot advanced, so the form that discharges the exiting premise is `sourcesExiting_of_run`, for a run that crosses into Heze; it gives `SourcesExiting` of the Heze state the run reaches.
+`queueHolds_upgradeToHeze_of_run` covers the other shape, an upgrade applied to the Gloas state a run ends at, and discharges the premise of `queueHolds_upgradeToHeze` that every pending source of Gloas is exiting.
 Its scope is a run that starts at any state whose consolidation queue is empty from Electra and that ends before PQ.
 A start before Electra, genesis included, has no queue, and the upgrade to Electra starts an empty one (electra/fork.md:102); the upgrades to Fulu, Gloas and Heze copy the queue and the registry (fulu/fork.md:107, gloas/fork.md:193, heze/fork.md:97).
 Along such a run, an EL consolidation request appends a source only after it assigns that source an exit epoch from the consolidation churn, and no step moves an assigned exit back to `FAR_FUTURE_EPOCH`.
@@ -410,7 +412,8 @@ All statements are new, so none changes an old one.
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
 | `pendingSources_exiting_of_run` | none → on a run from a state whose queue is empty from Electra to a state before PQ, with `delay`, each pending source names a validator whose exit epoch is not `FAR_FUTURE_EPOCH` | Proved by induction on the run, from `PendingConsolidationsSound` |
-| `queueHolds_upgradeToHeze_of_run` | none → on such a run to a Gloas state `pre`, a successful `upgradeToHeze config pre = .ok post` gives `QueueHolds post`; this is `queueHolds_upgradeToHeze` with its exiting premise discharged by `pendingSources_exiting_of_run` | Proved |
+| `sourcesExiting_of_run` | none → on such a run to a Heze state `x`, `SourcesExiting x`: the run crosses into Heze inside a slot, and this is the exiting premise that the queue facts of `x` take | Proved from `pendingSources_exiting_of_run` |
+| `queueHolds_upgradeToHeze_of_run` | none → on such a run to a Gloas state `pre`, a successful `upgradeToHeze config pre = .ok post` gives `QueueHolds post`. This is `queueHolds_upgradeToHeze` with its exiting premise discharged; it covers an upgrade applied to a run's endpoint, not the upgrade inside a slot of the run | Proved |
 
 No finding. Each premise is needed; scratch runs of pyspec at the pin (minimal) give a pending source with exit `FAR_FUTURE_EPOCH` without it.
 Without `empty`, an Electra state whose queue holds `(0, 1)` with validator 0 not exiting is upgraded to Fulu and then Gloas, and both upgrades keep that pair and that exit.

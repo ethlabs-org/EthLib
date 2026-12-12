@@ -10,7 +10,7 @@ From a state whose consolidation queue is empty, a run before PQ queues only exi
 
 The upgrades to Fulu, Gloas and Heze copy the queue and the registry.
 
-So the upgrade to Heze at the end of such a run starts the queue facts.
+So a run that crosses into Heze reaches a state whose pending sources are exiting.
 -/
 
 @[expose] public section
@@ -69,9 +69,20 @@ theorem pendingSources_exiting_of_run {g x : ForkedBeaconState preset}
   obtain ⟨v, found, -, -, exiting⟩ := (sound.invariant electra).2 p (by simpa using member)
   exact ⟨v, found, exiting⟩
 
-/-- On a run from an empty queue to a Gloas state, a successful upgrade to Heze gives `QueueHolds`.
+/-- On a run from an empty queue that crosses into Heze, each pending source is exiting.
 
-The withdrawal delay is positive. -/
+It is the exiting premise of the queue facts, and the withdrawal delay is positive. -/
+theorem sourcesExiting_of_run {g : ForkedBeaconState preset} {x : BeaconState preset .hegota}
+    (run : Run config checks g ⟨.hegota, x⟩)
+    (empty : ∀ electra : .pectra ≤ g.fork, (g.state.pendingConsolidations electra).data = #[])
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    SourcesExiting x (by decide) :=
+  pendingSources_exiting_of_run run empty delay (show Fork.hegota < .pq by decide)
+    (show Fork.pectra ≤ .hegota by decide)
+
+/-- A successful upgrade to Heze of the Gloas state that such a run ends at gives `QueueHolds`.
+
+Inside a run the upgrade happens within a slot; `sourcesExiting_of_run` covers that case. -/
 theorem queueHolds_upgradeToHeze_of_run {g : ForkedBeaconState preset}
     {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota}
     (run : Run config checks g ⟨.glamsterdam, pre⟩)
