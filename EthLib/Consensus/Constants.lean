@@ -131,10 +131,10 @@ def WEIGHT_DENOMINATOR : UInt64 := 64
 def PARTICIPATION_FLAG_WEIGHTS : List UInt64 :=
   [TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT]
 
-/-- PQ gives the former sync weight to the source and target flags (`cf229747e`). -/
+/-- PQ gives the former sync weight to the source and head flags, one unit each (`2bd5af717`). -/
 def participationFlagWeight (fork : Base.Fork)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) : UInt64 :=
-  if .pq ≤ fork then ([15, 27, 14] : List UInt64)[flag] else PARTICIPATION_FLAG_WEIGHTS[flag]
+  if .pq ≤ fork then ([15, 26, 15] : List UInt64)[flag] else PARTICIPATION_FLAG_WEIGHTS[flag]
 
 /-- From Altair: the domain type of a sync committee signature. -/
 def DOMAIN_SYNC_COMMITTEE : DomainType := #v[0x07, 0x00, 0x00, 0x00]

@@ -381,7 +381,7 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
@@ -892,9 +892,13 @@ On the merged state each nonzero pending payment names a builder.
 
 The payment quorum is computed.
 
-The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry. -/
+The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
+
+The merge reads the state without its unfinalized registrations.
+
+The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`). -/
 def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
-  (∀ m, mergeConsolidationRegistrations pre = .ok m →
+  (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -903,7 +907,8 @@ def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+  PqFinalizedNotAhead pre
 
 /-- `PqUpgradeTotal` is a sufficient discharge: its last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
@@ -959,7 +964,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
       obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
-    (by rw [conditions.ring.2]; decide) obligations
+    (by rw [conditions.ring.2]; decide) obligations.1 obligations.2
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=

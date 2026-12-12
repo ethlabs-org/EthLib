@@ -14,7 +14,7 @@ import Mathlib.Tactic.Ring
 
 From PQ, `processRewardsAndPenalties` scales the flag deltas of the previous orbit by `C / K`.
 
-Here `C = orbitCandidateCount` and `K = len(orbit)`.
+Here `C = orbitCandidateCount`, and `K` is the number of validators in the orbit.
 
 PQ `get_flag_index_deltas` (6a1619b43) gives both reward and penalty at most `b * w / 64`.
 

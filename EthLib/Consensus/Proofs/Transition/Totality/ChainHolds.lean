@@ -1124,7 +1124,8 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)).eligible first))
+              (show Fork.hegota < Fork.pq by decide)).eligible.removeUnfinalizedRegistrations
+            first))
     ⟨rfl, rfl, registered⟩ computed).1
 
 /-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/
@@ -1799,7 +1800,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   /-- The cached flag numerators fit before justification and the score updates. -/
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
   /-- The scaled rewards fit at the PQ cap. -/
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   /-- Before the attesting-set update, the largest PQ effective balance, one consolidation churn
   and the effective balances fit 64 bits. -/

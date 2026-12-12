@@ -38,8 +38,9 @@ The run to the anchor starts at genesis, before PQ, so the anchor holds its ring
 
 The anchor's registry room and the bounded epochs keep each held registry within the limit. -/
 theorem HeldHeadAdvanceInputs.receiverCommitteeWindowsRead {start : RunStart} {step : BlockStep}
-    {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
-    (inputs : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
+    {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
+      limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) (ringWindow : RingWindow preset) (fit : config.CommitteeWindowsFit preset)
     (slots : 0 < config.SLOT_DURATION_MS) {g : ForkedBeaconState preset}

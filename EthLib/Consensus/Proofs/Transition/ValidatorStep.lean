@@ -5417,7 +5417,9 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) (slot : post.slot = pre.slot) :
     CapStepR config pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := mergeCap_merge (Q := True) (fun _ => registered) mergedOk
+  -- The filter of the upgrade keeps each registration it keeps eligible.
+  have keeps := mergeCap_merge (Q := True) (fun _ => registered.removeUnfinalizedRegistrations)
+    mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   have live := currentEpoch_ne_far ok
