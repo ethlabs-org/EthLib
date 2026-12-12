@@ -15098,6 +15098,7 @@ touched glamsterdam EthLib.Consensus.upgradePqValidator
 touched hegota EthLib.Consensus.upgradePqValidator
 touched pq EthLib.Consensus.upgradePqValidator
 touched hegota EthLib.Consensus.upgradeRegistrationStep
+touched hegota EthLib.Consensus.upgradeThresholdMax
 touched phase0 EthLib.Consensus.upgradeToAltair
 touched altair EthLib.Consensus.upgradeToAltair
 touched dencun EthLib.Consensus.upgradeToElectra
