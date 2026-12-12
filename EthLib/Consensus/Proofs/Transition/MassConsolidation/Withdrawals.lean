@@ -264,7 +264,7 @@ It visits a run of positions, stops early only at the payload limit, and extends
 
 It pays each visited validator exactly `sweepPayment` of its balance after `prior`. -/
 private theorem loop_visits {state : BeaconState preset fork} {prior : Array Withdrawal}
-    {limit start : Nat} (indexable : state.RegistryIndexable) :
+    {limit start : Nat} :
     ∀ (visits : Nat) (acc : Array Withdrawal) (next : WithdrawalIndex) (index : ValidatorIndex)
       (processed : Nat) {result : Array Withdrawal × WithdrawalIndex × Nat},
     index.toNat = (start + processed) % state.validators.data.size →
@@ -313,7 +313,9 @@ private theorem loop_visits {state : BeaconState preset fork} {prior : Array Wit
     -- The next visit is the next position, wrapping at the end of the registry.
     have advance : ((following'.toNat % state.validators.data.size).toUInt64).toNat =
         (start + (processed + 1)) % state.validators.data.size := by
-      rw [toNat_toUInt64_of_indexable indexable (Nat.mod_lt _ (by omega)), nextValue, position,
+      -- The wrapped cursor is at most the checked successor, so it fits 64 bits.
+      rw [Uint64.toNat_toUInt64 (Nat.lt_of_le_of_lt (Nat.mod_le _ _) (UInt64.toNat_lt following')),
+        nextValue, position,
         Nat.mod_add_mod]
       rfl
     -- The withdrawals after this visit name only visited positions.
@@ -334,7 +336,7 @@ private theorem loop_visits {state : BeaconState preset fork} {prior : Array Wit
         obtain ⟨t, earlier, value⟩ := named k inside
         exact ⟨t, by omega, value⟩
     obtain ⟨low, high, stopped, ⟨more, grows⟩, later, visited⟩ :=
-      loop_visits indexable visits appended following _ (processed + 1) advance (by omega) named'
+      loop_visits visits appended following _ (processed + 1) advance (by omega) named'
         rest
     refine ⟨by omega, by omega, fun lt => stopped (by omega), ?_, ?_, ?_⟩
     · split at step
@@ -420,9 +422,9 @@ From the cursor it visits `min(n, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)` of the 
 
 It stops early only when the payload is full.
 
-`ok` assumes success, and `indexable` that each position of the registry fits 64 bits. -/
+`ok` assumes success; the checked cursor increments give the rest. -/
 theorem getValidatorsSweepWithdrawals_visit {state : BeaconState preset fork}
-    {capella : .shapella ≤ fork} (indexable : state.RegistryIndexable) {start : WithdrawalIndex}
+    {capella : .shapella ≤ fork} {start : WithdrawalIndex}
     {prior sweep : Array Withdrawal} {next : WithdrawalIndex} {processed : Nat}
     (ok : getValidatorsSweepWithdrawals state capella start prior = .ok (sweep, next, processed)) :
     processed ≤ min state.validators.data.size preset.MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP.toNat ∧
@@ -448,7 +450,7 @@ theorem getValidatorsSweepWithdrawals_visit {state : BeaconState preset fork}
   obtain ⟨_, spare, loopOk⟩ := ok
   by_cases first : (state.nextWithdrawalValidatorIndex capella).toNat < state.validators.data.size
   · obtain ⟨-, high, stopped, -, -, visited⟩ := loop_visits
-      (start := (state.nextWithdrawalValidatorIndex capella).toNat) indexable _ _ _
+      (start := (state.nextWithdrawalValidatorIndex capella).toNat) _ _ _
       _ _ (by simp [Nat.mod_eq_of_lt first]) (by simpa using Nat.min_le_left _ _)
       (fun _ inside => absurd inside (by simp)) loopOk
     refine ⟨by simpa using high, fun lt => stopped (by simpa using lt), fun t lt => ?_⟩
@@ -466,9 +468,9 @@ theorem getValidatorsSweepWithdrawals_visit {state : BeaconState preset fork}
 
 The withdrawal goes to the validator's own address.
 
-`ok` assumes success, `indexable` that each position fits 64 bits, and `visited` the visit. -/
+`ok` assumes success, and `visited` the visit. -/
 theorem getValidatorsSweepWithdrawals_full_of_visit {state : BeaconState preset fork}
-    {capella : .shapella ≤ fork} (indexable : state.RegistryIndexable) {start : WithdrawalIndex}
+    {capella : .shapella ≤ fork} {start : WithdrawalIndex}
     {prior sweep : Array Withdrawal} {next : WithdrawalIndex} {processed : Nat}
     (ok : getValidatorsSweepWithdrawals state capella start prior = .ok (sweep, next, processed))
     {t : Nat} (visited : t < processed) {index : ValidatorIndex}
@@ -481,7 +483,7 @@ theorem getValidatorsSweepWithdrawals_full_of_visit {state : BeaconState preset 
     ∃ k, ∃ inside : k < sweep.size, sweep[k].validatorIndex = index ∧
       sweep[k].address = credentialAddress v.withdrawalCredentials ∧ sweep[k].amount = left ∧
       ∀ j (inside : j < sweep.size), sweep[j].validatorIndex = index → j = k := by
-  obtain ⟨-, -, visits⟩ := getValidatorsSweepWithdrawals_visit indexable ok
+  obtain ⟨-, -, visits⟩ := getValidatorsSweepWithdrawals_visit ok
   obtain ⟨index', v', left', position', found', leftOk', paid, -⟩ := visits t visited
   -- The visit names the same validator, so it reads the same record and balance.
   have same : index' = index := UInt64.toNat_inj.mp (position'.trans position.symm)
@@ -497,7 +499,7 @@ The sweep reads the builder withdrawals, the queued partials and the builder swe
 
 With a free place left, it visited `min(n, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)` positions. -/
 theorem getExpectedWithdrawals_sweep_visit {state : BeaconState preset fork}
-    {capella : .shapella ≤ fork} (indexable : state.RegistryIndexable)
+    {capella : .shapella ≤ fork}
     {expected : ExpectedWithdrawals} (ok : getExpectedWithdrawals state capella = .ok expected) :
     ∃ (builders partials buildersSweep sweep : Array Withdrawal) (start next : WithdrawalIndex)
       (processed : Nat),
@@ -512,7 +514,7 @@ theorem getExpectedWithdrawals_sweep_visit {state : BeaconState preset fork}
           preset.MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP.toNat) := by
   obtain ⟨builders, partials, buildersSweep, sweep, index1, index2, index3, index4, -, count2, -,
     count4, split, -, -, -, partialsOk, -, -, -, sweepOk⟩ := getExpectedWithdrawals_parts ok
-  obtain ⟨high, stopped, -⟩ := getValidatorsSweepWithdrawals_visit indexable sweepOk
+  obtain ⟨high, stopped, -⟩ := getValidatorsSweepWithdrawals_visit sweepOk
   refine ⟨builders, partials, buildersSweep, sweep, index3, index4, count4, split,
     fun electra => ⟨index1, index2, count2, partialsOk electra⟩, sweepOk, fun room => ?_⟩
   rw [split, Array.size_append] at room
