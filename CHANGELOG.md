@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, P256VERIFY is checked against a model of EIP-7951 ([#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `EthLib.Cryptography.Models.Eip7951` (new, `Cryptography/Proofs/Models/Eip7951.lean`) states the EIP's constants, input checks and verification algorithm over Mathlib's elliptic curve, and takes the primality of `p` as an argument.
+  `Execution/Proofs/Evm/Precompiles/P256Verify/Eip7951.lean` (new): `modulus_eq_spec`, `order_eq_spec`, `curve_eq_spec` and `generator_eq_spec` match the code's constants with the model's.
+  `verify_eq_isValid` shows that the model accepts 160 bytes exactly when the input check of the code does.
+  `p256Verify_eq_ok_iff_spec` and `p256Verify_eq_error_iff_spec` show that the call and the model succeed and fail together, with the same output.
+
 - In Lean, `OptimisticStore.Interleaved` (new, `Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) steps the optimistic store and the fork choice store of a node from Gloas, through imports of a new block into both stores, optimistic imports of a payload, new heads of the optimistic store, valid payloads, invalid payloads, and steps to any fork choice store with the same blocks and states, such as the store after a tick, an attestation or an envelope ([#6151](https://github.com/ethereum/EthLib/pull/6151), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Its import of a block into the optimistic store is a choice of EthLib, which the optimistic sync guide does not give.
   Its optimistic import of a payload adds the root of the block, where the guide tracks the hash of the payload.
