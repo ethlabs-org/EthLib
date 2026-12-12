@@ -207,6 +207,12 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     -- No partial withdrawal of the source waits.
     if 0 < (← liftAccessor (getPendingBalanceToWithdraw state electra sourceIndex)) then
       return state
+    -- From Heze until PQ the target has not registered to consolidate into another validator
+    -- (spec 50179bbb9, heze/beacon-chain.md:680–687).
+    if heze : .hegota ≤ fork ∧ fork < .pq then
+      if (state.validatorPqRegistrations heze).data.any fun r =>
+          r.validatorIndex == targetIndex && r.targetIndex != targetIndex then
+        return state
     -- The source exits to consolidate into the target.
     queueConsolidation config state electra sourceIndex source targetIndex
 
