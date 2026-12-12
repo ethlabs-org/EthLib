@@ -224,9 +224,11 @@ Every upgrade statement assumes success (`ok`); none proves that a call succeeds
 The general, unregistered and stale statements assume that their index is in the registry (`inRange`), since the upgrade may never read a validator whose entry the filters drop.
 The moved and self statements derive the range instead: the transfer reads its source, and the threshold pass reads each self-registered validator.
 A moved source takes `F` for both epochs before every other rule, even when it is slashed or registered.
-No statement reads an activation epoch, so the same formula applies to a validator that has not activated: it exits at `min(old, F)`, which is `F` only when its old exit is at or after `F`.
+No statement reads an activation epoch, so the moved, self and unregistered rules apply to a validator that has not activated as to any other.
+An unregistered, unmoved validator that has not activated exits at `min(old, F)`, which is `F` only when its old exit is at or after `F`.
 Epochs are compared in `Nat`.
-Only the branch of an unregistered, unslashed, unmoved validator computes `F + delay`, with the delay `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` (16,384 epochs on mainnet and minimal), and a successful call computed it without wrapping.
+`upgradePqValidator` computes the checked sum `F + delay` for every unregistered, unslashed record, with the delay `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` (16,384 epochs on mainnet and minimal), even when a transfer already set its withdrawable epoch to `F`.
+A successful call therefore computed the sum without wrapping, but only the result for an unmoved validator depends on it.
 
 | New public statement | What it says |
 | --- | --- |
