@@ -194,7 +194,7 @@ theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor (electra :
   exact onChainAggregate_checks_of_gossip_of_runKept electra sameData accepted within small
     distinct joined toVote.1 toBlock.1 toVote.2 toBlock.2 final lookahead voteInRing blockInRing
 
-/-- **From Electra, at a shared target checkpoint, the on-chain aggregate passes two checks.**
+/-- **From Electra, if the two blocks share a target checkpoint, the aggregate passes two checks.**
 
 They are the committee check and the indexed check, after the given attestations `earlier`.
 
