@@ -436,7 +436,7 @@ A header from Deneb to Fulu at a slot before Deneb climbs from the root of its h
 `executionWins_of_isValidLightClientHeader_capella` gives a win of the experiment at Capella for two such valid headers, at slots from Capella, with one body root and different execution headers.
 The headers keep their fork, and the claim of the experiment, `capellaClaim`, holds their cuts.
 The cuts differ because the check accepts such a header only with both blob gas fields zero, and `eq_upgrade_toCapella` then rebuilds each header from its cut.
-`prEvent_executionWins_capellaClaim_le` bounds that win for an adversary of `q` queries that outputs two headers of their fork by `Q^2 / 2^256`, with `Q = q + 4 * n + 8` and `n` the count of a Capella header.
+`prEvent_executionWins_capellaClaim_le` bounds that win for an adversary of `q` queries that outputs two headers of their fork by `Q^2 / 2^256`, with `Q = q + 4 * n + 8` and `n` the `headerHashBound` at Capella, the number of hashes that the root of a Capella header takes.
 On the mainnet preset the count of 23 above makes `Q = q + 100`; no theorem states that value.
 No theorem covers two headers of which only one is at a slot before Deneb: their leaves are the roots of two different header types.
 From Gloas the header carries a block hash instead: the parent block hash at a slot from Gloas, else the block hash of the execution payload.
