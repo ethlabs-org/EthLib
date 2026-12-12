@@ -731,8 +731,20 @@ A producer from PQ (the rest of leaf L11) still needs these:
   Exact activity fails across the upgrade, since it can lower an unregistered exit later than `PQ_FORK_EPOCH` to `PQ_FORK_EPOCH` (`upgradePqValidator_lowers_exit`).
   `Run.registryLifecycle_of_genesis` keeps each assigned epoch, or lowers it to `PQ_FORK_EPOCH` only on a run that crosses the upgrade.
   Both take the Heze-window `RegisteredValidatorsEligible` from `Run.registeredEligible` (`Run.activeKeptTo_of_genesis`).
-  Inside one fork, `activeKept_of_chainSteps_of_fork_eq` and `Run.registryLifecycle_of_fork_eq` need no fork guard; these are the forms the drift bound's single-fork runs can use, though `QuorumDriftBound.lean` still calls the pre-PQ lemmas;
-- a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+  Inside one fork, `activeKept_of_chainSteps_of_fork_eq` and `Run.registryLifecycle_of_fork_eq` need no fork guard; these are the forms the drift bound's single-fork runs can use, though `QuorumDriftBound.lean` still calls the pre-PQ lemmas.
+
+**L11(d): the core-entry step is proved** ([pq-orbit-swarm#303](https://github.com/ethlabs-org/pq-orbit-swarm/issues/303)).
+`Run.coreTotal_le_coreJoining_add_rises` (`Consensus/Proofs/CoreEntryStep.lean`) takes the call's state `pulled` and a counting state of the next epoch, both reached by runs from one state of the call's epoch, which genesis reaches.
+It gives `total ≤ pulledTotal + coreJoining pulled + ∑ v ∈ coreSetAt pulled pq (E + 1), (balanceAt state v - balanceAt pulled v)`.
+Both states read the next core that the shared state holds (`Run.sharedNextCore_eq`).
+With effective balances within the PQ cap and `ATTESTING_SET_LIMIT · MAX_EFFECTIVE_BALANCE_PQ < 2^64`, the call's state reads the next core's total, which `coreJoining` reads.
+`coreJoining` is the positive net change of the two core totals at the call's prices, not the gross stake admitted: an entrant of 64 ETH in place of a 32 ETH member adds 32 ETH to it, not 64 ETH.
+The bound needs only that net change, so it reads no entry budget (`updateCore_budget`, `admitEntrants_budget`) and no carry over a window.
+The leak and the opening carry decide which core the update stores; the bound reads the core already stored at the call's state.
+`sum_nextCore_le_upcoming` bounds the rises of the next core by the rises of the positions active in the next epoch.
+That sum is the target of L11(a)'s PQ form, `effectiveRise_le_pq`, below, with every position in `keys`; `effectiveRise_le` itself still requires `R.fork < .pq`.
+This step proves neither the base-reward bridge nor the orbit-scale bridge that the L11(a) and L11(b) paragraphs below assign to L11(d); they remain with the producer's assembly ([pq-orbit-swarm#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)).
+The statements are new, and no earlier statement changes.
 
 **L11a: `effectiveRise_le_pq` bounds the rise at every fork from Altair.**
 It is `effectiveRise_le` without `early : R.fork < .pq`.
