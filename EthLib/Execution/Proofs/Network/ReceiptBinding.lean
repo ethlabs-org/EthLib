@@ -540,7 +540,11 @@ The gas limits are those of its transactions.
 
 A bound on the total against a supplied block gas limit replaces EIP-7975's checks.
 
-The strict count stays, and with no part before the last nothing is checked.
+The strict count stays when a part precedes the last.
+
+With none, the held prefix need not pass either check.
+
+The final list still has to match the receipts root of the header.
 
 It takes each receipt held and each receipt of a part before the last with its encoded size.
 

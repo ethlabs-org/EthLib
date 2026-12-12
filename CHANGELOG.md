@@ -29,7 +29,8 @@ Not yet released.
   It takes the same assumption on the parent.
   `receiveHeldParts_receiveReceiptsPart_iff_total_of_stateTransitionWith` (new, same file) states, from eth/70, `receiveHeldParts_receiveReceiptsPart_iff_of_stateTransitionWith` with the gas limits of the transactions of the block, and with the bound on the total, against a supplied block gas limit, in place of the checks of EIP-7975.
   With parts before the last, the strict count of receipts below transactions stays.
-  With no part before the last, nothing is checked.
+  With no part before the last, the held prefix need not pass either check.
+  The final list still has to match the receipts root of the header.
   It takes each receipt held and each receipt of a part before the last with the size of its encoding, and the same assumption on the parent.
 
 - In Lean, the field `Fp2` of BLS12-381 is isomorphic, as a ring, to two fields built in Mathlib ([#6176](https://github.com/ethereum/EthLib/pull/6176), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
