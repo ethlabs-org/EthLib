@@ -31,25 +31,29 @@ def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
 
 Its first 24 bytes are `PQ_CONSOLIDATION_PREFIX`.
 
-Spec 50179bbb9 drops the prefix; only the fork side of the base still reads it, until C2 ports it. -/
+Spec 50179bbb9 drops the prefix.
+
+Only the fork side of the base still reads it, until the port of #5989. -/
 def isPqConsolidation (pqData : Vector UInt8 72) : Bool :=
   (Vector.ofFn fun i : Fin 24 => pqData[i.val]) == PQ_CONSOLIDATION_PREFIX
 
-/-- Base Heze (before #5987): the BLS public key that consolidation PQ data names, its last 48
-bytes. -/
+/-- Base Heze (before #5987): the BLS public key in consolidation PQ data, its last 48 bytes. -/
 def pqConsolidationTarget (pqData : Vector UInt8 72) : Cryptography.Bls.BLSPubkey :=
   ⟨Vector.ofFn fun i : Fin 48 => pqData[24 + i.val]⟩
 
-/-- From Heze: whether a registration is a consolidation, whose target is another validator
-(spec 50179bbb9, heze/beacon-chain.md:160–162). -/
+/-- From Heze: whether a registration is a consolidation, whose target is another validator.
+
+Spec 50179bbb9 defines it in heze/beacon-chain.md:160–162. -/
 def isConsolidationEntry (r : ValidatorPQRegistration) : Bool :=
   r.targetIndex != r.validatorIndex
 
-/-- From Heze: the state after a validator PQ registration request (spec 50179bbb9,
-heze/beacon-chain.md:725–792).
+/-- From Heze: the state after a validator PQ registration request.
 
-Both keys are those of validators, the source has not started to exit, and it has execution
-credentials, `0x01` or `0x02`, whose address sent the request.
+Spec 50179bbb9 defines it in heze/beacon-chain.md:725–792.
+
+Both keys are those of validators, and the source has not started to exit.
+
+The source has execution credentials, `0x01` or `0x02`, whose address sent the request.
 
 A source that names itself takes data whose first 36 bytes no other self-registration holds.
 

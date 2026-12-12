@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Heze registration consolidations (#5987)
+
+- From Heze, `ValidatorPQRegistrationRequest` holds `source_pubkey`, `target_pubkey` and a `Uint16` `sweep_threshold` in place of `validator_pubkey`: 190 bytes, up from 140.
+  `ValidatorPQRegistration` gains `target_index` and `sweep_threshold`, so the Heze state root changes.
+  Callers that build or decode these containers, or the Heze state, use the new layout.
+- `process_validator_pq_registration_request` follows consensus-specs `pq-orbit-consolidations` 50179bbb9: a consolidation names its target and needs that target's matching self-registration, in place of `PQ_CONSOLIDATION_PREFIX` data.
+  From Heze until PQ, `process_consolidation_request` ignores a request into a target that registered a consolidation into another validator.
+- In Lean, `validatorPqKeys` keeps the keys of self-registrations, `ConsolidationAccepted` gains the field `free`, and `Run.storedConsolidations_noLoop` is new.
+  `RegistrationOwners` proves its theorems through `RegistrationLaws` and `Run.registrationsHold`, with unchanged statements.
+  `PQ-FORK.md` "Heze registrations name a target and a sweep threshold (#5987)" records each change.
+- The fork side (#5989) is not ported yet: until it is, the PQ upgrade still reads the prefix, and this change does not land on its own.
+
 ### PQ slashing limits
 
 - The PQ attester-slashing SSZ list limit is 64 on mainnet and 32 on minimal, replacing 1.

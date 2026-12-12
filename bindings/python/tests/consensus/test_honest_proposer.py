@@ -562,7 +562,11 @@ def test_execution_requests_of_builders():
 
 # From Heze a validator and a builder PQ registration follow, with their types 5 and 6.
 # PQ spec 6a1619b43, Heze beacon chain: the two requests carry 72 and 36 bytes of PQ data.
-VALIDATOR_PQ_REGISTRATION = bytes([6]) * 20 + bytes([7]) * 48 + bytes([8]) * 72
+# From #5987 (spec 50179bbb9) the validator request also names a target key and a sweep threshold,
+# 190 bytes in all.
+VALIDATOR_PQ_REGISTRATION = (
+    bytes([6]) * 20 + bytes([7]) * 48 + bytes([12]) * 48 + bytes([8]) * 72 + bytes([13]) * 2
+)
 BUILDER_PQ_REGISTRATION = bytes([9]) * 20 + bytes([10]) * 48 + bytes([11]) * 36
 
 

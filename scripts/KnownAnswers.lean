@@ -369,6 +369,32 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         tally := tally.add case.toString (after == expected)
   return tally
 
+/-- The Heze reference tests of registration consolidations, at their pin in the README.
+
+Each case runs one operation on the Heze state before it, with the configuration of the tests.
+
+A case agrees when the step gives exactly the state after, or fails where none is given. -/
+def hezeRegistrations (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let base := root / "tests/consensus/pq/minimal/heze/operations"
+  for handler in ← caseDirs base do
+    let name := handler.fileName.getD ""
+    for case in ← caseDirs (handler / "pyspec_tests") do
+      let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
+        else pure ""
+      let config := pqReftestConfig pqTestConfig yaml
+      -- A state before that does not decode disagrees, even where no state after is given.
+      let after : Option (Option ByteArray) := ← do
+        let some pre ← snappyFile (case / "pre.ssz_snappy") | pure none
+        let some state := (Serialization.Ssz.SszType.deserialize
+          (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | pure none
+        let operation := (← snappyFile (case / s!"{name}.ssz_snappy")).getD ByteArray.empty
+        let post := (Consensus.Exports.runOperation config .bls true name state operation).toOption
+        pure (some (post.bind fun post => (Serialization.Ssz.SszType.serialize post).toOption))
+      let expected ← snappyFile (case / "post.ssz_snappy")
+      tally := tally.add case.toString (after == some expected)
+  return tally
+
 /-- The PQ slashing-limit block cases, including the specific over-budget rejection. -/
 def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
@@ -513,4 +539,5 @@ public def main (args : List String) : IO UInt32 := do
   let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
   let k ← KnownAnswers.report "pq-merge" (KnownAnswers.pqMerge root)
   let l ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l then 0 else 1
+  let m ← KnownAnswers.report "heze-registrations" (KnownAnswers.hezeRegistrations root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l && m then 0 else 1
