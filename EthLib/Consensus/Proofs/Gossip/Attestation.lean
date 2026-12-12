@@ -1040,6 +1040,38 @@ section TargetEpoch
 
 variable {root : Root} {epoch : Epoch} {state : BeaconState preset fork} {start : Slot}
 
+/-- A block's state at an epoch is its held state, advanced to the epoch start when earlier.
+
+Otherwise it is the held state itself. -/
+theorem Store.blockStateAtEpoch_eq_ok
+    (startOf : computeStartSlotAtEpoch preset epoch = .ok start)
+    (stateOf : store.blockStateAtEpoch config checks root epoch = .ok state) :
+    ∃ base, store.blockStates[root]? = some base ∧
+      ((base.slot < start ∧ processSlots config checks base start = .ok state) ∨
+        (start ≤ base.slot ∧ state = base)) := by
+  rw [Store.blockStateAtEpoch] at stateOf
+  cases baseOf : store.blockState root with
+  | error e => rw [baseOf] at stateOf; simp [bind, Except.bind] at stateOf
+  | ok base =>
+    rw [baseOf] at stateOf
+    simp only [bind, Except.bind, startOf, Except.mapError] at stateOf
+    have held : store.blockStates[root]? = some base := by
+      unfold Store.blockState at baseOf
+      split at baseOf
+      · rename_i found
+        cases baseOf
+        exact found
+      · cases baseOf
+    refine ⟨base, held, ?_⟩
+    split at stateOf
+    · -- The block is behind the epoch start, so its state is advanced to the epoch start.
+      rename_i below
+      exact .inl ⟨below, mapError_ok_iff.mp stateOf⟩
+    · -- The block is already at the epoch start or later, so its state is kept.
+      rename_i nlt
+      have hbase : base = state := by injection stateOf
+      exact .inr ⟨UInt64.not_lt.mp nlt, hbase.symm⟩
+
 /-- A block's state advanced this way is at the start of the epoch, or later.
 
 So its committee is the committee of that epoch, not of an earlier one.
@@ -1049,23 +1081,11 @@ theorem blockStateAtEpoch_start_le_slot
     (startOf : computeStartSlotAtEpoch preset epoch = .ok start)
     (stateOf : store.blockStateAtEpoch config checks root epoch = .ok state) :
     start ≤ state.slot := by
-  rw [Store.blockStateAtEpoch] at stateOf
-  cases baseOf : store.blockState root with
-  | error e => rw [baseOf] at stateOf; simp [bind, Except.bind] at stateOf
-  | ok base =>
-    rw [baseOf] at stateOf
-    simp only [bind, Except.bind, startOf, Except.mapError] at stateOf
-    split at stateOf
-    · -- The block is behind the epoch start, so its state is advanced to the epoch start.
-      have advanced : processSlots config checks base start = .ok state :=
-        mapError_ok_iff.mp stateOf
-      have reached : state.slot.toNat = start.toNat :=
-        congrArg UInt64.toNat (processSlots_slot advanced).2
-      rw [UInt64.le_iff_toNat_le]; omega
-    · -- The block is already at the epoch start or later, so its state is kept.
-      rename_i nlt
-      have hbase : base = state := by injection stateOf
-      exact hbase ▸ UInt64.not_lt.mp nlt
+  obtain ⟨base, -, ⟨-, advanced⟩ | ⟨late, rfl⟩⟩ := Store.blockStateAtEpoch_eq_ok startOf stateOf
+  · -- The block is behind the epoch start, so its state is advanced to the epoch start.
+    exact UInt64.le_of_eq (processSlots_slot advanced).2.symm
+  · -- The block is already at the epoch start or later, so its state is kept.
+    exact late
 
 end TargetEpoch
 

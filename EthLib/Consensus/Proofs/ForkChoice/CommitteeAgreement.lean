@@ -39,17 +39,6 @@ private theorem Store.getAncestor_ok_of_status {node reached : ForkChoiceNode} {
     simp only [Functor.map, Except.map, Except.ok.injEq] at same
     exact ⟨other', rfl, same.symm⟩
 
-/-- A state at the start of the epoch of a slot is in that epoch. -/
-private theorem getCurrentEpoch_eq_of_start {slot start : Slot} {state : BeaconState preset fork}
-    (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start)
-    (atStart : state.slot = start) :
-    (getCurrentEpoch state).toNat = (computeEpochAtSlot preset slot).toNat := by
-  obtain ⟨-, value⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
-  rw [getCurrentEpoch_toNat, atStart, value]
-  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
-  · rw [computeEpochAtSlot, UInt64.toNat_div, zero, Nat.div_zero, Nat.div_zero]
-  · exact Nat.mul_div_cancel _ positive
-
 /-- A known block's state runs to the head state and to the state of a vote's target block.
 
 When the block is after the start of the target epoch, the target state runs to the head state. -/
