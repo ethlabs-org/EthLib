@@ -191,15 +191,17 @@ theorem accountable_safety_slack_of_runs {β : Type*} [Preorder β] {block : Roo
   rwa [stake_supported, stake_supported, Finset.inter_self] at bound
 
 open scoped Classical in
-/-- Two conflicting finalized checkpoints along one chain from `x` have slashable validators.
+/-- Two conflicting finalized checkpoints have slashable validators, or two states share a root.
 
-The chain starts at a state `x` from Electra, and the bound is that of the form above.
+The checkpoints lie along one chain, which starts at a state `x` from Electra.
+
+The bound is that of the form above.
 
 It counts the stake of those that are unslashed at `x`.
 
 It assumes a run from `x` to the last state of the chain.
 
-Otherwise a state of the chain and a different state of the run share a slot and a root.
+If the bound fails, a state of the chain and a different state of the run share a slot and a root.
 
 A slot step applies to both of them. -/
 theorem accountable_safety_slack_or_sharedRoot_of_run {β : Type*} [Preorder β]

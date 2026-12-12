@@ -153,7 +153,7 @@ def SharedChainRoot (config : Config) (checks : SignatureChecks)
     u.state.slot = v.state.slot ∧
     SszType.hashTreeRoot u.state = .ok root ∧ SszType.hashTreeRoot v.state = .ok root
 
-/-- No state of a chain from `x` to `last` shares a root with a different state of the run.
+/-- No pair of the kind above exists.
 
 For two sized states of one fork, a shared root is a SHA-256 collision in their root trees.
 
