@@ -1,0 +1,6 @@
+preset: minimal
+fork: heze
+runner: operations
+handler: test_heze_consolidation_kills
+suite: pyspec_tests
+case: process_consolidation_request__switch_to_compounding_with_pq_consolidation

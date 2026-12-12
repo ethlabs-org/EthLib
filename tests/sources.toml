@@ -54,7 +54,7 @@ directories = ["tests/consensus/pq"]
 # The Heze operations cases of registration consolidations (#5987), from the draft branch's own tests.
 # The PQ fork cases, the registration pass case and `stored_cap_below_effective_balance` (#5989).
 [repositories."ethlabs-org/consensus-specs (Heze registration consolidations)"]
-commit = "50179bbb971ab0f6ccce2b183d5e5ce2b137d584"
+commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
 directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.

@@ -254,7 +254,7 @@ def pqWithdrawals (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The PQ registration pass vectors of the minimal preset (pq-orbit-consolidations 50179bbb9).
+/-- The PQ registration pass vectors of the minimal preset (pq-orbit-consolidations d6491af02).
 
 Each case holds the Heze state before and after `process_validator_pq_registrations`.
 

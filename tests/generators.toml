@@ -66,7 +66,7 @@ source = "tests/consensus/pq/README.md"
 
 [generators."heze pyspec reftests, registration consolidations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own Heze operations tests"
-version = "ethlabs-org/consensus-specs pq-orbit-consolidations 50179bbb9, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs pq-orbit-consolidations d6491af02, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]

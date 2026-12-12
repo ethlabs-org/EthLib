@@ -54,7 +54,7 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Over the three calls the builder is paid exactly its balance.
 
-`minimal/pq/fork/process_validator_pq_registrations/` pins `process_validator_pq_registrations`, the registration pass that `upgrade_to_pq` runs after it removes the unfinalized registrations (spec `50179bbb971ab0f6ccce2b183d5e5ce2b137d584`, `fork.md` :206–233).
+`minimal/pq/fork/process_validator_pq_registrations/` pins `process_validator_pq_registrations`, the registration pass that `upgrade_to_pq` runs after it removes the unfinalized registrations (spec `d6491af02921f2c89d1a1b095c484b43927f93a3`, `fork.md` :206–233).
 The case `registrations_consolidate_and_store_caps` holds the Heze `BeaconState` of the minimal preset before and after the pass, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Its Heze state gives validators 0 and 5 `0x01` credentials and the others `0x02`, all at one address, and these registrations:
 
@@ -106,28 +106,34 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `fork`: `fork_drops_unfinalized_registrations` keeps a registration written at the finalized slot and drops one written a slot later, whose validator takes its derived key and exits.
 - `fork`: `fork_unfinalized_consolidation_not_merged` merges neither a consolidation entry written after the finalized slot nor a finalized entry whose target's registration is not finalized.
 - `fork`: `fork_branches_agreeing_on_finality_share_keys` upgrades one branch of two that split after the finalized checkpoint; the test asserts that both give each index the same key or the derived key.
+- `fork`: the seven cases of `test/pq/fork/test_pq_fork_consolidation_registrations.py` pin the matching consolidation, the raised threshold, the out-of-range and above-cap thresholds and the filter.
 - `fork`: `fork_merges_into_target`, `fork_merge_above_cap`, `fork_merge_to_exactly_electra_cap`, `fork_merge_other_address_and_eth1`, `fork_deposit_to_merged_validator`, `fork_consolidations_dropped` and `fork_applies_sweep_thresholds` pin the registration pass after the filter, with entries written at slot 0 of a state finalized at epoch 0, so the filter keeps them.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
 - `epoch_processing`: `rewards_and_penalties/full_participation_pays_flag_share_of_base_reward` pins the new flag weights.
 - `epoch_processing`: `rewards_and_penalties/flag_rewards_weigh_previous_attesting_set` replaces a heavy orbit member with a light one and checks the previous-epoch denominator.
-- `epoch_processing`: `effective_balance_updates/stored_cap_below_effective_balance` lowers an effective balance of 2,048 ETH to 64 ETH when the credentials store 64 ETH, since from `50179bbb9` a stored cap counts from `MIN_ACTIVATION_BALANCE`.
+- `epoch_processing`: `effective_balance_updates/stored_cap_below_effective_balance` lowers an effective balance of 2,048 ETH to 64 ETH when the credentials store 64 ETH, since from `d6491af02` a stored cap counts from `MIN_ACTIVATION_BALANCE`.
 
 `minimal/heze/operations/<handler>/pyspec_tests/` holds the Heze reference tests of registration consolidations, in `ssz_snappy` encoding.
 The family `heze-registrations` runs them, on the Heze `BeaconState` of the minimal preset with the configuration of the tests, which puts every fork up to Heze at epoch 0.
 A case agrees when the operation gives exactly `post.ssz_snappy`, or leaves no state after when the case has no `post.ssz_snappy`.
 
-- `validator_pq_registration_request`: all 44 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`.
+- `validator_pq_registration_request`: all 44 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_matches_stale_consolidation` of `test_heze_consolidation_kills.py`.
   They pin the 190-byte request, the stored target index and sweep threshold, the uniqueness of the first 36 bytes among self-registrations, the matching self-registration that a consolidation needs, the pending-consolidation guard on the source, and overwriting the source's entry.
 - `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a target which registered a consolidation into another validator is ignored.
+  It also holds the three consolidation request cases of `test_heze_consolidation_kills.py`.
 - `builder_pq_registration_request`: the 9 Heze cases of the builder registration request, whose rule #5987 keeps.
 
-They come from `ethlabs-org/consensus-specs` branch `pq-orbit-consolidations` at commit `50179bbb971ab0f6ccce2b183d5e5ce2b137d584`, the drafts of #5987 and #5989, with:
+They come from `ethlabs-org/consensus-specs` branch `pq-orbit-consolidations` at commit `d6491af02921f2c89d1a1b095c484b43927f93a3`, the drafts of #5987 and #5989, with:
 
 ```text
 make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request"
 ```
+
+The reference-test plugin writes the four cases of `test_heze_consolidation_kills.py` under a handler named after that file.
+They are placed under the operation that each one runs, `consolidation_request` or `validator_pq_registration_request`, which the family reads.
+`d6491af02` changes only tests over the previous pin, and the 95 earlier cases keep their bytes.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
@@ -146,7 +152,7 @@ The registration pass case is written by `test_registrations_consolidate_and_sto
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 Every case uses the generation commit, except the cases of `minimal/pq/fork/` and `stored_cap_below_effective_balance`.
-That case comes from `50179bbb971ab0f6ccce2b183d5e5ce2b137d584` with the reference-test command below, `-k stored_cap_below_effective_balance` and the test path `test/pq/epoch_processing/test_process_effective_balance_updates.py`: its state before is unchanged, and its state after follows the new cap range.
+That case comes from `d6491af02921f2c89d1a1b095c484b43927f93a3` with the reference-test command below, `-k stored_cap_below_effective_balance` and the test path `test/pq/epoch_processing/test_process_effective_balance_updates.py`: its state before is unchanged, and its state after follows the new cap range.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -156,11 +162,13 @@ For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` aft
 The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
 
 The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
-Every case of `minimal/pq/fork/` comes from `50179bbb971ab0f6ccce2b183d5e5ce2b137d584`, the pin of the Heze registration cases above.
+Every case of `minimal/pq/fork/` comes from `d6491af02921f2c89d1a1b095c484b43927f93a3`, the pin of the Heze registration cases above.
+That commit changes only tests over the previous pin, and the 17 earlier cases keep their bytes.
 There the upgrade runs `process_validator_pq_registrations` in place of the earlier merge, and the Heze state gains the registrations' target indices.
 So every older fork case changes its `pre.ssz_snappy`, and the cases that register change their `post.ssz_snappy`.
 Of the fork cases kept before, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped` no longer exist at that commit; `fork_merges_into_target`, `fork_merge_to_exactly_electra_cap`, `fork_merge_other_address_and_eth1`, `fork_consolidations_dropped` and `fork_applies_sweep_thresholds` are new.
-The reference cases come from one run over `test/pq/fork` at that commit, keeping the 17 cases named above:
+The seven cases of `test_pq_fork_consolidation_registrations.py` are new at `d6491af02`.
+The reference cases come from one run over `test/pq/fork` at that commit, keeping the 24 cases named above:
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \

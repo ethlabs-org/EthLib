@@ -146,7 +146,9 @@ It is a validator active and unslashed at that epoch, with an eligible self-regi
 
 It has no consolidation entry, so no transfer moves it.
 
-That is the right side of `MassConsolidation.attestingCandidates_iff`.
+That is a sufficient way to establish the right side of `MassConsolidation.attestingCandidates_iff`.
+
+It also excludes every consolidation entry of the owner, even one the merge does not apply.
 
 That theorem equates it with non-empty `get_attesting_candidates` at that epoch (spec 50179bbb9).
 

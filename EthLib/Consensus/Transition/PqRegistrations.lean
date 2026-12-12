@@ -27,20 +27,6 @@ def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 
-/-- Base Heze (before #5987): whether PQ data asks to consolidate into another validator.
-
-Its first 24 bytes are `PQ_CONSOLIDATION_PREFIX`.
-
-Spec 50179bbb9 drops the prefix.
-
-Only the fork side of the base still reads it, until the port of #5989. -/
-def isPqConsolidation (pqData : Vector UInt8 72) : Bool :=
-  (Vector.ofFn fun i : Fin 24 => pqData[i.val]) == PQ_CONSOLIDATION_PREFIX
-
-/-- Base Heze (before #5987): the BLS public key in consolidation PQ data, its last 48 bytes. -/
-def pqConsolidationTarget (pqData : Vector UInt8 72) : Cryptography.Bls.BLSPubkey :=
-  ⟨Vector.ofFn fun i : Fin 48 => pqData[24 + i.val]⟩
-
 /-- From Heze: whether a registration is a consolidation, whose target is another validator.
 
 Spec 50179bbb9 defines it in heze/beacon-chain.md:160–162. -/
