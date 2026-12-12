@@ -621,7 +621,9 @@ From PQ the statement changes in these places, and before PQ each reads as befor
   Its cap then reads 2,048 ETH against a bound of 32 ETH before the switch, and a pending top-up can lift it above 32 ETH.
 
 The mainnet per-validator flag credit per epoch, at 34,000,000 ETH of active stake, is below; the proposer credit and the other transfers of the gain come on top.
-The base reward per increment is then 347 Gwei, and the orbit factor is ⌈1,056,356 / 2,048⌉ = 516.
+The base reward per increment is then 347 Gwei.
+The orbit factor is a scenario input, not a consequence of the stake: 1,062,500 eligible 32 ETH validators less a full core of 6,144 leave `C = 1,056,356` candidates, and `K = 2,048` gives ⌈C / K⌉ = 516.
+The orbit column holds for a validator drawn into the orbit, not for a candidate's expected reward.
 
 | Effective balance | Core member (factor 1) | Orbit member (factor 516) |
 |---|---:|---:|
