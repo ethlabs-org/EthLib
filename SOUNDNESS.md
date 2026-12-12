@@ -6811,7 +6811,7 @@ The removal keeps the hashes of the bids (`Store.StatesKeepBidHashes.removeFullD
 Before Gloas, `AncestorClosed.onInvalidatedPayload_removeDescendants` shows that both removals keep the premises of `onInvalidatedPayload_removeDescendants_of_closed`.
 It takes each known parent of the fork choice store below its child, and keeps that too.
 `AncestorClosed.removeDescendants` keeps the ancestor closure at every fork.
-So, before Gloas, each invalid payload of a run of invalidations, with no other step between them, is related as the first one is, when at the start the two stores hold the same blocks and each known parent of the fork choice store sits below its child.
+So, before Gloas, each invalid payload of a run of invalidations, with no other step between them and both removals of each invalidation succeeding, is related as the first one is, when at the start the fork choice store is ancestor closed in the optimistic store, knows each optimistic root and has each known parent below its child, as when both stores hold the same blocks.
 No theorem before Gloas covers an import of a block or a payload between two invalidations.
 Each block checks the parent hash of its bid against the latest block hash of the state that it runs on, and `Reachable.statesKeepBidHashes` names that hash.
 `Reachable.linkedBids` takes a condition on the anchor state and one on the final store, which are the caller's.
