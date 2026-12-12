@@ -26,6 +26,12 @@ Not yet released.
   **Statement change:** `PinBalanceDriftWithin` also pays `pinLedgerBridge`, the signed move of both branches' ledgers to `pinPrice`, within the same terms; the reserve formula is unchanged only if that premise is discharged.
   `pinMembership` and `quorum_outside_lt_of_pin` take the restricted clauses and the new balance form; `PinBranchUpdates`, `PinCreditsClassified`, `coreAdmittedSet`, `coreDisplacedSet`, `coreDepartedSum` and `Run.pinBranchLedger_of_genesis` are new.
 
+- In Lean, `Run.scheduledCap_kept` proves that a PQ validator with an assigned exit keeps its effective-balance cap.
+- `nearExitCore` reads the members of a core scheduled to exit in the next `d` epochs.
+- `Run.splitCore_exitWeights_le` bounds distinct departing members of the current split core by the cohort's cap sum for `d <= 4`.
+- `pinExitEnvelopeLaw_of_run` proves the pin's exit envelope from genesis at depth at most four.
+- `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries drop the `exits : PinExitEnvelopeLaw …` argument without changing the reserve.
+
 - In Lean, `Execution.callerEpochWindowsRead_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CallerWindows.lean`) proves `CallerEpochWindowsRead` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `callerWindows`.
   **Statement change:** after `.pq ≤ fork`, `CallerEpochWindowsRead` also takes a block of the window's epoch that the caller's head descends from.
   Without that block the read can run an epoch transition that no block ran, and fail; PQ-FORK "`CallerEpochWindowsRead` is proved for windows that the head's chain reaches" gives a separator on a constructed state.
@@ -51,7 +57,7 @@ Not yet released.
   `card_getActiveValidatorIndices_le_of_sized` bounds the selected validators of a state with sized attesting sets.
 
 - In Lean, `justifiedPinned_of_pq_setting` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinJustifiedPq.lean`) derives the pin of each call's justification from PQ, within depth 4, or the alternative `PinCoreSlashed`, or a collision of legacy keys.
-  It takes three named premises: `PinCoreLedgerLaw` (leaf L8(i)), `PinExitEnvelopeLaw` (leaf L8(iii)) and the balance side `PinBalanceDriftWithin`, all open.
+  It takes three named premises: `PinCoreLedgerLaw` (leaf L8(i)), `PinExitEnvelopeLaw` (proved in L8(iii)) and the balance side `PinBalanceDriftWithin`.
   `PinPq.quorum_le_turnover`, `PinPq.turnover_le_ledgers` and `pinMembership` reduce the pin's drift to the two branches' ledgers in each of six cases of epochs.
   `pinCoreCharge_mainnet_four`, `pinCoreCharge_mainnet_control`, `pinCoreCharge_mainnet_control_lt_margin` and `pinCoreCharge_mainnet_stress` are known answers for the core charge on mainnet.
   `pin_finRead` (`FastConfirmation/PinJustified.lean`) is public.
@@ -92,7 +98,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
@@ -2321,9 +2327,13 @@ Not yet released.
   A caller of the removed theorems `updateCheckpointsPq_eq`, `updateCheckpointsPq_checkpointsAdvance`, `updateCheckpointsPq_frame`, `updateCheckpointsPq_step`, `updateCheckpointsPq_kept`, `updateCheckpointsPq_sameCheckpoints` and `updateCheckpointsPq_ne_tickNotAdvancing` proves against `updateCheckpoints` and the simp lemmas `updateCheckpoints_blocks`, `updateCheckpoints_blockStates`, `updateCheckpoints_timeMs` and `updateCheckpoints_genesisTimeMs`, which the removed forms followed from.
 - In Lean, the block, attester-slashing and proposer-slashing gossip validators read `Store.getHeadState` (`Consensus/Gossip/Seen.lean`), new, in place of the plain head state (spec `a5e2fd145`, cross-family review pending, PQ-FORK "The checkpoint read is lazy across the upgrade").
   From PQ a head state from before the upgrade reads at the upgrade epoch through `getCheckpointState`, so the PQ signatures and fork domains verify against an upgraded state.
-  The other gossip topics keep `Store.headState`.
+  The payload-attestation validator reads it too, from `476f6dc50` (below); every other gossip topic, beacon attestation among them, keeps `Store.headState`.
   The public theorems about those validators in `Proofs/Gossip/{Block,Operations,AttesterSlashingOrder,AttesterSlashingFailures}.lean` take `head : store.getHeadState config = .ok state` in place of `store.headState config`.
 - In Lean, `Store.justifiedTally` takes the configuration, as `store.justifiedTally config`, since it reads through `getCheckpointState`.
+- In Lean, `validatePayloadAttestationMessage` (`Consensus/Gossip/Payload.lean`) rejects a slot before `payloadAttestationEpochFloor`, which is `PQ_FORK_EPOCH` from PQ and `GLOAS_FORK_EPOCH` before, and from PQ reads `Store.getHeadState` (spec `476f6dc50`, cross-family review pending, PQ-FORK "Attestation gossip guards across the upgrade").
+  In `Proofs/Gossip/Payload.lean`, `validatePayloadAttestationMessage_of_seen` and `_recordPayloadAttestationMessage` take `floorSlot` in place of `gloasSlot`; `_eq`, `_ignored` and `_eq_accept` take `getHeadState` in place of `headState` and state the floor in their conclusions, and `_eq` rejects with `payloadAttestationEpochReason fork`; `validatePayloadAttestationMessage_of_before_floor` is new.
+- In Lean, `validateSingleAttestationPq` (`Consensus/Gossip/Attestation.lean`) ignores a target before `PQ_FORK_EPOCH` before it reads the head state (spec `476f6dc50`).
+  `validateSingleAttestationPq_eq`, `_eq_accept` and `_ignored` gain the guard, `_of_old_target` takes `upgraded`, and `validateSingleAttestationPq_of_pre_upgrade_target` is new.
 - In Lean, the theorems that describe the rule's head, weight, boost, proposer-head and attester-slashing reads (`HeadTotality`, `PayloadGhost`, `ProposerBoost`, `Reachable`, `HonestProposalHead`, `Optimistic`, `ProposerHead`, `Handlers`, `FastConfirmation/Supporters`, `FastConfirmation/ConfirmedRoot` and `Proofs/ForkChoice/Head.lean`) take the justified or observed state through `getCheckpointState` instead of `checkpointState` (spec `f7dcb5cba`, PQ-FORK "Statements quote the read they describe").
   A caller with a held read converts with `getCheckpointState_of_lt_pq` before PQ, or with the new `Store.Reachable.getCheckpointState_justified` and `call_observed_getCheckpointState` from an anchor at or after `PQ_FORK_EPOCH`.
 - In Lean, `Execution.isAncestor_getHead_of_duty_epoch` (`FastConfirmation/DutySupport.lean`), `ancestor_head_of_window_margin` (`FastConfirmation/HistoricalTransport.lean`) and `forkChoiceResponse_exists_ok_of_gloas` (`BeaconApi/DebugReachable.lean`) take `anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState`, which `Run.pqForkEpoch_le` proves for an anchor reached from genesis.
@@ -2334,7 +2344,7 @@ Not yet released.
   From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
   On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.
   `CallObligations` and `JustifiedPinned` read the new reserve through `pinReserve`; PQ-FORK "The PQ pin has a core term and an assembly from three named premises" gives the reasons.
-- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …`, `exits : PinExitEnvelopeLaw …` and `balance : PinBalanceDriftWithin …`.
+- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …` and `balance : PinBalanceDriftWithin …`.
   Their conclusion gains the alternative `PinCoreSlashed (e := e) g limit` before `LegacyKeyCollision pre.legacyKeys`.
   A caller reads the old conclusion's alternatives with `.inl`, and the collision with `.inr (.inr _)`.
 - In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
