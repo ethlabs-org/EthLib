@@ -365,6 +365,29 @@ No finding. On a run from genesis, at both presets, both premises hold: Heze sta
 `QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
 The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
 
+## Every pending source of a run before PQ is exiting (mass consolidation: QueueOrigin)
+
+`MassConsolidationRuns/QueueOrigin.lean` (namespace `MassConsolidation.Ranked`) discharges the premise of `queueHolds_upgradeToHeze` that every pending source of Gloas is exiting, at consensus-specs `pq-orbit-consolidations` d6491af02.
+Its scope is a run that starts at any state whose consolidation queue is empty from Electra and that ends before PQ.
+A start before Electra, genesis included, has no queue, and the upgrade to Electra starts an empty one (electra/fork.md:102); the upgrades to Fulu, Gloas and Heze copy the queue and the registry (fulu/fork.md:107, gloas/fork.md:193, heze/fork.md:97).
+Along such a run, an EL consolidation request appends a source only after it assigns that source an exit epoch from the consolidation churn, and no step moves an assigned exit back to `FAR_FUTURE_EPOCH`.
+The module reads this from `PendingConsolidationInvariant`, through the existing steps `PendingConsolidationsSound.advanceSlot`, `.processBlock` and `.processUpgrades`, and duplicates none of them.
+The run ends before PQ, so the premises of those steps for the PQ upgrade are vacuous.
+Every theorem assumes successful calls: the steps of the run and, for the corollary, `upgradeToHeze`.
+It takes no premise on indices: the invariant gives each source's validator.
+It needs `delay : 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as `Run.pendingConsolidation_invariant` does; both presets meet it.
+The module sits outside `MassConsolidation/` because `PendingConsolidations.lean` reaches `Totality/`, which reaches `MassConsolidation/`, so an import from there closes a directory cycle.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `pendingSources_exiting_of_run` | none → on a run from a state whose queue is empty from Electra to a state before PQ, with `delay`, each pending source names a validator whose exit epoch is not `FAR_FUTURE_EPOCH` | Proved by induction on the run, from `PendingConsolidationsSound` |
+| `queueHolds_upgradeToHeze_of_run` | none → on such a run to a Gloas state `pre`, a successful `upgradeToHeze config pre = .ok post` gives `QueueHolds post`; this is `queueHolds_upgradeToHeze` with its exiting premise discharged by `pendingSources_exiting_of_run` | Proved |
+
+No finding. Each premise is needed; scratch runs of pyspec at the pin (minimal) give a pending source with exit `FAR_FUTURE_EPOCH` without it.
+Without `empty`, an Electra state whose queue holds `(0, 1)` with validator 0 not exiting is upgraded to Fulu and then Gloas, and both upgrades keep that pair and that exit.
+Without `delay`, an EL request with the delay set to 0 and the earliest consolidation epoch at `FAR_FUTURE_EPOCH` queues `(0, 1)` with exit and withdrawable epoch `FAR_FUTURE_EPOCH`; with the delay at 256 the same request overflows.
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
