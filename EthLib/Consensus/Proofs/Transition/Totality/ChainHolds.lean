@@ -2038,18 +2038,25 @@ theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
 
 /-- Each upgrade to PQ that a run of slots makes meets `PqUpgradeDrawsEnd`.
 
-This is the one open premise of the upgrade to PQ on a run: its proposer draws end, and the merged
-state has a registered, unslashed validator active in each epoch it draws for.
+This is the one open premise of the upgrade to PQ on a run.
 
-Without such a validator the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`), and
-registration is voluntary, so no run fact gives one. -/
+Its draws of proposers and of payload timeliness committees end.
+
+The merged state has `SLOTS_PER_EPOCH` registered, unslashed, active validators (196f71028).
+
+It has them in each epoch that the upgrade draws for.
+
+Without any such validator the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`).
+
+Registration is voluntary, so no run fact gives them. -/
 def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeDrawsEnd pre
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+          PqUpgradeDrawsEnd config pre
 
 /-- The upgrades that a slot passes through keep each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.of_upgradesPass (positive : preset.PaymentQuorumPositive)

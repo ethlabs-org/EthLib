@@ -143,7 +143,7 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
           validator.effectiveBalance.toNat = drawCap preset .fusaka
   -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
   --
-  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
+  -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
   -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_PQ`, above any Heze balance.
   --
@@ -302,18 +302,17 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
       PtcDrawsEnd pre (getCurrentEpoch pre + offset.toUInt64)
   -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
   --
-  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
+  -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
   -- Given one, the draws on the upgraded registry end.
   | ⟨.hegota, pre⟩ =>
     PqUpgradeReady pre ∧
       ∀ delay out, computeValidators delay pre = .ok out →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          -- A registered, unslashed validator is active in the epoch, as the upgrade leaves it.
-          (∃ (i : Nat) (v : Validator), pre.validators.data[i]? = some v ∧
-            (pqRegisteredIndices pre).contains i = true ∧ v.slashed = false ∧
-            isActiveValidator (computeRegisteredValidator pre v)
-              (getCurrentEpoch pre + offset.toUInt64) = true) →
+          -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
+          --
+          -- They are active as the upgrade leaves them (spec 196f71028).
+          PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64) →
           -- No effective balance is above the cap of the draw.
           --
           -- The registry holds at most `2^40` validators.

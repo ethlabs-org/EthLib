@@ -116,7 +116,7 @@ The test that writes them also asserts that the bytes are the signatures concate
 They come from `test_pq_signature_list_vectors.py`, with the generator command below run at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, adding `-k signature_list`.
 Apart from the three slashing-limit block cases, no case here changes at that commit.
 The generator's cases, the block attestation cases among them, and the 28 reference cases that run there have the same bytes at `f66bfa8c9` and at its parent `585ec6e07`, since none of their states holds the root of an attestation.
-The fork cases come from `895561cf3`, which already has the list.
+The fork cases come from `196f71028`, which already has the list.
 
 `minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
@@ -147,6 +147,10 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `fork`: `fork_merge_above_cap`, `fork_deposit_to_merged_validator`, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped` pin the consolidation merge after the filter, with entries written at slot 0 of a state finalized at epoch 0, so the filter keeps them.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
+- `fork`: `fork_ptc_redrawn_without_merged_sources` merges every odd validator into the one before it and checks that no merge source holds a seat of the window in the upgrade epoch or the next.
+  Cut from the Heze window instead, those seats include merge sources: 65 of the 128.
+- `fork`: `fork_ptc_window_matches_smaller_selection` checks that each committee of the epoch before the upgrade is Heze's draw cut to `PTC_SIZE_PQ` members.
+- `fork`: `fork_no_registrations` registers only the last `SLOTS_PER_EPOCH` validators, the fewest with which the upgrade can draw every committee of the window, and checks that the others exit.
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
 - `epoch_processing`: `rewards_and_penalties/full_participation_pays_flag_share_of_base_reward` pins the new flag weights.
 - `epoch_processing`: `rewards_and_penalties/flag_rewards_weigh_previous_attesting_set` replaces a heavy orbit member with a light one and checks the previous-epoch denominator.
@@ -183,10 +187,14 @@ The builder deposit and pending deposit cases are in the Gloas test directory, a
 
 The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
 Heze registrations record the slot of their last write from `895561cf369882efc5597d4683b96e71878a2b69`, which changes the Heze states of the fork cases and of the consolidation merge case.
-So every case of `minimal/pq/fork/` comes from that commit, with the same commands.
-There, the seven older fork cases change only in `pre.ssz_snappy`; their `post.ssz_snappy` keeps its bytes.
-The three cases of `test/pq/fork/test_pq_fork_finalized_registrations.py` and the four named above from `test/pq/fork/test_pq_fork_merge.py` are new.
+So the consolidation merge case comes from that commit, with the same commands.
+There, the seven older fork cases changed only in `pre.ssz_snappy`, and the three cases of `test/pq/fork/test_pq_fork_finalized_registrations.py` and the four named above from `test/pq/fork/test_pq_fork_merge.py` were new.
 The consolidation merge case runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
+
+From `196f71028467b7ca50673f33ed70dee65070a78a` the upgrade draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, so every case of `minimal/pq/fork/fork/` comes from that commit, with the same commands.
+There, the fourteen earlier fork cases keep their `pre.ssz_snappy`.
+Their `post.ssz_snappy` differs only in `ptc_window`, at the positions of the upgrade epoch and the next, 8 to 23 on minimal; the first 8 positions keep their committees.
+The three cases named above with the window are new: `fork_ptc_redrawn_without_merged_sources` and the two that `196f71028` changes, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations`.
 
 The block attestation cases use `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, the pin of the slashing limits: run the same command in a checkout of that commit.
 The ten cases other than `slashings_at_the_slashing_limit_0` were first generated at `fcf6be6872e91266d3b3d73228f8ffb652668c17`, and the run at `55b1cd6c3` writes the same bytes.

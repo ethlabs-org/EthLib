@@ -895,22 +895,27 @@ The payment quorum is computed.
 
 The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
 
+The payload timeliness committees of those epochs are drawable after the proposers (196f71028).
+
 The merge reads the state without its unfinalized registrations. -/
-def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
+def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
   ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
     (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-    ∀ delay out, computeValidators delay m = .ok out →
+    (∀ delay out, computeValidators delay m = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+    ∀ post, upgradeToPqMergedLookahead config m = .ok post →
+      ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+        PtcDrawable post (getCurrentEpoch pre + offset.toUInt64)
 
 /-- `PqUpgradeTotal` is a sufficient discharge: its next to last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
-    (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre :=
+    (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
   total.2.2.2.2.2.2.2.2.2.2.1
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
@@ -936,7 +941,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
-    (obligations : PqUpgradeObligations pre)
+    (obligations : PqUpgradeObligations config pre)
     -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
     (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post := by

@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upgrade to PQ draws the PTC of its epoch and the next again
+
+- In Lean, `upgradeToPqMerged` (`Consensus/Transition/UpgradePq.lean`) draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, after the proposer lookahead, as pq-orbit 196f71028 does; the committees of the epoch before stay Heze's, cut to `PTC_SIZE_PQ` members.
+  `upgradeToPqMergedLookahead` (the upgrade up to the lookahead) and `redrawUpgradePtcWindow` are new, and `upgradeToPqMerged_redraw` splits a successful upgrade into the two.
+  `upgradeToPqMerged_ptcWindow` (new) states the window: the cut Heze committees, then the committee that `computePtc` draws on the upgraded state for each slot.
+- **Statement change:** `PqUpgradeReady` asks, in each epoch that the upgrade draws for, `SLOTS_PER_EPOCH` registered, unslashed, active validators (`PqUpgradeLiveAt`, new) in place of one.
+  `upgradeToPqMerged_exists_ok` takes `SLOTS_PER_EPOCH ≠ 0` and `PtcDrawable` at those epochs on the state after the lookahead, and the `merged` premise of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal` and `PqUpgradeObligations` gains the same conjunct.
+  `PqUpgradeObligations` and `PqUpgradeDrawsEnd` take the configuration, and `PqUpgradeDrawsEnd` adds the end of the PTC draws; `mergedPtcDrawable` (new) proves the rest of `PtcDrawable` on a run.
+  A caller that builds these premises supplies the new parts; PQ-FORK records each change ("The upgrade redraws the PTC of the upgrade epoch and the next").
+- New in Lean: `computePtc_ne_ok_of_lt_slots` (an epoch with fewer attesting validators than slots draws no PTC at its first slot) and `slots_le_active_of_upgradeToPqMerged` (a successful upgrade has at least `SLOTS_PER_EPOCH` attesting validators in each epoch it draws for).
+- The PQ fork known answers of `tests/consensus/pq` come from pq-orbit 196f71028; their post-states change only in the window, and three new cases pin the redraw, the cut and the fewest registrations.
+
 ### The held-head advance derives that its states are sized
 
 - In Lean, `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) drops the field `sized`; `HeldHeadAdvanceInputs.advance` keeps its statement and derives `StatesSized` with `ChainHolds.statesSized` (`FastConfirmation/HeldStatesSized.lean`, new).

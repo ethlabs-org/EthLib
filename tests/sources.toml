@@ -71,9 +71,14 @@ directories = ["tests/consensus/pq"]
 commit = "585ec6e07896fe0b1b9401cf8679db860221685a"
 directories = []
 
-# The fork cases and the consolidation merge case, regenerated when Heze registrations record a slot.
+# The consolidation merge case, regenerated when Heze registrations record a slot.
 [repositories."ethlabs-org/consensus-specs (PQ finalized registrations)"]
 commit = "895561cf369882efc5597d4683b96e71878a2b69"
+directories = ["tests/consensus/pq"]
+
+# The fork cases, regenerated when the upgrade draws the PTC of its epoch and the next again.
+[repositories."ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade)"]
+commit = "196f71028467b7ca50673f33ed70dee65070a78a"
 directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.

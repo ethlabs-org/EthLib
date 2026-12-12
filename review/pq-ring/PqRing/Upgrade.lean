@@ -148,7 +148,10 @@ theorem mergeConsolidationRegistrations_spec {pre merged : BeaconState preset .h
 theorem upgradeToPqMerged_carries {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.finalizedCheckpoint = pre.finalizedCheckpoint ∧ post.slot = pre.slot := by
-  unfold upgradeToPqMerged at ok
+  -- The redraw writes only the window.
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok

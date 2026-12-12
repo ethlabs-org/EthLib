@@ -95,7 +95,9 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
     subst midPost
     obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
-    unfold upgradeToPqMerged at midOk
+    replace midOk := upgradeToPqMerged_redraw midOk
+    obtain ⟨_, _, midOk, -, rfl⟩ := midOk
+    unfold upgradeToPqMergedLookahead at midOk
     simp only [bind_ok_iff] at midOk
     obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
     -- The upgrade fails if a PQ payload committee does not fit.
