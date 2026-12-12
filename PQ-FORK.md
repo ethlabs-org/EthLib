@@ -614,13 +614,13 @@ From PQ the statement changes in these places, and before PQ each reads as befor
 - The base reward reads `getBaseRewardTotal`, the total that the epoch's rewards read: from PQ all active stake.
   The reserve's base reads `getTotalActiveBalance`, the attesting set's total, so L11d needs a bridge, which is not proved here.
   A larger total gives a smaller reward per increment (`getBaseRewardPerIncrement_le_of_le`).
-  The set's total is at most the active stake when its members are distinct and active, and the reserve's read must succeed.
+  The set's total is at most the active stake when its members are active, since `getTotalBalance` counts each index once, and the reserve's read must succeed.
 - The cap is the fork's own, `capMaxAt` (`MAX_EFFECTIVE_BALANCE_PQ` from PQ), as in the reserve.
   A per-validator cap read at the call's state, `capBoundAt`, does not bound the rise.
   A validator with execution credentials can switch to compounding on the other branch.
-  A pending top-up then lifts it above its old cap of 32 ETH (argued from the rules, not a checked run).
+  Its cap then reads 2,048 ETH against a bound of 32 ETH before the switch, and a pending top-up can lift it above 32 ETH.
 
-The mainnet flag credit per epoch, at 34,000,000 ETH of active stake, is below.
+The mainnet per-validator flag credit per epoch, at 34,000,000 ETH of active stake, is below; the proposer credit and the other transfers of the gain come on top.
 The base reward per increment is then 347 Gwei, and the orbit factor is ⌈1,056,356 / 2,048⌉ = 516.
 
 | Effective balance | Core member (factor 1) | Orbit member (factor 516) |
