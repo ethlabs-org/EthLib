@@ -592,10 +592,43 @@ The PQ headline takes `QuorumDriftWithin (e := e) horizon limit` as a premise, a
 Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.lean`), takes `fork < .pq`.
 [The reserve now reads the PQ cap, `coreJoining` and the orbit scale](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), and its mainnet values stay below the vote margin.
 A producer from PQ (the rest of leaf L11) still needs these:
-- a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
+- a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`): **proved as `effectiveRise_le_pq` (leaf L11a)**, described below;
 - a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
 - PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
 - a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+**L11a: `effectiveRise_le_pq` bounds the rise at every fork from Altair.**
+It is `effectiveRise_le` without `early : R.fork < .pq`.
+`effectiveRise_le` keeps its statement, as the corollary with every position in `keys`, both factors 1 and Electra's cap.
+The new premises are `lookahead` and `delays`, read only from PQ.
+The premises `orbit` and `attesters` bound the factors on the successful reads of `getAttestingSet` at the call's state.
+The run from genesis gives every other fact.
+From PQ the statement changes in these places, and before PQ each reads as before:
+- The sum runs over `keys`.
+  On a successful read, `C ≤ scale i * K` for each key in the previous epoch's orbit, so L11d can pass `orbitScaleAt` and the cores.
+- The flag credit is `base i * max 1 (scale i) * 56 / 64`.
+  The factor is that of the epoch of the flags, the previous epoch, whose orbit `scaleOrbitDeltas` scales.
+  The weights are the fork's, and the credit has no `P / N` term: the flag denominator is the previous set's balance, which holds every participant.
+- The proposer credit reads `base i * max 1 (attesterScale i)`.
+  `attesterScale` bounds the factor of every orbit attester of the previous and current epochs, as `getAttesterBaseReward` scales it at the target epoch.
+- The base reward reads `getBaseRewardTotal`, the total that the epoch's rewards read: from PQ all active stake.
+  The reserve's base reads `getTotalActiveBalance`, the attesting set's total, so L11d needs a bridge, which is not proved here.
+  A larger total gives a smaller reward per increment (`getBaseRewardPerIncrement_le_of_le`).
+  The set's total is at most the active stake when its members are active, since `getTotalBalance` counts each index once, and the reserve's read must succeed.
+- The cap is the fork's own, `capMaxAt` (`MAX_EFFECTIVE_BALANCE_PQ` from PQ), as in the reserve.
+  A per-validator cap read at the call's state, `capBoundAt`, does not bound the rise.
+  A validator with execution credentials can switch to compounding on the other branch.
+  Its cap then reads 2,048 ETH against a bound of 32 ETH before the switch, and a pending top-up can lift it above 32 ETH.
+
+The mainnet per-validator flag credit per epoch, at 34,000,000 ETH of active stake, is below; the proposer credit and the other transfers of the gain come on top.
+The base reward per increment is then 347 Gwei.
+The orbit factor is a scenario input, not a consequence of the stake: 1,062,500 eligible 32 ETH validators less a full core of 6,144 leave `C = 1,056,356` candidates, and `K = 2,048` gives ⌈C / K⌉ = 516.
+The orbit column holds for a validator drawn into the orbit, not for a candidate's expected reward.
+
+| Effective balance | Core member (factor 1) | Orbit member (factor 516) |
+|---|---:|---:|
+| 2,048 ETH | 621,824 Gwei | 320,861,184 Gwei (0.32 ETH) |
+| 8,192 ETH | 2,487,296 Gwei | 1,283,444,736 Gwei (1.28 ETH) |
 
 The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
 An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.
