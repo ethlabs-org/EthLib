@@ -4776,7 +4776,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## Honest block attestations leave room for attester slashings
 
-- **Spec:** ring `pq-orbit` `fcf6be687`, from its commit `d26e203ce` (ruling r1188).
+- **Spec:** ring `pq-orbit` `fcf6be687`, from its commit `d26e203ce` (ruling r1188), and the slashing limits of `55b1cd6c3` (ruling r1302), which leave `compute_block_attestations` unchanged.
   `compute_block_attestations` takes the attester slashings of the block ([validator.md:412–431](https://github.com/ethlabs-org/consensus-specs/blob/fcf6be6872e91266d3b3d73228f8ffb652668c17/specs/_features/pq/validator.md#L412-L431)).
   It sums the attesting indices of both attestations of each slashing, and passes `group_single_attestations` the signature budget `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less that sum ([validator.md:347–377](https://github.com/ethlabs-org/consensus-specs/blob/fcf6be6872e91266d3b3d73228f8ffb652668c17/specs/_features/pq/validator.md#L347-L377)).
   The loop stops at the budget where it stopped at the cap; its order is unchanged: the budget, the checks of the single, then the attestation limit for a new data root.
@@ -4797,35 +4797,50 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - `foldlM_processAttestation_collected` (`HonestAttestationList`) reads `CollectedGroups` for any slashings.
     `processBlock_honestBlock_collected` (`HonestBlock`) and `processBlock_honestBlock_gathersTimely` (`HonestBlockAttestationOrder`) read it, and the collector, at no slashing: `HonestBlock` carries none.
     Their other premises and their conclusions keep their text.
-- **New premise (ruling [r1193](https://github.com/ethlabs-org/pq-orbit-swarm/issues/132#issuecomment-7619548826)):** `computeBlockAttestations_ok` takes `slashingsFit : c ≤ cap`.
-  Without it the theorem is false: by `computeBlockAttestations_eq_error_of_lt` the collector fails on every slashing list above the cap.
-  The premise is the slashings' share of block validity.
-  `process_operations` asserts that the signatures of the attestations and the attester slashings together are within the cap ([beacon-chain.md:2345](https://github.com/ethlabs-org/consensus-specs/blob/fcf6be6872e91266d3b3d73228f8ffb652668c17/specs/_features/pq/beacon-chain.md#L2345)); in the library that is `checkCount (getAttestationSignatureCount body) …` in `processOperationsGloas`.
-  So every slashing list that a valid block carries meets it.
-- **Why an honest proposer meets the premise, at `fcf6be687`:** the guide keeps only the shared indices of a slashing and splits them into slashings of at most `cap // 2` indices ([validator.md:446–457](https://github.com/ethlabs-org/consensus-specs/blob/fcf6be6872e91266d3b3d73228f8ffb652668c17/specs/_features/pq/validator.md#L446-L457)), so one slashing costs at most `2 * (cap // 2) ≤ cap` signatures.
-  A PQ block holds at most one attester slashing.
-  The PQ specification does not redefine that limit: no `MAX_ATTESTER_SLASHINGS*` is under `specs/_features/pq/`, so the PQ block inherits Electra's `MAX_ATTESTER_SLASHINGS_ELECTRA` = 1 through the limit of `AttesterSlashings` ([gloas/beacon-chain.md:218–223](https://github.com/ethlabs-org/consensus-specs/blob/fcf6be6872e91266d3b3d73228f8ffb652668c17/specs/gloas/beacon-chain.md#L218-L223)).
-  The library reads it in `parameters preset fork` (`Consensus/Preset.lean`, `MAX_ATTESTER_SLASHINGS`), which bounds the type `AttesterSlashings preset fork` (`Consensus/Containers/Block.lean`); both presets set it to `2 ^ 0`.
-  This argument is prose: no theorem states the guide's split, since the honest block of the library carries no slashing.
-- **To update when the slashing budget lands:** a budget of 64 attester slashings and 128 slashing signatures a block is decided but is not on `pq-orbit` at `fcf6be687` ([pq-orbit-swarm#132](https://github.com/ethlabs-org/pq-orbit-swarm/issues/132#issuecomment-7619565353)).
-  Once the specification holds it, the honest-proposer argument above becomes that limit of 128 slashing signatures, in place of one slashing of at most `cap // 2` indices.
-  The premise and its justification by block validity stay as they are.
+- **The slashing premise of `computeBlockAttestations_ok`, old → new:** `slashingsFit : c ≤ cap` → `slashingsFit : c ≤ min MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK cap`, 1,024 → 128 on mainnet and 128 → 64 on minimal.
+  Ruling r1193 accepted the old premise as the slashings' share of block validity at `fcf6be687`, where `process_operations` bounded the slashings' signatures only through the shared total of 1,024.
+  Spec layer `55b1cd6c3` (ruling r1302) adds `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` = 128 (64 on minimal), and `process_operations` asserts `has_valid_signature_counts`: the total within 1,024 and the slashings' share within 128 ([beacon-chain.md:1541–1551](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L1541-L1551), [:2400](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L2400)).
+  So the premise now names the bound that a valid block meets, and the `min` keeps the subtraction from underflowing for any preset.
+  Without the `cap` half the theorem is false on a preset whose slashing limit exceeds the cap: by `computeBlockAttestations_eq_error_of_lt` the collector fails above the cap.
+  Both presets have the slashing limit below the cap, so there the premise is `c ≤ 128` on mainnet and `c ≤ 64` on minimal.
+- **The 128 bound is proved, not assumed:** `slashingSignatureCount_le_of_processBlock` (`Proofs/HonestBlockAttestationCap`) shows that from PQ every block that a state accepts has `c ≤ MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, its total within `cap`, and at most `MAX_ATTESTER_SLASHINGS_PQ` slashings.
+  It reads the `hasValidSignatureCounts` check of `processOperationsGloas` through `OperationsGloasRun.signaturesBounded`, and the list bound from the type of `AttesterSlashings`, with no other premise.
+  `slashingSignatureCount_le_min_of_processBlock` gives the premise above for those slashings, and `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of a PQ block that a state accepts, without `slashingsFit`.
+  `getAttesterSlashingSignatureCount_eq` equates the block's count with `slashingSignatureCount` of its list.
+- **Why an honest proposer meets the premise, at `55b1cd6c3`:** the guide keeps only the shared indices of a slashing, splits them into slashings of at most `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` = 64 indices, and includes at most `MAX_ATTESTER_SLASHINGS_PQ` slashings with at most `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures in all ([validator.md:446–459](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/validator.md#L446-L459)).
+  The list limit is `MAX_ATTESTER_SLASHINGS_PQ` = 64 (32 on minimal), not Electra's 1: `AttesterSlashings` takes `LIMIT = MAX_ATTESTER_SLASHINGS_PQ` at PQ ([beacon-chain.md:594–606](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L594-L606)), and the library reads it in `parameters preset fork` (`Consensus/Preset.lean`, `MAX_ATTESTER_SLASHINGS` from `.pq`).
+  So the argument rests on the 128-signature limit, not on a single slashing of at most `cap // 2` indices.
+  It is prose for the guide; for the slashings of any accepted block it is the theorem above.
+- **The attestation floor:** the budget that `computeBlockAttestations` gives its loop is `cap - c`, as before.
+  `attestationBudget_floor_of_processBlock` shows `cap - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK ≤ cap - c` for the slashings of every PQ block that a state accepts, with no premise on the slashings.
+  - Mainnet, `attestationBudget_floor_mainnet`: `1,024 - 128 = 896 ≤ cap - c`, and two slots of the attesting set need `2 × (CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH = 2 × 8,192 / 32 = 512 ≤ 896`, so they fit beside any slashings that the block carries.
+  - Minimal, `attestationBudget_floor_minimal`: `128 - 64 = 64 ≤ cap - c`.
+    The two-slot statement does not hold there: `minimal_attestationFloor_lt_twoSlots` checks `64 < 2 × 8,192 / 8 = 2,048`, and that even the whole cap of 128 is below one slot, `8,192 / 8 = 1,024`.
+    Measured against the baseline, this adds nothing: at `fcf6be687` the minimal cap of 128 was already below one slot of its configured attesting set, since the minimal preset lowers the cap for tests and keeps the mainnet `CORE_SIZE` and `ORBIT_SIZE`.
+    The spec's note that the cap must exceed the slashing limit by two slots ([beacon-chain.md:500–504](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L500-L504)) holds on mainnet only; it is a statement about the mainnet values, and the library states it for them alone.
+- **Merge of `55b1cd6c3`:** `getAttestationSignatureCount` now adds `getAttesterSlashingSignatureCount`, so `CollectedGroups.signatureCount_le` is re-proved through `getAttesterSlashingSignatureCount_eq`; its statement is unchanged.
 - **Additions:** `CollectedGroups.signatureCount_le` (`Proofs/HonestBlockAttestationCap`): a body with the emitted groups and the slashings they were collected for has `getAttestationSignatureCount body ≤ cap`.
   `slashingSignatureCount_le_of_computeBlockAttestations`: a successful run has `c ≤ cap`.
-- **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ cap` there.
+- **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ min 128 cap` there.
   `processAttestation_collectedGroup` and `CollectedGroup.reads` keep `few : members.length ≤ cap`, which the budget still gives.
 - **Control:** the known answers `minimal/pq/validator/block_attestations`, run by `lake exe known-answers` as `pq-block-attestations`.
-  Seven are the calls of the specification's own unit tests at `fcf6be687`, and three are scenarios that EthLib wrote; the executable specification gave every expected result.
-  On the minimal preset the cap is 128.
+  The specification at `55b1cd6c3` wrote all eleven; `compute_block_attestations` and its unit tests are unchanged since `fcf6be687`, and the ten cases first written there come out with the same bytes.
+  Seven are the calls of the specification's own unit tests, and four are scenarios that EthLib wrote; the executable specification gave every expected result.
+  On the minimal preset the cap is 128 and the slashing limit 64.
   - `leave_room_for_attester_slashing_0`: one slashing of 2 signatures and 1,024 includable single attestations give attestations of 126 signatures.
   - `slashing_of_three_indices_0`: one slashing of three shared indices carries 6 signatures and leaves 122.
+  - `slashings_at_the_slashing_limit_0`: two slashings of 16 shared indices each carry 64 signatures, the slashing limit; the attestations hold the other 64, the floor on minimal, and the block passes the state transition.
   - `slashings_at_the_limit_0`: one slashing of 128 signatures leaves no attestation.
   - `slashings_over_the_limit_0`: one slashing of 129 signatures makes the specification raise, and the collector must fail with the underflow.
-- **Wrong collectors that the control rejects** (each built in place of the collector and run on the ten cases):
-  - one that ignores the slashings disagrees on those four cases;
-  - one that counts 2 signatures for each slashing, not one for each index, disagrees on the last three;
+  The last two carry more than the slashing limit, so no block holds their slashings; they pin only the collector's subtraction.
+- **Wrong collectors that the control rejects** (each built in place of the collector and run on the eleven cases):
+  - one that ignores the slashings disagrees on the five cases with slashings;
+  - one that counts 2 signatures for each slashing, not one for each index, disagrees on the four cases whose slashings carry more than 2;
   - one that stops the budget at 0 where the specification raises disagrees on `slashings_over_the_limit_0`;
-  - one that already fails when the slashings equal the cap disagrees on `slashings_at_the_limit_0`.
+  - one that already fails when the slashings equal the cap disagrees on `slashings_at_the_limit_0`;
+  - one that counts only the first slashing disagrees on `slashings_at_the_slashing_limit_0`, the one case with two;
+  - one that reserves the slashing limit whatever the slashings carry disagrees on seven cases, `leave_room_for_attester_slashing_0` among them;
+  - one that raises when the slashings exceed the slashing limit disagrees on `slashings_at_the_limit_0`, where the collector returns no attestation.
 - **Review:** the cross-family review is pending.
 
 ## The column builder bounds its rows from Gloas
