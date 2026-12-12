@@ -31,6 +31,45 @@ Not yet released.
   The count condition stays.
   It takes each receipt held and each receipt of a part before the last with the size of its encoding, and the same assumption on the parent.
 
+- In Lean, the field `Fp2` of BLS12-381 is isomorphic, as a ring, to two fields built in Mathlib ([#6176](https://github.com/ethereum/EthLib/pull/6176), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Fp2.equivAdjoinRoot` (new definition, `Cryptography/Proofs/Bls/Fp2GaloisField.lean`) is a ring isomorphism from `Fp2` onto `AdjoinRoot (X^2 + 1)` over `ZMod p`.
+  `Fp2.equivGaloisField` (new definition, same file) is a ring isomorphism from `Fp2` onto Mathlib's `GaloisField p 2`.
+  `Fp2.irreducible_X_sq_add_one` (new) shows that `X^2 + 1` is irreducible over `ZMod p`, since `p` is 3 modulo 4.
+  `Fp2.equivAdjoinRoot_i` and `Fp2.equivAdjoinRoot_ofFp` (new) show that the first isomorphism sends `i` to the root and an element of `Fp` to the constant given by its residue in `ZMod p`.
+  `Fp2.equivGaloisField_ofFp` (new) shows that the second sends an element of `Fp` to the image of its residue under `algebraMap`.
+  `Fp2.ofFp_c0_add_ofFp_c1_mul_i` (new, `Cryptography/Proofs/Bls/Fp2.lean`) shows that an element is `ofFp c0 + ofFp c1 * i`.
+  No existing statement changes.
+
+- In Lean, the points of order dividing 8 of Curve25519 and of its twist are characterized by their u-coordinates, and X25519 returns 32 zero bytes on each ([#6170](https://github.com/ethereum/EthLib/pull/6170), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `orderEightU₁` and `orderEightU₂` (new definitions, `Cryptography/Proofs/X25519/Torsion.lean`) are the two u-coordinates of order 8 of the curve, whose encodings start with the bytes `e0 eb 7a 7c` and `5f 9c 95 bc`.
+  `eight_smul_eq_zero_iff_uCoord_mem` (new, same file) shows that a point of the curve has order dividing 8 exactly when its u-coordinate is `0`, `1`, `orderEightU₁` or `orderEightU₂`.
+  `addOrderOf_eq_eight_of_uCoord_mem` shows that a point of the curve at `orderEightU₁` or `orderEightU₂` has order exactly 8.
+  `eight_smul_eq_zero_iff_twistUCoord_mem` shows that a point of the twist has order dividing 8 exactly when its u-coordinate is `0` or `-1`, that is `p - 1`.
+  `four_smul_eq_zero_of_eight_smul_eq_zero_twist` shows that such a point of the twist has order dividing 4, so the twist has no point of order 8.
+  The point at infinity reads as the u-coordinate `0`, as the point `(0, 0)` does.
+  `not_isSquare_curveRhs_neg_one` shows that `u^3 + A u^2 + u` is not a square at `u = -1`, where it is `A - 2 = 486660`.
+  `uCoord_ne_neg_one` shows that no point of the curve has the u-coordinate `-1`, and `exists_twistUCoord_eq_neg_one` that a point of the twist has it.
+  `x25519_eq_encodeUCoordinate_zero_of_mem` shows that X25519 returns 32 zero bytes for every key on every input that decodes to one of these five values, where the decoding masks bit 255 and reduces modulo `p`.
+  `uCoord_two_nsmul` and `twistUCoord_two_nsmul` (new, `Cryptography/Proofs/MontgomeryCurve.lean`) give the u-coordinate of a double on a Montgomery curve over a field where `4 ≠ 0`, and on its twist by `B ≠ 0`.
+  `two_nsmul_eq_zero_iff_uCoord_eq_zero` and `two_nsmul_eq_zero_iff_twistUCoord_eq_zero` show, under the same conditions and when `u^2 + A u + 1` has no root in the field, that a point doubles to the point at infinity exactly when its own u-coordinate is `0`.
+  `twistRepresents_twistUCoord` and `TwistRepresents.eq_zero_iff` (new, same file) give, for any `B ≠ 0`, the ladder pair `(u : 1)` of a point other than infinity, and show that a pair has `Z = 0` exactly at infinity.
+  The initial state of the ladder in `Cryptography/Proofs/X25519/Ladder.lean` now reads the first of the two.
+  `not_isSquare_of_eq_two_mul_mul_self` (new, `Cryptography/Proofs/X25519/Twist.lean`) shows that a value `2 s^2` with `s ≠ 0` is not a square modulo `p`, and `zmod_four_ne_zero` (new, `Cryptography/Proofs/X25519/Field.lean`) that `4` is not zero modulo `p`.
+
+- In Lean, a second SWAPN or EXCHANGE with the same immediate byte restores the stack that the first one changed ([#6174](https://github.com/ethereum/EthLib/pull/6174)).
+  `Execution/Proofs/Evm/Instructions/StackN.lean`: `exchangeItems_twice` (new) shows that exchanging the same two depths of a stack again gives back the stack.
+  `swapnStep_twice` and `exchangeStep_twice` (new) state it for a step that follows a successful first step.
+  The second frame holds the resulting stack, reads the same immediate byte and has a meter that pays for the step.
+  The step then returns that frame with the original stack, its meter charged and its program counter moved by 2.
+
+- In Lean, the slot conversions in seconds when a time does not fit in milliseconds ([#6175](https://github.com/ethereum/EthLib/pull/6175)).
+  `Consensus/Proofs/Time.lean`: `secondsToMilliseconds_eq_max_iff` (new) shows that a time converts to `2^64 - 1` milliseconds exactly when it is above `floor((2^64 - 1) / 1000)` seconds.
+  `computeSlotAtTime_of_saturation` (new) shows that two such times give slot 0 for a positive slot duration.
+  This holds even when the queried time precedes genesis.
+  `computeTimeAtSlot_zero_of_saturation` (new) shows that slot 0 of such a genesis starts at `floor((2^64 - 1) / 1000)` seconds, before genesis.
+  `computeTimeAtSlot_of_saturation` (new) shows that every later slot overflows, for a positive slot duration.
+  No existing statement changes.
+
 - In Lean, the receipts that the eth protocol completes for a block are bound to the receipts that the block executes.
   `Execution/Proofs/Network/ReceiptBinding.lean` (new): `map_toConsensus_of_stateTransitionWith` gives the wire form of each receipt of a block that passes its transition.
   `receiveReceiptsPart_of_stateTransitionWith` completes those forms against the receipts root of the header from eth/69: whole before eth/70, and from eth/70 as a last part that continues what the node holds.
@@ -50,6 +89,48 @@ Not yet released.
   `Consensus/Proofs/DataAvailability/Custody.lean`: `custodyScan_add` (new) resumes a scan of `fuel + extra` IDs after its first `fuel`, from the next ID, with the groups found so far.
   `custodyScan_eq_min_two_pow` and `getCustodyGroups_eq_min_two_pow` (new) state that the scan and the search give the same result with the fuel cut to `2^256`, since the IDs repeat.
 
+- In Lean, before Heze, the Eth1 data votes of successive blocks ([#6135](https://github.com/ethereum/EthLib/pull/6135)).
+  `Consensus/Proofs/Transition/Block.lean`: `processEth1Data_exists_ok_of_size_lt` (new) states that after a successful vote, the next vote succeeds while the list has room.
+  `processEth1Data_eq_error_of_votes_full` (new): a vote on a full list fails with the capacity error, the attempted size and the limit.
+  `processEth1Data_count_vote` (new): a successful vote raises its count by one.
+  `processEth1Data_crosses_majority_iff` (new): a vote gains its majority exactly when its earlier count is half the slots of the period, rounded down.
+  `processEth1Data_preserves_majority` (new): adopted data with more than half the slots stays adopted after a successful vote, and keeps that majority.
+
+- In Lean, `settleParentPayment_idem_iff` (new, `Consensus/Proofs/Transition/ParentPayload.lean`) shows that settling the payment of the parent payload a second time leaves the settled state as it is exactly when the parent has a payment position or its bid is zero ([#6167](https://github.com/ethereum/EthLib/pull/6167)).
+  `settleParentPayment_idem_of_isSome` (new, same file) states the case of a parent with a payment position, and `settleBuilderPayment_idem` (new, `Consensus/Proofs/Builders.lean`) the same for the payment at one position.
+  `settleParentPayment_of_none_of_zero` (new, `Consensus/Proofs/Transition/ParentPayload.lean`) shows that settling a zero bid of a parent outside the payment window leaves the state as it is.
+  `settleParentPayment_of_none_of_pos` (new, same file) shows that settling a positive bid there appends the withdrawal of the bid to the queue.
+  No existing statement changes.
+
+- In Lean, the run of slots and blocks that pay a builder's bid (`PaymentChain`, `Consensus/Proofs/Transition/PaymentReleaseRun.lean`) now crosses the upgrade to Heze ([#6169](https://github.com/ethereum/EthLib/pull/6169), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  A slot releases its payments on the state it reaches, and only then do the upgrades due at that slot apply.
+  `paymentOpen_of_processUpgrades` (new, same file) shows that a payment open after those upgrades was open before them.
+  `upgradeNext_eq_upgradeToHeze` (new, same file) shows that from Gloas on, the upgrade to the next fork is the upgrade to Heze.
+  `PaymentChain.nodup` then holds across the upgrade, and `paymentChain_of_chainSteps` and `chainSteps_paysQuorum` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) hold for chains that cross it.
+  `buildersGrowAcross_of_chainSteps` (new, `Consensus/Proofs/Transition/PaymentFactsRun.lean`) shows that a chain from Gloas never shrinks the registry of builders, across forks.
+
+- In Lean, `remoteStatic_writeMessage_readMessage` and `remoteStatic_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) tie each Noise XX peer's remote static key to the ciphertext that carried it ([#6162](https://github.com/ethereum/EthLib/pull/6162), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It is the ChaCha20-Poly1305 decryption of the token `s`, under the cipher key of `ee` (initiator) or `es` (responder), with the handshake hash of the earlier message parts as associated data.
+  Both hold from any prologue, after the peer's own local calls succeed: the initiator's write and read, or the responder's read, write and read.
+  `remoteStatic_readMessage_of_step_eq_one`, `remoteStatic_readMessage_of_step_eq_two`, `symmetric_writeMessage_of_step_eq_zero`, `symmetric_readMessage_of_step_eq_zero` and `cipher_hash_writeMessage_of_step_eq_one` (new, same file) state the symmetric state after message 1, the hash and the key of `es` at nonce 1 after message 2, and the token `s` of messages 2 and 3.
+  `decrypt_of_decryptWithAd_eq_ok`, `decrypt_of_decryptAndHash_eq_ok`, `mixHash_of_decryptAndHash_eq_ok_of_key_eq_none`, `mixHash_of_encryptAndHash_eq_ok_of_key_eq_none` and `mixHash_of_encryptAndHash_eq_ok_of_key_eq_some` (new, `Networking/Proofs/Noise.lean`) read back a successful encryption or decryption.
+  `readBytes_extract`, `bytesOfVector_readBytes` and `bytesOfVector_of_exactBytes_eq_ok` (new, `Base/Proofs/Bytes.lean`) read bytes back from a slice of a buffer, and from a buffer that reads as a fixed-size object.
+  `libp2p_transport_initiator` and `libp2p_transport_responder` (new, `Networking/Proofs/Noise/Libp2pHandshake.lean`) lift the transport keys to the libp2p suite, with no premise on the other peer, after the peer's own three calls succeed from the empty prologue.
+  Completion returns the remote that the read of message 2 or 3 stored, whose static key is that decryption, with the transport ciphers of the key schedule.
+  The public key encoded from the returned identity key decodes back to it, and the returned signature verifies under it over the `noise-libp2p-static-key:` prefix followed by the decrypted static key.
+  These state no secrecy and no unforgeability of the cipher.
+  No existing statement changes.
+
+- In Lean, P256VERIFY is checked against a model of EIP-7951 ([#6165](https://github.com/ethereum/EthLib/pull/6165), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `EthLib.Cryptography.Models.Eip7951` (new, `Cryptography/Proofs/Models/Eip7951.lean`) states the EIP's constants, input checks, verification algorithm and gas cost over Mathlib's elliptic curve, and takes the primality of `p` as an argument.
+  `Execution/Proofs/Evm/Precompiles/P256Verify/Eip7951.lean` (new): `modulus_eq_spec`, `order_eq_spec`, `curve_eq_spec`, `generator_eq_spec` and `gasCost_eq_spec` match the code's constants with the model's.
+  `price_eq_spec` shows that, on every fork where `0x100` is active, the precompile price table returns 6900 for every input.
+  `run_eq_spec` shows that, on those forks, a call to `0x100` runs the precompile that the next theorems compare with the model.
+  `verify_eq_isValid` shows that, on 160 bytes, the model accepts exactly when the signature check of the code does.
+  `p256Verify_eq_ok_iff_spec` and `p256Verify_eq_error_iff_spec` show that the call and the model have the same three outcomes on every input.
+  Below 6900 gas the call fails with `outOfGas`.
+  At 6900 or more, a malformed input or a rejected signature succeeds with empty output, and a valid signature returns 31 zero bytes and then `01`.
+  No existing statement changes.
 - In Lean, `OptimisticStore.Interleaved` (new, `Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) steps the optimistic store and the fork choice store of a node from Gloas, through imports of a new block into both stores, optimistic imports of a payload, new heads of the optimistic store, valid payloads, invalid payloads, and steps to any fork choice store with the same blocks and states, such as the store after a tick, an attestation or an envelope ([#6151](https://github.com/ethereum/EthLib/pull/6151), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Its import of a block into the optimistic store is a choice of EthLib, which the optimistic sync guide does not give.
   Its optimistic import of a payload adds the root of the block, where the guide tracks the hash of the payload.
@@ -69,6 +150,21 @@ Not yet released.
   The target must still be in the current or previous epoch.
   `computeOnChainAggregate_data` (new, `Consensus/Proofs/HonestProposer.lean`) shows that the on-chain aggregate of network aggregates of one data has that data.
   The proof of `onChainAggregate_checks_of_gossip_of_runKept` now reads `slotEpoch_of_gossip` and `computeOnChainAggregate_data`.
+
+- In Lean, `Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor` (new, `Consensus/Proofs/OnChainAggregateStore.lean`) shows, from Electra and within one fork, that the on-chain aggregate of aggregates that gossip accepted passes `checkAttestationCommittees` and `isValidIndexedAttestation` with the BLS checks at the state of an including block, from one store built by the handlers ([#6177](https://github.com/ethereum/EthLib/pull/6177), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The state is the one after the slots, the slashings and a given list of earlier attestations of the including block, so the result applies in particular at an actual inclusion, with the attestations before the aggregate in that block.
+  It takes the common state of `onChainAggregate_checks_of_gossip_of_runKept` as the state of the block where the walks back from the voted block and from the parent of the including block meet, for any signature checks on the including block's run.
+  It assumes that the target epoch is at most the epoch of the common state plus `MIN_SEED_LOOKAHEAD`.
+  That bound is not only a limit of the proof, since branches that split more than `MIN_SEED_LOOKAHEAD` epochs before the target epoch can have other committees for it.
+  `Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target` (new, same file) discharges that bound in a store built with the BLS checks under a forward clock, when the target checkpoint block is the checkpoint block of both the voted block and the parent of the including block.
+  The two blocks may lie on branches that split after the target checkpoint.
+  It assumes that the including block is after the start of the target epoch, and it does not need the including block in the store.
+  The state of the target checkpoint is at or after the target epoch, which gives the epoch bound, but not the mix-ring bounds.
+  Both assume that the store's state for the vote is the state that gossip read, and that the anchor block is not after the anchor state.
+  Both keep the gossip, registry, preset and mix-ring premises of `onChainAggregate_checks_of_gossip_of_runKept`.
+  `Store.ForwardReachableWith.target_run_of_parent` (new, `Consensus/Proofs/ForkChoice/JustifiedVotes.lean`) gives the including block's side: the state of the parent's checkpoint block runs to the parent state advanced to a later slot.
+  The proof of the private `target_run` there now reads it.
+  `Store.blockStateAtEpoch_eq_ok_iff` (new, `Consensus/Proofs/ForkChoice/Handlers.lean`) reads the vote state as the block's held state, advanced to the start of the epoch if earlier.
 
 - In Lean, `Logic.meets_runsPrecompile` (new, `Execution/Proofs/Evm/Logic/Precompile.lean`) shows that the runner of the interpreter, with the one-counter gas meter, meets an assumption on messages that run a precompile, at every bound ([#6152](https://github.com/ethereum/EthLib/pull/6152), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Logic.RunsPrecompile` (new definition, same file) is that assumption: the frame that ends the message is the frame the precompile stops in, from the frame the message enters, rolled back on a failure.
@@ -3889,6 +3985,18 @@ Not yet released.
   No other existing statement changes.
 
 ### Changes that break callers
+
+- In Lean, `PaymentChain` (`Consensus/Proofs/Transition/PaymentReleaseRun.lean`) is indexed by forked states from a first forked state, each step takes its own Gloas bound, and its slot step takes the upgrades due at the slot ([#6169](https://github.com/ethereum/EthLib/pull/6169), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `PaymentChain.nodup` takes such a chain.
+  `PaymentChain.paymentRun` takes such a chain whose first and last states are of one fork, and still gives the run of payment steps with the same lists.
+  `paymentChain_of_chainSteps` and `chainSteps_paysQuorum` take forked first and last states, the Gloas bound of the first and `PaymentFacts` of its state, and a bound on the builders at each Gloas bound of the last state.
+  `chainSteps_paysQuorum` also takes the upgrades of its slot, and the Gloas bound of the fork of its slot as an explicit argument.
+  Its chain after the slot starts at the result of those upgrades, so it no longer covers a chain that goes on from a state before an upgrade due at that slot.
+  No step of a chain reaches such a state, since its step of a slot applies those upgrades.
+  These two and `PaymentFacts.chainSteps`, whose statement does not change, move to `Consensus/Proofs/Transition/PaymentFactsRun.lean`.
+  `ChainStep.buildersGrow` and `buildersGrow_of_chainSteps` are removed.
+  Migration: pass the forked first and last states and the Gloas bound of the first, and for `chainSteps_paysQuorum` the upgrades of its slot, and use `buildersGrowAcross_of_chainSteps` in place of the removed builder bounds.
+  A caller of `PaymentChain.paymentRun` passes the Gloas bound of the fork as an explicit argument, and `⟨fork, state⟩` and `⟨fork, after⟩` as the ends of the chain.
 
 - In Lean, `extractExecution_queryBound` and `prEvent_executionWins_le_of_adversary` (`Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) no longer take `hroots`, the premise that the extraction of whole values makes at most `n` calls on every two headers ([#6153](https://github.com/ethereum/EthLib/pull/6153), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Their bounds read `4 * headerHashBound preset fork + 8` where they read `n + 8`.
