@@ -279,8 +279,8 @@ The premises that were gated on a fork are stated without the gate.
 | `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
 | `counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot → NearWindowCounts …` | the caller's shuffling sources advance through each near receiver's window, for the same parents | open | L4 |
 | `voterTotals : CheckpointVoterTotalsRead (e := e) limit` | each honest store reads the fork-choice voters of its justified state, and their total | open | L5 |
-| `supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit` | honest justified states bound each weight of the weak-head test | open | L6 |
-| `ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit` | honest checkpoint states hold at most `2 * 10 ^ 17` Gwei of active stake | open: `CheckpointStakeCeiling.of_depositBudget` holds before PQ only | L7 |
+| ~~`supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit`~~ | honest justified states bound each weight of the weak-head test | no longer a premise: [follows from `ceiling`](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq) by `CheckpointHeadWeightCeiling.of_stakeCeiling` | L6 |
+| `stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17` | the attesting sets at the PQ cap hold at most `2 * 10 ^ 17` Gwei; it replaces `ceiling` ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)) | proved on both (`checkpointStakeFits_mainnet`, `_minimal`) | L7 |
 | `pqFits` | four attesting sets at the PQ cap fit a Gwei value | proved on both presets (`windowVoterStakeFits_mainnet`, `_minimal`) | L1 |
 | `ringWindow : RingWindow preset` | the ring window of the preset | proved on both presets (`RingWindow.mainnet`, `RingWindow.minimal`) | |
 | `weights : config.HeadWeightsFit preset (2 * 10 ^ 17)` | the head weights of the configuration fit | proved on both (`Config.headWeightsFit_mainnet`, `_minimal`) | |
@@ -288,7 +288,7 @@ The premises that were gated on a fork are stated without the gate.
 
 `ledger`, `exits` and `balance` replace the two premises `pinned` and `pinOrGuard` of the theorem before Gloas, whose guard route (`justifiedPinned_of_setting`) holds from Electra up to Gloas only.
 The headline derives the pin from them with `justifiedPinned_of_pq_setting`.
-`ceiling` was a premise already; the table lists it because its producer stops before PQ.
+`ceiling` was a premise already; from PQ it [follows from the run](#checkpointstakeceiling-follows-from-the-run-from-pq).
 
 The run premises that the theorem before Gloas also takes stay premises:
 - `ByzantineCountedStake`, the safety assumption itself, whose total is the balance of the core from PQ;
@@ -299,8 +299,68 @@ The run premises that the theorem before Gloas also takes stay premises:
 The conclusion is `(the conclusion before Gloas) ∨ PinCoreSlashed (e := e) g limit ∨ LegacyKeyCollision pre.legacyKeys`.
 The collision alternative is there for the reason above, and [the slashed-core alternative](#the-slashed-core-alternative) is the pin's.
 
-`Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits` and `weights`.
+`Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
 Their other preset and configuration facts stay premises, as in the theorem before Gloas.
+
+### `CheckpointStakeCeiling` follows from the run from PQ
+
+`CheckpointStakeCeiling.of_run_of_pq` (`FastConfirmation/StakeCeilingPq.lean`) proves the premise `ceiling` of the PQ headline from the run (leaf L7).
+The headline and its two corollaries no longer take `ceiling`, and their conclusions are unchanged.
+
+```text
+old: (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit)
+new: (stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+       preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+```
+
+`_pq_mainnet` and `_pq_minimal` take neither: `checkpointStakeFits_mainnet` and `checkpointStakeFits_minimal` prove `stakeFits`.
+
+The proof has three steps:
+- Each honest checkpoint state follows from genesis by a run (`Execution.run_to_checkpointState`).
+- From PQ `getActiveValidatorIndices` lists the selected validators of a state at an epoch: the members of its attesting set, core and orbit together.
+  Registry-active validators outside the selected set still count in `getTotalActiveStake`, but not in `ActiveStakeAtMost`.
+  A run from before PQ keeps each set within `CORE_SIZE` and `ORBIT_SIZE` (`Run.attestingSetsSized_of_lt`).
+  So the checkpoint ceiling counts at most `CORE_SIZE + ORBIT_SIZE` selected validators, the current core plus the orbit, which is 8,192 on mainnet and minimal (`card_getActiveValidatorIndices_le_of_sized`).
+- `ActiveStakeAtMost` sums `balanceAt`, the effective balance.
+  A run from genesis keeps each effective balance at most `capMaxAt`, which is `MAX_EFFECTIVE_BALANCE_PQ` from PQ (`Run.effectiveBalance_capped`).
+  It reads `caps : CapOrder preset`, which the headline already takes.
+
+On mainnet and minimal the bound is `(6,144 + 2,048) · 8,192` ETH, that is `6.7108864 · 10^16` Gwei, below `2 * 10^17`.
+The SSZ limit of a set does not give the ceiling: two lists of `ATTESTING_SET_LIMIT` = `2^14` members at 8,192 ETH hold about `2.68 · 10^17` Gwei.
+
+`stakeFits` is a fact of the preset and the configuration, not an assumption on the run.
+When `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ` exceeds `2 * 10^17` Gwei, the set sizes give no ceiling of `2 * 10^17`.
+So the theorem at every preset keeps `stakeFits` as a premise.
+Before PQ nothing changes: `CheckpointStakeCeiling.of_depositBudget` still gives the ceiling, and `Execution.confirmedWalk_end_on_honest_heads` keeps `ceiling`.
+
+### `CheckpointHeadWeightCeiling` follows from the stake ceiling from PQ
+
+From PQ, the equivocator arm of `HeadWeightAtMost` requires core membership: the validator must be a voter of fork choice of the state, as PQ `is_head_weak` requires.
+The predicate is a conservative cap, not the exact list that the test counts: a known equivocator in the orbit but outside the core still satisfies the unchanged active arm.
+Then `CheckpointHeadWeightCeiling.of_stakeCeiling` (`FastConfirmation/HonestHeads.lean`) derives the premise from `ceiling`, so the PQ headline and its two corollaries no longer take `supply`.
+Their conclusions are unchanged. The headline proof builds `ceiling` from the run with `CheckpointStakeCeiling.of_run_of_pq` (leaf L7, [entry](#checkpointstakeceiling-follows-from-the-run-from-pq)) and passes it to `of_stakeCeiling`.
+
+- **Statement change:** `Store.HeadWeightAtMost` (`ForkChoice/HeadTotality.lean`).
+  - Old: `∀ T, (∀ v ∈ T, v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ∨ v ∈ store.equivocatingIndices) → stake (balanceAt state) T ≤ cap`.
+  - New: the equivocator arm is `v ∈ store.equivocatingIndices ∧ ∀ pq : .pq ≤ fork, ∃ voters, getForkChoiceIndices state pq = .ok voters ∧ v ∈ voters`; the active arm and the conclusion are unchanged.
+  - Before PQ the new conjunct is vacuous, so the predicate is equivalent to the old one.
+  - Why: PQ `is_head_weak` at f7dcb5cba (pq/fork-choice.md:401–409) adds an equivocator's effective balance only `if index in store.equivocating_indices and index in voters`, with `voters = get_fork_choice_indices(justified_state)`.
+    The old arm bounded a sum that the spec never computes, and no premise bounds it from PQ.
+    From PQ, slashing validation does not require the signers to be current core voters: `onAttesterSlashing` requires slashable data and two valid indexed attestations, with indices nonempty and strictly increasing, one `XMSS_SIGNATURE_SIZE`-byte signature per index, each verifying under that index's registered XMSS key.
+    So it can make any registered validator a known equivocator.
+    On mainnet, 24,415 validators at `MAX_EFFECTIVE_BALANCE_PQ` (8,192 ETH) weigh about 2.00008·10^17 Gwei, above the cap of `2 * 10 ^ 17`; only the supply of ether, which the model does not bound, rules that out.
+    That is a counterexample in principle, not a checked one.
+- **Readers whose statement changes:** each reader takes the predicate or `CheckpointHeadWeightCeiling` as a premise, with the same text and, from PQ, a weaker meaning.
+  They are `CheckpointHeadWeightCeiling`, `Store.getWeight_exists_of_gloas`, `Store.getHead_exists_of_gloas`, `forkChoiceResponse_exists_ok_of_gloas`, `Execution.honestHeadsExist_or_evidence_of_gloas`, and the readers of `supply` in HonestHeads, HistoricalCoverage, ConfirmedCalls and ConfirmedCallStep.
+  `Store.headWeightAtMost_of_effectiveBalanceSum_le` keeps its proof.
+  `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` drop `supply`.
+  The theorem before Gloas, `Execution.confirmedWalk_end_on_honest_heads`, keeps its statement.
+- **The executable already applies the filter.** From PQ, `Store.isHeadWeak` (`ForkChoice/Head.lean`) adds an equivocator only when `voters.all (·.contains validator)`, with `voters` read by `getForkChoiceIndices`.
+  So no executable change is needed.
+  The private `isHeadWeak_exists` proves the narrowed arm from that filter.
+- **The proof.** From PQ, `getForkChoiceIndices` returns the current core, a part of the current attesting set, so each voter is in `getActiveValidatorIndices state (getCurrentEpoch state)`.
+  So both arms of a set that the predicate admits are active.
+  `Store.headWeightAtMost_of_activeStake_le` gives the predicate from the active stake by `stake_mono`, and `CheckpointStakeCeiling` bounds that stake at the justified checkpoint.
 
 ### OPEN: `QuorumDriftWithin` has no producer from PQ
 
@@ -613,27 +673,60 @@ The update writes a set of at least `min ORBIT_SIZE candidates` members (`proces
 A committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committeeCountOf_mul_le`).
 
 **The advance theorem.**
-`HeldHeadAdvanceInputs start step budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
+`HeldHeadAdvanceInputs start step limits budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
 `HeldHeadAdvanceInputs.advance` proves that such a state advances to the start of each later epoch up to the horizon, within the registry limit, when the horizon precedes the next fork.
 `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives `ShufflingSourcesAdvance` for any honest store up to the limit: the receiver's read for L3, and the caller's for L4.
+Both infer `limits` from `inputs`, and their conclusions are unchanged.
 When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its corollaries take this structure in place of `windowsRead`, and L4 drops `counts` through the same theorem.
 
 | Field | What it says | How it is discharged |
 |---|---|---|
 | `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
 | `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: the draws end once their lists have entries |
-| `chain` | each held state has a `ChainWitness`: `ChainHolds` at a spend within the allowance, with epochs reaching the horizon | by the Run → `ChainReaches` bridge, pq-orbit-swarm #184, which replaces it with three fields: `PqBlocksCharged` (open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor`), `ChainHolds` at the anchor, and `DepositBudget` |
-| `chain`, second part | `PqEpochsOpen` up to the horizon, for the chosen witness | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)) |
+| `anchorChain` | the anchor state keeps `ChainHolds` at an epoch whose chain reaches the horizon | open: an assumption on the anchor, like `room` |
+| `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
+| `charged` | on each such run, each block's orbit charge is within the step's orbit bound (`Run.PqBlocksCharged`) | open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor` |
+| `epochsOpen` | `PqEpochsOpen` up to the horizon, from each held state and each of its chain witnesses | open (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)). Previously one chosen `ChainWitness` per held state had to satisfy `PqEpochsOpen`; now every `ChainWitness` of that state must, for the same counts up to the same horizon. It also gives `Run.PqSupplyOpenAtEnds` on the ancestry run |
+| `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet. The headline discharges these seven fields; the standalone `Store.Reachable.chainHolds_of_blockState_pqMainnet` still takes `reachable`, `imported` and `fresh` |
 | `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
 | `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
 | `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
 | `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet` and `Config.upgradeDelayFits_minimal` (`Transition/PqUnqueuedExit.lean`), so it costs nothing on the shipped presets |
 | `projection`, `slashingsNonzero` | the SSZ projection and the slashings-vector instance that the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
 
+`HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness`, which the field `chain` assumed before.
+It gives a witness only for a held state within the horizon, while `chain` gave one for every held state; but the epoch clause of `chain` said nothing beyond the horizon, and `advance` reads only states within it.
+It builds the store's own ancestry run from the anchor state, block by block, and passes it to `Run.chainHolds_of_inputs` (`ForkChoice/HeldChainHolds.lean`).
+At each block, the parent's witness and `epochsOpen` give the open supply inputs of the slots before the block, so `Run.PqSupplyOpenAtEnds` is derived, not assumed.
 The other inputs of the chain law are derived, not assumed.
 `ChainConditions.advanceFacts` reads the nonempty vectors of roots and mixes, `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH` from `conditions.run` (`roots`, `apart`, `ring.seedRoom`).
 From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
 `DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
+
+### Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs
+
+Leaf L13 of the plan bridges a run to `ChainReaches`, so that a state an honest store holds keeps `ChainHolds`.
+`Run.chainReaches` (`Transition/Totality/DepositBudget.lean`) reads a run as a chain of blocks before PQ only.
+`Run.chainReaches_of_inputs` (`Consensus/Proofs/ForkChoice/HeldChainHolds.lean`) does so at every fork.
+From PQ, each block of `ChainReaches` needs two inputs that a run alone does not give, so the run supplies them:
+- `Run.PqSupplyOpenAtEnds`: each slot that ends an epoch from PQ meets `PqEpochSupplyOpenAt`, the open inputs of the PQ supply bound;
+- `Run.PqBlocksCharged`: from PQ, the orbit's charge before and after each block is within the step's orbit bound, as `PqBlockCharge` asks (`Step.PqCharged` for one step).
+
+`Run.chainHolds_of_inputs` then carries `ChainHolds` from the start of a run to its end, at every fork and preset.
+`Store.Reachable.chainHolds_of_blockState` applies it to each state that a reachable store holds, through the run from the anchor state, and `…_pqMainnet` fixes the mainnet PQ chain: through `startEpoch + 1894` at a budget of `2^57` Gwei, with no equality between `startEpoch` and the anchor's epoch.
+These are proofs, kernel-checked at every preset; no counterexample was found.
+
+The bridge starts at the anchor state, not at genesis, for two reasons.
+- No theorem gives `ChainHolds` at a `Genesis` state built from deposits; `runHolds_emptyGenesisState` covers the empty state only.
+- `chainConditions_pqMainnet` covers 1894 epochs from the chain's first epoch, so `ChainHolds` counted from genesis has no usable `ChainConditions` at a PQ anchor far from genesis.
+
+So `ChainHolds` at every held state reduces to four inputs: `ChainHolds` at the anchor state, the deposit budget of the store's runs (`Run.DepositBudget`, as before PQ), and the two PQ inputs above.
+The headline supplies the store facts besides them through `HeldHeadAdvanceInputs`; the standalone `…_pqMainnet` still takes `reachable`, `imported` and `fresh`, and derives the absence of a next fork and `consensus` from `.pq ≤ fork`.
+The signers' bound before PQ (`Run.SignersAtEnds`) holds on every run from a PQ state (`Run.signersAtEnds_of_pq`), so the mainnet PQ form does not take it.
+`PqEpochSupplyOpenAt` is open already ([the PQ run supply bound is open](#the-pq-run-supply-bound-is-open)); `PqEpochsOpen` implies it at the step's epoch orbit term.
+The orbit charge has no producer from the run; `PqBlockCharge.of_floor` gives it under `TotalActiveFloor`.
+
+`HeldHeadAdvanceInputs` ([above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)) uses the bridge: its field `chain` is replaced by `anchorChain`, `depositBudget` and `charged`, and the open supply inputs come from its field `epochsOpen`.
 
 ### The PQ headline takes no premise on the upgrade epoch
 
@@ -2520,7 +2613,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts`, `CheckpointVoterTotalsRead`, `CheckpointHeadWeightCeiling` and `CheckpointStakeCeiling` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)) | open; leaves L2 to L8 and L11 of the fast confirmation plan | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)) | open; leaves L2 to L5, L8 and L11 of the fast confirmation plan | cross-family review pending |
 | **`CallerEpochWindowsRead`: open, on the fast-confirmation headline** (`StepCtx.callerWindows`, r952, r970) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, successful slot reads and full-epoch shuffle coverage are separate obligations ([entry](#proofs-that-the-ring-breaks)). | r970 |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | r987 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | 9762 ACCEPT-WITH-CHANGE; r972 §2 cross-family review pending (r890) |
