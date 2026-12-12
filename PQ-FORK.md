@@ -600,6 +600,55 @@ No finding. The step and the Lean agree on each fork from Capella to PQ, includi
 Across a whole run, uniqueness also needs every other step to keep `next_withdrawal_index` from falling: the slot advance and the rest of the block around the withdrawal step.
 `processWithdrawals_batch_index_lt` takes that as its named premise `le`, and proves no frame; the frames are separate leaves (pq-orbit-swarm tasks 305 and 306).
 
+## A moved source takes no queued partial, and a sweep visit pays its own address (mass consolidation: Withdrawals)
+
+`MassConsolidation/Withdrawals.lean` (namespace `MassConsolidation.Ranked`) proves what the withdrawals of a payload do to a moved source, at consensus-specs `pq-orbit-consolidations` d6491af02.
+Heze and PQ call the Gloas `get_expected_withdrawals` (gloas/beacon-chain.md:1989–2027), whose partial and validator parts are those of Electra (electra/beacon-chain.md:699–730 and :1379–1478).
+A successful upgrade exits a moved source at the upgrade epoch `F`, and `ok` itself gives `F + 1 < 2^64`, so the exit epoch is not `FAR_FUTURE_EPOCH`: no balance makes the source eligible for a queued partial withdrawal, and no queued partial withdrawal of a payload names any exiting validator.
+That is the note of fork.md:197–203: a moved source's pending partial withdrawals are not processed, since it has exited, and a pending deposit for it stays on it to be withdrawn by the sweep.
+`pq-orbit` 21ca930a0 still carries the earlier design, which redirects a merged source's pending partial withdrawals to its target; consensus-specs PR 5989 replaces it, and this section proves the draft as pinned.
+The upgrade keeps the address that each validator's credentials name: Caps' `mergeConsolidationRegistrations_credentials` keeps bytes 3 to 31, and `compute_validators` keeps the credentials.
+`sweepPayment` states what one visit of the validator sweep pays, from the balance left after the earlier withdrawals of the payload: all of it when fully withdrawable, else `left - m` only when the effective balance equals the cap `m` and `m < left`, else nothing.
+Only the partial sweep waits for the effective balance, whose update has hysteresis, to equal the cap; so it does not pay every Gwei above the cap.
+A full withdrawal takes precedence: a fully withdrawable validator with an address and a positive balance left takes all of it, whatever its effective balance.
+`getValidatorsSweepWithdrawals_visit` proves that the sweep visits at most `min(n, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)` positions from the cursor, fewer only when the payload is full.
+At each visit it pays exactly `sweepPayment` to the visited validator's own credential address, in the only sweep withdrawal that names that validator; without a payment, no sweep withdrawal names it.
+`getValidatorsSweepWithdrawals_pays` of `WithdrawalAmounts` is the per-withdrawal converse: each sweep withdrawal pays its validator in full or the part above its cap, under `RegistryWithinLimit`.
+Every theorem assumes success (`ok`), and the sweep theorems take no other premise.
+The well-shaped-index hypothesis is derived: the next cursor is a checked successor modulo the registry size, so it is at most a `UInt64` and fits 64 bits, and an earlier `RegistryIndexable` premise is dropped for that reason.
+The cursor's range is derived, not assumed: a cursor past the registry fails at its first visit.
+`getValidatorsSweepWithdrawals_full_of_visit` keeps `hasWithdrawalAddress` of the visited record as a premise.
+`upgradeToPq_credentialAddress` proves only that bytes 12 to 31 survive; `ok` and a selected move on an arbitrary state do not give an execution prefix.
+An admitted Heze registration request gives one (heze/beacon-chain.md:742), and both `0x01` and `0x02` pay the visited validator's own address; that does not say that every upgrade succeeds, and no theorem here carries the record to a later state.
+No theorem here carries the source's record from the upgraded state to the state that a later payload reads, nor bounds when the sweep reaches the source; WithdrawalCursor (pq-orbit-swarm task 296) covers the withdrawal index.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `getPendingPartialWithdrawals_ne_of_exiting` | none → from Electra, no queued partial withdrawal of a successful call names an exiting validator | Proved from `getPendingPartialWithdrawals_pays`: an exit epoch other than `FAR_FUTURE_EPOCH` fails the eligibility at every balance |
+| `upgradeToPq_exiting_of_moved` | none → a selected source after the upgrade has exit and withdrawable epoch `F`, exit epoch not `FAR_FUTURE_EPOCH`, and is eligible at no balance | Proved from `upgradeToPq_epochs_of_moved` and `upgradeToPq_epoch_lt` |
+| `upgradeToPq_credentialAddress` | none → each validator in range keeps `credentialAddress` of its credentials through the upgrade | Proved from `mergeConsolidationRegistrations_credentials` and `compute_validators` |
+| `sweepPayment` | none → new definition | One visit of `get_validators_sweep_withdrawals` (electra:1426–1478) |
+| `sweepPayment_eq_some_of_withdrawable` | none → a withdrawable validator with an address and a positive balance left takes all of it | Proved from the definition |
+| `sweepPayment_eq_none_of_ne` | none → a validator that is not fully withdrawable takes nothing while its effective balance differs from its cap | Proved from the definition |
+| `getValidatorsSweepWithdrawals_visit` | none → the sweep visits at most `min(n, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)` positions, fewer only at the payload limit; at visit `t` a payment of `sweepPayment` of the balance after `prior` goes to the visited validator's own address in the only sweep entry that names it, and without one no sweep entry names it | Proved by induction on the loop; earlier withdrawals name earlier positions and later ones later positions, so the balance read at the visit is the balance after `prior` |
+| `getValidatorsSweepWithdrawals_full_of_visit` | none → at a visit, a withdrawable validator with an address and a positive balance after `prior` is paid all of it at its own address, in the only sweep entry that names it | Corollary |
+| `getExpectedWithdrawals_sweep_visit` | none → the expected withdrawals are `builders ++ partials ++ buildersSweep ++ sweep`, from Electra `partials` is a successful `getPendingPartialWithdrawals` after `builders`, the sweep reads the three parts before it, and with a free place in the payload it visited `min(n, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)` positions | Corollary of `getExpectedWithdrawals_parts`; it composes with `getPendingPartialWithdrawals_ne_of_exiting` |
+
+Checks at the pin are in the description of the pull request that adds the module, outside the tree, as CONTRIBUTING asks of examples.
+A scratch run of pyspec at d6491af02 (minimal) gives the expected values, and each check is a kernel `decide` on a closed PQ state through the real `getExpectedWithdrawals` and `processEffectiveBalanceUpdates`.
+Each names a wrong reading that gives another value, taken from a pyspec mutant: an exited validator still eligible for a queued partial, the sweep paying every Gwei above the cap, an effective balance without hysteresis, the source paid at the target's address, a visit that reads the raw balance instead of the balance after `prior`, a sweep that ignores the payload limit or stops one early, and a sweep that starts at 0 or does not wrap.
+
+No finding; the lapse of a moved source's queued partials is a deliberate design of the fork note, not a defect.
+The closest accepted lapse is involuntary: Electra refuses a voluntary exit, a full-exit request and a consolidation while partials are pending (electra:1873–1874, :1929–1930, :2083), so only a slashing or an ejection exits a validator with queued partials, while the Heze registration request (heze:725–790) has no such guard.
+Who: the source's owner, whose address sent the registration and chose the target; once the source is moved, the target's owner, possibly another withdrawal authority, controls the balance.
+Cost: no fund loss; the balance a partial would have paid sits at the target, and the consolidation spends no churn.
+Timing: depends on the target's eligibility and on its sweep and queue position; no theorem orders the payout times.
+Scale: at most the source's queued partials, each read once and dropped.
+Reversibility: the source's queued instruction is not transferred and the dropped entries do not come back; a replacement partial needs the target owner's request, eligibility and available excess (pq/beacon-chain.md:2747–2799), and an equal amount is not guaranteed.
+The usability difference is that an owner can now cause the lapse by a voluntary action, which Electra rules out; the fork note states it.
+The full sweep pays later credits to the source's own address, as it pays any withdrawable validator in Heze: the destination matches that baseline, and the timing is the sweep's.
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
