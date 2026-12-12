@@ -206,7 +206,7 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
-It assumes the quorum drift bound, which no theorem derives from PQ.
+The anchor is past the PQ fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
@@ -220,10 +220,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the run: its quorum drift is within each call's reserve.
+    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
     --
-    -- No theorem derives it from PQ.
-    (drift : QuorumDriftWithin (e := e) horizon limit)
+    -- So no call's boundary state is the upgrade slot, where a merge can raise a cap.
+    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
+    (delays : config.UpgradeDelayFits)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -339,6 +341,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
+  -- From PQ the run gives the quorum drift bound, since the anchor is past the PQ fork epoch.
+  have drift : QuorumDriftWithin (e := e) horizon limit :=
+    e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
+      upgraded forkWindow bounded
+      (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
+      band withdrawDelay caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long)
+      (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl (.inl fun _ _ _ _ low high _ _ =>
@@ -410,7 +419,7 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
-It assumes the quorum drift bound, which no theorem derives from PQ.
+The anchor is past the PQ fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
@@ -425,10 +434,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the run: its quorum drift is within each call's reserve.
+    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
     --
-    -- No theorem derives it from PQ.
-    (drift : QuorumDriftWithin (e := e) horizon limit)
+    -- So no call's boundary state is the upgrade slot, where a merge can raise a cap.
+    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
+    (delays : config.UpgradeDelayFits)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -537,8 +548,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq drift pre genesis anchorGenesis
-    anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
+  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre genesis
+    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
+    admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room bounded roots
     absent unslashed stakeFits scoreFits enough terminal balance byzantine included
@@ -578,10 +590,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     {g : ForkedBeaconState Preset.mainnet}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the run: its quorum drift is within each call's reserve.
-    --
-    -- No theorem derives it from PQ.
-    (drift : QuorumDriftWithin (e := e) horizon limit)
+    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
+    (upgraded : Config.mainnet.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -686,7 +696,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq drift pre genesis anchorGenesis
+  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
+    Config.upgradeDelayFits_mainnet pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
@@ -711,10 +722,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the run: its quorum drift is within each call's reserve.
-    --
-    -- No theorem derives it from PQ.
-    (drift : QuorumDriftWithin (e := e) horizon limit)
+    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
+    (upgraded : Config.mainnet.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -812,7 +821,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead pq drift pre genesis
+  Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
@@ -853,10 +862,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     {g : ForkedBeaconState Preset.minimal}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the run: its quorum drift is within each call's reserve.
-    --
-    -- No theorem derives it from PQ.
-    (drift : QuorumDriftWithin (e := e) horizon limit)
+    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
+    (upgraded : Config.minimal.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -961,7 +968,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq drift pre genesis anchorGenesis
+  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
+    Config.upgradeDelayFits_minimal pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
@@ -986,10 +994,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the run: its quorum drift is within each call's reserve.
-    --
-    -- No theorem derives it from PQ.
-    (drift : QuorumDriftWithin (e := e) horizon limit)
+    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
+    (upgraded : Config.minimal.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -1087,7 +1093,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead pq drift pre genesis
+  Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
