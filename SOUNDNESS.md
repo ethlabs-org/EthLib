@@ -4329,7 +4329,11 @@ Here an honest server answers by the rule on the lists, `servesReceipts`, with t
 The theorem assumes that the complete list of the block, read with the sizes of its encodings, passes the checks of EIP-7975.
 The premise can fail for a valid block before London: the block counts its gas after refunds, which could reach half the gas used, while each byte of log data costs 8 gas before them.
 So the receipts of such a block can exceed its gas limit over 8 in total, and the node drops an honest part of them.
-From London, no theorem shows that the receipts of a valid block pass the checks, so the premise stays.
+`WireReceipt.encode_size_le_of_stateTransitionWith` (`Execution/Proofs/Network/ReceiptBinding.lean`) shows that each receipt of a block that passes its transition has a wire form whose encoding takes at most the gas limit of its transaction divided by 8, rounded down.
+It assumes the gas limit of the parent, as the rule reads it, below `2^62`, so that the cumulative gas of each receipt has 64 bits.
+`checkPartialReceipts_of_stateTransitionWith` (same file) draws from it that a prefix of those wire forms passes the count and the check of each receipt, and takes the check of the total as a premise.
+`receiveHeldParts_receiveReceiptsPart_iff_total_of_stateTransitionWith` (same file) states the parts of that block with the gas limits of its transactions and the total in place of the checks.
+The total stays a premise from London too: a refund returns up to a fifth of the gas used, so the gas that a block spends can exceed its gas limit, and no theorem bounds its logs by the gas it counts.
 Each receipt held and each receipt of the part comes with the size of its encoding.
 The node asks for one block, from the receipt after those it holds.
 No theorem covers an answer for several blocks, whose cut last list the node receives from receipt 0 with nothing held.

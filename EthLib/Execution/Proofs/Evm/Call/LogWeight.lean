@@ -157,6 +157,69 @@ theorem allowance_le (fork : Fork) : p.allowance fork ≤ 5000 := by
 
 end LogPrice
 
+/-- An upper bound on the length of the RLP encoding of a log, which LOG pays eight times over.
+
+Each topic weighs 37: its 33 bytes, and 4 bytes toward the prefix of the list of topics. -/
+def logBytes (l : Log) : Nat :=
+  -- The constant 40 is 21 bytes for the address, and 1 for the prefix of a list of one topic.
+  --
+  -- It also holds 9 bytes for each of the prefixes of the data and of the log.
+  40 + 37 * l.topics.length + l.data.size
+
+/-- The price of `logBytes`, with the factor eight.
+
+A transfer log weighs 183, so its allowance is `8 * 183 = 1464`. -/
+def LogPrice.eight : LogPrice where
+  weight := logBytes
+  factor := 8
+  transfer := 1464
+  logPaid l := by
+    simp only [logBytes]
+    omega
+  transferPaid _ _ _ := by simp [logBytes, transferLog, ByteArray.size]
+  transfer_le := by decide
+
+open EthLib.Serialization in
+/-- A log that encodes takes at most `logBytes` bytes. -/
+theorem encode_log_size_le_logBytes (l : Log) (e : ByteArray) (h : Codec.encode l = .ok e) :
+    e.size ≤ logBytes l := by
+  have h' : Rlp.encode (.list [Codec.toItem l.address, Codec.toItem l.topics,
+      Codec.toItem l.data]) = .ok e := h
+  obtain ⟨payload, pre, hJoin, hPre, rfl⟩ := Rlp.encode_list_ok _ e h'
+  obtain ⟨ea, r1, hea, hr1, rfl⟩ := Rlp.joinEncodings_cons_ok _ _ _ hJoin
+  obtain ⟨et, r2, het, hr2, rfl⟩ := Rlp.joinEncodings_cons_ok _ _ _ hr1
+  obtain ⟨ed, r3, hed, hr3, rfl⟩ := Rlp.joinEncodings_cons_ok _ _ _ hr2
+  have hr3' : r3 = .empty := by
+    simp only [Rlp.joinEncodings, Except.ok.injEq] at hr3
+    exact hr3.symm
+  subst hr3'
+  -- The address, of 20 bytes, takes 21.
+  have hsa : (ByteArray.mk l.address.toArray).size = 20 := by simp [ByteArray.size]
+  have hea1 := (Rlp.encode_bytes_size_le ⟨l.address.toArray⟩ ea hea).2 (by omega)
+  -- The data takes at most 9 bytes more than itself.
+  have hed9 := (Rlp.encode_bytes_size_le l.data ed hed).1
+  -- Each topic takes 33 bytes, and the list of topics a prefix of 1 byte below 56 bytes.
+  have ht : Codec.toItem l.topics =
+      Rlp.Item.list (l.topics.map (Codec.toItem (α := EthLib.Base.Hash32))) := rfl
+  rw [ht] at het
+  obtain ⟨pt, ppre, hpt, hppre, rfl⟩ := Rlp.encode_list_ok _ et het
+  have hptSize := Rlp.joinEncodings_size_le 33 _ pt
+    (fun i hi e he => by
+      obtain ⟨t, -, rfl⟩ := List.mem_map.mp hi
+      have hst : (ByteArray.mk t.toArray).size = 32 := by simp [ByteArray.size]
+      have := (Rlp.encode_bytes_size_le ⟨t.toArray⟩ e he).2 (by omega)
+      omega) hpt
+  rw [List.length_map] at hptSize
+  obtain ⟨hppre9, hppre1⟩ := Rlp.lengthPrefix_size_le _ _ _ hppre
+  have hpre9 := (Rlp.lengthPrefix_size_le _ _ _ hPre).1
+  have hempty : (ByteArray.empty).size = 0 := rfl
+  simp only [ByteArray.size_append, hempty]
+  unfold logBytes
+  by_cases hshort : pt.size < 56
+  · have := hppre1 hshort
+    omega
+  · omega
+
 open EthLib.Serialization in
 /-- A log whose weight is below `2^64` encodes, to at most its weight in bytes. -/
 theorem encode_log_size_le (l : Log) (h : logWeight l < 2 ^ 64) :
