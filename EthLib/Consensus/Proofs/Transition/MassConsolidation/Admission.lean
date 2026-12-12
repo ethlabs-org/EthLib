@@ -19,7 +19,9 @@ Acceptance (`admits`) compares the target's self-registration by its data and th
 
 It never reads a slot, and every accepted write takes the current slot, even over an equal entry.
 
-So the order of a payload's requests matters: a consolidation needs its target registered first.
+So order within a payload matters when the target holds no matching self-entry yet.
+
+Then a consolidation is stored only after the target's self-registration (`order`).
 -/
 
 @[expose] public section
@@ -280,44 +282,47 @@ theorem store_refresh (distinct : (entries.toList.map (·.validatorIndex)).Nodup
 
 /-! ## Order within a payload -/
 
+/-- A write always stores its item, even when owners repeat: it sets the first hit or appends. -/
+theorem mem_store_self : item ∈ store entries item := by
+  unfold store
+  split
+  · rename_i found _
+    exact Array.mem_iff_getElem.mpr ⟨found, by simp, by simp⟩
+  · exact Array.mem_push_self
+
 /-- A source with no entry gets one only when its target self-registers first.
 
-The source is fresh, the target holds no self-registration, and the source is no pending target.
+The source has no entry and is no pending target.
+
+No self-entry of the target yet matches the requested data and threshold (`unmatched`).
 
 Target first: the target's self-registration is admitted, so the consolidation then matches it.
 
-Reverse order: the consolidation finds no self-registration of its target and changes nothing. -/
-theorem order (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
-    {source target : ValidatorIndex} (apart : source ≠ target)
+Reverse order: the consolidation finds no matching self-entry and changes nothing.
+
+The target's self-write then stores its own entry, and the source still has none. -/
+theorem order {source target : ValidatorIndex} (apart : source ≠ target)
     (fresh : ∀ r ∈ entries, r.validatorIndex ≠ source)
-    (unregistered : ∀ r ∈ entries, ¬(r.validatorIndex = target ∧ r.targetIndex = target))
     {pending : Bool} {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    (unmatched : admits entries false source target pqData threshold = false)
     (selfAdmitted : admits entries pending target target pqData threshold = true) (p : Bool) :
     (∃ r ∈ step (step entries pending target target pqData threshold slot) false source target
         pqData threshold slot, r.validatorIndex = source) ∧
       ¬∃ r ∈ step (step entries false source target pqData threshold slot) p target target
         pqData threshold slot, r.validatorIndex = source := by
-  have rejected : admits entries false source target pqData threshold = false := by
-    cases found : admits entries false source target pqData threshold
-    · rfl
-    · simp only [admits, beq_iff_eq, apart, ↓reduceIte, Bool.not_false, Bool.true_and,
-        Array.any_eq_true', Bool.and_eq_true] at found
-      obtain ⟨r, member, ⟨⟨⟨owner, aim⟩, _⟩, _⟩⟩ := found
-      exact absurd ⟨owner, aim⟩ (unregistered r member)
   constructor
   · let self : ValidatorPQRegistration := ⟨target, target, pqData, threshold, slot⟩
     have first : step entries pending target target pqData threshold slot = store entries self := by
       simp [step, selfAdmitted, self]
-    have held : self ∈ store entries self := (mem_store distinct).mpr (.inl rfl)
     have matched : admits (store entries self) false source target pqData threshold = true := by
       simp only [admits, beq_iff_eq, apart, ↓reduceIte, Bool.not_false, Bool.true_and]
-      exact Array.any_eq_true'.mpr ⟨self, held, by simp [self]⟩
+      exact Array.any_eq_true'.mpr ⟨self, mem_store_self, by simp [self]⟩
     refine ⟨⟨source, target, pqData, threshold, slot⟩, ?_, rfl⟩
     rw [first]
     simp only [step, matched, ↓reduceIte]
-    exact (mem_store (store_nodup distinct)).mpr (.inl rfl)
+    exact mem_store_self
   · rintro ⟨r, member, owner⟩
-    simp only [step, rejected, Bool.false_eq_true, ↓reduceIte] at member
+    simp only [step, unmatched, Bool.false_eq_true, ↓reduceIte] at member
     split at member
     · rcases mem_store_of_mem member with rfl | old
       · exact apart owner.symm

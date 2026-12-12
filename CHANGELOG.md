@@ -17,7 +17,7 @@ Not yet released.
 - In Lean, `validatorPqKeys` keeps the keys of self-registrations, `ConsolidationAccepted` gains the field `free`, and `Run.storedConsolidations_noLoop` is new.
   `RegistrationOwners` proves its theorems through `RegistrationLaws` and `Run.registrationsHold`, with unchanged statements.
   `PQ-FORK.md` "Heze registrations name a target and a sweep threshold (#5987)" records each change.
-- In Lean, `MassConsolidation.Ranked` gains the Admission leaf: after the checks that read the validators, a registration request writes only its source's entry with the current slot or is the identity, acceptance reads no slot, a target must self-register before a consolidation into it in the same payload, and a write keeps the stored consolidations ranked.
+- In Lean, `MassConsolidation.Ranked` gains the Admission leaf: after the checks that read the validators, a registration request writes only its source's entry with the current slot or is the identity, acceptance reads no slot, a consolidation whose target has no matching self-entry yet is stored only when the target's self-registration comes first in the payload, and a write keeps the stored consolidations ranked.
   All its statements are new; `PQ-FORK.md` "A registration request changes only its source" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 

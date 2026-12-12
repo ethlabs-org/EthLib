@@ -191,7 +191,8 @@ No finding: every statement holds at the pin as written.
 ## A registration request changes only its source (mass consolidation: Admission)
 
 `MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:725–792; the spec text is unchanged since 05eaf56ec).
-Every statement assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
+Only the bridge from validator processing (`request_eq`, `request_rejected`, `request_accepted`, `admitted_registrations`) assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
+The statements on the stored entries (`mem_store`, `admits_slots`, `store_refresh`, `order`, `rankedRegistrations_step`) need no such check.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
@@ -203,7 +204,7 @@ All statements are new, so none changes an old one.
 | `admitted_registrations`, `SourceChecked.admitted` | none → a checked request writes only the registrations, so a later request's checks still pass | Proved |
 | `admits_slots` | none → acceptance reads no slot: rewriting every slot gives the same answer | Proved |
 | `store_refresh` | none → an identical accepted overwrite drops the entry with the older slot | Proved; it is the theorem behind "A late identical retry refreshes the slot" above |
-| `order` | none → for a fresh source and a target with no self-registration, target first stores the source's consolidation, and the reverse order stores no entry for the source | Proved; a scratch instance on the empty registry checks that the premises hold together |
+| `order`, `mem_store_self` | none → take a source with no entry that is no pending target, and a target with no self-entry matching the requested data and threshold. Then an admissible self-write by the target, followed by the consolidation, stores the source's entry. The reverse order leaves the target's self-entry and no entry for the source. A target that already holds a matching self-entry from an earlier payload needs no self-write in the same payload, and is outside `order` | Proved without distinct owners: `store` always holds its item (`mem_store_self`). A scratch instance on empty registrations checks that the premises hold together |
 | `rankedRegistrations_step` | none → a write keeps distinct owners and the strict ranking of stored consolidations | Proved with `MassConsolidation.Ranked.write` and `Ranked.remove` (EthLib PR #36), the same argument as `rankedLaws` at the level of the stored entries |
 
 ## The upgrade applies only finalized registrations
