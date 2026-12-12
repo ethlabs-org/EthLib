@@ -57,7 +57,7 @@ imports = ["eth_consensus_specs"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
 version = "ethlabs-org/consensus-specs pq-fast/gloas-min-ring bc90a2e25, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
-imports = ["eth_consensus_specs", "pytest", "snappy"]
+imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec block attestations"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest; each case records one call to its compute_block_attestations, made by its own unit tests in test/pq/unittests/test_block_attestations.py or by scenarios that EthLib wrote, with XMSS in py-lean-pq"

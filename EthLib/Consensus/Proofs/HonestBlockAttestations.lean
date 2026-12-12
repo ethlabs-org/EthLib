@@ -33,7 +33,7 @@ This file proves three facts about a successful run.
   That needs the eligible pairs of that prefix to fit both caps.
 * `computeBlockAttestations_ok`: the run succeeds when every check reads.
   It also needs the data of one root to agree, and the signature cap to fit an attestation.
-  The signatures of the attester slashings must be within both signature caps of a block.
+  The signatures of the attester slashings must be within the signature cap.
 
 It also gives the reads of the attestation step of an emitted group.
 
@@ -1246,9 +1246,7 @@ Eligible singles with one data root must have one data.
 
 The signature cap must fit the signatures of an attestation.
 
-The signatures of the attester slashings must be within the slashing signature cap of a block.
-
-They must also be within the signature cap, which fails the run on an underflow otherwise.
+The signatures of the attester slashings must be within the signature cap.
 
 The committees of each group that the collector loop forms must fit the bits of an attestation.
 
@@ -1261,8 +1259,7 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (slashingsFit : slashingSignatureCount attesterSlashings ≤
-      min preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
-        preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0)
         (collectBody config checks state (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
           slashingSignatureCount attesterSlashings)) = .ok st →
@@ -1312,10 +1309,7 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
       exact Nat.mul_le_mul_right _ (few.trans budget)
     simp only [bind, Except.bind, bitsFit, fits, ↓reduceDIte]
     exact ⟨_, rfl⟩
-  exact ⟨out, by
-    rw [computeBlockAttestations_eq, ite_eq_left (slashingsFit.trans (Nat.min_le_right _ _)),
-      looped]
-    exact emitted⟩
+  exact ⟨out, by rw [computeBlockAttestations_eq, ite_eq_left slashingsFit, looped]; exact emitted⟩
 
 /-! ## The signature count of the groups -/
 

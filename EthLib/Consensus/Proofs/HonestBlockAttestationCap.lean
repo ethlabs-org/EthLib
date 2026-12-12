@@ -175,6 +175,8 @@ theorem slashingSignatureCount_le_min_of_processBlock {fork : Base.Fork} {config
 
 /-- The collector succeeds on the slashings of a PQ block that a state accepts.
 
+Processing gives their signatures within the cap, so it takes no premise on the slashings.
+
 Its other premises are those of `computeBlockAttestations_ok`. -/
 theorem computeBlockAttestations_ok_of_processBlock {config config' : Config}
     {checks checks' : SignatureChecks} {engine : ExecutionEngine preset .pq}
@@ -195,7 +197,8 @@ theorem computeBlockAttestations_ok_of_processBlock {config config' : Config}
     ∃ out, computeBlockAttestations config checks state singles
       block.body.attesterSlashings.data.toList = .ok out :=
   computeBlockAttestations_ok reads sameData budget
-    (slashingSignatureCount_le_min_of_processBlock (Nat.le_refl _) accepted) committeesFit
+    ((slashingSignatureCount_le_min_of_processBlock (Nat.le_refl _) accepted).trans
+      (Nat.min_le_right _ _)) committeesFit
 
 /-- From PQ, the attestations of a block that a state accepts have a signature budget.
 

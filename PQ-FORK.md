@@ -4793,19 +4793,19 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - `computeBlockAttestations_covers`: `signatures : (demandPairs … pre).length ≤ cap` → `(demandPairs … pre).length + c ≤ cap`.
     `computeBlockAttestations_groups` takes the slashings and keeps its premises.
   - `CollectedGroups.signers_le` and `computeBlockAttestations_caps`: the set bits `≤ cap` → the set bits `+ c ≤ cap`.
+  - `CollectedGroups.counts` and `CollectedGroups.length_le` take the slashings of the `CollectedGroups` they read; their conclusions keep their text.
   - `computeBlockAttestations_covers_timely` and `computeBlockAttestations_covers_timely_or_collision`: the covered prefix holds `min cap …` → `min (cap - c) …` eligible pairs.
   - `foldlM_processAttestation_collected` (`HonestAttestationList`) reads `CollectedGroups` for any slashings.
     `processBlock_honestBlock_collected` (`HonestBlock`) and `processBlock_honestBlock_gathersTimely` (`HonestBlockAttestationOrder`) read it, and the collector, at no slashing: `HonestBlock` carries none.
     Their other premises and their conclusions keep their text.
-- **The slashing premise of `computeBlockAttestations_ok`, old → new:** `slashingsFit : c ≤ cap` → `slashingsFit : c ≤ min MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK cap`, 1,024 → 128 on mainnet and 128 → 64 on minimal.
-  Ruling r1193 accepted the old premise as the slashings' share of block validity at `fcf6be687`, where `process_operations` bounded the slashings' signatures only through the shared total of 1,024.
+- **The slashing premise of `computeBlockAttestations_ok` stays `slashingsFit : c ≤ cap`, and processing now discharges it.**
+  Ruling r1193 accepted it as the slashings' share of block validity at `fcf6be687`, where `process_operations` bounded the slashings' signatures only through the shared total of 1,024.
   Spec layer `55b1cd6c3` (ruling r1302) adds `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` = 128 (64 on minimal), and `process_operations` asserts `has_valid_signature_counts`: the total within 1,024 and the slashings' share within 128 ([beacon-chain.md:1541–1551](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L1541-L1551), [:2400](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L2400)).
-  So the premise now names the bound that a valid block meets, and the `min` keeps the subtraction from underflowing for any preset.
-  Without the `cap` half the theorem is false on a preset whose slashing limit exceeds the cap: by `computeBlockAttestations_eq_error_of_lt` the collector fails above the cap.
-  Both presets have the slashing limit below the cap, so there the premise is `c ≤ 128` on mainnet and `c ≤ 64` on minimal.
+  For the slashings of a block that a state accepts, `computeBlockAttestations_ok_of_processBlock` derives the premise from that assert and takes no slashing premise: the bound is proved, not assumed.
+  `_ok` keeps the tight premise `c ≤ cap`: without it the theorem is false, by `computeBlockAttestations_eq_error_of_lt`, and for `128 < c ≤ 1,024` the collector still succeeds, so a premise of `c ≤ 128` would be a weakening of `_ok`.
 - **The 128 bound is proved, not assumed:** `slashingSignatureCount_le_of_processBlock` (`Proofs/HonestBlockAttestationCap`) shows that from PQ every block that a state accepts has `c ≤ MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, its total within `cap`, and at most `MAX_ATTESTER_SLASHINGS_PQ` slashings.
   It reads the `hasValidSignatureCounts` check of `processOperationsGloas` through `OperationsGloasRun.signaturesBounded`, and the list bound from the type of `AttesterSlashings`, with no other premise.
-  `slashingSignatureCount_le_min_of_processBlock` gives the premise above for those slashings, and `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of a PQ block that a state accepts, without `slashingsFit`.
+  `slashingSignatureCount_le_min_of_processBlock` gives `c ≤ min MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK cap` for those slashings, and `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of a PQ block that a state accepts, without `slashingsFit`.
   `getAttesterSlashingSignatureCount_eq` equates the block's count with `slashingSignatureCount` of its list.
 - **Why an honest proposer meets the premise, at `55b1cd6c3`:** the guide keeps only the shared indices of a slashing, splits them into slashings of at most `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 2` = 64 indices, and includes at most `MAX_ATTESTER_SLASHINGS_PQ` slashings with at most `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures in all ([validator.md:446–459](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/validator.md#L446-L459)).
   The list limit is `MAX_ATTESTER_SLASHINGS_PQ` = 64 (32 on minimal), not Electra's 1: `AttesterSlashings` takes `LIMIT = MAX_ATTESTER_SLASHINGS_PQ` at PQ ([beacon-chain.md:594–606](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L594-L606)), and the library reads it in `parameters preset fork` (`Consensus/Preset.lean`, `MAX_ATTESTER_SLASHINGS` from `.pq`).
@@ -4821,7 +4821,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Merge of `55b1cd6c3`:** `getAttestationSignatureCount` now adds `getAttesterSlashingSignatureCount`, so `CollectedGroups.signatureCount_le` is re-proved through `getAttesterSlashingSignatureCount_eq`; its statement is unchanged.
 - **Additions:** `CollectedGroups.signatureCount_le` (`Proofs/HonestBlockAttestationCap`): a body with the emitted groups and the slashings they were collected for has `getAttestationSignatureCount body ≤ cap`.
   `slashingSignatureCount_le_of_computeBlockAttestations`: a successful run has `c ≤ cap`.
-- **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ min 128 cap` there.
+- **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ cap` there.
   `processAttestation_collectedGroup` and `CollectedGroup.reads` keep `few : members.length ≤ cap`, which the budget still gives.
 - **Control:** the known answers `minimal/pq/validator/block_attestations`, run by `lake exe known-answers` as `pq-block-attestations`.
   The specification at `55b1cd6c3` wrote all eleven; `compute_block_attestations` and its unit tests are unchanged since `fcf6be687`, and the ten cases first written there come out with the same bytes.

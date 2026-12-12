@@ -398,7 +398,7 @@ def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.Signa
     | .ok bytes => return expected == some bytes
     | .error _ => return false
 
-/-- The honest block attestation collector, on calls to it in the tests of pq-orbit fcf6be687.
+/-- The honest block attestation collector, on calls to it in the tests of pq-orbit 55b1cd6c3.
 
 Each case holds the state, the single attestations and the attester slashings of the block.
 
