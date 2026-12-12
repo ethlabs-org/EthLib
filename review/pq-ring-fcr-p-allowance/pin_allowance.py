@@ -240,8 +240,8 @@ def churn_gloas(attesting):
 
 def free_seat_layout(balance, orbits):
     """
-    The free seat with a full previous orbit of 2,048 keys at `balance` ETH, as pq-orbit-swarm
-    task 324 repriced it (comment 7656720504): the 6,143 × 160 ETH core and its 8,192 ETH
+    The free seat with a full previous orbit of 2,048 keys at `balance` ETH, as repriced in
+    pq-orbit-swarm task 324, comment 7656720504: the 6,143 × 160 ETH core and its 8,192 ETH
     entrant, which the current orbit holds with 2,047 keys at `balance`. With one orbit those
     are previous-orbit keys; with two orbits they are other keys. `⌈C / K⌉ = 2` in both.
     """
@@ -387,7 +387,7 @@ def main():
 
 
 # Task 324's repriced free seat at d4 / 80% under (a)+(i), in Gwei.
-# Its comments 7656720504 and 7656734273.
+# pq-orbit-swarm task 324, comments 7656720504 and 7656734273.
 TASK_324 = {
     (1, 32): 10_564_815_878_292,
     (1, 2048): -3_036_238_304_364,
