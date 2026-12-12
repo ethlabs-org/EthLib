@@ -1305,6 +1305,61 @@ Route 1 keeps every balance fall, partial withdrawals included, in one place, th
   Only the partial-payment component of the bridge has a proposed bound (the read at `fin`); the cohort cap uplift, the other effective-balance changes and the repricing of the native credits have none.
 - `PinExitEnvelopeLaw` is unchanged, and `pinExitEnvelopeLaw_of_run` proves it; in the trace every `Xi` keeps exit epoch `FAR_FUTURE`, so none is `PinDeparted`.
 
+### `BridgeFits` has no room for the bridge in the steady mainnet rows
+
+**Status: a computation of pq-orbit-swarm task 320 (P-balance 4b), with no statement change; cross-family review pending.
+`BridgeFits` is false at depth 4 wherever the bridge or the cohort uplift is positive, and at depth 2 wherever the uplift is. That is a coverage gap of the PQ headline, not a result, until pq-orbit-swarm task 322 lands.**
+
+The statement is task 319's: `pinCallAllowance = (2·pinDepth − 3) · quorumReserve`, and `BridgeFits` asks that `pinLedgerBridge`, plus both branches' `quorumReserve` at their epoch ends, plus `6 · pinUplift`, is at most that allowance.
+EthLib PR 72 at 43143d2d4 codes it with `max 1 (2·pinDepth − 3)`, the same factor at depths 2 and 4.
+Its branch sums read the queued partial withdrawals at `fin`, and in these rows nothing is queued, so the coded and the posted statements give the same figures.
+`review/pq-ring-fcr-p-balance-fit/bridge_fit.py` computes every figure below, exact in Gwei; `bridge_fit.md` beside it is its output.
+
+**The branch sums fill the allowance.**
+Each row of [the reserve table](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale) is a steady state: every epoch end has the row's quorum reserve.
+At depth `d` branch A crosses at most `d − 2` epoch ends and branch B at most `d − 1`, and the allowance pays for `2·d − 3`, exactly that many.
+So when both branches cross their most epoch ends, the slack of `BridgeFits` is minus the bridge minus `6 · pinUplift`, in every row and at both depths.
+When the counted state is the call's state, one reserve is left over.
+The participation does not enter `BridgeFits`, so the slack is the same at 80% and at 90%.
+
+| Row | Reserve per epoch end | Depth 4: allowance = A (2 ends) + B (3 ends) | Row as stated | Bridge 15,872 (B only) | Bridge 47,616 (both) | Bridge 47,616, counted state = call's state | Depth 2: allowance = B (1 end) | Uplift of one cohort member, times 6 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Threshold | 23,769.589 | 118,847.947 = 47,539.179 + 71,308.768 | 0 | −15,872 | −47,616 | −23,846.411 | 23,769.589 | 36,864 |
+| Quiet | 18,737.680 | 93,688.399 = 37,475.360 + 56,213.039 | 0 | −15,872 | −47,616 | −28,878.320 | 18,737.680 | 0 |
+| 512 compounding | 18,743.444 | 93,717.221 = 37,486.888 + 56,230.332 | 0 | −15,872 | −47,616 | −28,872.556 | 18,743.444 | 12,096 for one of the 512 |
+| Both orbits of 8,192 ETH | 56,477.580 | 282,387.898 = 112,955.159 + 169,432.739 | **−6** | −15,872 | −47,616 | **+8,861.580** | 56,477.580 | 0 |
+| Free seat | 18,854.770 | 94,273.852 = 37,709.541 + 56,564.311 | 0 | −15,872 | −47,616 | −28,761.230 | 18,854.770 | 6 × (cap − 160), cap not stated |
+
+The figures are in ETH; the columns from "Row as stated" to the 47,616 ETH cases give the slack of `BridgeFits` at depth 4.
+- **Bridge.** 15,872, 31,744 and 47,616 ETH are the admission contributions of [the conditional separator](#the-conditional-separator-of-the-old-law), before offsets; its eight validators are priced at 2,048 ETH at `pinPrice` and at 64 ETH at the update's input.
+  The figure reads only their effective balances, so it is the same in each row; whether a row's state has such a continuation is not established, as for the separator itself.
+  When the counted state is the call's state, as in the separator's `pulled = last = L`, branch B crosses one epoch end fewer, which frees one reserve.
+- **The rows as stated.** Nothing is queued and nothing exits, so the cohort is empty and `pinUplift` is 0, and nothing departs.
+  The bridge is then the price drop of a validator admitted after the split.
+  In the threshold and free-seat rows every validator is in the core by E + 1, so the bridge is 0 and `BridgeFits` holds at depth 4 with 0 slack.
+  In the quiet and 512-compounding rows an orbit member of 32 ETH that misses its source and target flags loses 0.003668876 ETH per epoch, below the 0.25 ETH downward band, so the bridge is 0 too.
+  In the row of 8,192 ETH orbits it loses 0.665900413 ETH per epoch, so after two epoch ends its effective balance is 8,190 ETH; admitted on both branches, it gives a bridge of 3 × 2 = 6 ETH and **a shortfall of 6 ETH** at depth 4.
+  That admission needs a core entry bank that covers it, which the row does not state.
+  These are arithmetic on the rows' inputs, not proved bounds.
+- **Depth 2.** The call's state is in the finalized state's epoch, so the split is too, and both ledgers end at a state in that epoch (`PinBranchUpdates`): no core update falls in either branch, and the bridge is 0.
+  With the cohort empty every row fits with 0 slack; one cohort member whose cap exceeds its effective balance makes it false.
+- **Coded branch sums at the separator.** At the epoch end that pays the eight withdrawals, the end state still holds each at 2,048 ETH effective with 64 ETH actual, and `fin` holds its due partial of 1,984 ETH.
+  `fall` charges each 2,048 ETH, so that end's reserve has at least 3 × 8 × 2,048 = 49,152 ETH of loss on each branch, which the call's reserve, read after the update, does not have.
+  So under PR 72's code the separator's shortfall is larger than in this table; this computation does not size it.
+
+**The coverage gap.** `BridgeFits` quantifies over every pair of branches, so at depth 4 it is false in each row wherever a continuation like the separator's exists.
+There the PQ headline takes a false premise and holds only vacuously.
+Against the accepted baseline (SWARM.md) this loses coverage, not soundness.
+The three rows of a 6,144 × 32 ETH core already confirm nothing because of the core charge (`pinCoreCharge_mainnet_stress`).
+The new loss is in the threshold and free-seat rows at depth 4.
+
+**For task 322 and the maintainers.**
+The gap is in the statement's shape: the call's allowance equals the branches' worst-case epoch-end sums, so nothing is left for the bridge or the uplift.
+A tighter allowance, as task 322 is scoped, tightens both sides and adds no room by itself.
+The bridge needs room of its own, such as the allowance term that the ruling on pq-orbit-swarm task 270 named as the fallback; that is the maintainers' ruling, and this entry does not change the allowance.
+For sizing only, paying 47,616 ETH from the vote margin at depth 4 leaves 4,614,796.853 ETH and 8,389,670.453 ETH in the threshold row at 80% and 90%, and −8,833.852 ETH and 286,030.148 ETH in the free-seat row.
+So such a term would make the free-seat row non-confirming at depth 4 and 80%.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.
