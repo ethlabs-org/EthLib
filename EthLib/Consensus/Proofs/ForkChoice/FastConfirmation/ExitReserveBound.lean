@@ -955,41 +955,19 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
             fun late => ?_, fun reached => ?_⟩
           · exact fun i v large found => preFar (Nat.lt_trans post.property late) i v large
               (by rw [← upgradeNext_validators_of_electra preElectra next late]; exact found)
-          · obtain ⟨state, merged, rfl, mergeOk, computed⟩ :=
-              upgradeNext_validators_of_pq next reached
+          · obtain ⟨state, upgraded, rfl, result, crossed⟩ := upgradeNext_toPq next reached
             have stateFar := preFar (show Fork.hegota < .pq by decide)
-            -- The merge keeps each exit or sets the upgrade epoch.
-            obtain ⟨sizeMerged, -, keeps⟩ := mergeConsolidationRegistrations_positions mergeOk
-            -- The filter of the upgrade keeps the registry and the slot.
-            have sizeKept : (removeUnfinalizedRegistrations state).validators.data.size =
-                state.validators.data.size := rfl
-            have mergedEpoch := mergeConsolidationRegistrations_epoch mergeOk
-            obtain ⟨sizeEq, each⟩ := computeValidators_spec computed
             have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch state := by
               simp only [getCurrentEpoch, slot']
-            rw [epochEq]
+            rw [epochEq, result]
             intro i w large found
-            have inside := (Array.getElem?_eq_some_iff.mp found).1
-            have insideMerged : i < merged.validators.data.size := by omega
-            have insidePre : i < state.validators.data.size := by omega
-            have old := stateFar i _ large (Array.getElem?_eq_getElem insidePre)
-            obtain ⟨m, mFound, keep⟩ := keeps i _ (Array.getElem?_eq_getElem insidePre)
-            have mExit : m.exitEpoch = FAR_FUTURE_EPOCH ∨
-                m.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat := by
-              rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
-              · exact .inl (same.trans old)
-              · exact .inr (by rw [atEpoch]; exact Nat.le_refl _)
-            obtain rfl : merged.validators.data[i] = m :=
-              Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mFound)
-            obtain ⟨w', role, keys⟩ := each i insideMerged inside
-            obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp found
-            rw [keys, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
-            split
-            · exact mExit
-            · right
-              simp only
-              rw [UInt64.toNat_min, mergedEpoch]
-              exact Nat.min_le_right _ _)
+            have inside : i < state.validators.data.size := by
+              rw [← upgradeToPq_validators_size crossed]
+              exact (Array.getElem?_eq_some_iff.mp found).1
+            have old := stateFar i _ large (Array.getElem?_eq_getElem inside)
+            -- A previously unassigned exit stays unassigned or falls at the fork epoch.
+            exact (upgradeToPq_exit_of_far crossed (Array.getElem?_eq_getElem inside) found old).imp
+              id (fun atFork => by rw [atFork]))
         ⟨rfl, electra, fun _ => far, fun reached => absurd reached mPq⟩ upgrades
       exact held.2.2.2 nPq
 
