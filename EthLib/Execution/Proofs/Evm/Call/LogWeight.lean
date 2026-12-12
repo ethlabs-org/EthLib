@@ -82,6 +82,81 @@ theorem transferAllowance_of_lt {fork : Fork} (h : fork < .glamsterdam) :
   have hn : ¬ (Fork.glamsterdam ≤ fork) := Nat.not_le.mpr h
   simp [transferAllowance, hn]
 
+/-! ## A price of logs -/
+
+/-- A weight of each log and a factor, that a LOG instruction pays for each log it writes.
+
+From Glamsterdam, the price of sending ether pays `transfer` for a transfer log of EIP-7708. -/
+structure LogPrice where
+  /-- The weight of a log. -/
+  weight : Log → Nat
+  /-- The gas that a LOG instruction pays per unit of weight of its log. -/
+  factor : Nat
+  /-- The gas that pays for a transfer log beyond the gas of a message. -/
+  transfer : Nat
+  /-- A LOG instruction pays `375 + 375 n + 8 d` for `n` topics and `d` bytes of data. -/
+  logPaid : ∀ l : Log, factor * weight l ≤ 375 + 375 * l.topics.length + 8 * l.data.size
+  /-- The allowance covers each transfer log. -/
+  transferPaid : ∀ sender recipient amount,
+    factor * weight (transferLog sender recipient amount) ≤ transfer
+  /-- Each instruction that sends ether pays at least 5000 gas toward its transfer log. -/
+  transfer_le : transfer ≤ 5000
+
+namespace LogPrice
+
+/-- The total weight of a list of logs. -/
+def weightOf (p : LogPrice) (ls : List Log) : Nat :=
+  (ls.map p.weight).sum
+
+/-- The gas that a message may count beyond its own, to pay for one transfer log at `fork`.
+
+From Glamsterdam it is the allowance of the price, and before it is 0. -/
+def allowance (p : LogPrice) (fork : Fork) : Nat :=
+  if fork ≥ .glamsterdam then p.transfer else 0
+
+/-- The price of the weight above, with the factor four. -/
+def four : LogPrice where
+  weight := logWeight
+  factor := 4
+  transfer := 716
+  logPaid l := by
+    simp only [logWeight]
+    omega
+  transferPaid _ _ _ := by simp [logWeight, transferLog, ByteArray.size]
+  transfer_le := by decide
+
+variable (p : LogPrice)
+
+/-- A list of no logs weighs 0. -/
+theorem weightOf_nil : p.weightOf [] = 0 :=
+  rfl
+
+/-- The weight of two lists of logs joined is the sum of their weights. -/
+theorem weightOf_append (ls ls' : List Log) :
+    p.weightOf (ls ++ ls') = p.weightOf ls + p.weightOf ls' := by
+  simp [weightOf, List.map_append, List.sum_append]
+
+/-- The weight of a list with one more log at the end adds the weight of that log. -/
+theorem weightOf_concat (ls : List Log) (l : Log) :
+    p.weightOf (ls ++ [l]) = p.weightOf ls + p.weight l := by
+  simp [weightOf, List.map_append, List.sum_append]
+
+/-- From Glamsterdam, the allowance covers the factor times the weight of a transfer log. -/
+theorem factor_mul_weight_transferLog_le {fork : Fork} (h : .glamsterdam ≤ fork)
+    (sender recipient : Address) (amount : U256) :
+    p.factor * p.weight (transferLog sender recipient amount) ≤ p.allowance fork := by
+  simp only [allowance, h, ↓reduceIte]
+  exact p.transferPaid sender recipient amount
+
+/-- The allowance is at most 5000. -/
+theorem allowance_le (fork : Fork) : p.allowance fork ≤ 5000 := by
+  unfold allowance
+  split
+  · exact p.transfer_le
+  · exact Nat.zero_le _
+
+end LogPrice
+
 open EthLib.Serialization in
 /-- A log whose weight is below `2^64` encodes, to at most its weight in bytes. -/
 theorem encode_log_size_le (l : Log) (h : logWeight l < 2 ^ 64) :
