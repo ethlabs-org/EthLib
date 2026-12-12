@@ -34,6 +34,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `pinCoreLedgerLaw_of_genesis` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinCoreLedger.lean`) proves `PinCoreLedgerLaw` from PQ on every run from genesis, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `ledger`.
+  **Statement change:** `PinCoreLedgerLaw` and `PinBranchLedger` keep the prices of each update's input, as `Run.CoreLedger` sums them, instead of `pinPrice`, and their membership clauses read only epochs up to the branch's last state.
+  At `pinPrice` the old law can fail when a partial withdrawal lowers an entrant's effective balance after the split; PQ-FORK "`PinCoreLedgerLaw` holds at update-input prices, and the balance premise carries the ledger bridge" gives the conditional separator.
+  **Statement change:** `PinBalanceDriftWithin` also pays `pinLedgerBridge`, the signed move of both branches' ledgers to `pinPrice`, within the same terms; the reserve formula is unchanged, and the premise now holds only if those terms also absorb the bridge.
+  `pinMembership` and `quorum_outside_lt_of_pin` take the restricted clauses and the new balance form; `PinBranchUpdates`, `PinCreditsClassified`, `coreAdmittedSet`, `coreDisplacedSet`, `coreDepartedSum` and `Run.pinBranchLedger_of_genesis` are new.
+
 - In Lean, `effectiveRise_le_pq` (`Consensus/Proofs/Transition/EffectiveRise.lean`) bounds the rise of the effective balances over an epoch end at every fork from Altair.
   From PQ it caps at `MAX_EFFECTIVE_BALANCE_PQ`, scales the flag and proposer credits by the orbit factors, and sums over a set `keys`.
   `effectiveRise_le` keeps its statement as its corollary before PQ.
@@ -130,7 +136,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
@@ -2335,6 +2341,11 @@ Not yet released.
   A Heze step after the block step and before the state root check, as its own function that can fail and returns the state with its historical roots written, breaks 141 proofs outside `Consensus/Proofs/Transition/StateTransition.lean`, against 152 before.
   Most of these proofs take the result to be the state after the block step, which the new step changes.
   No existing statement changes.
+- In Lean, `Run.coreTotal_le_coreJoining_add_rises` (`Consensus/Proofs/CoreEntryStep.lean`) proves the core-entry step of leaf L11 from PQ.
+  A counting state of the call's next epoch has a core total of at most the call's total, plus `coreJoining`, plus the effective-balance rises of the next core's members.
+  `coreTotal_le_coreJoining_add_rises` is the same bound for a counting state that reads the call's next set as its current set.
+  `sum_nextCore_le_upcoming` moves the rises to the positions active in the next epoch.
+  PQ-FORK "OPEN: `QuorumDriftWithin` has no producer from PQ" records the step; `QuorumDriftWithin` still has no producer from PQ.
 
 ### Documentation
 
