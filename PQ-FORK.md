@@ -372,7 +372,7 @@ The upgrade copies `pending_consolidations` (fork.md:569).
 A pending source holds no registration (Queue's `QueueHolds`), so the merge neither moves it nor writes it, and `compute_validators` changes only its keys and epochs (fork.md:297–334): its balance, effective balance and slashed flag stay those of the Heze state, and no cap of the threshold pass applies to it.
 When the pass reaches the entry, an unslashed source whose withdrawable epoch is at most the next epoch moves `min(balance, effective balance)`, both read in the state of the pass, from the source to the target.
 Every statement assumes success (`ok`) where it calls the upgrade or the mature step, and reads its validator by lookup (`found`).
-The upgrade never reads a pending source, so `found` there is the well-shaped-index premise; the pass reads it, so there `ok` gives the lookup and `found` only names the record.
+In `upgradeToPq_carry`, `holds` gives the lookup (`QueueHolds.exiting`), so `found` only names the record; in `upgradeToPq_source_of_unregistered` it is the index premise, since the upgrade never reads that validator. In the mature step `ok` gives the lookup, and `found` only names the record.
 The run-level lift of `QueueHolds` is still open, so `upgradeToPq_carry` takes `holds : QueueHolds pre` as a named premise.
 All statements are new, so none changes an old one.
 
@@ -389,11 +389,15 @@ Fail-without checks on the minimal preset are in the description of the pull req
 Their expected values come from pyspec at d6491af02 (`upgrade_to_pq`, then `process_pending_consolidations`) on a state with a pending `0 → 1` whose source is unregistered, has `0x01` credentials and exits at `F = 4`.
 With balance 33 ETH and effective 32 ETH the target gains 32 ETH; with balance 31.9 ETH it gains 31.9 ETH; a slashed source gains it nothing; a source withdrawable at 9 stops the pass.
 Crediting the balance alone gives 33 ETH, crediting the effective balance alone 32 ETH, recapping the source at the upgrade to its balance in whole increments 31 ETH, and crediting a slashed or immature source 31.9 ETH.
+Testing maturity with `≥` in place of `>` credits nothing in the first two cases, where the withdrawable epoch 5 equals the next epoch; debiting the source's whole balance leaves it 0 ETH in the first case, where pyspec leaves 1 ETH.
+No case reaches the cap `F + delay` of the withdrawable epoch, which lies beyond every epoch used; Exit's `upgradeToPq_epochs_of_unregistered` covers that branch.
 The executable `upgradeToPq` and `processPendingConsolidations` give the pyspec values on all four states.
 
 No finding: every statement holds at the pin as written.
 Against the accepted baseline, the source's carried effective balance is the Electra rule that every consolidation already follows: a source whose balance fell below its effective balance moves only its balance, and one above it leaves the excess to the sweep.
 The upgrade only shortens an unslashed source's wait to at most `F + delay`, the rule that every unregistered validator gets (Exit); it does not change the amount.
+The funds go where Electra sends them: the credit to `T`, and any balance above the effective balance stays on `X` for the sweep.
+`upgradeToPq_pendingConsolidations` copies the queue as Deposits' `upgradeToPq_pendingQueues` (EthLib PR 54) does, each with its own proof; whichever lands second derives its copy from the other's theorem.
 
 ## The upgrade applies only finalized registrations
 
