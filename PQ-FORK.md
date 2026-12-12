@@ -1233,7 +1233,23 @@ The ledgers give `adm_B + 2·adm_A + 2·disp_B ≤ 5·(o + d·c) + 2·credits_A 
 The bridge turns the credits into `2·departed_A + 3·departed_B` at `pinPrice`, and the removals of `B` add `2·departed_B`.
 So `quorum_outside_lt_of_pin` closes with `pinCoreCharge` unchanged, `5·(o + d·c) + 7·(envelope + cohort)`.
 
-**The reserve formula is unchanged, by the integrator's ruling on [pq-orbit-swarm task 270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270) (form 1, no allowance term), and the balance premise now carries more.**
+**This change adds no allowance term, by the integrator's ruling on [pq-orbit-swarm task 270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270) (form 1), and the balance premise now carries more.**
+The reserve's `quorum` term changes from PQ with the L11 assembly ([pq-orbit-swarm task 165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)), which reads the quorum reserve's base reward at the curve's total:
+
+```text
+PinTerms.total (pinTerms config state ancestor finalizedState), from PQ
+old: quorum := quorumReserve config state ancestor, with base i := getBaseReward state (getTotalActiveBalance state) i
+new: quorum := quorumReserve config state ancestor, with base i := getBaseReward state (getBaseRewardTotal config state) i
+     every other term of the total is unchanged; before PQ nothing changes
+```
+
+From PQ the curve's total is all active stake, at least the attesting set's, so the new `quorum` is at most the old one.
+The budget of `PinBalanceDriftWithin` falls by exactly that difference, and the bridge does not change, since it reads effective balances only.
+On mainnet, at the inputs of [the reserve table](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), the pin budget falls by 0 ETH in the threshold and free-seat rows, by 1,829.691274880 ETH in the quiet row, by 1,889.576958080 ETH in the 512-compounding row and by 21,253.269000320 ETH in the row of 8,192 ETH orbits.
+At the separator's call state `L` below, read as the quiet registry with `X1…X8` at 64 ETH in eight free seats of the core (1,062,492 validators, 34,000,000 ETH of stake), the `quorum` term falls from 20,566.483402400 ETH (3,950 Gwei per increment, at the attesting set's 262,400 ETH) to 18,737.690994464 ETH (347 Gwei per increment), by 1,828.792407936 ETH.
+**Whether the bridge fits was not established before this change and is not established after it.**
+The bridge's admission contributions below do not depend on the base and stay 15,872, 31,744 and 47,616 ETH, while the budget they must fit in falls by the amounts above.
+No term of the signed inequality was shown to cover them before; the OPEN components below still decide it.
 `PinBalanceDriftWithin` holds only when the existing budget `pinTerms … .total` also absorbs the signed bridge, together with the endpoint repricing that the premise already carried.
 L11 must bound that combined signed inequality; no single term of it is a required budget.
 
@@ -1242,7 +1258,7 @@ On the call's branch `A`, at weight 2, its admission contribution before offsets
 If one continuation supplies both lists, as the separator's `pulled = last = L` does, the two add to 47,616 ETH before other terms.
 Neither figure nor their sum is a minimum allowance, and neither shows that the combined signed premise fails.
 Other bridge terms and the endpoint drift can offset them.
-These figures narrow what can discharge the open premise; they do not change the reserve.
+These figures narrow what can discharge the open premise; they do not change the reserve, whose only change is the `quorum` term above.
 
 **Discharge route, for L11 ([pq-orbit-swarm task 165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)).**
 The bridge has several components, and each needs its own bound.
@@ -3934,7 +3950,9 @@ The cap floor (671d9d0e1) would close it, since stored caps would then never be 
 
 `processPendingDeposits_total`, `processPendingBalances_total` and the `room` of `processPendingConsolidations_total` read the run cap law `capBoundAt` (r577, r579).
 They are unchanged before PQ (`capBoundAt_of_lt_pq`).
-At PQ a compounding effective balance up to 2048 ETH can exceed the stored cap (`CapCrossingControl`), so the old form had no premise to give.
+At spec b002504af a stored cap below 2048 ETH read as itself, so at PQ a compounding effective balance up to 2048 ETH could exceed it, and the old form had no premise to give.
+That is historical: `CapCrossingControl` showed it as written at c148015f9, where `caps_at_pq` read a 100 ETH stored cap as 100 ETH.
+At this pin a stored cap below 2048 ETH reads as 2048 ETH, which the ported control's `caps_at_pq` now shows, so that case no longer reproduces.
 The new overflow term `capBoundAt + balanceSum < 2^64` comes from `capBoundAt_le_capMaxAt`, `raiseRoom` and the supply bound below `2^63`.
 
 **Block-level cap readers (`RetiredValidator`, `ShapeBlock`) take `CapOrder` in place of the single order field; conclusions unchanged (r566, r580, r585).**
