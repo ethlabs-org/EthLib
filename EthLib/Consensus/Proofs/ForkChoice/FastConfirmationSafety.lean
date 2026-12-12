@@ -68,7 +68,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
     --
     -- The room covers a full deposit pass in each epoch through the one after the horizon.
     --
-    -- From Gloas the registry has no limit in its type, so no theorem derives it.
+    -- From Gloas the registry has no limit in its type, so the type alone does not imply it.
     (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
           (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
