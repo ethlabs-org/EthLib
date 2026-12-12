@@ -10,7 +10,7 @@ Not yet released.
 ### PQ pin allowance
 
 - **Statement change:** from PQ within depth 4, `pinReserve` reads `pinCallAllowance` (new: `max 1 (2 * pinDepth - 3)` quorum reserves of the call) in place of `PinTerms.total`, whose per-key terms are pre-PQ. `PinBalanceDriftWithin` reads the same allowance, and takes the clean-core premises that `quorum_outside_lt_of_pin` already has. Before PQ, and from PQ past depth 4, nothing changes. `pinTerms_total_le_pinReserve` becomes `pinTerms_total_le_pinReserve_of_lt_pq`; `pinReserve_of_pq` is new.
-- New in `FastConfirmation/PinBalanceDrift.lean`: `Step.pinEndReserve`, `Run.pinEndReserve`, `pinUplift`, the named premises `BridgeFits` (the fit of the ledger bridge in the call's allowance) and `PinBranchDriftWithin` (the branches' drift), and `pinBalanceDriftWithin_of_bridgeFits`, which derives `PinBalanceDriftWithin` from the two. PQ-FORK gives the reason, the finding on `pinTerms` at PQ and the mainnet slack.
+- New in `FastConfirmation/PinBalanceDrift.lean`: `Step.pinEndReserve`, `Run.pinEndReserve`, `pinUplift`, the named premises `BridgeFits` (the fit of the ledger bridge in the call's allowance) and `PinBranchDriftWithin` (the branches' drift), and `pinBalanceDriftWithin_of_bridgeFits`, which derives `PinBalanceDriftWithin` from the two. This is a conditional statement only: whether the allowance suffices is open (pq-orbit-swarm task 324). PQ-FORK gives the reason, the finding on `pinTerms` at PQ, two coefficient separators and the mainnet slack.
 
 ### PQ core entry credit
 

@@ -16,6 +16,8 @@ The drift that each branch makes is bounded at its own epoch ends instead.
 `pinUplift` is the price of the pin's cohort above its effective balance at the split.
 
 `BridgeFits` assumes that the ledger bridge and these branch amounts fit in the call's allowance.
+
+Both premises are definitions; whether the allowance suffices is open (pq-orbit-swarm task 324).
 -/
 
 @[expose] public section
@@ -113,7 +115,7 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         6 * pinUplift split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
-/-- An assumption on the run from PQ, the balance drift that run facts bound: the branches' drift.
+/-- An assumption on the run from PQ, the branches' drift; whether run facts give it is open.
 
 Take the calls and the branches of `BridgeFits`, without the ledgers.
 
