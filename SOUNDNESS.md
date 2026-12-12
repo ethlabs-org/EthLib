@@ -1080,10 +1080,14 @@ The inputs of small order are then the 32-byte strings whose low 255 bits, read 
 With bit 255 clear or set, that makes 14 strings.
 For each of `1` and the two u-coordinates of order 8, `u ^ 3 + 486662 u ^ 2 + u` is a square modulo `p`, so a point of the curve has it.
 `Z` becomes `0` after two doublings of the ladder for `1`, of order 4, and after three for each value of order 8.
-No theorem in the tree checks these values, so the theorem applies to them only through a caller's proof that `8 • P = 0`.
+`eight_smul_eq_zero_iff_uCoord_mem` (`Proofs/X25519/Torsion.lean`) proves that a point of the curve has order dividing 8 exactly when its u-coordinate is `0`, `1`, `orderEightU₁` or `orderEightU₂`, the two of order 8.
+`addOrderOf_eq_eight_of_uCoord_mem` proves that a point at either of those two has order exactly 8.
+The point at infinity reads as the u-coordinate `0`, as the point `(0, 0)` does.
 The same notes count `8 ℓ` points on the curve and 4 times a prime on its quadratic twist.
-With `A = 486662`, `p - 1` lies on the twist, since `A - 2 = 486660` is not a square modulo `p`; no theorem shows either.
-So the theorem on the curve cannot apply to `p - 1`; its form on a twist below can, given a proof that `8 • Q = 0`.
+With `A = 486662`, `p - 1` lies on the twist, since `A - 2 = 486660` is not a square modulo `p`.
+`not_isSquare_curveRhs_neg_one` proves that `u^3 + A u^2 + u` is not a square at `u = -1`, that is `p - 1`.
+`uCoord_ne_neg_one` proves that no point of the curve has the u-coordinate `-1`, and `exists_twistUCoord_eq_neg_one` that a point of the twist has it.
+So the theorem on the curve cannot apply to `-1`, and its form on a twist below does.
 
 X25519 accepts a u-coordinate on the quadratic twist of the curve, and the theorems below cover it.
 `twist` (`Proofs/MontgomeryCurve.lean`) is the curve `B v^2 = u^3 + A u^2 + u`, as a Weierstrass curve in `x = B u` and `y = B^2 v`.
@@ -1100,7 +1104,10 @@ The quadratic twist of Curve25519 is the case `B = 2` (`curve25519Twist`, `Proof
 X25519 returns the encoded u-coordinate of `[k] P`, for the clamped scalar `k` and a point `P` of the curve or of the twist whose u-coordinate is the decoded input.
 The point is on the curve when `u^3 + A u^2 + u` is a square at the decoded input `u`, and on the twist when it is not; the theorem does not compute the point.
 `x25519_eq_encodeUCoordinate_zero_of_eight_smul_eq_zero_twist` (`Proofs/X25519/SmallOrder.lean`) gives the all-zero output for a point of such a curve whose order divides 8, for every key and each `B` other than `0`.
-No theorem shows that `p - 1` is the u-coordinate of such a point of the twist, so that theorem applies to it only through a caller's proof that `8 • Q = 0`.
+`eight_smul_eq_zero_iff_twistUCoord_mem` (`Proofs/X25519/Torsion.lean`) proves that a point of the quadratic twist has order dividing 8 exactly when its u-coordinate is `0` or `-1`.
+`four_smul_eq_zero_of_eight_smul_eq_zero_twist` proves that such a point has order dividing 4, so the twist has no point of order 8.
+`x25519_eq_encodeUCoordinate_zero_of_mem` joins the forms on the curve and on the twist: X25519 returns 32 zero bytes for every key on every input that decodes to `0`, `1`, `-1`, `orderEightU₁` or `orderEightU₂`.
+The decoding masks bit 255 and reduces modulo `p`, so this covers the 14 inputs of small order above.
 No theorem counts the points of the curve or of the twist.
 No theorem shows that an all-zero output comes only from an input of small order.
 No theorem assumes or bounds the hardness of the Diffie-Hellman problem on the curve.
@@ -1493,12 +1500,28 @@ By §5, the initiator sends with the first and the responder with the second.
 `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` compose these with the chaining-key theorems above.
 After message 3, each peer's transport succeeds, and its keys are the HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
 In them the remote ephemeral key `re` is the first 32 bytes of message 2 for the initiator, and of message 1 for the responder.
-The remote static key `rs` is the one that the final state stores, and no theorem ties it to the ciphertext that carried it.
+The remote static key `rs` is the one that the final state stores.
 For two honest peers, `handshake_complete` gives it as the other peer's static public key.
+`remoteStatic_writeMessage_readMessage` and `remoteStatic_readMessage_writeMessage_readMessage` (`Networking/Proofs/Noise/Handshake.lean`) tie it to the ciphertext that carried it.
+They hold from any prologue, after these local calls succeed: the initiator's write and read, or the responder's read, write and read.
+For the initiator, `rs` is the ChaCha20-Poly1305 decryption of bytes 32 to 80 of message 2, under the cipher key of `ee` at nonce 0.
+For the responder, `rs` is the decryption of the first 48 bytes of message 3, under the cipher key of `es` at nonce 1.
+Nonce 0 of that key encrypted the payload of message 2.
+The associated data is the handshake hash, which `MixHash` of §5.2 builds from the protocol name, the prologue and the parts of the messages before the token.
+For the initiator, those parts are the first 32 bytes of message 1, the rest of message 1, and the first 32 bytes of message 2.
+For the responder, they are the two parts of message 1, then bytes 0 to 32, 32 to 80 and the rest of message 2.
 Each theorem takes the other peer's messages as any bytes that reading accepts, so its key equation holds whoever sent them.
 It states the keys, not their secrecy.
-No theorem lifts these keys to `libp2p_complete`.
-Only the libp2p read verifies an identity, and completion checks that the stored remote has the remote static key of the handshake.
+`libp2p_transport_initiator` and `libp2p_transport_responder` (`Networking/Proofs/Noise/Libp2pHandshake.lean`) lift these keys to the libp2p suite, with no premise on the other peer.
+They hold from the empty prologue, after these local calls succeed: the initiator's write, read and write, or the responder's read, write and read.
+Each takes the other peer's messages as any bytes that the reads accept.
+Then `complete` returns the remote that the read of message 2 or 3 stored, with the transport ciphers above.
+The `rs` in those ciphers is the static key of that remote, which is the decryption above.
+The public key encoded from the returned identity key decodes back to it.
+The returned signature verifies under it over the `noise-libp2p-static-key:` prefix followed by the decrypted static key.
+No theorem here states a signing event or the identity of the peer that sent the messages.
+These are functional statements: they say nothing of secrecy, and nothing of the unforgeability of ChaCha20-Poly1305.
+Only the libp2p read verifies the supplied signature, and completion checks that the stored remote has the remote static key of the handshake.
 The raw transport split of an XX state checks neither.
 The Python tests compare the raw XX handshake with a published test vector.
 No published vector covers the libp2p payload, so its tests check the keys and signatures with independent code.

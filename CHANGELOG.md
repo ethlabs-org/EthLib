@@ -18,6 +18,23 @@ Not yet released.
   Its room of the validators stays a premise.
   `processUpgrades_builders_size` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) is now public.
 
+- In Lean, the points of order dividing 8 of Curve25519 and of its twist are characterized by their u-coordinates, and X25519 returns 32 zero bytes on each ([#6170](https://github.com/ethereum/EthLib/pull/6170), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `orderEightU₁` and `orderEightU₂` (new definitions, `Cryptography/Proofs/X25519/Torsion.lean`) are the two u-coordinates of order 8 of the curve, whose encodings start with the bytes `e0 eb 7a 7c` and `5f 9c 95 bc`.
+  `eight_smul_eq_zero_iff_uCoord_mem` (new, same file) shows that a point of the curve has order dividing 8 exactly when its u-coordinate is `0`, `1`, `orderEightU₁` or `orderEightU₂`.
+  `addOrderOf_eq_eight_of_uCoord_mem` shows that a point of the curve at `orderEightU₁` or `orderEightU₂` has order exactly 8.
+  `eight_smul_eq_zero_iff_twistUCoord_mem` shows that a point of the twist has order dividing 8 exactly when its u-coordinate is `0` or `-1`, that is `p - 1`.
+  `four_smul_eq_zero_of_eight_smul_eq_zero_twist` shows that such a point of the twist has order dividing 4, so the twist has no point of order 8.
+  The point at infinity reads as the u-coordinate `0`, as the point `(0, 0)` does.
+  `not_isSquare_curveRhs_neg_one` shows that `u^3 + A u^2 + u` is not a square at `u = -1`, where it is `A - 2 = 486660`.
+  `uCoord_ne_neg_one` shows that no point of the curve has the u-coordinate `-1`, and `exists_twistUCoord_eq_neg_one` that a point of the twist has it.
+  `x25519_eq_encodeUCoordinate_zero_of_mem` shows that X25519 returns 32 zero bytes for every key on every input that decodes to one of these five values, where the decoding masks bit 255 and reduces modulo `p`.
+  `uCoord_two_nsmul` and `twistUCoord_two_nsmul` (new, `Cryptography/Proofs/MontgomeryCurve.lean`) give the u-coordinate of a double on a Montgomery curve over a field where `4 ≠ 0`, and on its twist by `B ≠ 0`.
+  `two_nsmul_eq_zero_iff_uCoord_eq_zero` and `two_nsmul_eq_zero_iff_twistUCoord_eq_zero` show, under the same conditions and when `u^2 + A u + 1` has no root in the field, that a point doubles to the point at infinity exactly when its own u-coordinate is `0`.
+  `twistRepresents_twistUCoord` and `TwistRepresents.eq_zero_iff` (new, same file) give, for any `B ≠ 0`, the ladder pair `(u : 1)` of a point other than infinity, and show that a pair has `Z = 0` exactly at infinity.
+  The initial state of the ladder in `Cryptography/Proofs/X25519/Ladder.lean` now reads the first of the two.
+  `not_isSquare_of_eq_two_mul_mul_self` (new, `Cryptography/Proofs/X25519/Twist.lean`) shows that a value `2 s^2` with `s ≠ 0` is not a square modulo `p`, and `zmod_four_ne_zero` (new, `Cryptography/Proofs/X25519/Field.lean`) that `4` is not zero modulo `p`.
+  No existing statement changes.
+
 - In Lean, the receipts that the eth protocol completes for a block are bound to the receipts that the block executes.
   `Execution/Proofs/Network/ReceiptBinding.lean` (new): `map_toConsensus_of_stateTransitionWith` gives the wire form of each receipt of a block that passes its transition.
   `receiveReceiptsPart_of_stateTransitionWith` completes those forms against the receipts root of the header from eth/69: whole before eth/70, and from eth/70 as a last part that continues what the node holds.
@@ -57,6 +74,17 @@ Not yet released.
   `PaymentChain.nodup` then holds across the upgrade, and `paymentChain_of_chainSteps` and `chainSteps_paysQuorum` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) hold for chains that cross it.
   `buildersGrowAcross_of_chainSteps` (new, `Consensus/Proofs/Transition/PaymentFactsRun.lean`) shows that a chain from Gloas never shrinks the registry of builders, across forks.
 
+- In Lean, `remoteStatic_writeMessage_readMessage` and `remoteStatic_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) tie each Noise XX peer's remote static key to the ciphertext that carried it ([#6162](https://github.com/ethereum/EthLib/pull/6162), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It is the ChaCha20-Poly1305 decryption of the token `s`, under the cipher key of `ee` (initiator) or `es` (responder), with the handshake hash of the earlier message parts as associated data.
+  Both hold from any prologue, after the peer's own local calls succeed: the initiator's write and read, or the responder's read, write and read.
+  `remoteStatic_readMessage_of_step_eq_one`, `remoteStatic_readMessage_of_step_eq_two`, `symmetric_writeMessage_of_step_eq_zero`, `symmetric_readMessage_of_step_eq_zero` and `cipher_hash_writeMessage_of_step_eq_one` (new, same file) state the symmetric state after message 1, the hash and the key of `es` at nonce 1 after message 2, and the token `s` of messages 2 and 3.
+  `decrypt_of_decryptWithAd_eq_ok`, `decrypt_of_decryptAndHash_eq_ok`, `mixHash_of_decryptAndHash_eq_ok_of_key_eq_none`, `mixHash_of_encryptAndHash_eq_ok_of_key_eq_none` and `mixHash_of_encryptAndHash_eq_ok_of_key_eq_some` (new, `Networking/Proofs/Noise.lean`) read back a successful encryption or decryption.
+  `readBytes_extract`, `bytesOfVector_readBytes` and `bytesOfVector_of_exactBytes_eq_ok` (new, `Base/Proofs/Bytes.lean`) read bytes back from a slice of a buffer, and from a buffer that reads as a fixed-size object.
+  `libp2p_transport_initiator` and `libp2p_transport_responder` (new, `Networking/Proofs/Noise/Libp2pHandshake.lean`) lift the transport keys to the libp2p suite, with no premise on the other peer, after the peer's own three calls succeed from the empty prologue.
+  Completion returns the remote that the read of message 2 or 3 stored, whose static key is that decryption, with the transport ciphers of the key schedule.
+  The public key encoded from the returned identity key decodes back to it, and the returned signature verifies under it over the `noise-libp2p-static-key:` prefix followed by the decrypted static key.
+  These state no secrecy and no unforgeability of the cipher.
+  No existing statement changes.
 - In Lean, `OptimisticStore.Interleaved` (new, `Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) steps the optimistic store and the fork choice store of a node from Gloas, through imports of a new block into both stores, optimistic imports of a payload, new heads of the optimistic store, valid payloads, invalid payloads, and steps to any fork choice store with the same blocks and states, such as the store after a tick, an attestation or an envelope ([#6151](https://github.com/ethereum/EthLib/pull/6151), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Its import of a block into the optimistic store is a choice of EthLib, which the optimistic sync guide does not give.
   Its optimistic import of a payload adds the root of the block, where the guide tracks the hash of the payload.
