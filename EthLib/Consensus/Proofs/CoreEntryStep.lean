@@ -38,9 +38,13 @@ theorem coreTotal_le_coreJoining_add_rises (pq : .pq ≤ fork)
         (balanceAt state v.toNat - balanceAt pulled v.toNat) := by
   -- The counting total sums the same core as the call's next total, which the call's state reads.
   --
-  -- `coreJoining` already counts each entrant of that core at its effective balance.
+  -- `coreJoining` is the positive net change of the two totals at the call's prices.
   --
-  -- So the step needs no bound on the entry budget of the core update.
+  -- It is not the gross stake admitted: 64 ETH in place of 32 ETH adds 32 ETH, not 64 ETH.
+  --
+  -- The bound needs only that net change, so no bound on the entry budget of the core update.
+  --
+  -- The leak and the opening carry decide only which core the update stores, not this bound.
   have countedOk : getTotalBalance state set.core.data.toList = .ok total := by
     unfold getTotalCoreBalance at totalOk
     rw [counted] at totalOk

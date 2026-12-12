@@ -745,14 +745,17 @@ A caller may pass `⌈C / K⌉` for that orbit's members and 0 for everyone else
 For each voter `i` of core(E) it shows `max 1 (scale i) ≤ orbitScaleAt pulled i`, from the reads of the previous, current and next sets at the call's state.
 A larger factor only enlarges the fall (`fall_mono`, private), so the inequality suffices; the raw `scale i` is 0 off the orbit, where `orbitScaleAt` is 1.
 
-**The core-entry step is proved** (leaf L11d, [pq-orbit-swarm#303](https://github.com/ethlabs-org/pq-orbit-swarm/issues/303); cross-family review pending).
+**L11(d): the core-entry step is proved** ([pq-orbit-swarm#303](https://github.com/ethlabs-org/pq-orbit-swarm/issues/303)).
 `Run.coreTotal_le_coreJoining_add_rises` (`Consensus/Proofs/CoreEntryStep.lean`) takes the call's state `pulled` and a counting state of the next epoch, both reached by runs from one state of the call's epoch, which genesis reaches.
 It gives `total ≤ pulledTotal + coreJoining pulled + ∑ v ∈ coreSetAt pulled pq (E + 1), (balanceAt state v - balanceAt pulled v)`.
 Both states read the next core that the shared state holds (`Run.sharedNextCore_eq`).
 With effective balances within the PQ cap and `ATTESTING_SET_LIMIT · MAX_EFFECTIVE_BALANCE_PQ < 2^64`, the call's state reads the next core's total, which `coreJoining` reads.
-`coreJoining` is the net change of the two core totals at the call's state, and the reserve charges it as it is.
-So the step reads no entry budget (`updateCore_budget`, `admitEntrants_budget`) and no carry over a window.
-`sum_nextCore_le_upcoming` bounds the rises of the next core by the rises of the positions active in the next epoch, the sum that `effectiveRise_le` bounds.
+`coreJoining` is the positive net change of the two core totals at the call's prices, not the gross stake admitted: an entrant of 64 ETH in place of a 32 ETH member adds 32 ETH to it, not 64 ETH.
+The bound needs only that net change, so it reads no entry budget (`updateCore_budget`, `admitEntrants_budget`) and no carry over a window.
+The leak and the opening carry decide which core the update stores; the bound reads the core already stored at the call's state.
+`sum_nextCore_le_upcoming` bounds the rises of the next core by the rises of the positions active in the next epoch.
+That sum is the target of L11(a)'s PQ form, `effectiveRise_le_pq`, above, with every position in `keys`; `effectiveRise_le` itself still requires `R.fork < .pq`.
+This step proves neither the base-reward bridge nor the orbit-scale bridge; the producer's assembly closes both, as the paragraphs above say.
 The statements are new, and no earlier statement changes.
 
 The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
