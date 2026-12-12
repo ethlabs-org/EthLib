@@ -29,6 +29,9 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "Pending deposits name the upgraded key, and applying one on the upgraded state credits the source" lists them.
 - In Lean, `MassConsolidation` gains the BuilderInputs leaf: a successful fold of builder deposit requests, at Heze or PQ, keeps the validator balances and pending deposits, and raises `builderBalanceSum` by exactly the amounts of the requests that `builderDepositAccepted` accepts on their own intermediate states.
   All its statements are new; `PQ-FORK.md` "A fold of builder deposits credits exactly the accepted amounts" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the CursorSlots leaf: from a Gloas-or-later state, a successful `advanceSlotAcross` keeps `nextWithdrawalIndex` and the data of `payloadExpectedWithdrawals`.
+  This holds within an epoch, across the epoch transition and across the upgrades to Heze and PQ; the state after the slot is from Gloas too, and runs of slots keep both fields as well.
+  All its statements are new; `PQ-FORK.md` "Slots keep the withdrawal cursor" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the BuilderQueue leaf: a successful upgrade keeps a registered builder's pending payment, clears an unregistered builder's one, and appends its withdrawal exactly when its weight is at least the quorum, after the unchanged old queue, once per position and in position order.
   All its statements are new; `PQ-FORK.md` "Each pending builder payment is kept, cleared, or cleared and appended once" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
