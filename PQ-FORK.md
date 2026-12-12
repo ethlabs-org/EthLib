@@ -1058,20 +1058,27 @@ The ledgers give `adm_B + 2·adm_A + 2·disp_B ≤ 5·(o + d·c) + 2·credits_A 
 The bridge turns the credits into `2·departed_A + 3·departed_B` at `pinPrice`, and the removals of `B` add `2·departed_B`.
 So `quorum_outside_lt_of_pin` closes with `pinCoreCharge` unchanged, `5·(o + d·c) + 7·(envelope + cohort)`.
 
-**The reserve formula is unchanged, by the integrator's ruling on #270 (form 1, no allowance term), and the balance premise now carries more.**
-`PinBalanceDriftWithin` holds only when the existing budget `pinTerms … .total` also absorbs the net repricing of the admitted and displaced members between `S` and their updates.
-Within the window a large repricing comes only from the mature backlog of partial withdrawals that `S` inherits; the rest is other debits and rounding.
-No churn bound caps it, because a request made after `S` cannot mature by `d = 4` (route 2 below).
-On mainnet at `d = 4` the conditional separator below needs 15,872 ETH of bridge on the counted branch (16,384 ETH at `pinPrice`, 512 ETH at update inputs).
-On the call's branch, at weight 2, it needs 31,744 ETH.
-So on such a continuation the premise is false unless its budget covers this.
-That narrows what can discharge the open premise; it does not change the reserve.
+**The reserve formula is unchanged, by the integrator's ruling on [pq-orbit-swarm task 270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270) (form 1, no allowance term), and the balance premise now carries more.**
+`PinBalanceDriftWithin` holds only when the existing budget `pinTerms … .total` also absorbs the signed bridge, together with the endpoint repricing that the premise already carried.
+L11 must bound that combined signed inequality; no single term of it is a required budget.
 
-**Discharge route, for L11 ([#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)).**
-The producer of the balance premise must bound the bridge by a state read at `fin`.
-That read is the sum, over the relevant indices, of the pending partial-withdrawal amounts that fall due in the window, plus the other debits and rounding.
-It plays the role that the cohort charge, read at `P`, plays for departures.
-If the read cannot be folded into the existing budget, the fallback is an allowance term equal to it, in both the balance budget and the reserve, with its mainnet number.
+On mainnet at `d = 4` the conditional separator below gives the bridge an admission contribution before offsets of 15,872 ETH on the counted branch `B` (16,384 ETH at `pinPrice`, 512 ETH at update inputs).
+On the call's branch `A`, at weight 2, its admission contribution before offsets is 31,744 ETH.
+If one continuation supplies both lists, as the separator's `pulled = last = L` does, the two add to 47,616 ETH before other terms.
+Neither figure nor their sum is a minimum allowance, and neither shows that the combined signed premise fails.
+Other bridge terms and the endpoint drift can offset them.
+These figures narrow what can discharge the open premise; they do not change the reserve.
+
+**Discharge route, for L11 ([pq-orbit-swarm task 165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)).**
+The bridge has several components, and each needs its own bound.
+- **Partial payments.** A request made after `S` cannot mature by `d = 4` (route 2 below), so in the window the payments come from the queue that `S` inherits.
+  A state read at `fin` bounds this component: the sum, over the relevant indices, of the pending partial-withdrawal amounts that fall due in the window.
+  It plays the role that the cohort charge, read at `P`, plays for departures.
+- **OPEN: cohort cap uplift.** `pinPrice` is `max(cap_P, EB_S)` on the cohort, so an admitted or displaced cohort member is priced above its effective balance at `S`.
+- **OPEN: other effective-balance changes** between `S` and each update: rewards, penalties, slashings, deposits, consolidations and rounding.
+- **OPEN: repricing of the native credits.** The credits are at update-input prices and the removals at `pinPrice`; their difference has no bound yet.
+
+If these bounds cannot be folded into the existing budget, the fallback is an allowance term equal to them, in both the balance budget and the reserve, with its mainnet number.
 That needs a later ruling; `pinLedgerBridge` is the one place to subtract it.
 
 #### The conditional separator of the old law
@@ -1101,6 +1108,7 @@ Route 1 keeps every balance fall, partial withdrawals included, in one place, th
 #### OPEN
 
 - `PinBalanceDriftWithin` with the bridge has no producer; it is L11's.
+  Only the partial-payment component of the bridge has a proposed bound (the read at `fin`); the cohort cap uplift, the other effective-balance changes and the repricing of the native credits have none.
 - `PinExitEnvelopeLaw` is unchanged, and `pinExitEnvelopeLaw_of_run` proves it; in the trace every `Xi` keeps exit epoch `FAR_FUTURE`, so none is `PinDeparted`.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
