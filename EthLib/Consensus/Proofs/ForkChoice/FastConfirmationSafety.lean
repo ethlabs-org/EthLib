@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 
 /-!
@@ -265,10 +266,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
+    --
+    -- From PQ that stake also bounds each weight of the weak-head test.
     (stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -291,10 +292,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- It is asked only for a parent at or after the slot of the anchor block.
     (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
-    -- An assumption on the run: each caller's window of an epoch reads.
-    --
-    -- That window also covers the active validators of the epoch.
-    (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- An assumption on the run: each honest store reads the voters of its justified state.
     --
     -- It also reads their total.
@@ -373,8 +370,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     .of_run_of_pq anchored initial genesis pre pq caps stakeFits
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
-      (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
-      (fun _ => windowsRead) callerWindows (fun _ => voterTotals) (fun _ => counts)
+      (fun _ => room) (fun _ => weights) (fun _ => .of_stakeCeiling pq ceiling)
+      (fun _ => ringWindow)
+      (fun _ => windowsRead)
+      -- From PQ each caller's window of an epoch reads, by its block of the epoch.
+      (e.callerEpochWindowsRead_of_run pq ringWindow fit (by omega) slots pre genesis anchored
+        anchorSlot initial absent bounded room)
+      (fun _ => voterTotals) (fun _ => counts)
       admitted half long maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
@@ -465,8 +467,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : Config.mainnet.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -489,10 +489,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- It is asked only for a parent at or after the slot of the anchor block.
     (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
-    -- An assumption on the run: each caller's window of an epoch reads.
-    --
-    -- That window also covers the active validators of the epoch.
-    (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- An assumption on the run: each honest store reads the voters of its justified state.
     --
     -- It also reads their total.
@@ -546,9 +542,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
-    checkpointStakeFits_mainnet supply
-    scoreFits enough terminal ledger exits balance byzantine included windowsRead callerWindows
-    voterTotals
+    checkpointStakeFits_mainnet
+    scoreFits enough terminal ledger exits balance byzantine included windowsRead voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
@@ -624,8 +619,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -648,10 +641,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- It is asked only for a parent at or after the slot of the anchor block.
     (windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
-    -- An assumption on the run: each caller's window of an epoch reads.
-    --
-    -- That window also covers the active validators of the epoch.
-    (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- An assumption on the run: each honest store reads the voters of its justified state.
     --
     -- It also reads their total.
@@ -705,9 +694,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
-    checkpointStakeFits_minimal supply
-    scoreFits enough terminal ledger exits balance byzantine included windowsRead callerWindows
-    voterTotals
+    checkpointStakeFits_minimal
+    scoreFits enough terminal ledger exits balance byzantine included windowsRead voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
