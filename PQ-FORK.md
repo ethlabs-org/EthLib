@@ -7,6 +7,50 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## An attestation's XMSS signatures are a list (pq-orbit f66bfa8c9)
+
+**Status: same-family (Claude) reading done at `593cc3cff`, changes taken; cross-family review pending.**
+`XMSSSignatures` (`Consensus/Containers/Attestation.lean`) was `SszList UInt8 (V·C·1894)`, the signatures concatenated, where V·C is `MAX_VALIDATORS_PER_COMMITTEE · MAX_COMMITTEES_PER_SLOT`.
+It is now `LimitedProgressiveList XMSSSignature (V·C)`, as `pq-orbit` [f66bfa8c9](https://github.com/ethlabs-org/consensus-specs/commit/f66bfa8c918d4c07161b2ca9a254647a3e400092) declares `ProgressiveList[XMSSSignature]` with that limit (`beacon-chain.md`, `XMSSSignatures`).
+The bytes are the same, so a block or a slashing of the previous form encodes the same.
+A length that is not a whole number of signatures no longer decodes.
+The roots of `Attestation`, `IndexedAttestation` and `AttesterSlashing` change, and so do the roots of the block body and the block.
+The vendored `ssz_static` cases at f66bfa8c9 (`tests/consensus/pq`, family `pq-ssz-static`) agree; with the previous type all three disagree.
+The three slashing-limit block cases of `minimal/pq/sanity/blocks` (family `pq-slashing-blocks`) were first generated at `55b1cd6c3`, with the previous type, and are now generated at f66bfa8c9.
+Their bodies keep their bytes, and each block's `state_root` changes.
+At f66bfa8c9, `attester_slashings_of_one_validator_at_count_limit` agrees, and EthLib with the previous type (ring `fba25e683`) disagrees on its post-state.
+The two invalid cases fail on the slashing-signature count before the state root is read, so they agree with either type.
+The generator's cases, among them the block attestation cases, have the same bytes at f66bfa8c9 and at its parent `585ec6e07`.
+
+`XMSS_SIGNATURE_SIZE` (`Consensus/Containers/Misc.lean`) is 1,894, and a signature is that many bytes, as `pq-orbit` declares at f66bfa8c9 and at `21ca930a0`.
+The test signatures come from `py-lean-pq` 0.23.0b3, the version that both commits lock.
+
+The spec sites read the list:
+
+- `isValidIndexedAttestation` (`Consensus/Transition/Block.lean`) asks for as many signatures as indices and checks signature `i` against index `i`, as `is_valid_indexed_attestation` zips them.
+  `xmssSignatureByte_lt`, the bound of the byte slices, is removed.
+- `indexedAttestationStructure` (`Consensus/Gossip/Operations.lean`) rejects a signature count other than the index count, with the reason "has the wrong number of signatures" (`p2p-interface.md`, `validate_attester_slashing_gossip`).
+- `computeBlockAttestations` (`Consensus/HonestProposer.lean`) lists the signatures of a group in the order of their attesters, as `compute_attestation_from_group` (`validator.md`) does, within V·C signatures.
+
+Each statement below states the same fact at the new type, and each is re-proved.
+No premise is added.
+
+| Declaration | Old → new |
+| --- | --- |
+| `AttestationCheck.xmssVerified`, `xmssVoteCalls` (`Proofs/DirectSafety/Signatures.lean`) | byte `i·1894 + j` of the signature is byte `j` of the checked signature → element `i` is the checked signature |
+| `SignsAttestationAt` (`Proofs/Transition/AttesterSlashingAccepted.lean`) | 1894 bytes that verify → a list of one signature that verifies |
+| `isValidIndexedAttestation_xmss_size` (`Proofs/Transition/Block.lean`) | byte size `n·1894` → `n` signatures |
+| `structure_of_valid`, `indexedAttestationStructure_eq_accept_iff` (`Proofs/Gossip/Operations.lean`) | the same |
+| `indexedAttestationStructure_empty`, `indexedAttestationStructure_unsorted`, `indexedAttestationStructure_length` (`Proofs/Gossip/AttesterSlashingFailures.lean`) | `_empty`: premise byte size `≠ 0` → signature count `≠ 0`; `_unsorted`, `_length`: premise byte size `≠ n·1894` → signature count `≠ n`; `_length` names the new reason |
+| `CollectedGroup`, `emitGroup_ok` (`Proofs/HonestBlockAttestations.lean`) | the signatures of the sorted members, flattened to bytes → listed |
+| `emitGroup` (`Proofs/HonestBlockAttestations.lean`) | follows `computeBlockAttestations` |
+| `singleXmssSignature` (`Proofs/DirectSafety/Includable.lean`) | one signature's bytes → a list of that one signature; its type does not change |
+
+`foldl_signatures`, `size_foldl_signatures`, `getElem_flatMap_signatures` and `length_flatMap_signatures` (`Proofs/HonestBlockAttestations.lean`) described the byte layout and had no other reader; they are removed.
+The spec pin of this file does not move.
+f66bfa8c9 also holds `55b1cd6c3` and `585ec6e07`, which the ring ports in their own entries.
+The later commits of `pq-orbit` up to `21ca930a0` change only the tags and comments of these sites.
+
 ## Separate limits for attester slashings
 
 The port of [pq-orbit-swarm#207](https://github.com/ethlabs-org/pq-orbit-swarm/issues/207) follows consensus-specs `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`.

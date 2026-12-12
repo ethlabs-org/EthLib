@@ -35,7 +35,7 @@ The domain is the attester domain at the target epoch of the data.
 
 Before PQ it is one BLS signature by the key `key`.
 
-From PQ it is one XMSS signature of `XMSS_SIGNATURE_SIZE` bytes and nothing else.
+From PQ it is a list of one XMSS signature and nothing else.
 
 Its key is the one that the state registers for `index`. -/
 def SignsAttestationAt (config : Config) (checks : SignatureChecks)
@@ -45,11 +45,9 @@ def SignsAttestationAt (config : Config) (checks : SignatureChecks)
     getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain ∧
       computeSigningRoot data domain = .ok root ∧
       if pq : .pq ≤ fork then
-        ∃ size : (signature.xmss pq).data.size = XMSS_SIGNATURE_SIZE.toNat,
+        ∃ xmss : XMSSSignature, (signature.xmss pq).data = #[xmss] ∧
           checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index)
-            (pqSigningMessage root)
-            (Vector.ofFn fun j => (signature.xmss pq).data[j.val]'
-              (Nat.lt_of_lt_of_eq j.isLt size.symm)) = true
+            (pqSigningMessage root) xmss = true
       else
         checks.fastAggregateVerify #[key] (packBytes root)
           (signature.bls (Nat.lt_of_not_le pq)) = true
@@ -79,17 +77,14 @@ private theorem isValidIndexedAttestation_single {config : Config} {checks : Sig
   simp only [isValidIndexedAttestation, single]
   rw [ite_eq_right passes]
   by_cases pq : .pq ≤ fork
-  · -- From PQ: one signature of `XMSS_SIGNATURE_SIZE` bytes, for the one index, verifies.
+  · -- From PQ: the list of one signature, for the one index, verifies.
     simp only [pq, ↓reduceDIte] at verifies
-    obtain ⟨size, verifies⟩ := verifies
+    obtain ⟨xmss, listed, verifies⟩ := verifies
     have length : attestation.attestingIndices.data.size = 1 := by
       simpa using congrArg List.length single
-    simp [pq, size, domained, rooted, liftAccessor, liftSsz, Except.mapError, bind, Except.bind,
-      pure, Except.pure, List.finRange]
-    -- The one position is the first, so the signature is the whole of the bytes.
-    intro position
-    have first : position.val = 0 := by have := position.isLt; omega
-    simpa only [first, Nat.zero_mul, Nat.zero_add] using verifies
+    simp [pq, listed, length, domained, rooted, liftAccessor, liftSsz, Except.mapError, bind,
+      Except.bind, pure, Except.pure, List.finRange]
+    exact verifies
   · -- Before PQ: the key of the one index, the domain and the signing root read as needed.
     simp only [pq, ↓reduceDIte] at verifies
     simp [pq, Array.mapM_eq_mapM_toList, found, domained, rooted, verifies, liftAccessor, liftSsz,

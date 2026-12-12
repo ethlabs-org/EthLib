@@ -1,22 +1,24 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-reftests` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
 
 ## The cases
 
-`minimal/pq/sanity/blocks/pyspec_tests/` holds three slashing-limit cases generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`.
+`minimal/pq/sanity/blocks/pyspec_tests/` holds three slashing-limit cases, first generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495` and now generated at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, the signature lists pin.
 The family `pq-slashing-blocks` runs their signed blocks through the full state transition, with signatures accepted as their `bls_setting: 2` requires.
 `attester_slashings_of_one_validator_at_count_limit` carries 32 slashings and 64 signatures and checks the exact post-state.
 `invalid_attester_slashing_signatures_over_limit` carries 32 slashings and 66 signatures, below the total limit of 128, and must fail with the 66-over-64 operations error.
 `invalid_attester_slashing_signatures_one_over_limit` carries 65 signatures and must fail with `tooManyOperations 65 64`.
 The block gossip checks require `too many signatures` for 65 and 66 signatures, and a different outcome or reason for 64.
 The tests come from `test/pq/sanity/test_blocks.py`, generated with the reference-test command below and those three case names.
-For the one-over case, apply only that test file's diff from `60cdd0746c5dbd74445d844ad7cb7a36bfa29e7e` to the generation pin before running it.
-Do not generate at the later commit: its signature-list representation changes block roots.
+For the one-over case, apply only that test file's diff from `60cdd0746c5dbd74445d844ad7cb7a36bfa29e7e` to `f66bfa8c9` before running it.
+At `f66bfa8c9` the XMSS signatures of an attestation are a list, so the root of a block body that holds attester slashings changes.
+The bodies keep their bytes; each block's `state_root` changes, and so does the post-state of `attester_slashings_of_one_validator_at_count_limit`, through its latest block header.
+The same command at the parent `585ec6e07`, where the signatures are one byte list, writes the bytes first generated at `55b1cd6c3`.
 
 The same family builds slashing-topic inputs in Lean with index-list lengths 32 + 32, 33 + 32 and 1 + 64.
 It calls `validateAttesterSlashing` and compares the reason `too many attester slashing signatures`: absent at 64, present at 65.
@@ -101,6 +103,21 @@ Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the sig
   The case signed at leaf 32,767 (`high_leaf`) gives `true`, and the case signed with the key of validator 1 gives `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
 
+`minimal/pq/ssz_static/<container>/signature_list/` pins the roots of attestations whose signature is a list of XMSS signatures, from `pq-orbit` `f66bfa8c918d4c07161b2ca9a254647a3e400092`.
+That commit makes `XMSSSignatures` a `ProgressiveList[XMSSSignature]` in place of a `ByteList`.
+The bytes stay the signatures concatenated, and the roots change.
+Each case holds the value in plain SSZ as `serialized.ssz` and its root in `roots.yaml`, as the `ssz_static` format of consensus-specs does.
+The case agrees when the bytes decode to a value with that root and encode again to the same bytes.
+
+- `Attestation/signature_list/one_committee_signed` and `IndexedAttestation/signature_list/one_committee_signed`: an attestation of one committee at slot 1, signed by its four members with the test keys, and its indexed form.
+- `AttesterSlashing/signature_list/double_vote_signed`: a double vote, with both indexed attestations signed.
+
+The test that writes them also asserts that the bytes are the signatures concatenated, that each indexed attestation is valid, and that the root of the signatures differs from the root of the same bytes as the `ByteList` that `585ec6e07` declares.
+They come from `test_pq_signature_list_vectors.py`, with the generator command below run at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, adding `-k signature_list`.
+Apart from the three slashing-limit block cases, no case here changes at that commit.
+The generator's cases, the block attestation cases among them, and the 28 reference cases that run there have the same bytes at `f66bfa8c9` and at its parent `585ec6e07`, since none of their states holds the root of an attestation.
+The fork cases come from `895561cf3`, which already has the list.
+
 `minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
 Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.ssz_snappy`; `config.yaml` gives the configuration of the test.
@@ -154,7 +171,7 @@ Every expected result is what the executable specification returned or raised.
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315` by default; a suite that names another pin below uses that pin.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases and the block attestation cases.
+Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases, the block attestation cases and the signature list roots.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -191,6 +208,7 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 ```
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
+At the generation commit, add `-k 'not signature_list'`: `test_pq_signature_list_vectors.py` needs the list type of `f66bfa8c9`.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
 The reference cases at `4f23e3e64ac8de2f2222257263b59bb4205b8315` came from one run, with `-k` naming every case and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`.

@@ -2311,6 +2311,10 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, the PQ `XMSSSignatures` (`Consensus/Containers/Attestation.lean`) is a `LimitedProgressiveList XMSSSignature` of `MAX_VALIDATORS_PER_COMMITTEE · MAX_COMMITTEES_PER_SLOT` signatures, in place of the concatenated bytes, as `pq-orbit` f66bfa8c9 declares it.
+  The bytes are the same; a length that is not a whole number of 1,894-byte signatures no longer decodes, and the roots of PQ attestations, indexed attestations, attester slashings and blocks change.
+  `isValidIndexedAttestation` and the attester slashing topic count signatures, not bytes, and the topic's reason reads "has the wrong number of signatures".
+  The statements that read the signature bytes read the list instead (PQ-FORK "An attestation's XMSS signatures are a list"), and `xmssSignatureByte_lt` and four byte-layout lemmas of `HonestBlockAttestations` are removed.
 - In Lean, from PQ `computeBlockAttestations` takes the attester slashings of the block, as ring `pq-orbit` `fcf6be687` does (cross-family review pending, PQ-FORK "Honest block attestations leave room for attester slashings").
   It stops at `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less `slashingSignatureCount attesterSlashings`, and fails with an underflow when the slashings alone exceed the cap.
   `CollectedGroups` takes the slashings and counts their signatures with the members; `CollectedGroups.signers_le` and `computeBlockAttestations_caps` bound the set bits plus those signatures.

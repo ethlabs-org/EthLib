@@ -408,13 +408,13 @@ theorem isValidIndexedAttestation_validators_of_pq {config : Config} {checks : S
 
 /-- From PQ, a valid indexed attestation carries exactly one XMSS signature per index.
 
-So a signature list of any other length, such as one byte short or long, is invalid. -/
+So a signature list of any other length, such as one signature short or one extra, is invalid. -/
 theorem isValidIndexedAttestation_xmss_size {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     (pq : .pq ≤ fork)
     (valid : isValidIndexedAttestation config checks state attestation = .ok true) :
     (attestation.signature.xmss pq).data.size =
-      attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat := by
+      attestation.attestingIndices.data.toList.length := by
   simp only [isValidIndexedAttestation, pq, ↓reduceDIte] at valid
   split at valid
   · simp [pure, Except.pure] at valid
