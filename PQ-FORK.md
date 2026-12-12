@@ -204,8 +204,8 @@ No finding: every statement holds at the pin as written.
 ## A registration request changes only its source (mass consolidation: Admission)
 
 `MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:725–792; the spec text is unchanged since 05eaf56ec).
-Only the bridge from validator processing (`request_eq`, `request_rejected`, `request_accepted`, `admitted_registrations`) assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
-The statements on the stored entries (`mem_store`, `admits_slots`, `store_refresh`, `order`, `rankedRegistrations_step`) need no such check.
+Only the bridge from validator processing (`request_eq`, `request_rejected`, `request_accepted`) assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
+The statements on the stored entries (`mem_store`, `admits_slots`, `store_refresh`, `order`, `rankedRegistrations_step`) and `admitted_registrations` need no such check; `SourceChecked.admitted` keeps another request's checks once they hold.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
