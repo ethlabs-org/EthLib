@@ -7,6 +7,10 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ core entry credit
+
+- `Run.CoreLedger` adds `admitted_limits` and `displaced_limits` for the sum of the entry limits at each update. Both ledger producers prove these fields. The conditional weak subjectivity margin charges opening credit once per branch.
+
 ### PQ slashing limits
 
 - The PQ attester-slashing SSZ list limit is 64 on mainnet and 32 on minimal, replacing 1.
