@@ -1517,10 +1517,16 @@ Before PQ, and from PQ past depth 4, nothing changes.
   It is 0 when nothing is due.
 - **The uplift.** `6 · pinCohort` charges the cohort's caps, which bound each member's `(cap − EB_split)⁺`.
 - **No depth guard.** At depth 2 neither ledger has an update, so the bridge itself is 0 there; the two terms only add allowance.
+  In the trace below that is 47,616 + 98,304 = 145,920 ETH the bridge cannot use, which is sound but costly: it turns the overlay free seat at depth 2 and 80% negative.
+  OPEN for the integrator: whether the terms apply only from depth 3. No guard is added without a ruling.
 
 **Neither term is proved yet.** The proof leaf (task 324, or a follow-up of task 319) must show `bridge ≤ pinBridgeBound` for the partial-payment source and the separator falls `≤ pinSeparatorTerm`, or stop and report a separator.
 A constant would not do: eight partials are paid per payload, so up to 256 per epoch, and from PQ a validator can fall from 8,192 ETH to 32 ETH.
 Under the same per-validator accounting, 256 such validators give a first-end excess of the order of `2 · 3 · 256 · 8,160` ≈ 12.5M ETH, an estimate, not a reached witness; the terms read at `fin` grow with the queue.
+**A case the separator obligation must exclude or charge: a rise after `fin`.**
+`pinSeparatorTerm` reads the balance at `fin`, but a validator with a partial due can rise before it is paid.
+For example, it has effective balance 64 ETH at `fin` and an old 1,984 ETH partial due; a deposit or a consolidation onto it then lifts it toward 8,192 ETH before the payment, so its fall at the first end exceeds `6 · 64`.
+Whether this is reachable is not checked; task 324 must rule it out or add a term for it.
 
 **Example: the eight-validator trace of task 270**, eight 2,048 ETH validators each with 1,984 ETH due at `fin`, labelled as a trace, not an allowance.
 There `pinBridgeBound` is `3 · 8 · 1,984` = 47,616 ETH, the trace's admission contributions before offsets, and `pinSeparatorTerm` is `6 · 8 · 2,048` = 98,304 ETH.
@@ -1528,6 +1534,7 @@ At depth 4 the branch side of `BridgeFits` rises by 150,528 ETH: the bridge 47,6
 The allowance rises by 153,600 ETH: 47,616 + 98,304 + the call's five full-epoch reserves of `3 · 8 · 64` = 1,536 each.
 `pinSeparatorTerm` charges the whole balance at `fin`, as the integrator ruled on task 319: it is 3,072 ETH above the trace's need, because it also counts the 64 ETH that the call's reserves already read.
 Counting it twice is sound; subtracting it, `6 · Σ (balanceAt fin − effective at the call)`, needs a proof that each first end's `quorumReserve` counts those validators, the per-key decomposition of task 324, and may follow it with a PQ-FORK row.
+That tightening differs from a literal reading of the ruling's "effective at `fin`": at `fin` the balance and the effective balance agree on the part that falls, so that difference would be 0 and charge nothing; the reserves count the validators at the call, so the call is the state to subtract.
 The call's five full-epoch reserves are not a separate term: `quorumReserve` is read at the call's own state, which holds the eight at 64 ETH.
 At depth 2 the call, in the split's epoch, reads the eight at 2,048 ETH, so its one reserve holds 49,152 ETH, and both terms add to that.
 
