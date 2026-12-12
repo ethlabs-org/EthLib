@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Caps
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
 public import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 
@@ -74,120 +75,6 @@ theorem upgradeToPq_exiting_of_moved {config : Config} {pre : BeaconState preset
 
 /-! ## The address through the upgrade -/
 
-/-- The address of each validator, if the registry holds the position. -/
-private abbrev addressAt (validators : Array Validator) (j : Nat) : Option ExecutionAddress :=
-  (validators[j]?).map fun v => credentialAddress v.withdrawalCredentials
-
-/-- Writing bytes below 12 of the credentials keeps the address. -/
-private theorem credentialAddress_set {credentials : Bytes32} {i : Nat} (low : i < 12)
-    (inside : i < 32) (byte : UInt8) :
-    credentialAddress (credentials.set i byte inside) = credentialAddress credentials := by
-  apply Vector.ext
-  intro j lt
-  simp only [credentialAddress, Vector.getElem_ofFn]
-  rw [Vector.getElem_set_ne _ _ (by omega)]
-
-/-- Storing the cap in bytes 1 and 2 keeps the address. -/
-private theorem credentialAddress_storeUpgradeMaxEffectiveBalance {v c : Validator} {m : Gwei}
-    (ok : storeUpgradeMaxEffectiveBalance preset v m = .ok c) :
-    credentialAddress c.withdrawalCredentials = credentialAddress v.withdrawalCredentials := by
-  unfold storeUpgradeMaxEffectiveBalance at ok
-  by_cases compounding : hasCompoundingWithdrawalCredential v = true
-  · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
-    · simp [compounding, zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
-    simp only [compounding, zero, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind,
-      Except.bind] at ok
-    split at ok
-    · cases ok
-    simp only [pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    simp only [setMaxEffectiveBalance]
-    rw [credentialAddress_set (by omega) (by omega), credentialAddress_set (by omega) (by omega)]
-  · simp only [compounding, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
-      Except.ok.injEq] at ok
-    subst ok
-    rfl
-
-/-- The switch to compounding credentials writes byte 0, so it keeps the address. -/
-private theorem credentialAddress_upgradeCompoundingCredentials (v : Validator) :
-    credentialAddress (upgradeCompoundingCredentials v).withdrawalCredentials =
-      credentialAddress v.withdrawalCredentials := by
-  unfold upgradeCompoundingCredentials
-  split
-  · exact credentialAddress_set (by omega) (by omega) _
-  · rfl
-
-/-- One write of the threshold pass keeps the size of the registry and every address. -/
-private theorem upgradeRegistrationStep_addressAt {targets : List ValidatorIndex}
-    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
-    (ok : upgradeRegistrationStep targets b r = .ok b') :
-    b'.validators.data.size = b.validators.data.size ∧
-      ∀ j, addressAt b'.validators.data j = addressAt b.validators.data j := by
-  unfold upgradeRegistrationStep at ok
-  -- The written record is `c` with a new effective balance, and `c` keeps the address of `v`.
-  obtain ⟨v, vOk, c, cOk, e, set⟩ : ∃ v, getValidator b r.validatorIndex = .ok v ∧
-      ∃ c, (∃ m, storeUpgradeMaxEffectiveBalance preset (upgradeCompoundingCredentials v) m =
-        .ok c) ∧
-      ∃ e, b.setValidator r.validatorIndex { c with effectiveBalance := e } = .ok b' := by
-    by_cases inTargets : targets.contains r.validatorIndex = true
-    all_goals simp only [inTargets, Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at ok
-    · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
-      all_goals simp only [zero, ↓reduceIte, bind_ok_iff] at ok
-      · simp [throw, throwThe, MonadExceptOf.throw] at ok
-      obtain ⟨v, vOk, m, -, c, cOk, -, -, e, eOk, set⟩ := ok
-      exact ⟨v, vOk, c, ⟨m, cOk⟩, _, set⟩
-    · obtain ⟨v, vOk, m, -, c, cOk, e, eOk, set⟩ := ok
-      exact ⟨v, vOk, c, ⟨m, cOk⟩, _, set⟩
-  obtain ⟨m, cOk⟩ := cOk
-  have same : credentialAddress c.withdrawalCredentials =
-      credentialAddress v.withdrawalCredentials := by
-    rw [credentialAddress_storeUpgradeMaxEffectiveBalance cOk,
-      credentialAddress_upgradeCompoundingCredentials]
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  have read := getValidatorAt_eq_ok_iff.mp ((getValidator_eq_getValidatorAt _ _) ▸ vOk)
-  refine ⟨by simp [BeaconState.putValidator], fun j => ?_⟩
-  by_cases here : j = r.validatorIndex.toNat
-  · subst here
-    simp [addressAt, BeaconState.putValidator, read, same]
-  · simp [addressAt, BeaconState.putValidator, Ne.symm here]
-
-/-- One transfer of the upgrade keeps the size of the registry and every address. -/
-private theorem applyUpgradeConsolidation_addressAt {b b' : BeaconState preset .hegota}
-    {source target : ValidatorIndex} (ok : applyUpgradeConsolidation b source target = .ok b') :
-    b'.validators.data.size = b.validators.data.size ∧
-      ∀ j, addressAt b'.validators.data j = addressAt b.validators.data j := by
-  obtain ⟨d, b1, b2, sv, -, inc, zero, svOk, set⟩ := applyUpgradeConsolidation_ok ok
-  obtain ⟨_, set1⟩ := increaseBalance_ok inc
-  obtain ⟨_, rfl⟩ := setBalance_ok set1
-  obtain ⟨_, rfl⟩ := setBalance_ok zero
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  have read := getValidatorAt_eq_ok_iff.mp ((getValidator_eq_getValidatorAt _ _) ▸ svOk)
-  refine ⟨by simp [BeaconState.putValidator, BeaconState.putBalance], fun j => ?_⟩
-  by_cases here : j = source.toNat
-  · subst here
-    simp only [BeaconState.putValidator, BeaconState.putBalance] at read ⊢
-    simp [addressAt, read]
-  · simp [addressAt, BeaconState.putValidator, BeaconState.putBalance, Ne.symm here]
-
-/-- A successful registration pass keeps the size of the registry and every address. -/
-private theorem mergeConsolidationRegistrations_addressAt {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    merged.validators.data.size = pre.validators.data.size ∧
-      ∀ j, addressAt merged.validators.data j = addressAt pre.validators.data j := by
-  obtain ⟨_, first, rfl, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
-  let P : BeaconState preset .hegota → Prop := fun b =>
-    b.validators.data.size = pre.validators.data.size ∧
-      ∀ j, addressAt b.validators.data j = addressAt pre.validators.data j
-  have firstHolds : P first := by
-    refine foldlM_ok_invariant_of_mem P ?_ ⟨rfl, fun _ => rfl⟩ transfers
-    intro b p b' _ ⟨size, held⟩ step
-    obtain ⟨size', held'⟩ := applyUpgradeConsolidation_addressAt step
-    exact ⟨size'.trans size, fun j => (held' j).trans (held j)⟩
-  refine foldlM_ok_invariant_of_mem P ?_ firstHolds steps
-  intro b r b' _ ⟨size, held⟩ step
-  obtain ⟨size', held'⟩ := upgradeRegistrationStep_addressAt step
-  exact ⟨size'.trans size, fun j => (held' j).trans (held j)⟩
-
 /-- `compute_validators` on one validator keeps its credentials. -/
 private theorem upgradePqValidator_credentials {epoch delay : Epoch} {registered : Bool}
     {v w : Validator} (ok : upgradePqValidator epoch delay registered v = .ok w) :
@@ -210,7 +97,7 @@ private theorem upgradePqValidator_credentials {epoch delay : Epoch} {registered
 
 /-- A successful upgrade keeps the address that each validator's credentials name.
 
-The threshold pass writes bytes 0 to 2 of the credentials, and the address is bytes 12 to 31. -/
+The threshold pass keeps bytes 3 to 31 of the credentials, and the address is bytes 12 to 31. -/
 theorem upgradeToPq_credentialAddress {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     (inRange : i < pre.validators.data.size) :
@@ -219,18 +106,21 @@ theorem upgradeToPq_credentialAddress {config : Config} {pre : BeaconState prese
         credentialAddress pre.validators.data[i].withdrawalCredentials := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   have computed := upgradeToPq_validators ok merge
-  obtain ⟨size, addresses⟩ := mergeConsolidationRegistrations_addressAt merge
-  -- The filter keeps the registry, so `merged` has the indices of `pre`.
-  have hi : i < merged.validators.data.size := size ▸ inRange
+  -- The filter keeps the registry, and the pass keeps bytes 3 to 31 of each credential.
+  obtain ⟨v, found, kept, -⟩ := mergeConsolidationRegistrations_credentials merge
+    (i := i) (v := pre.validators.data[i]) (Array.getElem?_eq_getElem inRange)
+  have hi : i < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
   obtain ⟨outSize, each⟩ := computeValidators_spec computed
   have ho : i < post.validators.data.size := outSize ▸ hi
   obtain ⟨w, step, out⟩ := each i hi ho
-  have same := addresses i
-  simp only [addressAt, Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem inRange,
-    Option.map_some, Option.some.injEq] at same
+  rw [Array.getElem?_eq_getElem hi, Option.some.injEq] at found
   refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
-  rw [out, upgradePqKeys_withdrawalCredentials, upgradePqValidator_credentials step]
-  exact same
+  rw [out, upgradePqKeys_withdrawalCredentials, upgradePqValidator_credentials step, found]
+  -- The address is bytes 12 to 31.
+  apply Vector.ext
+  intro j lt
+  simp only [credentialAddress, Vector.getElem_ofFn]
+  exact kept (j + 12) (by omega) (by omega)
 
 /-! ## The validator sweep -/
 
@@ -292,7 +182,8 @@ Without a payment, no withdrawal names the validator. -/
 private def Paid (sweep : Array Withdrawal) (index : ValidatorIndex) (address : ExecutionAddress) :
     Option Gwei → Prop
   | some amount => ∃ k, ∃ inside : k < sweep.size, sweep[k].validatorIndex = index ∧
-      sweep[k].address = address ∧ sweep[k].amount = amount
+      sweep[k].address = address ∧ sweep[k].amount = amount ∧
+      ∀ j (inside : j < sweep.size), sweep[j].validatorIndex = index → j = k
   | none => ∀ k (inside : k < sweep.size), sweep[k].validatorIndex ≠ index
 
 /-- The visit at position `p`: the validator, its balance after `prior`, and what it is paid. -/
@@ -470,9 +361,24 @@ private theorem loop_visits {state : BeaconState preset fork} {prior : Array Wit
         split at step
         · rename_i amount paid
           rw [paid]
-          rw [step] at grows
-          refine ⟨acc.size, by rw [grows]; simp; omega, ?_⟩
-          simp [grows]
+          rw [step] at grows later
+          have here : acc.size < result.1.size := by rw [grows]; simp; omega
+          refine ⟨acc.size, here, by simp [grows], by simp [grows], by simp [grows],
+            fun j inside same => ?_⟩
+          -- Earlier withdrawals name earlier positions, and later ones later positions.
+          by_cases old : j < acc.size
+          · obtain ⟨t, earlier, value⟩ := named j old
+            have read : result.1[j] = acc[j] := by
+              simp only [grows]
+              rw [Array.getElem_append_left (by simp; omega), Array.getElem_push_lt old]
+            rw [read] at same
+            rw [same, position] at value
+            exact absurd value.symm (mod_ne_of_lt earlier count)
+          by_cases at_ : j = acc.size
+          · exact at_
+          obtain ⟨t, after, before, value⟩ := later j inside (by simp; omega)
+          rw [same, position] at value
+          exact absurd value (mod_ne_of_lt after (by omega))
         · rename_i unpaid
           rw [unpaid]
           rw [step] at grows later
@@ -528,11 +434,12 @@ theorem getValidatorsSweepWithdrawals_visit {state : BeaconState preset fork}
         index.toNat = ((state.nextWithdrawalValidatorIndex capella).toNat + t) %
           state.validators.data.size ∧
         getValidator state index = .ok v ∧ getBalanceAfterWithdrawals state index prior = .ok left ∧
-        -- A payment goes to the validator's own address.
+        -- A payment goes to the validator's own address, in the only entry that names it.
         (∀ amount, sweepPayment preset fork v left (getCurrentEpoch state) = some amount →
           ∃ k, ∃ inside : k < sweep.size, sweep[k].validatorIndex = index ∧
             sweep[k].address = credentialAddress v.withdrawalCredentials ∧
-            sweep[k].amount = amount) ∧
+            sweep[k].amount = amount ∧
+            ∀ j (inside : j < sweep.size), sweep[j].validatorIndex = index → j = k) ∧
         -- Without one, the sweep names the validator nowhere.
         (sweepPayment preset fork v left (getCurrentEpoch state) = none →
           ∀ k (inside : k < sweep.size), sweep[k].validatorIndex ≠ index) := by
@@ -572,7 +479,8 @@ theorem getValidatorsSweepWithdrawals_full_of_visit {state : BeaconState preset 
     (address : hasWithdrawalAddress fork v = true)
     (withdrawable : v.withdrawableEpoch ≤ getCurrentEpoch state) (positive : 0 < left) :
     ∃ k, ∃ inside : k < sweep.size, sweep[k].validatorIndex = index ∧
-      sweep[k].address = credentialAddress v.withdrawalCredentials ∧ sweep[k].amount = left := by
+      sweep[k].address = credentialAddress v.withdrawalCredentials ∧ sweep[k].amount = left ∧
+      ∀ j (inside : j < sweep.size), sweep[j].validatorIndex = index → j = k := by
   obtain ⟨-, -, visits⟩ := getValidatorsSweepWithdrawals_visit indexable ok
   obtain ⟨index', v', left', position', found', leftOk', paid, -⟩ := visits t visited
   -- The visit names the same validator, so it reads the same record and balance.
@@ -583,22 +491,30 @@ theorem getValidatorsSweepWithdrawals_full_of_visit {state : BeaconState preset 
   subst found' leftOk'
   exact paid left (sweepPayment_eq_some_of_withdrawable address withdrawable positive)
 
-/-- The expected withdrawals of a payload end with the validator sweep, read visit by visit.
+/-- The expected withdrawals of a payload are its four parts, and the validator sweep comes last.
 
-The withdrawals before it are `prior`, and a payload with a free place visited every position. -/
+The sweep reads the builder withdrawals, the queued partials and the builder sweep before it.
+
+With a free place left, it visited `min(n, MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP)` positions. -/
 theorem getExpectedWithdrawals_sweep_visit {state : BeaconState preset fork}
     {capella : .shapella ≤ fork} (indexable : state.RegistryIndexable)
     {expected : ExpectedWithdrawals} (ok : getExpectedWithdrawals state capella = .ok expected) :
-    ∃ (prior sweep : Array Withdrawal) (start next : WithdrawalIndex) (processed : Nat),
-      expected.withdrawals = prior ++ sweep ∧
-      getValidatorsSweepWithdrawals state capella start prior = .ok (sweep, next, processed) ∧
+    ∃ (builders partials buildersSweep sweep : Array Withdrawal) (start next : WithdrawalIndex)
+      (processed : Nat),
+      expected.withdrawals = builders ++ partials ++ buildersSweep ++ sweep ∧
+      -- From Electra the queued partials are a successful call after the builder withdrawals.
+      (∀ electra : .pectra ≤ fork, ∃ index next' count,
+        getPendingPartialWithdrawals state electra index builders = .ok (partials, next', count)) ∧
+      getValidatorsSweepWithdrawals state capella start (builders ++ partials ++ buildersSweep) =
+        .ok (sweep, next, processed) ∧
       (expected.withdrawals.size < preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat →
         processed = min state.validators.data.size
           preset.MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP.toNat) := by
-  obtain ⟨builders, partials, buildersSweep, sweep, -, -, index3, index4, -, -, -, count4, split,
-    -, -, -, -, -, -, -, sweepOk⟩ := getExpectedWithdrawals_parts ok
+  obtain ⟨builders, partials, buildersSweep, sweep, index1, index2, index3, index4, -, count2, -,
+    count4, split, -, -, -, partialsOk, -, -, -, sweepOk⟩ := getExpectedWithdrawals_parts ok
   obtain ⟨high, stopped, -⟩ := getValidatorsSweepWithdrawals_visit indexable sweepOk
-  refine ⟨_, sweep, index3, index4, count4, split, sweepOk, fun room => ?_⟩
+  refine ⟨builders, partials, buildersSweep, sweep, index3, index4, count4, split,
+    fun electra => ⟨index1, index2, count2, partialsOk electra⟩, sweepOk, fun room => ?_⟩
   rw [split, Array.size_append] at room
   rcases Nat.lt_or_ge count4 (min state.validators.data.size
     preset.MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP.toNat) with short | long
