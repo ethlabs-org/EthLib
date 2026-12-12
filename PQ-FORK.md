@@ -433,7 +433,8 @@ Heze keeps one registration per validator (heze/beacon-chain.md:86–88), and `R
 
 `MassConsolidation/BuilderQueue.lean` (namespace `MassConsolidation.Ranked`) traces each position of the pending builder payments through a successful `upgradeToPq`, at consensus-specs `pq-orbit-consolidations` d6491af02 (fork.md:407–457, read at fork.md:577–579).
 The two steps read the merged Heze state, after the unfinalized registrations are removed and the registrations are applied.
-That pass writes only validators and balances, so the payments, the old withdrawals, the builders and their registrations are those of `pre`; only the quorum reads the merged state, through its total active balance.
+That pass writes only validators, balances, the validator registrations and two validator queues (`mergeConsolidationRegistrations_shape`).
+So the payments, the old withdrawals, the builders and their registrations are those of `pre`; only the quorum reads the merged state, through its total active balance.
 `upgradeClears` names a payment with an amount whose builder did not register, and `upgradeAppended pre quorum` lists, in increasing order, the positions of cleared payments whose weight is at least the quorum.
 Every upgrade theorem takes only `ok`; a nonzero payment's builder index is derived from it, not assumed.
 The theorems that name the quorum also take the successful merge and quorum calls that `ok` determines, and `upgradeToPq_quorum` derives both from `ok`.
@@ -455,16 +456,23 @@ Scratch `decide +kernel` checks on the model, kept out of the tree, run a minima
 Pyspec at the pin gives quorum 75,000,000, payments 0 and 1 kept, 2, 3, 5, 6 and 7 cleared, and six withdrawals: the two old ones, then positions 2, 5, 6 and 7.
 Copies of the two steps with the spec reading reproduce these values.
 Each wrong reading gives another result: `>` at the quorum, a registered payment cleared, appended entries reversed or sorted by amount, deduplication by value, a payment both kept and appended, and the old queue moved or dropped.
+The example cannot tell a quorum read on `pre`, the merged state or `post` apart, since its total active balance is the floor of one increment, and it cannot detect a dropped legacy-key filter.
+The statements fix both, not the example: `quorumOk` reads the quorum on the merged state, and `isRegisteredBuilder` reads the registrations that `get_builder_pq_registrations` keeps.
 
 Rating, against the accepted baseline: the upgrade reads each weight at the boundary, so the statement proved here is the draft as pinned, and one dimension differs from Heze.
 Under Heze, a payment of epoch F − 1 keeps gaining weight from same-slot attestations that blocks of epoch F include, and is settled at the end of F.
-At the upgrade no block of F has run, so the payment of the last slot of F − 1 has weight 0.
-An unregistered builder's payment there is cleared unpaid whatever the attesters do; earlier slots of F − 1 lose only their late attestations.
+Heze also pays a revealed payload at the child block: `apply_parent_execution_payload` calls `settle_builder_payment` (heze/beacon-chain.md:497–507).
+PQ keeps that path for a full parent from before the upgrade (pq/beacon-chain.md:2150–2173), so the child of the last block of F − 1 is the first PQ block.
+At the upgrade no block of F has run, so the payment of the last block of F − 1 has weight 0 when the slots after it are empty.
+An unregistered builder's payment of that block is cleared unpaid whatever the attesters or the builder do, since its child settles the cleared entry after the upgrade.
+For an earlier block of F − 1, a delivered payload was settled by its child before the upgrade, and a withheld payload loses only its late attestations.
 The proposer loses the bid, the builder keeps it, once, for at most `SLOTS_PER_EPOCH` payments, with no reversal.
 The closest accepted alternative is the builder's choice not to register, which the owners accept for the builder's own weight.
 Acceptance for the proposer's payment is unclear: in Heze, the bid's builder alone cannot deny an attested payment.
 This adds no consensus risk: a proposer can see before F that a builder has not registered and decline its bid.
-It is a usability point for proposers, derived from the spec text (the same-slot weight rule and the inclusion delay of one slot), not from a run, and is left to the owners.
+It is a usability point for proposers, derived from the spec text (the same-slot weight rule, the inclusion delay of one slot and the settlement at the child block), not from a run, and is left to the owners.
+
+Follow-up, out of scope here: `BuilderDebtCovered.upgradeToPq` (`BuilderDebtBlock.lean`) inlines the same clearing test, payment map and `old ++ filterMap` queue, and could use `computeBuilderPendingPayments_getElem` and `computeBuilderPendingWithdrawals_toList`.
 
 ## The upgrade applies only finalized registrations
 

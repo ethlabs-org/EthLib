@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Base.Proofs.MapM
-import EthLib.Consensus.Proofs.Mutators
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # The builder payments and withdrawals of the PQ upgrade
@@ -173,44 +173,17 @@ theorem amount_ne_zero_of_mem_upgradeAppended {quorum : Gwei}
 variable {config : Config} {pre merged : BeaconState preset .hegota}
   {post : BeaconState preset .pq}
 
-/-- The registration pass keeps the builder registrations.
-
-It writes only validators and balances. -/
-private theorem mergeConsolidationRegistrations_builderPqRegistrations
-    {start : BeaconState preset .hegota} (ok : mergeConsolidationRegistrations start = .ok merged) :
-    merged.builderPqRegistrations = start.builderPqRegistrations := by
-  obtain ⟨_, first, -, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
-  have one : first.builderPqRegistrations = start.builderPqRegistrations := by
-    refine (applyUpgradeConsolidations_invariant
-      (fun b => b.builderPqRegistrations = start.builderPqRegistrations) ?_ rfl transfers).1
-    intro b _ _ _ _ _ _ _ _ _ held _ raised zeroed _ set
-    obtain ⟨_, raised⟩ := increaseBalance_ok raised
-    obtain ⟨_, rfl⟩ := setBalance_ok raised
-    obtain ⟨_, rfl⟩ := setBalance_ok zeroed
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact held
-  refine (upgradeRegistrationSteps_invariant
-    (fun b => b.builderPqRegistrations = start.builderPqRegistrations) ?_ one steps).1
-  intro b _ _ _ _ _ _ _ held _ _ set _ _
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact held
-
 /-- The filter and the registration pass keep what the two steps read, but for the quorum. -/
 private theorem merged_reads
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     upgradeClears merged = upgradeClears pre ∧ upgradePayments merged = upgradePayments pre ∧
       merged.builderPendingWithdrawals = pre.builderPendingWithdrawals ∧
       merged.builders = pre.builders := by
-  obtain ⟨-, -, builders, payments, withdrawals, -⟩ := mergeConsolidationRegistrations_frame merge
-  have regs := mergeConsolidationRegistrations_builderPqRegistrations merge
-  -- The filter writes only the validator registrations.
-  change merged.builders = pre.builders at builders
-  change merged.builderPqRegistrations = pre.builderPqRegistrations at regs
-  change merged.builderPendingPayments = pre.builderPendingPayments at payments
-  change merged.builderPendingWithdrawals = pre.builderPendingWithdrawals at withdrawals
-  refine ⟨?_, by simp only [upgradePayments, payments], withdrawals, builders⟩
-  funext payment
-  simp only [upgradeClears, isRegisteredBuilder, upgradeBuilderRegistrations, builders, regs]
+  -- The filter and the pass write validators, balances, registrations and two validator queues.
+  --
+  -- So every field that the two steps read, but the quorum, is that of `pre`.
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- After a successful upgrade, each pending payment that `upgradeClears` names is cleared.
 
