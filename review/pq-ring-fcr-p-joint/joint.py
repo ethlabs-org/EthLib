@@ -36,20 +36,22 @@ gain_loss, reach_layouts, reach_slack, shape_a = (
 
 # The extra weights at depth 4: on falls +1, +3 and +1, on rises +3 and +3.
 FALLS, RISES = 5, 6
-# The uplift coefficients of the due class at depths 4 and 2.
-DUE = {4: 9, 2: 6}
+# The uplift coefficients of the cohort and of the due class at depths 4 and 2.
+COHORT, DUE = {4: 8, 2: 5}, {4: 9, 2: 6}
+# The cohort trace: one member, with its split balance and cap in ETH.
+MEMBERS = [(32, 8192), (2048, 8192), (32, 32)]
 # The eight-key partial-due trace: 2,048 ETH keys, cap 8,192 ETH, 1,984 ETH due at `fin`.
 TRACE_KEYS, TRACE_CAP, TRACE_BALANCE, TRACE_DUE = 8, 8192 * GWEI, 2048 * GWEI, 1984 * GWEI
 
 
 def extras(groups, churn, core_joining, cap=None, joining=0):
-    """The terms F, R and `gain` of the pin-only split, in Gwei."""
+    """The terms F, R, `gain` and `loss` of the pin-only split, in Gwei."""
     parts = {}
-    gain, _ = gain_loss(
+    gain, loss = gain_loss(
         groups, churn, core_joining, pin=True, cap=cap, joining=joining, parts=parts
     )
     rise = parts["bands"] + parts["proposer"] + parts["whistleblower"] + parts["churn"]
-    return parts["falls"], rise, gain
+    return parts["falls"], rise, gain, loss
 
 
 def light_slack(depth, share):
@@ -89,19 +91,20 @@ def main():
         "Output of `joint.py`. ETH, exact to the Gwei, maximum-count, steady.",
         "",
         "| Row | F | R | 80%, shape (a) | 80%, + 5·F + 6·R | 90%, + 5·F + 6·R |"
-        " 80%, + 5·F + 6·gain |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        " 80%, + 5·F + 6·gain | 80%, + 5·loss + 6·R |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for label, slack, args in rows():
-        falls, rise, gain = extras(*args)
+        falls, rise, gain, loss = extras(*args)
         low, high = slack(Fraction(8, 10)), slack(Fraction(9, 10))
         charge = FALLS * falls + RISES * rise
         out.append(
             f"| {label} | {eth(falls)} | {eth(rise)} | {eth(low)} | {eth(low - charge)} |"
             f" {eth(high - charge)} | {eth(low - FALLS * falls - RISES * gain)} |"
+            f" {eth(low - FALLS * loss - RISES * rise)} |"
         )
     groups, churn = free_seat_layout(32, 1)
-    _, rise, _ = extras(groups, churn, 8192 * GWEI)
+    _, rise, _, _ = extras(groups, churn, 8192 * GWEI)
     envelope = 5 * TRACE_KEYS * (TRACE_DUE + GWEI - 1)
     separator = 6 * TRACE_KEYS * TRACE_BALANCE
     out += [
@@ -119,6 +122,22 @@ def main():
                 f"| {depth} | {int(share * 100)}% | {eth(steady)} | {eth(envelope)} |"
                 f" {eth(separator)} | {eth(due)} | {eth(steady - envelope - separator - due)} |"
             )
+    out += [
+        "",
+        "One cohort member on the light-orbit seat, charged at its coefficient times its cap.",
+        "",
+        "| Member (split, cap) | Depth | Share | Steady | Cohort charge | Slack |",
+        "|---|---:|---|---:|---:|---:|",
+    ]
+    for balance, cap in MEMBERS:
+        for depth in (4, 2):
+            for share in (Fraction(8, 10), Fraction(9, 10)):
+                steady = light_slack(depth, share) - (RISES * rise if depth == 4 else 0)
+                charge = COHORT[depth] * cap * GWEI
+                out.append(
+                    f"| {balance:,} / {cap:,} ETH | {depth} | {int(share * 100)}% | {eth(steady)} |"
+                    f" {eth(charge)} | {eth(steady - charge)} |"
+                )
     print("\n".join(out))
 
 

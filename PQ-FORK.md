@@ -1791,6 +1791,10 @@ In the allowance the extras total `5·F + 6·R` at d4, `F + 3·R` at d3 and 0 at
 **The uplift: two classes, each with its own proved coefficient.**
 A key priced above its split balance by `u` adds `u` times `−A − B` to the drift, plus the bridge's admission and displacement weights, once per set, less its credit weights.
 `PinJoint.cohort_coefficients` gives 8, 6 and 3 at depths 4, 3 and 2 for the near-exit cohort, whose keys exit by the epoch after the call's, so A writes no core of that epoch with them.
+Those values take the counted state one epoch after the call; `BridgeFits` also allows it in the call's epoch, where B's counted core is the call's current core.
+`PinJoint.coefficients_same` covers that reading: both classes stay within 8 at d4 and within 5 at d3 and d2, so **the cohort's coefficient at d2 is 5**, not 3.
+The witness is a cohort key in the call's current core, outside its next core, not a voter: `−A − B = 3 + 2`.
+The split is in `fin`'s epoch in these enumerations; a later split shortens both branches to a smaller depth's structure, whose bounds are no larger.
 `PinJoint.due_coefficients` gives 9, 7 and 6 for the keys outside the cohort with a partial due at `fin`, where no membership is excluded.
 The uplift is `cap − effective_split`, the rise above the split's balance; task 322's envelope pays the gap below it, so neither is charged twice.
 
@@ -1798,7 +1802,7 @@ The uplift is `cap − effective_split`, the rise above the split's balance; tas
 uplift term in pinCallAllowance and on the branch side of BridgeFits (task 324's change)
 old: 6 · pinCohort                                   (branch side: 6 · pinUplift, and the bridge's cohort prices)
 new: coef_cohort(d) · Σ_cohort cap + coef_due(d) · Σ_due cap
-     coef_cohort 2, 3, 4 = 3, 6, 8;  coef_due 2, 3, 4 = 6, 7, 9;  the bridge prices every key at its split balance
+     coef_cohort 2, 3, 4 = 5, 6, 8;  coef_due 2, 3, 4 = 6, 7, 9;  the bridge prices every key at its split balance
 extra per-end weights (task 331)
 old: none
 new: d4  A end S: +F;  B end S: +3·F + 3·R;  B end S+1: +F + 3·R      d3  B end S: +F + 3·R
@@ -1831,6 +1835,15 @@ At d2 it adds `6 · 65,536 = 393,216` ETH: −417,941.382 and −123,077.382 ETH
 It costs 0 on the named rows, which hold no due partial and no cohort.
 **The integrator accepts this as the result for the cap form.** The light-orbit free seat at d4 / 80% goes from +3,507 to −764,021 ETH, and it fails at every depth and share once a few compounding keys have a partial due.
 Tightening the due class to its reachable rise, through the deposit and consolidation churn, is pq-orbit-swarm task 332.
+
+**The producer's obligations.** The enumerations assume four membership facts, which task 324's producer owes for reached runs: a voter is in the call's current core; a counted quorum voter outside the call's voters is in B's counted current or previous core; a key that left the candidates at an update is in that update's read core and in no later written core; a cohort key is outside the core that A writes for the epoch after the call's.
+
+**One cohort member under the new charge**, on the light-orbit seat, as additive terms: a member with an 8,192 ETH cap, whether its split balance is 32 or 2,048 ETH, costs `8 · 8,192 = 65,536` ETH at d4, so the seat goes to −62,029.049 ETH at 80% (+232,834.951 at 90%); at d2 it costs `5 · 8,192 = 40,960` ETH (+112,018.618 at 80%).
+A 32 ETH member with a 32 ETH cap costs 256 ETH at d4: +3,250.951 ETH at 80%.
+
+**The per-key fall lemma is pending.** The falls extras pay a charged key's non-partial fall only if that fall at an end is within the key's own `fall i` share of F, the per-key form of the L11(b) bound, which is task 324's.
+If it fails, the falls extras charge the whole `loss` in place of F: `5 · loss` at d4, which moves the light-orbit seat at 80% from +3,506.951 to +3,255.828 ETH and changes no row's status (`joint.py`).
+Task 322's separator, a debit of 250,000,001 Gwei past the downward margin, is a penalty or a payment, so it lands in F through `fall i`, which subtracts `penalty i` and the due partials; it does not land in `loss`'s per-slot term.
 
 **The departed-rise lemma is pending.** It needs task 324's pin-only riser set: a departed key may activate only at the core it then leaves, so at an earlier end it is a pending key, not an `upcoming` one.
 Until it is proved, the rise extras charge R as ruled, and if it fails they fall back to `gain`.
