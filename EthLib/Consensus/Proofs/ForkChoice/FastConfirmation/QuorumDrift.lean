@@ -699,7 +699,7 @@ theorem setting_runs_of_call
 
 For each call, the bound holds or two honest stores collide on a root by the time bound.
 
-The guard `early` is temporary: `quorumDrift_le_quorumReserve` has no PQ form yet. -/
+It holds from Altair up to PQ; `Execution.quorumDriftWithin_of_pq` holds from PQ. -/
 theorem Execution.quorumDriftWithin
     -- The bound needs BLS checks, because the spec pulls the head state up with them.
     {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
@@ -727,7 +727,7 @@ theorem Execution.quorumDriftWithin
     --
     -- The bounds read the epoch transition from Altair on.
     (altair : .altair ≤ fork)
-    -- Temporary: the anchor is before PQ.
+    -- The anchor is before PQ; `Execution.quorumDriftWithin_of_pq` covers PQ.
     (early : fork < .pq)
     -- An assumption on the run: the stores stay before the next fork through the horizon.
     --
@@ -766,6 +766,93 @@ theorem Execution.quorumDriftWithin
   rw [← pulledEpoch] at counted later near
   exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair early bands
     withdrawDelay caps maxLookahead banded single counted queue
+    (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
+    voting totalOk pulledTotalOk
+
+/-! ## The drift from PQ -/
+
+/-- A call's target is at or after the anchor state's epoch.
+
+The anchor runs to the target block's state, whose slot is at most the target epoch's start. -/
+private theorem anchorEpoch_le_target
+    {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
+      genesisTimeMs) J}
+    {limit : ℕ} {anchor : Store preset fork} {horizon : Epoch}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (window : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (callTime : (e.world n).time ≤ limit)
+    {head : Root} {pulled anc : BeaconState preset fork} {target : Checkpoint}
+    (pulledOk : ((e.world n).state u).getPulledUpHeadState config head = .ok pulled)
+    (targetOk : ((e.world n).state u).getCurrentTarget config head = .ok target)
+    (held : ((e.world n).state u).blockStates[target.root]? = some anc) :
+    getCurrentEpoch anchorState ≤ target.epoch := by
+  obtain ⟨-, -, boundary, boundaryOk, ancLe, -, -, ⟨ancRun⟩, -⟩ :=
+    call_lookahead_run anchored start anchorSlot positive window bounded caller callTime pulledOk
+      targetOk held
+  have toAnc := currentEpoch_le_of_chainSteps ancRun.chainSteps
+  have boundaryNat := (computeStartSlotAtEpoch_ok_iff.mp boundaryOk).2
+  refine UInt64.le_trans toAnc (UInt64.le_iff_toNat_le.mpr ?_)
+  rw [getCurrentEpoch_toNat]
+  have low := UInt64.le_iff_toNat_le.mp ancLe
+  rw [boundaryNat] at low
+  exact (Nat.div_le_div_right low).trans (Nat.mul_div_cancel _ positive).le
+
+/-- From PQ, the quorum of each call of an honest store drifts by at most its reserve.
+
+The bound holds at every receiver, or two honest stores collide.
+
+The anchor is past the PQ fork epoch, so no boundary state of a call is at the upgrade slot. -/
+theorem Execution.quorumDriftWithin_of_pq
+    {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
+      genesisTimeMs) J}
+    {anchor : Store preset fork} {g : ForkedBeaconState preset} {horizon : Epoch} {limit : ℕ}
+    (pq : .pq ≤ fork)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (slots : 0 < config.SLOT_DURATION_MS) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (genesis : Genesis config .bls g) (history : Run config .bls g ⟨fork, anchorState⟩)
+    -- Up to the horizon, the anchor's registry has room for an epoch of pending deposits per epoch.
+    (room : AnchorRegistryRoom preset anchorState horizon)
+    -- The anchor's epoch is after the PQ fork epoch.
+    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
+    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
+    -- The withdrawability delays fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits) :
+    QuorumDriftWithin (e := e) horizon limit := by
+  intro u caller n head pulled anc target callTime pulledOk targetOk held w receiver k root
+    rootState state receiveTime stored read reach later near inside voters total pulledTotal
+    voting totalOk pulledTotalOk
+  simp only [pq, ↓reduceDIte] at totalOk pulledTotalOk
+  rcases e.blocksAgree_or_collision limit with agree | collision
+  swap
+  · exact .inr collision
+  left
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  -- Every target is at or after the anchor's epoch, so after the PQ fork epoch.
+  have settled : config.PQ_FORK_EPOCH < target.epoch :=
+    UInt64.lt_of_lt_of_le upgraded (anchorEpoch_le_target anchored start anchorSlot positive
+      forkWindow bounded caller callTime pulledOk targetOk held)
+  obtain ⟨pulledEpoch, boundary, middle, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
+    queue, edge, tail, single, counted, ⟨toState⟩, ⟨toMiddle⟩⟩ :=
+    runs_of_call anchored start anchorSlot slots positive genesis history altair
+      forkWindow bounded agree bands caps activation caller callTime pulledOk targetOk held
+      receiver receiveTime stored read reach later inside (.inr settled)
+  -- The counting state ends a run from the anchor within the horizon, so its registry fits.
+  have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside fun _ => room
+  rw [← pulledEpoch] at counted later near
+  exact quorumDrift_le_quorumReserve_of_pq pq genesis toBoundary edge tail toState within bands
+    withdrawDelay caps maxLookahead window twoSlots fits delays banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk
 

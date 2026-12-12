@@ -147,7 +147,9 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
   let totalGwei := (getTotalActiveBalance state).toOption.getD 0
   let total := totalGwei.toNat
-  let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
+  -- The base reward reads the total that the epoch's rewards read: from PQ, all active stake.
+  let baseTotal := (getBaseRewardTotal config state).toOption.getD 0
+  let base (i : ℕ) := ((getBaseReward state baseTotal (UInt64.ofNat i)).toOption.getD 0).toNat
   let num := max 1 ((∑ i ∈ positions with before i, effective i) / inc)
   let den := max 1 (total / inc)
   -- The weights of the fork's flags: from PQ they sum to 56, not 54.
