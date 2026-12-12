@@ -9,21 +9,29 @@ The allowance is shape (a) on the pin-only split, plus `5 · F + 6 · R` at dept
 F is the falls part of `loss`; R is `gain − joining − coreJoining`, which keeps the deposit churn.
 """
 
-import sys
+import importlib.util
 from fractions import Fraction
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pq-ring-fcr-p-allowance"))
 
-from pin_allowance import (  # noqa: E402
-    GWEI,
-    core_charge,
-    eth,
-    free_seat_layout,
-    gain_loss,
-    reach_layouts,
-    reach_slack,
-    shape_a,
+def shared():
+    """Load the shared split, `../pq-ring-fcr-p-allowance/pin_allowance.py`."""
+    path = Path(__file__).parents[1] / "pq-ring-fcr-p-allowance" / "pin_allowance.py"
+    spec = importlib.util.spec_from_file_location("pin_allowance", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PA = shared()
+GWEI = PA.GWEI
+core_charge, eth, free_seat_layout = PA.core_charge, PA.eth, PA.free_seat_layout
+gain_loss, reach_layouts, reach_slack, shape_a = (
+    PA.gain_loss,
+    PA.reach_layouts,
+    PA.reach_slack,
+    PA.shape_a,
 )
 
 # The extra weights at depth 4: on falls +1, +3 and +1, on rises +3 and +3.
