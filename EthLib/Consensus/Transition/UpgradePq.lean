@@ -432,6 +432,8 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 /-- Upgrade a Heze state at the PQ boundary.
 
+It first removes the registrations written after the finalized slot (spec cf754297d).
+
 It merges the consolidation entries into their targets (spec 3d396fa7a, fork.md :188–212).
 
 Then it upgrades the merged state.
@@ -442,8 +444,13 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   -- `epoch = heze.get_current_epoch(pre)` comes first (fork.md :499).
   --
   -- It fails for `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
-  let _ ← liftAccessor (liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH))
-  let merged ← liftAccessor (mergeConsolidationRegistrations pre)
+  --
+  -- The finalized slot of the filter comes next, and fails when it overflows 64 bits (cf754297d).
+  let _ ← liftAccessor (liftArith do
+    let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
+    computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
+  -- Only finalized registrations count, consolidation entries too.
+  let merged ← liftAccessor (mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre))
   upgradeToPqMerged config merged
 
 end EthLib.Consensus

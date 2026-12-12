@@ -11333,7 +11333,6 @@ touched glamsterdam EthLib.Consensus.getAttestationSignature
 touched hegota EthLib.Consensus.getAttestationSignature
 touched pq EthLib.Consensus.getAttestationSignature
 touched glamsterdam EthLib.Consensus.getAttestationSignatureCount
-touched hegota EthLib.Consensus.getAttestationSignatureCount
 touched pq EthLib.Consensus.getAttestationSignatureCount
 touched phase0 EthLib.Consensus.getAttestingBalance
 touched phase0 EthLib.Consensus.getAttestingCandidates
@@ -12277,6 +12276,9 @@ touched pq EthLib.Consensus.hasFlag
 touched glamsterdam EthLib.Consensus.hasPayloadVoteMargin
 touched hegota EthLib.Consensus.hasPayloadVoteMargin
 touched pq EthLib.Consensus.hasPayloadVoteMargin
+touched glamsterdam EthLib.Consensus.hasValidSignatureCounts
+touched hegota EthLib.Consensus.hasValidSignatureCounts
+touched pq EthLib.Consensus.hasValidSignatureCounts
 touched phase0 EthLib.Consensus.hasWithdrawalAddress
 touched altair EthLib.Consensus.hasWithdrawalAddress
 touched bellatrix EthLib.Consensus.hasWithdrawalAddress
@@ -14280,6 +14282,7 @@ touched fusaka EthLib.Consensus.removeBuilderPqRegistration
 touched glamsterdam EthLib.Consensus.removeBuilderPqRegistration
 touched hegota EthLib.Consensus.removeBuilderPqRegistration
 touched pq EthLib.Consensus.removeBuilderPqRegistration
+touched hegota EthLib.Consensus.removeUnfinalizedRegistrations
 touched phase0 EthLib.Consensus.removeValidatorPqRegistration
 touched altair EthLib.Consensus.removeValidatorPqRegistration
 touched bellatrix EthLib.Consensus.removeValidatorPqRegistration

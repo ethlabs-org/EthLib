@@ -960,6 +960,9 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
             have stateFar := preFar (show Fork.hegota < .pq by decide)
             -- The merge keeps each exit or sets the upgrade epoch.
             obtain ⟨sizeMerged, -, keeps⟩ := mergeConsolidationRegistrations_positions mergeOk
+            -- The filter of the upgrade keeps the registry and the slot.
+            have sizeKept : (removeUnfinalizedRegistrations state).validators.data.size =
+                state.validators.data.size := rfl
             have mergedEpoch := mergeConsolidationRegistrations_epoch mergeOk
             obtain ⟨sizeEq, each⟩ := computeValidators_spec computed
             have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch state := by
@@ -975,7 +978,7 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
                 m.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat := by
               rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
               · exact .inl (same.trans old)
-              · exact .inr (by rw [atEpoch])
+              · exact .inr (by rw [atEpoch]; exact Nat.le_refl _)
             obtain rfl : merged.validators.data[i] = m :=
               Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mFound)
             obtain ⟨w', role, keys⟩ := each i insideMerged inside

@@ -7,7 +7,23 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ slashing limits
+
+- The PQ attester-slashing SSZ list limit is 64 on mainnet and 32 on minimal, replacing 1.
+  Block processing and block gossip enforce a separate slashing-signature limit of 128 on mainnet and 64 on minimal, inside the unchanged total signature limit.
+  Block gossip rejects either excess with `too many signatures`; slashing gossip uses the separate limit too.
+  Presets and the configuration API expose `MAX_ATTESTER_SLASHINGS_PQ` and `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`.
+- In Lean, `OperationsGloasRun` records the fork's slashing-list limit and both signature limits.
+  `validateGloasBeaconBlock_eq` and `validateGloasBeaconBlock_eq_accept` reflect the shared check.
+  `hasValidSignatureCounts_of_onBlock` replaces `attestationSignatureCount_le_of_onBlock` with the stronger conclusion that both limits hold; callers use the shared predicate.
+  `PQ-FORK.md` records each statement change and its proof.
+
 ### Proof additions
+
+- In Lean, `Execution.callerEpochWindowsRead_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CallerWindows.lean`) proves `CallerEpochWindowsRead` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `callerWindows`.
+  **Statement change:** after `.pq ≤ fork`, `CallerEpochWindowsRead` also takes a block of the window's epoch that the caller's head descends from.
+  Without that block the read can run an epoch transition that no block ran, and fail; PQ-FORK "`CallerEpochWindowsRead` is proved for windows that the head's chain reaches" gives a separator on a constructed state.
+  `duty_of_active`, the premise's only reader, passes that block, and a producer of the premise accepts it as a hypothesis.
 
 - In Lean, `CheckpointHeadWeightCeiling.of_stakeCeiling` (`Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeads.lean`) derives `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `supply`; with `CheckpointStakeCeiling.of_run_of_pq` the headlines take neither ceiling.
   **Statement change:** from PQ, the equivocator arm of `Store.HeadWeightAtMost` requires core membership: the validator must be a voter of fork choice of the state, as PQ `is_head_weak` requires; before PQ it is unchanged.
@@ -66,7 +82,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
@@ -2278,6 +2294,15 @@ Not yet released.
 
 
 ### Changes that break callers
+- The Heze `ValidatorPQRegistration` gains a third SSZ field, `slot`, the slot of its last write, so the Heze state root changes (pq-orbit `895561cf3`).
+  `processValidatorPqRegistrationRequest` writes `state.slot` there.
+  The PQ known answers of the fork cases and of the consolidation merge case come from that commit, with three new fork cases.
+- `upgradeToPq` applies only finalized registrations: it merges `removeUnfinalizedRegistrations pre` (`Consensus/Transition/UpgradeMerge.lean`), which drops each registration written after the first slot of the finalized epoch.
+  It fails when that slot overflows 64 bits.
+  The review control `HezeKeyControl` is removed: under the filter its conclusion `heze_keys_split` is false.
+  In Lean, `upgradeToPq_merged`, `upgradeToPq_validators`, `upgradeToPq_balances`, `upgradeToPq_builderFields`, `upgradeToPq_validator_bounds`, `upgradeToPq_ne_ok_of_no_candidate`, `upgradeNext_validators_of_pq`, `effectiveBalanceSum_merged_le`, `mergedDraws` and the definitions `MergeKeepsAt`, `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeDrawsEnd` read the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
+  `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` take `finalized : PqFinalizedNotAhead pre` last, the new open premise that the finalized epoch is at most the current epoch, and `PqUpgradeTotal`, `PqUpgradeObligations` and `PqUpgradeDrawsEnd` carry it.
+  A caller passes `RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` or `PqKeysDistinct.removeUnfinalizedRegistrations` where a merge lemma reads a registration invariant (PQ-FORK "The upgrade applies only finalized registrations").
 - In Lean, `Store.updateCheckpointsPq` (`Consensus/ForkChoice/Handlers.lean`) is removed, and PQ `update_checkpoints` is the phase0 one: the new-epoch tick, a new block and the pull-up of a tip move the checkpoints and store no state (spec `f7dcb5cba`, cross-family review pending, PQ-FORK "The checkpoint read is lazy across the upgrade").
   The state of a newer justified checkpoint is read on demand by the new `Store.getCheckpointState` (`Consensus/ForkChoice/Head.lean`), which mirrors phase0 `get_checkpoint_state`: from PQ a checkpoint from before the upgrade reads at `(PQ_FORK_EPOCH, checkpoint.root)` through `storeTargetCheckpointState`.
   Seven shared sites read it: `getProposerScore`, `justifiedTally`, `isHeadWeak`, `isParentStrong` and `validateOnAttesterSlashing` in fork choice, and the two balance sources of the fast confirmation walk.

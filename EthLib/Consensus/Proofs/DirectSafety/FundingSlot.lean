@@ -400,7 +400,8 @@ private theorem funding_merge {pre merged : BeaconState preset .hegota}
 brings exits forward. So it does not raise the funded stake. -/
 private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
     {t : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok t)
-    (mergeOk : mergeConsolidationRegistrations pre = .ok merged) (slot : t.slot = merged.slot) :
+    (mergeOk : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (slot : t.slot = merged.slot) :
     fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, merged⟩ := by
   rw [← fundingPotential_eq, ← fundingPotential_eq]
   have computed := upgradeToPq_validators ok mergeOk
@@ -461,7 +462,11 @@ private theorem funding_upgradeToPq {s : BeaconState preset .hegota}
   have balances := upgradeToPq_balances ok mergeOk
   have mergedSlot : merged.slot = s.slot := (mergeConsolidationRegistrations_frame mergeOk).1
   have upgraded := funding_upgradeMerged ok mergeOk (slot.trans mergedSlot.symm)
-  have merging := funding_merge mergeOk
+  -- The filter of the upgrade keeps the registry, the balances and the queues.
+  have merging : fundedStake ⟨.hegota, merged⟩ ≤ fundedStake ⟨.hegota, s⟩ +
+      ∑ i ∈ Finset.range merged.balances.data.size,
+        (actualBalanceAt ⟨.hegota, merged⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) :=
+    funding_merge (pre := removeUnfinalizedRegistrations s) mergeOk
   have same : ∑ i ∈ Finset.range t.balances.data.size,
       (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) =
       ∑ i ∈ Finset.range merged.balances.data.size,
