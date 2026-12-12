@@ -78,3 +78,7 @@ EthLib/Networking/Quic/Tls/Crypto.lean | C15 | RFC 9846 §4.3.8.2 writes the poi
 EthLib/Networking/Quic/Tls/Messages.lean | C15 | RFC 9846 §§4.2.2 and 4.2.3 write the hello fields in this presentation language | ProtocolVersion legacy_version = 0x0303;
 EthLib/Networking/Quic/Tls/Messages.lean | C15 | RFC 9846 §4.2.3 writes the ServerHello fields in this presentation language | uint8 legacy_compression_method = 0;
 EthLib/Networking/Quic/Tls/Messages.lean | C15 | RFC 9846 §4.5.3 writes the Finished field in this presentation language | opaque verify_data[Hash.length];
+
+# Findings deferred while an open task edits their file; the task that lands removes its entries.
+EthLib/Consensus/Constants.lean | C12 | deferred until pq-orbit-swarm#151 lands, whose open work edits this file | [the Heze spec]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/heze/beacon-chain.md#misc
+EthLib/Consensus/Proofs/DirectSafety/Apriori/Issuance.lean | C7 | deferred until pq-orbit-swarm#151 lands, whose open work edits this file | Each orbit validator's entry becomes `d * C / K`, for `C = orbitCandidateCount` and `K = len(orbit)`.

@@ -1124,7 +1124,8 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)).eligible first))
+              (show Fork.hegota < Fork.pq by decide)).eligible.removeUnfinalizedRegistrations
+            first))
     ⟨rfl, rfl, registered⟩ computed).1
 
 /-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/

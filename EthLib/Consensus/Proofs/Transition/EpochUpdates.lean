@@ -1741,7 +1741,7 @@ theorem Hysteresis.of_data {other : Fork} {next : BeaconState preset other}
 
 /-- The bands of hysteresis, where from PQ the upward band skips a validator whose cap has risen.
 
-From [b002504af], bytes 1 and 2 of compounding credentials store a cap read from PQ.
+From spec b002504af, bytes 1 and 2 of compounding credentials store a cap read from PQ.
 
 It is at most `MAX_EFFECTIVE_BALANCE_PQ`.
 
@@ -1749,9 +1749,7 @@ At the PQ upgrade such a cap can rise above the cap before.
 
 The balance can then be far above the effective balance, so the upward band can fail.
 
-Every effective balance stays within the downward band.
-
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance -/
+Every effective balance stays within the downward band. -/
 structure HysteresisUnraised (state : BeaconState preset fork) : Prop where
   up : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
     state.validators.data[position]? = some validator →

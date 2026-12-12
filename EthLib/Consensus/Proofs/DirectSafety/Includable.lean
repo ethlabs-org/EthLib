@@ -152,13 +152,11 @@ It fits the list of signatures, since that list has room for at least one attest
 def singleXmssSignature (signature : XMSSSignature) (attesters : 1 ≤ maxAttesters preset fork)
     (pq : .pq ≤ fork) : AttestationSignature preset fork :=
   -- From Electra the limit of attesters is the committee size times the committees of a slot.
-  have room : XMSS_SIGNATURE_SIZE.toNat ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
-      preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat := by
+  have room : 1 ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+      preset.MAX_COMMITTEES_PER_SLOT.toNat := by
     have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-    simp only [maxAttesters, electra, ↓reduceIte] at attesters
-    exact Nat.le_mul_of_pos_left _ attesters
-  cast (ite_eq_left pq).symm
-    (⟨signature.toArray, by rw [Vector.size_toArray]; exact room⟩ : XMSSSignatures preset)
+    simpa only [maxAttesters, electra, ↓reduceIte] using attesters
+  cast (ite_eq_left pq).symm (⟨#[signature], room⟩ : XMSSSignatures preset)
 
 /-- From PQ: the attester slashing of one validator by two XMSS signatures, one on each data.
 
@@ -172,23 +170,18 @@ def singleAttesterSlashingOfPq (index : ValidatorIndex) (first second : Attestat
   ⟨⟨indices, first, singleXmssSignature firstSignature attesters pq⟩,
     ⟨indices, second, singleXmssSignature secondSignature attesters pq⟩⟩
 
-/-- The XMSS signature read back from one wrapped signature is that signature. -/
+/-- The list read back from one wrapped signature holds that signature alone. -/
 private theorem singleXmssSignature_read {signature : XMSSSignature}
     {attesters : 1 ≤ maxAttesters preset fork} {pq : .pq ≤ fork} :
-    ∃ size : ((singleXmssSignature signature attesters pq).xmss pq).data.size =
-        XMSS_SIGNATURE_SIZE.toNat,
-      (Vector.ofFn fun j => ((singleXmssSignature signature attesters pq).xmss pq).data[j.val]'
-        (Nat.lt_of_lt_of_eq j.isLt size.symm)) = signature := by
+    ((singleXmssSignature signature attesters pq).xmss pq).data = #[signature] := by
   have read : (singleXmssSignature signature attesters pq).xmss pq =
-      ⟨signature.toArray, by
-        rw [Vector.size_toArray]
+      ⟨#[signature], by
         have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
         simp only [maxAttesters, electra, ↓reduceIte] at attesters
-        exact Nat.le_mul_of_pos_left _ attesters⟩ := by
+        exact attesters⟩ := by
     simp only [singleXmssSignature, AttestationSignature.xmss]
     exact cast_cast _ _ _
   rw [read]
-  exact ⟨Vector.size_toArray signature, Vector.ext fun j _ => by simp⟩
 
 /-- From PQ, slashing a validator by two XMSS signatures returns what slashing it returns.
 
@@ -223,9 +216,9 @@ theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
           pq) =
       liftAccessor (slashValidator config state index) := by
   subst keyEq
-  obtain ⟨firstSize, firstRead⟩ :=
+  have firstRead :=
     singleXmssSignature_read (signature := firstSignature) (attesters := attesters) (pq := pq)
-  obtain ⟨secondSize, secondRead⟩ :=
+  have secondRead :=
     singleXmssSignature_read (signature := secondSignature) (attesters := attesters) (pq := pq)
   refine processAttesterSlashing_eq_slashValidator_of_single rfl rfl conflict found
     slashable ⟨firstDomain, firstRoot, ?_, firstRooted, ?_⟩
@@ -233,14 +226,11 @@ theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
   · simp [singleAttesterSlashingOfPq, getDomain, windowFirst, rooted, firstDomained,
       Except.mapError]
   · simp only [pq, ↓reduceDIte]
-    exact ⟨firstSize,
-      (congrArg (checks.xmssVerify _ (pqSigningMessage firstRoot)) firstRead).trans firstVerified⟩
+    exact ⟨firstSignature, firstRead, firstVerified⟩
   · simp [singleAttesterSlashingOfPq, getDomain, windowSecond, rooted, secondDomained,
       Except.mapError]
   · simp only [pq, ↓reduceDIte]
-    exact ⟨secondSize,
-      (congrArg (checks.xmssVerify _ (pqSigningMessage secondRoot)) secondRead).trans
-        secondVerified⟩
+    exact ⟨secondSignature, secondRead, secondVerified⟩
 
 /-- The same from PQ, at a state that a run reaches from the genesis of the signatures. -/
 theorem processAttesterSlashing_single_eq_slashValidator_run_of_pq {config : Config}
