@@ -25,9 +25,11 @@ Not yet released.
 ### The upgrade to PQ reads its finalized bound from the run's context
 
 - In Lean, `PqUpgradeDrawsEnd` no longer carries `PqFinalizedNotAhead`, and `PqUpgradeContext` carries it instead; `ChainHolds.advanceSlotAcross_exists_ok`, which builds the context, derives it from the chain's invariant.
-  `upgradeToPq_exists_ok_of_context`, `PqUpgradeObligations.of_run` and `PqUpgradesOk.of_draws` stop taking the bound, and `PqUpgradeObligations` drops it.
-  `upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws` take it as a new last argument `finalized`; a caller that passed `PqUpgradeTotal.obligations` passes the last part of `PqUpgradeTotal` there.
-  A caller that proves `PqUpgradeOkAt` or `PqUpgradesOk` may now read the bound from the context.
+  `upgradeToPq_exists_ok_of_context` and `PqUpgradesOk.of_draws` stop taking the bound, and `PqUpgradeObligations` drops it.
+  So `PqUpgradeObligations.of_run` takes less and returns less, and `PqUpgradeTotal.obligations` still takes a total that contains the bound but no longer returns it.
+  `mergedDraws` takes the draws alone, with the same conclusion.
+  `upgradeToPq_exists_ok_of_run` and `upgradeToPq_exists_ok_of_run_draws` take it as a new explicit last argument `finalized`, with hypotheses equivalent to the old ones; a caller that passed `PqUpgradeTotal.obligations` passes the last part of `PqUpgradeTotal` there.
+  `PqUpgradeOkAt` and `PqUpgradesOk` become weaker: `PqUpgradesTotal.toOk` and `PqUpgradesOk.mainnet` return less, the slot totality theorems of `Totality/Run.lean` and `Totality/ChainRun.lean` assume less, and a caller that proves either property may read the bound from the context.
   `PQ-FORK.md` records each statement change ("The context of the due upgrade derives the bound").
 
 ### Proof additions
