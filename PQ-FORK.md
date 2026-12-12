@@ -254,6 +254,38 @@ An unregistered validator that has not activated and whose old exit is at or aft
 | --- | --- | --- |
 | `upgradeToPq_epochs_of_registered` | `(inRange : i < pre.validators.data.size)`, conclusion `∃ w, post.validators.data[i]? = some w ∧ w.exitEpoch = pre.validators.data[i].exitEpoch ∧ …` → no `inRange`, conclusion `∃ v w, pre.validators.data[i]? = some v ∧ post.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch` | The premise followed from `ok` and `registered`: the threshold pass reads each surviving self-registered validator (fork.md:218–221), and the transfers keep the registrations and keys it reads. A weaker premise, the same conclusion; asked for by the cross-family review of EthLib PR 50 |
 
+### The threshold pass refines `Threshold.cap` (mass consolidation: Caps)
+
+The port of [pq-orbit-swarm#292](https://github.com/ethlabs-org/pq-orbit-swarm/issues/292) relates the threshold pass of `process_validator_pq_registrations` (fork.md:143–163 and 218–232 at `d6491af02`) to `Threshold.cap` and `Threshold.weight` (EthLib PR #37).
+The new module `MassConsolidation/Caps.lean` (namespace `MassConsolidation.Ranked`) adds statements only; no existing statement changes.
+Each statement assumes that the calls it names succeed.
+Where a statement needs them, it reads the validator (`found`) and the balance (`read`) at the registration's index as named hypotheses; the table names the premises of each statement.
+
+| New public statement | Old → new | What it says, and its proof |
+| --- | --- | --- |
+| `requestOf`, `capOf` | none → new abbreviations | `Threshold.requested` and `Threshold.cap` at the preset's increment, `MIN_ACTIVATION_BALANCE` and `MAX_EFFECTIVE_BALANCE_PQ`, with the Heze maximum of the validator as the fallback |
+| `upgradeThresholdMax_toNat` | none → premises `found` and the successful call; the first maximum is the threshold in range, else the Heze maximum | Proved; the checked product succeeded, so it is exact |
+| `getUpgradeMaxEffectiveBalance_toNat` | none → premises `found`, `read` and the successful call; `get_upgrade_max_effective_balance` is `capOf` | Proved; the checked sum succeeded, so the strict test reads on natural numbers |
+| `getUpgradeMaxEffectiveBalance_toNat_of_le`, `getUpgradeMaxEffectiveBalance_toNat_of_lt` | none → premises `found`, `read`, the successful call and the side of the boundary; at most one increment over the request, the cap is the request, so equality does not raise; strictly more, it is the balance in whole increments, at most `MAX_EFFECTIVE_BALANCE_PQ` | Corollaries |
+| `upgradeRegistrationStep_effectiveBalance` | none → premises `found`, `read` and the successful step; one write gives `Threshold.weight`: a transfer target its balance in whole increments, any other validator its old weight, both capped | Proved from `upgradeRegistrationStep_written` |
+| `upgradeRegistrationStep_credentials` | none → premises `found` and the successful step; one write keeps bytes 3 to 31, so the execution address; execution credentials become compounding; other credentials stay | Proved by unfolding the step |
+| `upgradeRegistrationStep_storedCap` | none → premises `MergeCapsOrdered`, `MaxEffectiveBalancesAligned`, `found`, `read`, the successful step and execution credentials; the stored cap reads back at PQ as `capOf` | Proved by reading the two stored bytes back; the successful store already checked that this cap's increments fit two bytes, so no preset-wide bound is needed. It repeats the argument of `withdrawalMaxEffectiveBalance_setMax`; `Totality/Bound` holds that lemma, and importing it from this directory would form a directory cycle (`check_layers.py`) |
+| `updatedEffectiveBalance_of_upgradeRegistrationStep` | none → premises those of `storedCap`, the written validator, the gap and the successful update; when the written weight is more than the upward band below the balance, the next update at PQ, at that balance, gives `Threshold.weight true`, the weight a target gets | Proved; it is the catch-up of the hysteresis exception that `Hysteresis.upgrade` names (`UpgradeCapGap`) |
+| `mergeConsolidationRegistrations_credentials` | none → premises the successful pass and the validator at `i`; the whole pass keeps bytes 3 to 31 of every validator's credentials, so every address, and every processed self-registration (one in `upgradeValidatorRegistrations`) with `0x01` or `0x02` credentials leaves `0x02`. A finalized self-registration of a validator-derived key is not processed, and the upgrade's finality filter drops late writes | Proved by an invariant over the transfers and the threshold pass |
+
+Controls on the minimal preset are in the description of EthLib PR 51, outside the tree, as CONTRIBUTING asks of known answers and examples.
+Their expected values come from pyspec at `d6491af02` (`get_upgrade_max_effective_balance`, `process_validator_pq_registrations` and `process_effective_balance_updates`), and each names a reading of the spec that gives another value:
+
+- 33 ETH over a 32 ETH request, at `0x02` threshold 32 and at the `0x01` fallback, keeps a 32 ETH cap; raising at equality gives 33 ETH.
+- Thresholds 0, 31 and 65,535 at `0x02` fall back to 2,048 ETH; without the fallback they give 40, 40 and 65,535 ETH. At `0x01` the fallback is 32 ETH, which 40 ETH raises to 40 ETH.
+- A registered `0x01` validator stores 34 increments as `0x02`; left as `0x01` it stores none. `0x00` credentials stay.
+- A non-target keeps 32 ETH under a 34 ETH cap, a target takes 34 ETH, and the next update lifts the non-target to 34 ETH; reading the old `0x01` cap leaves 32 ETH.
+
+All 16 controls were kernel-checked against the executable outside the tree. Six wrong readings ran as variants of the executable and gave the value named: `≥` for `>`, no fallback at thresholds 0 and 65,535, `0x01` left as `0x01`, an inclusive target weight, and an update reading the old `0x01` cap. The other wrong values were calculated by hand.
+
+No finding: every statement holds at the pin as written.
+The non-target gap is the accepted hysteresis exception of the `Hysteresis.upgrade` entry above, not a new one.
+
 ### Known answers
 
 - `pq-reftests` runs the 24 cases of `test/pq/fork` at the pin that touch the merge, the filter, the queues and the cores, with 0 disagreements. Twelve are new, seven of them from `test_pq_fork_consolidation_registrations.py`, and two older ones no longer exist there.
