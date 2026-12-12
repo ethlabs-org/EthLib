@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Accounting
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Admission
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.History
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Selection
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Survivors
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold
 

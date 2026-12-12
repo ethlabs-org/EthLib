@@ -152,6 +152,35 @@ The private `MergeBound` of `DirectSafety/FundingSlot` allows an effective balan
 A registration alone is not enough: active 33 ETH and 50 ETH validators that consolidate into a pending target conserve their balance and leave no candidate.
 fork.md:48 says "at least one validator whose registration is finalized", which is looser than the code; the port follows the code.
 
+### The upgrade selects stars (mass consolidation: Selection)
+
+The port of [pq-orbit-swarm#284](https://github.com/ethlabs-org/pq-orbit-swarm/issues/284) reads `getConsolidationTargets` (fork.md:88–109) on the output of `removeUnfinalizedRegistrations` (fork.md:178–189) at `d6491af02`.
+The new module `MassConsolidation/Selection.lean` adds statements only; no existing statement changes.
+All except source uniqueness and the `valid` corollaries take `OwnersDistinct` of the Heze state, which `Run.validatorPqOwnersDistinct` gives for a run from genesis (heze/beacon-chain.md:86–88).
+Without it, `get_consolidation_targets` reads the last eligible self-registration of a target by validator index, and keeps the last successful write per source, so the characterization below would depend on list order.
+The filter theorems read the `finalizedCheckpoint` field of the Heze state, with the filter's own cutoff `finalizedCheckpoint.epoch * SLOTS_PER_EPOCH` in `Nat`.
+They neither assume nor prove that this checkpoint is final, or that the product fits in 64 bits.
+
+| New public statement | What it says |
+| --- | --- |
+| `mem_getConsolidationTargets_iff` | A pair `(s, t)` is selected exactly when `s ≠ t`, an entry of `s` names `t`, and `t` holds a self-registration with the same data and threshold whose key no validator's derived key equals |
+| `mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff` | The same on the filtered state, stated on the Heze state: both entries last written at or before the finalized slot |
+| `getConsolidationTargets_removeUnfinalizedRegistrations_ne_of_late` | A validator whose entry was last written after the finalized slot is neither a source nor a target; no earlier version of its entry counts |
+| `ownersDistinct_removeUnfinalizedRegistrations` | The filter keeps the owners distinct |
+| `getConsolidationTargets_sources_nodup` | Each source appears once, with no premise |
+| `getConsolidationTargets_target_not_mem_sources`, `getConsolidationTargets_target_ne_source` | No selected target is a selected source, so no two pairs form a path |
+| `ranked_getConsolidationTargets` | The selected pairs satisfy `MassConsolidation.Ranked`, with sources at rank 0 and targets at rank 1 |
+| `destination_getConsolidationTargets` | Discharges `oneHop`'s two premises: each selected source's balance reaches its own target |
+| `getConsolidationTargets_valid`, `getConsolidationTargets_removeUnfinalizedRegistrations_valid` | Given every registration owner in `xs`, each selected pair has distinct endpoints, both in `xs`: the `valid` premise of `weighted`, `conserved`, `credit` and `orderIndependent`. Distinct owners alone do not give it: an empty registry with finalized entries 1 → 2 and 2 → 2 of equal data and threshold selects (1, 2) |
+
+Checked cases, minimal, at `d6491af02`, already in `pq-reftests`:
+
+- `fork_consolidation_into_consolidating_validator_not_applied`: 1 names 0 and 2 names 1 with 0's data; only 1 → 0 is applied, as `getConsolidationTargets_target_ne_source` requires.
+- `fork_unfinalized_consolidation_and_registration`: an entry one slot after the finalized slot is not applied, and a self-registration written then leaves its validator unregistered.
+- `fork_consolidation_needs_matching_pq_data_and_threshold`: a different VRF root or threshold leaves the pair unselected.
+
+No finding: every statement holds at the pin as written.
+
 ### Known answers
 
 - `pq-reftests` runs the 24 cases of `test/pq/fork` at the pin that touch the merge, the filter, the queues and the cores, with 0 disagreements. Twelve are new, seven of them from `test_pq_fork_consolidation_registrations.py`, and two older ones no longer exist there.
