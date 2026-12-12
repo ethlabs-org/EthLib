@@ -93,9 +93,9 @@ The report itself also prints the number of rules at each fork.
 | dencun | 1515 | 14 |
 | pectra | 1540 | 14 |
 | fusaka | 1546 | 14 |
-| glamsterdam | 1671 | 16 |
-| hegota | 1677 | 16 |
-| pq | 1661 | 16 |
+| glamsterdam | 1673 | 16 |
+| hegota | 1679 | 16 |
+| pq | 1663 | 16 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4895,6 +4895,7 @@ So its stake exceeds a third of that sum.
 The pinned-checkpoint step pays for cross-state drift with that per-call reserve, carried by the count.
 The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
 From PQ the reserve adds a core term, and `justifiedPinned_of_pq_setting` derives the pin within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
+The PQ headline supplies `PinExitEnvelopeLaw` from genesis using `pinExitEnvelopeLaw_of_run`.
 Its conclusion admits slashed core stake, `PinCoreSlashed`, as an alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
