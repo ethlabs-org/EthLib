@@ -369,13 +369,11 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         tally := tally.add case.toString (after == expected)
   return tally
 
-/-- The Heze reference tests of registration consolidations, at the pin in
-`tests/consensus/pq/README.md`.
+/-- The Heze reference tests of registration consolidations, at their pin in the README.
 
 Each case runs one operation on the Heze state before it, with the configuration of the tests.
 
-A case agrees when the step gives exactly the state after, or fails where no state after is
-given. -/
+A case agrees when the step gives exactly the state after, or fails where none is given. -/
 def hezeRegistrations (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   let base := root / "tests/consensus/pq/minimal/heze/operations"

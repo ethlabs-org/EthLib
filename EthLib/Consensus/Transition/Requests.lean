@@ -151,9 +151,13 @@ def queueConsolidation (config : Config) (state : BeaconState preset fork)
 
 /-- From Heze until PQ: whether a validator has registered to consolidate into another validator.
 
-Heze `process_consolidation_request` ignores a request into such a target (spec 50179bbb9,
-heze/beacon-chain.md:680–687), so the target cannot be consolidated away before the balance of
-the source reaches it. Other forks hold no registrations. -/
+Heze `process_consolidation_request` ignores a request into such a target.
+
+Spec 50179bbb9 says so in heze/beacon-chain.md:680–687.
+
+The target then cannot be consolidated away before the balance of the source reaches it.
+
+Other forks hold no registrations. -/
 def registeredConsolidation (state : BeaconState preset fork) (index : ValidatorIndex) : Bool :=
   if heze : .hegota ≤ fork ∧ fork < .pq then
     (state.validatorPqRegistrations heze).data.any fun r =>
