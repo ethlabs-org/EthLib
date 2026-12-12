@@ -671,6 +671,7 @@ No finding.
 An empty parent can leave the last batch in the state, but the cursor stays put, so the run does not count that batch again.
 The result concerns one consensus history.
 It does not show that execution paid each withdrawal once or that two different indices cannot draw on the same authorization.
+It covers runs whose first state is at Gloas or later; runs that start before Gloas, the upgrade into Gloas, and indices assigned before the first state are outside the statement.
 
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
