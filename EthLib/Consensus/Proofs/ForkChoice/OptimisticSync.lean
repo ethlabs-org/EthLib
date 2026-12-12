@@ -1398,7 +1398,8 @@ theorem onInvalidatedPayload_removeDescendants_of_closed (before : fork < .glams
   rw [keptIff]
   rcases Store.removeDescendants_eq removed with ⟨unknown, unchanged⟩ |
       ⟨roots, -, members, removedEq⟩
-  · -- An unknown first block is in no chain, and the fork choice keeps every block.
+  · -- A first root unknown to the fork choice is not in the chain of the tracked root.
+    -- The fork choice keeps every block.
     rw [unchanged]
     simp only [tracked, iff_true]
     intro member
@@ -1446,9 +1447,11 @@ theorem AncestorClosed.removeDescendants {forkChoice : Store preset fork}
       (closed.parents _ _ _ (fromBefore _ _ found) (same ▸ parentFound))⟩
 
 variable {store} in
-/-- Before Gloas, both removals of one invalid payload keep the premises of the relation.
+/-- Before Gloas, both removals of one invalid payload keep three properties of the stores.
 
-So the relation holds for the next invalid payload too, when no other step comes between. -/
+They are closure, parents below children and the known roots, the relation's other premises.
+
+The next invalid payload takes the success of both its removals again. -/
 theorem AncestorClosed.onInvalidatedPayload_removeDescendants (before : fork < .glamsterdam)
     {forkChoice : Store preset fork} (closed : store.AncestorClosed forkChoice)
     -- Each known parent of the fork choice store sits below its child.

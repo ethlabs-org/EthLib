@@ -6721,7 +6721,8 @@ Both stores must hold the same blocks and start from the same first invalid bloc
 An optimistic root then leaves the optimistic set exactly when `Store.removeDescendants` removes its block.
 It rests on `mem_chain_iff_isAncestor`, which holds at every fork.
 It states that a root is in the chain of another exactly when, by `isAncestor`, that other root descends from it.
-The premise of the same blocks holds only up to the first removal, since the optimistic store keeps the blocks that the fork choice drops.
+The premise of the same blocks can fail after the first removal that drops a block, since the optimistic store keeps the blocks that the fork choice drops.
+A first invalid block that the fork choice does not know leaves both stores' blocks as they were.
 `onInvalidatedPayload_removeDescendants_of_closed` takes, in its place, that the fork choice store is ancestor closed in the optimistic store and knows the root, so it applies after earlier removals too.
 It takes both removals as successful.
 `Reachable.removeDescendants_ok` shows that the removal in the fork choice succeeds on a reachable store with two conditions.
@@ -6808,11 +6809,14 @@ An anchor whose block names a zero bid meets the second only if its state names 
 `OptimisticStore.Interleaved.onInvalidatedPayload_removeFullDescendants` then gives the relation between the two removals of the next invalid payload, after any number of earlier steps.
 `Store.LinkedBids.onBlock` and `Store.StatesKeepBidHashes.onBlock` (`ForkChoice/Reachable.lean`) are the block steps that these proofs and `Reachable` share.
 The removal keeps the hashes of the bids (`Store.StatesKeepBidHashes.removeFullDescendants`) and keeps the store linked (`Store.Linked.removeFullDescendants`, `ForkChoice/Optimistic.lean`).
-Before Gloas, `AncestorClosed.onInvalidatedPayload_removeDescendants` shows that both removals keep the premises of `onInvalidatedPayload_removeDescendants_of_closed`.
-It takes each known parent of the fork choice store below its child, and keeps that too.
+Before Gloas, `AncestorClosed.onInvalidatedPayload_removeDescendants` shows that two successful removals keep three properties of the fork choice store: ancestor closure in the optimistic store, each known parent below its child, and knowing each optimistic root.
+They are the premises of `onInvalidatedPayload_removeDescendants_of_closed`, apart from the two success equations, which the next invalidation takes again.
+From the three properties the optimistic removal succeeds for any root, at every fork (`AncestorClosed.onInvalidatedPayload_ok`).
+The fork choice removal has a separate sufficient condition, `Store.removeDescendants_ok`: parents below their children, and each block with an unknown parent at or below every known block.
+The carry theorem does not establish that second condition.
 `AncestorClosed.removeDescendants` keeps the ancestor closure at every fork.
-So, before Gloas, each invalid payload of a run of invalidations, with no other step between them and both removals of each invalidation succeeding, is related as the first one is, when at the start the fork choice store is ancestor closed in the optimistic store, knows each optimistic root and has each known parent below its child (as when both stores hold the same blocks).
-No theorem before Gloas covers an import of a block or a payload between two invalidations.
+So, before Gloas, each invalid payload of a run of invalidations, with no other step between them and both removals of each invalidation succeeding, is related as the first one is, when at the start the fork choice store is ancestor closed in the optimistic store, knows each optimistic root and has each known parent below its child.
+No theorem before Gloas covers an import of a block or a payload between two invalidations, or how the handler selects the first invalid block.
 Each block checks the parent hash of its bid against the latest block hash of the state that it runs on, and `Reachable.statesKeepBidHashes` names that hash.
 `Reachable.linkedBids` takes a condition on the anchor state and one on the final store, which are the caller's.
 In place of the condition on the final store, `OptimisticStore.Interleaved` asks that its first store not know the parent root of the anchor, and that each import's root differ from it.
