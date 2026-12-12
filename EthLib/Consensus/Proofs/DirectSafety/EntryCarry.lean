@@ -20,7 +20,7 @@ open Base Models.Network
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {source a b : BeaconState preset fork} {pq : .pq ≤ fork}
 
-/-- Three times the replacement charge: a lost voter costs twice a new voter. -/
+/-- The replacement charge is twice the displaced stake plus the admitted stake. -/
 def replacementCharge (config : Config) (pq : .pq ≤ fork)
     (updates : List (BeaconState preset fork)) : ℕ :=
   2 * coreDisplacedSum config pq updates + coreAdmittedSum config pq updates
