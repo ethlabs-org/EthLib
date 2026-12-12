@@ -1797,6 +1797,7 @@ The witness is a cohort key in the call's current core, outside its next core, n
 The split is in `fin`'s epoch in these enumerations; a later split shortens both branches to a smaller depth's structure, whose bounds are no larger.
 `PinJoint.due_coefficients` gives 9, 7 and 6 for the keys outside the cohort with a partial due at `fin`, where no membership is excluded.
 The uplift is `cap − effective_split`, the rise above the split's balance; task 322's envelope pays the gap below it, so neither is charged twice.
+The two classes are disjoint by definition, in task 324's PR: the due class is the keys outside the cohort, so a cohort key with a partial due is charged the cohort's coefficient, which holds for every cohort member.
 
 ```text
 uplift term in pinCallAllowance and on the branch side of BridgeFits (task 324's change)
@@ -1843,7 +1844,8 @@ A 32 ETH member with a 32 ETH cap costs 256 ETH at d4: +3,250.951 ETH at 80%.
 
 **The per-key fall lemma is pending.** The falls extras pay a charged key's non-partial fall only if that fall at an end is within the key's own `fall i` share of F, the per-key form of the L11(b) bound, which is task 324's.
 If it fails, the falls extras charge the whole `loss` in place of F: `5 · loss` at d4, which moves the light-orbit seat at 80% from +3,506.951 to +3,255.828 ETH and changes no row's status (`joint.py`).
-Task 322's separator, a debit of 250,000,001 Gwei past the downward margin, is a penalty or a payment, so it lands in F through `fall i`, which subtracts `penalty i` and the due partials; it does not land in `loss`'s per-slot term.
+Task 322's separator, a debit of 250,000,001 Gwei past the downward margin, lands in F, not in `loss`'s per-slot term: `BridgeFits`' clean-core hypotheses keep every held core member unslashed at both branch ends, so there is no slashing debit, and the key has nothing due, so there is no partial payment.
+The fall is therefore an epoch penalty, which `fall i` bounds through `penalty i` (base reward times scale, inactivity and sync).
 
 **The departed-rise lemma is pending.** It needs task 324's pin-only riser set: a departed key may activate only at the core it then leaves, so at an earlier end it is a pending key, not an `upcoming` one.
 Until it is proved, the rise extras charge R as ruled, and if it fails they fall back to `gain`.
