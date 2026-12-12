@@ -7,6 +7,7 @@ public import EthLib.Consensus.Credentials
 public import EthLib.Consensus.Proofs.ShufflePermutation
 public import EthLib.Consensus.Proofs.Signing
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Time
 
 /-!
 # Proofs: state accessors
@@ -648,6 +649,30 @@ theorem getPreviousEpoch_eq_of_genesis {state : BeaconState preset fork}
 theorem getCurrentEpoch_toNat (state : BeaconState preset fork) :
     (getCurrentEpoch state).toNat = state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
   simp [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
+
+/-- A state at the start of the epoch of a slot is in that epoch. -/
+theorem getCurrentEpoch_eq_of_start {slot start : Slot} {state : BeaconState preset fork}
+    (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start)
+    (atStart : state.slot = start) :
+    (getCurrentEpoch state).toNat = (computeEpochAtSlot preset slot).toNat := by
+  obtain ⟨-, value⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
+  rw [getCurrentEpoch_toNat, atStart, value]
+  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+  · rw [computeEpochAtSlot, UInt64.toNat_div, zero, Nat.div_zero, Nat.div_zero]
+  · exact Nat.mul_div_cancel _ positive
+
+/-- A state at or after the start of the epoch of a slot is at that epoch or a later one. -/
+theorem computeEpochAtSlot_le_getCurrentEpoch {slot start : Slot}
+    {state : BeaconState preset fork}
+    (startOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start)
+    (late : start ≤ state.slot) :
+    (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch state).toNat := by
+  obtain ⟨-, value⟩ := computeStartSlotAtEpoch_ok_iff.mp startOk
+  rw [getCurrentEpoch_toNat]
+  have lateNat := UInt64.le_iff_toNat_le.mp late
+  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+  · simp [computeEpochAtSlot, UInt64.toNat_div, zero]
+  · exact (Nat.le_div_iff_mul_le positive).mpr (value ▸ lateNat)
 
 /-- With at least two slots in an epoch, the current epoch is never the far future one. -/
 theorem getCurrentEpoch_ne_farFuture (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)

@@ -451,7 +451,7 @@ theorem Store.ForwardReachableWith.counted_history {store : Store preset fork}
 The target root is the block's ancestor at the start of the target epoch, before the block.
 
 The run keeps the inputs of the committees, the keys, the fork versions and the root. -/
-private theorem Store.ForwardReachableWith.target_run {store : Store preset fork}
+theorem Store.ForwardReachableWith.target_run {store : Store preset fork}
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     {blockRoot targetRoot : Root} {block : BeaconBlock preset fork}

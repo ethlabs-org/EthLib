@@ -6241,9 +6241,23 @@ The first bound is not only a limit of the proof: two branches that split earlie
 The theorem also asks that `MIN_SEED_LOOKAHEAD` be at most `MAX_SEED_LOOKAHEAD`, as in the mainnet and minimal presets, so that the activity of that epoch is fixed in the common state.
 `RunKept.attestationChecks` (same file) states this transfer for any attestation whose target is the epoch of its slot and that passes both checks after one of the runs.
 Each signer is active at the epoch of the slot in the common state, so it is in that registry and has one key in both states.
-No theorem derives the common state from a store for this pair of states: a caller supplies the two runs.
-`Store.ForwardReachableWith.relation_of_checkpointState` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) derives such a run from a store, from the state of a checkpoint to the state of a block above it, for any relation that slots and blocks keep.
-The theorem takes the states at one fork, so it says nothing of an aggregate whose vote and inclusion fall on two sides of an upgrade: an upgrade changes the fork versions that the domain reads.
+`Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor` (`Consensus/Proofs/OnChainAggregateStore.lean`) derives the two runs from one store built by the handlers, for any signature checks on the including block's run.
+It assumes that the store holds the voted block and the parent of the including block, and that the walks back from both meet at one block.
+That block's state is the common state, and the store gives the runs from it to the vote state and to the state at which the including block runs the attestation.
+It assumes that the store's state for the vote, `blockStateAtEpoch` as EthLib's gossip reads it, is the state that gossip read.
+Gossip reads each aggregate at its own store, and no theorem shows that two stores give the same state for one vote, since their execution engines can differ.
+The including block may be on another branch than the voted block, with another target root.
+It assumes that the target epoch is at most the epoch of the common state plus `MIN_SEED_LOOKAHEAD`.
+The bound is not only a limit of the proof: when the branches split more than `MIN_SEED_LOOKAHEAD` epochs before the target epoch, their committees for it can differ.
+It keeps the bound that each of the two states is before the mix that the seed of the target epoch reads is written again.
+It keeps the premise that `MIN_SEED_LOOKAHEAD ≤ MAX_SEED_LOOKAHEAD`.
+`Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target` (same file) discharges the epoch bound for a store built with the BLS checks when the target checkpoint block is the ancestor of both blocks at the start of the target epoch.
+There the common state is the state of the target checkpoint: the target block's state advanced to the start of the target epoch (`lookaheadState`).
+It assumes that the store's checkpoint-block check gives the target root for the voted block, and that the including block is after the start of the target epoch.
+It reads the including block's side from `Store.ForwardReachableWith.target_run` (`Consensus/Proofs/ForkChoice/JustifiedVotes.lean`).
+`Store.ForwardReachableWith.relation_of_checkpointState` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) derives a run from a store, from the state of a checkpoint to the state of a block above it, for any relation that slots and blocks keep.
+Both keep the gossip, registry, preset and mix-ring premises of `onChainAggregate_checks_of_gossip_of_runKept`, and assume that the anchor block is not after the anchor state.
+`onChainAggregate_checks_of_gossip_of_runKept` and its two store forms take the states at one fork, so they say nothing of an aggregate whose vote and inclusion fall on two sides of an upgrade: an upgrade changes the fork versions that the domain reads.
 Nothing in gossip makes aggregates share one data; the proposer, not gossip, groups the aggregates by their data.
 Their committees differ, and no validator attests in two of them.
 A proposer that joins two aggregates of one committee breaks the condition that the committees differ, and the theorem then says nothing.
