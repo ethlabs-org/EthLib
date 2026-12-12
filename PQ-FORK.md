@@ -194,6 +194,27 @@ Checked cases, minimal, at `d6491af02`, already in `pq-reftests`:
 
 No finding: every statement holds at the pin as written.
 
+### The checked transfers refine `move` (mass consolidation: Bridge)
+
+The port of [pq-orbit-swarm#287](https://github.com/ethlabs-org/pq-orbit-swarm/issues/287) relates `applyUpgradeConsolidation` (fork.md:117–130 at `d6491af02`) to Accounting's `move`.
+The new module `MassConsolidation/Bridge.lean` adds statements only; no existing statement changes.
+`balanceOf` reads a balance as a natural number, and zero past the balances.
+The transfer and merge results assume success; none proves that a call succeeds, so the totality theorems of the upgrade are unchanged.
+`balanceOf_removeUnfinalizedRegistrations` holds unconditionally.
+
+| New public statement | What it says |
+| --- | --- |
+| `balanceOf_applyUpgradeConsolidation` | A successful transfer is `move` on the balances. The checked addition succeeded, so no sum wraps. It takes no premise on the endpoints: when they are equal, both give that balance zero |
+| `balanceOf_foldlM_applyUpgradeConsolidation` | A successful fold of transfers is the fold of `move`, in the same order |
+| `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` | Accounting's `credit`, `conserved` and `orderIndependent` for successful folds, under their premises |
+| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for the pairs that the upgrade selects after the finality filter. `getConsolidationTargets_removeUnfinalizedRegistrations_valid` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise |
+| `balanceOf_mergeConsolidationRegistrations` | After a successful `process_validator_pq_registrations`, the balances are the fold of `move` over `getConsolidationTargets`, since its threshold pass writes only validators |
+| `balanceOf_removeUnfinalizedRegistrations` | The finality filter keeps every balance |
+
+The checked cases of the Selection subsection also exercise these transfers: in `fork_consolidation_into_consolidating_validator_not_applied` validator 0 ends with its balance plus 1's, and 1 with zero.
+
+No finding.
+
 ### Known answers
 
 - `pq-reftests` runs the 24 cases of `test/pq/fork` at the pin that touch the merge, the filter, the queues and the cores, with 0 disagreements. Twelve are new, seven of them from `test_pq_fork_consolidation_registrations.py`, and two older ones no longer exist there.

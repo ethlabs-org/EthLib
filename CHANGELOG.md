@@ -34,6 +34,8 @@ Not yet released.
 - Callers of `RunBounded.of_upgradeNext` and `RunBounded.of_processUpgrades` no longer pass a proof that `SLOTS_PER_EPOCH` is nonzero.
 - In Lean, `MassConsolidation/Selection.lean` characterizes the pairs that `get_consolidation_targets` selects after the finality filter, and proves unique sources, no target that is a source, a ranking, and Accounting's `valid` premise from registration owners in the registry; it changes no existing statement.
   `PQ-FORK.md` "The upgrade selects stars (mass consolidation: Selection)" lists the new theorems.
+- In Lean, `MassConsolidation/Bridge.lean` proves that each successful checked transfer of the upgrade is Accounting's `move` on natural-number balances, and gives exact credits, conservation and order independence for successful folds; it changes no existing statement.
+  `PQ-FORK.md` "The checked transfers refine `move` (mass consolidation: Bridge)" lists the new theorems.
 - `isPqConsolidation` and `pqConsolidationTarget` (`Transition/PqRegistrations.lean`) and `PQ_CONSOLIDATION_PREFIX` (`Constants.lean`) are removed, since the pin classifies a consolidation by its `target_index`.
   Migration: use `isConsolidationEntry`, and the entry's `targetIndex` for its target.
 - The PQ known answers that the fork side changes are regenerated at d6491af02: 24 `pq-reftests` fork cases, `stored_cap_below_effective_balance`, and the `pq-merge` case `registrations_consolidate_and_store_caps`.
