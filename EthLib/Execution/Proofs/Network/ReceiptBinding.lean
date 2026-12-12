@@ -371,7 +371,7 @@ private theorem cumulativeGasUsed_lt_of_stateTransitionWith {chain : BlockChain}
 
 Its encoding takes at most the gas limit of its transaction divided by 8, rounded down.
 
-It needs the gas limit of the parent, as the rule reads it, below `2^62`. -/
+Its only premise beyond the transition is the gas limit of the parent, as read, below `2^62`. -/
 theorem WireReceipt.encode_size_le_of_stateTransitionWith {chain : BlockChain}
     {block : Block fork Transaction} {checkSeal : Bool} {result : BodyResult fork}
     (checked : stateTransitionWith .none chain block checkSeal = .ok result)
@@ -416,7 +416,7 @@ The checks read the gas limits of its transactions, and the sizes of a prefix of
 
 That needs the sizes to add up to at most the block gas limit divided by 8, rounded down.
 
-It also needs the gas limit of the parent, as the rule reads it, below `2^62`. -/
+The only other premise added is the gas limit of the parent, as the rule reads it, below `2^62`. -/
 theorem checkPartialReceipts_of_stateTransitionWith {chain : BlockChain}
     {block : Block fork Transaction} {checkSeal : Bool} {result : BodyResult fork}
     (checked : stateTransitionWith .none chain block checkSeal = .ok result)
@@ -467,7 +467,9 @@ The gas limits are those of its transactions, and a bound on the total replaces 
 
 The count condition stays.
 
-It needs each receipt held with the size of its encoding, and a parent gas limit below `2^62`. -/
+It needs each receipt held with the size of its encoding.
+
+The only other premise added is the gas limit of the parent, as the rule reads it, below `2^62`. -/
 theorem receiveHeldParts_receiveReceiptsPart_iff_total_of_stateTransitionWith
     {chain : BlockChain} {block : Block fork Transaction} {checkSeal : Bool}
     {result : BodyResult fork} {version : EthVersion} (hv : .eth70 ≤ version)
