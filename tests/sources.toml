@@ -51,9 +51,25 @@ directories = ["tests/consensus/pq"]
 commit = "3d396fa7aa211340a13948141768e13859c0d17e"
 directories = ["tests/consensus/pq"]
 
+[repositories."ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers)"]
+commit = "0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3"
+directories = ["tests/consensus/pq"]
+
 [repositories."ethlabs-org/consensus-specs (PQ orbit known answers)"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
+
+# The roots of PQ attestations whose signature is a list of XMSS signatures,
+# and the slashing-limit block cases, whose block roots that list changes.
+[repositories."ethlabs-org/consensus-specs (PQ signature lists)"]
+commit = "f66bfa8c918d4c07161b2ca9a254647a3e400092"
+directories = ["tests/consensus/pq"]
+
+# The parent of the PQ signature lists pin, where the signatures are still one byte list.
+# No vector directory comes from this commit: it is the control that the README compares with.
+[repositories."ethlabs-org/consensus-specs (PQ signature byte list)"]
+commit = "585ec6e07896fe0b1b9401cf8679db860221685a"
+directories = []
 
 # The fork cases and the consolidation merge case, regenerated when Heze registrations record a slot.
 [repositories."ethlabs-org/consensus-specs (PQ finalized registrations)"]
@@ -74,11 +90,19 @@ directories = []
 commit = "a76ac920db5d38bef7c8088e4d90e5e00ff9544f"
 directories = []
 
+# The first generation of the block attestation cases; the run at the PQ slashing limits pin below
+# writes the same bytes for them, so no vector directory takes this pin.
+[repositories."ethlabs-org/consensus-specs (PQ block attestations within the slashings budget)"]
+commit = "fcf6be6872e91266d3b3d73228f8ffb652668c17"
+directories = []
+
+# The block attestation cases. The slashing-limit block cases were first generated here,
+# and now come from the PQ signature lists pin above.
 [repositories."ethlabs-org/consensus-specs (PQ slashing limits)"]
 commit = "55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495"
 directories = ["tests/consensus/pq"]
 
-# Test inputs only; the block bytes use the PQ slashing limits pin above.
+# Test inputs only; the block bytes use the PQ signature lists pin above.
 [repositories."ethlabs-org/consensus-specs (PQ slashing boundary tests)"]
 commit = "60cdd0746c5dbd74445d844ad7cb7a36bfa29e7e"
 directories = []

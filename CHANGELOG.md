@@ -7,6 +7,10 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ core entry credit
+
+- `Run.CoreLedger` adds `admitted_limits` and `displaced_limits` for the sum of the entry limits at each update. Both ledger producers prove these fields. The conditional weak subjectivity margin charges opening credit once per branch.
+
 ### PQ slashing limits
 
 - The PQ attester-slashing SSZ list limit is 64 on mainnet and 32 on minimal, replacing 1.
@@ -26,6 +30,30 @@ Not yet released.
   **Statement change:** `PinBalanceDriftWithin` also pays `pinLedgerBridge`, the signed move of both branches' ledgers to `pinPrice`, within the same terms; the reserve formula is unchanged, and the premise now holds only if those terms also absorb the bridge.
   `pinMembership` and `quorum_outside_lt_of_pin` take the restricted clauses and the new balance form; `PinBranchUpdates`, `PinCreditsClassified`, `coreAdmittedSet`, `coreDisplacedSet`, `coreDepartedSum` and `Run.pinBranchLedger_of_genesis` are new.
 
+- In Lean, `effectiveRise_le_pq` (`Consensus/Proofs/Transition/EffectiveRise.lean`) bounds the rise of the effective balances over an epoch end at every fork from Altair.
+  From PQ it caps at `MAX_EFFECTIVE_BALANCE_PQ`, scales the flag and proposer credits by the orbit factors, and sums over a set `keys`.
+  `effectiveRise_le` keeps its statement as its corollary before PQ.
+- In Lean, `KeySplitStake` (`Consensus/Proofs/DirectSafety/KeySplit.lean`) states the direct-safety bound with validators matched by registry position, and each of the six theorems that take `upgraded` has a companion `…_or_keySplit` that drops that premise and adds this alternative; its collision alternative covers the legacy keys of both runs.
+- In Lean, `Run.finalized_le_currentEpoch` (`Consensus/Proofs/Transition/FinalizedEpoch.lean`) shows that each state a run reaches from a state with the transition invariant has its finalized epoch at most its current epoch, at every fork.
+  `reachable_finalized_le_currentEpoch` states it from genesis, and `finalized_le_currentEpoch_of_upgradesPass` at each state that an upgrade of a run's slot reads, with the first slot of the finalized epoch below 2^64.
+  Readers that carry `ChainHolds` or `RunHolds` can use it for `PqFinalizedNotAhead`; the premise is not yet discharged, and its readers without either invariant still take it from their caller (PQ-FORK "readers that still take `PqFinalizedNotAhead` from their caller").
+
+- In Lean, `effectiveFall_le_of_scales` (`Consensus/Proofs/Transition/EffectiveFall.lean`) bounds a voter's effective-balance fall with a per-validator orbit factor `scale : ValidatorIndex → ℕ`: from PQ voter `i`'s base penalty is `base i * max 1 (scale i)`, with `C ≤ max 1 (scale i) * K` for each member of the previous epoch's orbit.
+  `effectiveFall_le` keeps its statement and is its constant case.
+- In Lean, `activeKept_of_chainSteps` (`Consensus/Proofs/Transition/ActiveKeptPq.lean`) reads next-epoch activity along a chain at every fork, across the upgrade to PQ too.
+  Each validator's activity up to the start's current epoch plus `MAX_SEED_LOOKAHEAD` is kept, or ended by an exit at `PQ_FORK_EPOCH` (`ActiveKeptTo`).
+  No validator becomes active in those epochs.
+  `upgradeToPq_epochs` shows that the upgrade keeps each activation epoch and keeps each exit epoch or sets it to the upgrade epoch at or before it.
+  `Run.activeKeptTo_of_genesis` and `Run.registryLifecycle_of_genesis` take the Heze eligibility of the registered validators from `Run.registeredEligible`.
+  `activeKept_of_chainSteps_of_fork_eq` and `Run.registryLifecycle_of_fork_eq` need no fork guard for a run inside one fork.
+  Existing statements are unchanged.
+- In Lean, `CollectedGroups.signatureCount_le` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) shows that a PQ body with the attestations that `computeBlockAttestations` emits and the attester slashings it was given is within `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, the count that the operations of a block check.
+  `computeBlockAttestations_eq_error_of_lt` and `slashingSignatureCount_le_of_computeBlockAttestations` (`Consensus/Proofs/HonestBlockAttestations.lean`) state that the collector fails when the slashings alone exceed that cap, and that a successful run has slashings within it.
+  The known answers `tests/consensus/pq/minimal/pq/validator/block_attestations` hold the seven calls of the unit tests of ring `pq-orbit` and four scenarios on the count of the slashings' signatures, all generated at `55b1cd6c3`, and `lake exe known-answers` runs them as `pq-block-attestations`.
+  `tests/generators.toml` files them under their own generator, `pq pyspec block attestations`.
+- In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (ring `55b1cd6c3`, ruling r1302) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
+  `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of such a block, without `slashingsFit`.
+  `attestationBudget_floor_of_processBlock` bounds the collector's budget below by `MAX_ATTESTATION_SIGNATURES_PER_BLOCK - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` for those slashings; `attestationBudget_floor_mainnet` gives 896, which holds two slots of the attesting set (512), and `attestationBudget_floor_minimal` gives 64, which `minimal_attestationFloor_lt_twoSlots` shows is below two slots there (2,048).
 - In Lean, `Run.scheduledCap_kept` proves that a PQ validator with an assigned exit keeps its effective-balance cap.
 - `nearExitCore` reads the members of a core scheduled to exit in the next `d` epochs.
 - `Run.splitCore_exitWeights_le` bounds distinct departing members of the current split core by the cohort's cap sum for `d <= 4`.
@@ -2310,6 +2338,21 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Store.computeHonestFfgSupportForCurrentTarget` takes phase0's body at every fork, against the core balance from PQ, as `pq-orbit` c9f305954 does: the weight so far is `computeCommitteeWeightBetweenSlots` and the adversarial weight `computeAdversarialWeight`, from the epoch start to `t - 1`.
+  At PQ a nonempty window whose core stake is below one increment now weighs one increment (an empty window, such as the first slot of a later epoch, still weighs zero), and the call fails at slot 0; `willCurrentTargetBeJustified` and `willNoConflictingCheckpointBeJustified` follow.
+  `TargetCountBounds` reads the weight so far from `computeCommitteeWeightBetweenSlots` at every fork, in place of the stake of `Store.ffgPastMembers` at PQ (PQ-FORK "Fast confirmation takes phase0's honest support").
+- In Lean, the PQ `XMSSSignatures` (`Consensus/Containers/Attestation.lean`) is a `LimitedProgressiveList XMSSSignature` of `MAX_VALIDATORS_PER_COMMITTEE · MAX_COMMITTEES_PER_SLOT` signatures, in place of the concatenated bytes, as `pq-orbit` f66bfa8c9 declares it.
+  The bytes are the same; a length that is not a whole number of 1,894-byte signatures no longer decodes, and the roots of PQ attestations, indexed attestations, attester slashings and blocks change.
+  `isValidIndexedAttestation` and the attester slashing topic count signatures, not bytes, and the topic's reason reads "has the wrong number of signatures".
+  The statements that read the signature bytes read the list instead (PQ-FORK "An attestation's XMSS signatures are a list"), and `xmssSignatureByte_lt` and four byte-layout lemmas of `HonestBlockAttestations` are removed.
+- In Lean, from PQ `computeBlockAttestations` takes the attester slashings of the block, as ring `pq-orbit` `fcf6be687` does (cross-family review pending, PQ-FORK "Honest block attestations leave room for attester slashings").
+  It stops at `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less `slashingSignatureCount attesterSlashings`, and fails with an underflow when the slashings alone exceed the cap.
+  `CollectedGroups` takes the slashings and counts their signatures with the members; `CollectedGroups.signers_le` and `computeBlockAttestations_caps` bound the set bits plus those signatures.
+  `computeBlockAttestations_ok` takes the new premise `slashingsFit : slashingSignatureCount attesterSlashings ≤ MAX_ATTESTATION_SIGNATURES_PER_BLOCK` (ruling r1193); from ring `55b1cd6c3` (ruling r1302) `computeBlockAttestations_ok_of_processBlock` discharges it from block processing for the slashings of an accepted block.
+  `computeBlockAttestations_covers` counts the slashings in `signatures`, and `computeBlockAttestations_groups`, `CollectedGroups.counts` and `CollectedGroups.length_le` take the slashings.
+  `computeBlockAttestations_covers_timely` and `computeBlockAttestations_covers_timely_or_collision` cover `min (cap - slashings) …` eligible pairs.
+  `collectBody`, `collectBody_ok`, `collectBody_exists_ok`, `CollectInv`, `collect_loop` and `collected_group_members` take the budget `signatureBudget`, and `computeBlockAttestations_eq` has the failure branch.
+  `processBlock_honestBlock_collected` and `processBlock_honestBlock_gathersTimely` read the collector at no slashing; `foldlM_processAttestation_collected` reads `CollectedGroups` for any slashings.
 - The Heze `ValidatorPQRegistration` gains a third SSZ field, `slot`, the slot of its last write, so the Heze state root changes (pq-orbit `895561cf3`).
   `processValidatorPqRegistrationRequest` writes `state.slot` there.
   The PQ known answers of the fork cases and of the consolidation merge case come from that commit, with three new fork cases.
@@ -2376,6 +2419,14 @@ Not yet released.
 - In Lean, `Execution.windowMarginDriftNear_of_runDriftReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) drops its premise `voterReads`.
   From PQ the proposer score of the receiver's justified state, which the proof already reads, gives the read of that state's voters.
   Migration: remove the `voterReads` argument.
+- In Lean, from PQ the participation flags weigh 15, 26 and 15, as ring `pq-orbit` `2bd5af717` does (cross-family review pending, PQ-FORK "The flag weights are 15, 26 and 15").
+  `participationFlagWeight` returned 15, 27 and 14 for the source, target and head flags.
+  The sum stays 56, so the issuance bounds and the proposer's share do not change, and a missed source and target cost 41/64 of the base reward in place of 42/64.
+  The fit of the scaled flag deltas reads `baseRewardCeiling cap * 26 < 2^38 * 64` in place of `* 27`: the premises `pqFit` of `processRewardsAndPenalties_total` and `_total_of_root`, `deltaFit` of `_total_of_room`, the fields `rewardsFit` of `PqEpochInputs`, `PqRunInputs` and `PqEpochOpen`, and the conclusions of `orbitDeltaFit_mainnet` and `scaledRewardsFit_pqChainMainnet`.
+  `flagNumerator_le_pqEpochEnd_mainnet` takes `weight ≤ 26` and gives 17,229,901,197,617,332,224 in place of 17,892,589,705,217,998,848; `scaledOrbitRoot_le_pqEpochEnd_mainnet` weighs the three sums 15, 26 and 15 and keeps its bound of 30,814,898,240.
+  Migration: a caller that proved the fit at 27 gets the fit at 26 from it, since `b * 26 ≤ b * 27`.
+  The four `rewards_and_penalties` known answers of `tests/consensus/pq` come from the Python specification at `0baaf2e94`, which has the weights of `2bd5af717` and gives the same bytes.
+  The same pin adds the twelve `builder_preregistration_request` known answers, and `Exports.runOperation` runs that handler from PQ through `processBuilderPreregistrationRequest`.
 - In Lean, from PQ the attesting-set update follows ring `pq-orbit` `fcf6be687` (cross-family review pending, PQ-FORK "The core update ranks and cuts").
   `computeUpgradeAttestingSetWith` stores the upgrade core unfiltered; `writeUpgradeAttestingSet_eq` and `foldlM_writeUpgradeAttestingSet_eq` take `getCurrentEpoch p ≤ epoch`; `mem_getAttestingCandidates` moves to `Consensus/Proofs/AttestingSetUpdate.lean`.
   `processAttestingSetUpdate` calls `computeCoreIndicesAndUpdateChurn` (`compute_core_indices_and_update_churn`, a ranked cut and an entry walk) and `computeOrbitIndices` (renamed from `computeOrbit`); `upgradeAttestingSets` ranks the upgrade core once (`computeUpgradeCore`).
