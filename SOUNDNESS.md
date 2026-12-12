@@ -6667,7 +6667,7 @@ They rest on `removeDescendants_ok` and `removeFullDescendants_ok` respectively,
 Each optimistic root names a known block, and each known parent sits at a lower slot than its child.
 `onInvalidatedPayload_ok_of_reachable` takes the second from a reachable store of the fork choice.
 The optimistic store must hold exactly its blocks, and its anchor must meet the same two conditions.
-`AncestorClosed.onInvalidatedPayload_ok` is a sibling that needs no equal blocks: the fork choice store is ancestor closed in the optimistic store, has each known parent below its child, and knows each optimistic root.
+`AncestorClosed.onInvalidatedPayload_ok` is a sibling that does not require equal block maps: the fork choice store is ancestor closed in the optimistic store, has each known parent below its child, and knows each optimistic root.
 Only the condition that parents sit below their children is restricted to blocks of the fork choice store.
 Agreement on blocks, ancestor closure and the known roots still relate the two stores.
 The walk reads the optimistic store, and ancestor closure lets it use the order of the fork choice store.
