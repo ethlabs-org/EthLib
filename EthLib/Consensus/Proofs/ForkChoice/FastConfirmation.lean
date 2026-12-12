@@ -19,6 +19,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.EpochWindowCov
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldBlocksCharged
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldDrawsEnd
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldHeadAdvance
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldStatesSized
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalTransport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalAnchor

@@ -476,11 +476,70 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     Nat.le_of_add_right_le (reached_le_ceilingAt covers.ceiling effectiveLe sizeLoad costLe
       (fromLe.trans joinsCost) (partialLe.trans withdrawalsCost) _)
   have kept := processBlock_blockKept computed
+  -- From Gloas a block adds at most one builder pending withdrawal and its builder deposits.
+  --
+  -- It raises the slot of the latest block header by at least one.
+  --
+  -- It changes no field of the start that the five lists read.
+  have withdrawalsField : ∀ gloas : .glamsterdam ≤ fork,
+      (after.builderPendingWithdrawals gloas).data.size ≤
+        ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).builderWithdrawals.toNat +
+          elapsed * preset.SLOTS_PER_EPOCH.toNat + (after.latestBlockHeader.slot.toNat + 1) +
+            if .pq ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0 := fun gloas => by
+    obtain ⟨rise, slotUp⟩ := processBlock_lists gloas computed
+    have := rise.withdrawals gloas
+    have := holds.builderWithdrawals gloas
+    simp only [RunStart.spend, RunStart.afterChain, RunStart.afterBlocks] at *
+    omega
+  have buildersField : ∀ gloas : .glamsterdam ≤ fork,
+      (after.builders gloas).data.size ≤
+        ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).builders.toNat +
+          ((start.afterChain step (blocks + 1) elapsed).spend (blockSpend block.body)).load +
+          preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat *
+            (after.latestBlockHeader.slot.toNat + 1) := fun gloas => by
+    obtain ⟨rise, slotUp⟩ := processBlock_lists gloas computed
+    have := rise.builders gloas
+    have old := holds.builders gloas
+    rw [Nat.mul_add, Nat.mul_one] at old ⊢
+    have more := Nat.mul_le_mul_left preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat slotUp
+    rw [Nat.mul_add, Nat.mul_one] at more
+    have loadMono : (start.afterChain step blocks elapsed).load ≤
+        ((start.afterChain step (blocks + 1) elapsed).spend (blockSpend block.body)).load := by
+      rw [loadEq]
+      exact Nat.le_add_right _ _
+    have same : ((start.afterChain step (blocks + 1) elapsed).spend
+        (blockSpend block.body)).builders = (start.afterChain step blocks elapsed).builders := rfl
+    rw [same]
+    omega
+  have partialsField : ∀ electra : .pectra ≤ fork,
+      (after.pendingPartialWithdrawals electra).data.size ≤
+        preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat := fun electra => by
+    by_cases gloas : .glamsterdam ≤ fork
+    · exact ((processBlock_lists gloas computed).1.partials electra)
+        (holds.partialWithdrawals electra)
+    · exact (after.pendingPartialWithdrawals electra).bound (Nat.lt_of_not_le gloas)
+  have validatorPreregistrationsField : ∀ pq : .pq ≤ fork,
+      (after.validatorPreregistrations pq).data.size ≤
+        max ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).validatorPreregistrations.toNat
+          preset.PREREGISTRATIONS_LIMIT.toNat := fun pq =>
+    (processBlock_lists (Nat.le_trans (by decide) pq) computed).1.validatorPreregistrations
+      pq _ (le_max_right _ _) (holds.validatorPreregistrations pq)
+  have builderPreregistrationsField : ∀ pq : .pq ≤ fork,
+      (after.builderPreregistrations pq).data.size ≤
+        max ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).builderPreregistrations.toNat
+          preset.PREREGISTRATIONS_LIMIT.toNat := fun pq =>
+    (processBlock_lists (Nat.le_trans (by decide) pq) computed).1.builderPreregistrations
+      pq _ (le_max_right _ _) (holds.builderPreregistrations pq)
   refine ⟨?_, effectiveField, loadField, ?_, fun validator member set =>
     (exitsLe validator member set).trans reachedLe,
     fun electra => ((queuesLe electra).1.trans reachedLe).trans (Nat.le_succ _),
     fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    holds.coreEntry.of_processBlock computed⟩
+    holds.coreEntry.of_processBlock computed, withdrawalsField, buildersField, partialsField,
+    validatorPreregistrationsField, builderPreregistrationsField⟩
   · exact supplied effectiveAfterLe
   · -- A block keeps each inactivity score or sets it to zero.
     intro altair score member
