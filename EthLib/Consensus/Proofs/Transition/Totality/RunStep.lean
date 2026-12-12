@@ -922,16 +922,12 @@ theorem storedPq_minimal :
     Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ / Preset.minimal.EFFECTIVE_BALANCE_INCREMENT <
       2 ^ 16 := by decide
 
-/-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations and whose
-finalized epoch is not ahead of its current epoch.
+/-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
 
 The run gives the rest: the positive slots and increment, the matched balances, the registry size,
 the balance sum below `2^63`, the room of the epochs, the payload committee bound and the ring
 window. Each registration names a validator of the registry. The stored cap and `AttestingSetFits`
-are facts of the preset, proved for mainnet and minimal.
-
-`RunBounded` does not order the checkpoints, so the finalized epoch is its own premise here;
-`PqUpgradeContext` derives it. -/
+are facts of the preset, proved for mainnet and minimal. -/
 theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
@@ -939,7 +935,9 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
-    (obligations : PqUpgradeObligations pre) (finalized : PqFinalizedNotAhead pre) :
+    (obligations : PqUpgradeObligations pre)
+    -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
+    (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
   have sizeLe := holds.size_le
   have load := conditions.load

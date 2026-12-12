@@ -159,10 +159,13 @@ By the maintainers' ruling the premise stayed open in the change that added it.
 #### The context of the due upgrade derives the bound
 
 [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) splits `PqFinalizedNotAhead` out of `PqUpgradeDrawsEnd` and puts it in `PqUpgradeContext`, the facts that a run has at the due Heze state.
-`mergedDraws`, the only reader of the draws, used only their second part, so the split changes no proof of the draws.
-The only producer of a `PqUpgradeContext`, `ChainHolds.advanceSlotAcross_exists_ok`, derives the new part: `ChainHolds.invariant` holds at the state that the slot reaches, `UpgradesPass.invariant` keeps it through the upgrades of the slot, and `Invariant.finalized_le_currentEpoch` reads the bound off it at the due Heze state.
+`mergedDraws`, the only reader of the draws, read only the second part of the old premise, so the split changes no proof of the draws.
+`ChainHolds.advanceSlotAcross_exists_ok` is the only place that builds a `PqUpgradeContext`, and it derives the new part in three steps.
+`ChainHolds.invariant` holds at the state that the slot reaches, and `UpgradesPass.invariant` keeps it through the upgrades of the slot.
+`Invariant.finalized_le_currentEpoch` then reads the bound off it at the due Heze state.
 So the readers that receive the context stop taking the bound, and the readers on arbitrary states keep it as an argument of its own.
-This is the route the maintainers preferred (derive it at the context, not a run-aware wrapper): the context is built at one place, where the chain's invariant is already in hand, so no caller has to supply anything new.
+This is the route the maintainers preferred over a run-aware wrapper.
+The context is built at one place, where the chain's invariant is already in hand, so no caller has to supply anything new.
 
 Each change is proved; the build checks it.
 
