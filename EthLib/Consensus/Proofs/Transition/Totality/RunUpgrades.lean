@@ -885,8 +885,6 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
           (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
             preset.HYSTERESIS_QUOTIENT.toNat) →
       effectiveBalanceSum s ≤ budget)
-    -- From spec 50179bbb9 the merge no longer reads it; C3 decides whether to drop it.
-    (_slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (first : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
     (load : registryLoadFactor .pq * registryLoad post ≤ start.load)
@@ -1006,7 +1004,6 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
           (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
             preset.HYSTERESIS_QUOTIENT.toNat) →
       effectiveBalanceSum s ≤ budget)
-    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (first : (getCurrentEpoch pre.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
     -- A Heze state with a consolidation entry has its effective balances within its balances.
@@ -1057,11 +1054,11 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     exact holds.of_carried (by dsimp only; decide) (Nat.le_of_eq rfl) (effective (by dsimp only; decide)) load holds.exits
       (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by dsimp only; decide)
-  -- The merge moves balances and sets effective balances from them, and the exit queue restarts.
+  -- The merge moves balances and caps effective balances; the exit queue carries over.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToPq covered slots first load ratio upgraded
+    exact holds.of_upgradeToPq covered first load ratio upgraded
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot keep the bounds of a run, with the same number of epochs.
@@ -1078,7 +1075,6 @@ theorem RunBounded.of_processUpgrades {start : RunStart} {budget elapsed : Nat}
           (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
             preset.HYSTERESIS_QUOTIENT.toNat) →
       effectiveBalanceSum s ≤ budget)
-    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (first : (getCurrentEpoch forked.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
     (ratio : MergeRatio forked)
@@ -1093,7 +1089,7 @@ theorem RunBounded.of_processUpgrades {start : RunStart} {budget elapsed : Nat}
   have epoch : getCurrentEpoch pre.state = getCurrentEpoch forked.state := by
     unfold getCurrentEpoch
     rw [slot]
-  exact bounded.of_upgradeNext covered slots (by rw [epoch]; exact first) held stepOk
+  exact bounded.of_upgradeNext covered (by rw [epoch]; exact first) held stepOk
 
 /-- An upgrade does not raise the balances plus the pending deposits, and keeps the slashings. -/
 theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
