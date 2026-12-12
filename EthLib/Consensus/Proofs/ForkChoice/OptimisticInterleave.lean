@@ -160,7 +160,7 @@ private theorem InterleavedHolds.importBlock {optimistic : OptimisticStore prese
   · -- An orphan of the new store was an orphan before, since the new block has a known parent.
     have parentAfter : after.blocks[signed.message.parentRoot]? = some parent := by
       rw [blocks, getElem?_insert_root]
-      simp [Ne.symm parentNe, parentKnown]
+      simp only [Ne.symm parentNe, ↓reduceIte, parentKnown]
     have before : store.blocks[r]? = some b := by
       rw [blocks, getElem?_insert_root] at found
       split at found
@@ -186,7 +186,7 @@ private theorem InterleavedHolds.importBlock {optimistic : OptimisticStore prese
       subst otherFound
       have newFound : after.blocks[root]? = some signed.message := by
         rw [blocks, getElem?_insert_root]
-        simp
+        simp only [↓reduceIte]
       exact UInt64.le_trans (orphansLe r _ b parent before orphanBefore parentKnown)
         (UInt64.le_of_lt (linkedAfter.parentsBelow root _ parent newFound parentAfter))
     · exact orphansLe r o b ob before orphanBefore otherFound

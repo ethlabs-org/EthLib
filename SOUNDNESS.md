@@ -6662,7 +6662,7 @@ It takes both removals as successful.
 `Reachable.removeDescendants_ok` shows that the removal in the fork choice succeeds on a reachable store with two conditions.
 Its anchor block sits at or before the slot of its state, and its parent root names no known block.
 From Gloas, `Reachable.removeFullDescendants_ok` (`ForkChoice/Optimistic.lean`) shows the same for `removeFullDescendants`, under the same two conditions.
-Both rest on `removeDescendants_ok` and `removeFullDescendants_ok`, which take each known parent below its child and each known block with an unknown parent at or below every known block.
+They rest on `removeDescendants_ok` and `removeFullDescendants_ok` respectively, which take each known parent below its child and each known block with an unknown parent at or below every known block.
 `onInvalidatedPayload_ok` shows that the optimistic removal succeeds, at every fork, under two conditions.
 Each optimistic root names a known block, and each known parent sits at a lower slot than its child.
 `onInvalidatedPayload_ok_of_reachable` takes the second from a reachable store of the fork choice.

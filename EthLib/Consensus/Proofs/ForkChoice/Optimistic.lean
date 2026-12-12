@@ -262,7 +262,8 @@ private theorem keys_filterMapM_isAncestor_ok (lower : store.ParentsBelow) {node
       (Std.TreeMap.mem_iff_isSome_getElem?.mp (Std.TreeMap.mem_keys.mp mem))
     obtain ⟨b, decided⟩ := isAncestor_ok_of_orphans_le lower found orphansLe
       (start := ⟨other, .pending⟩) otherFound
-    exact ⟨if b then some other else none, by simp [decided, bind, Except.bind, pure, Except.pure]⟩
+    exact ⟨if b then some other else none, by
+      simp only [bind, Except.bind, decided, pure, Except.pure]⟩
 
 /-- The removal of a root and its descendants succeeds on a store whose chains are well formed.
 
@@ -326,7 +327,8 @@ theorem removeFullDescendants_ok (gloas : .glamsterdam ≤ fork) (lower : store.
     simp only [Store.removeFullDescendants, known, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       bind, Except.bind, pure, Except.pure, mapped]
     exact ⟨_, rfl⟩
-  · exact ⟨store, by simp [Store.removeFullDescendants, known, pure, Except.pure]⟩
+  · exact ⟨store, by
+    simp only [removeFullDescendants, known, Bool.not_false, ↓reduceIte, pure, Except.pure]⟩
 
 /-- From Gloas, the removal for an invalid payload succeeds on a reachable store.
 
