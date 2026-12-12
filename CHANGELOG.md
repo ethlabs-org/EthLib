@@ -9,6 +9,14 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Logic.meets_runsPrecompile` (new, `Execution/Proofs/Evm/Logic/Precompile.lean`) shows that the runner of the interpreter meets an assumption on messages that run a precompile, at every bound (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Logic.RunsPrecompile` (new definition, same file) is that assumption: the frame that ends the message is the frame the precompile stops in, from the frame the message enters, rolled back on a failure.
+  `Logic.precompileEnd` (new definition, same file) is the frame a precompile stops in, and `Logic.processMessage_map_val_precompile` (new, same file) shows that a message to a precompile ends there.
+  `Logic.callPrecompile` (new, same file) shows, from Berlin, that CALL with no value to an address that the transaction maps to a precompile pushes 1, writes the start of the precompile's output and gets back the gas its price leaves, when the precompile returns that output and the message holds the price.
+  `Logic.callPrecompile_fails` (new, same file) shows that the call pushes 0 and gets back no gas when the precompile fails or its price exceeds the gas of the message.
+  Both rules take the map from `to` to the precompile as a premise, and the pushed value reads only whether the frame halted with an error.
+  No existing statement changes.
+
 - In Lean, `processSyncCommitteeUpdates_draw` (new, `Consensus/Proofs/Transition/EpochParticipation.lean`) shows that a successful sync committee update in the last epoch of a period stores as the next committee the draw from the state before the update ([#6106](https://github.com/ethereum/EthLib/pull/6106)).
   `getNextSyncCommitteeIndices_eq_of_eq` and `getNextSyncCommittee_eq_of_eq` (new, `Totality/SyncCommittee.lean`) show that two states with the same slot, validators and mixes, at forks on the same side of Electra, draw the same next sync committee.
   `processSyncCommitteeUpdates_boundary` (new) gives the state after the update in the last epoch of a period.
