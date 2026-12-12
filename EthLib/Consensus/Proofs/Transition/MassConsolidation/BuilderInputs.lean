@@ -9,7 +9,7 @@ A parent payload runs its builder deposit requests in turn, each on the state th
 
 This module classifies each request on its own intermediate state, as `builderDepositAccepted`.
 
-The classifier reads the builder prefix, the preregistration, the known key and, before PQ, the signature.
+It reads the builder prefix, the preregistration, the known key and, before PQ, the signature.
 
 A successful fold leaves the validator balances and the pending deposits unchanged.
 
@@ -23,7 +23,7 @@ PQ modifies it (pq/beacon-chain.md:2661–2700).
 
 A rejected request changes nothing.
 
-A new builder that takes a reused index replaces a builder with no balance, so it adds only its amount.
+A new builder at a reused index replaces a builder with no balance, so it adds only its amount.
 
 From PQ a legacy deposit to a new key starts the exit of its builder at once, and keeps the credit.
 -/
