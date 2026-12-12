@@ -835,6 +835,29 @@ theorem blocks_of_removeDescendants {first : Root} {after : Store preset fork}
   · exact found
   · exact blocks_of_removeBlocks found
 
+/-- Removing roots closed under descent keeps the known parent of each block that stays.
+
+The roots are the known blocks that descend from one node.
+
+Each known parent must sit below its child. -/
+private theorem parent_of_removeBlocks {roots : List Root} {node : ForkChoiceNode}
+    (below : store.ParentsBelow)
+    (members : ∀ root, root ∈ roots ↔ store.blocks.contains root ∧
+      store.isAncestor ⟨root, .pending⟩ node = .ok true)
+    {root : Root} {block parent : BeaconBlock preset fork}
+    (found : (store.removeBlocks roots).blocks[root]? = some block)
+    (parentFound : store.blocks[block.parentRoot]? = some parent) :
+    (store.removeBlocks roots).blocks[block.parentRoot]? = some parent := by
+  have known := blocks_of_removeBlocks found
+  rw [removeBlocks_blocks] at found ⊢
+  have stays : root ∉ roots := fun member => by
+    simp only [List.contains_eq_mem, member, decide_true, ↓reduceIte, reduceCtorEq] at found
+  -- A dropped parent would drop the block too, since the block descends from it.
+  have parentStays : block.parentRoot ∉ roots := fun member =>
+    stays (mem_of_parentRoot_mem below members known member)
+  simp only [List.contains_eq_mem, parentStays, decide_false, Bool.false_eq_true, ↓reduceIte,
+    parentFound]
+
 /-- A removal of descendants keeps the known parent of each block that stays.
 
 Each known parent must sit below its child. -/
@@ -846,15 +869,7 @@ theorem parent_of_removeDescendants {first : Root} {after : Store preset fork}
     after.blocks[block.parentRoot]? = some parent := by
   rcases removeDescendants_eq removed with ⟨-, rfl⟩ | ⟨roots, -, members, rfl⟩
   · exact parentFound
-  have known := blocks_of_removeBlocks found
-  rw [removeBlocks_blocks] at found ⊢
-  have stays : root ∉ roots := fun member => by
-    simp only [List.contains_eq_mem, member, decide_true, ↓reduceIte, reduceCtorEq] at found
-  -- A dropped parent would drop the block too, since the block descends from it.
-  have parentStays : block.parentRoot ∉ roots := fun member =>
-    stays (mem_of_parentRoot_mem below members known member)
-  simp only [List.contains_eq_mem, parentStays, decide_false, Bool.false_eq_true, ↓reduceIte,
-    parentFound]
+  · exact parent_of_removeBlocks below members found parentFound
 
 /-- A removal of descendants keeps each known parent below its child. -/
 theorem ParentsBelow.removeDescendants {first : Root} {after : Store preset fork}
@@ -884,15 +899,8 @@ theorem parent_of_removeFullDescendants {gloas : .glamsterdam ≤ fork} {first :
     after.blocks[block.parentRoot]? = some parent := by
   rcases removeFullDescendants_eq removed with ⟨-, rfl⟩ | ⟨roots, -, members, -, rfl⟩
   · exact parentFound
-  change (store.removeBlocks roots).blocks[root]? = some block at found
-  change (store.removeBlocks roots).blocks[block.parentRoot]? = some parent
-  have known := blocks_of_removeBlocks found
-  rw [removeBlocks_blocks] at found ⊢
-  have stays : root ∉ roots := fun member => by simp [member] at found
-  -- A dropped parent would drop the block too, since the block descends from it.
-  have parentStays : block.parentRoot ∉ roots := fun member =>
-    stays (mem_of_parentRoot_mem below members known member)
-  simp [parentStays, parentFound]
+  -- The removal also drops votes and a payload, which leave the blocks as the removal of roots.
+  exact parent_of_removeBlocks below members found parentFound
 
 /-- From Gloas, the removal on a payload keeps each known parent below its child. -/
 theorem ParentsBelow.removeFullDescendants {gloas : .glamsterdam ≤ fork} {first : Root}
