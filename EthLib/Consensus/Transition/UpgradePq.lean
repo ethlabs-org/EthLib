@@ -23,21 +23,6 @@ namespace EthLib.Consensus
 
 open Base Uint64 Cryptography.Bls
 
-/-- PQ `get_validator_pq_registrations`: the registrations without a validator's derived key.
-
-A derived key is the XMSS key derived from the BLS key of a validator.
-
-Anyone can compute such a key, so two validators could otherwise share one XMSS key.
-
-The derived keys sit in a search tree, so each registration looks its key up in `O(log V)` steps.
-
-`upgradeValidatorRegistrations_eq_filter` states the scan of the specification. -/
-def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
-    Array ValidatorPQRegistration :=
-  let legacy : Std.TreeSet (Vector UInt8 36) :=
-    .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
-  (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
-
 /-- PQ `get_builder_pq_registrations`: the builder registrations without a builder's derived key. -/
 def upgradeBuilderRegistrations (pre : BeaconState preset .hegota) :
     Array BuilderPQRegistration :=
@@ -434,9 +419,11 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 It first removes the registrations written after the finalized slot (spec cf754297d).
 
-It merges the consolidation entries into their targets (spec 3d396fa7a, fork.md :188–212).
+It applies the consolidations and the maximum effective balances of the registrations.
 
-Then it upgrades the merged state.
+That is `process_validator_pq_registrations`, spec 50179bbb9, fork.md :206–233.
+
+Then it upgrades that state.
 
 From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
@@ -449,7 +436,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   let _ ← liftAccessor (liftArith do
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
-  -- Only finalized registrations count, consolidation entries too.
+  -- Only finalized registrations count, consolidations too.
   let merged ← liftAccessor (mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre))
   upgradeToPqMerged config merged
 

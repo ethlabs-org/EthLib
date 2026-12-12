@@ -23,20 +23,19 @@ open Base Internal
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- Along a step, the bound at each existing index does not fall, an assigned exit stays assigned,
-and a validator with an assigned exit gains no compounding credentials.
+/-- Along a step, the bound at each existing index does not fall.
+
+An assigned exit stays assigned.
 
 Unlike `CapStep`, it holds along every run, from any start: the PQ upgrade keeps it without the
 start's registrations. -/
 private def CapsRise {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) : Prop :=
   ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w ∧ capBoundAt preset f v ≤ capBoundAt preset h w ∧
-      (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-        (hasCompoundingWithdrawalCredential w = true →
-          hasCompoundingWithdrawalCredential v = true))
+      (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≠ FAR_FUTURE_EPOCH)
 
 private theorem CapsRise.refl {f : Fork} (s : BeaconState preset f) : CapsRise s s :=
-  fun _ v found => ⟨v, found, UInt64.le_refl _, fun assigned => ⟨assigned, id⟩⟩
+  fun _ v found => ⟨v, found, UInt64.le_refl _, id⟩
 
 private theorem CapsRise.trans {f h k : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {u : BeaconState preset k}
@@ -44,21 +43,21 @@ private theorem CapsRise.trans {f h k : Fork} {s : BeaconState preset f}
   intro i v found
   obtain ⟨w, read, le, kept⟩ := one i v found
   obtain ⟨z, readZ, le', kept'⟩ := two i w read
-  refine ⟨z, readZ, UInt64.le_trans le le', fun assigned => ?_⟩
-  obtain ⟨assignedW, compW⟩ := kept assigned
-  obtain ⟨assignedZ, compZ⟩ := kept' assignedW
-  exact ⟨assignedZ, compW ∘ compZ⟩
+  exact ⟨z, readZ, UInt64.le_trans le le', kept' ∘ kept⟩
 
 private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (step : CapStep config s t) : CapsRise s t := by
   intro i v found
   obtain ⟨w, read, le⟩ := step.monotone i v found
-  exact ⟨w, read, le, fun assigned =>
-    ⟨step.unqueued i v w found read assigned, (step.frozen i v w found read assigned).2⟩⟩
+  exact ⟨w, read, le, step.unqueued i v w found read⟩
 
 /-- The upgrade to PQ keeps `CapsRise` without the registrations of the Heze state.
 
 A merged source may take the upgrade epoch as its exit.
+
+The threshold pass may give compounding credentials to a registered validator with an exit.
+
+So `CapsRise` says nothing of them (spec 50179bbb9).
 
 That epoch is not `FAR`: a successful upgrade writes the set of the epoch after it. -/
 private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
@@ -84,22 +83,19 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
   simp only [upgradePqKeys_withdrawalCredentials, upgradePqKeys_effectiveBalance,
     upgradePqKeys_exitEpoch] at credentials effective lower
   refine ⟨_, Array.getElem?_eq_getElem inPost,
-    (mergeCap_capBound caps keep credentials effective).1, fun assigned => ⟨?_, ?_⟩⟩
-  · -- The merge keeps the exit or sets the upgrade epoch, and the upgrade only lowers it.
-    have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-      rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
-      · rw [same]; exact assigned
-      · rw [atEpoch]; exact live
-    intro far
-    rw [far] at lower
-    exact mExit (UInt64.le_antisymm (by
-      have bound := m.exitEpoch.toNat_lt
-      apply UInt64.le_iff_toNat_le.mpr
-      change _ ≤ 18446744073709551615
-      omega) lower)
-  · intro compound
-    rw [← keep.2.1]
-    simpa only [hasCompoundingWithdrawalCredential, credentials] using compound
+    (mergeCap_capBound caps keep credentials effective).1, fun assigned => ?_⟩
+  -- The merge keeps the exit or sets the upgrade epoch, and the upgrade only lowers it.
+  have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+    rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
+    · rw [same]; exact assigned
+    · rw [atEpoch]; exact live
+  intro far
+  rw [far] at lower
+  exact mExit (UInt64.le_antisymm (by
+    have bound := m.exitEpoch.toNat_lt
+    apply UInt64.le_iff_toNat_le.mpr
+    change _ ≤ 18446744073709551615
+    omega) lower)
 
 /-- An upgrade keeps `CapsRise`. -/
 private theorem CapsRise.upgradeNext {s : ForkedBeaconState preset}
@@ -131,18 +127,27 @@ private theorem Run.capsRise {x y : ForkedBeaconState preset} (run : Run config 
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact ih.trans (CapsRise.of_capStep (CapStep.block caps blockRun.processedOk).1)
 
-/-- A validator with an assigned exit never gains compounding credentials along a run. -/
+/-- A validator with an assigned exit never gains compounding credentials along a run.
+
+A run that reaches PQ needs every Heze registration to name an eligible validator.
+
+On an arbitrary state the threshold pass makes a registered `0x01` validator with an exit `0x02`.
+
+That is spec 50179bbb9. -/
 theorem Run.compounding_of_exit_assigned {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
+    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v : Validator)
     (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ w, y.state.validators.data[i]? = some w ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true) := by
-  obtain ⟨w, read, -, kept⟩ := run.capsRise caps i v found
-  exact ⟨w, read, (kept assigned).2⟩
+  have step := (CapStep.run run caps registered).1
+  obtain ⟨w, read, -⟩ := step.monotone i v found
+  exact ⟨w, read, (step.frozen i v w found read assigned).2⟩
 
 /-- Each validator reached from genesis has an effective balance at most its bound. -/
 theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
@@ -289,9 +294,14 @@ That one must be at most the largest one for compounding credentials. -/
 theorem upgradeNext_capped {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
+    -- At the PQ upgrade every registration names a validator with execution credentials.
+    --
+    -- It names one with no assigned exit (spec 50179bbb9).
+    (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state) :
     EffectiveBalancesCapped t.val.state :=
-  CapStep.upgrade_capped caps ok capped
+  CapStep.upgrade_capped caps registered ok capped
 
 /-- The epoch prefix before payments preserves effective-balance caps. -/
 theorem capped_epochBeforePayments

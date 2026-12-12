@@ -254,14 +254,14 @@ def pqWithdrawals (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The PQ consolidation merge vectors of the minimal preset (pq-orbit 3d396fa7a).
+/-- The PQ registration pass vectors of the minimal preset (pq-orbit-consolidations d6491af02).
 
-Each case holds the Heze state before and after `merge_consolidation_registrations`.
+Each case holds the Heze state before and after `process_validator_pq_registrations`.
 
-The merge must give the bytes of the state after it, from the bytes of the state before it. -/
+The pass must give the bytes of the state after it, from the bytes of the state before it. -/
 def pqMerge (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/fork/merge_consolidation_registrations"
+  let dir := root / "tests/consensus/pq/minimal/pq/fork/process_validator_pq_registrations"
   for case in ← caseDirs dir do
     let pre ← IO.FS.readBinFile (case / "pre.ssz")
     let post ← IO.FS.readBinFile (case / "post.ssz")
@@ -367,6 +367,40 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         let after ← pqReftestStep runner (handler.fileName.getD "") case yaml
         let expected ← snappyFile (case / "post.ssz_snappy")
         tally := tally.add case.toString (after == expected)
+  return tally
+
+/-- The Heze reference tests of registration consolidations, at their pin in the README.
+
+Each case runs one operation on the Heze state before it, with the configuration of the tests.
+
+Every case at the pin gives a state after, since these operations ignore an invalid request.
+
+A case agrees only when its state before, its operation and its state after decompress and decode.
+
+The operation must also succeed, and its result must encode to exactly the bytes of the state after.
+
+Any missing or invalid file is a disagreement. -/
+def hezeRegistrations (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let base := root / "tests/consensus/pq/minimal/heze/operations"
+  for handler in ← caseDirs base do
+    let name := handler.fileName.getD ""
+    for case in ← caseDirs (handler / "pyspec_tests") do
+      let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
+        else pure ""
+      let config := pqReftestConfig pqTestConfig yaml
+      let pre ← snappyFile (case / "pre.ssz_snappy")
+      let operation ← snappyFile (case / s!"{name}.ssz_snappy")
+      let expected ← snappyFile (case / "post.ssz_snappy")
+      let after : Option ByteArray := do
+        let state ← (Serialization.Ssz.SszType.deserialize
+          (Consensus.BeaconState Consensus.Preset.minimal .hegota) (← pre)).toOption
+        let post ← (Consensus.Exports.runOperation config .bls true name state
+          (← operation)).toOption
+        (Serialization.Ssz.SszType.serialize post).toOption
+      tally := tally.add case.toString (match after, expected with
+        | some bytes, some wanted => bytes == wanted
+        | _, _ => false)
   return tally
 
 /-- The PQ slashing-limit block cases, including the specific over-budget rejection. -/
@@ -513,4 +547,5 @@ public def main (args : List String) : IO UInt32 := do
   let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
   let k ← KnownAnswers.report "pq-merge" (KnownAnswers.pqMerge root)
   let l ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l then 0 else 1
+  let m ← KnownAnswers.report "heze-registrations" (KnownAnswers.hezeRegistrations root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l && m then 0 else 1

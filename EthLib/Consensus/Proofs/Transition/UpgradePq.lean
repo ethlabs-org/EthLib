@@ -26,15 +26,15 @@ open Base Uint64
 
 /-- The registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
 
-They are those whose key is the derived key of no validator. -/
+They are the self-registrations whose key is the derived key of no validator (spec 50179bbb9). -/
 theorem upgradeValidatorRegistrations_eq_filter (pre : BeaconState preset .hegota) :
     upgradeValidatorRegistrations pre =
       (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
-        !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
-          (pqKey r.pqData) := by
+        !isConsolidationEntry r &&
+          !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+            (pqKey r.pqData) := by
   simp [upgradeValidatorRegistrations, Std.TreeSet.contains_ofList]
 
-/-- A fold of first positions from `start` adds the first position of each key that it lacks. -/
 private theorem foldl_insertIfNew_getElem? (key : Cryptography.Bls.BLSPubkey) :
     ∀ (validators : List Validator) (start : Nat)
       (positions : Std.TreeMap Cryptography.Bls.BLSPubkey Nat),
@@ -566,34 +566,20 @@ private theorem mergeFrame_increaseBalance {s t : BeaconState preset .hegota} {i
 
 /-! ### The steps of the merge -/
 
-/-- A successful merge finds the targets on `pre`, moves each source's balance, settles each target.
+/-- A successful `process_validator_pq_registrations` finds the targets on `pre`.
 
-Then it drops the consolidation entries and retargets the two pending queues. -/
+It moves each source's balance, then writes each self-registration in turn. -/
 theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    ∃ targetOf first second,
-      getConsolidationTargets pre (mergeKeyHolders pre) (mergeConsolidationEntries pre) =
-        .ok targetOf ∧
+    ∃ targetOf first,
+      getConsolidationTargets pre = targetOf ∧
       targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first ∧
-      (targetOf.map (·.2)).eraseDups.foldlM settleConsolidationTarget first = .ok second ∧
-      merged = { second with
-        validatorPqRegistrations := fun _ =>
-          ⟨(second.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData)⟩
-        pendingConsolidations := fun _ =>
-          ⟨(second.pendingConsolidations (by decide)).data.map fun consolidation =>
-            match lookupConsolidationTarget targetOf consolidation.targetIndex with
-            | some target => { consolidation with targetIndex := target }
-            | none => consolidation, fun h => absurd h (by decide)⟩
-        pendingPartialWithdrawals := fun _ =>
-          ⟨(second.pendingPartialWithdrawals (by decide)).data.map fun withdrawal =>
-            match lookupConsolidationTarget targetOf withdrawal.validatorIndex with
-            | some target => { withdrawal with validatorIndex := target }
-            | none => withdrawal, fun h => absurd h (by decide)⟩ } := by
+      (upgradeValidatorRegistrations first).toList.foldlM
+        (upgradeRegistrationStep (targetOf.map (·.2))) first = .ok merged := by
   unfold mergeConsolidationRegistrations at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨targetOf, targets, first, firstFold, second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  exact ⟨targetOf, first, second, targets, firstFold, secondFold, ok.symm⟩
+  obtain ⟨first, firstFold, secondFold⟩ := ok
+  exact ⟨_, first, rfl, firstFold, by rw [Array.foldlM_toList]; exact secondFold⟩
 
 /-- A successful move of one source: the target takes the source's balance.
 
@@ -656,6 +642,194 @@ theorem applyUpgradeConsolidations_invariant {pre first : BeaconState preset .he
   exact ⟨step b source target d b1 b2 sv b' member slot held dOk inc zero svOk set,
     (applyUpgradeConsolidation_slot moved).trans slot⟩
 
+/-- What the second loop of `process_validator_pq_registrations` writes over a validator.
+
+It keeps every field but the credentials and the effective balance.
+
+The first byte of the credentials stays, or turns `0x01` into `0x02`. -/
+def RegistrationWrite (v w : Validator) : Prop :=
+  w = { v with
+    withdrawalCredentials := w.withdrawalCredentials
+    effectiveBalance := w.effectiveBalance } ∧
+  (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
+    (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
+      w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0]))
+
+/-- The switch to compounding credentials writes only their first byte, `0x01` to `0x02`. -/
+theorem upgradeCompoundingCredentials_spec (v : Validator) :
+    upgradeCompoundingCredentials v =
+        { v with
+          withdrawalCredentials := (upgradeCompoundingCredentials v).withdrawalCredentials } ∧
+      ((upgradeCompoundingCredentials v).withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
+        (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
+          (upgradeCompoundingCredentials v).withdrawalCredentials[0] =
+            COMPOUNDING_WITHDRAWAL_PREFIX[0])) := by
+  unfold upgradeCompoundingCredentials
+  split
+  · rename_i eth1
+    refine ⟨rfl, .inr ⟨?_, by simp⟩⟩
+    simpa [hasEth1WithdrawalCredential] using eth1
+  · exact ⟨rfl, .inl rfl⟩
+
+/-- Storing the maximum writes bytes 1 and 2 of the credentials only. -/
+theorem storeUpgradeMaxEffectiveBalance_ok {v w : Validator} {m : Gwei}
+    (ok : storeUpgradeMaxEffectiveBalance preset v m = .ok w) :
+    w = { v with withdrawalCredentials := w.withdrawalCredentials } ∧
+      w.withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
+  unfold storeUpgradeMaxEffectiveBalance at ok
+  split at ok
+  · repeat' first
+      | (split at ok)
+      | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok; done)
+    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    refine ⟨rfl, ?_⟩
+    simp only [setMaxEffectiveBalance]
+    rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    exact ⟨rfl, rfl⟩
+
+/-- Storing the maximum gives compounding credentials the stored maximum, and keeps others. -/
+private theorem storeUpgradeMaxEffectiveBalance_eq {u c : Validator} {m : Gwei}
+    (ok : storeUpgradeMaxEffectiveBalance preset u m = .ok c) :
+    c = if hasCompoundingWithdrawalCredential u then setMaxEffectiveBalance preset u m else u := by
+  unfold storeUpgradeMaxEffectiveBalance at ok
+  split at ok
+  · rename_i compounding
+    repeat' first
+      | (split at ok)
+      | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok; done)
+    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    simp [compounding]
+  · rename_i compounding
+    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    simp [compounding]
+
+/-- The credentials that the second loop writes: the same, or compounding.
+
+From execution credentials, they are compounding credentials that store the maximum. -/
+private theorem storeUpgrade_credentials {v c : Validator} {m : Gwei}
+    (ok : storeUpgradeMaxEffectiveBalance preset (upgradeCompoundingCredentials v) m = .ok c) :
+    (c.withdrawalCredentials = v.withdrawalCredentials ∨
+        hasCompoundingWithdrawalCredential c = true) ∧
+      (hasExecutionWithdrawalCredential v = true →
+        ∃ u, hasCompoundingWithdrawalCredential u = true ∧
+          c.withdrawalCredentials = (setMaxEffectiveBalance preset u m).withdrawalCredentials) := by
+  rw [storeUpgradeMaxEffectiveBalance_eq ok]
+  have keeps (u : Validator) :
+      hasCompoundingWithdrawalCredential (setMaxEffectiveBalance preset u m) =
+        hasCompoundingWithdrawalCredential u := by
+    simp only [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+      isCompoundingWithdrawalCredential]
+    rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
+  have switched (eth1 : hasEth1WithdrawalCredential v = true) :
+      hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true := by
+    simp [upgradeCompoundingCredentials, eth1, hasCompoundingWithdrawalCredential,
+      isCompoundingWithdrawalCredential]
+  by_cases compounding : hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true
+  · simp only [compounding, ↓reduceIte]
+    exact ⟨.inr ((keeps _).trans compounding), fun _ => ⟨_, compounding, rfl⟩⟩
+  · have plain : hasEth1WithdrawalCredential v = false := by
+      cases h : hasEth1WithdrawalCredential v
+      · rfl
+      · exact absurd (switched h) compounding
+    have same : upgradeCompoundingCredentials v = v := by
+      simp [upgradeCompoundingCredentials, plain]
+    have notComp : hasCompoundingWithdrawalCredential v = false := by
+      rw [same] at compounding
+      simpa using compounding
+    simp only [same, notComp, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨.inl trivial, fun execution => ?_⟩
+    simp [hasExecutionWithdrawalCredential, plain, notComp] at execution
+
+/-- A successful write of one self-registration.
+
+The validator's effective balance, or a target's balance in whole increments, is capped.
+
+The cap is the maximum that `get_upgrade_max_effective_balance` returns.
+
+The credentials stay or become compounding, and from execution credentials they store the maximum.
+-/
+theorem upgradeRegistrationStep_written {targets : List ValidatorIndex}
+    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
+    (ok : upgradeRegistrationStep targets b r = .ok b') :
+    ∃ v m w, getValidator b r.validatorIndex = .ok v ∧ getUpgradeMaxEffectiveBalance b r = .ok m ∧
+      b.setValidator r.validatorIndex w = .ok b' ∧ RegistrationWrite v w ∧
+      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
+        (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
+          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) ∧
+      w.effectiveBalance ≤ m ∧
+      (w.withdrawalCredentials = v.withdrawalCredentials ∨
+        hasCompoundingWithdrawalCredential w = true) ∧
+      (hasExecutionWithdrawalCredential v = true →
+        ∃ u, hasCompoundingWithdrawalCredential u = true ∧
+          w.withdrawalCredentials = (setMaxEffectiveBalance preset u m).withdrawalCredentials) := by
+  unfold upgradeRegistrationStep at ok
+  by_cases inTargets : targets.contains r.validatorIndex = true
+  all_goals simp only [inTargets, Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at ok
+  · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
+    all_goals simp only [zero, ↓reduceIte, bind_ok_iff] at ok
+    · simp [throw, throwThe, MonadExceptOf.throw] at ok
+    obtain ⟨v, vOk, m, mOk, c, cOk, bal, balOk, e, eOk, set⟩ := ok
+    simp only [pure, Except.pure, Except.ok.injEq] at eOk
+    subst eOk
+    obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
+    obtain ⟨cEq, cByte⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
+    obtain ⟨creds, stored⟩ := storeUpgrade_credentials cOk
+    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inr ⟨by simpa using inTargets, bal, balOk, rfl⟩,
+      Std.min_le_right, creds, stored⟩
+    · rw [cEq, uEq]
+    · rw [cByte]; exact uByte
+  · obtain ⟨v, vOk, m, mOk, c, cOk, e, eOk, set⟩ := ok
+    simp only [pure, Except.pure, Except.ok.injEq] at eOk
+    subst eOk
+    obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
+    obtain ⟨cEq, cByte⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
+    obtain ⟨creds, stored⟩ := storeUpgrade_credentials cOk
+    have cEb : c.effectiveBalance = v.effectiveBalance := by rw [cEq, uEq]
+    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inl ⟨by simpa using inTargets, by simp [cEb]⟩,
+      Std.min_le_right, creds, stored⟩
+    · rw [cEq, uEq]
+    · rw [cByte]; exact uByte
+
+/-- A successful write of one self-registration.
+
+The validator's effective balance, or a target's balance in whole increments, is capped.
+
+The cap is the maximum that `get_upgrade_max_effective_balance` returns. -/
+theorem upgradeRegistrationStep_ok {targets : List ValidatorIndex}
+    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
+    (ok : upgradeRegistrationStep targets b r = .ok b') :
+    ∃ v m w, getValidator b r.validatorIndex = .ok v ∧ getUpgradeMaxEffectiveBalance b r = .ok m ∧
+      b.setValidator r.validatorIndex w = .ok b' ∧ RegistrationWrite v w ∧
+      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
+        (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
+          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) :=
+  let ⟨v, m, w, vOk, mOk, set, write, eb, _⟩ := upgradeRegistrationStep_written ok
+  ⟨v, m, w, vOk, mOk, set, write, eb⟩
+
+/-- An invariant of the second loop: each write of a registration keeps it. -/
+theorem upgradeRegistrationSteps_invariant {targets : List ValidatorIndex}
+    {regs : List ValidatorPQRegistration} {first second : BeaconState preset .hegota}
+    (P : BeaconState preset .hegota → Prop)
+    (step : ∀ b r v m w b', r ∈ regs → b.slot = first.slot → P b →
+      getValidator b r.validatorIndex = .ok v → getUpgradeMaxEffectiveBalance b r = .ok m →
+      b.setValidator r.validatorIndex w = .ok b' → RegistrationWrite v w →
+      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
+        (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
+          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) → P b')
+    (start : P first) (fold : regs.foldlM (upgradeRegistrationStep targets) first = .ok second) :
+    P second ∧ second.slot = first.slot := by
+  refine foldlM_ok_invariant_of_mem (fun b => P b ∧ b.slot = first.slot) ?_ ⟨start, rfl⟩ fold
+  intro b r b' member ⟨held, slot⟩ written
+  obtain ⟨v, m, w, vOk, mOk, set, write, eb⟩ := upgradeRegistrationStep_ok written
+  refine ⟨step b r v m w b' member slot held vOk mOk set write eb, ?_⟩
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  exact slot
+
 /-- `target_of[source] = target` keeps each other pair and adds the new one. -/
 theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × ValidatorIndex)}
     {source target : ValidatorIndex} {p : ValidatorIndex × ValidatorIndex}
@@ -671,93 +845,63 @@ theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × Validator
     · exact .inl old
     · exact .inr (List.mem_singleton.mp new)
 
-/-- Each pair that `get_consolidation_targets` returns has a source and a target in the registry.
+/-- Each pair that `get_consolidation_targets` returns comes from a registration into another one.
 
-Its target is among the key holders, and one of the entries names its source. -/
+That target's own registration, kept by `get_validator_pq_registrations`, matches it. -/
 theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
-    {keyHolders : List ValidatorIndex} {entries : List ValidatorPQRegistration}
     {targetOf : List (ValidatorIndex × ValidatorIndex)}
-    (ok : getConsolidationTargets pre keyHolders entries = .ok targetOf) :
-    ∀ p ∈ targetOf, p.1.toNat < pre.validators.data.size ∧
-      p.2.toNat < pre.validators.data.size ∧ p.2 ∈ keyHolders ∧
-      ∃ r ∈ entries, r.validatorIndex = p.1 := by
-  refine foldlM_ok_invariant_of_mem (fun (l : List (ValidatorIndex × ValidatorIndex)) =>
-    ∀ p ∈ l, p.1.toNat < pre.validators.data.size ∧ p.2.toNat < pre.validators.data.size ∧
-      p.2 ∈ keyHolders ∧ ∃ r ∈ entries, r.validatorIndex = p.1) ?_ (by simp) ok
-  intro l entry l' member held step
-  unfold consolidationTargetStep at step
-  split at step
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  rename_i position _
-  simp only [bind_ok_iff] at step
-  obtain ⟨target, targetOk, step⟩ := step
-  have value := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp targetOk)).2
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  rename_i keyed
-  simp only [bind_ok_iff] at step
-  obtain ⟨tv, -, sv, sourceOk, step⟩ := step
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [pure, Except.pure, Except.ok.injEq] at step
-  subst step
-  intro p inNew
-  rcases mem_setConsolidationTarget inNew with old | rfl
-  · exact held p old
-  · refine ⟨?_, by dsimp only; rw [value]; exact position.isLt, ?_, entry, member, rfl⟩
-    · exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp sourceOk)).1
-    · simpa using keyed
-
-/-- Each target that `get_consolidation_targets` returns has compounding credentials in `pre`. -/
-theorem getConsolidationTargets_compounding {pre : BeaconState preset .hegota}
-    {keyHolders : List ValidatorIndex} {entries : List ValidatorPQRegistration}
-    {targetOf : List (ValidatorIndex × ValidatorIndex)}
-    (ok : getConsolidationTargets pre keyHolders entries = .ok targetOf) :
-    ∀ p ∈ targetOf, ∃ tv, pre.validators.data[p.2.toNat]? = some tv ∧
-      hasCompoundingWithdrawalCredential tv = true := by
-  refine foldlM_ok_invariant (fun (l : List (ValidatorIndex × ValidatorIndex)) =>
-    ∀ p ∈ l, ∃ tv, pre.validators.data[p.2.toNat]? = some tv ∧
-      hasCompoundingWithdrawalCredential tv = true) ?_ (by simp) ok
-  intro l entry l' held step
-  unfold consolidationTargetStep at step
-  split at step
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [bind_ok_iff] at step
-  obtain ⟨target, -, step⟩ := step
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [bind_ok_iff] at step
-  obtain ⟨tv, targetOk, sv, -, step⟩ := step
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  rename_i compounding
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [pure, Except.pure, Except.ok.injEq] at step
-  subst step
-  intro p inNew
-  rcases mem_setConsolidationTarget inNew with old | rfl
-  · exact held p old
-  · exact ⟨tv, getValidator_eq_ok_iff.mp targetOk, by simpa using compounding⟩
+    (ok : getConsolidationTargets pre = targetOf) :
+    ∀ p ∈ targetOf, ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isConsolidationEntry r = true ∧ r.validatorIndex = p.1 ∧ r.targetIndex = p.2 ∧
+      ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 ∧ t.pqData = r.pqData ∧
+        t.sweepThreshold = r.sweepThreshold := by
+  subst ok
+  unfold getConsolidationTargets
+  rw [← Array.foldl_toList]
+  let Q := fun p : ValidatorIndex × ValidatorIndex =>
+    ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isConsolidationEntry r = true ∧ r.validatorIndex = p.1 ∧ r.targetIndex = p.2 ∧
+      ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 ∧ t.pqData = r.pqData ∧
+        t.sweepThreshold = r.sweepThreshold
+  suffices each : ∀ (l : List ValidatorPQRegistration) acc,
+      (∀ r ∈ l, r ∈ (pre.validatorPqRegistrations (by decide)).data) →
+      (∀ p ∈ acc, Q p) →
+      ∀ p ∈ l.foldl (consolidationTargetStep (upgradeValidatorRegistrations pre)) acc, Q p from
+    each _ [] (fun r member => Array.mem_toList_iff.mp member) (by simp)
+  intro l
+  induction l with
+  | nil => intro acc _ held; exact held
+  | cons r rest ih =>
+    intro acc within held
+    simp only [List.foldl_cons]
+    refine ih _ (fun x member => within x (List.mem_cons_of_mem r member)) ?_
+    intro p member
+    unfold consolidationTargetStep at member
+    split at member
+    · exact held p member
+    rename_i entry
+    have entry : isConsolidationEntry r = true := by
+      revert entry; cases isConsolidationEntry r <;> simp
+    split at member
+    · exact held p member
+    rename_i t found
+    split at member
+    · rename_i matching
+      rcases mem_setConsolidationTarget member with old | rfl
+      · exact held p old
+      · simp only [Bool.and_eq_true, beq_iff_eq] at matching
+        rw [Array.findRev?_eq_find?_reverse] at found
+        have tIn := Array.mem_reverse.mp (Array.mem_of_find?_eq_some found)
+        have tNamed := Array.find?_some found
+        refine ⟨r, within r List.mem_cons_self, entry, rfl, rfl, t, tIn,
+          by simpa using tNamed, matching.1, matching.2⟩
+    · exact held p member
 
 /-- The merge of consolidation entries keeps the slot, the block header, the builders and their
 payments and withdrawals, and the latest bid. -/
 theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeFrame merged pre := by
-  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
-    mergeConsolidationRegistrations_ok ok
+  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : MergeFrame first pre := by
     refine (applyUpgradeConsolidations_invariant (fun b => MergeFrame b pre) ?_
       ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ firstFold).1
@@ -765,19 +909,12 @@ theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .
     exact mergeFrame_trans (mergeFrame_setValidator set)
       (mergeFrame_trans (mergeFrame_setBalance zero)
         (mergeFrame_trans (mergeFrame_increaseBalance inc) frame))
-  have two : MergeFrame second first := by
-    refine foldlM_ok_invariant (fun b => MergeFrame b first) ?_
-      (⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ : MergeFrame first first) secondFold
-    intro b target b' frame step
-    unfold settleConsolidationTarget at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact absurd step (by simp [throw, throwThe, MonadExceptOf.throw])
-      | exact mergeFrame_trans (mergeFrame_setValidator step) frame
-  exact mergeFrame_trans (mergeFrame_trans ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ two) one
+  have two : MergeFrame merged first :=
+    (upgradeRegistrationSteps_invariant (fun b => MergeFrame b first)
+      (fun _ _ _ _ _ _ _ _ frame _ _ set _ _ =>
+        mergeFrame_trans (mergeFrame_setValidator set) frame)
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ secondFold).1
+  exact mergeFrame_trans two one
 
 /-- The merge keeps the slot, so the current epoch. -/
 theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .hegota}
@@ -873,25 +1010,20 @@ theorem churnLimits_queues {fork : Base.Fork} (config : Config) (s : BeaconState
       getConsolidationChurnLimit config t = getConsolidationChurnLimit config s :=
   ⟨rfl, rfl⟩
 
-/-- With no consolidation entry, the merge changes nothing.
+/-- With no registration, `process_validator_pq_registrations` changes nothing.
 
-From spec 3d396fa7a it reads the epoch only to move a source, so `slots` is not needed. -/
+From spec 50179bbb9 it also writes the credentials and effective balance of each registrant.
+
+So a registration without a consolidation can change the state. -/
 theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegota}
-    (_slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isPqConsolidation r.pqData = false) :
+    (none : (pre.validatorPqRegistrations (by decide)).data = #[]) :
     mergeConsolidationRegistrations pre = .ok pre := by
-  -- No entry, so no target.
-  have none : mergeConsolidationEntries pre = [] :=
-    List.filter_eq_nil_iff.mpr fun r member => by
-      simp [keys r (Array.mem_toList_iff.mp member)]
+  have targets : getConsolidationTargets pre = [] := by
+    simp [getConsolidationTargets, none]
+  have kept : upgradeValidatorRegistrations pre = #[] := by
+    simp [upgradeValidatorRegistrations, none]
   unfold mergeConsolidationRegistrations
-  simp only [none, getConsolidationTargets, List.foldlM_nil, List.map_nil, List.eraseDups_nil,
-    pure, Except.pure, bind, Except.bind]
-  -- No source has a target, so no pending entry moves.
-  simp only [retargetPendingOperations, lookupConsolidationTarget, List.find?_nil,
-    Option.map_none, Array.map_id_fun', id_eq]
-  -- Every entry holds a key, so the filter keeps them all.
-  rw [Array.filter_eq_self.mpr (fun r member => by simp [keys r member])]
+  simp [targets, kept, pure, Except.pure, bind, Except.bind]
 
 /-- A successful upgrade to PQ is at an epoch whose successor fits in 64 bits. -/
 theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota}

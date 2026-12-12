@@ -1159,7 +1159,7 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
       have fits : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64 := UInt64.toNat_lt _
       refine UInt64.le_iff_toNat_le.mpr ?_
       rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt range.2 fits)]
-      exact (UInt64.le_iff_toNat_le.mp caps.compounding).trans range.1
+      exact range.1
     · exact caps.compounding
   · exact caps.compounding
 

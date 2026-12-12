@@ -1485,50 +1485,31 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
       getMaxEffectiveBalance]
     exact values.1
 
-/-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
+/-- From Electra, the upgrades of a slot that end before PQ keep the credentials at each position.
 
-Before PQ they keep the registry.
-
-The upgrade to PQ keeps the first byte of the credentials at every old index.
-
-That is all the merge keeps of them. -/
+The upgrade to PQ makes a registered `0x01` validator `0x02` (spec 50179bbb9), so it is excluded. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
+    (early : after.fork < .pq)
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
     ∃ w, after.state.validators.data[i]? = some w ∧
       w.withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
   refine (processUpgrades_induction (property := fun u => .pectra ≤ u.fork ∧
-      ∃ w, u.state.validators.data[i]? = some w ∧
-        w.withdrawalCredentials[0] = v.withdrawalCredentials[0])
-    (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk => ?_) ⟨electra, v, found, rfl⟩
-    computed).2
-  refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
-  by_cases pq : .pq ≤ post.val.fork
-  · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
-    have size := upgradeNext_validators_size_eq stepOk
-    obtain ⟨state, merged, rfl, mergeOk, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
-    have positions := mergeConsolidationRegistrations_positions mergeOk
-    have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
-    have old : state.validators.data[i] = w :=
-      Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
-    obtain ⟨m, mRead, keep⟩ := positions.2.2 i w (old ▸ Array.getElem?_eq_getElem hi)
-    have him : i < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp mRead).1
-    have ho : i < post.val.state.validators.data.size := by
-      simp only at size
-      omega
-    obtain ⟨credentials, -⟩ := computeValidators_kept upgradedOk i him ho
-    have mOld : merged.validators.data[i] = m :=
-      Option.some.inj ((Array.getElem?_eq_getElem him).symm.trans mRead)
-    refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
-    rw [credentials, mOld, keep.2.2.2.2.1, same]
-  · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le pq)]
-    exact ⟨w, read, same⟩
+      (u.fork < .pq → ∃ w, u.state.validators.data[i]? = some w ∧
+        w.withdrawalCredentials[0] = v.withdrawalCredentials[0]))
+    (fun {pre post} ⟨preElectra, held⟩ stepOk => ?_) ⟨electra, fun _ => ⟨v, found, rfl⟩⟩
+    computed).2 early
+  refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), fun postEarly => ?_⟩
+  obtain ⟨w, read, same⟩ := held (Nat.lt_trans post.2 postEarly)
+  rw [upgradeNext_validators_of_electra preElectra stepOk postEarly]
+  exact ⟨w, read, same⟩
 
-/-- From Electra, a slot keeps whether each validator of its first state compounds.
+/-- From Electra, a slot that ends before PQ keeps whether each validator of its state compounds.
 
 It keeps the position of each such validator. -/
 private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (electra : .pectra ≤ m.fork)
+    (early : n.fork < .pq)
     {i : ℕ} {v : Validator}
     (found : m.state.validators.data[i]? = some v) :
     ∃ w, n.state.validators.data[i]? = some w ∧
@@ -1548,7 +1529,7 @@ private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
       exact ⟨v, found, rfl⟩
   obtain ⟨w, read, sameW⟩ := slotKept
   obtain ⟨u, readU, sameU⟩ :=
-    processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra upgraded read
+    processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra upgraded early read
   exact ⟨u, readU, by
     simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, sameU, sameW]⟩
 
@@ -1753,7 +1734,7 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
       (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) found, yes] at flat
     simp at flat
     omega
-  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra found
+  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra early found
   have equal := Option.some.inj (found'.symm.trans foundN)
   subst equal
   simp [switched, plain] at same

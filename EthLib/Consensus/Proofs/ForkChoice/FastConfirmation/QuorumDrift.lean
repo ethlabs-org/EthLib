@@ -117,13 +117,15 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
       -- The epoch transition of that step sets the bands.
       --
       -- The step does not cross into PQ, so no upgrade raises a cap.
-      · exact ⟨last.state, fun _ => rfl, rfl,
-          hysteresis_of_run_slot genesis bands caps activation pre ok first
-            fun early late => by
-              rcases settled with before | after
-              · exact absurd late (Nat.not_le_of_lt before)
-              · rw [advanceSlotAcross_epoch_of_crossing ok early late] at after
-                exact absurd after (UInt64.lt_irrefl _),
+      · have noCross : middle.fork < .pq → .pq ≤ last.fork → False := fun early late => by
+          rcases settled with before | after
+          · exact absurd late (Nat.not_le_of_lt before)
+          · rw [advanceSlotAcross_epoch_of_crossing ok early late] at after
+            exact absurd after (UInt64.lt_irrefl _)
+        exact ⟨last.state, fun _ => rfl, rfl,
+          (hysteresis_of_run_slot genesis bands caps activation pre ok first
+            fun early late => (noCross early late).elim).hysteresis
+            fun _ ⟨early, late, _⟩ => noCross early late,
           ⟨pre.snoc (.slot ok)⟩, ⟨.nil⟩⟩
       -- Any other state is in the epoch of the state before its last step, at the same fork.
       · have next := (advanceSlotAcross_cases ok).1

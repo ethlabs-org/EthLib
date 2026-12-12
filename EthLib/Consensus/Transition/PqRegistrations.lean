@@ -27,60 +27,69 @@ def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 
-/-- From Heze: whether PQ data asks to consolidate into another validator at the PQ fork.
+/-- From Heze: whether a registration is a consolidation, whose target is another validator.
 
-Its first 24 bytes are `PQ_CONSOLIDATION_PREFIX`. -/
-def isPqConsolidation (pqData : Vector UInt8 72) : Bool :=
-  (Vector.ofFn fun i : Fin 24 => pqData[i.val]) == PQ_CONSOLIDATION_PREFIX
-
-/-- From Heze: the BLS public key that consolidation PQ data names, its last 48 bytes. -/
-def pqConsolidationTarget (pqData : Vector UInt8 72) : Cryptography.Bls.BLSPubkey :=
-  ⟨Vector.ofFn fun i : Fin 48 => pqData[24 + i.val]⟩
+Spec 50179bbb9 defines it in heze/beacon-chain.md:160–162. -/
+def isConsolidationEntry (r : ValidatorPQRegistration) : Bool :=
+  r.targetIndex != r.validatorIndex
 
 /-- From Heze: the state after a validator PQ registration request.
 
-The validator must not have started to exit, and must have execution credentials, `0x01` or `0x02`.
+Spec 50179bbb9 defines it in heze/beacon-chain.md:725–792.
 
-The request comes from the address of those credentials.
+Both keys are those of validators, and the source has not started to exit.
 
-Its key is not registered by another validator, so a validator can rewrite its own entry.
+The source has execution credentials, `0x01` or `0x02`, whose address sent the request.
 
-Consolidation PQ data skips that check.
+A source that names itself takes data whose first 36 bytes no other self-registration holds.
 
-Instead it must name a validator whose registration is not itself a consolidation.
+A consolidation entry repeats the data of its target, so that check skips it.
 
-Upstream commits bfc0d92d6 and 5b3e78751 set the first two conditions.
+A source that names another target must not be the target of a pending consolidation.
 
-Commit 5efe1da49 adds consolidation PQ data, as spec b002504af specifies. -/
+That target must hold a registration for itself with the same data and sweep threshold.
+
+So a validator that registered a consolidation cannot be a target, and the entries form no loop.
+
+The request then writes the entry of its source, and changes no other entry. -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
     (heze : .hegota ≤ fork ∧ fork < .pq) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  -- The key is that of a validator.
-  let some position := findValidatorByPubkey state request.validatorPubkey | return state
-  let validatorIndex ← liftAccessor (liftArith (ofNatChecked position.val))
-  let validator := state.validators.data[position]
-  -- The validator has not started to exit.
-  unless validator.exitEpoch == FAR_FUTURE_EPOCH do return state
+  -- Both keys are those of validators.
+  let some sourcePosition := findValidatorByPubkey state request.sourcePubkey | return state
+  let some targetPosition := findValidatorByPubkey state request.targetPubkey | return state
+  let sourceIndex ← liftAccessor (liftArith (ofNatChecked sourcePosition.val))
+  let targetIndex ← liftAccessor (liftArith (ofNatChecked targetPosition.val))
+  let source := state.validators.data[sourcePosition]
+  -- The source has not started to exit.
+  unless source.exitEpoch == FAR_FUTURE_EPOCH do return state
   -- Its credentials are execution credentials, `0x01` or `0x02`.
-  unless hasExecutionWithdrawalCredential validator do return state
+  unless hasExecutionWithdrawalCredential source do return state
   -- Their last 20 bytes are the source address of the request.
-  unless credentialAddress validator.withdrawalCredentials == request.sourceAddress do
+  unless credentialAddress source.withdrawalCredentials == request.sourceAddress do
     return state
   let registrations := (state.validatorPqRegistrations heze).data
-  if isPqConsolidation request.pqData then
-    -- The validator to consolidate into has registered PQ data that is not a consolidation.
-    let registeredPubkeys ← (registrations.filter (!isPqConsolidation ·.pqData)).mapM fun r =>
-      return (← liftAccessor (getValidator state r.validatorIndex)).pubkey
-    unless registeredPubkeys.contains (pqConsolidationTarget request.pqData) do return state
-  -- Otherwise no registration of another validator has the same first 36 bytes of PQ data.
-  else if registrations.any fun r =>
-      r.validatorIndex != validatorIndex && pqKey r.pqData == pqKey request.pqData then
-    return state
+  if sourceIndex == targetIndex then
+    -- No self-registration of another validator has the same first 36 bytes of PQ data.
+    if registrations.any fun r => r.validatorIndex != sourceIndex && !isConsolidationEntry r &&
+        pqKey r.pqData == pqKey request.pqData then
+      return state
+  else
+    -- The source is not the target of a pending consolidation.
+    have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze.1
+    if (state.pendingConsolidations electra).data.any (·.targetIndex == sourceIndex) then
+      return state
+    -- The target holds a registration for itself with the same data and sweep threshold.
+    unless registrations.any (fun r => r.validatorIndex == targetIndex &&
+        r.targetIndex == targetIndex && r.pqData == request.pqData &&
+        r.sweepThreshold == request.sweepThreshold) do
+      return state
   -- The registration records the slot of its last write (cf754297d).
-  let registration : ValidatorPQRegistration := ⟨validatorIndex, request.pqData, state.slot⟩
-  -- A registration of the validator takes the new data, and otherwise a new one joins the end.
+  let registration : ValidatorPQRegistration :=
+    ⟨sourceIndex, targetIndex, request.pqData, request.sweepThreshold, state.slot⟩
+  -- A registration of the source takes the new fields, and otherwise a new one joins the end.
   let registrations :=
-    match registrations.findFinIdx? (·.validatorIndex == validatorIndex) with
+    match registrations.findFinIdx? (·.validatorIndex == sourceIndex) with
     | some found => registrations.set found registration
     | none => registrations.push registration
   return { state with validatorPqRegistrations := fun _ => ⟨registrations⟩ }

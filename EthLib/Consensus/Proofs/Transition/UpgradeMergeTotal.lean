@@ -6,11 +6,14 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 /-!
 # The merge of consolidation entries succeeds
 
-`mergeConsolidationRegistrations` fails only where the specification fails:
+`mergeConsolidationRegistrations` is PQ `process_validator_pq_registrations` at spec 50179bbb9.
+
+It fails only where the specification fails:
 
 - on a generic preset, with `SLOTS_PER_EPOCH = 0` when a source moves;
 - on a generic preset, with a zero increment;
-- on a generic preset, with a count of increments that needs more than 16 bits;
+- on a generic preset, with a maximum whose count of increments needs more than 16 bits;
+- on a generic preset, with a sweep threshold or maximum whose Gwei amount overflows 64 bits;
 - at a registration that names no validator;
 - or when a balance moved to a target overflows.
 
@@ -88,45 +91,190 @@ def MergeKept (pre b : BeaconState preset .hegota) : Prop :=
   b.validators.data.size = pre.validators.data.size ∧
     b.balances.data.size = pre.validators.data.size ∧ balanceSum b ≤ balanceSum pre
 
-/-- `mergeConsolidationRegistrations` succeeds where the specification does. -/
+/-- The order of the caps that the threshold pass reads.
+
+`MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+That is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+abbrev MergeCapsOrdered (preset : Preset) : Prop :=
+  preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA ∧
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
+
+private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
+  rw [UInt64.min_def]
+  split
+  · assumption
+  · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
+
+/-- The Heze maximum of a validator is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+private theorem getMaxEffectiveBalance_le (ordered : MergeCapsOrdered preset) (v : Validator) :
+    getMaxEffectiveBalance preset v ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+  unfold getMaxEffectiveBalance
+  split
+  · exact ordered.2
+  · exact UInt64.le_iff_toNat_le.mpr (Nat.le_trans (UInt64.le_iff_toNat_le.mp ordered.1)
+      (UInt64.le_iff_toNat_le.mp ordered.2))
+
+/-- The first maximum of the threshold pass is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+private theorem upgradeThresholdMax_le (ordered : MergeCapsOrdered preset)
+    {b : BeaconState preset .hegota} {r : ValidatorPQRegistration} {m : Gwei}
+    (ok : upgradeThresholdMax b r = .ok m) : m ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+  unfold upgradeThresholdMax at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨threshold, -, ok⟩ := ok
+  by_cases out : (decide (threshold < preset.MIN_ACTIVATION_BALANCE) ||
+      decide (threshold > preset.MAX_EFFECTIVE_BALANCE_PQ)) = true
+  · simp only [out, ↓reduceIte, bind_ok_iff, pure, Except.pure] at ok
+    obtain ⟨v, -, eq⟩ := ok
+    simp only [Except.ok.injEq] at eq
+    subst eq
+    exact getMaxEffectiveBalance_le ordered v
+  · simp only [out, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at out
+    exact UInt64.not_lt.mp out.2
+
+/-- The maximum that the threshold pass returns is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+theorem getUpgradeMaxEffectiveBalance_le (ordered : MergeCapsOrdered preset)
+    {b : BeaconState preset .hegota} {r : ValidatorPQRegistration} {m : Gwei}
+    (ok : getUpgradeMaxEffectiveBalance b r = .ok m) : m ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+  unfold getUpgradeMaxEffectiveBalance at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨first, firstOk, balance, -, raised, -, ok⟩ := ok
+  by_cases lt : raised < balance
+  · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
+    · simp [lt, zero, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map] at ok
+    simp [lt, zero, pure, Except.pure] at ok
+    subst ok
+    exact uint64_min_le_right _ _
+  · simp [lt, pure, Except.pure] at ok
+    subst ok
+    exact upgradeThresholdMax_le ordered firstOk
+
+/-- The threshold pass succeeds at a validator of the registry.
+
+Its maximum is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+private theorem getUpgradeMaxEffectiveBalance_exists_ok (ordered : MergeCapsOrdered preset)
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
+    {b : BeaconState preset .hegota} {r : ValidatorPQRegistration}
+    (vIn : r.validatorIndex.toNat < b.validators.data.size)
+    (bIn : r.validatorIndex.toNat < b.balances.data.size) :
+    ∃ m, getUpgradeMaxEffectiveBalance b r = .ok m := by
+  have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+    have : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≠ 0 := fun h =>
+      increment (UInt64.toNat_inj.mp (by simpa using h))
+    omega
+  have pow16 : (2 : Nat) ^ 16 = 65536 := rfl
+  have pow17 : (2 : Nat) ^ 17 = 131072 := rfl
+  -- The threshold in Gwei fits: fewer than `2^16` increments.
+  have prod : r.sweepThreshold.toUInt64.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
+      2 ^ 64 := by
+    have small : r.sweepThreshold.toUInt64.toNat ≤ 65536 := by
+      have := r.sweepThreshold.toNat_lt
+      simp only [UInt16.toNat_toUInt64]
+      omega
+    have := Nat.mul_le_mul_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat small
+    omega
+  have first : ∃ m, upgradeThresholdMax b r = .ok m := by
+    unfold upgradeThresholdMax
+    simp only [liftArith, Uint64.mulChecked_of_lt prod, Except.mapError, bind, Except.bind]
+    split
+    · simp [getValidator_inside vIn, pure, Except.pure]
+    · exact ⟨_, rfl⟩
+  obtain ⟨m, mOk⟩ := first
+  have mLe := UInt64.le_iff_toNat_le.mp (upgradeThresholdMax_le ordered mOk)
+  -- `MAX_EFFECTIVE_BALANCE_PQ` is below `2^16` increments, so one more increment fits.
+  have pqLt : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+      65536 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+    have st := UInt64.lt_iff_toNat_lt.mp stored
+    have h65 : ((2 : UInt64) ^ 16).toNat = 65536 := by decide
+    rw [UInt64.toNat_div, h65] at st
+    have := (Nat.div_lt_iff_lt_mul incPos).mp st
+    omega
+  have sumLt : m.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := by omega
+  unfold getUpgradeMaxEffectiveBalance
+  simp only [mOk, getBalance_inside bIn, liftArith, Uint64.addChecked_of_lt sumLt, Except.mapError,
+    bind, Except.bind]
+  split
+  · simp [pure, Except.pure]
+  · exact ⟨_, rfl⟩
+
+/-- A write of one registration succeeds at a validator of the registry.
+
+It keeps the sizes and the registrations. -/
+private theorem upgradeRegistrationStep_exists_ok (ordered : MergeCapsOrdered preset)
+    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
+    (targets : List ValidatorIndex) {b : BeaconState preset .hegota} {r : ValidatorPQRegistration}
+    (vIn : r.validatorIndex.toNat < b.validators.data.size)
+    (bIn : r.validatorIndex.toNat < b.balances.data.size) :
+    ∃ out, upgradeRegistrationStep targets b r = .ok out ∧
+      out.validators.data.size = b.validators.data.size ∧ out.balances = b.balances ∧
+      out.validatorPqRegistrations = b.validatorPqRegistrations := by
+  obtain ⟨m, mOk⟩ := getUpgradeMaxEffectiveBalance_exists_ok ordered stored increment room vIn bIn
+  have mLe := UInt64.le_iff_toNat_le.mp (getUpgradeMaxEffectiveBalance_le ordered mOk)
+  -- The count of increments of the maximum fits 16 bits.
+  have small : ¬ 2 ^ 16 ≤ (m / preset.EFFECTIVE_BALANCE_INCREMENT).toNat := by
+    have pq := UInt64.lt_iff_toNat_lt.mp stored
+    have h65 : ((2 : UInt64) ^ 16).toNat = 65536 := by decide
+    rw [UInt64.toNat_div, h65] at pq
+    rw [UInt64.toNat_div]
+    have := Nat.div_le_div_right (c := preset.EFFECTIVE_BALANCE_INCREMENT.toNat) mLe
+    have p16 : (2 : Nat) ^ 16 = 65536 := rfl
+    omega
+  have store : ∀ v : Validator,
+      ∃ c, storeUpgradeMaxEffectiveBalance preset v m = .ok c := by
+    intro v
+    unfold storeUpgradeMaxEffectiveBalance
+    split
+    · simp [pure, Except.pure]
+    · exact ⟨_, rfl⟩
+  obtain ⟨c, cOk⟩ := store (upgradeCompoundingCredentials b.validators.data[r.validatorIndex.toNat])
+  unfold upgradeRegistrationStep
+  simp only [getValidator_inside vIn, mOk, cOk, bind, Except.bind]
+  split
+  · simp only [getBalance_inside bIn, pure, Except.pure, BeaconState.setValidator, vIn,
+      ↓reduceDIte]
+    exact ⟨_, rfl, by simp [BeaconState.putValidator], rfl, rfl⟩
+  · simp only [pure, Except.pure, BeaconState.setValidator, vIn, ↓reduceDIte]
+    exact ⟨_, rfl, by simp [BeaconState.putValidator], rfl, rfl⟩
+
+/-- `mergeConsolidationRegistrations` succeeds where the specification does.
+
+From spec 50179bbb9 it also needs the caps ordered and room for `2^17` increments.
+
+The threshold pass reads both. -/
 theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
-    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
+    (ordered : MergeCapsOrdered preset)
+    (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
+    (matched : BalancesMatch pre)
     (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       r.validatorIndex.toNat < pre.validators.data.size)
     (supply : 2 * balanceSum pre < 2 ^ 64) :
     ∃ merged, mergeConsolidationRegistrations pre = .ok merged := by
-  -- Each entry is read on `pre`.
-  --
-  -- Its target is a position of the registry, its source a registered validator.
-  have step0 : ∀ (acc : List (ValidatorIndex × ValidatorIndex)),
-      ∀ r ∈ mergeConsolidationEntries pre, True →
-        ∃ out, consolidationTargetStep pre (mergeKeyHolders pre) acc r = .ok out ∧ True := by
-    intro acc r member _
-    have src : r.validatorIndex.toNat < pre.validators.data.size :=
-      registered r (Array.mem_toList_iff.mp (List.mem_filter.mp member).1)
-    unfold consolidationTargetStep
-    cases found : findLastValidatorByPubkey pre (pqConsolidationTarget r.pqData) with
-    | none => exact ⟨acc, rfl, trivial⟩
-    | some position =>
-      have fits : position.val < 2 ^ 64 := Nat.lt_of_lt_of_le position.isLt room
-      have targetOk : liftArith (ofNatChecked position.val) =
-          (.ok (UInt64.ofNatLT position.val fits) : Except AccessorError UInt64) := by
-        simp [liftArith, ofNatChecked, ofNat?, fits, Except.mapError]
-      have tIn : (UInt64.ofNatLT position.val fits).toNat < pre.validators.data.size :=
-        position.isLt
-      simp only [targetOk, getValidator_inside tIn, getValidator_inside src, bind, Except.bind]
-      repeat' split
-      all_goals exact ⟨_, rfl, trivial⟩
-  obtain ⟨targetOf, targets, -⟩ := foldlM_exists_ok_and (fun _ => True) step0 [] trivial
-  have inside := getConsolidationTargets_mem targets
+  -- Each pair names a source and a target that are registered, so inside the registry.
+  have kept : ∀ t ∈ upgradeValidatorRegistrations pre,
+      t ∈ (pre.validatorPqRegistrations (by decide)).data := by
+    intro t member
+    rw [upgradeValidatorRegistrations_eq_filter] at member
+    exact (Array.mem_filter.mp member).1
+  have inside : ∀ p ∈ getConsolidationTargets pre, p.1.toNat < pre.validators.data.size ∧
+      p.2.toNat < pre.validators.data.size := by
+    intro p member
+    obtain ⟨r, rIn, -, source, -, t, tIn, target, -⟩ := getConsolidationTargets_mem rfl p member
+    exact ⟨source ▸ registered r rIn, target ▸ registered t (kept t tIn)⟩
+  generalize hT : getConsolidationTargets pre = targetOf at inside
   -- Each move succeeds and keeps `MergeKept`.
   have step1 : ∀ b, ∀ p ∈ targetOf, MergeKept pre b →
       ∃ out, applyUpgradeConsolidation b p.1 p.2 = .ok out ∧ MergeKept pre out := by
     rintro b ⟨source, target⟩ member ⟨vs, bs, sum⟩
-    obtain ⟨src, pos, -, -⟩ := inside _ member
+    obtain ⟨src, pos⟩ := inside _ member
     dsimp only at src pos ⊢
     have sIn : source.toNat < b.validators.data.size := vs ▸ src
     unfold applyUpgradeConsolidation
@@ -175,46 +323,41 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       rw [balanceSum_putValidator]
       simp only [UInt64.toNat_zero, Nat.add_zero] at sum2
       omega
-  -- Each pass of the settling succeeds and keeps the sizes.
-  have step2 : ∀ ts : List ValidatorIndex, (∀ x ∈ ts, x.toNat < pre.validators.data.size) →
-      ∀ b : BeaconState preset .hegota, ∀ x ∈ ts,
-        (b.validators.data.size = pre.validators.data.size ∧
-          b.balances.data.size = pre.validators.data.size) →
-        ∃ out, settleConsolidationTarget b x = .ok out ∧
-          (out.validators.data.size = pre.validators.data.size ∧
-            out.balances.data.size = pre.validators.data.size) := by
-    intro ts bound b x member ⟨vs, bs⟩
-    have xV : x.toNat < b.validators.data.size := vs ▸ bound x member
-    have xB : x.toNat < b.balances.data.size := bs ▸ bound x member
-    have small : ¬ (2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT) :=
-      UInt64.not_le.mpr stored
-    unfold settleConsolidationTarget
-    simp only [getBalance_inside xB, getValidator_inside xV, increment, ↓reduceIte, small,
-      BeaconState.setValidator, xV, ↓reduceDIte, bind, Except.bind]
-    split
-    · exact ⟨_, rfl, by simpa [BeaconState.putValidator] using vs,
-        by simpa [BeaconState.putValidator] using bs⟩
-    · exact ⟨_, rfl, by simpa [BeaconState.putValidator] using vs,
-        by simpa [BeaconState.putValidator] using bs⟩
   obtain ⟨first, moved, vs, bs, -⟩ :=
     foldlM_exists_ok_and (MergeKept pre) (fun b p member => step1 b p member) pre
       ⟨rfl, matched, Nat.le_refl _⟩
-  obtain ⟨second, settled, -⟩ := foldlM_exists_ok_and _ (step2 ((targetOf.map (·.2)).eraseDups)
-    (fun x member => by
-      obtain ⟨p, inT, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp member)
-      exact (inside p inT).2.1)) first ⟨vs, bs⟩
+  -- The moves keep the registrations.
+  have regs : first.validatorPqRegistrations = pre.validatorPqRegistrations :=
+    (applyUpgradeConsolidations_invariant (fun b => b.validatorPqRegistrations =
+      pre.validatorPqRegistrations) (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
+        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+        obtain ⟨_, rfl⟩ := setBalance_ok zero
+        obtain ⟨_, rfl⟩ := setValidator_ok set
+        exact held) rfl moved).1
+  -- Each write of a registration succeeds and keeps the sizes.
+  have step2 : ∀ b : BeaconState preset .hegota, ∀ r ∈ (upgradeValidatorRegistrations first).toList,
+      (b.validators.data.size = pre.validators.data.size ∧
+        b.balances.data.size = pre.validators.data.size) →
+      ∃ out, upgradeRegistrationStep (targetOf.map (·.2)) b r = .ok out ∧
+        (out.validators.data.size = pre.validators.data.size ∧
+          out.balances.data.size = pre.validators.data.size) := by
+    intro b r member ⟨bvs, bbs⟩
+    have rIn : r ∈ (pre.validatorPqRegistrations (by decide)).data := by
+      have := Array.mem_toList_iff.mp member
+      rw [upgradeValidatorRegistrations_eq_filter] at this
+      have := (Array.mem_filter.mp this).1
+      rwa [regs] at this
+    have within := registered r rIn
+    obtain ⟨out, ok, ovs, obs, -⟩ := upgradeRegistrationStep_exists_ok ordered stored increment
+      room (targetOf.map (·.2)) (b := b) (r := r) (by omega) (by omega)
+    exact ⟨out, ok, by omega, by rw [obs]; exact bbs⟩
+  obtain ⟨second, settled, -⟩ := foldlM_exists_ok_and _ step2 first ⟨vs, bs⟩
   unfold mergeConsolidationRegistrations
-  simp only [getConsolidationTargets, targets, moved, settled, bind, Except.bind, pure,
-    Except.pure]
-  exact ⟨_, rfl⟩
+  simp only [hT, moved, bind, Except.bind]
+  rw [← Array.foldlM_toList]
+  exact ⟨_, settled⟩
 
 /-! ## What the merge keeps -/
-
-private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
-  rw [UInt64.min_def]
-  split
-  · assumption
-  · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
 
 /-- Two Heze states with registries of one size and the same registrations, whose effective
 balances, in the second, keep a bound when the first does. -/
@@ -239,52 +382,62 @@ private theorem mergeKeeps_increaseBalance {cap : Gwei} {s t : BeaconState prese
   obtain ⟨_, set⟩ := increaseBalance_ok computed
   exact mergeKeeps_setBalance set
 
-/-- Writing a validator whose effective balance is within the bound keeps `MergeKeeps`. -/
+/-- Writing a validator keeps `MergeKeeps` when its effective balance is within the bound.
+
+It also does when that is at most the effective balance of the validator it replaces. -/
 private theorem mergeKeeps_setValidator {cap : Gwei} {s t : BeaconState preset .hegota}
-    {i : ValidatorIndex} {w : Validator} (set : s.setValidator i w = .ok t)
-    (within : w.effectiveBalance ≤ cap) : MergeKeeps cap t s := by
+    {i : ValidatorIndex} {v w : Validator} (found : s.validators.data[i.toNat]? = some v)
+    (set : s.setValidator i w = .ok t)
+    (within : w.effectiveBalance ≤ cap ∨ w.effectiveBalance ≤ v.effectiveBalance) :
+    MergeKeeps cap t s := by
   obtain ⟨_, rfl⟩ := setValidator_ok set
-  refine ⟨by simp [BeaconState.putValidator], rfl, fun capped v member => ?_⟩
+  refine ⟨by simp [BeaconState.putValidator], rfl, fun capped u member => ?_⟩
   simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
   rcases Array.mem_or_eq_of_mem_set member with old | rfl
-  · exact capped v old
-  · exact within
+  · exact capped u old
+  · rcases within with le | le
+    · exact le
+    · exact UInt64.le_iff_toNat_le.mpr (Nat.le_trans (UInt64.le_iff_toNat_le.mp le)
+        (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_of_getElem? found))))
 
-/-- The merge keeps the size of the registry, and the registrations until its last step, which
-drops the consolidation entries. With every effective balance of `pre` at most
-`MAX_EFFECTIVE_BALANCE_PQ`, every one of the merged state is too: a source's falls to 0, and a
-target's is its balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
-theorem mergeConsolidationRegistrations_keeps {pre merged : BeaconState preset .hegota}
+/-- The merge keeps the size of the registry and the registrations (spec 50179bbb9).
+
+Take the caps ordered and every effective balance of `pre` at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+Then every one of the merged state is too.
+
+A source's falls to 0, and any other registered validator's is lowered.
+
+A target's is its balance in whole increments, capped by a maximum of at most the PQ cap. -/
+theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset)
+    {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     merged.validators.data.size = pre.validators.data.size ∧
       (merged.validatorPqRegistrations (by decide)).data =
-        (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData) ∧
+        (pre.validatorPqRegistrations (by decide)).data ∧
       ((∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) →
         ∀ v ∈ merged.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) := by
-  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
-    mergeConsolidationRegistrations_ok ok
+  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ first pre :=
     (applyUpgradeConsolidations_invariant
       (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b pre)
-      (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero _ set =>
-        mergeKeeps_trans (mergeKeeps_setValidator set (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)))
+      (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero found set =>
+        mergeKeeps_trans (mergeKeeps_setValidator (getValidator_eq_ok_iff.mp found) set
+          (.inl (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _))))
           (mergeKeeps_trans (mergeKeeps_setBalance zero)
             (mergeKeeps_trans (mergeKeeps_increaseBalance inc) kept)))
       ⟨rfl, rfl, id⟩ firstFold).1
-  have two : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ second first := by
+  have two : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ merged first := by
     refine foldlM_ok_invariant (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b first) ?_
       (⟨rfl, rfl, id⟩ : MergeKeeps _ first first) secondFold
-    intro b target b' kept step
-    unfold settleConsolidationTarget at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact absurd step (by simp [throw, throwThe, MonadExceptOf.throw])
-      | exact mergeKeeps_trans (mergeKeeps_setValidator step
-          (by simpa [setMaxEffectiveBalance] using uint64_min_le_right _ _)) kept
-      | exact mergeKeeps_trans (mergeKeeps_setValidator step (uint64_min_le_right _ _)) kept
+    intro b r b' kept step
+    obtain ⟨v, m, w, vOk, mOk, set, -, eb⟩ := upgradeRegistrationStep_ok step
+    have mLe := getUpgradeMaxEffectiveBalance_le ordered mOk
+    refine mergeKeeps_trans (mergeKeeps_setValidator (getValidator_eq_ok_iff.mp vOk) set ?_) kept
+    rcases eb with ⟨-, capped⟩ | ⟨_, _, _, target⟩
+    · exact .inr (by rw [capped]; exact Std.min_le_left)
+    · exact .inl (by rw [target]; exact UInt64.le_iff_toNat_le.mpr (Nat.le_trans
+        (UInt64.le_iff_toNat_le.mp (uint64_min_le_right _ _)) (UInt64.le_iff_toNat_le.mp mLe)))
   obtain ⟨size, regs, capped⟩ := mergeKeeps_trans two one
   refine ⟨size, ?_, capped⟩
   simp only [regs]

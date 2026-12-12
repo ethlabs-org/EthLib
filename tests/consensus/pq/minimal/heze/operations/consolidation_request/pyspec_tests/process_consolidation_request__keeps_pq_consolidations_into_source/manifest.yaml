@@ -1,0 +1,6 @@
+preset: minimal
+fork: heze
+runner: operations
+handler: consolidation_request
+suite: pyspec_tests
+case: process_consolidation_request__keeps_pq_consolidations_into_source

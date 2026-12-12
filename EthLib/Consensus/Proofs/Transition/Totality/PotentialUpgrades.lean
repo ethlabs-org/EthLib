@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
 import EthLib.Consensus.Proofs.Containers.State
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
@@ -444,7 +445,7 @@ A registration that holds a key moves nothing, and a target may be slashed.
 A state outside Heze satisfies it with nothing to check. -/
 def RegisteredUnslashed (forked : ForkedBeaconState preset) : Prop :=
   ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
-    ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isPqConsolidation r.pqData = true →
+    ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isConsolidationEntry r = true →
       ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false
 
 /-- A registered validator with no exit is unslashed, since each slashed validator has an exit. -/
@@ -561,7 +562,8 @@ The slashed flag and the exit and withdrawable epochs must stay. -/
 private theorem potentialShare_le_of_effective {v w : Validator} {balance : Nat}
     (slashed : w.slashed = v.slashed) (exit : w.exitEpoch = v.exitEpoch)
     (withdrawable : w.withdrawableEpoch = v.withdrawableEpoch)
-    (effective : w.effectiveBalance.toNat ≤ balance) (epoch : Nat) :
+    (effective : w.effectiveBalance.toNat ≤ balance ∨
+      w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat) (epoch : Nat) :
     potentialShare w balance epoch ≤ potentialShare v balance epoch := by
   unfold potentialShare
   rw [slashed, exit, withdrawable]
@@ -664,15 +666,18 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
     simp [read]
   · simp [same]
 
-/-- Writing a validator with its effective balance at most its balance keeps what the merge keeps.
+/-- Writing a validator keeps what the merge keeps, with its effective balance bounded.
+
+The bound is its balance, or its old effective balance.
 
 The slashed flag and the exit and withdrawable epochs must stay. -/
 private theorem MergeShares.put {pre b : BeaconState preset .hegota} {epoch i : Nat}
-    {inside : i < b.validators.data.size} {v w : Validator} {balance : Gwei}
+    {inside : i < b.validators.data.size} {v w : Validator}
     (held : MergeShares pre b epoch) (read : b.validators.data[i]? = some v)
-    (readBalance : b.balances.data[i]? = some balance) (slashed : w.slashed = v.slashed)
+    (slashed : w.slashed = v.slashed)
     (exit : w.exitEpoch = v.exitEpoch) (withdrawable : w.withdrawableEpoch = v.withdrawableEpoch)
-    (effective : w.effectiveBalance.toNat ≤ balance.toNat) :
+    (effective : w.effectiveBalance.toNat ≤ ((b.balances.data[i]?).map (·.toNat)).getD 0 ∨
+      w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat) :
     MergeShares pre (b.putValidator i inside w) epoch := by
   refine ⟨fun j => ?_, Nat.le_trans ?_ held.2⟩
   · rw [← held.1 j]
@@ -692,14 +697,13 @@ private theorem MergeShares.put {pre b : BeaconState preset .hegota} {epoch i : 
     split
     · rename_i same
       subst same
-      simp only [read, readBalance, Option.map_some, Option.getD_some]
+      simp only [read, Option.map_some, Option.getD_some]
       exact potentialShare_le_of_effective slashed exit withdrawable effective epoch
     · exact Nat.le_refl _
 
-/-- The effective balance that the merge gives a target is at most its balance. -/
-private theorem mergedEffective_le (balance : Gwei) :
-    (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
-      preset.MAX_EFFECTIVE_BALANCE_PQ).toNat ≤ balance.toNat := by
+/-- A target's effective balance from its balance is at most that balance. -/
+private theorem mergedEffective_le (balance m : Gwei) :
+    (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) m).toNat ≤ balance.toNat := by
   have le : balance % preset.EFFECTIVE_BALANCE_INCREMENT ≤ balance := by
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
     exact Nat.mod_le _ _
@@ -711,33 +715,39 @@ private theorem mergedEffective_le (balance : Gwei) :
     have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp above)
     omega
 
-/-- Setting the effective balance of a target keeps what the merge keeps. -/
-private theorem MergeShares.target_step {pre b b' : BeaconState preset .hegota} {epoch : Nat}
-    {target : ValidatorIndex} (held : MergeShares pre b epoch)
-    (step : settleConsolidationTarget b target = .ok b') : MergeShares pre b' epoch := by
-  unfold settleConsolidationTarget at step
-  simp only [bind_ok_iff] at step
-  obtain ⟨balance, balanceOk, validator, validatorOk, step⟩ := step
-  have read := getValidator_eq_ok_iff.mp validatorOk
-  have readBalance := getBalance_eq_ok_iff.mp balanceOk
-  have effective := mergedEffective_le (preset := preset) balance
-  repeat' first
-    | (simp only [bind_ok_iff] at step)
-    | (split at step)
-    | (obtain ⟨_, _, step⟩ := step)
-  all_goals
-    obtain ⟨inside, rfl⟩ := setValidator_ok step
-    exact held.put read readBalance rfl rfl rfl effective
+/-- The write of one registration keeps what the merge keeps.
+
+A target's effective balance comes from its balance; any other only falls to its cap. -/
+private theorem MergeShares.registration_step {pre b b' : BeaconState preset .hegota}
+    {epoch : Nat} {targets : List ValidatorIndex} {r : ValidatorPQRegistration} {v w : Validator}
+    {m : Gwei} (held : MergeShares pre b epoch) (read : getValidator b r.validatorIndex = .ok v)
+    (set : b.setValidator r.validatorIndex w = .ok b') (write : RegistrationWrite v w)
+    (eb : (r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
+      (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
+        w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) :
+    MergeShares pre b' epoch := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  have same := write.1
+  have effective : w.effectiveBalance.toNat ≤
+      ((b.balances.data[r.validatorIndex.toNat]?).map (·.toNat)).getD 0 ∨
+      w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat := by
+    rcases eb with ⟨-, eq⟩ | ⟨-, bal, balOk, eq⟩
+    · exact .inr (by rw [eq]; exact UInt64.le_iff_toNat_le.mp Std.min_le_left)
+    · refine .inl ?_
+      rw [getBalance_eq_ok_iff.mp balOk, eq]
+      exact mergedEffective_le bal m
+  exact held.put (getValidator_eq_ok_iff.mp read) (by rw [same]) (by rw [same])
+    (by rw [same]) effective
 
 /-- The merge at the upgrade to PQ does not raise the shares, when the source of each consolidation
 entry is unslashed. -/
 private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      isPqConsolidation r.pqData = true →
+      isConsolidationEntry r = true →
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) : shares merged epoch ≤ shares pre epoch := by
-  obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
+  obtain ⟨targetOf, first, targets, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
   have start : MergeShares pre pre epoch := ⟨fun _ => rfl, Nat.le_refl _⟩
   have one : MergeShares pre first epoch := by
@@ -745,14 +755,14 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
       firstFold).1
     intro b source target d b1 b2 sv b' member _ held balance inc zero found set
     -- The source's consolidation entry names it, so it is unslashed.
-    obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
-    have entry := List.mem_filter.mp rIn
-    have source := unslashed r (Array.mem_toList_iff.mp entry.1) (by simpa using entry.2)
+    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem targets _ member
+    have source := unslashed r rIn entry
     dsimp only at named
     rw [named] at source
     exact held.source_step source balance inc zero found set
-  exact (foldlM_ok_invariant (fun b => MergeShares pre b epoch)
-    (fun _ _ _ held step => held.target_step step) one secondFold).2
+  exact (upgradeRegistrationSteps_invariant (fun b => MergeShares pre b epoch)
+    (fun _ _ _ _ _ _ _ _ held read _ set write eb => held.registration_step read set write eb)
+    one secondFold).1.2
 
 /-- The upgrade to PQ does not raise the supply potential at any epoch.
 
@@ -766,7 +776,7 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post)
     (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      isPqConsolidation r.pqData = true →
+      isConsolidationEntry r = true →
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) :
     supplyPotential post epoch ≤ supplyPotential pre epoch := by
@@ -775,7 +785,7 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   have mergedLe : supplyPotential merged epoch ≤ supplyPotential pre epoch := by
     -- The filter of the upgrade keeps a sublist of the registrations, and every other field.
     have kept : ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
-        (by decide)).data, isPqConsolidation r.pqData = true → ∀ v,
+        (by decide)).data, isConsolidationEntry r = true → ∀ v,
         (removeUnfinalizedRegistrations pre).validators.data[r.validatorIndex.toNat]? = some v →
           v.slashed = false :=
       fun r member => unslashed r (Array.mem_filter.mp member).1
@@ -947,6 +957,11 @@ The state is assumed shaped, and the caps of the preset in order.
 A Heze state must name only unslashed sources in its consolidation entries. -/
 theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState preset}
     (caps : CapOrder preset) (shaped : Shaped forked.state) (registered : RegisteredUnslashed forked)
+    -- At Heze every registration names a validator with execution credentials and no exit.
+    --
+    -- So the PQ upgrade keeps the shape (spec 50179bbb9).
+    (eligible : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible.Eligible forked.state ⟨heze, before⟩)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     supplyPotential after.state epoch ≤ supplyPotential forked.state epoch +
       if forked.fork < .pectra then slashedExcess forked.state else 0 := by
@@ -956,10 +971,13 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
       supplyPotential state.state epoch +
           (if state.fork < .pectra then slashedExcess state.state else 0) ≤
         supplyPotential forked.state epoch +
-          if forked.fork < .pectra then slashedExcess forked.state else 0)
-    (fun {pre post} ⟨held, unslashed, bound⟩ stepOk => by
-      refine ⟨upgradeNext_shaped caps stepOk held, upgradeNext_registeredUnslashed stepOk,
-        Nat.le_trans ?_ bound⟩
+          (if forked.fork < .pectra then slashedExcess forked.state else 0) ∧
+      ∀ (heze : .hegota ≤ state.fork) (before : state.fork < .pq),
+        RegisteredValidatorsEligible.Eligible state.state ⟨heze, before⟩)
+    (fun {pre post} ⟨held, unslashed, bound, eligible⟩ stepOk => by
+      refine ⟨upgradeNext_shaped caps (fun _ => eligible) stepOk held,
+        upgradeNext_registeredUnslashed stepOk, Nat.le_trans ?_ bound,
+        fun heze before => (upgradeNext_registeredEligible stepOk heze before).eligible⟩
       have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch
       have forward := post.property
       by_cases dencun : pre.fork = .dencun
@@ -988,8 +1006,8 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
           have later : ¬post.val.fork < .pectra := fun lt => electra (Nat.lt_trans forward lt)
           rw [ite_eq_right electra, ite_eq_right later]
           omega)
-    ⟨shaped, registered, le_rfl⟩ computed
-  exact (Nat.le_add_right _ _).trans bounded.2.2
+    ⟨shaped, registered, le_rfl, eligible⟩ computed
+  exact (Nat.le_add_right _ _).trans bounded.2.2.1
 
 /-- What the upgrade to Electra would queue for the slashed validators is at most the balances.
 

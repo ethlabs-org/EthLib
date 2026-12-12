@@ -130,21 +130,14 @@ private theorem mergeConsolidationRegistrations_forkVersions
       increaseBalance s i d = .ok t → t.forkVersions = s.forkVersions := fun computed => by
     obtain ⟨_, set⟩ := increaseBalance_ok computed
     exact setB set
-  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
-    mergeConsolidationRegistrations_ok ok
+  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : first.forkVersions = pre.forkVersions :=
     (applyUpgradeConsolidations_invariant (fun b => b.forkVersions = pre.forkVersions)
       (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero _ set =>
         (setV set).trans ((setB zero).trans ((incB inc).trans kept))) rfl firstFold).1
-  have two : second.forkVersions = first.forkVersions := by
-    refine foldlM_ok_invariant (fun b => b.forkVersions = first.forkVersions) ?_ rfl secondFold
-    intro b target b' kept step
-    unfold settleConsolidationTarget at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals exact (setV step).trans kept
+  have two : merged.forkVersions = first.forkVersions :=
+    (upgradeRegistrationSteps_invariant (fun b => b.forkVersions = first.forkVersions)
+      (fun _ _ _ _ _ _ _ _ kept _ _ set _ _ => (setV set).trans kept) rfl secondFold).1
   exact two.trans one
 
 /-- An upgrade writes the current version before it as the previous version of the state.

@@ -47,17 +47,14 @@ directories = [
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = ["tests/consensus/pq"]
 
-[repositories."ethlabs-org/consensus-specs (PQ consolidation merge test)"]
-commit = "3d396fa7aa211340a13948141768e13859c0d17e"
-directories = ["tests/consensus/pq"]
-
 [repositories."ethlabs-org/consensus-specs (PQ orbit known answers)"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
-# The fork cases and the consolidation merge case, regenerated when Heze registrations record a slot.
-[repositories."ethlabs-org/consensus-specs (PQ finalized registrations)"]
-commit = "895561cf369882efc5597d4683b96e71878a2b69"
+# The Heze operations cases of registration consolidations (#5987), from the draft branch's own tests.
+# The PQ fork cases, the registration pass case and `stored_cap_below_effective_balance` (#5989).
+[repositories."ethlabs-org/consensus-specs (Heze registration consolidations)"]
+commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
 directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.

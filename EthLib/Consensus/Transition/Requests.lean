@@ -149,6 +149,21 @@ def queueConsolidation (config : Config) (state : BeaconState preset fork)
   return removeValidatorPqRegistration { state with pendingConsolidations := fun _ => pending }
     sourceIndex
 
+/-- From Heze until PQ: whether a validator has registered to consolidate into another validator.
+
+Heze `process_consolidation_request` ignores a request into such a target.
+
+Spec 50179bbb9 says so in heze/beacon-chain.md:680–687.
+
+The target then cannot be consolidated away before the balance of the source reaches it.
+
+Other forks hold no registrations. -/
+def registeredConsolidation (state : BeaconState preset fork) (index : ValidatorIndex) : Bool :=
+  if heze : .hegota ≤ fork ∧ fork < .pq then
+    (state.validatorPqRegistrations heze).data.any fun r =>
+      r.validatorIndex == index && r.targetIndex != index
+  else false
+
 /-- From Electra: the state after a consolidation request.
 
 A known key at a position of `2^64` or more is an overflow. -/
@@ -207,6 +222,8 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     -- No partial withdrawal of the source waits.
     if 0 < (← liftAccessor (getPendingBalanceToWithdraw state electra sourceIndex)) then
       return state
+    -- From Heze until PQ the target has not registered to consolidate into another validator.
+    if registeredConsolidation state targetIndex then return state
     -- The source exits to consolidate into the target.
     queueConsolidation config state electra sourceIndex source targetIndex
 

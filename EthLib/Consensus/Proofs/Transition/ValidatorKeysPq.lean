@@ -112,7 +112,7 @@ The key of a kept registration is the derived key of no validator of the state. 
 theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
     {data : Vector UInt8 72} (found : upgradePqData pre index = some data) :
     ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data.toList,
-      r.validatorIndex.toNat = index ∧ r.pqData = data ∧
+      isConsolidationEntry r = false ∧ r.validatorIndex.toNat = index ∧ r.pqData = data ∧
         ∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey data := by
   unfold upgradePqData at found
   obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp found
@@ -120,8 +120,11 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
   have holds := Array.find?_some hr
   have member := Array.mem_reverse.mp (Array.mem_of_find?_eq_some hr)
   rw [upgradeValidatorRegistrations_eq_filter] at member
-  obtain ⟨inList, fresh⟩ := Array.mem_filter.mp member
-  refine ⟨r, Array.mem_toList_iff.mpr inList, by simpa using holds, rfl, fun v inside same => ?_⟩
+  obtain ⟨inList, kept⟩ := Array.mem_filter.mp member
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at kept
+  obtain ⟨self, fresh⟩ := kept
+  refine ⟨r, Array.mem_toList_iff.mpr inList, self, by simpa using holds, rfl,
+    fun v inside same => ?_⟩
   -- A kept registration avoids the derived key of every validator.
   simp at fresh
   exact fresh v inside same
@@ -130,13 +133,13 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
 
 Otherwise two BLS keys of the registry derive one XMSS key.
 
-The registrations of the merged state hold distinct keys.
+The registrations of validators for themselves in the merged state hold distinct keys.
 
 A registered key is the derived key of no validator, so a registered and a derived key differ. -/
 theorem upgradeToPqMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post)
     (distinct : PubkeysDistinct pre)
-    (keys : ((pre.validatorPqRegistrations (by decide)).data.toList.map (pqKey ·.pqData)).Nodup) :
+    (keys : (validatorPqKeys pre (by decide)).Nodup) :
     PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
   by_cases collision : LegacyKeyCollision (validatorKeys pre)
   · exact .inr collision
@@ -169,14 +172,15 @@ theorem upgradeToPqMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
   · -- Two derived keys meet only on a collision.
     exact collision ⟨_, List.mem_map.mpr ⟨_, Array.getElem_mem_toList hp', rfl⟩, _,
       List.mem_map.mpr ⟨_, Array.getElem_mem_toList hq', rfl⟩, before, inner⟩
-  · obtain ⟨-, -, -, -, notLegacy⟩ := upgradePqData_eq_some dq
+  · obtain ⟨-, -, -, -, -, notLegacy⟩ := upgradePqData_eq_some dq
     exact notLegacy _ (Array.getElem_mem hp') inner
-  · obtain ⟨-, -, -, -, notLegacy⟩ := upgradePqData_eq_some dp
+  · obtain ⟨-, -, -, -, -, notLegacy⟩ := upgradePqData_eq_some dp
     exact notLegacy _ (Array.getElem_mem hq') inner.symm
-  · -- Two registered keys are the keys of two registrations with different owners.
-    obtain ⟨rp, memberP, indexP, rfl, -⟩ := upgradePqData_eq_some dp
-    obtain ⟨rq, memberQ, indexQ, rfl, -⟩ := upgradePqData_eq_some dq
-    have sameR := eq_of_nodup_map keys memberP memberQ inner
+  · -- Two registered keys are the keys of two self-registrations with different owners.
+    obtain ⟨rp, memberP, selfP, indexP, rfl, -⟩ := upgradePqData_eq_some dp
+    obtain ⟨rq, memberQ, selfQ, indexQ, rfl, -⟩ := upgradePqData_eq_some dq
+    have sameR := eq_of_nodup_map keys (List.mem_filter.mpr ⟨memberP, by simp [selfP]⟩)
+      (List.mem_filter.mpr ⟨memberQ, by simp [selfQ]⟩) inner
     subst sameR
     omega
 
@@ -199,10 +203,10 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
     simp only [validatorKeys, List.getElem_map, Array.getElem_toList,
       Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)]
     exact keep.1
-  -- The merge keeps exactly the entries that hold a key.
-  have regs : ((merged.validatorPqRegistrations (by decide)).data.toList.map
-      (pqKey ·.pqData)).Nodup := by
-    rw [mergeConsolidationRegistrations_registrations_eq merge, Array.toList_filter]
+  -- The merge keeps every registration (spec 50179bbb9).
+  have regs : (validatorPqKeys merged (by decide)).Nodup := by
+    unfold validatorPqKeys
+    rw [mergeConsolidationRegistrations_registrations_eq merge]
     exact keys.removeUnfinalizedRegistrations.1
   have mergedDistinct : PubkeysDistinct merged := by
     unfold PubkeysDistinct

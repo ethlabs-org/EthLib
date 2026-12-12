@@ -104,10 +104,11 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
   -- The slashing assigned an exit, so the credentials of the validator stay as they were.
   have assigned := run_slashed_exit_assigned shared genesis caps
     delay i vx fx slashed
-  obtain ⟨u, read, credentials⟩ := tail.compounding_of_exit_assigned caps i vx fx assigned
+  have wEarly : w.fork < .pq := Nat.lt_trans early (by decide)
+  obtain ⟨u, read, credentials⟩ := tail.compounding_of_exit_assigned caps
+    (fun pq => absurd wEarly (Nat.not_lt_of_le pq)) i vx fx assigned
   rw [fw] at read
   cases read
-  have wEarly : w.fork < .pq := Nat.lt_trans early (by decide)
   have wNotPq : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_gt wEarly
   have xNotPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_gt (Nat.lt_trans xEarly (by decide))
   have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps wEarly vw

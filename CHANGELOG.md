@@ -7,6 +7,31 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Heze registration consolidations (#5987)
+
+- From Heze, `ValidatorPQRegistrationRequest` holds `source_pubkey`, `target_pubkey` and a `Uint16` `sweep_threshold` in place of `validator_pubkey`: 190 bytes, up from 140.
+  `ValidatorPQRegistration` gains `target_index` and `sweep_threshold`, so the Heze state root changes.
+  Callers that build or decode these containers, or the Heze state, use the new layout.
+- `process_validator_pq_registration_request` follows consensus-specs `pq-orbit-consolidations` 50179bbb9: a consolidation names its target and needs that target's matching self-registration, in place of `PQ_CONSOLIDATION_PREFIX` data.
+  From Heze until PQ, `process_consolidation_request` ignores a request into a target that registered a consolidation into another validator.
+- In Lean, `validatorPqKeys` keeps the keys of self-registrations, `ConsolidationAccepted` gains the field `free`, and `Run.storedConsolidations_noLoop` is new.
+  `RegistrationOwners` proves its theorems through `RegistrationLaws` and `Run.registrationsHold`, with unchanged statements.
+  `PQ-FORK.md` "Heze registrations name a target and a sweep threshold (#5987)" records each change.
+- The fork side (#5989) lands in the same merge; see the next section.
+
+### PQ upgrade registrations (#5989)
+
+- `upgrade_to_pq` follows consensus-specs `pq-orbit-consolidations` d6491af02 (the spec of 50179bbb9): after the finality filter it runs `process_validator_pq_registrations`.
+  A consolidation entry that matches its target's self-registration moves its balance into the target and exits the source; every self-registration then gets compounding credentials that store its maximum effective balance from its sweep threshold, and its effective balance is capped there.
+  The registrations and the pending queues stay, so the PQ post-state of an upgrade with registrations changes.
+- Stored PQ caps count from `MIN_ACTIVATION_BALANCE`, not from `MAX_EFFECTIVE_BALANCE_ELECTRA`, so a stored cap can lower the Electra maximum.
+- In Lean, the totality theorems of the upgrade take `MergeCapsOrdered` and `2^17` increments below `2^64` in place of a registry-size bound; `Hysteresis.upgrade` and the two `EffectiveKept` slot theorems except the validators whose cap the threshold pass raised; the cap and shape theorems across the upgrade and `Run.compounding_of_exit_assigned` take Heze registration eligibility.
+  `PQ-FORK.md` "The PQ upgrade applies the registrations of #5989" records each change.
+- `isPqConsolidation` and `pqConsolidationTarget` (`Transition/PqRegistrations.lean`) and `PQ_CONSOLIDATION_PREFIX` (`Constants.lean`) are removed, since the pin classifies a consolidation by its `target_index`.
+  Migration: use `isConsolidationEntry`, and the entry's `targetIndex` for its target.
+- The PQ known answers that the fork side changes are regenerated at d6491af02: 24 `pq-reftests` fork cases, `stored_cap_below_effective_balance`, and the `pq-merge` case `registrations_consolidate_and_store_caps`.
+  `heze-registrations` gains the four cases of `test_heze_consolidation_kills.py` at the same pin.
+
 ### PQ slashing limits
 
 - The PQ attester-slashing SSZ list limit is 64 on mainnet and 32 on minimal, replacing 1.
