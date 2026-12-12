@@ -5,9 +5,10 @@ Compute the fit of `BridgeFits` in the mainnet rows of EthLib PR 69's reserve ta
 It asks that the ledger bridge, plus each branch's `Run.pinEndReserve` (one quorum reserve for each
 epoch end that the branch crosses, read against `fin`), plus `6 · pinUplift`, is at most
 `pinCallAllowance`.
-The allowance is the form that the integrator ruled on task 319, as EthLib PR 77 at 57bf85636 codes
-it: `(2·d − 3)` quorum reserves of the call's state at a full epoch read against `fin`, plus
-`pinBridgeBound` and `pinSeparatorTerm` read at `fin`, plus `6 · pinCohort`.
+The allowance is the form that the integrator ruled on task 319, as EthLib PR 77 codes it.
+PR 77 landed at 6e3917bd3, and its pin Lean equals that of 57bf85636.
+The allowance is `(2·d − 3)` quorum reserves of the call's state at a full epoch, read against
+`fin`, plus `pinBridgeBound` and `pinSeparatorTerm` read at `fin`, plus `6 · pinCohort`.
 In a steady row with the call at its epoch's last slot it equals PR 72's coded allowance.
 `python3 bridge_fit.py > bridge_fit.md` writes the committed output.
 Every amount is an exact integer in Gwei, printed in ETH.
@@ -125,7 +126,7 @@ def trace_bridge(a, b):
 
 def ruled_allowance(reserve, depth, overlay, after_c):
     """
-    Return the ruled `pinCallAllowance` in Gwei, as EthLib PR 77 at 57bf85636 codes it.
+    Return the ruled `pinCallAllowance` in Gwei, as EthLib PR 77 codes it.
 
     The call's reserve is read at a full epoch, against `fin`, at the row's own state.
     In the trace the call's state holds the eight validators, after the end of c or in c.
@@ -238,7 +239,7 @@ def main():
         "",
         "Output of `bridge_fit.py`: `python3 bridge_fit.py > bridge_fit.md` writes it again.",
         "`BridgeFits` of EthLib PR 72 (landed head 928210b00), against the ruled allowance as",
-        "EthLib PR 77 at 57bf85636 codes it.",
+        "EthLib PR 77 codes it (landed at 6e3917bd3).",
         "Amounts are in ETH, exact to the Gwei.",
         "",
         "## The slack of `BridgeFits`, by the epoch ends each branch crosses",
@@ -247,6 +248,7 @@ def main():
         "against `fin` with nothing queued, equal the row's reserve, and the cohort is empty.",
         "Trace: the same row with the eight-validator trace of task 270 queued at `fin`, a split",
         "at its epoch c; conditional, since no row is shown to reach it.",
+        "Its terms are added to the steady state; it is not a state priced end to end.",
         "Every reserve then reads the eight at their own state: 3 · 8 · 2,048 in epoch c and",
         "3 · 8 · 64 after its end, for the call's reserve and each branch's end reserves alike.",
         "The allowance adds `pinBridgeBound` (47,616) and `pinSeparatorTerm` (6 · 8 · 2,048).",
