@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1418 | 15 |
-| altair | 1434 | 15 |
-| bellatrix | 1445 | 15 |
-| shapella | 1455 | 15 |
-| dencun | 1469 | 15 |
-| pectra | 1495 | 15 |
-| fusaka | 1502 | 15 |
-| glamsterdam | 1614 | 17 |
-| hegota | 1601 | 17 |
+| phase0 | 1422 | 18 |
+| altair | 1438 | 18 |
+| bellatrix | 1449 | 18 |
+| shapella | 1459 | 18 |
+| dencun | 1473 | 18 |
+| pectra | 1499 | 18 |
+| fusaka | 1506 | 18 |
+| glamsterdam | 1618 | 20 |
+| hegota | 1605 | 20 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -628,9 +628,22 @@ The library's `sgn0` equals it through the map to `ZMod p` (`sgn0_eq_spec`).
 `simpleSwu_eq_map_rfc` (same file) states the same of the specification's map of Appendix F.2, read in affine coordinates, through `simpleSwu_eq_affine`.
 The field of both statements is still the library's `Fp2`, with `I` its element `(0, 1)`, whose square is `-1` by `Fp2.i_sq`; no theorem maps `Fp2` onto a field built in Mathlib.
 The model itself is the map of §6.6.2, not the straight-line form of Appendix F.2.
-No model covers the 3-isogeny of Appendix E.3.
-Its rational maps carry 13 constants of `Fp2`, and `Proofs/Bls/Isogeny.lean` checks them in the kernel only on the implementation's field.
-A model needs the same maps over a field of its own, with those constants and the curve identity proved there.
+`Rfc9380Iso.isoMap` (`Proofs/Models/Rfc9380Iso.lean`) is the 3-isogeny of Appendix E.3 over any field with an element `I`, with the 13 constants as the RFC prints them.
+The module imports nothing from the implementation.
+The model takes a point of `E'` as an affine pair, so the identity point of `E'` is not an input.
+It returns no point where a denominator is `0`, which §6.6.3 reads as the identity point.
+`Rfc9380Iso.isoMap_eq_none_iff` proves that it returns no point exactly at `x' = -6 + 6 I`, in a field of the characteristic `p` of §8.8.2 with `I^2 = -1`.
+In such a field, `Rfc9380Iso.isoMap_curve` proves that it sends every other point of `E'` to a point of `E`.
+`Rfc9380Iso.ne_pole_of_not_isSquare` proves that no point of `E'` has that abscissa when `4 (1 + I)` is not a square.
+`Fp2` meets the two premises on the field, by `charP_fp2` (`Proofs/Bls/Isogeny.lean`) and `Fp2.i_sq`.
+There `4 (1 + I)` has the norm 32 and is not a square, which `Affine.isoMapG2_curve_eq` (same file) uses.
+`k10_eq_spec` to `k42_eq_spec` (`Proofs/Bls/Isogeny.lean`) prove that the 13 constants of the implementation are those of the model.
+`Affine.isoMapG2_eq_spec` (same file) proves that the isogeny as written is the model's map over `Fp2`, with the point at infinity where the model returns no point.
+`toPoint_isoMapG2_simpleSwu_eq_spec` (`Proofs/Bls/SimpleSwuModel.lean`) joins the two models, for every choice of square root.
+The specification's map before cofactor clearing gives the point of the model's isogeny at the point of the model's SWU map.
+It compares the two points through `G2.toPoint`, and both points are valid.
+The left one is valid by `simpleSwu_isoMapG2_valid`, and the right one, the isogeny as written at the point of the map as written, by `Affine.simpleSwu_isoMapG2_valid` (both in `Proofs/Bls/Isogeny.lean`).
+No theorem shows that the model's map is a group homomorphism, or that its degree is 3.
 
 `sign_ok` and `popProve_ok` (`Proofs/Bls/Signatures.lean`) prove that BLS signing never fails.
 `exists_aggregate_eq_error_iff` proves that aggregation fails exactly on an empty list, or on a signature that does not decode.
@@ -2914,7 +2927,7 @@ From Hegotá a run fails as not yet specified, so there is no gas used to state.
 
 `dataCost_eq_calldataTokens` (`Execution/Proofs/Transactions/Validity.lean`) proves that from Istanbul the intrinsic price of call data is 4 gas per token of EIP-7623.
 From Pectra to BPO5 the floor counts the same tokens, at 10 gas each, by the definition of `floorTokens`.
-`tokens_append` and `floorTokens_append` state that the counts add over concatenation, and `size_le_tokens` and `tokens_le_four_mul_size` bound them by one and four per byte.
+`calldataTokens_append` and `floorTokens_append` state that the counts add over concatenation, and `size_le_calldataTokens` and `calldataTokens_le_four_mul_size` bound the tokens of call data by one and four per byte.
 `accessListDataCost_of_glamsterdam_le` proves that from Glamsterdam the data price of an access list is 64 gas per byte, by EIP-7981 and EIP-7976, and `accessListDataCost_of_lt_glamsterdam` that it is 0 before.
 `accessListBytes_append` and `accessListDataCost_append` state that the bytes and the price add over concatenation, and `twenty_mul_length_le_accessListBytes` gives at least 20 bytes per address.
 
@@ -7483,6 +7496,10 @@ A state that hashes to the zero root leaves the header of the latest block unfil
 So the next slot records the root of the header as it was.
 The first state must be at slot zero, or have its latest header at its own slot, as after a block, or record the root of its latest header at the slot before it.
 Genesis and every state that a block or a slot produces meet this, so a run may start at the state of a stored block.
+The genesis state built from deposits is at slot zero (`initializeBeaconStateFromEth1_checkpoints`, `Consensus/Proofs/Transition/Genesis.lean`).
+`ChainStep.latestBlockHeader_cases` (`Consensus/Proofs/Transition/RootLinks.lean`) shows that the state after a step of a chain is in one of two cases.
+It is at the slot of the state before the step, with its latest header at that slot.
+Or it is at the next slot, and records the root of its latest header at the slot before its own.
 `zeroPreimage_or_rootLinks_le_of_chainSteps` gives the `links` hypothesis of `RootsAbove.of_chainStep` for the last state of a run.
 It takes a map from roots to a preorder that orders the parent root of each block step between the first and the last state before the root of its block, as `rootLinks_cases_of_chainSteps` computes it.
 The map must also order the pairs of the first state and the first pair, and the result fails only on a zero preimage.
@@ -8578,7 +8595,7 @@ In a valid view, the raw answer for a canonical block after the lowest hashes to
 The proof uses the list built by execution and the state transition's check of its hash.
 `Valid.blockAccessList_answers` proves that both methods succeed when a non-pending query resolves to such a block with a retained list.
 `Valid.check_accessList` derives the retained list's order, uniqueness and gas-limit checks from execution.
-`call_blockAccessList` and `call_rawBlockAccessList` connect the public RPC method names to the view methods after parameter decoding.
+`ChainView.dispatchMethod_blockAccessList` and `ChainView.dispatchMethod_rawBlockAccessList` connect the public RPC method names to the view methods after parameter decoding.
 `Valid.dispatchMethod_blockAccessList_answers` proves that both dispatched replies recover the checked retained list and that the raw bytes hash to its header.
 The lowest block, side blocks and the pending block are inputs, so that hash guarantee does not cover their retained lists.
 
@@ -8773,7 +8790,7 @@ The list is not iterated to a fixed point, so a call whose accesses change with 
 EthLib specifies its request, the checks before the execution, and the simulated blocks.
 The reader rejects a key outside the schema of block or account overrides (`blockOverrides_unknown_key`, `accountOverride_unknown_key`, `Proofs/Rpc/Simulate.lean`).
 It rejects an account override with both `state` and `stateDiff`, even when one is `null` (`accountOverride_state_and_stateDiff`).
-A rejected override rejects the whole request (`simulatePayload_rejects` and the lemmas before it), with code `-32602` (`call_simulate_rejected`).
+A rejected override rejects the whole request (`simulatePayload_rejects` and the lemmas before it), with code `-32602` (`dispatchMethod_simulate_rejected`, `Proofs/Rpc/Methods.lean`).
 Each block keeps the number and the time that the request gives it (`planBlocks_number`, `planBlocks_time`).
 Without these overrides, the order check passes while the last number and the last time stay below `2^64` (`checkOrder_planBlocks_of_none`).
 It passes exactly when the numbers and the times strictly increase from the base block, gap blocks included, and each stays below `2^64` (`checkOrder_planBlocks_iff`).
@@ -8966,7 +8983,7 @@ The raw bytes decode to a network form exactly when the decoder of that form rea
 They decode to a transaction of a block exactly when the decoder of a block reads it and it is not a blob transaction.
 The hash of an accepted submission is the hash of the transaction that the raw form holds, without blobs, commitments or proofs (`ChainView.sendRawTransaction_hash`, `Proofs/Rpc/Submit.lean`).
 When the first byte is not 3, it is the Keccak-256 hash of the raw bytes (`ChainView.sendRawTransaction_keccak`).
-The dispatcher reads the raw bytes and answers with that hash (`ChainView.call_sendRawTransaction`).
+The dispatcher reads the raw bytes and answers with that hash (`ChainView.dispatchMethod_sendRawTransaction`).
 A network form is accepted only when its KZG proofs verify against the trusted setup of the view (`ChainView.proofsVerify_of_sendRawTransaction`).
 Each code that `rpcCode` gives is in a group that the method lists, within the range of that group (`rpcCode_mem`).
 Two errors with one code are of one kind (`rpcCode_injective`).
@@ -9831,22 +9848,38 @@ So `syncCommitteeRewardsResponse_of_syncCommitteeRewards` shows that, from Altai
 
 The block rewards are in the same module, read from the state at the slot of the block, before it.
 `blockRewards` runs the steps of the block before its operations, then the proposer slashings, the attester slashings and the attestations, as the block does.
-Each of these three parts is the rise of the proposer's balance over its step; from Altair the sync aggregate part is the share of the proposer that the sync aggregate step computes, times the number of signatures.
+The attestation part is the rise of the proposer's balance over the attestations.
+From Altair the sync aggregate part is the share of the proposer that the sync aggregate step computes, times the number of signatures.
+Each slashing part is what the slashings of its kind pay the proposer, which is the whistleblower of the slashings of its block.
+For each validator that they slash, that is the whole whistleblower reward, read in the state before its slashing.
+The reward is the effective balance of the validator over the whistleblower reward quotient of the fork.
+`whistleblowerReward` (`Consensus/Mutators.lean`) computes it, and `slashValidator` pays it with the same definition.
+`proposerSlashingReward_eq_ok_iff` shows that a proposer slashing adds that reward for the validator that it slashes, also when that validator is the proposer.
+`attesterSlashingReward_eq_ok_iff` and `attesterSlashingIndexReward_eq_ok_iff` show that an attester slashing adds it for each validator in both attestations that the state before the slashing can slash.
+`processAttesterSlashing_slashed_of_slashable` (`Consensus/Proofs/Transition/AttesterSlashingAccepted.lean`) shows that the slashing slashes each of these validators.
+An earlier slashing of the block marks its validator slashed (`slashValidator_slashedFlag`), and `attesterSlashingIndexReward_of_slashed` shows that a validator already slashed adds nothing.
+`slashingIndices_nodup` shows that an attester slashing names each validator once.
+`blockRewards_slashings` shows that the two slashing parts are these sums over the slashings of the block, and `blockRewards_proposerSlashings_of_single` gives the part of a block with one proposer slashing.
 `processBlock` itself runs these steps through `stateBeforeOperations`; `processBlock_stateBeforeOperations` shows that it then runs its operations and its sync aggregate on that state.
 `stateBeforeOperations_ok_iff` shows that this state is the input that `processBlock` gives its operations, and `blockRewardsResponse_ok` that an answer is the JSON of `blockRewards`.
 `blockRewards_total` shows that the total is the sum of the four parts and that the answer names the proposer of the block, as the source says.
 `blockRewards_syncAggregate` shows that from Altair the sync part is the share of the step times the number of signatures, and `blockRewards_of_lt_altair` that before Altair the sync and attestation parts are zero.
 `blockRewards_balance` shows that the operations and the sync aggregate raise the proposer's balance by exactly the total.
+Its proof reads each slashing exactly: by `balance_slashValidator_proposer` (`Consensus/Proofs/Transition/BalanceNotRaisedBlock.lean`), a slashing of another validator pays the proposer of the slot the whole whistleblower reward.
+That theorem and `balance_slashValidator` both read the balances from `SlashValidatorRun.balance_result` (`Consensus/Proofs/Mutators.lean`).
 It assumes that the proposer has a balance, and that the block does not slash it, holds no deposit to its key before Electra and, from Electra to Fulu, no consolidation request from its key; the last three change the balance by other amounts.
 It also assumes that the proposer holds no seat in the sync committee, whose reward or penalty its balance would add, and that the mixes span more than the seed lookahead plus two epochs, so that every step reads the same proposer.
 `blockRewards_error_of_processBlock` shows that, on a state where the block applies, the block rewards fail only with the overflow error.
-The steps that they rerun succeed there, so their code 500 comes only from the product of the sync part or a sum of the total past 64 bits, which needs amounts that add up to `2^64` Gwei, about `1.8 * 10^10` ether.
+The steps that they rerun succeed there, so their code 500 comes only from a sum of a slashing part, the product of the sync part or a sum of the total past 64 bits, which needs amounts that add up to `2^64` Gwei, about `1.8 * 10^10` ether.
 No theorem bounds the balances of the states that a reachable store holds, so that case stays without a theorem.
 `blockRewards_error_of_fromParents` applies it to each block that a store took, other than the anchor, from the state of its parent advanced to the slot of the block.
 It holds with the checks and the execution engine of the transition that gave the state of the block, which it names; `blockRewards_error_of_reachable` and `blockRewards_error_of_forwardReachableWith` are its forms for a reachable store and for a store built with one setting of the checks.
 The export checks no signature and accepts every payload, and no theorem carries the result to that setting.
 The Python suite (`bindings/python/tests/consensus/test_beacon_api_block_rewards.py`) runs the blocks of the pinned random, finality and sanity vectors.
 It checks the total, the sync part against a share computed from the active balance, and, up to Fulu, the change of the proposer's balance less its withdrawals under the hypotheses above.
+At each fork it also adds slashings to a pinned block, and checks each slashing part.
+The slashings slash the proposer itself, by a proposer slashing and by an attester slashing, and name again a validator that an earlier slashing of the block slashed.
+Each slashing part must be the sum of the whistleblower rewards of the validators slashed, each counted once.
 
 The consensus value of a produced block is in `Consensus/BeaconApi/Produce.lean`: the total of its block rewards, at 10^9 Wei per Gwei, as the source describes the value "in Wei paid to the proposer".
 `consensusBlockValue_ok_iff` (`Consensus/Proofs/BeaconApi/Produce.lean`) shows that it is that total, and `consensusBlockValue_balance` that, under the hypotheses of `blockRewards_balance`, it is the rise of the proposer's balance over the operations and the sync aggregate, in Wei.
@@ -10185,7 +10218,8 @@ Points that remain open:
 - The source declares the topics of a subscription unique; EthLib accepts a repeated topic, and sends each event once.
 - The source does not say which state answers a query for the block rewards; EthLib takes the state at the slot of the block, before it, and does not check the signatures of the block, which was imported.
 - The source does not say what the attestations of a block before Altair pay; their proposer earns its share at the end of the epoch, so EthLib reports zero for them.
-- A slashing part is the rise of the proposer's balance; for a block that slashes its own proposer that rise can be less than the whistleblower reward, or zero.
+- The source calls a slashing part the reward component due to the slashings that the block includes; EthLib reads it as what those slashings pay the proposer.
+  The penalty of a slashing of the proposer itself is then no part, so the proposer's balance rises by less than the total, or falls.
 - The proposer is the whistleblower of the slashings of its block, so a slashing part holds the whole whistleblower reward, not only the share that the transition calls the proposer reward.
 - The source lists codes 400, 404 and 500 for the block rewards; EthLib answers a block that fails its steps with code 500, since the block was imported, and `blockRewards_error_of_fromParents` shows that such a block fails only by an overflow, under the checks of its import.
 - The block rewards run the block only up to its attestations, and from Altair its other operations; they do not run the sync aggregate step, so an aggregate that the step would refuse still gets a sync part.
@@ -11147,7 +11181,7 @@ Under any schedule, an excess of at most 161 update fractions gives a fee of at 
 Every accumulator of the blob fee loop, whose factor is 1, is at most `F * 3^c` for an update fraction `F` and `c` the ceiling of the excess over it (`accum_le`).
 With `F` at most `2^24`, as at every mainnet schedule, an excess of at most 46 update fractions keeps each accumulator, its product with the excess, each partial sum and the fee below `2^128` (`lt_two_pow_128_of_le`).
 
-A block raises the excess by at most `GAS_PER_BLOB * (max - target)`, and along valid headers whose parents stay within the maximum the rises add up (`excessBlobGas_le_of_checkHeader`, `Proofs/Blocks/ExcessBlobGas.lean`).
+A block raises the excess by at most `GAS_PER_BLOB * (max - target)`, and along valid headers whose parents stay within the maximum the rises add up (`excessBlobGas_le_of_checkHeaderWithoutSeal`, `Proofs/Blocks/ExcessBlobGas.lean`).
 So from an excess of 0, a chain needs at least 1507 full blocks under the Dencun schedule, and 2260 under each later one, to reach these values.
 On the way the fee passes the supply of ether, so no blob transaction could pay it.
 A chain configuration or a test can still start from any excess.
@@ -11496,6 +11530,25 @@ The signers then hold at most the active balance at the end of every epoch, not 
 The theorem also assumes a positive inclusion delay, a positive withdrawal delay, and an increment at most the activation balance; mainnet meets all three.
 `processSlotsAcross_exists_ok_of_chain_altairWitnessState` instantiates the mainnet corollary at the Altair witness, so its hypotheses can hold together.
 
+One condition on the exits gives the hypothesis on the signers at an epoch end (`SignersWithinActive`, `Proofs/Transition/Totality/Signers.lean`).
+`NoExitAtBoundary` (same file) says that no unslashed validator that is active in the previous epoch has its exit epoch equal to the current epoch.
+That validator is the one that `SignersEarly` names: it may sign in the previous epoch, and it is not active in the current one.
+`NoExitAtBoundary` reads every such validator, whether it signed or not, so that it is a condition on the registry and the slot alone.
+Under `NoExitAtBoundary`, each unslashed validator active in the previous epoch is active in the current epoch (`NoExitAtBoundary.isActiveValidator_currentEpoch`).
+`NoExitAtBoundary.signersWithinActive` shows that a state from Altair that meets `NoExitAtBoundary` meets `SignersWithinActive`.
+`NoExitAtBoundary.signersWithinActive_of_pendingWellFormed` (`Proofs/Transition/Totality/SignersBeforeAltair.lean`) shows the same at every fork, when the pending attestations are also well formed (`PendingWellFormed`).
+Every state from Altair meets the premise, since it reads only states before Altair (`PendingWellFormed.of_altair`), and `NoExitAtBoundary.signersWithinActive` states that case without it.
+
+Before Altair the signers are the unslashed signers of the pending attestations of the previous epoch.
+`PendingWellFormed.signer_active` (`Proofs/Transition/PendingIncluders.lean`) shows that they are active in that epoch, and `NoExitAtBoundary` carries them to the current epoch.
+`SignersWithinActive.of_signersActive` (`Proofs/Transition/Totality/Signers.lean`) is the general form from Altair: for each participation flag, each unslashed validator that set it in the previous epoch is active in the current epoch.
+`SignersWithinActive.of_attestersActive` (same file) is the general form before Altair: each unslashed signer of a pending attestation of the previous epoch is active in the current epoch.
+The proofs compare two total balances by `getTotalBalance_le_of_subset` (`Proofs/Transition/FfgStake.lean`).
+
+These conditions are sufficient and not necessary: the signers can hold at most the active balance though one of them exits, and no theorem states that case.
+A state of a real chain has exits set, and `NoExitAtBoundary` fails at each state whose current epoch is the exit epoch of an unslashed validator that is active in the epoch before.
+At the genesis epoch the previous epoch is the current one, so `NoExitAtBoundary` holds (`NoExitAtBoundary.of_genesis`).
+
 `ChainHolds.of_run` (`Proofs/Transition/Totality/ChainRun.lean`) carries the facts of a chain along a `Run` (`Proofs/Transition/Trace.lean`), a sequence of slot steps and block steps, which the liveness theorems read.
 A `Run` is not the run of empty slots of `RunHolds` above.
 A block step of a `Run` applies its block to a state already at the slot of the block, and a `Run` may start with one, so `ChainReaches` does not describe it.
@@ -11505,7 +11558,11 @@ An honest proposer need not keep the first two, since its block carries every de
 From Fulu the state expects no deposit, but a block still carries the deposit requests of a payload, of any amount.
 The next paragraph gives the first two from Fulu for the honest block of the liveness model, which carries no request.
 An honest run need not keep the third either: a validator that signed in the previous epoch and exits at the epoch boundary is no longer active.
-It also takes the facts of the chain at the first state, the conditions of the chain (`ChainConditions`), a chain that ends by the last epoch of the conditions, a step that covers the limits, a positive inclusion delay, a positive withdrawal delay, an increment at most the activation balance, and the last slot of the `Run` within the epochs of the chain.
+`Run.signersAtEnds_of_noExitAtBoundary` (`Proofs/Transition/Totality/ChainRun.lean`) gives the third when `NoExitAtBoundary` holds at the state before each slot step of the `Run` that ends an epoch.
+`Run.signersAtEnds_of_noExitAtBoundary` also assumes well formed pending attestations at the first state, and before Altair a positive inclusion delay.
+No theorem shows `NoExitAtBoundary` along a `Run`, honest or not: the epoch transition can eject a validator, and the first state can hold exits.
+A block that is not honest can also carry voluntary exits, and from Electra the requests of a payload can exit a validator.
+`ChainHolds.of_run` also takes the facts of the chain at the first state, the conditions of the chain (`ChainConditions`), a chain that ends by the last epoch of the conditions, a step that covers the limits, a positive inclusion delay, a positive withdrawal delay, an increment at most the activation balance, and the last slot of the `Run` within the epochs of the chain.
 The count of blocks needs one more hypothesis: if the first state is after its latest block header, one more block than those counted so far fits the slots since the first epoch of the chain.
 It holds when no block is counted, since the facts of a chain put the first state at or after the first slot of the chain.
 `Run.blockCount_add_le` (`Proofs/Transition/Trace.lean`) then gives each later block a slot of its own: the header check puts a block after the latest block header, and the block moves that header to its slot.
@@ -11889,6 +11946,19 @@ The two theorems of Casper FFG share one bullet, as do the signature theorems of
   So this bound also loses about `log2 n + 73` bits.
   At that `B`, `K` is about `2^90`, so `2 * (qD + 2 * K) + 1 <= r` holds for every `qD` below `2^253`, the scalar field order `r` being about `2^254.86`.
   It covers no single check other than those of slashed headers.
+  `DirectSafety.CheckSite.syncAggregateCall_message` (`Consensus/Proofs/DirectSafety/Signatures.lean`) shows that the message of the sync aggregate call of a block is the signing root of the parent root that the block names, as bytes.
+  The domain of that signing root has the type `DOMAIN_SYNC_COMMITTEE`, the genesis validators root of the run and the fork version that the state before the block reads at the epoch of the slot before the block.
+  The theorem rests on `latestBlockHeader_recorded_of_chainSteps` (`Consensus/Proofs/Transition/RootLinks.lean`).
+  Along a chain, a state after the slot of its latest block header records the root of that header at the slot before its own, when the first state does.
+  The theorem on the message takes this condition on the first state of the run as a hypothesis, so it also holds for a run that starts at a state that a step of a chain produces.
+  The genesis state is at slot 0, so it is not after the slot of its latest block header, and a run from genesis meets the condition.
+  For a chain of at least one step, the last step decides.
+  `ChainStep.latestBlockHeader_cases` (same file) shows that a step that keeps the slot leaves the latest block header at that slot.
+  It also shows that a step to the next slot records the root of that header at the slot before the new one.
+  `DirectSafety.CheckSite.syncAggregateCall_signedIn` (`Consensus/Proofs/DirectSafety/Signatures.lean`) joins `DirectSafety.CheckSite.syncAggregateCall_message` with `DirectSafety.syncAggregateCalls_signed`, under the aggregate assumption on the sync aggregate calls of the run.
+  In a run from a Phase 0 genesis built from deposits under the BLS checks, each key of the sync aggregate call of a block signed the signing root of the parent root that the block names, in that domain.
+  Here "signed" is the relation that the aggregate assumption names, so the theorem says nothing more of a key than that relation does.
+  Neither theorem says that the parent root is the root of a block of the run.
 - ECDSA: the bijection in the middle of the conversion `x_R mod n` is a uniform permutation, which the adversary evaluates in both directions.
   In ECDSA that bijection is the identity on integers below `2^256`, so the model idealises the conversion, as §4 of [Fersch, Kiltz and Poettering](https://doi.org/10.1145/2976749.2978413) does.
   The model draws the deterministic nonces of RFC 6979 as a random function of the message, so each message has one signature.
@@ -12003,7 +12073,7 @@ The Python extension calls 579 of the operations and 26 of the constants.
 <!-- end generated -->
 
 <!-- generated: c-lines -->
-12262 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (360), `bls.c` (515), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2816), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (104), `discv5.c` (368), `dnsdisc.c` (86), `e2hs.c` (21), `engine.c` (234), `enr.c` (190), `era.c` (12), `era1.c` (12), `ere.c` (21), `eth.c` (263), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (101), `gossip.c` (161), `hmac.c` (148), `keccak.c` (85), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (187), `module.c` (1467), `noise.c` (111), `password_kdf.c` (156), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (430), `quic.c` (271), `reqresp.c` (132), `rlp.c` (209), `rlpx.c` (184), `rpc.c` (84), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (68), `snap.c` (159), `snappy.c` (146), `ssz.c` (151), `state.c` (108), `transactions.c` (223), `trie.c` (115), `wrappers.h` (867), `x25519.c` (21).
+12201 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (360), `bls.c` (518), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2816), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (89), `discv5.c` (368), `dnsdisc.c` (86), `e2hs.c` (21), `engine.c` (234), `enr.c` (190), `era.c` (12), `era1.c` (12), `ere.c` (21), `eth.c` (248), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (86), `gossip.c` (161), `hmac.c` (130), `keccak.c` (85), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (187), `module.c` (1483), `noise.c` (111), `password_kdf.c` (145), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (430), `quic.c` (271), `reqresp.c` (132), `rlp.c` (209), `rlpx.c` (184), `rpc.c` (84), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (68), `snap.c` (144), `snappy.c` (146), `ssz.c` (151), `state.c` (108), `transactions.c` (223), `trie.c` (115), `wrappers.h` (876), `x25519.c` (21).
 <!-- end generated -->
 
 That C converts arguments, owns and frees Lean objects, and turns errors into Python exceptions.
