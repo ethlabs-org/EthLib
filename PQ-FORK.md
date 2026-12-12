@@ -1261,9 +1261,9 @@ They are internal-grade, and no public theorem states a safety result under `key
 
 ### Stake-form companions for branches that split before PQ (r1171 b)
 
-**Status: cross-family review pending.** This entry cannot land until that review is clean.
-The form departs from the sketch of r1171(b) in four points, and one condition on the drift by position also needs a ruling.
-These points, and the combined bound that r1171(b) allows, are marked **(form)** below, and the integrator has not ruled on them.
+**Status: the cross-family review accepted the Lean, with changes to these docs.**
+The form departs from the sketch of r1171(b) in four points, and uses the combined bound that r1171(b) allows; these are marked **(form)** below.
+The integrator accepts this form for now, with the reading at mainnet scale stated below; restricting the reference to the positions of the core is a follow-up task.
 
 This entry adds theorems and changes no statement.
 The six theorems of the entry above keep their statements and their premise `upgraded`, and `Safety.lean` and `Signatures.lean` are unchanged.
@@ -1297,15 +1297,19 @@ The bound by key then holds for the drift alone and says nothing about the confl
 The upgrade keeps every registry position, so `derivedPositionDrift` matches by position, with the coefficients of `stateDrift`: twice the loss, once the gain and twice the boundary stake.
 A validator that stays an FFG voter with the same effective balance across the upgrade then costs no drift.
 A validator of `x` that is outside the core after the upgrade is charged as lost, so this drift is still an observed quantity, not a bound in closed form.
-**(form)** From PQ the FFG voters are the core only, so `positionLoss` charges each reference position of `x` outside the core of a tail at its full balance, and `KeySplitStake` holds from the drift by position alone once those positions hold a quarter of the reference stake.
-With mainnet constants the condition holds wherever a split can enter.
-The upgrade core has at most `CORE_SIZE` = 6144 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so it carries at most 12,582,912 ETH of the reference stake `R`.
-The right side of `KeySplitStake` is then at least 4 · (R − 12,582,912 ETH), which reaches `R` once `R` reaches 2^24 ETH, about 16.8M ETH.
-A position enters `keySplitKeys` only when one of its two votes came after the upgrade of a tail, so a state after that upgrade lies in the drift window.
-At a later PQ state the current and the previous core give up to 12,288 positions, and the threshold is 2^25 ETH, about 33.5M ETH, which the mainnet stake reaches today.
-So on mainnet `KeySplitStake` follows from the drift alone, and the alternative carries information only when the upgrade core holds more than three quarters of the reference stake, as in the small-registry example below.
-A reference restricted to the positions that stay in the core, in the pattern of `stateDriftOn`, might remove this condition; it is not tried here.
-Whether to restrict the reference or to accept this form is open for the integrator.
+**(form)** From PQ the FFG voters are the core only, so `positionLoss` charges each unslashed reference position of `x` outside the core of a tail at its full balance.
+So at mainnet scale the key-split alternative can be vacuous: the other terms of `KeySplitStake` reach the reference stake without it.
+Take a state `y` of a tail, from PQ and inside the drift window, with distinct keys.
+Let `R` be the unslashed reference stake at `x`, `C` the reference stake that the cores read at `y` can hold, and `S` the reference stake outside those cores that `y` holds slashed.
+`positionLoss` skips the slashed positions, so the drift is at least 4 · max(0, R − C − S), and those positions count 3 · S through `SlashedOnTail` instead.
+The upgrade core has at most `CORE_SIZE` = 6144 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so one core holds C ≤ 12,582,912 ETH, and the current and the previous core at a later state hold at most twice that.
+- With S = 0 the drift alone reaches `R` once R ≥ 4C/3: 16,777,216 ETH (2^24) for an upgrade inside the window, and 33,554,432 ETH (2^25) at a later state with two cores.
+- For any `S` the drift and the slashed positions together reach `R` once R ≥ 3C/2: 18,874,368 ETH for an upgrade inside the window, and 37,748,736 ETH with two cores.
+
+The key-split alternative carries content only below these sizes, as in the small-registry example below.
+The bound needs such a state `y` inside the window, and `KeySplitAt` alone does not give one.
+`KeySplitAt` and `Run.AcceptedAt` range over whole runs, while `derivedPositionDrift` stops one epoch past `epoch`, so a vote after an upgrade may lie past the window.
+A reference restricted to the positions that stay in the core, in the pattern of `stateDriftOn`, might remove this condition; it is not tried here, and it is a follow-up task.
 
 **The companions.**
 Each concludes the alternatives of its theorem, then the collision alternative, then `KeySplitStake`:
@@ -1340,6 +1344,7 @@ So these two give `KeySplitStake` only when the whole drift window lies before b
 **What a key in `keySplitKeys` shows.**
 It is no evidence of a fault of the protocol, but of a key split that Heze allows.
 Heze authorizes a registration by the withdrawal address alone, so one index may hold the key `kA` on one branch and `kB` on the other.
+From `895561cf3` the upgrade applies only finalized registrations ([the entry above](#the-upgrade-applies-only-finalized-registrations)), so such a split needs each divergent registration to be finalized on its own branch before its upgrade.
 No attester slashing can carry two votes under two keys.
 **(form)** `KeySplitAt` holds in a second case too: one vote is cast before an upgrade, under the BLS key, and the other after it, under the XMSS key, on one branch or on two.
 The upgrade leaves that pair unslashable as well, and no premise of the theorems separates the two cases.
@@ -1359,6 +1364,16 @@ No key of `x` has the request form of an XMSS key, so `derivedDrift` charges the
 The bound by key then reads 128 ≤ 3 · 0 + 2 · 384 or weaker, and holds for the drift alone.
 By position the drift is 0, and `keySplitKeys` holds the keys of validators 0, 1 and 2, so `KeySplitStake` reads 128 ≤ 3 · (0 + 96) + 0.
 The validators that voted on both branches under two keys hold 96 ETH, more than a third of 128 ETH.
+The example holds only if both divergent registrations of each of validators 0, 1 and 2 survive finality: before its upgrade, each branch finalizes an epoch that starts at or after the slot of its registration.
+
+**Example, a finalized registration narrows the keys.**
+Take a minimal state with eight slots an epoch, and branches that split at slot 60, after the shared prefix finalized epoch 5, slot 40.
+Validator 3 registered the key `k` at slot 30, in the shared prefix.
+That registration is finalized on both branches, so both upgrades apply `k`, and validator 3 votes under one key on both: two conflicting votes of it are slashable evidence, not a key split.
+Validator 1 registers `kA` on branch A at slot 65 and `kB` on branch B at slot 66.
+On a branch that upgrades before it finalizes an epoch starting at or after its registration, the filter drops that registration, and validator 1 takes its derived key, which no one can sign with, so it casts no vote after that upgrade.
+Validator 1 can enter `keySplitKeys` through two registrations only if, before its own upgrade, branch A finalizes an epoch that starts at or after slot 65 and branch B one that starts at or after slot 66.
+This reads the filter against the definitions; it is not a kernel check.
 
 ### Checkpoint ancestry and fast confirmation end in the collision alternative
 
