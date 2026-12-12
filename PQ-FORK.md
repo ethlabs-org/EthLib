@@ -1398,11 +1398,13 @@ These fields of `HeldHeadAdvanceInputs` stay named, and no task plans to dischar
 - `floor` (`HeldCandidatesFloor`) is a liveness assumption on the registry: the candidates of each epoch reached are at least `SLOTS_PER_EPOCH`, and no run fact keeps validators registered.
 - `depositBudget`: the specification does not cap the deposits of a run, as before PQ.
 - `anchorChain` is an assumption on the anchor, like `room`. A corollary for anchors reached from genesis is possible, but no task is filed for it.
-- `epochsOpen` stays named here; pq-orbit-swarm task 124 derives its supply inputs on chains from run facts.
-- The preset facts `projection`, `slashingsNonzero`, `orbit`, `inclusion`, `activationIncrement` and `consensus` are fields so that the structure covers any preset. Each holds on mainnet and minimal: the instances of `Proofs/Containers/State.lean`, `orbitFillsSlots_mainnet` and `_minimal`, and `decide` for the other three at `.pq`.
+- `epochsOpen` stays named here; pq-orbit-swarm task 124 derives only its supply input on chains from run facts, and its other per-epoch inputs stay open.
+- The preset facts `projection`, `slashingsNonzero`, `orbit`, `delays`, `inclusion`, `activationIncrement` and `consensus` are fields so that the structure covers any preset. Each holds on mainnet and minimal: the instances of `Proofs/Containers/State.lean`, `orbitFillsSlots_mainnet` and `_minimal`, `Config.upgradeDelayFits_mainnet` and `_minimal` (`Transition/PqUnqueuedExit.lean`), `decide` for `inclusion` and `activationIncrement` on each preset, and `decide` for `consensus` at `.pq`.
 - `checksBls`, `stores` and `fresh` describe the execution that the theorem is about. Its stores verify with the BLS checks and start at the anchor, whose state is at the slot of its latest block header.
 
-`draws` (pq-orbit-swarm task 317), `charged` (task 318) and `sized` (task 316, [below](#sized-is-to-be-proved-from-run-bounds-on-five-lists)) are not on this list.
+`conditions` and `covers` are the chain's parameters, discharged on mainnet at fixed parameters (table above), with no producer on minimal.
+
+`draws` narrows to the PQ proposer and PTC hash arms, which then stay named beside `floor` (pq-orbit-swarm task 317); `charged` gives way to a floor along the run (task 318); `sized` is to be proved (task 316, [below](#sized-is-to-be-proved-from-run-bounds-on-five-lists)).
 
 #### `sized` is to be proved from run bounds on five lists
 
@@ -1410,17 +1412,17 @@ From PQ, twelve lists of the state are progressive, with no limit in their type.
 Along an advance through empty slots, the run already bounds seven: `RunBounded.load` bounds `validators` and `pendingDeposits`, `Shaped` ties the balances, both participation lists and the inactivity scores to the registry, and `RunBounded.consolidationQueue` bounds `pendingConsolidations`.
 No run fact bounds the other five: `builderPendingWithdrawals`, `builders`, `pendingPartialWithdrawals`, `validatorPreregistrations` and `builderPreregistrations`.
 The last four grow only in blocks.
-`builderPendingWithdrawals` also grows at each epoch end from Gloas: `processBuilderPendingPayments` appends up to `SLOTS_PER_EPOCH` released payments (`Transition/BuilderPayments.lean`).
+`builderPendingWithdrawals` also grows at epoch ends from Gloas: if a payment of the previous epoch reaches the quorum, `processBuilderPendingPayments` appends it, up to `SLOTS_PER_EPOCH` released payments (`Transition/BuilderPayments.lean`).
 
 So `anchorChain` allows an anchor whose `builderPendingWithdrawals` has `2^256 − 1` entries; that state has a root.
-One epoch end later the list has `2^256` entries, so the state is not `SszType.Sized` and `sized` fails.
-Scratch lemmas on pq-ring `687f94420` check the parts of this conditional separator, with no end-to-end run:
+If a payment of the previous epoch reaches the quorum, one epoch end later the list has `2^256` entries, so the state is not `SszType.Sized` and `sized` fails.
+Scratch lemmas on pq-ring `687f94420` check the parts of this conditional separator, with no end-to-end run (statements on [pq-orbit-swarm task 316](https://github.com/ethlabs-org/pq-orbit-swarm/issues/316); not in the tree):
 - replacing the list keeps `ChainHolds` and `RunBounded`;
 - the settlement adds exactly the released payments, and a payment of weight `2^64 − 1` is always released;
 - from PQ, `Sized` gives fewer than `2^256` entries.
 
 The bound is a proof obligation, not a new risk: no run from genesis comes near `2^256` entries.
-The integrator ruled to prove it on the pattern of `RunStart.history`: a start bound in `RunStart` for each of the five lists, carried by `anchorChain`, and a rise per epoch and per block in `RunBounded`.
+The integrator ruled on [pq-orbit-swarm task 316](https://github.com/ethlabs-org/pq-orbit-swarm/issues/316) to prove it on the pattern of `RunStart.history`: a start bound in `RunStart` for each of the five lists, carried by `anchorChain`, and a rise per epoch and per block in `RunBounded`.
 That bound on `builderPendingWithdrawals` is a run fact, from the start bound and the per-epoch rise, not a guarantee of the specification.
 Gloas appends to the list with no limit check, and its type `ProgressiveList[BuilderPendingWithdrawal]` sets no SSZ limit (`LIMIT = None`), so nothing in the specification caps it.
 This is a property of upstream Gloas; it is recorded here and not raised as a finding.
