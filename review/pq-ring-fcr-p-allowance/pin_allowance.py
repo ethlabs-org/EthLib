@@ -33,8 +33,14 @@ def per_increment(total):
 def group(count, effective, actual=None, cap=None, scale=1, attester=1):
     """A set of `count` equal validators; balances in ETH, the actual balance in Gwei."""
     actual = effective * GWEI if actual is None else actual
-    return dict(n=count, eff=effective * GWEI, act=actual, cap=(cap or effective) * GWEI,
-                scale=scale, att=attester)
+    return {
+        "n": count,
+        "eff": effective * GWEI,
+        "act": actual,
+        "cap": (cap or effective) * GWEI,
+        "scale": scale,
+        "att": attester,
+    }
 
 
 def quorum_reserve(groups, churn, core_joining, n_p=SLOTS):
@@ -63,8 +69,9 @@ def quorum_reserve(groups, churn, core_joining, n_p=SLOTS):
     transfers = churn + proposer + whistleblower
     # 16 pending deposits, 32 proposers; 16 withdrawals and 2 consolidation requests per payload.
     debited = 18 * n_p
-    gain = core_joining + ((48 + debited) * UPWARD_BAND + debited * credit_max + crossing +
-                           transfers)
+    gain = core_joining + (
+        (48 + debited) * UPWARD_BAND + debited * credit_max + crossing + transfers
+    )
     mask = min(proposer, 8 * (8192 - 32) * GWEI)
     loss = falls + n_p * (INC + 2 * DOWNWARD_BAND) + mask
     return 2 * gain + 3 * loss
@@ -73,21 +80,54 @@ def quorum_reserve(groups, churn, core_joining, n_p=SLOTS):
 N = 1_062_500
 # Name, groups, deposit churn, `coreJoining`, C0 and the call's turnover in ETH.
 ROWS = [
-    ("Threshold", [group(6144, 2048, 2049 * GWEI + GWEI // 4 + 1, 8192)], 256 * GWEI, 0,
-     12_582_912, 0),
-    ("Quiet", [group(4096, 32, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
-     128 * GWEI, 0, 196_608, 0),
+    (
+        "Threshold",
+        [group(6144, 2048, 2049 * GWEI + GWEI // 4 + 1, 8192)],
+        256 * GWEI,
+        0,
+        12_582_912,
+        0,
+    ),
+    (
+        "Quiet",
+        [group(4096, 32, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
+        128 * GWEI,
+        0,
+        196_608,
+        0,
+    ),
     # 512 orbit(E − 1) members entered core(E), which equals core(E + 1).
     # They displaced 512 members of core(E − 1) at 32 ETH, so the turnover is 3 · 512 · 32 ETH.
-    ("512 compounding", [group(512, 32, cap=2048, scale=ORBIT, attester=ORBIT),
-                         group(3584, 32, attester=ORBIT), group(6144 - 512, 32),
-                         group(N - 10240 + 512, 32)], 128 * GWEI, 0, 196_608, 3 * 512 * 32),
-    ("Both orbits of 8,192 ETH", [group(4096, 8192, attester=ORBIT), group(6144, 32),
-                                  group(N - 10240, 32)], 256 * GWEI, 0, 196_608, 0),
+    (
+        "512 compounding",
+        [
+            group(512, 32, cap=2048, scale=ORBIT, attester=ORBIT),
+            group(3584, 32, attester=ORBIT),
+            group(6144 - 512, 32),
+            group(N - 10240 + 512, 32),
+        ],
+        128 * GWEI,
+        0,
+        196_608,
+        3 * 512 * 32,
+    ),
+    (
+        "Both orbits of 8,192 ETH",
+        [group(4096, 8192, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
+        256 * GWEI,
+        0,
+        196_608,
+        0,
+    ),
     ("Free seat", [group(6143, 160), group(1, 8192)], 128 * GWEI, 8192 * GWEI, 982_880, 8192),
 ]
-EXPECTED = [23_769_589_465_088, 18_737_679_801_632, 18_743_444_110_112, 56_477_579_537_056,
-            18_854_770_479_672]
+EXPECTED = [
+    23_769_589_465_088,
+    18_737_679_801_632,
+    18_743_444_110_112,
+    56_477_579_537_056,
+    18_854_770_479_672,
+]
 
 # `pinBridgeUnit`: eight partials of one sweep, each from 2,048 ETH to 64 ETH.
 UNIT = 8 * (2048 - 2 * 32) * GWEI
@@ -131,7 +171,9 @@ def main():
         " Slack 80% | Slack 90% | Overlay slack 80% | Overlay slack 90% |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for (name, groups, churn, joining, core, turnover), expected in zip(ROWS, EXPECTED):
+    for (name, groups, churn, joining, core, turnover), expected in zip(
+        ROWS, EXPECTED, strict=True
+    ):
         reserve = quorum_reserve(groups, churn, joining)
         assert reserve == expected, name
         for depth in (4, 2):
@@ -141,9 +183,12 @@ def main():
                 pin = allowance(reserve, depth, overlay) + fixed
                 for share in (Fraction(8, 10), Fraction(9, 10)):
                     cells.append(eth((3 * share - 2) * core * GWEI - pin))
-            out.append(f"| {name} | {depth} | {eth(reserve)} | "
-                       f"{eth(allowance(reserve, depth, False))} | {eth(fixed)} | "
-                       + " | ".join(cells) + " |")
+            out.append(
+                f"| {name} | {depth} | {eth(reserve)} | "
+                f"{eth(allowance(reserve, depth, False))} | {eth(fixed)} | "
+                + " | ".join(cells)
+                + " |"
+            )
     print("\n".join(out))
 
 
