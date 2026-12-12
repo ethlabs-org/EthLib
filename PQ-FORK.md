@@ -215,6 +215,38 @@ The checked cases of the Selection subsection also exercise these transfers: in 
 
 No finding.
 
+### The threshold pass refines `Threshold.cap` (mass consolidation: Caps)
+
+The port of [pq-orbit-swarm#292](https://github.com/ethlabs-org/pq-orbit-swarm/issues/292) relates the threshold pass of `process_validator_pq_registrations` (fork.md:143–163 and 218–232 at `d6491af02`) to `Threshold.cap` and `Threshold.weight` (EthLib PR #37).
+The new module `MassConsolidation/Caps.lean` (namespace `MassConsolidation.Ranked`) adds statements only; no existing statement changes.
+Each statement assumes that the calls it names succeed, and reads the validator (`found`) and the balance (`read`) at the registration's index as named hypotheses.
+The stored-cap and catch-up statements also take `MergeCapsOrdered`, `MaxEffectiveBalancesAligned` and `MAX_EFFECTIVE_BALANCE_PQ` below `2^16` increments, which mainnet and minimal satisfy by `decide`.
+
+| New public statement | Old → new | What it says, and its proof |
+| --- | --- | --- |
+| `requestOf`, `capOf` | none → new abbreviations | `Threshold.requested` and `Threshold.cap` at the preset's increment, `MIN_ACTIVATION_BALANCE` and `MAX_EFFECTIVE_BALANCE_PQ`, with the Heze maximum of the validator as the fallback |
+| `upgradeThresholdMax_toNat` | none → the first maximum is the threshold in range, else the Heze maximum | Proved; the checked product succeeded, so it is exact |
+| `getUpgradeMaxEffectiveBalance_toNat` | none → `get_upgrade_max_effective_balance` is `capOf` | Proved; the checked sum succeeded, so the strict test reads on natural numbers |
+| `getUpgradeMaxEffectiveBalance_toNat_of_le`, `getUpgradeMaxEffectiveBalance_toNat_of_lt` | none → at most one increment over the request, the cap is the request, so equality does not raise; strictly more, it is the balance in whole increments, at most `MAX_EFFECTIVE_BALANCE_PQ` | Corollaries |
+| `upgradeRegistrationStep_effectiveBalance` | none → one write gives `Threshold.weight`: a transfer target its balance in whole increments, any other validator its old weight, both capped | Proved from `upgradeRegistrationStep_written` |
+| `upgradeRegistrationStep_credentials` | none → one write keeps bytes 3 to 31, so the execution address; execution credentials become compounding; other credentials stay | Proved by unfolding the step |
+| `upgradeRegistrationStep_storedCap` | none → with execution credentials, the stored cap reads back at PQ as `capOf` | Proved by reading the two stored bytes back, the argument of `withdrawalMaxEffectiveBalance_setMax`; `Totality/Bound` holds that lemma, and importing it from this directory would form a directory cycle (`check_layers.py`) |
+| `updatedEffectiveBalance_of_upgradeRegistrationStep` | none → when the written weight is more than the upward band below the balance, the next update at PQ, at that balance, gives `Threshold.weight true`, the weight a target gets | Proved; it is the catch-up of the hysteresis exception that `Hysteresis.upgrade` names (`UpgradeCapGap`) |
+| `mergeConsolidationRegistrations_credentials` | none → the whole pass keeps bytes 3 to 31 of every validator's credentials, and every self-registered validator with `0x01` or `0x02` credentials leaves `0x02` | Proved by an invariant over the transfers and the threshold pass |
+
+The module ends with controls on the minimal preset.
+Their expected values come from pyspec at `d6491af02` (`get_upgrade_max_effective_balance`, `process_validator_pq_registrations` and `process_effective_balance_updates`), and each comment names a reading of the spec that gives another value:
+
+- 33 ETH over a 32 ETH request, at `0x02` threshold 32 and at the `0x01` fallback, keeps a 32 ETH cap; raising at equality gives 33 ETH.
+- Thresholds 0, 31 and 65,535 at `0x02` fall back to 2,048 ETH; without the fallback they give 40, 40 and 65,535 ETH. At `0x01` the fallback is 32 ETH, which 40 ETH raises to 40 ETH.
+- A registered `0x01` validator stores 34 increments as `0x02`; left as `0x01` it stores none. `0x00` credentials stay.
+- A non-target keeps 32 ETH under a 34 ETH cap, a target takes 34 ETH, and the next update lifts the non-target to 34 ETH; reading the old `0x01` cap leaves 32 ETH.
+
+Each wrong reading was run as a variant of the executable outside the tree, and gives the value named.
+
+No finding: every statement holds at the pin as written.
+The non-target gap is the accepted hysteresis exception of the `Hysteresis.upgrade` entry above, not a new one.
+
 ### Known answers
 
 - `pq-reftests` runs the 24 cases of `test/pq/fork` at the pin that touch the merge, the filter, the queues and the cores, with 0 disagreements. Twelve are new, seven of them from `test_pq_fork_consolidation_registrations.py`, and two older ones no longer exist there.

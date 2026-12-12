@@ -94,7 +94,7 @@ The report itself also prints the number of rules at each fork.
 | pectra | 1543 | 14 |
 | fusaka | 1549 | 14 |
 | glamsterdam | 1673 | 16 |
-| hegota | 1679 | 16 |
+| hegota | 1680 | 16 |
 | pq | 1664 | 16 |
 <!-- end generated -->
 
