@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.CursorRun
 public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.QueueBlock
 public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.QueueOrigin
 public import EthLib.Consensus.Proofs.Transition.MassConsolidationRuns.QueueRun
