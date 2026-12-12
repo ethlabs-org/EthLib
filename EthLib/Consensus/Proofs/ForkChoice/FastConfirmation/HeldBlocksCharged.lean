@@ -11,6 +11,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 `Run.pqBlocksCharged_of_floored` proves `Run.PqBlocksCharged` from it on a run of a chain.
 
 The chain gives each block the cap and the budget that `PqBlockCharge.of_floor` reads.
+
+A caller with a floored registry discharges `HeldHeadAdvanceInputs.charged` with it.
 -/
 
 -- `TotalActiveFloor` is a scenario assumption, not a run fact (PQ-FORK).

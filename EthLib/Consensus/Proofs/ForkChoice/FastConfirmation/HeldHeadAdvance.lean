@@ -1,6 +1,5 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldBlocksCharged
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
@@ -167,20 +166,11 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : 
   depositBudget : ∀ state, HeldHonestState (e := e) limit state →
     ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩,
       run.DepositBudget limits step.allowance
-  /-- From PQ, `TotalActiveFloor` holds after each block of a run to a held honest state.
+  /-- From PQ, each block's orbit charge on a run from the anchor to a held honest state is bounded.
 
-  A scenario assumption on the registry, as PQ-FORK records. -/
-  activeFloor : ∀ state, HeldHonestState (e := e) limit state →
-    state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
-    ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩,
-      run.PqSupplyOpenAtEnds budget step.epochOrbit → run.PqBlocksFloored config
-  /-- The ejection balance is positive, as on mainnet and minimal. -/
-  ejection : 0 < config.EJECTION_BALANCE.toNat
-  /-- The floor bound at the PQ cap and the budget is within the step's orbit bound.
-
-  On mainnet they are equal (`BlockStep.orbit_pqMainnet`). -/
-  orbitFloor : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤
-    step.orbit
+  The bound is the step's orbit bound. -/
+  charged : ∀ state, HeldHonestState (e := e) limit state →
+    ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksCharged step.orbit
   /-- From a held honest state, the draws up to the horizon end once their lists are not empty. -/
   draws : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
     (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
@@ -229,15 +219,12 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
             blocks := by
     intro s heldS withinS run opened
     have budgeted := inputs.depositBudget s heldS run
-    have reach : s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by omega
-    -- The floor after each block gives each block's orbit charge.
-    have charged := run.pqBlocksCharged_of_floored inputs.conditions fits inputs.inclusion
-      inputs.activationIncrement inputs.consensus inputs.fresh anchorHolds inputs.ejection
-      inputs.orbitFloor inputs.covers (fun _ => inputs.delays) reach budgeted
-      (Run.signersAtEnds_of_pq pq run) opened (inputs.activeFloor s heldS withinS run opened)
     obtain ⟨count, chain⟩ := run.chainHolds_of_inputs inputs.conditions fits inputs.covers
       inputs.inclusion inputs.activationIncrement (fun _ => inputs.delays) inputs.consensus
-      inputs.fresh anchorHolds reach budgeted (Run.signersAtEnds_of_pq pq run) opened charged
+      inputs.fresh anchorHolds
+      (show s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs by omega)
+      budgeted (Run.signersAtEnds_of_pq pq run) opened
+      (inputs.charged s heldS run)
     exact ⟨run.blockSpent, startEpoch, blocks + count, budgeted.2, chain, fits, cover⟩
   have forward := e.forwardReachableWith (anchorState := anchorState)
     (anchorBlock := anchorBlock) inputs.stores k w member
