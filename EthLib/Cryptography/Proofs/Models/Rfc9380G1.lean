@@ -34,11 +34,13 @@ def bPrime : F :=
 def z : F :=
   11
 
-/-- The simplified SWU map of the suite, from `u` to a point of `E'`, in `ZMod p` for a prime `p`.
+/-- The simplified SWU map of the suite, from `u` to a coordinate pair, in `ZMod p` for a prime `p`.
 
 It is the map of §6.6.2 with the constants of §8.8.1 and `sgn0` of §4.1 for `m = 1`.
 
-`sqrt` is any choice of square root. -/
+`sqrt` is any function; the definition itself promises no point of `E'`.
+
+For the modulus of BLS12-381 and a `sqrt` that squares back on squares, the pair lies on `E'`. -/
 noncomputable def simpleSwu {p : ℕ} [Fact p.Prime] (sqrt : ZMod p → ZMod p) (u : ZMod p) :
     ZMod p × ZMod p :=
   Rfc9380Sswu.map sqrt Rfc9380Sswu.sgn0Fp aPrime bPrime z u

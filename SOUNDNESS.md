@@ -649,8 +649,11 @@ The module imports nothing from the implementation.
 `simpleSwuG1_eq_map_rfc` (`Proofs/Bls/MapToG1.lean`) proves that the SSWU map of the map to G1 succeeds and gives the model's point, read in `ZMod p`, for every `sqrt` that returns a root of each square of `ZMod p`.
 The `p` of that statement is the library's modulus, which is the `p` that §8.8.2 prints by `modulus_eq_spec` (`Proofs/Bls/Isogeny.lean`), and §8.8.1 prints the same `p`.
 `Z_eq_spec`, `Aprime_eq_spec` and `Bprime_eq_spec` (`Proofs/Bls/MapToG1.lean`) prove that the three constants of the implementation are those of the model.
-`Z_not_isSquare` and `isSquare_g_exceptional` (same file) prove the two side conditions of §6.6.2 for `E'`: 11 is not a square modulo `p`, and `g(B' / (Z A'))` is.
-`Rfc9380Sswu.sgn0Fp_neg_ne` (`Proofs/Models/Rfc9380Sswu.lean`) proves that `sgn0` for `m = 1` tells each nonzero element from its negation when `p` is odd, so the model's point does not depend on the root.
+`Z_not_isSquare` and `isSquare_g_exceptional` (same file) prove the two RFC conditions used by the proof, for `E'`: 11 is not a square modulo `p`, and `g(B' / (Z A'))` is.
+§6.6.2 lists further criteria for `Z`, among them `Z ≠ -1` and the irreducibility of `g(x) - Z`, and asks for nonzero `A` and `B`; no theorem here states them, and the proof does not need them.
+`Rfc9380Sswu.map_eq_of_sqrt` (`Proofs/Models/Rfc9380Sswu.lean`) gives that the model's point does not depend on the square root, for two functions that square back on squares, from those two conditions and a `sgn0` that tells each nonzero element from its negation.
+`Rfc9380Sswu.sgn0Fp_neg_ne` (same file) supplies that last fact for `sgn0` with `m = 1` when `p` is odd.
+`Rfc9380G1.simpleSwu` itself is defined for any prime and any `sqrt`, and returns a coordinate pair; it lies on `E'` only for the modulus of BLS12-381 with such a `sqrt`.
 No model covers the 11-isogeny of Appendix E.2, so no theorem compares the map to G1 after the SSWU map, or the precompile of EIP-2537 that reads it, with the RFC.
 
 `sign_ok` and `popProve_ok` (`Proofs/Bls/Signatures.lean`) prove that BLS signing never fails.

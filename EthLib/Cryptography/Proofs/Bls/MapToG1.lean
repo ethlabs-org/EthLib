@@ -36,7 +36,7 @@ local notation "F" => ZMod Fp.modulus
 /-- A field element of the specification, seen in Mathlib's `ZMod p`. -/
 private abbrev toF (a : Fp) : F := Fp.toZMod a
 
-/-! ## The SSWU map onto `E'` -/
+/-! ## The SSWU map to `E'` -/
 
 /-- The right-hand side `g(x) = x^3 + A' * x + B'` of `E'`. -/
 private def g {K : Type} [BaseField K] (x : K) : K := x * x * x + Aprime * x + Bprime
@@ -206,7 +206,7 @@ theorem Aprime_eq_spec : Fp.toZMod (Aprime : Fp) = Rfc9380G1.aPrime := by
 theorem Bprime_eq_spec : Fp.toZMod (Bprime : Fp) = Rfc9380G1.bPrime := by
   rw [Bprime, Fp.baseField_ofNat, Fp.toZMod_ofNat, Rfc9380G1.bPrime, Nat.cast_ofNat]
 
-/-- `Z = 11` is not a square modulo `p`, as RFC 9380 §6.6.2 requires.
+/-- `Z = 11` is not a square modulo `p`, one of the two RFC 9380 §6.6.2 conditions the proof uses.
 
 `-Z` is a square, so a root of `Z` would make `-1` a square, which `p ≡ 3 (mod 4)` rules out. -/
 theorem Z_not_isSquare : ¬IsSquare (Rfc9380G1.z : F) := by
@@ -229,7 +229,7 @@ private theorem toZMod_g (x : Fp) :
   push_toZMod
   ring
 
-/-- `g(B' / (Z A'))` is a square modulo `p`, the other side condition of RFC 9380 §6.6.2. -/
+/-- `g(B' / (Z A'))` is a square modulo `p`, the other RFC 9380 §6.6.2 condition the proof uses. -/
 theorem isSquare_g_exceptional :
     IsSquare (Rfc9380Sswu.g (Rfc9380G1.aPrime : F) Rfc9380G1.bPrime
       (Rfc9380G1.bPrime / (Rfc9380G1.z * Rfc9380G1.aPrime))) := by
@@ -277,15 +277,18 @@ private theorem isSome_sqrt_iff (a : Fp) :
     rw [Fp.baseField_sqrt_complete root]
     rfl
 
-/-- The map returns its chosen abscissa and the root of `g` there, with the sign of `u`.
+/-- A call of the map that succeeds returns the abscissa `x` that it chose and a signed root.
 
-It holds over any base field. -/
+The abscissa is `x1 u` when `sqrt` succeeds on `g(x1 u)`, and `Z u^2 x1 u` otherwise.
+
+The ordinate is the value `y` that `sqrt` returned at `g(x)`, or `-y`, as `sgn0 u` picks.
+
+It holds over any base field, and says nothing of what `sqrt` returns; the field laws do. -/
 private theorem simpleSwuG1_eq_ok {K : Type} [BaseField K] {u : K} {point : K × K}
     (ok : simpleSwuG1 u = .ok point) :
-    ∃ y, BaseField.sqrt (g (if (BaseField.sqrt (g (x1 u))).isSome then x1 u
-        else Z * (u * u) * x1 u)) = some y ∧
-      point = (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u,
-        if BaseField.sgn0 u = BaseField.sgn0 y then y else -y) := by
+    ∃ x y, x = (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u) ∧
+      BaseField.sqrt (g x) = some y ∧
+      point = (x, if BaseField.sgn0 u = BaseField.sgn0 y then y else -y) := by
   revert ok
   unfold simpleSwuG1 g x1
   intro ok
@@ -293,7 +296,7 @@ private theorem simpleSwuG1_eq_ok {K : Type} [BaseField K] {u : K} {point : K ×
   split at ok
   · rename_i y root
     cases ok
-    exact ⟨y, root, rfl⟩
+    exact ⟨_, y, rfl, root, rfl⟩
   · cases ok
 
 /-- A square root of `ZMod p` that the model can use: the library's, and 0 off the squares. -/
@@ -321,12 +324,12 @@ private theorem simpleSwuG1_eq_map (u : Fp) :
       .ok (Rfc9380Sswu.map sqrtOrZero Rfc9380Sswu.sgn0Fp (Fp.toZMod Aprime) (Fp.toZMod Bprime)
         (Fp.toZMod Z) (Fp.toZMod u)) := by
   obtain ⟨point, ok⟩ := simpleSwuG1_ok u
-  obtain ⟨y, root, rfl⟩ := simpleSwuG1_eq_ok ok
+  obtain ⟨chosen, y, chosenEq, root, rfl⟩ := simpleSwuG1_eq_ok ok
   -- Both take `x1` when `g(x1)` is a square, and `x2 = Z u^2 x1` otherwise.
   have abscissa :
-      Fp.toZMod (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u) =
+      Fp.toZMod chosen =
         Rfc9380Sswu.x (Fp.toZMod Aprime) (Fp.toZMod Bprime) (Fp.toZMod Z) (Fp.toZMod u) := by
-    rw [Rfc9380Sswu.x, Rfc9380Sswu.x2, ← toZMod_x1, ← toZMod_g]
+    rw [chosenEq, Rfc9380Sswu.x, Rfc9380Sswu.x2, ← toZMod_x1, ← toZMod_g]
     by_cases isSome : (BaseField.sqrt (g (x1 u))).isSome = true
     · rw [ite_eq_left isSome, ite_eq_left ((isSome_sqrt_iff _).mp isSome)]
     · rw [ite_eq_right isSome, ite_eq_right (mt (isSome_sqrt_iff _).mpr isSome), Fp.toZMod_mul,
@@ -336,8 +339,6 @@ private theorem simpleSwuG1_eq_map (u : Fp) :
     rw [Fp.baseField_sgn0, Fp.val_eq]
     rfl
   rw [ok, Except.map_ok]
-  generalize (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u) = chosen
-    at root abscissa ⊢
   -- The root of the model at `g(x)` is the image of the root that the map took.
   have rootEq := sqrtOrZero_toZMod root
   rw [toZMod_g, abscissa] at rootEq
@@ -349,7 +350,9 @@ private theorem simpleSwuG1_eq_map (u : Fp) :
 
 The point is read in `ZMod p`, and `sqrt` returns a root of each square of `ZMod p`.
 
-The side conditions of §6.6.2 hold for `E'`, so the model's point does not depend on the root. -/
+The two RFC conditions used by the proof hold for `E'`.
+
+So the model's point does not depend on the root. -/
 theorem simpleSwuG1_eq_map_rfc {sqrt : F → F} (hsqrt : ∀ a, IsSquare a → sqrt a * sqrt a = a)
     (u : Fp) :
     (fun point => (Fp.toZMod point.1, Fp.toZMod point.2)) <$> simpleSwuG1 u =
