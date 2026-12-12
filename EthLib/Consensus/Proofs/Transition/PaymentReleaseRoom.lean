@@ -40,7 +40,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- From Gloas, one step of a chain grows the registries by bounded amounts, across forks.
 
-A slot keeps the builders and the latest block header, and adds validators only at an epoch end.
+A slot keeps the builders and the header's slot, and adds validators only at an epoch end.
 
 A block adds no validator, and puts the latest block header at the slot of the state.
 
@@ -124,7 +124,7 @@ theorem registries_le_of_chainSteps {first last : ForkedBeaconState preset}
         (last.state.builders late).data.size ≤ (first.state.builders early).data.size +
           (last.state.slot.toNat - first.state.latestBlockHeader.slot.toNat) *
             preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat := by
-  -- Along the chain, the latest block header stays that of the first state, or is at the slot.
+  -- Along the chain, the header's slot stays that of the first state, or is at most the state's.
   --
   -- Each block raises the slot of the header by at least one.
   have holds : ∀ {forked : ForkedBeaconState preset},

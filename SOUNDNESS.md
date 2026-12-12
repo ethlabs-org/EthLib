@@ -11553,7 +11553,7 @@ So the builders and the queue after the upgrade number at most the pending depos
 The Fulu queue holds at most `PENDING_DEPOSITS_LIMIT` deposits, `2^27` on mainnet.
 For a chain that starts at the result of the upgrade, `registriesFit_of_upgradeToGloas` takes a room of the builders that reads only the preset, the horizon and the slot of the last block before the upgrade.
 On mainnet that room lasts `2^34 - 2^21` slots after the latest block before the upgrade.
-The room of the validators stays a premise there: the upgrade keeps the Fulu registry, whose type allows up to `2^40` validators, so the upgrade itself leaves no room.
+The room of the validators stays a premise there: the upgrade keeps the Fulu registry, whose type allows up to `2^40` validators, so the upgrade guarantees no spare validator capacity.
 The five facts that the runs assume hold through the upgrade to Heze, by `PaymentFacts.upgradeToHeze`.
 The "at least once" half is stated for a chain split at the epoch step, which fixes the step that pays.
 The quorum is read on the state that the epoch transition reaches before its step of the payments.
