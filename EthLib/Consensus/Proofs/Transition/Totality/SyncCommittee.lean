@@ -35,11 +35,12 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The products of the draw fit in 64 bits for the mainnet and minimal presets, at every fork. -/
+/-- The draws fit for the mainnet and minimal presets, at every fork. -/
 theorem drawFits_presets (fork : Base.Fork) :
     DrawFits Preset.mainnet fork ∧ DrawFits Preset.minimal fork := by
   unfold DrawFits
-  constructor <;> split <;> decide
+  exact ⟨⟨by split <;> decide, shuffleRoundsFit_presets.1⟩,
+    ⟨by split <;> decide, shuffleRoundsFit_presets.2⟩⟩
 
 /-- The seed lookahead is shorter than the history of mixes for the mainnet and minimal presets. -/
 theorem seedLookahead_lt_presets :

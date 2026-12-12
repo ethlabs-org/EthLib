@@ -46,6 +46,8 @@ SHUFFLE: dict[str, Kind] = {
     "overflow": ValueError,
     # The bucket of a position is a uint32 (phase0/beacon-chain.md line 1228).
     "countTooLarge": ValueError,
+    # A round number is a uint8 (phase0/beacon-chain.md line 1219).
+    "roundsTooMany": ValueError,
 }
 
 ACCESSOR: dict[str, Kind] = {

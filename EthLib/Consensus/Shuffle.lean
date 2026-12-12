@@ -40,6 +40,8 @@ inductive ShuffleError where
   | overflow (size : Nat) (index : UInt64)
   /-- The count is above `2^40`, so a position has a bucket number of more than 4 bytes. -/
   | countTooLarge (count : UInt64)
+  /-- There are more than 256 rounds, so a round number does not fit in its byte. -/
+  | roundsTooMany (rounds : UInt64)
   deriving DecidableEq, Repr
 
 /-- The stable code of an error, one per constructor, for the C exports.
@@ -56,6 +58,7 @@ def ShuffleError.code : ShuffleError → UInt32
   | .noCommittee _ => 202
   | .overflow .. => 203
   | .countTooLarge _ => 204
+  | .roundsTooMany _ => 205
 
 namespace Shuffle
 
@@ -153,12 +156,17 @@ The count must be at most `2^40`.
 
 A shuffle of more indices reaches a position whose bucket number does not fit in 4 bytes.
 
-The check comes before any round. -/
+There must be at most 256 rounds, so that each round number fits in a byte.
+
+The checks come before any round, so a shuffle of no index fails on more rounds too. -/
 def computeShuffledPermutation (preset : Preset) (count : UInt64) (seed : Bytes32) :
     Except ShuffleError (Array UInt64) :=
   -- `N ≤ 2^40`, so that each bucket number fits in 4 bytes.
   if count.toNat ≤ 2 ^ 40 then
-    .ok (Shuffle.shuffledPositions preset.SHUFFLE_ROUND_COUNT.toNat seed count.toNat)
+    -- The specification takes each round number `r` as `uint8(r)`.
+    if preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256 then
+      .ok (Shuffle.shuffledPositions preset.SHUFFLE_ROUND_COUNT.toNat seed count.toNat)
+    else .error (.roundsTooMany preset.SHUFFLE_ROUND_COUNT)
   else .error (.countTooLarge count)
 
 /-- The shuffled position of one index, which must be below the count.
@@ -167,7 +175,9 @@ The count must be at most `2^40`.
 
 A shuffle of more indices reaches a position whose bucket number does not fit in 4 bytes.
 
-Both checks come before any round.
+There must be at most 256 rounds, so that each round number fits in a byte.
+
+The checks come before any round.
 
 It runs the rounds on that index alone, so its cost does not grow with the count. -/
 def computeShuffledIndex (preset : Preset) (index count : UInt64) (seed : Bytes32) :
@@ -175,8 +185,11 @@ def computeShuffledIndex (preset : Preset) (index count : UInt64) (seed : Bytes3
   -- The index is below the count `N`, and `N ≤ 2^40`.
   if index < count then
     if count.toNat ≤ 2 ^ 40 then
-      .ok (UInt64.ofNat
-        (Shuffle.shuffledIndex preset.SHUFFLE_ROUND_COUNT.toNat seed count.toNat index.toNat))
+      -- The specification takes each round number `r` as `uint8(r)`.
+      if preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256 then
+        .ok (UInt64.ofNat
+          (Shuffle.shuffledIndex preset.SHUFFLE_ROUND_COUNT.toNat seed count.toNat index.toNat))
+      else .error (.roundsTooMany preset.SHUFFLE_ROUND_COUNT)
     else .error (.countTooLarge count)
   else .error (.indexOutOfRange index count)
 

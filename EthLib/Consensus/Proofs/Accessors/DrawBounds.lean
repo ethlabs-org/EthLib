@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Accessors.Draw
+public import EthLib.Consensus.Proofs.Shuffle
 
 /-! Bounds for the checked comparison of a balance-weighted draw. -/
 
@@ -19,14 +20,17 @@ def drawCap (preset : Preset) (fork : Base.Fork) : Nat :=
   if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   else preset.MAX_EFFECTIVE_BALANCE.toNat
 
-/-- The products of the draw fit in 64 bits.
+/-- The products of the draw fit in 64 bits, and the shuffle of its candidates has its rounds.
 
 The draw compares the cap times a random value with a balance times the largest such value.
 
-The value takes two bytes from Electra, and one before. -/
+The value takes two bytes from Electra, and one before.
+
+A shuffled draw needs at most 256 rounds, so that each round number fits in a byte. -/
 def DrawFits (preset : Preset) (fork : Base.Fork) : Prop :=
-  if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64
-  else preset.MAX_EFFECTIVE_BALANCE.toNat * (2 ^ 8 - 1) < 2 ^ 64
+  (if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64
+    else preset.MAX_EFFECTIVE_BALANCE.toNat * (2 ^ 8 - 1) < 2 ^ 64) ∧
+    preset.ShuffleRoundsFit
 
 /-- A draw of a balance at most the cap succeeds, and accepts a balance at the cap. -/
 theorem drawAccepts_ok_of_le (fits : DrawFits preset fork) (random : Bytes32) (i : Nat)
@@ -34,6 +38,7 @@ theorem drawAccepts_ok_of_le (fits : DrawFits preset fork) (random : Bytes32) (i
     ∃ accepted, drawAccepts preset fork random i e = .ok accepted ∧
       (e.toNat = drawCap preset fork → accepted = true) := by
   unfold DrawFits at fits
+  replace fits := fits.1
   unfold drawCap at capped
   by_cases electra : .pectra ≤ fork
   · rw [ite_eq_left electra] at fits capped
