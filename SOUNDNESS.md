@@ -91,11 +91,11 @@ The report itself also prints the number of rules at each fork.
 | bellatrix | 1494 | 14 |
 | shapella | 1504 | 14 |
 | dencun | 1515 | 14 |
-| pectra | 1540 | 14 |
-| fusaka | 1546 | 14 |
-| glamsterdam | 1671 | 16 |
-| hegota | 1677 | 16 |
-| pq | 1661 | 16 |
+| pectra | 1541 | 14 |
+| fusaka | 1547 | 14 |
+| glamsterdam | 1672 | 16 |
+| hegota | 1679 | 16 |
+| pq | 1662 | 16 |
 <!-- end generated -->
 
 ### Merkle trees

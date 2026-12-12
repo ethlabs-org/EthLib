@@ -12517,6 +12517,7 @@ touched dencun EthLib.Consensus.isCandidateBlock
 touched pectra EthLib.Consensus.isCandidateBlock
 touched fusaka EthLib.Consensus.isCandidateBlock
 touched glamsterdam EthLib.Consensus.isCandidateBlock
+touched hegota EthLib.Consensus.isConsolidationEntry
 touched phase0 EthLib.Consensus.isDataColumnSidecarOfBlock
 touched altair EthLib.Consensus.isDataColumnSidecarOfBlock
 touched bellatrix EthLib.Consensus.isDataColumnSidecarOfBlock
@@ -14269,6 +14270,11 @@ touched fusaka EthLib.Consensus.recoverMatrixRow
 touched glamsterdam EthLib.Consensus.recoverMatrixRow
 touched hegota EthLib.Consensus.recoverMatrixRow
 touched pq EthLib.Consensus.recoverMatrixRow
+touched pectra EthLib.Consensus.registeredConsolidation
+touched fusaka EthLib.Consensus.registeredConsolidation
+touched glamsterdam EthLib.Consensus.registeredConsolidation
+touched hegota EthLib.Consensus.registeredConsolidation
+touched pq EthLib.Consensus.registeredConsolidation
 touched glamsterdam EthLib.Consensus.releasedPayments
 touched hegota EthLib.Consensus.releasedPayments
 touched pq EthLib.Consensus.releasedPayments
