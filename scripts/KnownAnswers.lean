@@ -9,7 +9,9 @@ import EthLib.Consensus.ForkChoice.Handlers
 import EthLib.Consensus.Gossip.Block
 import EthLib.Consensus.Gossip.Operations
 import EthLib.Consensus.Gossip.ProposerPreferences
+import EthLib.Consensus.HonestBuilder
 import EthLib.Consensus.HonestProposer
+import EthLib.Consensus.HonestValidator
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -555,6 +557,119 @@ def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
     (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
       state signed).toOption
 
+/-- The leaves of the key that a signing case names, from `key_first_leaf` to `key_last_leaf`. -/
+def keyLeaves (yaml : String) : Option Cryptography.Xmss.SingleTree.KeyLeaves := do
+  let first ← (← field yaml "key_first_leaf").toNat?
+  let last ← (← field yaml "key_last_leaf").toNat?
+  -- Leaves past the 32-bit range, or a range that ends before it starts, name no key.
+  if first < 2 ^ 32 ∧ last < 2 ^ 32 then
+    if ordered : first.toUInt32 ≤ last.toUInt32 then some ⟨first.toUInt32, last.toUInt32, ordered⟩
+    else none
+  else none
+
+/-- The seed, the leaf index and the key leaves of a signing case, and the signature it expects.
+
+The signature is none when the case has `raises: true`. -/
+def signingInputs (yaml : String) :
+    Option (Base.Bytes32 × UInt64 × Cryptography.Xmss.SingleTree.KeyLeaves × Option ByteArray) := do
+  let privkey ← Base.exactBytes? 32 (← (field yaml "privkey").bind hexBytes)
+  let leaf ← (← field yaml "leaf_index").toNat?
+  let leaves ← keyLeaves yaml
+  let expected ← if field yaml "raises" == some "true" then some none
+    else ((field yaml "signature").bind hexBytes).map some
+  return (privkey, leaf.toUInt64, leaves, expected)
+
+/-- Whether a signer's answer is the expected one.
+
+It is when the signature has the expected bytes, or when the signer fails where the case raises. -/
+def signedAsExpected {ε : Type} (got : Except ε Consensus.XMSSSignature)
+    (expected : Option ByteArray) : Bool :=
+  match got, expected with
+  | .ok signature, some bytes => Base.packBytes signature == bytes
+  | .error _, none => true
+  | _, _ => false
+
+/-- PQ `xmss_sign`: each case gives a seed, a leaf index, the leaves of the test key and a message.
+
+The signature must be the case's, byte for byte, or the signer must fail where the case raises. -/
+def pqXmssSign (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/general/pq/xmss/sign") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let ok := Id.run do
+      let some (privkey, leaf, leaves, expected) := signingInputs yaml | return false
+      let some message := (field yaml "message").bind hexBytes |>.bind (Base.exactBytes? 36)
+        | return false
+      return signedAsExpected (Consensus.xmssSign leaves privkey leaf message) expected
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The signature of a PQ signing duty, from the state and the object of a case.
+
+It is none when they do not decode. -/
+def pqDutySignature (duty : String) (pre object : ByteArray)
+    (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Base.Bytes32) (leaf : UInt64) :
+    Option (Except String Consensus.XMSSSignature) := do
+  let state ← pqState pre
+  let decode := fun (α : Type) [Serialization.Ssz.SszType α] =>
+    (Serialization.Ssz.SszType.deserialize α object).toOption
+  let shown {ε : Type} [ToString ε] (result : Except ε Consensus.XMSSSignature) :=
+    result.mapError toString
+  match duty with
+  | "block" =>
+    let block ← decode (Consensus.BeaconBlock .minimal .pq)
+    return shown (Consensus.getBlockXmssSignature pqTestConfig state (by decide) block leaves
+      privkey leaf)
+  | "attestation" =>
+    let data ← decode Consensus.AttestationData
+    return shown (Consensus.getAttestationXmssSignature pqTestConfig state (by decide) data leaves
+      privkey leaf)
+  | "payload_attestation_message" =>
+    let message ← decode (Consensus.PayloadAttestationMessage .pq)
+    return shown (Consensus.getPayloadAttestationMessageXmssSignature pqTestConfig state
+      (by decide) message leaves privkey leaf)
+  | "proposer_preferences" =>
+    let preferences ← decode Consensus.ProposerPreferences
+    return shown (Consensus.getProposerPreferencesXmssSignature pqTestConfig state preferences
+      leaves privkey leaf)
+  | "execution_payload_bid" =>
+    let bid ← decode (Consensus.ExecutionPayloadBid .minimal .pq)
+    return (Consensus.getExecutionPayloadBidXmssSignature pqTestConfig state bid (by decide)
+      leaves privkey leaf).mapError fun _ => "builder signing error"
+  | "execution_payload_envelope" =>
+    let envelope ← decode (Consensus.ExecutionPayloadEnvelope .minimal .pq)
+    return (Consensus.getExecutionPayloadEnvelopeXmssSignature pqTestConfig state (by decide)
+      envelope leaves privkey leaf).mapError fun _ => "builder signing error"
+  | _ => none
+
+/-- The PQ duties that sign with `xmss_sign`, of the validator guide and of the builder guide.
+
+Each case holds the state in `pre.ssz` and the signed object in `object.ssz`.
+
+Its `data.yaml` holds the seed, the leaf index, the leaves of the test key and the signature.
+
+A case where the specification raises holds `raises: true` in place of the signature.
+
+The domains of the preferences and of the bid read the fork version of an epoch from the schedule.
+
+So the cases run with the schedule of the tests that wrote them. -/
+def pqSigning (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for dutyDir in ← caseDirs (root / "tests/consensus/pq/minimal/pq/signing") do
+    let some duty := dutyDir.fileName | continue
+    for case in ← caseDirs dutyDir do
+      let pre ← IO.FS.readBinFile (case / "pre.ssz")
+      let object ← IO.FS.readBinFile (case / "object.ssz")
+      let yaml ← IO.FS.readFile (case / "data.yaml")
+      let ok := match signingInputs yaml with
+        | some (privkey, leaf, leaves, expected) =>
+          match pqDutySignature duty pre object leaves privkey leaf with
+          | some got => signedAsExpected got expected
+          | none => false
+        | none => false
+      tally := tally.add case.toString ok
+  return tally
+
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
 Every monomial `G1` point, Lagrange `G1` point and `G2` point is checked in the subgroup.
@@ -625,4 +740,7 @@ public def main (args : List String) : IO UInt32 := do
   let l ← KnownAnswers.report "pq-block-attestations" (KnownAnswers.pqBlockAttestations root)
   let m ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
   let n ← KnownAnswers.report "pq-ssz-static" (KnownAnswers.pqSszStatic root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l && m && n then 0 else 1
+  let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
+  let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p then 0
+    else 1
