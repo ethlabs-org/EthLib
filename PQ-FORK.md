@@ -639,8 +639,9 @@ Their conclusions are unchanged. The headline proof builds `ceiling` from the ru
 ### `QuorumDriftWithin` has a producer from PQ
 
 **Status: leaf L11, the assembly (pq-orbit-swarm task 165); cross-family review pending.**
-**The PQ support rule is pre-`c9f305954`; revalidated by pq-orbit-swarm task 311.**
-This entry claims no coverage of the current pq-orbit spec for the PQ headline: the drift producer reads no support computation, but the headline's other readers do.
+**The PQ support rule is the current one: `pq-orbit` c9f305954's, the same at `21ca930a0`, ported by pq-orbit-swarm task 311 in `work/fradamt/pq-ring` d185be9db.**
+The drift producer reads no support computation; the headline's other readers do, and read the ported rule.
+The merge of d185be9db builds with no statement change in this entry's files, so the PQ headline covers the current `pq-orbit` support rule.
 
 `Execution.quorumDriftWithin_of_pq` (`FastConfirmation/QuorumDrift.lean`) gives `QuorumDriftWithin` from PQ, and the PQ headline no longer takes `drift`:
 
