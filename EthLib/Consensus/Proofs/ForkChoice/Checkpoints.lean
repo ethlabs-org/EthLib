@@ -297,23 +297,17 @@ theorem onBlock_ordered_finalized {checks : SignatureChecks}
     have forward := (addBlock_ok added).1.2
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
       added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     obtain ⟨pre, found, -, -, transition⟩ := validateOnBlock_ok valid
     have invariant := (stateTransition_invariant (holds found) transition).1
-    -- From PQ the update may also store a checkpoint state, which no checkpoint reads.
-    have movedStates : moved.blockStates = boosted.blockStates :=
-      (updateCheckpointsPq_frame move).2.1
-    have movedFinalized : moved.finalizedCheckpoint = (boosted.updateCheckpoints
-        state.currentJustifiedCheckpoint state.finalizedCheckpoint).finalizedCheckpoint := by
-      obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq move
-      rfl
     have recordedOrdered : recorded.EpochsOrdered :=
       ordered.of_checkpoints (recordBlockTimeliness_frame record).2.2.2.2.1
     have boostedOrdered : boosted.EpochsOrdered :=
       recordedOrdered.of_checkpoints (updateProposerBoostRoot_frame boost).2.2.2.2.1
-    have statesHold : moved.StatesHold := by
+    have statesHold : (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+        state.finalizedCheckpoint).StatesHold := by
       refine StatesHold.of_eq (store := { store with
         blocks := store.blocks.insert blockRoot signed.message
         blockStates := store.blockStates.insert blockRoot state }) ?_ ?_
@@ -323,11 +317,11 @@ theorem onBlock_ordered_finalized {checks : SignatureChecks}
         · cases keptFound
           exact invariant
         · exact holds keptFound
-      · rw [movedStates, (updateProposerBoostRoot_frame boost).2.2.1,
+      · rw [updateCheckpoints_blockStates, (updateProposerBoostRoot_frame boost).2.2.1,
           (recordBlockTimeliness_frame record).2.2.1]
-    have movedOrdered : moved.EpochsOrdered := by
-      obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq move
-      exact updateCheckpoints_ordered boostedOrdered
+    have movedOrdered : (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+        state.finalizedCheckpoint).EpochsOrdered :=
+      updateCheckpoints_ordered boostedOrdered
         (finalized_le_currentJustified invariant.ordered)
     -- A block writes the checkpoints of its state, which keeps the invariant.
     --
@@ -335,14 +329,15 @@ theorem onBlock_ordered_finalized {checks : SignatureChecks}
     refine ⟨computePulledUpTip_ordered movedOrdered statesHold added, ?_⟩
     intro bounded r kept keptFound
     obtain ⟨later, _, states, _⟩ := computePulledUpTip_frame added
-    rw [states, movedStates,
+    rw [states, updateCheckpoints_blockStates,
       (updateProposerBoostRoot_frame boost).2.2.1,
       (recordBlockTimeliness_frame record).2.2.1, Std.TreeMap.getElem?_insert] at keptFound
     split at keptFound
     · cases keptFound
-      apply UInt64.le_trans (b := moved.finalizedCheckpoint.epoch) ?_ later.2.epoch_le
-      simp only [movedFinalized, updateCheckpoints_eq, UInt64.le_iff_toNat_le,
-        Checkpoint.toNat_epoch_ite]
+      apply UInt64.le_trans
+        (b := (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+          state.finalizedCheckpoint).finalizedCheckpoint.epoch) ?_ later.2.epoch_le
+      simp only [updateCheckpoints_eq, UInt64.le_iff_toNat_le, Checkpoint.toNat_epoch_ite]
       omega
     · exact UInt64.le_trans (bounded keptFound) forward.epoch_le
 
@@ -441,29 +436,7 @@ theorem storeTargetCheckpointState_step {checks : SignatureChecks} {target : Che
       exact .inr ((computeCheckpointState_congr rfl).trans computed)
     · exact .inl found
 
-/-- PQ `update_checkpoints` adds at most the state of the new justified checkpoint.
-
-It keeps the latest votes and the block states. -/
-theorem updateCheckpointsPq_step {checks : SignatureChecks} {justified finalized : Checkpoint}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    CheckpointStatesStep config checks store after ∧
-      after.latestMessages = store.latestMessages ∧ after.blockStates = store.blockStates := by
-  have kept : (store.updateCheckpoints justified finalized).checkpointStates =
-      store.checkpointStates := by
-    rw [updateCheckpoints_eq]
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  refine ⟨?_, by simp [updateCheckpoints_eq], by simp [updateCheckpoints_eq]⟩
-  unfold updateCheckpointsPq at ok
-  split at ok
-  · exact (CheckpointStatesStep.of_eq kept).trans (storeTargetCheckpointState_step ok)
-      (storeTargetCheckpointState_frame ok).2.2.1.symm
-  · simp only [pure, Except.pure, Except.ok.injEq] at ok
-    rw [← ok]
-    exact .of_eq kept
-
-/-- The tip pulled up to the end of its epoch keeps the latest votes and the block states.
-
-From PQ it may add the state of a new justified checkpoint. -/
+/-- The tip pulled up to the end of its epoch keeps the latest votes and the block states. -/
 private theorem computePulledUpTip_checkpointStates_latestMessages {root : Root}
     {checks : SignatureChecks}
     (pulled : store.computePulledUpTip config root checks = .ok after) :
@@ -474,9 +447,10 @@ private theorem computePulledUpTip_checkpointStates_latestMessages {root : Root}
   simp only [bind_ok_iff] at pulled
   obtain ⟨state, -, pulledState, -, block, -, epoch, -, pulled⟩ := pulled
   split at pulled
-  · obtain ⟨step, latest, blocks⟩ := updateCheckpointsPq_step pulled
-    exact ⟨(CheckpointStatesStep.of_eq (by simp [updateUnrealizedCheckpoints_eq])).trans step
-      blocks.symm, by simp [latest, updateUnrealizedCheckpoints_eq]⟩
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
+    exact ⟨.of_eq (by simp [updateCheckpoints_eq, updateUnrealizedCheckpoints_eq]),
+      by simp [updateCheckpoints_eq, updateUnrealizedCheckpoints_eq]⟩
   · simp only [pure, Except.pure, Except.ok.injEq] at pulled
     subst pulled
     exact ⟨.of_eq (by simp [updateUnrealizedCheckpoints_eq]),
@@ -495,8 +469,10 @@ private theorem onTickPerSlot_checkpointStates_latestMessages {timeMs : UInt64}
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
       split at ticked
-      · obtain ⟨step, latest, blocks⟩ := updateCheckpointsPq_step ticked
-        exact ⟨(CheckpointStatesStep.of_eq rfl).trans step blocks.symm, latest⟩
+      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
+        subst ticked
+        exact ⟨.of_eq (by simp [updateCheckpoints_eq]),
+          by simp [updateCheckpoints_eq]⟩
       · simp only [pure, Except.pure, Except.ok.injEq] at ticked
         subst ticked
         exact ⟨.of_eq rfl, rfl⟩
@@ -562,7 +538,7 @@ theorem onBlock_checkpointStates_latestMessages {checks : SignatureChecks}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
       added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     have recordedKept : recorded.checkpointStates = store.checkpointStates ∧
@@ -587,12 +563,12 @@ theorem onBlock_checkpointStates_latestMessages {checks : SignatureChecks}
       split at boost <;> simp only [pure, Except.pure, Except.ok.injEq] at boost <;>
         subst boost <;> exact ⟨rfl, rfl⟩
     have pulled := computePulledUpTip_checkpointStates_latestMessages added
-    obtain ⟨updated, updatedLatest, updatedStates⟩ := updateCheckpointsPq_step move
     have before : CheckpointStatesStep config checks store boosted :=
       .of_eq (by rw [boostedKept.1, recordedKept.1])
-    exact ⟨(before.trans updated updatedStates.symm).trans pulled.1
+    exact ⟨(before.trans (CheckpointStatesStep.of_eq (by simp [updateCheckpoints_eq]))
+        (by simp [updateCheckpoints_eq])).trans pulled.1
         (computePulledUpTip_frame added).2.2.1.symm,
-      by rw [pulled.2, updatedLatest, boostedKept.2, recordedKept.2]⟩
+      by simp only [pulled.2, updateCheckpoints_eq, boostedKept.2, recordedKept.2]⟩
 
 /-- The state of a checkpoint, computed from a state within the invariant, keeps the invariant. -/
 private theorem computeCheckpointState_invariant {checks : SignatureChecks} {target : Checkpoint}
@@ -872,7 +848,8 @@ private theorem onTickPerSlot_realizes {checks : SignatureChecks}
     obtain ⟨lt, rfl⟩ := realize
     have cross := epoch_lt_of_offset_zero lt (mapError_ok_iff.mp offsetOk)
     split at tick <;>
-    · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq tick
+    · simp only [pure, Except.pure, Except.ok.injEq] at tick
+      cases tick
       exact ⟨updateCheckpoints_unrealizedJustifiedCheckpoint _ _,
         (updateCheckpoints_justifiedCheckpoint _ _ _).imp id fun eq => ⟨eq, cross⟩,
         fun _ _ => justified_le_updateCheckpoints _ _⟩
@@ -998,10 +975,8 @@ theorem onBlock_pulledUp {before after : Store preset fork} {checks : SignatureC
   obtain ⟨blockFields, -, state', -, -, stateFields⟩ := Store.onBlock_insert hashed fresh original
   unfold Store.addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, transitioned, head, _, voted, vote, recorded, record, boosted, boost, moved, move,
+  obtain ⟨state, transitioned, head, _, voted, vote, recorded, record, boosted, boost,
     added⟩ := added
-  -- From PQ the update may store a checkpoint state; every other field is `updateCheckpoints`.
-  obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq move
   obtain ⟨_, _, rfl⟩ := Store.recordBlockPtcVotes_onlyPtcVotes vote
   obtain ⟨-, recordBlocks, recordStates, recordClock, recordSame, -⟩ :=
     Store.recordBlockTimeliness_frame record
@@ -1055,7 +1030,8 @@ theorem onBlock_pulledUp {before after : Store preset fork} {checks : SignatureC
     rw [updateCheckpoints_unrealizedJustifiedCheckpoint, boostSame.unrealizedJustified,
       recordSame.unrealizedJustified]
   · split at added
-    · obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq added
+    · simp only [pure, Except.pure, Except.ok.injEq] at added
+      cases added
       exact .inl ⟨‹_›, by simp [Store.updateCheckpoints_eq, Store.updateUnrealizedCheckpoints_eq]⟩
     · cases Except.ok.inj added
       exact .inr ⟨‹_›, by simp [Store.updateCheckpoints_eq, Store.updateUnrealizedCheckpoints_eq]⟩
@@ -1313,20 +1289,18 @@ theorem Store.Reachable.justified_le_of_blockState (anchor : Invariant anchorSta
         exact ih
       · unfold Store.addBlock at added
         simp only [bind_ok_iff] at added
-        obtain ⟨state, _, head, _, voted, vote, recorded, record, boosted, boost, moved, move,
+        obtain ⟨state, _, head, _, voted, vote, recorded, record, boosted, boost,
           added⟩ := added
         obtain ⟨_, _, bs0⟩ := (Store.recordBlockPtcVotes_onlyPtcVotes vote).frame
         obtain ⟨_, _, bs1, _⟩ := Store.recordBlockTimeliness_frame record
         obtain ⟨_, _, bs2, _⟩ := Store.updateProposerBoostRoot_frame boost
-        obtain ⟨-, bsm, -, -⟩ := Store.updateCheckpointsPq_frame move
         obtain ⟨later, _, bs3, _⟩ := Store.computePulledUpTip_frame added
         intro r s found
-        rw [bs3, bsm, bs2, bs1, bs0,
+        rw [bs3, updateCheckpoints_blockStates, bs2, bs1, bs0,
           Std.TreeMap.getElem?_insert] at found
         split at found
         · cases found
           refine UInt64.le_trans ?_ later.1.epoch_le
-          obtain ⟨_, rfl⟩ := Store.updateCheckpointsPq_eq move
           exact Store.justified_le_updateCheckpoints _ _
         · exact UInt64.le_trans (ih _ _ found) forward.1.epoch_le
     | tick _ handled ih =>

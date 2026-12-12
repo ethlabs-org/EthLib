@@ -30,16 +30,12 @@ open Base Uint64
 
 /-- From Gloas: the denominator of the committee share that a timeliness vote must exceed.
 
-[43baf66f3] names it; upstream commit cf99ba994 replaced the threshold constant with it.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/fork-choice.md#constants -/
+Spec 43baf66f3 names it; upstream commit cf99ba994 replaced the threshold constant with it. -/
 abbrev PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR : Nat := 2
 
 /-- From Gloas: the denominator of the committee share that a data availability vote must exceed.
 
-[43baf66f3] names it; upstream commit cf99ba994 replaced the threshold constant with it.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/fork-choice.md#constants -/
+Spec 43baf66f3 names it; upstream commit cf99ba994 replaced the threshold constant with it. -/
 abbrev DATA_AVAILABILITY_THRESHOLD_DENOMINATOR : Nat := 2
 
 /-- The number of votes that a side must exceed to win: half of the payload committee before PQ.
@@ -47,7 +43,7 @@ abbrev DATA_AVAILABILITY_THRESHOLD_DENOMINATOR : Nat := 2
 The live rules `payloadTimeliness` and `payloadDataAvailability` do not read it: they take half of
 the length of the stored vote list, which is the committee size of the fork of the block. -/
 def ptcThreshold (preset : Preset) : Nat :=
-  -- `PTC_SIZE // PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR`, as `payload_timeliness` reads it.
+  -- `floor(PTC_SIZE / PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR)`, as the timeliness rule reads it.
   preset.PTC_SIZE.toNat / PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR
 
 /-- Whether more than the threshold of the committee cast a given vote.
