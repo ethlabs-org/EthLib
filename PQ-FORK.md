@@ -1663,7 +1663,7 @@ A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have
 ### `BridgeFits` against the ruled allowance on the steady mainnet rows
 
 **Status: a computation of pq-orbit-swarm task 320 (P-balance 4b), with no statement change; GPT cross-family review taken on 3acbb8dfc, and the integrator's accounting ruling on task 319 applied.
-Against PR 72's coded allowance, `BridgeFits` leaves the bridge and the cohort uplift no room at the maximum count of epoch ends, so it fails wherever either is positive. Against the allowance that the integrator ruled, as EthLib PR 77 codes it ([entry](#from-pq-the-pins-allowance-reads-a-full-epoch-and-the-partials-due-at-the-finalized-state); landed at 6e3917bd3, merged in d6a988ca4), it holds in every steady row and in every row with the eight-validator trace queued, at depths 4 and 2. These are maximum-count figures on steady states and a conditional trace, not reached runs, and neither new term is proved (pq-orbit-swarm task 324).**
+Against PR 72's coded allowance, `BridgeFits` leaves the bridge and the cohort uplift no room at the maximum count of epoch ends, so it fails wherever either is positive. Against the allowance that the integrator ruled, as EthLib PR 77 codes it ([entry](#from-pq-the-pins-allowance-reads-a-full-epoch-and-the-partials-due-at-the-finalized-state); landed at 6e3917bd3, merged in d6a988ca4), it holds in every steady row and in every row with the eight-validator trace queued, at depths 4 and 2. These are maximum-count figures on steady states and a conditional trace, not reached runs, and neither new term is proved (pq-orbit-swarm task 324). The steady rows assume zero net ledger repricing, and the trace rows add the trace's falls instead of deriving them from the payment of a partial.**
 
 `BridgeFits` is EthLib PR 72's, landed at 928210b00, whose Lean equals 43143d2d4 apart from comments.
 It asks that `pinLedgerBridge`, plus `Run.pinEndReserve` on each branch (one quorum reserve per epoch end the branch crosses, read against `fin`), plus `6 · pinUplift`, is at most `pinCallAllowance`.
@@ -1680,6 +1680,7 @@ Participation is not an input of `BridgeFits`; it enters only the vote margin be
 
 **The rows as stated.**
 Nothing is queued, exits or departs, so the cohort is empty, the bridge is 0 and both conditional terms are 0.
+That the bridge is 0 is an assumption of these rows: an empty queue and no departures do not remove the price differences of admissions and displacements, so the rows assume zero net ledger repricing (pq-orbit-swarm task 322).
 The slack is the spare reserves, `(2·d − 3 − a − b) · reserve`: 0 at the maximum count and positive below it, in every row at depths 4 and 2.
 Under PR 72's coded allowance one cohort member makes it negative wherever its cap exceeds its split balance: by 36,864 ETH in the threshold row and 12,096 ETH in the 512-compounding row.
 Under the ruled allowance `6 · pinCohort` charges each member's cap, at least its uplift, so a cohort fits.
@@ -1688,6 +1689,7 @@ Under the ruled allowance `6 · pinCohort` charges each member's cap, at least i
 Like PR 77's overlay, the trace adds its terms to the steady state; it is not a state priced end to end, and penalties and rounding of the eight are not modelled.
 The trace is the eight-validator separator of [the ledger-bridge entry](#the-conditional-separator-of-the-old-law), queued at `fin` on each row, with the split at its epoch `c`; no row is shown to reach it.
 Every reserve reads the eight at its own state, with their 1,984 ETH partials due in `fin`'s queue, so `fall` charges each one's whole effective balance three times: 3 · 8 · 2,048 = 49,152 ETH in epoch `c` and 3 · 8 · 64 = 1,536 ETH after its end.
+The overlay adds these falls as stress terms; it does not derive them from the payment of a partial.
 That holds for the call's full-epoch reserve and for each branch's end reserves alike, so each branch's first end carries 49,152 ETH and each later end 1,536 ETH, inside that end's reserve.
 The bridge is an admission at the update that ends `c`, a branch's first update, so it needs two ends on that branch: 31,744 ETH on A and 15,872 ETH on B, 47,616 ETH at the maximum count of depth 4, 0 at depth 2.
 `pinBridgeBound` is 3 · 8 · 1,984 = 47,616 ETH and `pinSeparatorTerm` is 6 · 8 · 2,048 = 98,304 ETH, the whole-balance form the integrator ruled until task 324 proves the per-key decomposition.
