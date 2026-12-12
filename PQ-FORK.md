@@ -594,7 +594,12 @@ Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.l
 A producer from PQ (the rest of leaf L11) still needs these:
 - a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
 - a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
-- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`), now proved (leaf L11(c), [pq-orbit-swarm#302](https://github.com/ethlabs-org/pq-orbit-swarm/issues/302), `Proofs/Transition/ActiveKeptPq.lean`).
+  `activeKept_of_chainSteps` drops `beforePq`: along any chain, activity up to the start's fixed epoch is kept, or ended by an exit that falls to `PQ_FORK_EPOCH` at or before the epoch read, and no validator becomes active there.
+  Exact activity fails across the upgrade, since it lowers an unregistered validator's exit to its epoch (`upgradePqValidator_lowers_exit`).
+  `Run.registryLifecycle_of_genesis` keeps each assigned epoch, or lowers it to `PQ_FORK_EPOCH` only on a run that crosses the upgrade.
+  Both take the Heze-window `RegisteredValidatorsEligible` from `Run.registeredEligible` (`Run.activeKeptTo_of_genesis`).
+  Inside one fork, `activeKept_of_chainSteps_of_fork_eq` and `Run.registryLifecycle_of_fork_eq` need no fork guard, which is the form the drift bound's single-fork runs read;
 - a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
 
 The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.

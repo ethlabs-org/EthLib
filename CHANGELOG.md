@@ -20,6 +20,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `activeKept_of_chainSteps` (`Consensus/Proofs/Transition/ActiveKeptPq.lean`) reads next-epoch activity along a chain at every fork, across the upgrade to PQ too.
+  Each validator's activity up to the start's current epoch plus `MAX_SEED_LOOKAHEAD` is kept, or ended by an exit that falls to `PQ_FORK_EPOCH` at or before that epoch (`ActiveKeptTo`); no validator becomes active there.
+  `upgradeToPq_epochs` shows that the upgrade keeps each activation epoch and keeps each exit epoch or sets it to the upgrade epoch at or before it.
+  `Run.activeKeptTo_of_genesis` and `Run.registryLifecycle_of_genesis` take the Heze eligibility of the registered validators from `Run.registeredEligible`.
+  `activeKept_of_chainSteps_of_fork_eq` and `Run.registryLifecycle_of_fork_eq` need no fork guard for a run inside one fork.
+  Existing statements are unchanged.
 - In Lean, `CollectedGroups.signatureCount_le` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) shows that a PQ body with the attestations that `computeBlockAttestations` emits and the attester slashings it was given is within `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, the count that the operations of a block check.
   `computeBlockAttestations_eq_error_of_lt` and `slashingSignatureCount_le_of_computeBlockAttestations` (`Consensus/Proofs/HonestBlockAttestations.lean`) state that the collector fails when the slashings alone exceed that cap, and that a successful run has slashings within it.
   The known answers `tests/consensus/pq/minimal/pq/validator/block_attestations` hold the seven calls of the unit tests of ring `pq-orbit` and four scenarios on the count of the slashings' signatures, all generated at `55b1cd6c3`, and `lake exe known-answers` runs them as `pq-block-attestations`.
