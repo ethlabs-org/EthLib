@@ -259,6 +259,53 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
     simp only [isConsolidationEntry, bne, Bool.not_not, beq_iff_eq] at kept
     exact absurd (beq_iff_eq.mpr kept.symm) ‹¬(_ == _) = true›
 
+/-- A validator PQ registration request keeps the state, or writes one entry, `item`.
+
+Every entry after it is `item` or an entry before it.
+
+A consolidation entry names a target that held a self-registration before the request. -/
+theorem processValidatorPqRegistrationRequest_entries {heze : .hegota ≤ fork ∧ fork < .pq}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
+    after = state ∨ ∃ item : ValidatorPQRegistration,
+      (∀ r ∈ (after.validatorPqRegistrations heze).data,
+        r = item ∨ r ∈ (state.validatorPqRegistrations heze).data) ∧
+      (isConsolidationEntry item = true → ∃ r ∈ (state.validatorPqRegistrations heze).data,
+        r.validatorIndex = item.targetIndex ∧ r.targetIndex = item.targetIndex) := by
+  unfold processValidatorPqRegistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals cases computed
+  all_goals try exact .inl rfl
+  -- A self-registration is no consolidation entry.
+  · rename_i same _ _ _ _
+    refine .inr ⟨_, fun r member => by
+      dsimp only at member
+      exact (Array.mem_or_eq_of_mem_set member).symm, fun entry => ?_⟩
+    simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
+    exact absurd (beq_iff_eq.mp same).symm entry
+  · rename_i same _ _ _
+    refine .inr ⟨_, fun r member => by
+      dsimp only at member
+      exact (Array.mem_push.mp member).symm, fun entry => ?_⟩
+    simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
+    exact absurd (beq_iff_eq.mp same).symm entry
+  -- A consolidation found the self-registration of its target.
+  · rename_i matched _ _ _
+    refine .inr ⟨_, fun r member => by
+      dsimp only at member
+      exact (Array.mem_or_eq_of_mem_set member).symm, fun _ => ?_⟩
+    obtain ⟨r, member, found⟩ := Array.any_eq_true'.mp matched
+    simp only [Bool.and_eq_true, beq_iff_eq] at found
+    exact ⟨r, member, found.1.1.1, found.1.1.2⟩
+  · rename_i matched _ _
+    refine .inr ⟨_, fun r member => by
+      dsimp only at member
+      exact (Array.mem_push.mp member).symm, fun _ => ?_⟩
+    obtain ⟨r, member, found⟩ := Array.any_eq_true'.mp matched
+    simp only [Bool.and_eq_true, beq_iff_eq] at found
+    exact ⟨r, member, found.1.1.1, found.1.1.2⟩
+
 /-- A builder PQ registration request keeps the registered data of builders distinct. -/
 theorem processBuilderPqRegistrationRequest_data_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : BuilderPQRegistrationRequest}

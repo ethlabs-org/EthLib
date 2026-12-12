@@ -31,7 +31,9 @@ def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
 
 Its first 24 bytes are `PQ_CONSOLIDATION_PREFIX`.
 
-Spec 50179bbb9 drops the prefix; only the fork side of the base still reads it, until C2 ports it. -/
+Spec 50179bbb9 drops the prefix.
+
+Only the fork side of the base still reads it, until the port of #5989. -/
 def isPqConsolidation (pqData : Vector UInt8 72) : Bool :=
   (Vector.ofFn fun i : Fin 24 => pqData[i.val]) == PQ_CONSOLIDATION_PREFIX
 

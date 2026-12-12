@@ -721,6 +721,8 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
     (getCurrentEpoch state).toNat
   -- The source has no pending balance to withdraw.
   owed : getPendingBalanceToWithdraw state electra sourceIndex = .ok 0
+  -- From Heze until PQ the target has not registered to consolidate into another validator.
+  free : registeredConsolidation state targetIndex = false
 
 /-- The source of an accepted consolidation is active in the current epoch. -/
 theorem ConsolidationAccepted.sourceActive {electra : .pectra ≤ fork}
@@ -766,7 +768,7 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
       queueConsolidation config state electra sourceIndex source targetIndex := by
   obtain ⟨current, different, room, ⟨churn, churnOk, above⟩, sourceFirst, sourceAt, targetFirst,
     targetAt, execution, address, compounding, sourceActive, targetActive, sourceStays, targetStays,
-    served, owed⟩ := accepted
+    served, owed, free⟩ := accepted
   -- The legacy guard of PQ does not fire.
   have guard : (decide (.pq ≤ fork) && (isLegacyPubkey request.sourcePubkey.bytes ||
       isLegacyPubkey request.targetPubkey.bytes)) = false := by
@@ -796,7 +798,7 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
   simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
     guard, different, room, churnOk, UInt64.not_le.mpr above, sourceFound, targetFound,
     sourceChecked, targetChecked, sourceIs, targetIs, execution, address, compounding,
-    sourceActive, targetActive, sourceStays, targetStays, eligible, early, owed]
+    sourceActive, targetActive, sourceStays, targetStays, eligible, early, owed, free]
 
 /-- From Electra, a request with two different keys that succeeds returns its state, or queues.
 
@@ -825,7 +827,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
     | skip
   rename_i _ room _ churn churnOk above _ sourcePosition sourceFound _ targetPosition targetFound _
     sourceIndex sourceChecked _ targetIndex targetChecked credentials compounding active stays _
-    eligible eligibleOk served _ owed owedOk positive
+    eligible eligibleOk served _ owed owedOk positive free
   rw [liftAccessor_ok, liftArith, mapError_ok_iff] at eligibleOk
   have sourceValue := (ofNatChecked_ok_iff.mp
     (mapError_ok_iff.mp (liftAccessor_ok.mp sourceChecked))).2
@@ -843,7 +845,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
       by simp [sourceFound, sourceValue], getElem?_toNat_of_ofNatChecked sourceChecked,
       by simp [targetFound, targetValue], getElem?_toNat_of_ofNatChecked targetChecked,
       credentials.1, credentials.2, compounding, active.1, active.2, stays.1, stays.2, served,
-      none ▸ liftAccessor_ok.mp owedOk⟩, computed⟩
+      none ▸ liftAccessor_ok.mp owedOk, by simpa using free⟩, computed⟩
 
 /-- From Electra, a request with two different keys returns its state while the churn is too small.
 

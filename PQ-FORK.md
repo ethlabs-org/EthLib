@@ -34,6 +34,70 @@ The new known answers compare a block with 32 one-validator slashings to the pys
 Block gossip checks the budget rejection reason at 64 and 65 signatures; slashing-topic checks cover sums of 32 + 32, 33 + 32 and 1 + 64.
 The cap, the 896-signature floor and the two-slot fit proofs belong to #132 and are not added here.
 
+## Heze registrations name a target and a sweep threshold (#5987)
+
+The port of [pq-orbit-swarm#250](https://github.com/ethlabs-org/pq-orbit-swarm/issues/250) follows the Heze side of consensus-specs `pq-orbit-consolidations` at [50179bbb9](https://github.com/ethlabs-org/consensus-specs/blob/50179bbb971ab0f6ccce2b183d5e5ce2b137d584/specs/heze/beacon-chain.md), the draft of ethereum/consensus-specs#5987.
+A consolidation is no longer PQ data that starts with `PQ_CONSOLIDATION_PREFIX`.
+A registration names a target: itself for a self-registration, or another validator to consolidate into at the PQ fork, and then it repeats that target's PQ data and sweep threshold.
+The fork side (#5989) is ported separately, and this change lands only together with it.
+Until then the upgrade still classifies entries by the prefix, which the Heze side no longer writes (see the last subsection).
+
+### What the library mirrors
+
+- `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) holds `source_address`, `source_pubkey`, `target_pubkey`, `pq_data` and a `Uint16` `sweep_threshold`: 190 bytes, up from 140.
+- `ValidatorPQRegistration` holds `validator_index`, `target_index`, `pq_data`, `sweep_threshold` and `slot`, in that SSZ order, so the Heze state root changes.
+- `processValidatorPqRegistrationRequest` (`Transition/PqRegistrations.lean`, heze/beacon-chain.md:725–792) needs both keys in the registry and checks the source as before: no exit, execution credentials, and the request from their address.
+  A self-registration needs that no self-registration of another validator holds the first 36 bytes of its data; consolidation entries are skipped, since they repeat their target's data.
+  A consolidation needs that its source is not the target of a pending consolidation, and that the target holds a self-registration with the same data and the same raw threshold.
+  An accepted request writes the source's entry with `state.slot`, also when it repeats the stored tuple exactly.
+- `isConsolidationEntry` classifies an entry by `target_index != validator_index` (heze/beacon-chain.md:160–162).
+- `processConsolidationRequest` (`Transition/Requests.lean`, heze/beacon-chain.md:680–687) ignores, from Heze until PQ, a request into a target that registered a consolidation into another validator.
+  `registeredConsolidation` states that condition; other forks hold no registrations, so it is `false` there and the rule is unchanged.
+- The threshold is stored without a check, as the pin says. The threshold policy belongs to the fork side.
+
+### Statements that change
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `validatorPqKeys` (and so `PqKeysDistinct`, `processValidatorPqRegistrationRequest_keys_nodup`, `removeValidatorPqRegistration_keys_nodup`) | keys of the entries whose data lacks the prefix → keys of the self-registrations | The old form is false at the pin: the known answer `process_validator_pq_registration_request__consolidation` ends with B's self-registration and A's consolidation into B holding the same unprefixed data, so the old list repeats a key. The new forms are proved |
+| `ConsolidationAccepted` | the Electra conditions → the same, and `free : registeredConsolidation state targetIndex = false` | `processConsolidationRequest_eq_queueConsolidation` and `eq_or_queueConsolidation_of_processConsolidationRequest` are reproved; every reader projects a field, so none changes |
+| `ValidatorPQRegistrationRequest`, `ValidatorPQRegistration` | the fields above | `LawfulSszType` instances rebuild; the Heze known answers decode and re-encode each request and state |
+
+`RegistrationOwners` keeps every statement: each validator holds at most one registration, because a request still writes only its source's entry, and an exit or a queued consolidation still removes one.
+Its walk over the Heze steps now proves any property of the registrations that `RegistrationLaws` describes (`Run.registrationsHold`), and the old theorems are its instance `ownersLaws`.
+
+### New statements
+
+- `processValidatorPqRegistrationRequest_entries`: a request keeps the state or writes one entry, and a consolidation entry names a target that held a self-registration.
+- `Run.storedConsolidations_noLoop`: from Heze until PQ, the stored consolidation entries of a run from genesis form no loop.
+  It refines `MassConsolidation.Ranked` (`rankedLaws`): a new consolidation names a self-registered target, which by distinct owners has no outgoing entry.
+  It rules out cycles, not chains.
+  A stored chain is reachable: B and C self-register, A consolidates into B, then B consolidates into C; A's entry stays (known answer `consolidation_target_registers_consolidation`).
+  A stored entry can also be stale: its target changes its data or threshold, and the entry stays (`consolidation_target_changes_pq_data`, `consolidation_target_changes_sweep_threshold`).
+  Nothing marks it, so when the target restores the exact tuple the entry matches again, without a new request from its source.
+  Only the entries that the upgrade applies, on an exact match against a surviving self-registration, form stars; that is the fork side's statement.
+
+### A late identical retry refreshes the slot
+
+An identical retry by a target rewrites its entry with the current slot, as any accepted request does.
+So the finalized-registration filter of the upgrade can drop the target's self-registration, and then every consolidation into it, at the upgrade.
+This is a property of the model, not a defect: the same owner can already leave its own weight unregistered by not registering (SWARM.md, "Rating findings against the accepted baseline").
+The pin expects the fork to treat such a source as unregistered (heze/beacon-chain.md:717–722), so its funds stay at the source.
+
+### Known answers
+
+The family `heze-registrations` runs the pin's own Heze operations tests: 44 validator registration cases, 42 consolidation request cases and 9 builder registration cases, with 0 disagreements.
+`tests/consensus/pq/README.md` gives the generating command.
+
+### Not ported here, and what breaks until the fork side lands
+
+The prefix helpers `isPqConsolidation` and `pqConsolidationTarget` stay for the fork side's readers.
+`PQ_CONSOLIDATION_PREFIX` is not in the pin.
+At the PQ upgrade the unchanged merge reads no prefixed entry, so it keeps a consolidation entry as a second key holder with its target's key.
+`upgradeToPq_pubkeysDistinct` (`ValidatorKeysPq`) is then false on this model, not only unproved, and it no longer builds.
+These still classify by the prefix and need the fork-side port: `Transition/UpgradeMerge`, `Transition/UpgradePq`, `UpgradeMergeFacts`, `UpgradeMergeTotal`, the `UpgradePq` proofs, `Totality/UpgradePqRun`, `Totality/PotentialUpgrades`, `Totality/RunUpgrades` and `DirectSafety/IntervalFunding`.
+The PQ fork known answers hold Heze states in the old layout, so `pq-reftests` (its 14 fork cases) and `pq-merge` disagree until they are regenerated at the pin with the fork side.
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).

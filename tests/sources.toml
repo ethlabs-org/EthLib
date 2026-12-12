@@ -60,6 +60,11 @@ directories = ["tests/consensus/pq"]
 commit = "895561cf369882efc5597d4683b96e71878a2b69"
 directories = ["tests/consensus/pq"]
 
+# The Heze operations cases of registration consolidations (#5987), from the draft branch's own tests.
+[repositories."ethlabs-org/consensus-specs (Heze registration consolidations)"]
+commit = "50179bbb971ab0f6ccce2b183d5e5ce2b137d584"
+directories = ["tests/consensus/pq"]
+
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.
 [repositories."ethlabs-org/consensus-specs (current PQ presets)"]

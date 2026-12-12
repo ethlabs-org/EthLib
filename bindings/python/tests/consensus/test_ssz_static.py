@@ -135,10 +135,11 @@ def test_unknown_container():
 
 @pytest.mark.parametrize(
     "container, size",
-    [("ValidatorPQRegistrationRequest", 140), ("BuilderPQRegistrationRequest", 104)],
+    [("ValidatorPQRegistrationRequest", 190), ("BuilderPQRegistrationRequest", 104)],
 )
 def test_pq_registration_request_size(container, size):
     # The pinned Heze spec gives each request the size of its predeploy contract record.
+    # From #5987 (spec 50179bbb9) the validator request holds a target key and a sweep threshold.
     _, encoded = consensus.ssz_static("minimal", "hegota", container, bytes(size))
     assert encoded == bytes(size)
     with raises(SszError, f"input rejected: EthLib.Serialization.Ssz.Err.scope {size} {size - 1}"):
