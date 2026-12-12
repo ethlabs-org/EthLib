@@ -373,7 +373,13 @@ def pqReftests (root : System.FilePath) : IO Tally := do
 
 Each case runs one operation on the Heze state before it, with the configuration of the tests.
 
-A case agrees when the step gives exactly the state after, or fails where none is given. -/
+Every case at the pin gives a state after, since these operations ignore an invalid request.
+
+A case agrees only when its state before, its operation and its state after decompress and decode.
+
+The operation must also succeed, and its result must encode to exactly the bytes of the state after.
+
+Any missing or invalid file is a disagreement. -/
 def hezeRegistrations (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   let base := root / "tests/consensus/pq/minimal/heze/operations"
@@ -383,16 +389,18 @@ def hezeRegistrations (root : System.FilePath) : IO Tally := do
       let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
         else pure ""
       let config := pqReftestConfig pqTestConfig yaml
-      -- A state before that does not decode disagrees, even where no state after is given.
-      let after : Option (Option ByteArray) := ← do
-        let some pre ← snappyFile (case / "pre.ssz_snappy") | pure none
-        let some state := (Serialization.Ssz.SszType.deserialize
-          (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | pure none
-        let operation := (← snappyFile (case / s!"{name}.ssz_snappy")).getD ByteArray.empty
-        let post := (Consensus.Exports.runOperation config .bls true name state operation).toOption
-        pure (some (post.bind fun post => (Serialization.Ssz.SszType.serialize post).toOption))
+      let pre ← snappyFile (case / "pre.ssz_snappy")
+      let operation ← snappyFile (case / s!"{name}.ssz_snappy")
       let expected ← snappyFile (case / "post.ssz_snappy")
-      tally := tally.add case.toString (after == some expected)
+      let after : Option ByteArray := do
+        let state ← (Serialization.Ssz.SszType.deserialize
+          (Consensus.BeaconState Consensus.Preset.minimal .hegota) (← pre)).toOption
+        let post ← (Consensus.Exports.runOperation config .bls true name state
+          (← operation)).toOption
+        (Serialization.Ssz.SszType.serialize post).toOption
+      tally := tally.add case.toString (match after, expected with
+        | some bytes, some wanted => bytes == wanted
+        | _, _ => false)
   return tally
 
 /-- The PQ slashing-limit block cases, including the specific over-budget rejection. -/
