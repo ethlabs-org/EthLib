@@ -299,7 +299,7 @@ theorem upgradeToPq_epochs_of_moved {config : Config} {pre : BeaconState preset 
   simp only [moved, exitAfter, withdrawableAfter, ↓reduceIte] at exit withdrawable
   exact ⟨w, found, UInt64.toNat_inj.mp exit, UInt64.toNat_inj.mp withdrawable⟩
 
-/-- Stale: an unregistered validator that is not a selected source exits at `min(old, F)`.
+/-- Unregistered: a validator that is not a selected source exits at `min(old, F)`.
 
 It is withdrawable at its old epoch if slashed, and else at `min(old, F + delay)`. -/
 theorem upgradeToPq_epochs_of_unregistered {config : Config} {pre : BeaconState preset .hegota}

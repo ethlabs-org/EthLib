@@ -231,7 +231,7 @@ Epochs are compared in `Nat`: a successful call computed `F + delay` without wra
 | `upgradePqValidator_epochs` | `compute_validators` on one validator, in `Nat`: it keeps the slashed flag, and gives the exit and withdrawable epochs of the rule |
 | `upgradeToPq_epochs` | At every index of the registry, the exit epoch is `exitAfter F old registered moved` and the withdrawable epoch is `withdrawableAfter F delay old slashed registered moved`. It needs no distinct owners: a moved source that also holds a self-registration keeps the epochs that the transfer wrote, which are `F` |
 | `upgradeToPq_epochs_of_moved` | Moved: a selected source has both epochs `F`, with no premise on owners, slashing or activation, and no range premise, since the transfer read its record |
-| `upgradeToPq_epochs_of_unregistered` | Stale: an unregistered index that is no selected source exits at `min(old, F)`, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` |
+| `upgradeToPq_epochs_of_unregistered` | Unregistered: an index that is no selected source exits at `min(old, F)`, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` |
 | `upgradeToPq_epochs_of_stale` | With `OwnersDistinct`, a stored consolidation entry that the upgrade does not apply leaves its validator unregistered and unmoved, so it takes those epochs |
 | `upgradeToPq_epochs_of_registered` | Self: with `OwnersDistinct`, an index that keeps a self-registration is no selected source, so it keeps both epochs |
 
