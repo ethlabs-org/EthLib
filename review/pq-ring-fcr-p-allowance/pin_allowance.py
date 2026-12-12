@@ -129,8 +129,10 @@ EXPECTED = [
     18_854_770_479_672,
 ]
 
-# `pinBridgeUnit`: eight partials of one sweep, each from 2,048 ETH to 64 ETH.
-UNIT = 8 * (2048 - 2 * 32) * GWEI
+# The eight-validator trace of task 270: eight partials of 1,984 ETH due at `fin`, from 2,048 ETH.
+TRACE_KEYS = 8
+TRACE_AMOUNT = 1984 * GWEI
+TRACE_BALANCE = 2048 * GWEI
 
 
 def core_charge(depth):
@@ -139,14 +141,18 @@ def core_charge(depth):
 
 
 def allowance(reserve, depth, overlay):
-    """`pinCallAllowance` in Gwei, with the separator's eight validators or without them."""
+    """`pinCallAllowance` in Gwei, with the eight-validator trace's partials queued or not."""
     ends = max(1, 2 * depth - 3)
+    bridge = separator = 0
     if overlay:
         # The call reads the eight validators with their partial still due in `fin`'s queue.
         # That is 64 ETH at depth 4, and 2,048 ETH in the split's epoch at depth 2.
-        reserve += 3 * 8 * (64 if depth >= 3 else 2048) * GWEI
-    constants = (3 + 6) * UNIT if depth >= 3 else 0
-    return ends * reserve + constants
+        reserve += 3 * TRACE_KEYS * (64 if depth >= 3 else 2048) * GWEI
+        # `pinBridgeBound` is three times the amounts due.
+        # `pinSeparatorTerm` is six times their validators' effective balances at `fin`.
+        bridge = 3 * TRACE_KEYS * TRACE_AMOUNT
+        separator = 6 * TRACE_KEYS * TRACE_BALANCE
+    return ends * reserve + bridge + separator
 
 
 def eth(gwei):
@@ -165,7 +171,8 @@ def main():
         "Output of `pin_allowance.py`. Amounts are in ETH, exact to the Gwei, maximum-count.",
         "The pin reserve is the allowance, the core charge at an empty cohort and the turnover.",
         "The slack is the vote margin `(3p − 2) · C0` less the pin reserve.",
-        "The overlay adds the separator's eight validators, each with 1,984 ETH due at `fin`.",
+        "Nothing is queued in the steady rows, so the bridge and separator terms are 0.",
+        "The overlay queues the eight-validator trace: 1,984 ETH due at `fin` for each.",
         "",
         "| Row | Depth | Quorum reserve, full epoch | Allowance | Core charge + turnover |"
         " Slack 80% | Slack 90% | Overlay slack 80% | Overlay slack 90% |",

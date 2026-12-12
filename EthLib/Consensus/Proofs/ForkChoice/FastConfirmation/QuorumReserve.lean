@@ -1217,28 +1217,31 @@ def atEpochEnd (state : BeaconState preset fork) : BeaconState preset fork :=
   { state with slot := getCurrentEpoch state * preset.SLOTS_PER_EPOCH +
       (preset.SLOTS_PER_EPOCH - 1) }
 
-/-- The bridge's unit: one sweep of partial withdrawals, each to two activation balances.
+/-- The partial withdrawals of the finalized state's queue that fall due in the pin's window.
 
-Each starts at Electra's cap, so it is 8 · 1,984 = 15,872 ETH on mainnet. -/
-def pinBridgeUnit (preset : Preset) : ℕ :=
-  preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
-    (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 2 * preset.MIN_ACTIVATION_BALANCE.toNat)
+The window ends at the epoch after the state's. Before Electra there is no queue. -/
+def pinPartialsDue (state finalizedState : BeaconState preset fork) :
+    List PendingPartialWithdrawal :=
+  if electra : .pectra ≤ fork then
+    (finalizedState.pendingPartialWithdrawals electra).data.toList.filter fun w =>
+      w.withdrawableEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1
+  else []
 
-/-- A constant for the ledger bridge's admissions: branch B once and branch A twice.
+/-- The bridge's partial-payment source: three times the amounts due in the window.
 
-It is sized to the separator's eight validators, not a proved bound (pq-orbit-swarm task 324).
+Branch B weighs them once and branch A twice.
 
-It is `0` within depth 2, where neither branch's ledger has an update. -/
-def pinBridgeBound (preset : Preset) (depth : ℕ) : ℕ :=
-  if 3 ≤ depth then 3 * pinBridgeUnit preset else 0
+It covers no other repricing source of the bridge; those stay open in `BridgeFits`. -/
+def pinBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
+  3 * ((pinPartialsDue state finalizedState).map (·.amount.toNat)).sum
 
-/-- A constant for the falls of the bridge's validators at the branches' first epoch ends.
+/-- The falls of the validators with a partial due in the window, three times on each branch.
 
-Each branch weighs them three times, above what the call's reserves read. `0` within depth 2.
-
-It is sized to the separator's eight validators, not a proved bound (pq-orbit-swarm task 324). -/
-def pinSeparatorTerm (preset : Preset) (depth : ℕ) : ℕ :=
-  if 3 ≤ depth then 6 * pinBridgeUnit preset else 0
+It charges each one's whole effective balance at the finalized state, and `0` when nothing is due.
+-/
+def pinSeparatorTerm (state finalizedState : BeaconState preset fork) : ℕ :=
+  6 * ∑ v ∈ ((pinPartialsDue state finalizedState).map (·.validatorIndex.toNat)).toFinset,
+    balanceAt finalizedState v
 
 /-- From PQ within depth 4, the call's allowance for its balance drift since the split.
 
@@ -1246,7 +1249,9 @@ It is one quorum reserve for each epoch end that the two branches cross, `2 * d 
 
 Each is read at a full epoch, with the partials of the finalized state, as the epoch ends read them.
 
-It adds constants for the bridge and for its validators' falls, and the cohort's caps six times.
+It adds the bridge's partial payments and their validators' falls, read at the finalized state.
+
+It adds the cohort's caps six times.
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
@@ -1254,8 +1259,8 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
   max (quorumReserve config state ancestor)
       (max 1 (2 * pinDepth state finalizedState - 3) *
         quorumReserve config (atEpochEnd state) finalizedState) +
-    pinBridgeBound preset (pinDepth state finalizedState) +
-    6 * pinCohort state finalizedState + pinSeparatorTerm preset (pinDepth state finalizedState)
+    pinBridgeBound state finalizedState + 6 * pinCohort state finalizedState +
+    pinSeparatorTerm state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
 
