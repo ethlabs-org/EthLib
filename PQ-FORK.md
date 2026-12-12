@@ -1842,7 +1842,8 @@ The field `sized` is gone: pq-orbit-swarm task 316 proves it from the run bounds
 
 #### `sized` is proved from run bounds on five lists
 
-**Status: proved (pq-orbit-swarm task 316). `HeldHeadAdvanceInputs` drops `sized`, and `RunStart` and `RunBounded` gain fields.**
+**Status: proved (pq-orbit-swarm task 316).**
+`HeldHeadAdvanceInputs` drops `sized`, and `RunStart` and `RunBounded` gain fields.
 
 From PQ, twelve lists of the state are progressive, with no limit in their type.
 A root mixes in the count of each one as a 256-bit word, so `SszType.Sized` asks each count below `2^256`.

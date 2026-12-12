@@ -34,7 +34,6 @@ theorem commitmentSized_progressiveList {element : Desc} {limit : Option Nat}
     exact .progressiveList count fun value member =>
       commitmentSized_of_countsBounded bounded (each value member)
 
-set_option maxHeartbeats 4000000 in
 /-- **From PQ, a state of a chain is sized.**
 
 Each of its twelve progressive lists has a count below `2^256`.
