@@ -56,8 +56,8 @@ Not yet released.
 
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
-  Otherwise two honest stores collide, accountable-safety evidence holds, or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `JustifiedPinned`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
+  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
