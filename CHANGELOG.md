@@ -24,6 +24,18 @@ Not yet released.
   `not_isSquare_of_eq_two_mul_mul_self` (new, `Cryptography/Proofs/X25519/Twist.lean`) shows that a value `2 s^2` with `s ≠ 0` is not a square modulo `p`, and `zmod_four_ne_zero` (new, `Cryptography/Proofs/X25519/Field.lean`) that `4` is not zero modulo `p`.
   No existing statement changes.
 
+- In Lean, the receipts that the eth protocol completes for a block are bound to the receipts that the block executes.
+  `Execution/Proofs/Network/ReceiptBinding.lean` (new): `map_toConsensus_of_stateTransitionWith` gives the wire form of each receipt of a block that passes its transition.
+  `receiveReceiptsPart_of_stateTransitionWith` completes those forms against the receipts root of the header from eth/69: whole before eth/70, and from eth/70 as a last part that continues what the node holds.
+  `receiveReceiptsPart_bytes_of_stateTransitionWith` shows that any completed list has the bytes of the block's receipts, or names a Keccak-256 collision.
+  `receiveReceiptsPart_binding_of_stateTransitionWith` shows, from eth/69, that a completed list with types below `0xc0` is those forms, or names a Keccak-256 collision.
+  `receiveHeldParts_receiveReceiptsPart_iff_of_stateTransitionWith` states, from eth/70, when parts cut short, then a last part with the flag clear, complete those forms.
+  `Execution/Proofs/Network/Receipts.lean`: `receiveHeldParts` (new) runs the receiver over parts cut short, each asked from the index after the held receipts, and `ReceiptsProgress.held?` (new) reads what a step holds.
+  `receiveHeldParts_eq_some_iff` (new): from eth/70, the node keeps every part exactly when there is no part, or the last list it holds has fewer receipts than gas limits and passes the checks.
+  `WireReceipt.map_toConsensus_map_ofConsensus`, `eq_of_consensusOfItem_eq_ok` and `receiptsMatch_eq_true_iff_of_mapM` are new there too.
+  `Execution/Proofs/Blocks/Transition.lean`: `stateTransitionWith_eq_ok`, `receiptsRoot_of_runBody` and `applyTransactions_receipts_type_lt` are new, and `stateTransition_steps` now reads `stateTransitionWith_eq_ok`.
+  `outputRoots_receipts` and `outputChecks_receipts` move there from `Execution/Proofs/Rpc/Raw.lean`, where they were private, and become public.
+
 - In Lean, `OptimisticStore.Interleaved` (new, `Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) steps the optimistic store and the fork choice store of a node from Gloas, through imports of a new block into both stores, optimistic imports of a payload, new heads of the optimistic store, valid payloads, invalid payloads, and steps to any fork choice store with the same blocks and states, such as the store after a tick, an attestation or an envelope ([#6151](https://github.com/ethereum/EthLib/pull/6151), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Its import of a block into the optimistic store is a choice of EthLib, which the optimistic sync guide does not give.
   Its optimistic import of a payload adds the root of the block, where the guide tracks the hash of the payload.
@@ -234,6 +246,36 @@ Not yet released.
   `foldlM_processDeposit_branches` (new): each deposit of the list has a Merkle branch to the initial deposit root, at the initial index plus its position.
   `ensure_eq_error_iff` and `bind_eq_error_iff` (new, `Base/Proofs/Except.lean`) give the failures of an assertion and of two steps in sequence.
 
+- In Lean, 23 consensus rules and two block checks get theorems that state their whole result, in seven new property modules (ported from the `pq` branch).
+  `Consensus/Proofs/Credentials.lean`: compounding credentials, and the largest effective balance of a validator.
+  `Consensus/Proofs/DepositTreeParts.lean`: a push into the deposit tree, the siblings of the climb of a snapshot, the snapshot made from finalized roots and its root check, and the genesis deposit root.
+  `Consensus/Proofs/EpochAccounting.lean`: the churn that activations and exits share, the activation queue test before and from Electra, the byte of a participation flag, the reward of a newly set flag, the attesting balance, the shift of the justification bits, and justification and finalization at every fork.
+  `Consensus/Proofs/ForkChoice/StoreReads.lean`: the check of an attester slashing in the fork choice, the votes of the payload committee and the timeliness of a block as the store records them, the payload status of a parent, whether a block builds on its full parent, and whether the proposer shuffling of a slot is fixed.
+  `Consensus/Proofs/ValidatorClientContracts.lean`: the slashing limits raised over interchange records, and when a builder entry serves a slot.
+  `Consensus/Proofs/DataAvailability/PartialSidecarSize.lean`: from Gloas, a serialized partial sidecar within the blob limit never exceeds the largest size that the spec computes; when the largest blob limit fits the commitment limit and that size fits 32 bits, a sidecar that covers the largest blob limit reaches it.
+  `checkBlockSignature_eq_ok_iff` and `checkStateRoot_eq_ok_iff` (`Consensus/Proofs/Transition/StateTransition.lean`): the two checks of a signed block when its result is validated.
+  `processEpoch_eligible_reserve` and `advanceSlot_eligible_reserve` (`Consensus/Proofs/Transition/EligibilityGrant.lean`): from Electra, a key that an epoch or a slot makes eligible for activation had an effective balance of at least `MIN_ACTIVATION_BALANCE` before that step.
+
+- In Lean, generic lemmas on maps, folds, RLP sizes, hex bytes and secp256k1 recovery (ported from the `pq` branch).
+  `vector_mapM_exists_ok` and `vector_mapM_ne_error` (`Base/Proofs/MapM.lean`): a map over a vector succeeds when the function succeeds on every entry.
+  `foldlM_error_of_step_of_mem`: a fold fails only with errors of a property when its steps on its own items do, from an invariant.
+  `mapIdxM_ok_getElem` and `mapIdxM_exists_ok`: an indexed map over an array keeps its size, maps each input at its index, and succeeds when each step does.
+  `discard_ok_iff` (`Base/Proofs/Except.lean`): a step whose value is dropped succeeds exactly when the step does.
+  `recover_eq_ok_iff_verify` (`Cryptography/Proofs/Secp256k1/Recovery.lean`): ECDSA recovery returns a key exactly when the signature verifies under it and the point `R` with `x = r` and the parity of the recovery id is the point that verification rebuilds.
+  `size_le_encode_bytes_size`, `encode_bytes_size_congr`, `joinEncodings_size_congr` and `encode_list_size_congr` (`Serialization/Proofs/Rlp/Bound.lean`): an RLP byte string encodes to at least its own size; two byte strings of one size, both or neither a single byte below `0x80`, encode to one size; and items whose encodings have the same sizes encode to one size.
+  `parseHexBytes_toHex_of_ne` (`Serialization/Proofs/Ssz/Codec/HexBytes.lean`): the hex text of bytes of another count reads back as nothing.
+  `Address.toNat_toU256_lt` (`Base/Proofs/Address.lean`): the word of an address is below `2^160`.
+  `TX_DATA_TOKEN_FLOOR_of_glamsterdam_le` (`Execution/Proofs/Evm/Gas/Prices.lean`): from Glamsterdam, a floor token costs 16 gas, as EIP-7976 sets it.
+  `rotl_zero` (`Cryptography/Proofs/Hash/Keccak/Permutation.lean`): a rotation of a Keccak lane by 0 bits is the identity.
+
+- In Lean, from Pectra, a payload that `engine_newPayload` accepts on a chain carries the execution requests that its block produces, unless SHA-256 collides (ported from the `pq` branch, [#5881](https://github.com/ethereum/EthLib/pull/5881)).
+  `requestsHash_of_newPayloadOnChain` (new, `Engine/Proofs/NewPayloadRequests.lean`): the requests that the block's body produces have the requests hash of EIP-7685 of the decoded requests.
+  `requests_eq_or_collision_of_newPayloadOnChain` (new, same file): those requests are the decoded ones, or SHA-256 collides on the two joined digests or on one request of each side.
+  `eq_or_collision_of_requestsHash_eq` (new, `Execution/Proofs/Blocks/Requests.lean`) is that statement for any two lists with one requests hash.
+  `of_checkNewPayload_ok` (now public, moved to `Engine/Proofs/NewPayload.lean`, and it also gives that the decoded requests pass their check), `requests_of_checkNewPayload`, `ExecutionPayload.toBlock_requestsHash`, `requestsHash_of_outputChecks` and `size_of_applyBody` (`Execution/Proofs/Blocks/BodyRequests.lean`) are the steps.
+  `checkNewPayload_eq_error_of_not_acceptsNewPayloadFork` and `newPayloadOnChain_eq_error_of_not_acceptsNewPayloadFork` (new): a payload at a fork that the version does not take fails as an unsupported fork.
+  `foldl_append_eq_append_foldl` and `map_eq_of_foldl_append_eq` (new, `Base/Proofs/Bytes.lean`): two lists of pieces of one positive size that join to the same bytes have the same pieces.
+
 - In Lean, `DirectSafety.CheckSite.syncAggregateCall_message` (new, `Consensus/Proofs/DirectSafety/Signatures.lean`) shows that the message of the sync aggregate call of a block of a run is the signing root of the parent root that the block names, as bytes ([#6099](https://github.com/ethereum/EthLib/pull/6099), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The domain of that signing root has the type `DOMAIN_SYNC_COMMITTEE`, the genesis validators root of the run and the fork version that the state before the block reads at the epoch of the slot before the block.
   It assumes that the first state of the run, if it is after the slot of its latest block header, records the root of that header at the slot before its own.
@@ -360,6 +402,10 @@ Not yet released.
   `Slasher.Spans.record_eq_self` (new, same file) shows that recording skips a vote whose source is before the window or after its target.
   A recorded vote whose source is after its target is skipped, so the stored checks miss a surround vote with it, which the list checks on all recorded votes report.
   Double votes are not covered.
+
+- In Lean, `Base.exactArray_eq_error_iff` (new, `Base/Proofs/Bytes.lean`) shows that reading an array as a vector fails exactly when the array length differs from the requested length ([#6141](https://github.com/ethereum/EthLib/pull/6141)).
+  On failure, the caller's error function receives the actual array length.
+  The byte array theorem `Base.exactBytes_eq_error_iff` follows from this result with no change to its statement.
 
 - In Lean, `Base.Json.jsonText_toText` (new, `Base/Proofs/Json/Document.lean`) shows that the model of RFC 8259 derives the printed text of every document, with the value of the document (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Base.Json.toValue` (new, same file) is that value: the value that the reader builds from the printed text.
@@ -668,6 +714,10 @@ Not yet released.
   `change_le_forkDrift_of_chainSteps` (new, `Consensus/Proofs/DirectSafety/FfgWeightChange.lean`) states the change bound for a given state, and `Run.departureAllowance_le` (new, `Consensus/Proofs/Transition/DepartureQueue/Window.lean`) bounds the departure allowance by the queues at `x` and the rise.
   `Models.stake_supported` (new, `Consensus/Proofs/Models/Stake.lean`) gives the stake of a set under a weight supported on another set.
 
+- In Lean, `ByteReader.vector_error_iff` and `ByteReader.uint_error_iff` (new, `Networking/Proofs/Encoding/ByteReader.lean`) characterize failures when reading a vector or an unsigned integer ([#6143](https://github.com/ethereum/EthLib/pull/6143)).
+  A read of `n` bytes fails exactly when fewer than `n` bytes remain.
+  On failure, both readers pass the count of bytes left to the caller's error function.
+
 - In Lean, `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` (new, `Networking/Proofs/Noise/Handshake.lean`) show that each peer's Noise XX transport succeeds after message 3 (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Their keys are the two HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
   The remote ephemeral key in them is the first 32 bytes of message 2 for the initiator and of message 1 for the responder.
@@ -744,6 +794,11 @@ Not yet released.
   `crypt_eq_ok_iff_spec`, `encrypt_eq_ok_iff_spec` and `decrypt_eq_ok_iff_spec` (new, same file) tie the cipher and the AEAD to it, within the limits of §§2.3 and 2.8.
   `toNat_rotl32` and `toNat_uint32OfBytes` (new, `Base/Proofs/Word32.lean`) give the value of a rolled word and of a word read from four bytes.
   `byteAtOrZero_of_lt` (new, `Base/Proofs/Bytes.lean`) reads a byte within a buffer.
+  No existing statement changes.
+
+- In Lean, `Base.getElem_readBytes` (new, `Base/Proofs/Bytes.lean`) gives the source index of each byte in a read.
+  If the `n` bytes starting at `offset` fit in the buffer and `j < n`, byte `j` of the result is byte `offset + j` of the buffer.
+  The Keccak proofs for two and four lanes use this theorem for reads of 16 and 32 bytes.
   No existing statement changes.
 
 - In Lean, `Run.headerCallList` (new, `Consensus/Proofs/DirectSafety/HeaderCalls.lean`) lists the header calls of a run by replaying each of its blocks up to its operations (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
