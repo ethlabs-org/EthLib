@@ -365,6 +365,31 @@ No finding. On a run from genesis, at both presets, both premises hold: Heze sta
 `QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
 The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
 
+## The next withdrawal index advances by the batch (mass consolidation: WithdrawalCursor)
+
+`MassConsolidation/WithdrawalCursor.lean` (namespace `MassConsolidation`) proves how `process_withdrawals` moves `next_withdrawal_index` from Capella, at consensus-specs `pq-orbit-consolidations` d6491af02.
+The step is capella/beacon-chain.md:534–544, electra/beacon-chain.md:1522–1534 and gloas/beacon-chain.md:2103–2128; Deneb and Fulu inherit the first two, and Heze and PQ call the Gloas step unchanged (heze/beacon-chain.md:473, pq/beacon-chain.md:2116).
+The batch of a step (`withdrawalBatch`) is read from what the step leaves: before Gloas the withdrawals that the payload carries, from Gloas those recorded in `payload_expected_withdrawals`, and none after a parent without a payload.
+From Gloas the batch holds the queued builder withdrawals and the sweep of builders, before the partial withdrawals and the sweep of validators, so the count holds each builder withdrawal once.
+Every theorem assumes only a successful call (`ok`); the general cursor lemmas also take indices that count up by one (`ConsecutiveFrom`), which the expected withdrawals give through `getExpectedWithdrawals_index`.
+No range premise on the index is needed: the checked addition of the step succeeds only below 2^64.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `withdrawalBatch` | none → new definition | The payload's withdrawals before Gloas; from Gloas the recorded withdrawals after a parent with its payload, else empty |
+| `processWithdrawals_batch` | none → a successful step returns the state after a parent without a payload, with an empty batch, or applies the expected withdrawals, which are the batch | Proved from `processWithdrawals_of_parentEmpty`, `processWithdrawals_recorded` and `processWithdrawals_expected` |
+| `processWithdrawals_nextWithdrawalIndex` | none → from Capella, a successful step moves `next_withdrawal_index` by the size of its batch, on `Nat` | Proved through `applyExpectedWithdrawals_nextWithdrawalIndex` and `getExpectedWithdrawals_index`; scratch kernel checks outside the tree, with values from pyspec at the pin, refute a fixed step, a step on an empty parent, a count without or with twice the builder withdrawals, and an off-by-one at the last index |
+| `processWithdrawals_nextWithdrawalIndex_of_parentEmpty` | none → from Gloas, after a parent without a payload, the index stays | Proved |
+| `updateNextWithdrawalIndex_toNat`, `applyExpectedWithdrawals_nextWithdrawalIndex` | none → with indices that count up by one from the index, the update and the whole application add the number of withdrawals; the withdrawals, the record of the payload, the queues and both sweeps leave the index in place | Proved by unfolding each step |
+| `processWithdrawals_batch_index`, `processWithdrawals_batch_index_mem` | none → the batch counts up by one from the old index, so each index lies at or past the old index and below the new one | Proved |
+| `ConsecutiveFrom.index_lt`, `ConsecutiveFrom.sorted`, `ConsecutiveFrom.nodup`, `getExpectedWithdrawals_sorted` | none → within a batch, indices rise strictly in order, so none repeats | Proved from `ConsecutiveFrom`, and for the expected withdrawals from `getExpectedWithdrawals_index` |
+| `ConsecutiveFrom.index_lt_of_le`, `processWithdrawals_batch_index_lt` | none → each index of a step's batch is below each index that a later state expects, when that state's index is at or past the one the step leaves | Proved |
+
+No finding. The step and the Lean agree on each fork from Capella to PQ, including the Gloas return on an empty parent and the builder withdrawals.
+Across a whole run, uniqueness also needs every other step to keep `next_withdrawal_index` from falling: the slot advance and the rest of the block around the withdrawal step.
+`processWithdrawals_batch_index_lt` takes that as its named premise `le`, and proves no frame; the frames are separate leaves (pq-orbit-swarm tasks 305 and 306).
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
