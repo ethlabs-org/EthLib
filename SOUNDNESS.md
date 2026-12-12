@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1444 | 48 |
-| altair | 1460 | 48 |
-| bellatrix | 1469 | 48 |
-| shapella | 1479 | 48 |
-| dencun | 1493 | 48 |
-| pectra | 1518 | 48 |
-| fusaka | 1525 | 48 |
-| glamsterdam | 1642 | 51 |
-| hegota | 1631 | 51 |
+| phase0 | 1467 | 70 |
+| altair | 1485 | 71 |
+| bellatrix | 1494 | 71 |
+| shapella | 1504 | 71 |
+| dencun | 1518 | 71 |
+| pectra | 1543 | 71 |
+| fusaka | 1550 | 71 |
+| glamsterdam | 1668 | 76 |
+| hegota | 1658 | 75 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -649,7 +649,10 @@ The model also has `sgn0` of §4.1 for `m = 2` on pairs of `ZMod p`.
 The library's `sgn0` equals it through the map to `ZMod p` (`sgn0_eq_spec`).
 `Affine.simpleSwu_eq_map_rfc` states the map with that `sgn0` and with the constants of §8.8.2 written as the RFC writes them, `A' = 240 * I`, `B' = 1012 * (1 + I)` and `Z = -(2 + I)`.
 `simpleSwu_eq_map_rfc` (same file) states the same of the specification's map of Appendix F.2, read in affine coordinates, through `simpleSwu_eq_affine`.
-The field of both statements is still the library's `Fp2`, with `I` its element `(0, 1)`, whose square is `-1` by `Fp2.i_sq`; no theorem maps `Fp2` onto a field built in Mathlib.
+The field of both statements is still the library's `Fp2`, with `I` its element `(0, 1)`, whose square is `-1` by `Fp2.i_sq`.
+`Fp2.equivAdjoinRoot` and `Fp2.equivGaloisField` (`Proofs/Bls/Fp2GaloisField.lean`) show that `Fp2` is isomorphic, as a ring, to `AdjoinRoot (X^2 + 1)` over `ZMod p` and to Mathlib's `GaloisField p 2`.
+`Fp2.irreducible_X_sq_add_one` proves that `X^2 + 1` is irreducible, since `p` is 3 modulo 4; the first map sends `I` to the root, by `Fp2.equivAdjoinRoot_i`.
+The library's SWU and isogeny comparison theorems remain over `Fp2`.
 The model itself is the map of §6.6.2, not the straight-line form of Appendix F.2.
 `Rfc9380Iso.isoMap` (`Proofs/Models/Rfc9380Iso.lean`) is the 3-isogeny of Appendix E.3 over any field with an element `I`, with the 13 constants as the RFC prints them.
 The module imports nothing from the implementation.
@@ -1086,10 +1089,14 @@ The inputs of small order are then the 32-byte strings whose low 255 bits, read 
 With bit 255 clear or set, that makes 14 strings.
 For each of `1` and the two u-coordinates of order 8, `u ^ 3 + 486662 u ^ 2 + u` is a square modulo `p`, so a point of the curve has it.
 `Z` becomes `0` after two doublings of the ladder for `1`, of order 4, and after three for each value of order 8.
-No theorem in the tree checks these values, so the theorem applies to them only through a caller's proof that `8 • P = 0`.
+`eight_smul_eq_zero_iff_uCoord_mem` (`Proofs/X25519/Torsion.lean`) proves that a point of the curve has order dividing 8 exactly when its u-coordinate is `0`, `1`, `orderEightU₁` or `orderEightU₂`, the two of order 8.
+`addOrderOf_eq_eight_of_uCoord_mem` proves that a point at either of those two has order exactly 8.
+The point at infinity reads as the u-coordinate `0`, as the point `(0, 0)` does.
 The same notes count `8 ℓ` points on the curve and 4 times a prime on its quadratic twist.
-With `A = 486662`, `p - 1` lies on the twist, since `A - 2 = 486660` is not a square modulo `p`; no theorem shows either.
-So the theorem on the curve cannot apply to `p - 1`; its form on a twist below can, given a proof that `8 • Q = 0`.
+With `A = 486662`, `p - 1` lies on the twist, since `A - 2 = 486660` is not a square modulo `p`.
+`not_isSquare_curveRhs_neg_one` proves that `u^3 + A u^2 + u` is not a square at `u = -1`, that is `p - 1`.
+`uCoord_ne_neg_one` proves that no point of the curve has the u-coordinate `-1`, and `exists_twistUCoord_eq_neg_one` that a point of the twist has it.
+So the theorem on the curve cannot apply to `-1`, and its form on a twist below does.
 
 X25519 accepts a u-coordinate on the quadratic twist of the curve, and the theorems below cover it.
 `twist` (`Proofs/MontgomeryCurve.lean`) is the curve `B v^2 = u^3 + A u^2 + u`, as a Weierstrass curve in `x = B u` and `y = B^2 v`.
@@ -1106,7 +1113,10 @@ The quadratic twist of Curve25519 is the case `B = 2` (`curve25519Twist`, `Proof
 X25519 returns the encoded u-coordinate of `[k] P`, for the clamped scalar `k` and a point `P` of the curve or of the twist whose u-coordinate is the decoded input.
 The point is on the curve when `u^3 + A u^2 + u` is a square at the decoded input `u`, and on the twist when it is not; the theorem does not compute the point.
 `x25519_eq_encodeUCoordinate_zero_of_eight_smul_eq_zero_twist` (`Proofs/X25519/SmallOrder.lean`) gives the all-zero output for a point of such a curve whose order divides 8, for every key and each `B` other than `0`.
-No theorem shows that `p - 1` is the u-coordinate of such a point of the twist, so that theorem applies to it only through a caller's proof that `8 • Q = 0`.
+`eight_smul_eq_zero_iff_twistUCoord_mem` (`Proofs/X25519/Torsion.lean`) proves that a point of the quadratic twist has order dividing 8 exactly when its u-coordinate is `0` or `-1`.
+`four_smul_eq_zero_of_eight_smul_eq_zero_twist` proves that such a point has order dividing 4, so the twist has no point of order 8.
+`x25519_eq_encodeUCoordinate_zero_of_mem` joins the forms on the curve and on the twist: X25519 returns 32 zero bytes for every key on every input that decodes to `0`, `1`, `-1`, `orderEightU₁` or `orderEightU₂`.
+The decoding masks bit 255 and reduces modulo `p`, so this covers the 14 inputs of small order above.
 No theorem counts the points of the curve or of the twist.
 No theorem shows that an all-zero output comes only from an input of small order.
 No theorem assumes or bounds the hardness of the Diffie-Hellman problem on the curve.
@@ -1499,12 +1509,28 @@ By §5, the initiator sends with the first and the responder with the second.
 `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` compose these with the chaining-key theorems above.
 After message 3, each peer's transport succeeds, and its keys are the HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
 In them the remote ephemeral key `re` is the first 32 bytes of message 2 for the initiator, and of message 1 for the responder.
-The remote static key `rs` is the one that the final state stores, and no theorem ties it to the ciphertext that carried it.
+The remote static key `rs` is the one that the final state stores.
 For two honest peers, `handshake_complete` gives it as the other peer's static public key.
+`remoteStatic_writeMessage_readMessage` and `remoteStatic_readMessage_writeMessage_readMessage` (`Networking/Proofs/Noise/Handshake.lean`) tie it to the ciphertext that carried it.
+They hold from any prologue, after these local calls succeed: the initiator's write and read, or the responder's read, write and read.
+For the initiator, `rs` is the ChaCha20-Poly1305 decryption of bytes 32 to 80 of message 2, under the cipher key of `ee` at nonce 0.
+For the responder, `rs` is the decryption of the first 48 bytes of message 3, under the cipher key of `es` at nonce 1.
+Nonce 0 of that key encrypted the payload of message 2.
+The associated data is the handshake hash, which `MixHash` of §5.2 builds from the protocol name, the prologue and the parts of the messages before the token.
+For the initiator, those parts are the first 32 bytes of message 1, the rest of message 1, and the first 32 bytes of message 2.
+For the responder, they are the two parts of message 1, then bytes 0 to 32, 32 to 80 and the rest of message 2.
 Each theorem takes the other peer's messages as any bytes that reading accepts, so its key equation holds whoever sent them.
 It states the keys, not their secrecy.
-No theorem lifts these keys to `libp2p_complete`.
-Only the libp2p read verifies an identity, and completion checks that the stored remote has the remote static key of the handshake.
+`libp2p_transport_initiator` and `libp2p_transport_responder` (`Networking/Proofs/Noise/Libp2pHandshake.lean`) lift these keys to the libp2p suite, with no premise on the other peer.
+They hold from the empty prologue, after these local calls succeed: the initiator's write, read and write, or the responder's read, write and read.
+Each takes the other peer's messages as any bytes that the reads accept.
+Then `complete` returns the remote that the read of message 2 or 3 stored, with the transport ciphers above.
+The `rs` in those ciphers is the static key of that remote, which is the decryption above.
+The public key encoded from the returned identity key decodes back to it.
+The returned signature verifies under it over the `noise-libp2p-static-key:` prefix followed by the decrypted static key.
+No theorem here states a signing event or the identity of the peer that sent the messages.
+These are functional statements: they say nothing of secrecy, and nothing of the unforgeability of ChaCha20-Poly1305.
+Only the libp2p read verifies the supplied signature, and completion checks that the stored remote has the remote static key of the handshake.
 The raw transport split of an XX state checks neither.
 The Python tests compare the raw XX handshake with a published test vector.
 No published vector covers the libp2p payload, so its tests check the keys and signatures with independent code.
@@ -2855,7 +2881,15 @@ Either both signatures are valid or neither is, so the call does not require a l
 The witness signs the hash 0 with the private key 1 and the nonce 1.
 So the public key and the point `R = k G` are both the base point.
 
-No theorem checks the module against the EIP-7951 pseudocode line by line.
+`EthLib/Cryptography/Proofs/Models/Eip7951.lean` models the Specification of EIP-7951 with Mathlib's elliptic curve over `ZMod p`, and imports nothing from the code.
+Its constants are copied from the text of [EIP-7951](https://github.com/ethereum/EIPs/blob/b55cdb0ee78a696327cf76d1c5cf8088d73499ca/EIPS/eip-7951.md#specification), and its steps follow the EIP's checks and verification algorithm.
+The model takes the primality of `p` as a hypothesis; the link supplies it with `Fp.modulus_prime`.
+`modulus_eq_spec`, `order_eq_spec`, `curve_eq_spec`, `generator_eq_spec` and `gasCost_eq_spec` (`Execution/Proofs/Evm/Precompiles/P256Verify/Eip7951.lean`) prove that the code uses the model's `p`, `n`, curve, base point and gas cost.
+`price_eq_spec` proves that, on every fork where `0x100` is active, the precompile price table returns 6900 for every input.
+`run_eq_spec` proves that, on those forks, a call to `0x100` runs the precompile that the theorems below compare with the model.
+`verify_eq_isValid` proves that, on 160 bytes, the model returns the word 1 exactly when the signature check of the code passes, and the empty output otherwise.
+`p256Verify_eq_ok_iff_spec` proves that the call succeeds exactly when the model does, with the model's output.
+`p256Verify_eq_error_iff_spec` proves that the call fails exactly when the model does, with the error for too little gas.
 The Python test `bindings/python/tests/precompile/test_p256verify.py` runs it on the 781 test vectors of EIP-7951, 778 of which come from Wycheproof.
 
 ### EIP-2537 precompiles
@@ -4266,6 +4300,22 @@ From eth/69 on, the reader does not check the type of a receipt against the fork
 
 The caller gives the receipts root, the fork of the block and the eth version, and the check trusts them.
 
+`receiveReceiptsPart_of_stateTransitionWith` (`Execution/Proofs/Network/ReceiptBinding.lean`) takes that root from a block that passes its transition, with no observer.
+From eth/69, the wire forms of the receipts that the block executes complete against the root of its header.
+Before eth/70 they arrive whole; from eth/70 the last part, with the flag clear, continues what the node holds.
+`receiveReceiptsPart_binding_of_stateTransitionWith` states the converse: a list that completes is those wire forms and reads as those receipts, or a search over the bytes finds a Keccak-256 collision.
+It asks that each type the list reads be below `0xc0`, as `receiptsRoot_binding` does.
+The reader from eth/69 takes any byte as a type, so a list with a larger type is outside that statement.
+`receiveReceiptsPart_bytes_of_stateTransitionWith` covers every completed list, at every version and type.
+The list reads as receipts whose bytes are those of the block's receipts, or a search finds a Keccak-256 collision.
+Only reading those bytes back as the same receipts needs the bound on the types.
+The first two statements do not cover eth/68.
+`receiveHeldParts_receiveReceiptsPart_iff_of_stateTransitionWith` takes, from eth/70, those wire forms in parts cut short, each asked from the index after the held receipts, then a last part with the flag clear.
+It states that they complete exactly when there is no part before the last, or the list held before the last part passes.
+That list passes when it has fewer receipts than gas limits and passes the checks of EIP-7975.
+The statement takes the sizes and the gas limits as inputs, and does not tie them to the block.
+With no part before the last, the held list passes without the count check, whatever its length.
+
 `servesReceipts` (`Execution/Network/Receipts.lean`) states the other side: the rule that a node follows when it answers GetReceipts.
 It reads the receipt lists that the node holds, by block hash, in the form that the version sends.
 Before eth/70, [Receipts (0x10)](https://github.com/ethereum/devp2p/blob/b0c213de97978053a0f62c3ea4d23c0a3d8784bc/caps/eth.md#receipts-0x10) asks that each list correspond to a requested block and hold its complete list of receipts.
@@ -4311,6 +4361,9 @@ So a peer can keep a list unfinished forever, and limiting that is up to the nod
 `receiveReceiptsPart_eq_complete_iff` states that a node completes a list exactly when the part continues the held receipts, the flag is clear and the held part followed by the new part matches the root.
 `receiveReceiptsPart_eq_held_iff` states when it keeps a list cut short.
 `receiveReceiptsPart_rest` states that, from eth/70, a held first part and the rest of a matching list, asked from the next index, complete that list.
+`receiveHeldParts` runs the receiver over parts cut short, each asked from the index after the held receipts.
+`receiveHeldParts_eq_some_iff` states that, from eth/70, the node keeps every part exactly when there is no part, or the last list it holds has fewer receipts than gas limits and passes the checks.
+With no part, the held receipts are not checked.
 `receiveReceiptsPart_held_of_servesReceipts` states that, from eth/70, a node keeps the receipts it held followed by a part that an honest server cuts short.
 Here an honest server answers by the rule on the lists, `servesReceipts`, with the flag set.
 The theorem assumes that the complete list of the block, read with the sizes of its encodings, passes the checks of EIP-7975.
@@ -6247,9 +6300,28 @@ The first bound is not only a limit of the proof: two branches that split earlie
 The theorem also asks that `MIN_SEED_LOOKAHEAD` be at most `MAX_SEED_LOOKAHEAD`, as in the mainnet and minimal presets, so that the activity of that epoch is fixed in the common state.
 `RunKept.attestationChecks` (same file) states this transfer for any attestation whose target is the epoch of its slot and that passes both checks after one of the runs.
 Each signer is active at the epoch of the slot in the common state, so it is in that registry and has one key in both states.
-No theorem derives the common state from a store for this pair of states: a caller supplies the two runs.
-`Store.ForwardReachableWith.relation_of_checkpointState` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) derives such a run from a store, from the state of a checkpoint to the state of a block above it, for any relation that slots and blocks keep.
-The theorem takes the states at one fork, so it says nothing of an aggregate whose vote and inclusion fall on two sides of an upgrade: an upgrade changes the fork versions that the domain reads.
+`Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor` (`Consensus/Proofs/OnChainAggregateStore.lean`) derives the two runs from one store built by the handlers, for any signature checks on the including block's run.
+Its conclusion is the committee check and the indexed check at one endpoint: the state after the slots, the slashings and a given list of earlier attestations of the including block.
+No premise ties that list to the block's body, so the result applies in particular at an actual inclusion, with the attestations before the aggregate in the block.
+It assumes that the store holds the voted block and the parent of the including block, and that the walks back from both meet at one block.
+That block's state is the common state, and the store gives the runs from it to the vote state and to the endpoint.
+It assumes that the store's state for the vote, `blockStateAtEpoch` as EthLib's gossip reads it, is the state that gossip read.
+Gossip reads each aggregate at its own store, which the theorem does not assume built by the handlers, and no theorem shows that two stores give the same state for one vote.
+The including block may be on another branch than the voted block, with another target root.
+It assumes that the target epoch is at most the epoch of the common state plus `MIN_SEED_LOOKAHEAD`.
+The bound is not only a limit of the proof: when the branches split more than `MIN_SEED_LOOKAHEAD` epochs before the target epoch, their committees for it can differ.
+It keeps the bound that each of the two states is before the mix that the seed of the target epoch reads is written again.
+It keeps the premise that `MIN_SEED_LOOKAHEAD ≤ MAX_SEED_LOOKAHEAD`.
+`Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target` (same file) discharges the epoch bound for a store built with the BLS checks under a forward clock.
+It assumes that the store's checkpoint-block check gives the target root for both the voted block and the parent of the including block, so the two blocks may still be on two branches that split after the target checkpoint.
+For the voted block, gossip made that check at its own store, so this premise is of the same kind as the one on the vote state.
+It fixes the BLS checks for the run of the including block, where the first theorem allows any signature checks.
+There the common state is the state of the target checkpoint: the target block's state, advanced to the start of the target epoch when it is earlier (`lookaheadState`).
+That state is at or after the target epoch, which gives the epoch bound, but neither mix-ring bound.
+It assumes that the including block is after the start of the target epoch, and it does not need the including block in the store.
+It reads the including block's side from `Store.ForwardReachableWith.target_run_of_parent` (`Consensus/Proofs/ForkChoice/JustifiedVotes.lean`), and the vote side from `Store.ForwardReachableWith.relation_of_checkpointPrefix` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`).
+The two store theorems keep the gossip, registry, preset and mix-ring premises of `onChainAggregate_checks_of_gossip_of_runKept`, and assume that the anchor block is not after the anchor state.
+`onChainAggregate_checks_of_gossip_of_runKept` and its two store forms take the states at one fork, so they say nothing of an aggregate whose vote and inclusion fall on two sides of an upgrade: an upgrade changes the fork versions that the domain reads.
 Nothing in gossip makes aggregates share one data; the proposer, not gossip, groups the aggregates by their data.
 Their committees differ, and no validator attests in two of them.
 A proposer that joins two aggregates of one committee breaks the condition that the committees differ, and the theorem then says nothing.
@@ -11468,20 +11540,35 @@ Mainnet and minimal have 32 and 8 slots an epoch.
 With fewer than six, the specification itself can overflow when it multiplies the balance of one slot by six.
 The step changes only the pending payments and the withdrawals of the builders, so it keeps the bounds on the amounts of a run of slots (`WithinBudget`).
 
-The builder payments of Gloas carry four hypotheses and one restriction.
+The payment theorems of Gloas take five hypotheses, and their chain starts at a state from Gloas on.
+Two are on the preset, one is the facts at the first state, and one bounds each registry at the last state.
 `chainSteps_paysQuorum` proves that along a chain through the last slot of an epoch, each payment of the previous epoch that reaches its quorum is paid exactly once.
 Paid means that the withdrawal of the payment joins the queue of the withdrawals of the builders.
 The last slot of the epoch queues the withdrawals of exactly those payments.
 A run of slots and blocks over the whole chain (`PaymentChain`) releases each of them, and releases no payment twice.
 The withdrawals of such a run are fixed by the states that each step computes.
 Its payments are fixed too, up to their order: a slot lists only payments that reach the quorum, and a block only the payment of its parent.
-`paymentChain_of_chainSteps` proves that every chain inside one fork is such a run, and `PaymentChain.nodup` gives "at most once" for any such run.
-The facts on the payments must hold at the first state, as `paymentFacts_upgradeToGloas` proves for the upgrade to Gloas.
-These theorems also take a positive payment quorum (`PaymentQuorumPositive`), at least two slots in an epoch, and at most 2^40 entries in each registry at the last state.
-`paymentQuorumPositive_presets` and `twoSlotsPerEpoch_presets` prove the first two for the mainnet and minimal presets.
+`paymentChain_of_chainSteps` proves that every chain that starts from Gloas on is such a run, including one across the upgrade to Heze.
+`PaymentChain.nodup` gives "at most once" for any such run, and takes only the run.
+The run itself takes a Gloas bound only at each step, on the fork of its state.
+So a run with no step may start before Gloas.
+`PaymentChain.paymentRun` turns a run whose first and last states are of one fork into a run of payment steps (`PaymentRun`) with the same lists, since inside one fork the upgrades after each slot change nothing.
+A slot releases its payments on the state it reaches, before the upgrades due at that slot.
+So the last slot of Gloas releases its payments on a Gloas state.
+`paymentOpen_of_processUpgrades` (`Consensus/Proofs/Transition/PaymentReleaseRun.lean`) shows that those upgrades open no payment, since the upgrade to Heze copies the slot, the pending payments and the latest block header, and of the latest bid it keeps the slot and the value.
+`processUpgrades_slot` (`Consensus/Proofs/Transition/ForkBoundary.lean`) shows that they keep the slot.
+`paymentChain_of_chainSteps` and `chainSteps_paysQuorum` take the same standing premises.
+The preset needs a positive payment quorum (`PaymentQuorumPositive`) and at least two slots in an epoch.
+The facts on the payments must hold at the first state.
+At the last state, the registry of validators must hold at most 2^40 entries, and so must that of builders, for each Gloas bound on its fork.
+`chainSteps_paysQuorum` also takes a slot that ends an epoch.
+The facts on the payments at the first state hold at the result of the upgrade to Gloas, by `paymentFacts_upgradeToGloas`.
+When the upgrades to Gloas and to Heze fall at one slot, `ForkedPaymentFacts.processUpgrades` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) gives the facts at the result of both.
+`paymentQuorumPositive_presets` and `twoSlotsPerEpoch_presets` prove the two premises on the preset for the mainnet and minimal presets.
 For the validators, 2^40 is `VALIDATOR_REGISTRY_LIMIT`.
 The registry of the builders has no limit in the specification, so for it the bound is an assumption, which matches `BUILDER_INDEX_FLAG`.
-`registries_le_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) bounds how both registries grow along such a chain.
+`registries_le_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) bounds how both registries grow along a chain whose first state is from Gloas on, also one across the upgrade to Heze.
+That upgrade keeps the validators, the number of builders and the latest block header (`DirectSafety.processUpgrades_validators_of_electra`, `Consensus/Proofs/Transition/DepartureQueue/Frames.lean`; `processUpgrades_builders_size`, `Consensus/Proofs/Transition/PaymentFactsRun.lean`; `latestBlockHeader_processUpgrades`, `Consensus/Proofs/Transition/RootLinks.lean`).
 The validators grow only in [`process_pending_deposits`](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/gloas/beacon-chain.md#modified-process_pending_deposits) at the end of an epoch, which applies at most `MAX_PENDING_DEPOSITS_PER_EPOCH` deposits.
 So they grow by at most that many for each epoch from the current epoch of the first state to that of the last (`advanceSlot_validators_size_le` for one slot, `Consensus/Proofs/Transition/Totality/EpochBounds.lean`, and `registries_le_of_chainSteps` for the chain).
 From Gloas a block adds no validator: it applies no deposit of the deposit contract and carries no deposit requests of its own; it applies those of the payload of its parent, which only queue (`processBlock_validators_size_le_of_gloas`, `Consensus/Proofs/Transition/Totality/RegistryLoadBlock.lean`).
@@ -11497,10 +11584,15 @@ The room is that the sizes of the two registries at the first state, plus those 
 On mainnet, from an empty registry of builders, the room for builders lasts `2^34` slots, about 6,500 years.
 Without that room, `registriesFit_of_chainSteps` does not apply, and the payment theorems keep `validatorsFit` and `buildersFit` as hypotheses.
 The upgrade to Gloas also adds builders, from the pending deposits with builder credentials.
-No theorem bounds the registries at that upgrade, so a chain that starts there still needs the room as a premise.
-The chain must stay inside one fork, from Gloas on, so a chain across the upgrade to Heze is not covered.
-A run of payment steps relates two states of one fork, and carrying open payments through that upgrade needs a run across forks.
-The five facts that the runs assume do hold through that upgrade, by `PaymentFacts.upgradeToHeze`.
+Each pending deposit of the Fulu state stays in the queue, tops up a builder, makes one builder or is dropped.
+So the builders and the queue after the upgrade number at most the pending deposits before it (`upgradeToGloas_builders_le`, `Consensus/Proofs/Transition/Upgrade.lean`).
+The Fulu queue holds at most `PENDING_DEPOSITS_LIMIT` deposits, `2^27` on mainnet.
+For a chain that starts at the result of the upgrade, `registriesFit_of_upgradeToGloas` takes a room of the builders that reads only the preset, the horizon and the slot of the latest block header, which the upgrade copies from the Fulu state.
+On mainnet that room lasts `2^34 - 2^21` slots after the slot of that header.
+The room of the validators stays a premise there: the upgrade keeps the Fulu registry, whose type allows up to `2^40` validators, so the upgrade guarantees no spare validator capacity.
+When the upgrades to Gloas and to Heze fall at one slot, the chain starts at a Heze state, so `registriesFit_of_upgradeToGloas` does not apply.
+No theorem yet derives the room of the builders of that state from the Fulu queue, so the caller supplies it to `registriesFit_of_chainSteps`.
+The five facts that the runs assume hold through the upgrade to Heze, by `PaymentFacts.upgradeToHeze`.
 The "at least once" half is stated for a chain split at the epoch step, which fixes the step that pays.
 The quorum is read on the state that the epoch transition reaches before its step of the payments.
 A bid whose payment a slashing cancels may still be paid by the late path of the bid, and then the run releases it once.
@@ -11509,7 +11601,7 @@ The same facts bound the builder index of each queued withdrawal.
 A step queues only the withdrawal of an open payment, which has a positive amount, so each queued withdrawal of the builders has one (`QueuedWithdrawalsFunded`, the fifth fact of `PaymentFacts`).
 The balance of its builder covers that amount, and an index past the registry has no balance.
 So the withdrawal names a builder of the registry (`PaymentFacts.builderWithdrawalsInside`).
-Unlike the runs of payment steps, the facts themselves cross forks: `ForkedPaymentFacts.chainStep` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) carries them across one step of a chain, with the upgrades to Gloas and to Heze.
+A run of payment steps (`PaymentRun`) stays inside one fork, but the facts themselves cross forks, as `PaymentChain` does: `ForkedPaymentFacts.chainStep` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) carries them across one step of a chain, with the upgrades to Gloas and to Heze.
 `Run.paymentFacts` gives them for the last state of a run from genesis, and `reachable_builderWithdrawalsInside` states the bound on the index there.
 These theorems take the same positive quorum and at least two slots in an epoch, and at most 2^40 entries in each registry of the last state.
 

@@ -30,12 +30,36 @@ theorem readBytes_eq_ofFn_data (b : ByteArray) (offset n : Nat) (h : offset + n 
       Vector.ofFn fun i => b.data[offset + i.val]'(by simp only [ByteArray.size] at h; omega) :=
   rfl
 
+/-- Byte `j` of a read of `n` bytes is the byte of the buffer at `offset + j`. -/
+theorem getElem_readBytes {b : ByteArray} {offset n j : Nat} (h : offset + n ≤ b.size)
+    (hj : j < n) : (readBytes b offset n h)[j] = b[offset + j] :=
+  Vector.getElem_ofFn ..
+
 /-- Reading the bytes of an object returns that object. -/
 @[simp] theorem readBytes_bytesOfVector {n : Nat} (v : Vector UInt8 n) (h) :
     readBytes (bytesOfVector v) 0 n h = v := by
   apply Vector.ext
   intro i hi
   simp [readBytes_eq_ofFn_data, bytesOfVector]
+
+/-- A read of a slice of a buffer is a read of the buffer, from the start of the slice on. -/
+theorem readBytes_extract (b : ByteArray) (i j o n : Nat) (h : o + n ≤ (b.extract i j).size)
+    (h' : i + o + n ≤ b.size) : readBytes (b.extract i j) o n h = readBytes b (i + o) n h' := by
+  ext k hk
+  simp only [readBytes, Vector.getElem_ofFn, ByteArray.getElem_extract]
+  congr 1
+  omega
+
+/-- The bytes of a read of a buffer are the slice of the buffer that it reads. -/
+theorem bytesOfVector_readBytes (b : ByteArray) (o n : Nat) (h : o + n ≤ b.size) :
+    bytesOfVector (readBytes b o n h) = b.extract o (o + n) := by
+  apply ByteArray.ext
+  apply Array.ext
+  · simp [bytesOfVector]
+    omega
+  · intro i h1 h2
+    simp [bytesOfVector, readBytes]
+    rfl
 
 /-- Two objects with the same bytes are the same object. -/
 theorem bytesOfVector_injective {n : Nat} :
@@ -96,6 +120,13 @@ theorem exactArray_eq_ok_iff {α ε : Type} {n : Nat} {a : Array α} {bad : Nat 
     · rintro rfl
       exact absurd v.size_toArray h
 
+/-- An array fails to read exactly when it has another length, with the error for that length. -/
+theorem exactArray_eq_error_iff {α ε : Type} {n : Nat} {a : Array α} {bad : Nat → ε} {e : ε} :
+    exactArray n a bad = .error e ↔ a.size ≠ n ∧ e = bad a.size := by
+  by_cases h : a.size = n
+  · simp [exactArray_of_size_eq bad h, h]
+  · simp [exactArray_of_size_ne bad h, h, eq_comm]
+
 /-- A vector read from an array has the elements of that array. -/
 theorem toArray_of_exactArray? {α : Type} {n : Nat} {a : Array α} {v : Vector α n}
     (h : exactArray? n a = some v) : v.toArray = a := by
@@ -147,26 +178,18 @@ theorem exactBytes_eq_ok_iff {ε : Type} {n : Nat} {b : ByteArray} {bad : Nat �
 
 /-- A buffer fails to read exactly when it has another length, with the error for that length. -/
 theorem exactBytes_eq_error_iff {ε : Type} {n : Nat} {b : ByteArray} {bad : Nat → ε} {e : ε} :
-    exactBytes n b bad = .error e ↔ b.size ≠ n ∧ e = bad b.size := by
-  by_cases h : b.size = n
-  · rw [exactBytes_of_size_eq bad h]
-    constructor
-    · intro made
-      cases made
-    · rintro ⟨other, -⟩
-      exact absurd h other
-  · rw [exactBytes_of_size_ne bad h]
-    constructor
-    · intro made
-      cases made
-      exact ⟨h, rfl⟩
-    · rintro ⟨-, rfl⟩
-      rfl
+    exactBytes n b bad = .error e ↔ b.size ≠ n ∧ e = bad b.size :=
+  exactArray_eq_error_iff
 
 /-- An object read from a buffer has the bytes of that buffer. -/
 theorem bytesOfVector_of_exactBytes? {n : Nat} {b : ByteArray} {v : Vector UInt8 n}
     (h : exactBytes? n b = some v) : bytesOfVector v = b := by
   rw [bytesOfVector, toArray_of_exactArray? h]
+
+/-- An object read from a buffer, with an error for a wrong length, has the bytes of that buffer. -/
+theorem bytesOfVector_of_exactBytes_eq_ok {ε : Type} {n : Nat} {b : ByteArray} {bad : Nat → ε}
+    {v : Vector UInt8 n} (h : exactBytes n b bad = .ok v) : bytesOfVector v = b := by
+  rw [bytesOfVector, exactBytes_eq_ok_iff.mp h]
 
 /-- A byte of an object is the byte at the same index of its bytes. -/
 theorem getElem_eq_get!_bytesOfVector {n : Nat} (v : Vector UInt8 n) (i : Nat) (h : i < n) :
@@ -328,6 +351,49 @@ theorem byteAtOrZero_xorByteArray (a b : ByteArray) (j : Nat) :
   by_cases hj : j < a.size
   · simp [hj, UInt8.xor_assoc]
   · simp [hj, byteAtOrZero_of_size_le (Nat.le_of_not_lt hj)]
+
+/-! ## Joins of pieces -/
+
+/-- A fold that appends pieces appends them after its start. -/
+theorem foldl_append_eq_append_foldl {α : Type} (f : α → ByteArray) (l : List α)
+    (acc : ByteArray) :
+    l.foldl (fun acc a => acc ++ f a) acc = acc ++ l.foldl (fun acc a => acc ++ f a) .empty := by
+  induction l generalizing acc with
+  | nil => simp [ByteArray.append_empty]
+  | cons a l ih =>
+    simp only [List.foldl_cons]
+    rw [ih (acc ++ _), ih (ByteArray.empty ++ _), ByteArray.empty_append, ByteArray.append_assoc]
+
+/-- Two lists of pieces of one positive size that join to the same bytes have the same pieces. -/
+theorem map_eq_of_foldl_append_eq {α : Type} {f : α → ByteArray} {n : Nat} (hn : 0 < n)
+    (size : ∀ a, (f a).size = n) {xs ys : List α}
+    (h : xs.foldl (fun acc a => acc ++ f a) .empty = ys.foldl (fun acc a => acc ++ f a) .empty) :
+    xs.map f = ys.map f := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons b ys =>
+      -- The empty list joins to no bytes, and any other list to at least `n`.
+      rw [List.foldl_cons, foldl_append_eq_append_foldl f ys, ByteArray.empty_append] at h
+      have := congrArg ByteArray.size h
+      simp only [List.foldl_nil, ByteArray.size_empty, ByteArray.size_append, size] at this
+      omega
+  | cons a xs ih =>
+    cases ys with
+    | nil =>
+      rw [List.foldl_cons, foldl_append_eq_append_foldl f xs, ByteArray.empty_append] at h
+      have := congrArg ByteArray.size h
+      simp only [List.foldl_nil, ByteArray.size_empty, ByteArray.size_append, size] at this
+      omega
+    | cons b ys =>
+      rw [List.foldl_cons, List.foldl_cons, foldl_append_eq_append_foldl f xs,
+        foldl_append_eq_append_foldl f ys, ByteArray.empty_append,
+        ByteArray.empty_append] at h
+      -- The first pieces have one size, so they are the first `n` bytes of both sides.
+      have hab := ByteArray.append_inj_left h ((size a).trans (size b).symm)
+      rw [hab, ByteArray.append_right_inj] at h
+      rw [List.map_cons, List.map_cons, hab, ih h]
 
 /-! ## Facts about byte arrays missing from Lean core -/
 

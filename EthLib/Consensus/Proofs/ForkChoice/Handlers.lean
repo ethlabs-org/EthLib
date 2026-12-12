@@ -166,6 +166,25 @@ theorem blockState_ok_iff {root : Root} {state : BeaconState preset fork} :
   cases store.blockStates[root]? <;>
     simp [throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
 
+/-- The state of a block at an epoch is its held state, advanced to the epoch start if earlier. -/
+theorem blockStateAtEpoch_eq_ok_iff {checks : SignatureChecks} {root : Root} {epoch : Epoch}
+    {state : BeaconState preset fork} :
+    store.blockStateAtEpoch config checks root epoch = .ok state ↔
+      ∃ base start, store.blockStates[root]? = some base ∧
+        computeStartSlotAtEpoch preset epoch = .ok start ∧
+        lookaheadState config checks base start = .ok state := by
+  unfold blockStateAtEpoch
+  cases held : store.blockStates[root]? with
+  | none =>
+    have missing : store.blockState root = .error (.unknownBlockState root) := by
+      simp [blockState, held, throw, throwThe, MonadExceptOf.throw]
+    simp [missing, bind, Except.bind]
+  | some base =>
+    rw [blockState_ok_iff.mpr held]
+    cases startOk : computeStartSlotAtEpoch preset epoch with
+    | error e => simp [bind, Except.bind, Except.mapError]
+    | ok start => simp [bind, Except.bind, Except.mapError, lookaheadState]
+
 /-- Replacing the checkpoints is the store with each one taken when its epoch is greater.
 
 Every other field of the store stays. -/
@@ -377,6 +396,18 @@ theorem onTickPerSlot_frame {timeMs : UInt64} {after : Store preset fork}
         exact ⟨rfl, rfl, CheckpointsAdvance.of_eq (by rfl) (by rfl), rfl, rfl, _, .inl rfl,
           .refl _, rfl⟩
 
+/-- With a current slot, the count is the slot less the current slot, or zero past it. -/
+theorem slotsUntil_of_ok {slot current : Slot}
+    (clock : store.getCurrentSlot config = .ok current) :
+    store.slotsUntil config slot = slot.toNat - current.toNat := by
+  simp [slotsUntil, clock]
+
+/-- With no current slot, the count is zero. -/
+theorem slotsUntil_of_error {slot : Slot} {error : ForkChoiceError}
+    (clock : store.getCurrentSlot config = .error error) :
+    store.slotsUntil config slot = 0 := by
+  simp [slotsUntil, clock]
+
 /-- The catch-up loop keeps every property of a store that each tick within a slot keeps. -/
 theorem tickToSlot_preserves {P : Store preset fork → Prop} {tickSlot : Slot}
     {start after : Store preset fork}
@@ -515,7 +546,7 @@ theorem tickToSlot_ne_tickNotAdvancing {tickSlot slot : Slot} (start : Store pre
                     computeSlotAtTimeMs_computeTimeAtSlotMs (slotDuration_pos current) t]
                   rfl
                 obtain ⟨-, nextValue⟩ := addChecked_ok_iff.mp n
-                simp only [slotsUntil, slot, current]
+                rw [slotsUntil_of_ok slot, slotsUntil_of_ok current]
                 have := UInt64.lt_iff_toNat_lt.mp lt
                 simp only [UInt64.toNat_one] at nextValue
                 omega
