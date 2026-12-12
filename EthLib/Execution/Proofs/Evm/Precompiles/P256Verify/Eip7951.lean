@@ -59,17 +59,11 @@ theorem generator_eq_spec : Point.toPoint Point.generator =
   rw [generator_eq]
   exact point_eq_toPoint (by rw [← generator_eq]; exact Point.isOnCurve_generator)
 
-/-- A natural multiple of a point is the multiple by its residue mod `n`. -/
-private theorem nsmul_eq_cast_smul (k : ℕ) (X : EthLib.Cryptography.Secp256r1.curve.Point) :
-    k • X = (k : ZMod Fn.modulus) • X := by
-  rw [smul_eq_val_nsmul, ZMod.val_natCast]
-  conv_lhs => rw [← Nat.mod_add_div k Fn.modulus]
-  rw [add_nsmul, mul_nsmul', nsmul_order, add_zero]
-
 /-- The scalar `h * s1` of EIP-7951, with `s1 = s^(-1) mod n`, is `h / s` mod `n`. -/
 private theorem scalar_eq (h s : ℕ) (X : EthLib.Cryptography.Secp256r1.curve.Point) :
     (h * ((s : ZMod Fn.modulus)⁻¹).val) • X = ((h : ZMod Fn.modulus) / s) • X := by
-  rw [nsmul_eq_cast_smul, Nat.cast_mul, ZMod.natCast_zmod_val, div_eq_mul_inv]
+  rw [← Nat.cast_smul_eq_nsmul (ZMod Fn.modulus), Nat.cast_mul, ZMod.natCast_zmod_val,
+    div_eq_mul_inv]
 
 open EthLib.Cryptography.Secp256r1.Point in
 /-- The last steps of EIP-7951 accept `R'` exactly when it is a point with `x ≡ r` mod `n`. -/
@@ -174,9 +168,13 @@ private theorem core (e r s qx qy : ℕ) :
   refine propext ⟨fun h => verify_eq_true_iff.mpr ⟨⟨hrs.1, hrs.2.1⟩, ⟨hrs.2.2.1, hrs.2.2.2⟩,
     by simp, onCurve.mpr eqn, h⟩, fun hv => (verify_eq_true_iff.mp hv).2.2.2.2⟩
 
-/-- On 160 bytes, the input check of the code accepts exactly what EIP-7951 accepts.
+/-- The model returns the word `1` exactly when the input check of the code passes.
 
-The model returns `1` as a 32-byte word when the check passes, and the empty output otherwise. -/
+It returns the empty output otherwise.
+
+It assumes that the input has 160 bytes.
+
+The model takes the primality of `p` from `Fp.modulus_prime`. -/
 theorem verify_eq_isValid (bytes : List UInt8) (h160 : bytes.length = 160) :
     Eip7951.verify Fp.modulus_prime bytes =
       if isValid bytes then Eip7951.valid else [] := by
@@ -211,6 +209,8 @@ private theorem output_eq_spec (data : ByteArray) :
 
 /-- The call succeeds exactly when the model does, with the model's output.
 
+It holds on every input, of any length.
+
 The model takes the primality of `p` from `Fp.modulus_prime`. -/
 theorem p256Verify_eq_ok_iff_spec (data : ByteArray) (gas : ℕ) (out : ByteArray) :
     p256Verify data gas = .ok out ↔
@@ -234,7 +234,11 @@ theorem p256Verify_eq_ok_iff_spec (data : ByteArray) (gas : ℕ) (out : ByteArra
     · intro h
       exact congrArg ByteArray.mk (Array.toList_inj.mp h)
 
-/-- The call fails exactly when the model does, below the gas of EIP-7951. -/
+/-- The call fails exactly when the model does, with the error for too little gas.
+
+It holds on every input, of any length.
+
+The model takes the primality of `p` from `Fp.modulus_prime`. -/
 theorem p256Verify_eq_error_iff_spec (data : ByteArray) (gas : ℕ) (e : P256VerifyError) :
     p256Verify data gas = .error e ↔
       Eip7951.call Fp.modulus_prime data.data.toList gas = none ∧
