@@ -77,6 +77,23 @@ def pinDueUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     (PinTerms.capAt ⟨fork, pulled⟩ i - balanceAt split i)
 
+/-- The largest effective balance of key `i` over a run's states, less `base`, truncated.
+
+The run's first state counts, so a run with no steps gives the first state's excess. -/
+def _root_.EthLib.Consensus.Run.peakAbove {x : ForkedBeaconState preset} (i base : ℕ) :
+    {y : ForkedBeaconState preset} → Run config checks x y → ℕ
+  | _, .nil => balanceAt x.state i - base
+  | y, .snoc pre _ => max (pre.peakAbove i base) (balanceAt y.state i - base)
+
+/-- The due keys' largest rise above the split balance on either branch, summed per key.
+
+The producer charges the due class through it; `pinDueUplift` bounds it from above. -/
+def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
+    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
+  ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
+    max (toPulled.peakAbove i (balanceAt split i)) (toCounted.peakAbove i (balanceAt split i))
+
 /-- The uplift charge of the two classes at the call's depth. -/
 def pinUpliftCharge (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   pinCohortCoeff (pinDepth pulled finalizedState) * pinUplift split pulled finalizedState +
