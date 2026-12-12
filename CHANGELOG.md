@@ -11,14 +11,16 @@ Not yet released.
 
 - In Lean, `Run.exists_prefix_or_sharedRoot_of_chainSteps` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Otherwise a state of the chain and a different state of the run share a slot and a hash tree root.
-  `Run.exists_prefix_of_chainSteps` (new, same file) assumes instead `ChainRootsDistinct` (new, same file), that no two states of those chains share a hash tree root.
-  For two sized states of one fork, a shared root is a SHA-256 collision; no theorem covers states of two forks.
-  `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) is FFG accountable safety along one chain that starts at a state `x` from Electra.
-  It takes a run from `x` to the last state of the chain and `ChainRootsDistinct` in place of a run to the state of each weight.
+  `Run.exists_prefix_of_chainSteps` (new, same file) gives the prefix alone, and assumes instead `ChainRootsDistinct` (new, same file), that no such pair exists.
+  For two sized states of one fork, a shared root is a SHA-256 collision (`SszType.hashTreeRoot_binding`).
+  No theorem covers unsized states or states of two forks.
+  `accountable_safety_slack_of_run` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) is FFG accountable safety along one chain that starts at a state `x` from Electra, unless such a pair exists.
+  It takes a run from `x` to the last state of the chain in place of a run to the state of each weight.
   It takes the churn, charge and rise bounds on each prefix of that run that ends at the state of a weight.
   It takes the other premises of `accountable_safety_slack_of_runs`.
+  `accountable_safety_slack_of_run_of_distinct` (new, same file) also takes `ChainRootsDistinct`, and concludes the bound alone.
   As for `accountable_safety_slack_of_runs`, under the ancestry of roots, checkpoints of one chain conflict only when block roots collide, though no theorem states it.
-  So the conclusion is weak, and the run from `x` to the last state and `ChainRootsDistinct` are the two parts of the run premise that stay assumed.
+  So the conclusion is weak, and the run from `x` to the last state stays assumed.
   `processSlot_stateRoots` (new, `Consensus/Proofs/Transition/StateTransition.lean`), `processJustificationAndFinalization_stateRoots` (new, `Consensus/Proofs/Transition/Invariants.lean`), `processBlock_stateRoots` (new, `Consensus/Proofs/Transition/TargetVotes.lean`) and `processUpgrades_stateRoots` (new, `Consensus/Proofs/Transition/TargetUpgrades.lean`) follow the buffer of state roots through each part of a step.
   `advanceSlotAcross_stateRoots`, `ChainStep.stateRoots_cases` and `Run.exists_last_slot` (new, `Consensus/Proofs/Transition/ChainRunStates.lean`) follow it and the slot through a step of a chain and a run.
   `applySignedBlock_spends_slot` (new, `Consensus/Proofs/Transition/PayloadInputs.lean`) states once that a block that applies is at the slot of the state and keeps it, and that it moves the latest block header from an earlier slot to that slot.
