@@ -15,7 +15,9 @@ The threshold pass (fork.md:218–232) then writes the weights of `Threshold.wei
 
 It turns `0x01` into `0x02`, stores the cap, and keeps bytes 3 to 31 of the credentials.
 
-Each statement assumes successful calls, and reads the validator and the balance at the index.
+Each statement assumes the calls it names succeed.
+
+Where a statement needs them, it reads the validator and the balance at the registration's index.
 -/
 
 @[expose] public section
@@ -139,22 +141,27 @@ theorem getUpgradeMaxEffectiveBalance_toNat_of_lt {pre : BeaconState preset .heg
 
 /-! ## One write of the threshold pass -/
 
-/-- Storing the cap writes it into compounding credentials and keeps any other validator. -/
+/-- Storing the cap writes it into compounding credentials and keeps any other validator.
+
+For compounding credentials, the store checked that the cap's increments fit two bytes. -/
 private theorem storeUpgradeMaxEffectiveBalance_eq' {u c : Validator} {m : Gwei}
     (ok : storeUpgradeMaxEffectiveBalance preset u m = .ok c) :
     c = (if hasCompoundingWithdrawalCredential u then setMaxEffectiveBalance preset u m else u) ∧
-      (hasCompoundingWithdrawalCredential u = true → preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) := by
+      (hasCompoundingWithdrawalCredential u = true → preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
+        (m / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 16) := by
   unfold storeUpgradeMaxEffectiveBalance at ok
   split at ok
   · rename_i compounding
     by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
     · simp [zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
-    repeat' first
-      | (split at ok)
-      | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok; done)
-    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    by_cases big : 2 ^ 16 ≤ (m / preset.EFFECTIVE_BALANCE_INCREMENT).toNat
+    · rw [UInt64.toNat_div] at big
+      simp [zero, big, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map] at ok
+    have small := Nat.lt_of_not_le big
+    rw [UInt64.toNat_div] at big
+    simp [zero, big, pure, Except.pure] at ok
     subst ok
-    exact ⟨by simp [compounding], fun _ => zero⟩
+    exact ⟨by simp [compounding], fun _ => ⟨zero, small⟩⟩
   · rename_i compounding
     simp only [pure, Except.pure, Except.ok.injEq] at ok
     subst ok
@@ -172,7 +179,8 @@ private theorem upgradeRegistrationStep_credentials_eq {targets : List Validator
         setMaxEffectiveBalance preset (upgradeCompoundingCredentials v) m
         else upgradeCompoundingCredentials v).withdrawalCredentials ∧
       (hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true →
-        preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) := by
+        preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
+          (m / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 16) := by
   unfold upgradeRegistrationStep at step
   -- Both branches write the stored credentials `c`; only the effective balance differs.
   have finish {m : Gwei} {c : Validator} {e : Gwei}
@@ -186,7 +194,8 @@ private theorem upgradeRegistrationStep_credentials_eq {targets : List Validator
           setMaxEffectiveBalance preset (upgradeCompoundingCredentials v) m
           else upgradeCompoundingCredentials v).withdrawalCredentials ∧
         (hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true →
-          preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) := by
+          preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
+            (m / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 16) := by
     obtain ⟨cEq, nonzero⟩ := storeUpgradeMaxEffectiveBalance_eq' cOk
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     refine ⟨m, { c with effectiveBalance := e }, mOk, by simp [BeaconState.putValidator], ?_,
@@ -350,12 +359,9 @@ private theorem withdrawalMaxEffectiveBalance_setMax' {u : Validator}
 
 /-- With execution credentials, the cap stored by the threshold pass reads back at PQ.
 
-It is the cap of `Threshold.cap`, with the preset's caps in order, aligned, and fitting two bytes.
--/
+It is the cap of `Threshold.cap`, with the preset's caps in order and aligned. -/
 theorem upgradeRegistrationStep_storedCap (ordered : MergeCapsOrdered preset)
     (aligned : MaxEffectiveBalancesAligned preset)
-    (fits :
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 16)
     {targets : List ValidatorIndex}
     {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration} {v : Validator}
     {balance : Gwei} (found : getValidator b r.validatorIndex = .ok v)
@@ -368,10 +374,11 @@ theorem upgradeRegistrationStep_storedCap (ordered : MergeCapsOrdered preset)
   obtain ⟨m, w, mOk, written, wEq, nonzero⟩ := upgradeRegistrationStep_credentials_eq found step
   have compounding := compounding_upgradeCompoundingCredentials execution
   simp only [compounding, ↓reduceIte] at wEq
+  -- The store checked that this cap's increments fit two bytes.
+  obtain ⟨nonzeroInc, fits⟩ := nonzero compounding
   have positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-    have := nonzero compounding
     have : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≠ 0 := fun h =>
-      this (UInt64.toNat_inj.mp (by simpa using h))
+      nonzeroInc (UInt64.toNat_inj.mp (by simpa using h))
     omega
   have cap := getUpgradeMaxEffectiveBalance_toNat found read mOk
   -- The Heze maximum is from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`.
@@ -394,7 +401,7 @@ theorem upgradeRegistrationStep_storedCap (ordered : MergeCapsOrdered preset)
   have high := getUpgradeMaxEffectiveBalance_le ordered mOk
   have stored := withdrawalMaxEffectiveBalance_setMax' compounding low high
     (getUpgradeMaxEffectiveBalance_cap mOk aligned)
-    (Nat.lt_of_le_of_lt (Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp high)) fits)
+    (by rw [← UInt64.toNat_div]; exact fits)
   -- The cap at PQ reads the credentials only.
   have same : withdrawalMaxEffectiveBalance preset .pq w =
       withdrawalMaxEffectiveBalance preset .pq
@@ -418,8 +425,6 @@ Inside the band the update keeps the old weight. -/
 theorem updatedEffectiveBalance_of_upgradeRegistrationStep
     (ordered : MergeCapsOrdered preset)
     (aligned : MaxEffectiveBalancesAligned preset)
-    (fits :
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 16)
     {targets : List ValidatorIndex}
     {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration} {v w : Validator}
     {balance e : Gwei} (found : getValidator b r.validatorIndex = .ok v)
@@ -433,7 +438,7 @@ theorem updatedEffectiveBalance_of_upgradeRegistrationStep
     e.toNat = Threshold.weight true preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       preset.MAX_EFFECTIVE_BALANCE_PQ.toNat (requestOf preset r v) balance.toNat 0 := by
   obtain ⟨w', found', -, stored⟩ :=
-    upgradeRegistrationStep_storedCap ordered aligned fits found read step execution
+    upgradeRegistrationStep_storedCap ordered aligned found read step execution
   rw [written, Option.some.injEq] at found'
   subst found'
   rcases updatedEffectiveBalance_split update with ⟨-, inside, -⟩ | ⟨rfl, -⟩
@@ -528,7 +533,9 @@ private theorem PositionsKept.step {targets : List ValidatorIndex}
 
 So no execution address changes.
 
-Every self-registered validator with `0x01` or `0x02` credentials leaves with `0x02` ones. -/
+Every processed self-registration with `0x01` or `0x02` credentials leaves `0x02` ones.
+
+The pass leaves out derived keys, and the upgrade leaves out late writes. -/
 theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) {i : Nat} {v : Validator}
     (found : pre.validators.data[i]? = some v) :
