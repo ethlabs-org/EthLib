@@ -37,11 +37,17 @@ open Base
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
 
-/-- Whether a builder deposit request credits its amount on a state.
+/-- Whether a builder deposit request passes the gates that decide its credit on a state.
 
 The credentials carry the builder prefix, and the preregistration check passes.
 
-Then the key is known, or the fork is PQ, or the signature of a new key is valid. -/
+Then the key is known, or the fork is PQ, or the signature of a new key is valid.
+
+It reads no arithmetic, so a request that passes can still fail.
+
+For example, a top-up of 1 to a known builder at balance `2^64 − 1` passes, and its add fails.
+
+Only a successful call actually credits the amount. -/
 def builderDepositAccepted (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (request : BuilderDepositRequest) : Bool :=
@@ -58,15 +64,23 @@ def builderDepositAccepted (config : Config) (checks : SignatureChecks)
         | .ok valid => valid
         | .error _ => false
 
-/-- The amount that a request credits on a state: its amount if accepted, else 0. -/
+/-- The nominal credit of a request on a state: its amount if accepted, else 0.
+
+A successful call actually credits it; a failing call credits nothing. -/
 def builderDepositCredit (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (request : BuilderDepositRequest) : Nat :=
   if builderDepositAccepted config checks state gloas request then request.amount.toNat else 0
 
-/-- The sum of the credits of a list of requests, each read on the state that the previous left.
+/-- The sum of the nominal credits of a list of requests, each read on the state the previous left.
 
-A failed request ends the sum, as it ends the fold. -/
+The sum adds each request's nominal credit before it checks whether the call fails.
+
+So a failing request's nominal credit counts, but the requests after it do not.
+
+For example, the top-up of 1 to a known builder at balance `2^64 − 1` gives 1 for that list alone.
+
+It is the amount actually credited only when the whole fold succeeds (`builderDeposits_foldlM`). -/
 def acceptedBuilderDepositAmount (config : Config) (checks : SignatureChecks)
     (gloas : .glamsterdam ≤ fork) :
     BeaconState preset fork → List BuilderDepositRequest → Nat

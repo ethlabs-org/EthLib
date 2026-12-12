@@ -370,7 +370,9 @@ The other steps of a run write the registrations only by cancelling one entry (`
 `MassConsolidation/BuilderInputs.lean` (namespace `MassConsolidation`) proves what the builder deposit requests of a payload add, at consensus-specs `pq-orbit-consolidations` d6491af02.
 Heze runs them in turn (heze/beacon-chain.md:528) with Gloas's `process_builder_deposit_request` (gloas/beacon-chain.md:2360–2386), and PQ modifies the rule (pq/beacon-chain.md:2661–2700).
 `builderDepositAccepted` classifies each request on the state that the requests before it left: the builder prefix, then the preregistration check, then a known key, the PQ fork, or before PQ a valid signature.
-The theorems hold at every fork from Gloas on, so at Heze and at PQ, and assume only that the calls succeed (`computed`).
+From Gloas on, the balance equation and fold theorem require only successful execution (`computed`), so they hold at Heze and at PQ.
+The rejection lemma also takes the rejection, and `builderDepositAccepted_of_pq` takes the two gates rather than success.
+`builderDepositCredit` and `acceptedBuilderDepositAmount` are nominal: a request can pass the gates and still fail, such as a top-up of 1 to a builder at balance `2^64 − 1`, and the sum then counts that request's credit but not the requests after it.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
