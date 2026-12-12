@@ -608,8 +608,7 @@ theorem registrationRequest_refused_of_queued {electra : .pectra ≤ fork}
 
 The refusal lasts while that entry stays. -/
 theorem consolidation_refused_of_registered {pqRequest : ValidatorPQRegistrationRequest}
-    {targetIndex other : ValidatorIndex} (checked : SourceChecked state pqRequest targetIndex other)
-    (away : targetIndex ≠ other)
+    {targetIndex other : ValidatorIndex} (away : targetIndex ≠ other)
     (admitted : admits (state.validatorPqRegistrations heze).data
       (pendingTarget state heze targetIndex) targetIndex other pqRequest.pqData
       pqRequest.sweepThreshold = true)
@@ -617,7 +616,6 @@ theorem consolidation_refused_of_registered {pqRequest : ValidatorPQRegistration
     {source target : Validator} :
     ¬ConsolidationAccepted config (Ranked.admitted state heze pqRequest targetIndex other) electra
       request sourceIndex source targetIndex target := by
-  have _ := checked
   intro accepted
   have stored : (⟨targetIndex, other, pqRequest.pqData, pqRequest.sweepThreshold, state.slot⟩ :
       ValidatorPQRegistration) ∈
