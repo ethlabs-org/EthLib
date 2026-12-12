@@ -432,7 +432,13 @@ On the mainnet preset that count is 23 hashes before Deneb and 39 from Deneb, so
 With SHA-256 as the answer table, `executionWins_sha256_iff` shows that a win is two different headers whose branches `isValidMerkleBranch` accepts, from the roots of the headers to the body root.
 `executionWins_of_isValidLightClientHeader` gives such a win for two valid headers with one body root and different execution headers.
 It needs both slots from Capella, and from Deneb when the fork is Deneb or later, so that the execution root of each header is the root of its execution header.
-A header from Deneb to Fulu at a slot before Deneb climbs from the root of its header cut to the fields of Capella, and no theorem bounds that case.
+A header from Deneb to Fulu at a slot before Deneb climbs from the root of its header cut to the fields of Capella.
+`executionWins_of_isValidLightClientHeader_capella` gives a win of the experiment at Capella for two such valid headers, at slots from Capella, with one body root and different execution headers.
+The headers keep their fork, and the claim of the experiment, `capellaClaim`, holds their cuts.
+The cuts differ because the check accepts such a header only with both blob gas fields zero, and `eq_upgrade_toCapella` then rebuilds each header from its cut.
+`prEvent_executionWins_capellaClaim_le` bounds that win for an adversary of `q` queries that outputs two headers of their fork by `Q^2 / 2^256`, with `Q = q + 4 * n + 8` and `n` the count of a Capella header.
+On the mainnet preset the count of 23 above makes `Q = q + 100`; no theorem states that value.
+No theorem covers two headers of which only one is at a slot before Deneb: their leaves are the roots of two different header types.
 From Gloas the header carries a block hash instead: the parent block hash at a slot from Gloas, else the block hash of the execution payload.
 It climbs by a normalized branch to the body root.
 Its slot picks the generalized index: 2856 from Gloas, else 812 from Deneb, else 412 from Capella.
