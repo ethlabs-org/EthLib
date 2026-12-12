@@ -27,6 +27,8 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "A run from Heze keeps the queue facts" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the Deposits leaf: a successful upgrade keeps the order and every field of each pending deposit but its key, gives a deposit whose key a validator holds the first such validator's upgraded key with `XMSS_DEPOSIT_PREFIX`, and keeps any other deposit; a moved source's deposit takes the source's derived key, and with distinct owners and no SHAKE256 collision, applying the rewritten deposit on the upgraded state is a checked `increaseBalance` at the source, not the target; the partial-withdrawal and consolidation queues are copied. No statement covers later processing, the sweep or timing.
   All its statements are new; `PQ-FORK.md` "Pending deposits name the upgraded key, and applying one on the upgraded state credits the source" lists them.
+- In Lean, `MassConsolidation` gains the BuilderInputs leaf: a successful fold of builder deposit requests, at Heze or PQ, keeps the validator balances and pending deposits, and raises `builderBalanceSum` by exactly the amounts of the requests that `builderDepositAccepted` accepts on their own intermediate states.
+  All its statements are new; `PQ-FORK.md` "A fold of builder deposits credits exactly the accepted amounts" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
