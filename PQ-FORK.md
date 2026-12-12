@@ -1841,6 +1841,37 @@ These figures equal EthLib PR 77's landed `pin_allowance.md` in every row, depth
 **Steady rows confirm:** the threshold row at both depths and shares, with and without the trace, and the free-seat row at both depths and shares as stated and at 90% with the trace.
 So this computation does not show that no steady row confirms.
 
+### A pin riser's rise at a branch end stays within the end's kept rise
+
+**Status: proved for pq-orbit-swarm task 324 (the departed-key rise lemma); the `creditMax` change is accepted by the integrator; cross-family review pending.**
+With it, the extra rise weights read `6 · R`, not `6 · gain`.
+
+```text
+pinEndRise_le_keptRise                         (PinBranchDrift.lean; from PQ)
+  Σ i with pinUpcomingAt z windowEnd i ∧ i ∈ keys, (effectiveAt y i − balanceAt z i)
+    ≤ (pinEndGainLoss config z anc windowEnd).keptRise
+  hypotheses: those of effectiveRise_le_pq; the blocks up to z fit the slots so far;
+              windowEnd ≤ activityFixedEpoch start
+
+effectiveRise_le_pq_risers                     (EffectiveRise.lean; an addition)
+  effectiveRise_le_pq's bound over any risers active at P at some epoch in
+  [epoch(P) + 1, activityFixedEpoch R]; effectiveRise_le_pq is its instance, statement unchanged
+
+reserveGainLoss creditMax                      (QuorumReserve.lean)
+old: sup over the keys active at epoch + 1 of credit i
+new: sup over the risers of credit i          -- quorumReserve unchanged: its risers are those keys
+```
+
+- **The riser set covers a departed key.** A key that leaves a core it enters later in the window is pending at an earlier end, so it is not active in the next epoch, but `pinUpcomingAt` holds it. `pinUpcomingAt_active` gives the epoch: the later of the next epoch and its activation.
+- **The window hypothesis.** The fixed epoch is `epoch + MAX_SEED_LOOKAHEAD`, and the window ends at `epoch(fin) + d − 1`. So the producer needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, the ruled `1 + MAX_SEED_LOOKAHEAD ≥ 4` at depth 4. It is a lemma hypothesis, discharged by `decide` on mainnet and minimal, where the value is 4.
+- **Why `creditMax` reads the risers.** The proof charges a debited riser at its own credit. A pending riser can be debited inside the epoch, because the sweep pays balance above the maximum whatever the key's activity. So R has to take its largest credit over the same risers that its headroom and crossings already read.
+- **Cost (`review/pq-ring-fcr-p-allowance/credit_max.md`, from `pin_allowance.py credit-max`):**
+  - 0 on both free-seat rows (light orbit, and 34.8M ETH active) for every joiner priced. Each already holds an active 8,192 ETH key at orbit scale 1, and a pending key is in no previous orbit, so its credit is no larger.
+  - The threshold row with one 8,192 ETH key at E+1 moves: G goes from 19,994.036 to 19,995.801 ETH per end. The margin goes from +4,449,753.698 to +4,449,720.162 ETH at d4 / 80%, which is −33.536 ETH, and by −5.295 ETH at d2.
+  - No row changes status. Pending risers contribute only through the credit maximum here, at orbit scale 1.
+- **Still open:** that no branch event charges a key that is not yet active, which is needed to drop `depositCredit` from R. Until then R keeps it, as ruled.
+  The zero-credit route would let `creditMax` read only the active keys again. It is optional and comes later, together with dropping `depositCredit`.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.
