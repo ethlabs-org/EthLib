@@ -41,11 +41,11 @@ theorem participating_le_flagRewardBalance {state : BeaconState preset fork} (pq
 
 /-- The cached PQ epoch-end scenario puts a 13 ETH floor on the base reward total (r1022d).
 
-At the 2^57 Gwei registry budget the 27-weight target has the largest pre-division product. -/
+At the 2^57 Gwei registry budget the 26-weight target has the largest pre-division product. -/
 theorem flagNumerator_le_pqEpochEnd_mainnet {total increments weight participants : Nat}
-    (floor : 13 * 10 ^ 9 ≤ total) (cap : increments ≤ 8192) (priced : weight ≤ 27)
+    (floor : 13 * 10 ^ 9 ≤ total) (cap : increments ≤ 8192) (priced : weight ≤ 26)
     (budgeted : participants ≤ 2 ^ 57 / 10 ^ 9) :
-    increments * (64000000000 / total.sqrt) * weight * participants ≤ 17892589705217998848 := by
+    increments * (64000000000 / total.sqrt) * weight * participants ≤ 17229901197617332224 := by
   have root : Nat.sqrt (13 * 10 ^ 9) = 114017 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have rootLe := Nat.sqrt_le_sqrt floor
   rw [root] at rootLe
@@ -72,7 +72,7 @@ Each of the three flags satisfies the same bound on its base reward sum.
 Rounding individual rewards down cannot increase the sum. -/
 theorem scaledOrbitRoot_le_pqEpochEnd_mainnet {source target head scale : Nat}
     (hs : source ≤ 35217026560) (ht : target ≤ 35217026560) (hh : head ≤ 35217026560) :
-    scale * ((source * 15 + target * 27 + head * 14) / 64) ≤ scale * 30814898240 := by
+    scale * ((source * 15 + target * 26 + head * 15) / 64) ≤ scale * 30814898240 := by
   exact Nat.mul_le_mul_left scale (by omega)
 
 end EthLib.Consensus

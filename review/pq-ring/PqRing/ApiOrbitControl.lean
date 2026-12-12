@@ -13,12 +13,12 @@ private def state (c : UInt64) : BeaconState Preset.minimal .pq := { EnterCoreCo
 
 /-- The state stores an oversized candidate count.
 
-The 27-weight target penalty is 590058 Gwei before scaling.
+The 26-weight target penalty is 568204 Gwei before scaling.
 
 The scaled penalty fits UInt64, but its negative does not fit the signed response field. -/
 theorem singleton_orbit_range_error :
     ((attestationRewards Config.minimal (state (2 ^ 44)) []).toOption.map (·.map (·.target))) =
-      some [-(590058 * 2 ^ 44), 0, 0] ∧
+      some [-(568204 * 2 ^ 44), 0, 0] ∧
     attestationRewardsResponse Config.minimal (state (2 ^ 44)) 0 [] = .error rewardOutOfRange := by
   cbv
   exact ⟨rfl, trivial⟩

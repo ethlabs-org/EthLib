@@ -153,8 +153,8 @@ On a run it is a conjunct of `PqUpgradeDrawsEnd`, the run's open premise, so `Pq
 
 The fact itself follows from `Invariant` (`Transition/Invariants.lean`), whose `ordered` and `settled` fields give finalized ≤ previous justified ≤ current justified ≤ previous epoch.
 `Run.invariant` (`Transition/ChainRoots.lean`) carries `Invariant` from genesis and along runs, `ChainHolds` and `RunHolds` carry it, and `EpochElectra` already derives the same 64-bit bound from it.
-By the maintainers' ruling the premise stays open in this change, and [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) discharges it from `Invariant`.
-Supplying it inside `ChainHolds`, a module the maintainers own, is the integrator's call.
+By the maintainers' ruling the premise stays open in this change.
+[pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) proves the bound on reached states ([below](#the-finalized-epoch-stays-at-most-the-current-epoch-on-runs)), and [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) supplies it to the readers of the premise.
 
 ### Lemmas and edits
 
@@ -204,6 +204,40 @@ Use the historical read on each branch, even if a later endpoint no longer holds
 The [L8(ii) control](https://github.com/ethlabs-org/pq-orbit-swarm/issues/191) drops 640 members of 8,192 ETH each from the common next core.
 That omission costs 0 ETH on both branches together at depths 4 and 5, or 0% of the 4,920,000 ETH margin for a 12.3M ETH core at 80% participation.
 The law compares only the already fixed core; later updates, including branch-specific slashings, remain separate obligations of the pin.
+
+## The finalized epoch stays at most the current epoch on runs
+
+Before this, EthLib had the bound only inside proofs (`PinDrift.Internal.finalized_le_current` for the FCR pin setting, and inline derivations); now it holds for each state that a run reaches (`Run.finalized_le_currentEpoch`, [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233)).
+The proof needs no new run induction: the transition invariant already orders the finalized, previous justified and current justified epochs, and keeps the current justified epoch at most the previous epoch.
+`Run.invariant` carries that invariant along every step of a run, and the upgrade frame carries it through each upgrade, the upgrade to PQ included.
+
+| Declaration | Old → new | Proof |
+| --- | --- | --- |
+| `Invariant.finalized_le_currentEpoch` | none → the bound under the invariant | Finalized ≤ previous justified ≤ current justified ≤ previous epoch ≤ current epoch. |
+| `Invariant.finalizedSlot_lt` | none → finalized epoch × `SLOTS_PER_EPOCH` < 2^64 | The first slot of the current epoch is at most the slot, which is a `UInt64`. |
+| `Run.finalized_le_currentEpoch` | none → the bound at the end of a run whose first state holds the invariant | `Run.invariant`. |
+| `reachable_finalized_le_currentEpoch` | none → the bound at each state reached from genesis | `Genesis.invariant`. |
+| `UpgradesPass.invariant` | none → the upgrades of a slot keep the invariant | `upgradeNext_invariant` at each upgrade. |
+| `finalized_le_currentEpoch_of_upgradesPass` | none → both bounds at each state that an upgrade of a run's slot reads | The three lemmas above. |
+
+A run that starts from an arbitrary state needs the invariant there, as the other run invariants do.
+`UpgradesPass.invariant` inducts only over the upgrades of one slot.
+
+The last lemma reads the state that the upgrade to PQ reads with the quantifier of `PqUpgradesDrawEnd`, and its first conjunct is `PqFinalizedNotAhead` of that state.
+Readers that carry an invariant can use it: the chain readers through `ChainHolds.invariant`, and the slot-run readers `advanceSlotsAcross_exists_ok_of_run` and `processSlotsAcross_exists_ok_of_run` through `RunHolds.invariant`.
+`Invariant.finalizedSlot_lt` repeats only the arithmetic of `PqFinalizedNotAhead.finalizedSlot_lt`, which takes the weaker input.
+
+#### OPEN: readers that still take `PqFinalizedNotAhead` from their caller
+
+This change does not discharge the premise of [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210): `PqUpgradeDrawsEnd` still carries it, and no reader is rewired.
+These readers have neither `ChainHolds` nor `RunHolds`, so each still takes the bound from its caller:
+
+- `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`;
+- `upgradeNext_exists_ok`, through `PqUpgradeTotal`;
+- `PqUpgradeTotal.obligations`, `PqUpgradeObligations.of_run`, `upgradeToPq_exists_ok_of_run`, `upgradeToPq_exists_ok_of_run_draws` and `upgradeToPq_exists_ok_of_context`;
+- the standalone `PqUpgradesOk.of_draws`, whose slot prefixes have no starting invariant.
+
+Splitting the premise out of `PqUpgradeDrawsEnd` and deriving it at the due-upgrade context is [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308).
 
 ## Effective-balance hysteresis at every fork
 
@@ -275,7 +309,7 @@ new: the same expression, which reads the new proposerCredit and, from PQ, the P
   `coreJoining` is the core(E+1) balance less the core(E) balance, both read at the call's state, and `0` before PQ.
   Threshold: 6,143 core seats of 160 ETH with a banked `coreEntryBalance` of 8,192 ETH leave the reserve at 2,471 ETH without it.
   If an 8,192 ETH validator takes the free seat, the inequality needs 16,384 ETH; with `coreJoining` the reserve is 18,855 ETH.
-- **The flag credit.** From PQ the three flags weigh 15, 27 and 14, so 56 of 64, where Altair's weigh 54 (`participationFlagWeight`).
+- **The flag credit.** From PQ the three flags weigh 15, 26 and 15, so 56 of 64, where Altair's weigh 54 (`participationFlagWeight`).
   A flag pays `floor(b * w * P / (N * 64))`, and from PQ `N` is the balance of the previous attesting set (`flagRewardBalance`), which holds every participant.
   So `P / N` is at most one on a successful read, and the credit is `base i * scale * flagWeight / 64`.
   The old credit fell short: with 6,144 × 2,048 ETH, full participation and scale 1, the base reward is 1,167,360 Gwei, the flags pay 1,021,440 Gwei and the old credit was 984,960 Gwei.
@@ -592,20 +626,72 @@ The PQ headline takes `QuorumDriftWithin (e := e) horizon limit` as a premise, a
 Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.lean`), takes `fork < .pq`.
 [The reserve now reads the PQ cap, `coreJoining` and the orbit scale](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), and its mainnet values stay below the vote margin.
 A producer from PQ (the rest of leaf L11) still needs these:
-- a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
-- a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
-- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
-- a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+- a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`): **proved as `effectiveRise_le_pq` (leaf L11a)**, described below;
+- a per-validator orbit scale in `effectiveFall_le`: **proved as `effectiveFall_le_of_scales` (leaf L11b)**, described below;
+- PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`), now proved (leaf L11(c), [pq-orbit-swarm#302](https://github.com/ethlabs-org/pq-orbit-swarm/issues/302), `Proofs/Transition/ActiveKeptPq.lean`).
+  `activeKept_of_chainSteps` drops `beforePq`.
+  On a chain satisfying Heze-window eligibility at its start (automatic for a reached start), activity up to the start's fixed epoch is kept, or ended by an exit at `PQ_FORK_EPOCH`, and no validator becomes active there.
+  Exact activity fails across the upgrade, since it can lower an unregistered exit later than `PQ_FORK_EPOCH` to `PQ_FORK_EPOCH` (`upgradePqValidator_lowers_exit`).
+  `Run.registryLifecycle_of_genesis` keeps each assigned epoch, or lowers it to `PQ_FORK_EPOCH` only on a run that crosses the upgrade.
+  Both take the Heze-window `RegisteredValidatorsEligible` from `Run.registeredEligible` (`Run.activeKeptTo_of_genesis`).
+  Inside one fork, `activeKept_of_chainSteps_of_fork_eq` and `Run.registryLifecycle_of_fork_eq` need no fork guard; these are the forms the drift bound's single-fork runs can use, though `QuorumDriftBound.lean` still calls the pre-PQ lemmas.
 
-**The core-entry step is proved** (leaf L11d, [pq-orbit-swarm#303](https://github.com/ethlabs-org/pq-orbit-swarm/issues/303); cross-family review pending).
+**L11(d): the core-entry step is proved** ([pq-orbit-swarm#303](https://github.com/ethlabs-org/pq-orbit-swarm/issues/303)).
 `Run.coreTotal_le_coreJoining_add_rises` (`Consensus/Proofs/CoreEntryStep.lean`) takes the call's state `pulled` and a counting state of the next epoch, both reached by runs from one state of the call's epoch, which genesis reaches.
 It gives `total ≤ pulledTotal + coreJoining pulled + ∑ v ∈ coreSetAt pulled pq (E + 1), (balanceAt state v - balanceAt pulled v)`.
 Both states read the next core that the shared state holds (`Run.sharedNextCore_eq`).
 With effective balances within the PQ cap and `ATTESTING_SET_LIMIT · MAX_EFFECTIVE_BALANCE_PQ < 2^64`, the call's state reads the next core's total, which `coreJoining` reads.
-`coreJoining` is the net change of the two core totals at the call's state, and the reserve charges it as it is.
-So the step reads no entry budget (`updateCore_budget`, `admitEntrants_budget`) and no carry over a window.
-`sum_nextCore_le_upcoming` bounds the rises of the next core by the rises of the positions active in the next epoch, the sum that `effectiveRise_le` bounds.
+`coreJoining` is the positive net change of the two core totals at the call's prices, not the gross stake admitted: an entrant of 64 ETH in place of a 32 ETH member adds 32 ETH to it, not 64 ETH.
+The bound needs only that net change, so it reads no entry budget (`updateCore_budget`, `admitEntrants_budget`) and no carry over a window.
+The leak and the opening carry decide which core the update stores; the bound reads the core already stored at the call's state.
+`sum_nextCore_le_upcoming` bounds the rises of the next core by the rises of the positions active in the next epoch.
+That sum is the target of L11(a)'s PQ form, `effectiveRise_le_pq`, below, with every position in `keys`; `effectiveRise_le` itself still requires `R.fork < .pq`.
+This step proves neither the base-reward bridge nor the orbit-scale bridge that the L11(a) and L11(b) paragraphs below assign to L11(d); they remain with the producer's assembly ([pq-orbit-swarm#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)).
 The statements are new, and no earlier statement changes.
+
+**L11a: `effectiveRise_le_pq` bounds the rise at every fork from Altair.**
+It is `effectiveRise_le` without `early : R.fork < .pq`.
+`effectiveRise_le` keeps its statement, as the corollary with every position in `keys`, both factors 1 and Electra's cap.
+The new premises are `lookahead` and `delays`, read only from PQ.
+The premises `orbit` and `attesters` bound the factors on the successful reads of `getAttestingSet` at the call's state.
+The run from genesis gives every other fact.
+From PQ the statement changes in these places, and before PQ each reads as before:
+- The sum runs over `keys`.
+  On a successful read, `C ≤ scale i * K` for each key in the previous epoch's orbit, so L11d can pass `orbitScaleAt` and the cores.
+- The flag credit is `base i * max 1 (scale i) * 56 / 64`.
+  The factor is that of the epoch of the flags, the previous epoch, whose orbit `scaleOrbitDeltas` scales.
+  The weights are the fork's, and the credit has no `P / N` term: the flag denominator is the previous set's balance, which holds every participant.
+- The proposer credit reads `base i * max 1 (attesterScale i)`.
+  `attesterScale` bounds the factor of every orbit attester of the previous and current epochs, as `getAttesterBaseReward` scales it at the target epoch.
+- The base reward reads `getBaseRewardTotal`, the total that the epoch's rewards read: from PQ all active stake.
+  The reserve's base reads `getTotalActiveBalance`, the attesting set's total, so L11d needs a bridge, which is not proved here.
+  A larger total gives a smaller reward per increment (`getBaseRewardPerIncrement_le_of_le`).
+  The set's total is at most the active stake when its members are active, since `getTotalBalance` counts each index once, and the reserve's read must succeed.
+- The cap is the fork's own, `capMaxAt` (`MAX_EFFECTIVE_BALANCE_PQ` from PQ), as in the reserve.
+  A per-validator cap read at the call's state, `capBoundAt`, does not bound the rise.
+  A validator with execution credentials can switch to compounding on the other branch.
+  Its cap then reads 2,048 ETH against a bound of 32 ETH before the switch, and a pending top-up can lift it above 32 ETH.
+
+The mainnet per-validator flag credit per epoch, at 34,000,000 ETH of active stake, is below; the proposer credit and the other transfers of the gain come on top.
+The base reward per increment is then 347 Gwei.
+The orbit factor is a scenario input, not a consequence of the stake: 1,062,500 eligible 32 ETH validators less a full core of 6,144 leave `C = 1,056,356` candidates, and `K = 2,048` gives ⌈C / K⌉ = 516.
+The orbit column holds for a validator drawn into the orbit, not for a candidate's expected reward.
+
+| Effective balance | Core member (factor 1) | Orbit member (factor 516) |
+|---|---:|---:|
+| 2,048 ETH | 621,824 Gwei | 320,861,184 Gwei (0.32 ETH) |
+| 8,192 ETH | 2,487,296 Gwei | 1,283,444,736 Gwei (1.28 ETH) |
+
+The fall side has its per-validator orbit scale (leaf L11(b)).
+`effectiveFall_le_of_scales` (`Proofs/Transition/EffectiveFall.lean`) takes `scale : ValidatorIndex → ℕ` in place of one factor, and from PQ charges voter `i` the base penalty `base i * max 1 (scale i)`.
+Its orbit premise reads, for each member `i` of the previous epoch's orbit at the call's state, `C ≤ max 1 (scale i) * K`, with `C` the orbit's candidate count and `K` its size.
+It takes no other new premise.
+`effectiveFall_le` keeps its statement and is the constant case, `scale := fun _ => scale`.
+A caller may pass `⌈C / K⌉` for that orbit's members and 0 for everyone else, so a voter outside the orbit is charged its unscaled base penalty, not the orbit's factor.
+Leaf L11(d) owes the bridge to the reserve: `orbitScaleAt` is 1 for orbit members outside both cores, so it cannot be passed as `scale` directly.
+L11(d) passes `⌈C / K⌉` on the previous orbit's members and 0 (or 1) elsewhere.
+It must then show, on every core(E) voter `i` of a reached state, that the charged factor `max 1 (scale i)` equals `orbitScaleAt P.state i.toNat`, using the successful reads of the previous, current and next sets.
+The raw `scale i` does not equal it: off the orbit it is 0, where `orbitScaleAt` is 1.
 
 The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
 An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.
@@ -1232,7 +1318,7 @@ Two different BLS keys of the run could derive one XMSS key, so from PQ the regi
 
 **Ruling r1098: accepted.** fradamt chose option (a), the shared-prefix premise: "This is fine, we are accepting this at the upgrade."
 The narrowing of the six direct-safety theorems below is accepted, not pending, as the ring's design notes record (ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`).
-A stake-form companion, option (b), may follow in a separate lane; it would add a theorem, not change these.
+The stake-form companions, option (b), are in [the entry after this one](#stake-form-companions-for-branches-that-split-before-pq-r1171-b); they add theorems and change none of these.
 
 `accountable_safety`, `accountable_safety_third`, `accountable_safety_signed` and `accountable_safety_signed_third` take `upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x` in place of the bounds before PQ.
 They add the alternative `LegacyKeyCollision shared.legacyKeys`.
@@ -1268,6 +1354,122 @@ They are internal-grade, and no public theorem states a safety result under `key
 - `accountableKeys_subset_signedConflictKeys` and `signedConflict_of_accountable` stay public with `uncrossedA`, `uncrossedB` and `keys`.
   They conclude a set inclusion and a conflict of signed keys, not an accountability or safety statement about the runs.
   They are internal-grade, and `accountable_safety_signed` and `accountable_safety_signed_third` consume them.
+
+### Stake-form companions for branches that split before PQ (r1171 b)
+
+**Status: the cross-family review accepted the Lean, with changes to these docs.**
+The form departs from the sketch of r1171(b) in four points, and uses the combined bound that r1171(b) allows; these are marked **(form)** below.
+The integrator accepts this form for now, with the reading at mainnet scale stated below; restricting the reference to the positions of the core is a follow-up task.
+
+This entry adds theorems and changes no statement.
+The six theorems of the entry above keep their statements and their premise `upgraded`, and `Safety.lean` and `Signatures.lean` are unchanged.
+`DirectSafety/KeySplit.lean` gives each of them a companion that takes every other premise, drops `upgraded` and gains one alternative, `KeySplitStake`.
+No companion takes a new premise.
+
+**The predicate.**
+`KeySplitStake shared left right epoch` is the direct-safety bound with the validators matched by registry position:
+
+```text
+stake(refKeys x) <= 3 * (stake(evidenceKeys) + stake(keySplitKeys))
+                    + 2 * max(derivedPositionDrift epoch left, derivedPositionDrift epoch right)
+```
+
+The three stakes are effective balances at `x`, read by `effectiveWeight x.state`, where `AccountableOrHashEvidence` reads its stakes.
+A vote is read at its registry position, with the key that the registry holds there before the block of the vote (`Run.AcceptedAt`).
+`SlashableAt left right i first second` says that position `i` cast two votes whose data a slashing would punish, the first under the key `first` and the second under `second`.
+- `evidenceKeys` holds the reference keys whose position at `x` cast such votes under one key (`EvidenceAt`), or that a state of a tail holds slashed (`SlashedOnTail`).
+  `slashable_of_slashableAt` gives `Slashable left right key` from `SlashableAt left right i key key`, so the first case is the slashable evidence of the six theorems.
+  After an upgrade `evidenceKeys` is not a subset of `accountableKeys`: it holds the key of `x` at the position, and the votes were cast under the key that the upgrade wrote there.
+- **(form)** `SlashedOnTail` counts a position whose validator a state of a tail holds slashed.
+  It reads the slashed flag by position, where `accountableKeys` reads a slashing in a block of a tail that names the key.
+- `keySplitKeys` holds the reference keys whose position cast such votes under two different keys (`KeySplitAt`).
+- **(form)** The two sets are stated together, as r1171(b) allows.
+  The proof takes two conflicting quorums, finds the positions that both count and splits each on its two keys, so neither set reaches the threshold alone.
+
+**Why the validators are matched by position.**
+**(form)** The drift of the six theorems (`derivedDrift`) matches a validator of `x` to a validator of a later state by its key.
+The upgrade to PQ rewrites the keys, so after a tail upgrades that drift charges each rewritten reference key as lost and each new key as gained.
+The bound by key then holds for the drift alone and says nothing about the conflict.
+The upgrade keeps every registry position, so `derivedPositionDrift` matches by position, with the coefficients of `stateDrift`: twice the loss, once the gain and twice the boundary stake.
+A validator that stays an FFG voter with the same effective balance across the upgrade then costs no drift.
+A validator of `x` that is outside the core after the upgrade is charged as lost, so this drift is still an observed quantity, not a bound in closed form.
+**(form)** From PQ the FFG voters are the core only, so `positionLoss` charges each unslashed reference position of `x` outside the core of a tail at its full balance.
+So at mainnet scale the key-split alternative can be vacuous: the other terms of `KeySplitStake` reach the reference stake without it.
+Take a state `y` of a tail, from PQ and inside the drift window, with distinct keys.
+Let `R` be the unslashed reference stake at `x`, `C` the reference stake that the cores read at `y` can hold, and `S` the reference stake outside those cores that `y` holds slashed.
+`positionLoss` skips the slashed positions, so the drift is at least 4 · max(0, R − C − S), and those positions count 3 · S through `SlashedOnTail` instead.
+The upgrade core has at most `CORE_SIZE` = 6144 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so one core holds C ≤ 12,582,912 ETH, and the current and the previous core at a later state hold at most twice that.
+- With S = 0 the drift alone reaches `R` once R ≥ 4C/3: 16,777,216 ETH (2^24) for an upgrade inside the window, and 33,554,432 ETH (2^25) at a later state with two cores.
+- For any `S` the drift and the slashed positions together reach `R` once R ≥ 3C/2: 18,874,368 ETH for an upgrade inside the window, and 37,748,736 ETH with two cores.
+
+The key-split alternative carries content only below these sizes, as in the small-registry example below.
+The bound needs such a state `y` inside the window, and `KeySplitAt` alone does not give one.
+`KeySplitAt` and `Run.AcceptedAt` range over whole runs, while `derivedPositionDrift` stops one epoch past `epoch`, so a vote after an upgrade may lie past the window.
+A reference restricted to the positions that stay in the core, in the pattern of `stateDriftOn`, might remove this condition; it is not tried here, and it is a follow-up task.
+
+**The companions.**
+Each concludes the alternatives of its theorem, then the collision alternative, then `KeySplitStake`:
+
+| Theorem | Companion | Alternatives before the collision |
+| --- | --- | --- |
+| `accountable_safety` | `accountable_safety_or_keySplit` | `AccountableOrHashEvidence` |
+| `accountable_safety_third` | `accountable_safety_third_or_keySplit` | the one-third bound, `HashEvidence` |
+| `accountable_safety_signed` | `accountable_safety_signed_or_keySplit` | the signed bound, `HashEvidence`, `SigningEvidence` |
+| `accountable_safety_signed_third` | `accountable_safety_signed_third_or_keySplit` | the signed one-third bound, `HashEvidence`, `SigningEvidence` |
+| `accountable_safety_justified` | `accountable_safety_justified_or_keySplit` | `AccountableOrHashEvidence` |
+| `accountable_justified_unique` | `accountable_justified_unique_or_keySplit` | `j = k`, `AccountableOrHashEvidence` |
+
+**(form)** The collision alternative is `LegacyKeyCollision (shared.append left).legacyKeys ∨ LegacyKeyCollision (shared.append right).legacyKeys`, in place of `LegacyKeyCollision shared.legacyKeys`.
+When the branches split before PQ the upgrades lie in the tails, so `shared.legacyKeys` is empty.
+The keys of a state of a tail are then distinct only if no two keys collide at the upgrade of that tail, and `EnoughStake` and the quorum counts are stated by key.
+`LegacyKeyCollision shared.legacyKeys` implies both alternatives (`LegacyKeyCollision.mono`).
+
+Each companion is a case split on `upgraded`.
+Where it holds, the theorem itself gives the first alternatives.
+Where it fails, one of two new theorems gives `KeySplitStake`; they take no hypothesis on the forks, so the stake form holds at every fork:
+- `keySplitStake_of_conflict`: a finalized field of the left run conflicts with a justified or finalized field of the right run at its epoch or later.
+  It concludes `KeySplitStake … ∨ HashEvidence … ∨ LegacyKeyCollision (shared.append left).legacyKeys ∨ LegacyKeyCollision (shared.append right).legacyKeys`.
+- `keySplitStake_of_justified_ne`: two justified fields at one epoch are equal, or `KeySplitStake` holds, or one of the two collisions does.
+
+In the split case the one-third and the signed companions give the same `KeySplitStake`, with its drift and for the votes that the runs accepted.
+A form by position with no drift, or for signed votes, is not proved here.
+In the split case the `_third` and `_signed_third` companions keep the premises `stableA` and `stableB` of their theorems.
+`StableKeys x u` fails at any state `u` after an upgrade, since the upgrade rewrites every key.
+So these two give `KeySplitStake` only when the whole drift window lies before both upgrades, where no quorum vote is split.
+
+**What a key in `keySplitKeys` shows.**
+It is no evidence of a fault of the protocol, but of a key split that Heze allows.
+Heze authorizes a registration by the withdrawal address alone, so one index may hold the key `kA` on one branch and `kB` on the other.
+From `895561cf3` the upgrade applies only finalized registrations ([the entry above](#the-upgrade-applies-only-finalized-registrations)), so such a split needs each divergent registration to be finalized on its own branch before its upgrade.
+No attester slashing can carry two votes under two keys.
+**(form)** `KeySplitAt` holds in a second case too: one vote is cast before an upgrade, under the BLS key, and the other after it, under the XMSS key, on one branch or on two.
+The upgrade leaves that pair unslashable as well, and no premise of the theorems separates the two cases.
+
+**Controls.**
+`keySplitKeys_eq_empty_of_lt_pq` proves that `keySplitKeys` is empty when both runs end before PQ: a position of `x` keeps its key along a run that does not reach PQ.
+So before PQ the split term of `KeySplitStake` is zero; the positions slashed on a tail and the drift by position stay in the bound.
+The control covers only the case where `upgraded` holds vacuously, so it does not exercise the split branch.
+The two general theorems and the six companions depend on `propext`, `Classical.choice` and `Quot.sound` only.
+
+**Example, a small registry.**
+Take four validators of 32 ETH at `x`, in Heze, so the reference stake is 128 ETH.
+Validators 0, 1 and 2 register one XMSS key on branch A and another on branch B, and validator 3 registers the same key on both.
+Both branches upgrade, all four validators stay FFG voters with 32 ETH, and validators 0, 1 and 2 finalize conflicting checkpoints, each with 96 of 128 ETH.
+No two conflicting votes share a key, so `accountableKeys` is empty.
+No key of `x` has the request form of an XMSS key, so `derivedDrift` charges the four keys of `x` as lost and the four new keys as gained: at least 2 · 128 + 128 = 384 ETH.
+The bound by key then reads 128 ≤ 3 · 0 + 2 · 384 or weaker, and holds for the drift alone.
+By position the drift is 0, and `keySplitKeys` holds the keys of validators 0, 1 and 2, so `KeySplitStake` reads 128 ≤ 3 · (0 + 96) + 0.
+The validators that voted on both branches under two keys hold 96 ETH, more than a third of 128 ETH.
+The example holds only if both divergent registrations of each of validators 0, 1 and 2 survive finality: before its upgrade, each branch finalizes an epoch that starts at or after the slot of its registration.
+
+**Example, a finalized registration narrows the keys.**
+Take a minimal state with eight slots an epoch, and branches that split at slot 60, after the shared prefix finalized epoch 5, slot 40.
+Validator 3 registered the key `k` at slot 30, in the shared prefix.
+That registration is finalized on both branches, so both upgrades apply `k`, and validator 3 votes under one key on both: two conflicting votes of it are slashable evidence, not a key split.
+Validator 1 registers `kA` on branch A at slot 65 and `kB` on branch B at slot 66.
+On a branch that upgrades before it finalizes an epoch starting at or after its registration, the filter drops that registration, and validator 1 takes its derived key, which no one can sign with, so it casts no vote after that upgrade.
+Validator 1 can enter `keySplitKeys` through two registrations only if, before its own upgrade, branch A finalizes an epoch that starts at or after slot 65 and branch B one that starts at or after slot 66.
+This reads the filter against the definitions; it is not a kernel check.
 
 ### Checkpoint ancestry and fast confirmation end in the collision alternative
 
@@ -1572,8 +1774,9 @@ The proposer test uses the 72-byte validator and 36-byte builder PQ fields from 
 
 ## PQ flag rewards use the previous attesting set
 
-Spec `cf229747e` moves the two sync reward units to the source and target flags at PQ.
-Source, target and head weigh 15, 27 and 14 out of 64.
+Spec `cf229747e` moves the two sync reward units to the participation flags at PQ.
+Spec `2bd5af717` gives one unit to the source flag and one to the head flag, so the target flag keeps its Altair weight.
+Source, target and head weigh 15, 26 and 15 out of 64.
 The proposer still weighs 8, and sync rewards weigh 0.
 Earlier forks keep the Altair weights.
 The proposer inclusion denominator stays 448.
@@ -1613,8 +1816,51 @@ Ruling r1029 sets the direct-safety issuance readers' forms. Their bounds that c
   `56 * perInc * (P / INC)^2` plus the orbit uplift. With full participation, an unchanged
   attesting set and a full orbit, the left side is 56 parts, so the old 54 fails.
 - `passPenalties_le_pq` charges `participationFlagWeight fork 0 + participationFlagWeight fork 1`,
-  42 at PQ, for the source and target flags.
+  41 at PQ, for the source and target flags.
 - `syncCredit_le` requires `fork < .pq`: the PQ sync reward is zero and reads no slot count.
+
+### The flag weights are 15, 26 and 15 (`2bd5af717`)
+
+`participationFlagWeight` returns 15, 26 and 15 from PQ, where it returned 15, 27 and 14.
+The three weights still add up to 56, so each statement that reads only that sum keeps its form: the issuance bounds `pqEpochIssuance` and `pqSlackIssuance`, the flag rise `pqFlagRise_le`, and the 56 parts of the EpochReads and direct-safety readers above.
+The largest PQ weight is now 26, the largest weight of the earlier forks, and the source and target penalties weigh 41 in place of 42.
+
+Each premise or conclusion that named the weight 27 names 26.
+With `b = baseRewardCeiling cap`, the fit of the scaled flag deltas changes as follows.
+
+```text
+before:  b * 27 < 2^38 * 64
+after:   b * 26 < 2^38 * 64
+```
+
+The old premise implies the new one, so each theorem that takes it is stronger, and no caller loses a premise that it could give.
+The proof is `fork_weight_le` (`Totality/Rewards`), which bounds the weight of every flag at every fork by 26, where it gave 27; with the weights of `cf229747e` it fails, since `decide` finds the target weight 27.
+
+| Statement | Before | After |
+|---|---|---|
+| `processRewardsAndPenalties_total`, `_total_of_root` (premise `pqFit`) and `_total_of_room` (premise `deltaFit`) | `b * 27 < 2^38 * 64` | `b * 26 < 2^38 * 64` |
+| `PqEpochInputs.rewardsFit` (`Totality/EpochElectra`), `PqRunInputs.rewardsFit` (`Totality/RunStep`), `PqEpochOpen.rewardsFit` (`Totality/ChainHolds`) | first part `b * 27 < 2^38 * 64` | first part `b * 26 < 2^38 * 64` |
+| `orbitDeltaFit_mainnet` (`Totality/Rewards`), the mainnet instance at the 8,192 ETH cap | `16,579,846,144 * 27 = 447,655,845,888 < 2^44` | `16,579,846,144 * 26 = 431,075,999,744 < 2^44` |
+| `scaledRewardsFit_pqChainMainnet` (`Totality/ChainRun`), the instance of the 1,894-epoch wrapper | first part at 27 | first part at 26, from `orbitDeltaFit_mainnet` |
+| `flagNumerator_le_pqEpochEnd_mainnet` (`Totality/PqFlagBalance`) | `weight ≤ 27` gives at most 17,892,589,705,217,998,848 | `weight ≤ 26` gives at most 17,229,901,197,617,332,224 |
+| `scaledOrbitRoot_le_pqEpochEnd_mainnet` (`Totality/PqFlagBalance`) | `(source * 15 + target * 27 + head * 14) / 64` | `(source * 15 + target * 26 + head * 15) / 64` |
+
+The mainnet figures follow from the constants alone.
+The base reward bound at the 8,192 ETH cap is `8192 * (64 * 10^9 / 31622) = 8192 * 2,023,907 = 16,579,846,144` Gwei, and it holds no flag weight.
+Times 26 it is 431,075,999,744, which is 40.8 times below `2^38 * 64 = 2^44`, and a scaled flag delta before scaling is at most `431,075,999,744 / 64 = 6,735,562,496` Gwei.
+At the 13 ETH floor the rate is `64 * 10^9 / 114,017 = 561,319` Gwei per increment, and a budget of `2^57` Gwei holds 144,115,188 increments.
+So the largest checked numerator of a cached PQ epoch end is `8192 * 561,319 * 26 * 144,115,188 = 17,229,901,197,617,332,224`, which is below `2^64` by a factor of 1.07; `PqFlagNumeratorFits.of_mainnet_floor` keeps its statement.
+Where the rate and the participants read one total, as before PQ and in `RewardsFitRoot`, the numerator is at most `8192 * 26 * 64 * (379,625,062 + 2) = 5,174,854,504,415,232`, a factor of 3,564 below `2^64`; that figure already used the weight 26 and does not change.
+
+The per-scale root bound of `scaledOrbitRoot_le_pqEpochEnd_mainnet` stays 30,814,898,240 Gwei.
+Each flag's base sum is at most `E = 64 * (379,625,062 + 2) + 19,456 * 561,319 = 24,296,004,096 + 10,921,022,464 = 35,217,026,560`.
+The weighted sum is largest when all three sums are `E`, where it is `E * (15 + 26 + 15) / 64 = E * 7 / 8 = 30,814,898,240`, with no remainder since 8 divides `E`.
+The split of the 56 among the flags does not enter, so 15, 27 and 14 gave the same number.
+
+The four `rewards_and_penalties` known answers of `tests/consensus/pq` are regenerated from the Python specification at `0baaf2e94` (`tests/consensus/pq/README.md`).
+That commit adds only tests to `2bd5af717`, and both give the same bytes for the four cases.
+`orbit_flag_deltas_scaled_inactivity_not` and `orbit_inactivity_penalty_not_scaled_in_leak` hold a validator that misses its target, and they disagree under the weights 15, 27 and 14.
+The two cases with full participation agree under both: in their states the three floored shares add up to the same reward.
 
 ## The checkpoint read is lazy across the upgrade
 
@@ -1810,6 +2056,50 @@ Spec `5c920fa96` ranks the upgrade epoch's candidates once per set computation u
 The next epoch keeps the members of that core who remain candidates and draws its orbit from its own other candidates.
 A validator that first activates in the next epoch cannot enter that core by ranking alone.
 Spec `0067c1d0b` clarifies the displacement docstring and tests the upgrade rule with a larger entrant.
+
+### Fast confirmation takes phase0's honest support (pq-orbit c9f305954)
+
+`pq-orbit` [c9f305954](https://github.com/ethlabs-org/consensus-specs/commit/c9f3059545b856758a1883f6882e9af6e468870e) gives `compute_honest_ffg_support_for_current_target` the body of phase0, against the core balance, and removes `get_core_participants_till_now` and its equivocation discount.
+The body is the same at the `pq-orbit` head `21ca930a0`.
+`Store.computeHonestFfgSupportForCurrentTarget` follows at every fork, with no branch at PQ.
+The weight so far is `computeCommitteeWeightBetweenSlots` from the epoch start to `t - 1`, and the adversarial weight is `computeAdversarialWeight` of the same slots.
+At PQ both read the current core members of those committees and the equivocators among them, as the old body did.
+That holds when the pulled-up head state is at the store's current epoch.
+It is when the head's block is not after the current slot, as `onBlock` requires of each block it adds.
+Then the support and the two tests change their answers in two cases only:
+
+- A window of at least one slot whose core members hold less than `EFFECTIVE_BALANCE_INCREMENT` now weighs that increment, through the floor of `get_total_balance`, where the old weight was their stake.
+  When effective balances are whole increments, as each balance update writes them, that stake is 0, and the support falls by at most one increment (1 ETH on mainnet and minimal), so `3H - 2T` falls by at most 3 ETH.
+- At `current_slot = 0` the last slot `t - 1` now fails, where the old body read an empty window.
+
+An empty window, at the first slot of an epoch after slot 0, weighs 0 in both bodies.
+
+Both cases separate the two readings in pyspec, on the minimal and mainnet presets.
+The core is one validator of 8 ETH outside the committees of slot 0; no one has voted, and the target is not yet justified.
+At `pq-orbit` `21ca930a0` and at `5db56f3d9`, the parent of c9f305954:
+
+| Call | before c9f305954 | from c9f305954 |
+|---|---|---|
+| support at slot 1 | 6,000,000,000 | 5,250,000,000 |
+| `will_current_target_be_justified` at slot 1 | true | false |
+| support at slot 0 | 6,000,000,000 | fails (`t - 1` underflows) |
+
+At slot 1 the old weight is 0; the new weight is one increment, so `T - W` is 7 ETH, and three times the support, 15.75 ETH, is below twice the total, 16 ETH.
+
+```text
+TargetCountBounds (Proofs/ForkChoice/FastConfirmation/TargetCount.lean), the hypothesis on soFar:
+  old: (if .pq ≤ fork then soFar.toNat = stake (fun v => balanceAt state v.toNat)
+          (Store.ffgPastMembers state participants)
+        else ∃ last, subChecked slot 1 = .ok last ∧
+          computeCommitteeWeightBetweenSlots config head state epochStart last = .ok soFar)
+  new: ∃ last, subChecked slot 1 = .ok last ∧
+         computeCommitteeWeightBetweenSlots config head state epochStart last = .ok soFar
+```
+
+The reason: the rule now reads that weight at every fork, so the bound on the slots to come is stated for the weight the rule subtracts.
+Its conclusions still read `Store.ffgPastMembers`.
+The proof of `Execution.honestTargetVotes_of_byzantineStakeAtMost` takes the PQ case through the same path as before PQ, and the build checks it (r1156, r1164).
+`Execution.honestTargetVotes_of_byzantineStakeAtMost`, `quorum_of_count` and the readers of `willCurrentTargetBeJustified` keep their statements; their PQ instances now speak of the new support.
 
 ## Orbit redraw can charge the source's entire orbit stake
 
@@ -2442,10 +2732,10 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
   The pending consolidations move balances only (`decreaseBalance`, `increaseBalance`), so they keep the registry and its effective-balance sum at every fork (`processPendingConsolidations_validators`, private). The PQ arm of `processPendingConsolidations_effectiveSupply_eq`, `≤ sum + passMoved`, is weaker than the truth since the freeze left (297e4786); no bound on the sum after the consolidations is assumed.
   With zero signer slack, the supply room widens by the smaller orbit bound, `min (orbitIssuance count bound) (orbitIssuanceRoot preset scale budget)`: `supply_le_of_head` proves the count form and `supply_le_of_head_root` the root form (its fit from `head`'s sets and `OrbitScaleFit` and the summed effective balances), and the smaller is kept (r980).
   From r1045 `processEpoch_total_of_pq` reads the slack forms of both bounds instead (Signer slack, below).
-  **Fork flag weights (r1042, EpochElectra reviewed CLEAN at `3c28fde89`):** `PqEpochInputs.rewardsFit` reads weight 27, and `numerator` gives `PqFlagNumeratorFits` at the state after the scores.
-  The weight 27 is the largest PQ flag weight (the target flag), so the check covers the largest single flag reward.
+  **Fork flag weights (r1042, EpochElectra reviewed CLEAN at `3c28fde89`):** `PqEpochInputs.rewardsFit` reads weight 26, the largest PQ weight since `2bd5af717` (27 at that review), and `numerator` gives `PqFlagNumeratorFits` at the state after the scores.
+  The weight 26 is the largest PQ flag weight (the target flag), so the check covers the largest single flag reward.
   `PqRunInputs.epochInputs` carries the cached bound across justification and the inactivity updates because neither changes the flag or balance reads.
-  On mainnet `PqFlagNumeratorFits.of_mainnet_floor` bounds the numerator by 17,892,589,705,217,998,848 at a floor of 13 ETH, a budget of `2^57` Gwei and a cap of 8,192 ETH.
+  On mainnet `PqFlagNumeratorFits.of_mainnet_floor` bounds the numerator by 17,229,901,197,617,332,224 at a floor of 13 ETH, a budget of `2^57` Gwei and a cap of 8,192 ETH.
   With zero signer slack, the supply room of `processEpoch_total_of_pq` charged `pqEpochIssuance`, as `supply_le_of_head` does; r1045 replaces it with `pqSlackIssuance` (below), and before PQ the core keeps `epochIssuance`.
   **Signer slack (r1045, accepted in r1045a):** `processEpoch_total_of_pq` no longer takes `kept`, the bound of each flag's previous signers by the active total, which the run cannot supply (r1022a).
   It takes `ParticipatingWithin config state _ slack` instead: those signers outweigh the reward curve (`getBaseRewardTotal`) by at most `slack`, which the run caches at 19,456 ETH (r1025a).

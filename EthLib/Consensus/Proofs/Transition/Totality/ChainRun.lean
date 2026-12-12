@@ -875,10 +875,10 @@ theorem horizon_half_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : Ch
 
 /-- At a budget of `2^57` Gwei, up to 144115188 units of orbit scale fit the ordinary ceiling.
 
-The weighted base reward at the largest cap is at most 447655845888 Gwei. -/
+The weighted base reward at the largest cap is at most 431075999744 Gwei. -/
 theorem scaledRewardsFit_pqChainMainnet (fork : Fork) {scale : Nat}
     (room : scale ≤ Preset.mainnet.budgetIncrements (2 ^ 57)) :
-    Preset.mainnet.baseRewardCeiling (capMaxAt Preset.mainnet fork).toNat * 27 < 2 ^ 38 * 64 ∧
+    Preset.mainnet.baseRewardCeiling (capMaxAt Preset.mainnet fork).toNat * 26 < 2 ^ 38 * 64 ∧
     Preset.mainnet.rewardsCeilingPq (2 ^ 57) scale (capMaxAt Preset.mainnet fork).toNat < 2 ^ 64 := by
   refine ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Preset.mainnet.baseRewardCeiling_mono
     (capMaxAt_le_pq CapOrder.mainnet fork))) orbitDeltaFit_mainnet, ?_⟩
