@@ -485,7 +485,7 @@ private theorem forall₂_getElem {α β : Type} {R : α → β → Prop} :
 
 The checks read the gas limits of its transactions, and the sizes of a prefix of the wire forms.
 
-That needs the sizes to add up to at most the block gas limit divided by 8, rounded down.
+That needs the sizes to add up to at most a supplied block gas limit divided by 8, rounded down.
 
 The only other premise added is the gas limit of the parent, as the rule reads it, below `2^62`. -/
 theorem checkPartialReceipts_of_stateTransitionWith {chain : BlockChain}
@@ -536,9 +536,11 @@ private theorem forall₂_map_fst_snd {α β : Type} {R : α → β → Prop} :
 
 /-- From eth/70, when a run of receipt parts completes for a block that passes its transition.
 
-The gas limits are those of its transactions, and a bound on the total replaces EIP-7975's checks.
+The gas limits are those of its transactions.
 
-The count condition stays.
+A bound on the total against a supplied block gas limit replaces EIP-7975's checks.
+
+The strict count stays, and with no part before the last nothing is checked.
 
 It takes each receipt held and each receipt of a part before the last with its encoded size.
 

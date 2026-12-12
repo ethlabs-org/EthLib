@@ -4366,9 +4366,12 @@ So the receipts of such a block can exceed its gas limit over 8 in total, and th
 `WireReceipt.encode_size_le_of_stateTransitionWith` (`Execution/Proofs/Network/ReceiptBinding.lean`) shows that each receipt of a block that passes its transition has a wire form that encodes in at most the gas limit of its transaction divided by 8, rounded down, in bytes.
 It assumes the gas limit of the parent, as the rule reads it, below `2^62`, so that the cumulative gas of each receipt has 64 bits and encodes in at most 9 bytes.
 From Fusaka, `stateTransition_gas_lt_of_fusaka` (`Execution/Proofs/Blocks/BodyGas.lean`) gives those 64 bits with no assumption, though the theorem still takes it.
-Before Fusaka no rule caps the gas limit of a block, and a cumulative gas whose encoding takes more than 1500 bytes would break the bound for a transaction of 12000 gas, whose bound is 1500 bytes.
-`checkPartialReceipts_of_stateTransitionWith` (same file) draws from it that a prefix of those wire forms passes the count and the check of each receipt, and takes the check of the total as a premise.
-`receiveHeldParts_receiveReceiptsPart_iff_total_of_stateTransitionWith` (same file) states the parts of that block with the gas limits of its transactions and the total in place of the checks.
+Before Fusaka the modelled header check of the gas limit sets no absolute cap, so without the assumption no theorem bounds the cumulative gas.
+For a hypothetical transaction of 21000 gas, a cumulative gas whose encoding takes more than 2625 bytes would break its bound of 2625 bytes.
+`checkPartialReceipts_of_stateTransitionWith` (same file) draws from it that a prefix of those wire forms, with the sizes of their encodings, passes the count and the check of each receipt, and takes the check of the total against a supplied block gas limit as a premise.
+`receiveHeldParts_receiveReceiptsPart_iff_total_of_stateTransitionWith` (same file) states the parts of that block with the gas limits of its transactions, and with the total against a supplied block gas limit in place of the checks.
+With parts before the last, it keeps the condition that the receipts held are fewer than the transactions.
+With no part before the last, it tests nothing.
 The total stays a premise from London too: a refund returns up to a fifth of the gas used, so the gas that a block spends can exceed its gas limit, and no theorem bounds its logs by the gas it counts.
 Each receipt held and each receipt of the part comes with the size of its encoding.
 The node asks for one block, from the receipt after those it holds.

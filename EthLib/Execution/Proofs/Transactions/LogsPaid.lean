@@ -156,7 +156,9 @@ private theorem runTransaction_logs (p : LogPrice) {Meter : Type} [GasMeter Mete
 
 /-- A transaction that runs writes logs of at most its gas beyond its intrinsic gas, at a price.
 
-They may also hold one transfer log, whether or not its message ends with an error. -/
+The bound adds one transfer allowance, and holds whether or not its message ends with an error.
+
+Nested transfers pay for their own logs out of that gas. -/
 theorem processTransaction_weightOf (p : LogPrice) {env : BlockEnvironment fork}
     {block : State.BlockState} {included : Included} {out : TransactionOutput}
     (h : processTransaction env block included tx = .ok out) :
