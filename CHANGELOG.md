@@ -75,6 +75,16 @@ Not yet released.
   Ancestor closure, which includes agreement on blocks, and the known roots still relate the two stores.
   The proofs of `OptimisticStore.onInvalidatedPayload_ok` and `OptimisticStore.payloadChain_exists` now read private steps that they share with it.
 
+- In Lean, `OptimisticStore.onInvalidatedPayload_removeDescendants_of_closed` (new, `Consensus/Proofs/ForkChoice/OptimisticSync.lean`) shows, before Gloas, that an invalid payload drops an optimistic root exactly when the fork choice store drops its block, when the fork choice store is ancestor closed in the optimistic store and knows that root ([#6198](https://github.com/ethereum/EthLib/pull/6198), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It takes both removals as successful, from the same root given as the first invalid block.
+  It does not require equal block maps, so it applies after earlier removals.
+  The proof of `OptimisticStore.onInvalidatedPayload_removeDescendants` now reads it, and that theorem moves below it in the file.
+  `OptimisticStore.AncestorClosed.removeDescendants` (new, same file) shows, at every fork, that both removals keep the fork choice store ancestor closed in the optimistic store, when each known parent of the fork choice store sits below its child.
+  `OptimisticStore.AncestorClosed.onInvalidatedPayload_removeDescendants` (new, same file) shows that, before Gloas, both removals keep the fork choice store ancestor closed in the optimistic store, keep each of its known parents below its child, and keep it knowing each optimistic root, when these hold before.
+  So, before Gloas, each invalid payload of a run of invalidations, with no other step between them and both removals of each invalidation succeeding, is related as the first one is, when at the start the fork choice store is ancestor closed in the optimistic store, knows each optimistic root and has each known parent below its child (as when both stores hold the same blocks).
+  `Store.blocks_of_removeDescendants`, `Store.parent_of_removeDescendants` and `Store.ParentsBelow.removeDescendants` (new, `Consensus/Proofs/ForkChoice/Optimistic.lean`) state, at every fork, that each block that stays after a removal of descendants was a block of the store, unchanged, that the removal keeps the known parent of each such block when each known parent sits below its child, and that it keeps each known parent below its child.
+  The proofs of `Store.parent_of_removeDescendants` and `Store.parent_of_removeFullDescendants` read one private step over removed roots that are closed under descent.
+
 - In Lean, the balance of previous-epoch participants is at most the active balance plus the stake of those that exit now ([#6180](https://github.com/ethereum/EthLib/pull/6180)).
   `getTotalBalance_le_active_add_exiting` (new, `Consensus/Proofs/Transition/FfgJustification.lean`) states it, for a registry within the limit of the preset.
   The active balance is that of the current epoch, and the participants that exit are those whose validators exit at the current epoch.
