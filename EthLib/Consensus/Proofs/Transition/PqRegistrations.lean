@@ -144,13 +144,13 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
   simp only [List.map_cons, List.map_nil, List.mem_singleton] at named
   exact fun equal => key_not_mem fresh (named ▸ equal ▸ mem)
 
-/-- From Heze, the keys of the validator registrations that hold a key, in list order.
+/-- From Heze, the keys of the self-registrations, in list order.
 
-A consolidation entry holds no key, so it is left out. -/
+A consolidation entry repeats the data of its target, so it is left out (spec 50179bbb9). -/
 def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) :
     List (Vector UInt8 36) :=
   ((state.validatorPqRegistrations heze).data.toList.filter fun r =>
-    !isPqConsolidation r.pqData).map (pqKey ·.pqData)
+    !isConsolidationEntry r).map (pqKey ·.pqData)
 
 /-- No entry of another owner has the key of an item. -/
 private theorem others_fresh {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ] [LawfulBEq γ]
@@ -234,26 +234,30 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
   all_goals cases computed
   all_goals try dsimp only
   all_goals try with_reducible exact distinct
+  -- A self-registration has a key that no self-registration of another validator holds.
+  · rename_i fresh _ _ hit
+    refine nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
+      (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1) ?_
+    intro _ y member differ keptY same
+    exact fresh (Array.any_eq_true'.mpr ⟨y, member, by
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
+      exact ⟨⟨differ, keptY⟩, same⟩⟩)
+  · rename_i fresh _ miss
+    refine nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss ?_
+    intro _ y member differ keptY same
+    exact fresh (Array.any_eq_true'.mpr ⟨y, member, by
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
+      exact ⟨⟨differ, keptY⟩, same⟩⟩)
   -- A consolidation entry is not kept, so it needs no fresh key.
-  · rename_i consolidation _ _ _ _ _ _ hit
-    exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
-      (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
-      fun kept => absurd kept (by simp [consolidation])
-  · rename_i consolidation _ _ _ _ _ miss
-    exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
-      fun kept => absurd kept (by simp [consolidation])
-  -- A key entry has a key that no entry of another validator holds.
-  · rename_i index _ _ _ _ _ fresh _ _ hit
-    have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
-    exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
-      (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
-      fun _ y member differ _ => others y member differ
-  · rename_i index _ _ _ _ _ fresh _ miss
-    have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
-    exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
-      fun _ y member differ _ => others y member differ
+  · rename_i _ _ hit
+    refine nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
+      (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1) fun kept => ?_
+    simp only [isConsolidationEntry, bne, Bool.not_not, beq_iff_eq] at kept
+    exact absurd (beq_iff_eq.mpr kept.symm) ‹¬(_ == _) = true›
+  · rename_i _ miss
+    refine nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss fun kept => ?_
+    simp only [isConsolidationEntry, bne, Bool.not_not, beq_iff_eq] at kept
+    exact absurd (beq_iff_eq.mpr kept.symm) ‹¬(_ == _) = true›
 
 /-- A builder PQ registration request keeps the registered data of builders distinct. -/
 theorem processBuilderPqRegistrationRequest_data_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
