@@ -2332,6 +2332,9 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Store.computeHonestFfgSupportForCurrentTarget` takes phase0's body at every fork, against the core balance from PQ, as `pq-orbit` c9f305954 does: the weight so far is `computeCommitteeWeightBetweenSlots` and the adversarial weight `computeAdversarialWeight`, from the epoch start to `t - 1`.
+  At PQ a window whose core stake is below one increment now weighs one increment, and the call fails at slot 0; `willCurrentTargetBeJustified` and `willNoConflictingCheckpointBeJustified` follow.
+  `TargetCountBounds` reads the weight so far from `computeCommitteeWeightBetweenSlots` at every fork, in place of the stake of `Store.ffgPastMembers` at PQ (PQ-FORK "Fast confirmation takes phase0's honest support").
 - In Lean, the PQ `XMSSSignatures` (`Consensus/Containers/Attestation.lean`) is a `LimitedProgressiveList XMSSSignature` of `MAX_VALIDATORS_PER_COMMITTEE · MAX_COMMITTEES_PER_SLOT` signatures, in place of the concatenated bytes, as `pq-orbit` f66bfa8c9 declares it.
   The bytes are the same; a length that is not a whole number of 1,894-byte signatures no longer decodes, and the roots of PQ attestations, indexed attestations, attester slashings and blocks change.
   `isValidIndexedAttestation` and the attester slashing topic count signatures, not bytes, and the topic's reason reads "has the wrong number of signatures".
