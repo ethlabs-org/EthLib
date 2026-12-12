@@ -559,6 +559,8 @@ Across a whole run, uniqueness also needs every other step to keep `next_withdra
 `MassConsolidation/Withdrawals.lean` (namespace `MassConsolidation.Ranked`) proves what the withdrawals of a payload do to a moved source, at consensus-specs `pq-orbit-consolidations` d6491af02.
 Heze and PQ call the Gloas `get_expected_withdrawals` (gloas/beacon-chain.md:1989–2027), whose partial and validator parts are those of Electra (electra/beacon-chain.md:699–730 and :1379–1478).
 A successful upgrade exits a moved source at the upgrade epoch `F`, and `ok` itself gives `F + 1 < 2^64`, so the exit epoch is not `FAR_FUTURE_EPOCH`: no balance makes the source eligible for a queued partial withdrawal, and no queued partial withdrawal of a payload names any exiting validator.
+That is the note of fork.md:198–204: a moved source's pending partial withdrawals are not processed, since it has exited, and a pending deposit for it stays on it to be withdrawn by the sweep.
+`pq-orbit` 21ca930a0 still carries the earlier design, which redirects a merged source's pending partial withdrawals to its target; consensus-specs PR 5989 replaces it, and this section proves the draft as pinned.
 The upgrade keeps the address that each validator's credentials name, since the threshold pass writes only bytes 0 to 2.
 `sweepPayment` states what one visit of the validator sweep pays, from the balance left after the earlier withdrawals of the payload: all of it when fully withdrawable, else `left - m` only when the effective balance equals the cap `m` and `m < left`, else nothing.
 So the sweep does not pay every Gwei above the cap: it waits for the effective balance, whose update has hysteresis, to reach the cap.
