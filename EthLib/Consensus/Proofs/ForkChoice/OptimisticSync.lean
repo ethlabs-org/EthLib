@@ -1449,7 +1449,7 @@ theorem AncestorClosed.removeDescendants {forkChoice : Store preset fork}
 variable {store} in
 /-- Before Gloas, both removals of an invalid payload keep closure, ordering and the known roots.
 
-Closure and the known roots are the relation's premises apart from its two success equations. -/
+For an optimistic root, the relation takes closure, its tracking and both successful removals. -/
 theorem AncestorClosed.onInvalidatedPayload_removeDescendants (before : fork < .glamsterdam)
     {forkChoice : Store preset fork} (closed : store.AncestorClosed forkChoice)
     -- Each known parent of the fork choice store sits below its child.

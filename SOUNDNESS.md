@@ -6810,14 +6810,16 @@ An anchor whose block names a zero bid meets the second only if its state names 
 `Store.LinkedBids.onBlock` and `Store.StatesKeepBidHashes.onBlock` (`ForkChoice/Reachable.lean`) are the block steps that these proofs and `Reachable` share.
 The removal keeps the hashes of the bids (`Store.StatesKeepBidHashes.removeFullDescendants`) and keeps the store linked (`Store.Linked.removeFullDescendants`, `ForkChoice/Optimistic.lean`).
 Before Gloas, `AncestorClosed.onInvalidatedPayload_removeDescendants` shows that two successful removals keep three properties of the fork choice store: ancestor closure in the optimistic store, each known parent below its child, and knowing each optimistic root.
-Closure and the known roots are the premises of `onInvalidatedPayload_removeDescendants_of_closed`, apart from the two success equations, which the next invalidation takes again.
+Before Gloas, for an initially optimistic root, the relation `onInvalidatedPayload_removeDescendants_of_closed` takes ancestor closure, tracking of that root and both successful removals from the same first root.
+The next invalidation takes the two successful removals again.
 Parents below their children is what keeps closure through the fork choice removal.
 From the three properties the optimistic removal succeeds for any root, at every fork (`AncestorClosed.onInvalidatedPayload_ok`).
 The fork choice removal has a separate sufficient condition, `Store.removeDescendants_ok`: parents below their children, and each block with an unknown parent at or below every known block.
 The carry theorem does not establish that second condition.
 `AncestorClosed.removeDescendants` keeps the ancestor closure at every fork.
 So, before Gloas, each invalid payload of a run of invalidations, with no other step between them and both removals of each invalidation succeeding, is related as the first one is, when at the start the fork choice store is ancestor closed in the optimistic store, knows each optimistic root and has each known parent below its child.
-No theorem before Gloas covers an import of a block or a payload between two invalidations, or how the handler selects the first invalid block.
+No theorem before Gloas covers an import of a block or a payload between two invalidations.
+The two-store relation takes the first invalid root as given.
 Each block checks the parent hash of its bid against the latest block hash of the state that it runs on, and `Reachable.statesKeepBidHashes` names that hash.
 `Reachable.linkedBids` takes a condition on the anchor state and one on the final store, which are the caller's.
 In place of the condition on the final store, `OptimisticStore.Interleaved` asks that its first store not know the parent root of the anchor, and that each import's root differ from it.
