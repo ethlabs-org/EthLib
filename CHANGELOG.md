@@ -18,7 +18,7 @@ Not yet released.
   `Models.Rfc9380Sswu.sgn0Fp_neg_ne` (new, same file) shows that, for an odd `p`, it tells each nonzero element from its negation.
   `Bls.MapToCurve.Z_eq_spec`, `Bls.MapToCurve.Aprime_eq_spec` and `Bls.MapToCurve.Bprime_eq_spec` (new, `Cryptography/Proofs/Bls/MapToG1.lean`) show that the three constants of the implementation are those of the model.
   `Bls.MapToCurve.aPrime_ne_zero` and `Bls.MapToCurve.bPrime_ne_zero` (new, same file) show that `A'` and `B'` are nonzero, as §6.6.2 asks.
-  `Bls.MapToCurve.simpleSwu_mul_self` (new, same file) shows that the model's pair lies on `E'`, for a square root that returns a root of each square.
+  `Bls.MapToCurve.simpleSwu_mul_self` (new, same file) shows that the model's pair lies on `E'`, for the BLS12-381 modulus and a function that returns a root of each square.
   `Bls.MapToCurve.Z_not_isSquare` and `Bls.MapToCurve.isSquare_g_exceptional` (new, same file) show the two RFC conditions used by the proof, for `E'`: `Z = 11` is not a square modulo `p`, and `g(B' / (Z A'))` is.
   The 11-isogeny of Appendix E.2 has no model, so no theorem compares the whole map to G1 with the RFC.
   No existing public statement changes.

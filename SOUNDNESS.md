@@ -649,8 +649,8 @@ It uses `sgn0` of §4.1 for `m = 1`, in `ZMod p` for a prime `p`, and the module
 `simpleSwuG1_eq_map_rfc` (`Proofs/Bls/MapToG1.lean`) proves that the SSWU map of the map to G1 succeeds and gives the model's point, read in `ZMod p`, for every `sqrt` that returns a root of each square of `ZMod p`.
 The `p` of that statement is the library's modulus, which is the `p` that §8.8.2 prints by `modulus_eq_spec` (`Proofs/Bls/Isogeny.lean`), and §8.8.1 prints the same `p`.
 `Z_eq_spec`, `Aprime_eq_spec` and `Bprime_eq_spec` (`Proofs/Bls/MapToG1.lean`) prove that the three constants of the implementation are those of the model.
-As for G2, the generic root-independence theorem does not take the further criteria of §6.6.2 or nonzero `A` and `B` as premises.
-`aPrime_ne_zero` and `bPrime_ne_zero` (same file) show that `E'` of G1 meets both preconditions, so the model is the RFC's map there.
+As for G2, `Rfc9380Sswu.map_eq_of_sqrt` (`Proofs/Models/Rfc9380Sswu.lean`) does not take the further criteria of §6.6.2 or nonzero `A` and `B` as premises.
+`aPrime_ne_zero` and `bPrime_ne_zero` (`Proofs/Bls/MapToG1.lean`) show that `E'` of G1 meets both preconditions, so the model is the RFC's map there.
 `Z_not_isSquare` and `isSquare_g_exceptional` (same file) prove the two RFC conditions used by the proof, for `E'`: 11 is not a square modulo `p`, and `g(B' / (Z A'))` is.
 `Rfc9380Sswu.sgn0Fp_neg_ne` (`Proofs/Models/Rfc9380Sswu.lean`) supplies the sign separation that root independence needs, for `sgn0` with `m = 1` when `p` is odd.
 `Rfc9380G1.simpleSwu` itself is defined for any prime and any `sqrt`, and returns a coordinate pair.
