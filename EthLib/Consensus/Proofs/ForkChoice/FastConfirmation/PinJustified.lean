@@ -42,7 +42,7 @@ variable {sources : BlockSources preset fork} {anchorState : BeaconState preset 
 
 /-- The finalized checkpoint of the call's target state is on the justified chain of another store.
 -/
-private theorem pin_finRead {A B : Store preset fork}
+theorem pin_finRead {A B : Store preset fork}
     (reachedA : Store.Reachable config anchorState anchorBlock A)
     (reachedB : Store.Reachable config anchorState anchorBlock B)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -148,6 +148,7 @@ private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset f
     omega
   have bound := charge t
   simp only [fall] at bound
+  refine Nat.le_trans ?_ (pinTerms_total_le_pinReserve config pulled anc fin)
   change 3 * (∑ v ∈ voters, balanceAt pulled v.toNat) ≤ t.total
   omega
 

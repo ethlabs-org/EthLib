@@ -93,14 +93,17 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
   have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  -- The filter of the upgrade keeps the slot, so the epoch.
+  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
+  rw [epochEq] at keep
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
   refine ⟨post.validators.data[i], Array.getElem?_eq_getElem inPost, ?_⟩
   obtain ⟨u, role, keys⟩ := roles i inMerged inPost
   have written := upgradePqValidator_eq role
-  rw [readEq, mergedEpoch] at written
+  rw [readEq, mergedEpoch, epochEq] at written
   have merge : m.exitEpoch = v.exitEpoch ∨ m.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
     · exact .inl same

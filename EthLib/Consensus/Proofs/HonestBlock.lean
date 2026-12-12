@@ -367,7 +367,9 @@ private theorem processOperations_honest
         proposerSlashingsBounded := by simp [honestBlock.proposerSlashings]
         attesterSlashingsBounded := by simp [honestBlock.attesterSlashings]
         attestationsBounded := countedGloas gloas
-        signaturesBounded := signedPq
+        signaturesBounded := fun pq => by
+          simp [hasValidSignatureCounts, signedPq pq, getAttesterSlashingSignatureCount,
+            honestBlock.attesterSlashings]
         voluntaryExitsBounded := by simp [honestBlock.voluntaryExits]
         blsToExecutionChangesBounded := by simp [honestBlock.changes]
         payloadAttestationsBounded := by simp [honestBlock.payloadAttestations]
@@ -884,7 +886,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := fun pq => by
     have none := (emptyPq pq).2
     rw [Array.toList_eq_nil_iff] at none
-    simp [getAttestationSignatureCount, none, honestBlock.attesterSlashings]
+    simp [getAttestationSignatureCount, getAttesterSlashingSignatureCount, none,
+      honestBlock.attesterSlashings]
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom pendingRoom scores sized executes withdraws syncKeys
@@ -1141,7 +1144,8 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := fun pq => by
     have none := (emptyPq pq).2
     rw [Array.toList_eq_nil_iff] at none
-    simp [getAttestationSignatureCount, none, honestBlock.attesterSlashings]
+    simp [getAttestationSignatureCount, getAttesterSlashingSignatureCount, none,
+      honestBlock.attesterSlashings]
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom (fun _ before => pendingRoom before) scores
@@ -1322,7 +1326,9 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     {singles : List SingleAttestationPq}
     {groups : List (AttestationData × List SingleAttestationPq)}
-    (collected : CollectedGroups config .bls state singles groups block.body.attestations.data)
+    -- An honest block carries no attester slashing, so the collector takes none.
+    (collected :
+      CollectedGroups config .bls state singles [] groups block.body.attestations.data)
     (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
     (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
@@ -1359,7 +1365,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       induction l with
       | nil => simp
       | cons a l ih => intro n; simp [ih, Nat.add_assoc]
-    unfold getAttestationSignatureCount
+    unfold getAttestationSignatureCount getAttesterSlashingSignatureCount
     rw [honestBlock.attesterSlashings, ← Array.foldl_toList, folded]
     simpa using CollectedGroups.signers_le collected
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
@@ -1419,7 +1425,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
             domain := fun _ => by
               simp only [getDomain, kept.forkVersions, kept.genesisValidatorsRoot, Option.getD_some]
             keys := by unfold XmssKeysKept validatorKeyFields; rw [kept.validators] }
-      have collectedI : CollectedGroups config .bls input singles groups
+      have collectedI : CollectedGroups config .bls input singles [] groups
           block.body.attestations.data :=
         ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2
           fun g _ member group => group.transport (readsI g member)⟩

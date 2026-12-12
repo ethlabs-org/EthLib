@@ -175,10 +175,10 @@ def TargetIncluded (limit : ℕ) : Prop :=
 
 It holds every validator that the head state lists as active in that epoch.
 
-It is an open assumption on the run (PQ-FORK), vacuous before PQ. -/
+The head descends from a block of that epoch. It is vacuous before PQ.
+
+From PQ `Execution.callerEpochWindowsRead_of_run` (CallerWindows) proves it from the run. -/
 -- From PQ each slot reads its committees from its shuffling source, processed to its epoch's start.
---
--- The caller's read stays open under the hypotheses of EpochWindowCoverage.
 --
 -- The window starts at or after the anchor block's slot.
 --
@@ -194,9 +194,19 @@ def CallerEpochWindowsRead (time : ℕ) : Prop :=
     -- The caller's current slot starts the epoch after the window's.
     addChecked epoch 1 = .ok next → computeStartSlotAtEpoch preset next = .ok boundary →
     computeStartSlotAtEpoch preset epoch = .ok first → subChecked boundary 1 = .ok last →
-    anchorBlock.slot ≤ first → .pq ≤ fork → ∃ participants,
-      ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last = .ok participants ∧
-      ∀ v ∈ getActiveValidatorIndices headState epoch, v ∈ participants
+    anchorBlock.slot ≤ first → .pq ≤ fork →
+    -- The head descends from a known block of the window's epoch.
+    --
+    -- Without it, a shuffling source can be a held state that no block ran past the epoch's start.
+    --
+    -- Then its epoch transition can fail (PQ-FORK).
+    ∀ (origin : Root) (originBlock : BeaconBlock preset fork),
+      ((e.world k).state u).blocks[origin]? = some originBlock →
+      computeEpochAtSlot preset originBlock.slot = epoch →
+      ((e.world k).state u).isAncestor hd ⟨origin, .pending⟩ = .ok true → ∃ participants,
+        ((e.world k).state u).getCommitteesBetweenSlots config hd.root first last =
+          .ok participants ∧
+        ∀ v ∈ getActiveValidatorIndices headState epoch, v ∈ participants
 
 /-- Two honest stores agree on an epoch's active validators below a common origin of the epoch.
 
@@ -388,8 +398,11 @@ private theorem duty_of_active {anchor : Store preset fork} {time : ℕ}
         le_computeStartSlotAtEpoch_of_isStartSlotAtEpoch anchorBoundary
           (forwardN.reachable.anchorSlot_le (UInt64.le_of_eq anchorSlot) originKnown)
           (originEpoch ▸ firstOk)
+      -- The head descends from the origin, which is the same block in both stores.
       obtain ⟨participants, read, covered⟩ := windowsRead u caller k hd headState epoch next first
         last boundary kBound headOk headStateOk slotOk nextOk boundaryOk firstOk lastOk anchorLe pq
+        origin otherOrigin otherKnown
+        (same origin originBlock otherOrigin originKnown otherKnown ▸ originEpoch) descends
       exact ⟨participants, read, covered v activeAt⟩
     · have before := Nat.lt_of_not_le pq
       obtain ⟨participants, read⟩ := Store.getCommitteesBetweenSlots_exists (first := first) fit

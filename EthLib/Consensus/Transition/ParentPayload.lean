@@ -190,9 +190,7 @@ A builder whose payment is still pending cannot exit by a request of the same pa
 
 The types of the request lists bound their counts, so no count is checked here.
 
-Upstream commit 2465d6cdb moves those limits into the types; [43baf66f3] carries it.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/_features/pq/beacon-chain.md#modified-apply_parent_execution_payload -/
+Upstream commit 2465d6cdb moves those limits into the types; spec 43baf66f3 carries it. -/
 def applyParentExecutionPayload (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (requests : ExecutionRequests preset fork) :

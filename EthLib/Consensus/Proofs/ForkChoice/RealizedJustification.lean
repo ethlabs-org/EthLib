@@ -418,7 +418,7 @@ private theorem Store.Reachable.storeBelow {store : Store preset fork}
         ↓reduceIte, Bool.false_eq_true] at added
       unfold Store.addBlock at added
       simp only [bind_ok_iff] at added
-      obtain ⟨state, valid, head, _, voted, vote, recorded, record, boosted, boost, moved, move,
+      obtain ⟨state, valid, head, _, voted, vote, recorded, record, boosted, boost,
         pulled⟩ := added
       obtain ⟨pre, preFound, _, _, transition⟩ := Store.validateOnBlock_ok valid
       obtain ⟨preBelow, preLinked⟩ := reached.states_finalBelow sound preFound
@@ -428,8 +428,10 @@ private theorem Store.Reachable.storeBelow {store : Store preset fork}
       have boostedBelow : StoreBelow (getCurrentEpoch anchorState).toNat boosted :=
         StoreBelow.same (Store.updateProposerBoostRoot_frame boost).2.2.2.2.1
           (StoreBelow.same (Store.recordBlockTimeliness_frame record).2.2.2.2.1 ih)
-      have updatedBelow := StoreBelow.same (Store.updateCheckpointsPq_sameCheckpoints move)
-        (boostedBelow.update stateBelow)
+      have updatedBelow : StoreBelow (getCurrentEpoch anchorState).toNat
+          (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+            state.finalizedCheckpoint) :=
+        boostedBelow.update stateBelow
       obtain ⟨-, -, states, -, counted, countedState, countedFound, countedOk, moved, which,
         same, -⟩ := Store.computePulledUpTip_frame pulled
       have afterFound : after.blockStates[blockRoot]? = some counted := by
