@@ -45,6 +45,7 @@ No premise is added.
 | `CollectedGroup`, `emitGroup_ok` (`Proofs/HonestBlockAttestations.lean`) | the signatures of the sorted members, flattened to bytes → listed |
 | `emitGroup` (`Proofs/HonestBlockAttestations.lean`) | follows `computeBlockAttestations` |
 | `singleXmssSignature` (`Proofs/DirectSafety/Includable.lean`) | one signature's bytes → a list of that one signature; its type does not change |
+| private `singleXmssSignature_read` (`Proofs/DirectSafety/Includable.lean`) | `∃` the read-back data has size 1894 and its vector is the signature → the read-back data is `#[signature]` |
 
 `foldl_signatures`, `size_foldl_signatures`, `getElem_flatMap_signatures` and `length_flatMap_signatures` (`Proofs/HonestBlockAttestations.lean`) described the byte layout and had no other reader; they are removed.
 The spec pin of this file does not move.
