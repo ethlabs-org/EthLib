@@ -205,7 +205,7 @@ def validatePayloadAttestationMessage (config : Config) (checks : SignatureCheck
     "payload attestation's block is not at the assigned slot").andThenM fun _ => do
   -- REJECT unless the index names a validator of the state after the head.
   --
-  -- From PQ that state is read through `get_head_state` (spec 476f6dc50).
+  -- From PQ that state is read through `getHeadState` (spec 476f6dc50).
   let state ← store.getHeadState config
   match state.validators.data[index.toNat]? with
   | none => return .reject "validator index out of range"
