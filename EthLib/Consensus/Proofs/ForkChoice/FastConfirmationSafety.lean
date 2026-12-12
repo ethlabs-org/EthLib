@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreExitEnvelope
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 
 /-!
@@ -273,11 +274,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- Assumptions on runs: each branch's core updates since the split, and its departures.
-    --
-    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    -- The ledger prices each branch's admissions and displacements at the pin's prices.
     (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
-    (exits : PinExitEnvelopeLaw (fork := fork) config .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
@@ -361,7 +359,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
       initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre roots absent
       bounded enough terminal unslashed
       (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow ledger
-      exits balance with (pinned | slashedCore) | collision
+      (pinExitEnvelopeLaw_of_run genesis caps ringWindow.seedRoom exitWindow
+        (by exact UInt64.lt_iff_toNat_lt.mp long)) balance with (pinned | slashedCore) | collision
   rotate_left
   Â· exact .inr (.inl slashedCore)
   Â· exact .inr (.inr collision)
@@ -470,11 +469,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     (scoreFits : Config.mainnet.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- Assumptions on runs: each branch's core updates since the split, and its departures.
-    --
-    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    -- The ledger prices each branch's admissions and displacements at the pin's prices.
     (ledger : PinCoreLedgerLaw (fork := fork) Config.mainnet .bls g)
-    (exits : PinExitEnvelopeLaw (fork := fork) Config.mainnet .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
@@ -543,7 +539,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
     checkpointStakeFits_mainnet
-    scoreFits enough terminal ledger exits balance byzantine included windowsRead voterTotals
+    scoreFits enough terminal ledger balance byzantine included windowsRead voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
@@ -622,11 +618,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     (scoreFits : Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- Assumptions on runs: each branch's core updates since the split, and its departures.
-    --
-    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    -- The ledger prices each branch's admissions and displacements at the pin's prices.
     (ledger : PinCoreLedgerLaw (fork := fork) Config.minimal .bls g)
-    (exits : PinExitEnvelopeLaw (fork := fork) Config.minimal .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
@@ -695,7 +688,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
     checkpointStakeFits_minimal
-    scoreFits enough terminal ledger exits balance byzantine included windowsRead voterTotals
+    scoreFits enough terminal ledger balance byzantine included windowsRead voterTotals
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end

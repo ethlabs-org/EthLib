@@ -414,7 +414,7 @@ The premises that were gated on a fork are stated without the gate.
 |---|---|---|---|
 | `drift : QuorumDriftWithin (e := e) horizon limit` | the stake of each call's voters drifts by at most the call's reserve | [open](#open-quorumdriftwithin-has-no-producer-from-pq) | L11 |
 | `ledger : PinCoreLedgerLaw (fork := fork) config .bls g` | each branch's core updates since the split admit and displace at most the bank, the churn and the departures | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(i) |
-| `exits : PinExitEnvelopeLaw (fork := fork) config .bls g` | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8(iii) |
+| ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, within the pin's named terms | [open](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises) | L8, balance side |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
 | `windowsRead : ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot → ReceiverCommitteeWindowsRead …` | each near honest receiver reads its committee window after a parent at or after the anchor block's slot | open | L3 |
@@ -580,7 +580,7 @@ From PQ only the core votes, and each branch rewrites the core at every epoch bo
 Before this change `pinReserve` had no term for that.
 One `update_core` on the counted branch can admit 8,192 + 512 ETH of entrants outside the call's voters, and no term charged them.
 Now the reserve has a core term from PQ, and `justifiedPinned_of_pq_setting` (`FastConfirmation/PinJustifiedPq.lean`) derives the pin from three named premises.
-The PQ headline and its two corollaries take those premises instead of `pinned`.
+The PQ headline and its two corollaries take the ledger and balance premises and prove the exit premise.
 
 #### Statement changes
 
@@ -593,7 +593,6 @@ Execution.confirmedWalk_end_on_honest_heads_pq (and _mainnet, _minimal)
 old: (pinned : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch 0 0 limit)
      … : (conclusion before Gloas) ∨ LegacyKeyCollision pre.legacyKeys
 new: (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
-     (exits : PinExitEnvelopeLaw (fork := fork) config .bls g)
      (balance : PinBalanceDriftWithin (e := e) g limit)
      … : (conclusion before Gloas) ∨ PinCoreSlashed (e := e) g limit ∨ LegacyKeyCollision pre.legacyKeys
 
@@ -711,13 +710,9 @@ At `p = 0.8` and today's 12.3M ETH of credentials it is 4,920,000 ETH.
 The cohort rows are illustrations, not maxima: an adversarial cohort can make the charge exceed any margin.
 No live PQ core exists, so no mainnet cohort or turnover was read; today's near-exit validators are few.
 
-**The envelope stays.**
-Pricing departures at caps does not make it redundant.
-`PinDeparted` ranges over the split's cores and the branch's last cores, and reads the exit epoch at the last state.
-The cohort reads `P`, at the caps of `P`, while `pinPrice` is the larger of the cap at `P` and the balance at `S`.
-On the call's branch a departure is in the cohort at once.
-On the counted branch that needs the exit booked before the split, the same exit epoch on both branches, and the balance at `S` at most the cap at `P`, none of which is proved.
-A later change may charge the cohort at the larger of the two prices, if the call can bound the balance at `S`.
+**The reserve keeps the envelope.**
+`pinExitEnvelopeLaw_of_run` shows the cohort alone covers `PinDeparted` at depth at most four.
+It adds the nonnegative queue envelope to recover the stated law without changing the reserve or the figures above.
 
 **Where the theorem confirms nothing.**
 Below the depth guard a call meets its count only if `C0 > charge / 0.4` at 80% participation.
@@ -738,7 +733,7 @@ A later core is a branch's, and its ledger accounts for it.
 Each set is priced at `pinPrice`: the effective balance at `S`, or at least the cap at `P` for a member of the cohort.
 So a consolidation that raises an exiting member after the split costs nothing more.
 
-#### OPEN: the three named premises
+#### The ledger and balance premises remain open
 
 - **`PinCoreLedgerLaw` (L8(i), [#190](https://github.com/ethlabs-org/pq-orbit-swarm/issues/190)).**
   Each branch from `S` that ends by the epoch after the call's has a ledger at the pin's prices.
@@ -749,9 +744,7 @@ So a consolidation that raises an exiting member after the split costs nothing m
   Which form discharges it, an export at these prices or the fall bound, is to be settled on #190.
 - **`PinExitEnvelopeLaw` (L8(iii), [#192](https://github.com/ethlabs-org/pq-orbit-swarm/issues/192)).**
   A branch's unslashed departures are within `envelope(d) + pinCohort`.
-  To discharge it: #192's `Run.splitCore_exitWeights_le` and `Run.scheduledCap_kept`, under `InheritedExitsWithin`.
-  It also needs two facts that are not proved: that each departure from `S`'s next core is in the cohort, and that exit epochs set by `S` persist to `P`.
-  The envelope stays in the bound, for the reason under the mainnet numbers.
+  `pinExitEnvelopeLaw_of_run` proves the law using activity fixed at the split, with no inherited-queue premise.
 - **`PinBalanceDriftWithin` (the balance side).**
   Moving the pin's sets from `S`'s prices to the effective balances of `P` and `C` costs at most `pinTerms … .total`.
   It also moves the call's turnover from `S`'s prices to `P`'s.
@@ -2836,7 +2829,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | open; leaves L3 to L5, L8 and L11 of the fast confirmation plan | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | open; leaves L3 to L5, L8 and L11 of the fast confirmation plan | cross-family review pending |
 | **`CallerEpochWindowsRead`: proved from PQ on a narrowed form** (`StepCtx.callerWindows`, r952, r970, [entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, `Execution.callerEpochWindowsRead_of_run` proves the read and the coverage when the head descends from a block of the window's epoch; without that block the read can fail ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)). | r970; cross-family review ACCEPT-WITH-CHANGE (GPT), changes applied |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | r987 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | 9762 ACCEPT-WITH-CHANGE; r972 §2 cross-family review pending (r890) |
@@ -6095,3 +6088,24 @@ From PQ, `scoreBalances` reads the current core with `getForkChoiceIndices` and 
 Membership in the next epoch's attesting set does not enter the score.
 Before PQ the score counts unslashed active validators.
 The rise inequality and reserve are unchanged; the PQ rise is still a caller assumption.
+
+## The split core's scheduled exits
+
+- No cap persistence law → `Run.scheduledCap_kept` proves that an assigned exit keeps its credential cap along a PQ run.
+  A validator with an assigned exit cannot switch to compounding.
+- No split cohort → `nearExitCore` selects the supplied core's members whose assigned exit falls in `(epoch(S), epoch(S) + d]` at S.
+  The state read requires no minimum booking weight.
+- No cohort weight bound → `Run.splitCore_exitWeights_le` charges distinct departing members of the current split core at their caps at S for `d <= 4`.
+  Each member may be weighed in a different reached state, so a later consolidation credit needs no growth allowance.
+  Applying the bound to a branch ledger still requires proving membership and counting each departure only once.
+
+No producer of `PinExitEnvelopeLaw` → `pinExitEnvelopeLaw_of_run` proves the unchanged law for runs from genesis with the headline's preset bounds.
+Unlike the split-core lemma, the law uses a set of distinct indices and reads the entire pulled registry's cohort.
+Membership in a held core gives an epoch of activity strictly before the exit.
+At depth at most four, the exit is at most three epochs after the split, so activity before and at the exit is fixed at the split.
+The validator already has an assigned exit at the split, and that epoch persists on both branches.
+Its effective balance at the split cannot exceed its cap on the pulled branch, since validator caps do not fall along the run.
+Each departing index therefore contributes at most its own summand in the pulled cohort.
+
+`Execution.confirmedWalk_end_on_honest_heads_pq`, `_pq_mainnet` and `_pq_minimal`: caller supplies `exits : PinExitEnvelopeLaw …` → remove that argument.
+The generic theorem constructs it from genesis, the cap order, the seed lookahead and the epoch length already in scope.
