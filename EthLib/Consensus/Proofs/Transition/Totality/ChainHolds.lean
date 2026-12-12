@@ -1709,7 +1709,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     exact holds.started
   · rw [epochEq]
     exact bounded.of_processUpgrades (fun _ => run.effective_le_budget (by omega))
-      (fun zero => by have := run.slots; simp [zero] at this) firstLe ratio computed
+      firstLe ratio computed
 
 /-- One slot of a chain keeps its facts, with the upgrades on the way.
 
@@ -2248,7 +2248,6 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       refine ⟨next, nextOk, passes.snoc due nextOk,
         (upgradeFrame_upgradeNext nextOk).slot.trans slotEq,
         bounded.of_upgradeNext (fun _ => advancedRun.effective_le_budget (by omega))
-          (fun zero => by have := advancedRun.slots; simp [zero] at this)
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
           (ratio first) nextOk,
         upgradeNext_shaped advancedRun.caps

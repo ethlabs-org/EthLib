@@ -135,6 +135,7 @@ Pyspec cases are minimal, at `d6491af02`. "Arbitrary state" marks a case that a 
 | `mergeConsolidationRegistrations_exit_of_keyOnly` | `keyOnly`: no entry of `i` with prefix data → no consolidation entry of `i` (`isConsolidationEntry`) | Forced by the classification: only a matching consolidation entry exits its source; excluding all consolidation entries suffices |
 | `PqUpgradeReady.of_keyOnly` | witness with a prefix-free registration → a self-registration and no consolidation entry, active and unslashed at each epoch the upgrade draws | See the readiness premise below |
 | `RegisteredUnslashed`, `MergeRatio`, `mergeSources` | entries with the prefix → consolidation entries | Forced by the classification; their statements otherwise stay |
+| `RunBounded.of_upgradeNext`, `RunBounded.of_processUpgrades` | `slots : preset.SLOTS_PER_EPOCH ≠ 0` → no `slots` premise | The PQ merge carries the exit queue and bounds source exits by the current epoch. The one-upgrade proof needs no division bound; the repeated-upgrade proof uses the preserved slot to identify the epochs. |
 
 `ValidatorCaps.CapsRise` drops its compounding clause, which the threshold pass breaks; it is private.
 Two private lemmas of `PinDriftBound/ExitCharges`, `processUpgrades_credentials` and `slot_compounding_kept`, now end before PQ, as their only public reader `step_flip_not_slot` already does: the threshold pass makes a registered `0x01` validator `0x02`, also on a run from genesis.
