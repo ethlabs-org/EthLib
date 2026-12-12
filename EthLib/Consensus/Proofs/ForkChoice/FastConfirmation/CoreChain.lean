@@ -621,6 +621,16 @@ abbrev coreAdmittedSum (config : Config) (pq : .pq ≤ fork)
     (updates : List (BeaconState preset fork)) : ℕ :=
   (updates.map (coreAdmittedAt config pq)).sum
 
+/-- The entry churn limit at the update input, zero if the read fails. -/
+def coreEntryLimitAt (config : Config) (update : BeaconState preset fork) : ℕ :=
+  match getCoreEntryChurnLimit config update with
+  | .ok limit => limit.toNat
+  | .error _ => 0
+
+/-- Sum of the individual limits, including unused allowance during a leak. -/
+abbrev coreEntryLimitSum (config : Config) (updates : List (BeaconState preset fork)) : ℕ :=
+  (updates.map (coreEntryLimitAt config)).sum
+
 /-- The stake that a list of updates displaces, each at its own effective balances. -/
 abbrev coreDisplacedSum (config : Config) (pq : .pq ≤ fork)
     (updates : List (BeaconState preset fork)) : ℕ :=
@@ -728,6 +738,14 @@ structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq 
   displaced : coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
     (source.coreEntryBalance pq).toNat + updates.length * churn +
       coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
+  /-- Admissions use the limits at the update inputs, with one opening credit. -/
+  admitted_limits : coreAdmittedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
+    (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates +
+      coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
+  /-- The same limits bound displacements separately. -/
+  displaced_limits : coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
+    (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates +
+      coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
   /-- A member of a core that the state holds was in one the source holds, or an update admitted it.
   -/
   covered : ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
@@ -749,6 +767,7 @@ private theorem Run.CoreLedger.keep {config : Config} {checks : SignatureChecks}
   refine ⟨by rw [epochEq]; exact ledger.length, ledger.epochAt, fun i h => ?_, ledger.readAt,
     by rw [epochEq, heldCore_congr (sets _)]; exact ledger.lastNext, ledger.cut,
     by rw [bank]; exact ledger.admitted, by rw [bank]; exact ledger.displaced,
+    by rw [bank]; exact ledger.admitted_limits, by rw [bank]; exact ledger.displaced_limits,
     by rw [cores]; exact ledger.covered⟩
   obtain ⟨mid, ⟨slotRun, next, computed, contains, rest⟩, epochMid, reach⟩ := ledger.onRun i h
   exact ⟨mid, ⟨slotRun, next, computed, .earlier contains step, rest⟩, epochMid, reach⟩
@@ -771,6 +790,10 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
       fun i h => absurd h (by simp), by simp [chainRead], by simp,
       by simp [coreAdmittedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum],
       by simp [coreDisplacedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum],
+      by simp [coreAdmittedSum, coreEntryLimitSum, coreDepartedSlashedSum,
+        coreDepartedUnslashedSum],
+      by simp [coreDisplacedSum, coreEntryLimitSum, coreDepartedSlashedSum,
+        coreDepartedUnslashedSum],
       fun v member => .inl member⟩⟩
   | @snoc middle last pre step ih =>
     intro state same
@@ -817,8 +840,14 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         have input : UpdateInputOn config checks source update :=
           ⟨m, slotRun, next, ⟨pre⟩, epochedOk, head, updated⟩
         obtain ⟨fits, writtenEq, admitted, displaced, cut⟩ :=
-          processAttestingSetUpdate_ledger lookahead edge (churns update input)
+          processAttestingSetUpdate_ledger lookahead edge (churn := coreEntryLimitAt config update)
+            (fun limit ok => by simp [coreEntryLimitAt, ok])
             (input.sized sized) (input.nodup nodup)
+        have limitLe : coreEntryLimitAt config update ≤ churn := by
+          unfold coreEntryLimitAt
+          split
+          · exact churns update input _ (by assumption)
+          · exact Nat.zero_le _
         have updateEpoch : getCurrentEpoch update = getCurrentEpoch m := by
           simp only [getCurrentEpoch, slot, cachedSlot]
         rw [updateEpoch] at fits writtenEq
@@ -893,6 +922,9 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         have mul : (updates.length + 1) * churn = updates.length * churn + churn :=
           Nat.succ_mul _ _
         have length : (updates ++ [update]).length = updates.length + 1 := by simp
+        have sumL : coreEntryLimitSum config (updates ++ [update]) =
+            coreEntryLimitSum config updates + coreEntryLimitAt config update := by
+          simp [coreEntryLimitSum]
         have sumA : coreAdmittedSum config pq (updates ++ [update]) =
             coreAdmittedSum config pq updates + coreAdmittedAt config pq update := by
           simp [coreAdmittedSum]
@@ -917,7 +949,7 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
             exact .inr ⟨rfl, by simp⟩
         have epochs := ledger.length
         rw [← hE] at epochs
-        refine ⟨updates ++ [update], ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+        refine ⟨updates ++ [update], ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
         · rw [length]
           omega
         · intro i h
@@ -953,6 +985,12 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
           omega
         · rw [sumD, sumS, sumU, length, mul, bankNat]
           have := ledger.displaced
+          omega
+        · rw [sumA, sumS, sumU, sumL, bankNat]
+          have := ledger.admitted_limits
+          omega
+        · rw [sumD, sumS, sumU, sumL, bankNat]
+          have := ledger.displaced_limits
           omega
         · intro v member
           unfold heldCores at member
