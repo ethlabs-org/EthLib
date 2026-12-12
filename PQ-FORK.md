@@ -593,9 +593,15 @@ Its one producer, `Execution.quorumDriftWithin` (`FastConfirmation/QuorumDrift.l
 [The reserve now reads the PQ cap, `coreJoining` and the orbit scale](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), and its mainnet values stay below the vote margin.
 A producer from PQ (the rest of leaf L11) still needs these:
 - a PQ form of `effectiveRise_le` (`Proofs/Transition/EffectiveRise.lean`), which takes `R.fork < .pq` and caps at Electra's maximum, with the orbit scale in its credits;
-- a per-validator orbit scale in `effectiveFall_le`, whose `scale` is one factor for every validator;
 - PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
 - a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
+
+The fall side has its per-validator orbit scale (leaf L11(b)).
+`effectiveFall_le_of_scales` (`Proofs/Transition/EffectiveFall.lean`) takes `scale : ValidatorIndex → ℕ` in place of one factor, and from PQ charges voter `i` the base penalty `base i * max 1 (scale i)`.
+Its orbit premise reads, for each member `i` of the previous epoch's orbit at the call's state, `C ≤ max 1 (scale i) * K`, with `C` the orbit's candidate count and `K` its size.
+It takes no other new premise.
+`effectiveFall_le` keeps its statement and is the constant case, `scale := fun _ => scale`.
+A caller may pass `⌈C / K⌉` for that orbit's members and 0 for everyone else, so a voter outside the orbit is charged its unscaled base penalty, not the orbit's factor.
 
 The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
 An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.

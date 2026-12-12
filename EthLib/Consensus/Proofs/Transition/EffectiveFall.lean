@@ -2757,8 +2757,10 @@ private theorem run_capRises (caps : CapOrder preset) {x y : ForkedBeaconState p
 
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
 
-Such a voter falls by at most a computed bound, plus a term when it was credited more. -/
-theorem effectiveFall_le
+Such a voter falls by at most a computed bound, plus a term when it was credited more.
+
+From PQ each orbit member's base penalty is scaled by its own factor. -/
+theorem effectiveFall_le_of_scales
     -- The epoch starts at `R`, right after its epoch transition.
     --
     -- A boundary run of at most one block leads to `T`, the block state of the target.
@@ -2777,10 +2779,11 @@ theorem effectiveFall_le
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- From PQ, `max 1 scale` bounds the orbit scaling of the rewards at the epoch's end.
-    {scale : ℕ}
+    -- From PQ, `max 1 (scale i)` bounds the orbit scaling of member `i`'s rewards at the epoch end.
+    {scale : ValidatorIndex → ℕ}
     (orbit : ∀ (pq : .pq ≤ P.fork) set, getAttestingSet P.state pq (getPreviousEpoch P.state) =
-      .ok set → set.orbitCandidateCount.toNat ≤ max 1 scale * set.orbit.data.size)
+      .ok set → ∀ i ∈ set.orbit.data,
+        set.orbitCandidateCount.toNat ≤ max 1 (scale i) * set.orbit.data.size)
     -- The hysteresis holds at `R`.
     --
     -- The registry at `y` is within its limit.
@@ -2818,9 +2821,9 @@ theorem effectiveFall_le
       else if preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY.toNat < delay then
         4 * base i + effective i * delay / p.INACTIVITY_PENALTY_QUOTIENT.toNat
       else 0
-    -- From PQ the orbit scales the base penalty by at most `max 1 scale`.
+    -- From PQ the orbit scales the base penalty of validator `i` by at most `max 1 (scale i)`.
     let penalty (i : ℕ) :=
-      (if .pq ≤ P.fork then base i * max 1 scale
+      (if .pq ≤ P.fork then base i * max 1 (scale (UInt64.ofNat i))
         else if .altair ≤ P.fork then base i else 3 * base i) + inactivity i + slots * sync i
     let syncP (i : ℕ) := n * sync i
     let partials (i : ℕ) := if electra : .pectra ≤ T.fork then
@@ -3214,7 +3217,7 @@ theorem effectiveFall_le
     have effV : effective v.toNat = EB := effEq
     -- The rewards take at most the penalty of the voter, without the sync penalties.
     have penaltyBound : actualBalanceAt z v.toNat ≤ actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat +
-        ((if .pq ≤ P.fork then base v.toNat * max 1 scale
+        ((if .pq ≤ P.fork then base v.toNat * max 1 (scale (UInt64.ofNat v.toNat))
           else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) +
           inactivity v.toNat) := by
       -- A base reward read at the epoch end is the one read at `P`.
@@ -3259,10 +3262,13 @@ theorem effectiveFall_le
         have altairT : .altair ≤ T.fork := by rw [← ZT]; exact altairZ
         have scoredEq : processInactivityUpdates config justified altairZ = .ok scored := by
           simpa only [EpochStage.Edge, altairZ, ↓reduceDIte] using scoredOk
-        -- From PQ the orbit scales the base penalty by at most `max 1 scale`; before, by one.
+        -- From PQ the orbit scales the base penalty by at most the voter's own factor.
+        --
+        -- Before PQ it scales it by one.
         have bound : ((justified.balances.data[v.toNat]?).map (·.toNat)).getD 0 ≤
             ((rewarded.balances.data[v.toNat]?).map (·.toNat)).getD 0 +
-              (if .pq ≤ P.fork then base v.toNat * max 1 scale else base v.toNat) +
+              (if .pq ≤ P.fork then base v.toNat * max 1 (scale (UInt64.ofNat v.toNat))
+                else base v.toNat) +
               ((justified.validators.data[v.toNat]?).map (·.effectiveBalance.toNat)).getD 0 *
                   ((((justified.inactivityScores altairZ).data[v.toNat]?).map (·.toNat)).getD 0 +
                     config.INACTIVITY_SCORE_BIAS.toNat) /
@@ -3310,10 +3316,15 @@ theorem effectiveFall_le
               have active := wellFormedZ.active pq _ set (readZ pq set read) index member w
                 (by rw [← Jvalidators]; exact found)
               rwa [prevJ])
-            scoredEq rewardedOk v.toNat insideJ (scale := scale)
+            scoredEq rewardedOk v.toNat insideJ (scale := scale (UInt64.ofNat v.toNat))
             (fun pq set read hit => by
               obtain ⟨nodup, -⟩ := wellFormedZ.orbit pq (readZ pq set read)
-              have scaled := orbit pqP set (readP pq set (readZ pq set read))
+              -- An orbit entry names the voter, so the voter's own factor fits the orbit.
+              obtain ⟨index, member, named⟩ := List.countP_pos_iff.mp hit
+              have same : index = v := UInt64.toNat_inj.mp (beq_iff_eq.mp named)
+              rw [same, Array.mem_toList_iff] at member
+              have scaled := orbit pqP set (readP pq set (readZ pq set read)) v member
+              rw [UInt64.ofNat_toNat]
               -- No repeats: at most one orbit entry names the voter.
               have once : set.orbit.data.toList.countP (·.toNat == v.toNat) ≤ 1 := by
                 refine Nat.le_trans ?_ (List.nodup_iff_count_le_one.mp nodup v)
@@ -3352,7 +3363,7 @@ theorem effectiveFall_le
           (fun t reward tOk => baseRead t reward
             (by rw [getBaseRewardTotal_of_lt_pq earlyZ]; exact tOk))
         rw [balJ] at bound
-        have pick : (if .pq ≤ P.fork then base v.toNat * max 1 scale
+        have pick : (if .pq ≤ P.fork then base v.toNat * max 1 (scale (UInt64.ofNat v.toNat))
           else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) =
             3 * base v.toNat := by
           simp only [show ¬ Fork.pq ≤ P.fork from fun pq => altairP (Nat.le_trans (by decide) pq),
@@ -3417,7 +3428,7 @@ theorem effectiveFall_le
         (min (actual v.toNat - syncP v.toNat) (effective v.toNat) -
           (partials v.toNat + penalty v.toNat)) := rfl
     have penaltyEq : penalty v.toNat =
-        ((if .pq ≤ P.fork then base v.toNat * max 1 scale
+        ((if .pq ≤ P.fork then base v.toNat * max 1 (scale (UInt64.ofNat v.toNat))
           else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) + inactivity v.toNat) +
           slots * sync v.toNat := rfl
     have syncPEq : syncP v.toNat = n * sync v.toNat := rfl
@@ -3442,7 +3453,7 @@ theorem effectiveFall_le
       exact Nat.mul_le_mul_right _ counted
     have increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := bands.1
     -- From Altair the base penalty is at most one base reward, and before it at most three.
-    generalize (if .pq ≤ P.fork then base v.toNat * max 1 scale
+    generalize (if .pq ≤ P.fork then base v.toNat * max 1 (scale (UInt64.ofNat v.toNat))
           else if .altair ≤ P.fork then base v.toNat else 3 * base v.toNat) = pv at penaltyBound ⊢
     -- The balance after the rewards is at least the balance that the fall reads, lowered.
     generalize hLow : min (actualBalanceAt T v.toNat) EB - (partials v.toNat +
@@ -3468,5 +3479,133 @@ theorem effectiveFall_le
         fallGap_anti preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB covered
       have two := fallGap_sub increment preset.downwardBand EB low c
       exact fall_credit_arith fallZ gapTrue one two (by simpa only [effV] using hc)
+
+
+/-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
+
+Every orbit member's base penalty is scaled by at most the same factor `max 1 scale`. -/
+theorem effectiveFall_le
+    -- The epoch starts at `R`, right after its epoch transition.
+    --
+    -- A boundary run of at most one block leads to `T`, the block state of the target.
+    --
+    -- One branch leads from `T` to the call's state `P`, inside the epoch.
+    --
+    -- Another branch leads from `T` to `y` in the next epoch.
+    {g R T P y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
+    (boundary : Run config checks R T) (tailP : Run config checks T P)
+    (tailS : Run config checks T y) (caps : CapOrder preset)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From PQ, the withdrawability delays fit the upgrade to PQ.
+    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
+    (lookahead : .pq ≤ R.fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ, `max 1 scale` bounds the orbit scaling of the rewards at the epoch's end.
+    {scale : ℕ}
+    (orbit : ∀ (pq : .pq ≤ P.fork) set, getAttestingSet P.state pq (getPreviousEpoch P.state) =
+      .ok set → set.orbitCandidateCount.toNat ≤ max 1 scale * set.orbit.data.size)
+    -- The hysteresis holds at `R`.
+    --
+    -- The registry at `y` is within its limit.
+    (hysteresis : Hysteresis R.state) (within : y.state.RegistryWithinLimit)
+    (boundaryEpoch : getCurrentEpoch T.state = getCurrentEpoch R.state)
+    (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    (single : boundary.blockCount ≤ 1) {m n : ℕ} (counted : boundary.blockCount + m ≤ n)
+    (credit : ValidatorIndex → ℕ) :
+    -- Every read is at `P`, except the queue of partial withdrawals, which is read at `T`.
+    let state := P.state
+    let epoch := getCurrentEpoch state
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let slots := preset.SLOTS_PER_EPOCH.toNat
+    let p := parameters preset P.fork
+    let validator (i : ℕ) := state.validators.data[i]?
+    let effective (i : ℕ) := balanceAt state i
+    let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
+    let current (i : ℕ) := isActiveAt state epoch i
+    let totalGwei := (getBaseRewardTotal config state).toOption.getD 0
+    let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
+    let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
+      else 0
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+        ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
+          (validator i).any (·.pubkey == key)).length
+      else 0
+    let sync (i : ℕ) := seats i * seatReward
+    let score (i : ℕ) := if altair : .altair ≤ P.fork then
+        (((state.inactivityScores altair).data[i]?).map (·.toNat)).getD 0 else 0
+    let delay := ((getFinalityDelay state).toOption.getD 0).toNat
+    let inactivity (i : ℕ) := if .altair ≤ P.fork then
+        effective i * (score i + config.INACTIVITY_SCORE_BIAS.toNat) /
+          (config.INACTIVITY_SCORE_BIAS.toNat * p.INACTIVITY_PENALTY_QUOTIENT.toNat)
+      else if preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY.toNat < delay then
+        4 * base i + effective i * delay / p.INACTIVITY_PENALTY_QUOTIENT.toNat
+      else 0
+    -- From PQ the orbit scales the base penalty by at most `max 1 scale`.
+    let penalty (i : ℕ) :=
+      (if .pq ≤ P.fork then base i * max 1 scale
+        else if .altair ≤ P.fork then base i else 3 * base i) + inactivity i + slots * sync i
+    let syncP (i : ℕ) := n * sync i
+    let partials (i : ℕ) := if electra : .pectra ≤ T.fork then
+        (((T.state.pendingPartialWithdrawals electra).data.toList.filter fun w =>
+          w.validatorIndex.toNat = i ∧ w.withdrawableEpoch ≤ epoch).map (·.amount.toNat)).sum
+      else 0
+    -- The update of an effective balance lowers it only when it crosses the downward band.
+    --
+    -- That update reads the balance after the rewards pass.
+    let fall (i : ℕ) :=
+      -- From the call's state to that pass, the balance falls by at most the sum of three amounts.
+      --
+      -- The first two are the sync penalties and the queued partial withdrawals that are due.
+      --
+      -- The third is the penalties of that pass.
+      --
+      -- The withdrawal sweep pays only the excess above the largest effective balance.
+      --
+      -- So the bound reads the smaller of the balance and the effective balance.
+      let low := min (actual i - syncP i) (effective i) - (partials i + penalty i)
+      if effective i ≤ low + preset.downwardBand then 0 else effective i - (low - low % inc)
+    -- From PQ an effective balance reaches `MAX_EFFECTIVE_BALANCE_PQ`.
+    let maskCap := if .pectra ≤ P.fork then
+        preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
+          ((if .pq ≤ P.fork then preset.MAX_EFFECTIVE_BALANCE_PQ
+            else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+      else 0
+    -- A validator's own largest effective balance, read at `R`.
+    let capR (i : ℕ) := ((R.state.validators.data[i]?).map fun w =>
+        (withdrawalMaxEffectiveBalance preset R.fork w).toNat).getD 0
+    (∀ v : ValidatorIndex,
+      actualBalanceAt P v.toNat ≤ actualBalanceAt T v.toNat + m * sync v.toNat + credit v) →
+    -- A queued amount is what the boundary block's queued payments took from a voter.
+    --
+    -- It is capped at its effective balance above the activation balance.
+    ∃ (below : ValidatorIndex → ℕ) (owed : Finset ValidatorIndex),
+      -- Those amounts add up to at most what one sweep can pay below the largest effective balance.
+      (∀ v, v ∉ owed → below v = 0) ∧ ∑ v ∈ owed, below v ≤ maskCap ∧
+      ∀ v : ValidatorIndex, current v.toNat = true →
+        ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
+        -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
+        --
+        -- It falls by at most the computed fall plus what a PQ merge on `y`'s branch takes from it.
+        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
+          -- Take a voter credited more on that branch.
+          --
+          -- It falls by at most one increment, two downward bands, its sync amount and a term.
+          --
+          -- That term is the smaller of its credit and a queued amount.
+          (if credit v = 0 then 0
+           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) +
+          -- From PQ an effective balance can exceed the voter's own cap.
+          --
+          -- The update then clamps it to that cap.
+          --
+          -- A voter above its cap at `R` may fall by its whole effective balance.
+          (if .pq ≤ P.fork ∧ capR v.toNat < effective v.toNat then effective v.toNat else 0) :=
+  effectiveFall_le_of_scales genesis history boundary tailP tailS caps bands withdrawDelay delays
+    lookahead (scale := fun _ => scale) (fun pq set read _ _ => orbit pq set read) hysteresis
+    within boundaryEpoch callEpoch next single counted credit
 
 end EthLib.Consensus
