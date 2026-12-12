@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Cancellation
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Caps
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.History
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Queue
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Selection
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Survivors
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold

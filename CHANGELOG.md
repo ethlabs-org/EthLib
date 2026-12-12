@@ -21,6 +21,8 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "A registration request changes only its source" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the Cancellation leaf: an overwrite or a queued consolidation replaces or removes exactly its owner's entry, and an exit or a slashing removes it unless the validator was already exiting; every incoming entry stays. A target whose request with the same data and threshold is admitted restores a stale stored match.
   All its statements are new; `PQ-FORK.md` "An overwrite, exit or slash cancels only its owner's entry" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the Queue leaf: from empty registrations and a queue whose sources are exiting, EL consolidation and withdrawal requests, PQ registration requests and parent payloads, in any order, keep a pending source unregistered and each registration of a pending target a self-registration; it proves both orders of an EL and a PQ consolidation and the switch exception.
+  All its statements are new; `PQ-FORK.md` "A pending source holds no registration, and a pending target only a self-registration" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
