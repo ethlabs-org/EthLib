@@ -56,6 +56,25 @@ def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinCohortMember pulled finalizedState i,
     (pinPrice split pulled finalizedState (UInt64.ofNat i) - balanceAt split i)
 
+/-! ## The constant bounds on mainnet
+
+An ETH is `10 ^ 9` Gwei. -/
+
+/-- On mainnet the bridge's unit is 15,872 ETH: eight partial withdrawals of 1,984 ETH. -/
+theorem pinBridgeUnit_mainnet : pinBridgeUnit Preset.mainnet = 15872 * 10 ^ 9 := by
+  decide
+
+/-- On mainnet at depth 4 the bridge bound is 47,616 ETH and the separator term 95,232 ETH. -/
+theorem pinBridgeBound_mainnet_four :
+    pinBridgeBound Preset.mainnet 4 = 47616 * 10 ^ 9 ∧
+      pinSeparatorTerm Preset.mainnet 4 = 95232 * 10 ^ 9 := by
+  decide
+
+/-- At depth 2 neither branch's ledger has an update, and both constant bounds are `0`. -/
+theorem pinBridgeBound_two (preset : Preset) :
+    pinBridgeBound preset 2 = 0 ∧ pinSeparatorTerm preset 2 = 0 := by
+  simp [pinBridgeBound, pinSeparatorTerm]
+
 section Execution
 
 variable {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}

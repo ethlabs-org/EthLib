@@ -1477,6 +1477,73 @@ In the row of 8,192 ETH orbits the allowance alone is 282,388 ETH at depth 4 and
 pq-orbit-swarm task 322 tightens it, against the coefficients above, not the per-key weights `2·gain + 3·loss`; whether the allowance suffices at all is task 324's.
 Route (a), restating `pinTerms` from PQ, stays the fallback.
 
+### From PQ the pin's allowance reads a full epoch and adds constant bridge and separator bounds
+
+**Status: the restatement ruled on pq-orbit-swarm tasks 319 and 320 (route (i), R2, the slot finding); cross-family review pending.**
+It is the ruled fix of [the coverage gap](#open-the-pq-fast-confirmation-headline-may-confirm-nothing-in-steady-mainnet-rows): `BridgeFits` no longer fails by construction from the slot mismatch or for want of room for the bridge.
+Whether the allowance suffices is still open (pq-orbit-swarm task 324), and the figures below are maximum-count.
+
+```text
+pinCallAllowance config state anc fin            (QuorumReserve.lean; read from PQ within depth 4)
+old: max 1 (2 * d - 3) * quorumReserve config state anc
+new: max (quorumReserve config state anc)
+         (max 1 (2 * d - 3) * quorumReserve config (atEpochEnd state) fin)
+       + pinBridgeBound preset d + 6 * pinCohort state fin + pinSeparatorTerm preset d
+     where d := pinDepth state fin
+
+new: atEpochEnd state := { state with slot := epoch * SLOTS_PER_EPOCH + (SLOTS_PER_EPOCH - 1) }
+new: pinBridgeUnit preset := MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP *
+       (MAX_EFFECTIVE_BALANCE_ELECTRA - 2 * MIN_ACTIVATION_BALANCE)          -- 15,872 ETH on mainnet
+new: pinBridgeBound preset d := if 3 ≤ d then 3 * pinBridgeUnit preset else 0     -- 47,616 ETH
+new: pinSeparatorTerm preset d := if 3 ≤ d then 6 * pinBridgeUnit preset else 0   -- 95,232 ETH
+```
+
+`pinReserve`, `PinBalanceDriftWithin`, `BridgeFits`, `PinBranchDriftWithin` and the headline keep their statement text; their meaning changes through `pinCallAllowance`.
+Before PQ, and from PQ past depth 4, nothing changes.
+`quorumReserve_le_pinReserve` keeps its statement through the outer `max`; within an epoch `nP` is at most `SLOTS_PER_EPOCH`, so the `max` changes no figure below.
+`pinBridgeUnit_mainnet`, `pinBridgeBound_mainnet_four` and `pinBridgeBound_two` check the constants.
+
+- **The slot.** `atEpochEnd` moves the call's state to its epoch's last slot, so `nP = SLOTS_PER_EPOCH` in `debited` and `creditedP` at every slot.
+  Its partials are read at `fin`, as `Run.pinEndReserve` reads them, so both sides read one queue.
+- **The bridge, R2.** `pinBridgeBound` is a constant: the separator's eight partials of one sweep, each from 2,048 to 64 ETH, weighted once on branch B and twice on branch A.
+  It bounds the bridge's gross admission contributions by the maximum count of task 270, and is `0` within depth 2, where neither ledger has an update.
+  R1, three times the partials due at `fin`, bounds only the partial-payment component, while task 270 leaves the other repricing sources open; it is deferred to pq-orbit-swarm task 322 as a tightening.
+- **The separator's falls.** At the branches' first epoch ends the eight validators fall from 2,048 ETH, weighted three times on each branch, `2 · 3 · 8 · 2,048` = 98,304 ETH.
+  The call's full-epoch reserves already read them at 64 ETH, `3 · 8 · 64` = 1,536 ETH each, so `pinSeparatorTerm` charges the excess, `2 · 3 · 8 · (2,048 − 64)` = 95,232 ETH, and no position counts twice.
+- **The uplift.** `6 · pinCohort` charges the cohort's caps, which bound each member's `(cap − EB_split)⁺`.
+
+**The bridge-side identity.** With the separator's eight validators, `BridgeFits`' branch side and the allowance both rise by 150,528 ETH at depth 4:
+the bridge 47,616, the two first-end falls `2 · 49,152`, and three later ends of 1,536 on the branch side;
+`pinBridgeBound` 47,616, `pinSeparatorTerm` 95,232 and the call's five reserves of 1,536 (7,680) on the allowance side.
+At depth 2 the call, in the split's epoch, reads the eight at 2,048 ETH with the partial due, so its one reserve and branch B's end both hold 49,152 ETH.
+
+#### Mainnet: the slack of the restated pin reserve
+
+`review/pq-ring-fcr-p-allowance/pin_allowance.py` computes it with an integer model of `quorumReserve` written apart from the code, and reproduces EthLib PR 69's reserves to the Gwei.
+The pin reserve is the allowance, the core charge at an empty cohort and the call's turnover; the slack is the margin `(3p − 2)·C0` less it.
+Every overlay term enters the reserve side; the margin is fixed.
+The constants are charged in every row at depth 4, so a row without the overlay already pays 142,848 ETH; the overlay adds 7,680 ETH there, and 49,152 ETH at depth 2.
+The 512-compounding row's turnover is 49,152 ETH: its 512 orbit(E−1) members entered core(E), which equals core(E+1), and displaced 512 members of core(E−1) at 32 ETH, weighted three times.
+A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have zero turnover, as EthLib PR 73's table assumed.
+
+| Row | Depth | Quorum reserve, full epoch | Allowance | Core charge + turnover | Slack 80% | Slack 90% | Overlay slack 80% | Overlay slack 90% |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Threshold | 4 | 23,769.589465088 | 261,695.947325440 | 251,904.000000000 | 4,519,564.852674560 | 8,294,438.452674560 | 4,511,884.852674560 | 8,286,758.452674560 |
+| Threshold | 2 | 23,769.589465088 | 23,769.589465088 | 203,776.000000000 | 4,805,619.210534912 | 8,580,492.810534912 | 4,756,467.210534912 | 8,531,340.810534912 |
+| Quiet | 4 | 18,737.679801632 | 236,536.399008160 | 251,904.000000000 | −409,797.199008160 | −350,814.799008160 | −417,477.199008160 | −358,494.799008160 |
+| Quiet | 2 | 18,737.679801632 | 18,737.679801632 | 203,776.000000000 | −143,870.479801632 | −84,888.079801632 | −193,022.479801632 | −134,040.079801632 |
+| 512 compounding | 4 | 18,743.444110112 | 236,565.220550560 | 301,056.000000000 | −458,978.020550560 | −399,995.620550560 | −466,658.020550560 | −407,675.620550560 |
+| 512 compounding | 2 | 18,743.444110112 | 18,743.444110112 | 252,928.000000000 | −193,028.244110112 | −134,045.844110112 | −242,180.244110112 | −183,197.844110112 |
+| Both orbits of 8,192 ETH | 4 | 56,477.579537056 | 425,235.897685280 | 251,904.000000000 | −598,496.697685280 | −539,514.297685280 | −606,176.697685280 | −547,194.297685280 |
+| Both orbits of 8,192 ETH | 2 | 56,477.579537056 | 56,477.579537056 | 203,776.000000000 | −181,610.379537056 | −122,627.979537056 | −230,762.379537056 | −171,779.979537056 |
+| Free seat | 4 | 18,854.770479672 | 237,121.852398360 | 260,096.000000000 | −104,065.852398360 | 190,798.147601640 | −111,745.852398360 | 183,118.147601640 |
+| Free seat | 2 | 18,854.770479672 | 18,854.770479672 | 211,968.000000000 | 162,329.229520328 | 457,193.229520328 | 113,177.229520328 | 408,041.229520328 |
+
+- **Confirming:** the threshold row at both depths and shares; the free-seat row at depth 2, and at depth 4 at 90%.
+- **Not confirming:** the free-seat row at depth 4 and 80%, because the constant bridge and separator bounds (142,848 ETH) exceed its slack of 38,782 ETH; with the separator's eight validators it fails under any bridge bound.
+  The three rows of a 6,144 × 32 ETH core everywhere, because of the core charge (`pinCoreCharge_mainnet_stress`).
+- The separator's validators are a stress overlay, not a reachable witness.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.
