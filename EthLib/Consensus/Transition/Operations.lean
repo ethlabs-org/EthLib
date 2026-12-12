@@ -765,11 +765,20 @@ def processBlsToExecutionChanges (config : Config) (checks : SignatureChecks)
       state
   else pure state
 
+/-- Count both lists of indices in each attester slashing of a block. -/
+def getAttesterSlashingSignatureCount (body : BeaconBlockBody preset fork) : Nat :=
+  body.attesterSlashings.data.foldl (fun n s => n + s.attestation1.attestingIndices.data.size +
+    s.attestation2.attestingIndices.data.size) 0
+
 /-- Count set aggregation bits and both lists of indices in each attester slashing. -/
 def getAttestationSignatureCount (body : BeaconBlockBody preset fork) : Nat :=
   body.attestations.data.foldl (fun n a => n + a.aggregationBits.bits.count true) 0 +
-    body.attesterSlashings.data.foldl (fun n s => n + s.attestation1.attestingIndices.data.size +
-      s.attestation2.attestingIndices.data.size) 0
+    getAttesterSlashingSignatureCount body
+
+/-- Whether the total signature count and its attester-slashing part meet their block limits. -/
+def hasValidSignatureCounts (body : BeaconBlockBody preset fork) : Bool :=
+  getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat &&
+    getAttesterSlashingSignatureCount body ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
 
 /-- From Gloas: the state after the operations of a block.
 
@@ -784,9 +793,14 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
   -- The types of the operation lists bound their counts, as upstream commit 2465d6cdb restores.
   --
-  -- From PQ the signatures of the attestations and the attester slashings have a cap per block.
+  -- From PQ both the total signature count and its attester-slashing part have a cap per block.
   if .pq ≤ fork then
-    checkCount (getAttestationSignatureCount body) preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+    ensure (hasValidSignatureCounts body = true)
+      (if getAttestationSignatureCount body > preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then
+        .tooManyOperations (getAttestationSignatureCount body)
+          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+      else .tooManyOperations (getAttesterSlashingSignatureCount body)
+        preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat)
   -- The proposer slashings, the attester slashings, then the attestations.
   let state ← body.proposerSlashings.data.foldlM (processProposerSlashing config checks) state
   let state ← body.attesterSlashings.data.foldlM (processAttesterSlashing config checks) state
