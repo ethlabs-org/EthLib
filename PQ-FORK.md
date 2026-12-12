@@ -2118,6 +2118,50 @@ The next epoch keeps the members of that core who remain candidates and draws it
 A validator that first activates in the next epoch cannot enter that core by ranking alone.
 Spec `0067c1d0b` clarifies the displacement docstring and tests the upgrade rule with a larger entrant.
 
+### Fast confirmation takes phase0's honest support (pq-orbit c9f305954)
+
+`pq-orbit` [c9f305954](https://github.com/ethlabs-org/consensus-specs/commit/c9f3059545b856758a1883f6882e9af6e468870e) gives `compute_honest_ffg_support_for_current_target` the body of phase0, against the core balance, and removes `get_core_participants_till_now` and its equivocation discount.
+The body is the same at the `pq-orbit` head `21ca930a0`.
+`Store.computeHonestFfgSupportForCurrentTarget` follows at every fork, with no branch at PQ.
+The weight so far is `computeCommitteeWeightBetweenSlots` from the epoch start to `t - 1`, and the adversarial weight is `computeAdversarialWeight` of the same slots.
+At PQ both read the current core members of those committees and the equivocators among them, as the old body did.
+That holds when the pulled-up head state is at the store's current epoch.
+It is when the head's block is not after the current slot, as `onBlock` requires of each block it adds.
+Then the support and the two tests change their answers in two cases only:
+
+- A window of at least one slot whose core members hold less than `EFFECTIVE_BALANCE_INCREMENT` now weighs that increment, through the floor of `get_total_balance`, where the old weight was their stake.
+  When effective balances are whole increments, as each balance update writes them, that stake is 0, and the support falls by at most one increment (1 ETH on mainnet and minimal), so `3H - 2T` falls by at most 3 ETH.
+- At `current_slot = 0` the last slot `t - 1` now fails, where the old body read an empty window.
+
+An empty window, at the first slot of an epoch after slot 0, weighs 0 in both bodies.
+
+Both cases separate the two readings in pyspec, on the minimal and mainnet presets.
+The core is one validator of 8 ETH outside the committees of slot 0; no one has voted, and the target is not yet justified.
+At `pq-orbit` `21ca930a0` and at `5db56f3d9`, the parent of c9f305954:
+
+| Call | before c9f305954 | from c9f305954 |
+|---|---|---|
+| support at slot 1 | 6,000,000,000 | 5,250,000,000 |
+| `will_current_target_be_justified` at slot 1 | true | false |
+| support at slot 0 | 6,000,000,000 | fails (`t - 1` underflows) |
+
+At slot 1 the old weight is 0; the new weight is one increment, so `T - W` is 7 ETH, and three times the support, 15.75 ETH, is below twice the total, 16 ETH.
+
+```text
+TargetCountBounds (Proofs/ForkChoice/FastConfirmation/TargetCount.lean), the hypothesis on soFar:
+  old: (if .pq ≤ fork then soFar.toNat = stake (fun v => balanceAt state v.toNat)
+          (Store.ffgPastMembers state participants)
+        else ∃ last, subChecked slot 1 = .ok last ∧
+          computeCommitteeWeightBetweenSlots config head state epochStart last = .ok soFar)
+  new: ∃ last, subChecked slot 1 = .ok last ∧
+         computeCommitteeWeightBetweenSlots config head state epochStart last = .ok soFar
+```
+
+The reason: the rule now reads that weight at every fork, so the bound on the slots to come is stated for the weight the rule subtracts.
+Its conclusions still read `Store.ffgPastMembers`.
+The proof of `Execution.honestTargetVotes_of_byzantineStakeAtMost` takes the PQ case through the same path as before PQ, and the build checks it (r1156, r1164).
+`Execution.honestTargetVotes_of_byzantineStakeAtMost`, `quorum_of_count` and the readers of `willCurrentTargetBeJustified` keep their statements; their PQ instances now speak of the new support.
+
 ## Orbit redraw can charge the source's entire orbit stake
 
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
