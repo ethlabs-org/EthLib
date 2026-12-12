@@ -269,6 +269,22 @@ theorem destination_getConsolidationTargets {s : BeaconState preset .hegota}
   oneHop (getConsolidationTargets_sources_nodup s)
     (getConsolidationTargets_target_not_mem_sources owners) member
 
+/-- Each selected pair has distinct endpoints, both in any list `xs` that holds every owner.
+
+This discharges `valid` of `weighted`, `conserved`, `credit` and `orderIndependent`.
+
+Distinct owners alone do not: an empty registry with entries 1 → 2 and 2 → 2 selects (1, 2). -/
+theorem getConsolidationTargets_valid {s : BeaconState preset .hegota} {xs : List ValidatorIndex}
+    (inside : ∀ r ∈ (s.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs) :
+    ∀ e ∈ getConsolidationTargets s, e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2 := by
+  intro e member
+  obtain ⟨r, rIn, entry, rSource, rTarget, t, tIn, tOwner, -⟩ :=
+    getConsolidationTargets_mem rfl e member
+  have tStored := (mem_upgradeValidatorRegistrations.mp tIn).1
+  simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
+  refine ⟨rSource ▸ inside r rIn, tOwner ▸ inside t tStored, fun same => entry ?_⟩
+  rw [rTarget, rSource, same]
+
 /-- The finality filter keeps exactly the entries written at or before its cutoff. -/
 private theorem mem_removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
     {r : ValidatorPQRegistration} :
@@ -311,6 +327,15 @@ theorem mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff
   · rintro ⟨apart, r, rIn, rSlot, rSource, rTarget, t, tIn, tSlot, tail⟩
     exact ⟨apart, r, mem_removeUnfinalizedRegistrations.mpr ⟨rIn, rSlot⟩, rSource, rTarget, t,
       mem_removeUnfinalizedRegistrations.mpr ⟨tIn, tSlot⟩, tail⟩
+
+/-- `getConsolidationTargets_valid` on the filtered state, from the owners of the Heze state. -/
+theorem getConsolidationTargets_removeUnfinalizedRegistrations_valid
+    {pre : BeaconState preset .hegota} {xs : List ValidatorIndex}
+    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs) :
+    ∀ e ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre),
+      e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2 :=
+  getConsolidationTargets_valid fun r member =>
+    inside r (mem_removeUnfinalizedRegistrations.mp member).1
 
 /-- An entry last written after the finalized slot leaves its validator out of every pair.
 

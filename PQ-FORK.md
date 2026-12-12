@@ -156,9 +156,10 @@ fork.md:48 says "at least one validator whose registration is finalized", which 
 
 The port of [pq-orbit-swarm#284](https://github.com/ethlabs-org/pq-orbit-swarm/issues/284) reads `getConsolidationTargets` (fork.md:88–109) on the output of `removeUnfinalizedRegistrations` (fork.md:178–189) at `d6491af02`.
 The new module `MassConsolidation/Selection.lean` adds statements only; no existing statement changes.
-Each takes `OwnersDistinct` of the Heze state, which `Run.validatorPqOwnersDistinct` gives for a run from genesis (heze/beacon-chain.md:86–88).
-Without it the dictionary of `get_consolidation_targets` keeps only the last self-registration of a target, so the characterization below would need that order.
-No statement reads finality: the cutoff is the filter's own `finalizedCheckpoint.epoch * SLOTS_PER_EPOCH`.
+All except source uniqueness and the `valid` corollaries take `OwnersDistinct` of the Heze state, which `Run.validatorPqOwnersDistinct` gives for a run from genesis (heze/beacon-chain.md:86–88).
+Without it, `get_consolidation_targets` reads the last eligible self-registration of a target by validator index, and keeps the last successful write per source, so the characterization below would depend on list order.
+The filter theorems read the `finalizedCheckpoint` field of the Heze state, with the filter's own cutoff `finalizedCheckpoint.epoch * SLOTS_PER_EPOCH` in `Nat`.
+They neither assume nor prove that this checkpoint is final, or that the product fits in 64 bits.
 
 | New public statement | What it says |
 | --- | --- |
@@ -170,6 +171,7 @@ No statement reads finality: the cutoff is the filter's own `finalizedCheckpoint
 | `getConsolidationTargets_target_not_mem_sources`, `getConsolidationTargets_target_ne_source` | No selected target is a selected source, so no two pairs form a path |
 | `ranked_getConsolidationTargets` | The selected pairs satisfy `MassConsolidation.Ranked`, with sources at rank 0 and targets at rank 1 |
 | `destination_getConsolidationTargets` | Discharges `oneHop`'s two premises: each selected source's balance reaches its own target |
+| `getConsolidationTargets_valid`, `getConsolidationTargets_removeUnfinalizedRegistrations_valid` | Given every registration owner in `xs`, each selected pair has distinct endpoints, both in `xs`: the `valid` premise of `weighted`, `conserved`, `credit` and `orderIndependent`. Distinct owners alone do not give it: an empty registry with finalized entries 1 → 2 and 2 → 2 of equal data and threshold selects (1, 2) |
 
 Checked cases, minimal, at `d6491af02`, already in `pq-reftests`:
 
