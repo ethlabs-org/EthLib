@@ -644,6 +644,14 @@ The specification's map before cofactor clearing gives the point of the model's 
 It compares the two points through `G2.toPoint`, and both points are valid.
 The left one is valid by `simpleSwu_isoMapG2_valid`, and the right one, the isogeny as written at the point of the map as written, by `Affine.simpleSwu_isoMapG2_valid` (both in `Proofs/Bls/Isogeny.lean`).
 No theorem shows that the model's map is a group homomorphism, or that its degree is 3.
+For G1, `Rfc9380G1.simpleSwu` (`Proofs/Models/Rfc9380G1.lean`) is the model of §6.6.2 with `A'`, `B'` and `Z = 11` as §8.8.1 prints them, and with `sgn0` of §4.1 for `m = 1`, in `ZMod p` for a prime `p`.
+The module imports nothing from the implementation.
+`simpleSwuG1_eq_map_rfc` (`Proofs/Bls/MapToG1.lean`) proves that the SSWU map of the map to G1 succeeds and gives the model's point, read in `ZMod p`, for every `sqrt` that returns a root of each square of `ZMod p`.
+The `p` of that statement is the library's modulus, which is the `p` that §8.8.2 prints by `modulus_eq_spec` (`Proofs/Bls/Isogeny.lean`), and §8.8.1 prints the same `p`.
+`Z_eq_spec`, `Aprime_eq_spec` and `Bprime_eq_spec` (`Proofs/Bls/MapToG1.lean`) prove that the three constants of the implementation are those of the model.
+`Z_not_isSquare` and `isSquare_g_exceptional` (same file) prove the two side conditions of §6.6.2 for `E'`: 11 is not a square modulo `p`, and `g(B' / (Z A'))` is.
+`Rfc9380Sswu.sgn0Fp_neg_ne` (`Proofs/Models/Rfc9380Sswu.lean`) proves that `sgn0` for `m = 1` tells each nonzero element from its negation when `p` is odd, so the model's point does not depend on the root.
+No model covers the 11-isogeny of Appendix E.2, so no theorem compares the map to G1 after the SSWU map, or the precompile of EIP-2537 that reads it, with the RFC.
 
 `sign_ok` and `popProve_ok` (`Proofs/Bls/Signatures.lean`) prove that BLS signing never fails.
 `exists_aggregate_eq_error_iff` proves that aggregation fails exactly on an empty list, or on a signature that does not decode.

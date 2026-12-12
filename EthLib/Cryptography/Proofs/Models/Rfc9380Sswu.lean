@@ -8,7 +8,7 @@ public import EthLib.Cryptography.Proofs.SignedRoot
 
 The model follows [RFC 9380 §6.6.2][sswu] over any field, for the curve `y^2 = x^3 + A x + B`.
 
-It covers §6.6.2 and `sgn0` of §4.1 for `m = 2`, and imports nothing from the implementation.
+It covers §6.6.2 and `sgn0` of §4.1 for `m ≤ 2`, and imports nothing from the implementation.
 
 Over a finite field, when `Z` is not a square and `g(B / (Z A))` is, it always finds a point.
 
@@ -67,6 +67,22 @@ def sgn0Fp2 {p : ℕ} [Fact p.Prime] (x0 x1 : ZMod p) : Bool :=
   let sign1 := x1.val % 2 == 1
   -- Steps 4 and 5: `s = sign_0 OR (zero_0 AND sign_1)`.
   sign0 || (zero0 && sign1)
+
+/-- `sgn0` of RFC 9380 §4.1 for `m = 1`: `x mod 2`, on the representative of `x` below `p`. -/
+def sgn0Fp {p : ℕ} (x : ZMod p) : Bool :=
+  x.val % 2 == 1
+
+/-- For an odd `p`, `sgn0` for `m = 1` tells a nonzero element from its negation.
+
+The representatives of `y` and `-y` add up to `p`, so one is odd and the other even. -/
+theorem sgn0Fp_neg_ne {p : ℕ} [NeZero p] (odd : p % 2 = 1) {y : ZMod p} (hy : y ≠ 0) :
+    sgn0Fp (-y) ≠ sgn0Fp y := by
+  have negVal : (-y).val = p - y.val := by rw [ZMod.neg_val, ite_eq_right hy]
+  have below := ZMod.val_lt y
+  have positive : 0 < y.val := Nat.pos_of_ne_zero fun zero => hy ((ZMod.val_eq_zero y).mp zero)
+  have parity : (p - y.val) % 2 ≠ y.val % 2 := by omega
+  rcases Nat.mod_two_eq_zero_or_one y.val with even | odd' <;>
+    simp only [sgn0Fp, negVal, ne_eq, beq_eq_beq] <;> omega
 
 /-! ## The map lands on the curve -/
 

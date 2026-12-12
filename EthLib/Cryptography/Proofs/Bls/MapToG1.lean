@@ -3,15 +3,18 @@ module
 public import EthLib.Cryptography.Bls.MapToCurve
 public import EthLib.Cryptography.Proofs.Bls.Compress
 public import EthLib.Cryptography.Proofs.Bls.HashToCurve
+public import EthLib.Cryptography.Proofs.Models.Rfc9380G1
 
 /-!
 # Proofs: the map to `G1` reaches the curve
 
-Sources: RFC 9380 §6.6.2, §6.6.3 and Appendix E.2.
+Sources: RFC 9380 §4.1, §6.6.2, §6.6.3, §8.8.1 and Appendix E.2.
 
 The SSWU map always finds a square root, so it never fails.
 
 Its output lies on `E' : y^2 = x^3 + A' * x + B'`.
+
+Read in `ZMod p`, it is the point of a model of the SSWU map of §8.8.1, for every square root.
 
 The 11-isogeny sends a point of `E'` to a valid point of `E : y^2 = x^3 + 4`, the curve of `G1`.
 
@@ -25,6 +28,7 @@ At a pole of the isogeny, the map returns the identity point, which is valid too
 namespace EthLib.Cryptography.Bls.MapToCurve
 
 open EthLib.Cryptography.Bls
+open EthLib.Cryptography.Models
 open scoped EthLib.Cryptography.Bls.Fp
 
 local notation "F" => ZMod Fp.modulus
@@ -184,6 +188,176 @@ private theorem simpleSwuG1_curve_eq_of {K : Type} [BaseField K] {u : K} {p : K 
 theorem simpleSwuG1_curve_eq {u : Fp} {p : Fp × Fp} (h : simpleSwuG1 u = .ok p) :
     p.2 * p.2 = p.1 * p.1 * p.1 + Aprime * p.1 + Bprime :=
   simpleSwuG1_curve_eq_of Fp.baseField_sqrt_mul_self (fun y => neg_mul_neg y y) h
+
+/-! ## The SSWU map is the model of RFC 9380
+
+The point is read in `ZMod p`, the field of RFC 9380 §8.8.1 itself.
+-/
+
+/-- `Z` is the `Z = 11` of RFC 9380 §8.8.1. -/
+theorem Z_eq_spec : Fp.toZMod (Z : Fp) = Rfc9380G1.z := by
+  rw [Z, Fp.baseField_ofNat, Fp.toZMod_ofNat, Rfc9380G1.z, Nat.cast_ofNat]
+
+/-- `A'` is the `A'` that RFC 9380 §8.8.1 prints. -/
+theorem Aprime_eq_spec : Fp.toZMod (Aprime : Fp) = Rfc9380G1.aPrime := by
+  rw [Aprime, Fp.baseField_ofNat, Fp.toZMod_ofNat, Rfc9380G1.aPrime, Nat.cast_ofNat]
+
+/-- `B'` is the `B'` that RFC 9380 §8.8.1 prints. -/
+theorem Bprime_eq_spec : Fp.toZMod (Bprime : Fp) = Rfc9380G1.bPrime := by
+  rw [Bprime, Fp.baseField_ofNat, Fp.toZMod_ofNat, Rfc9380G1.bPrime, Nat.cast_ofNat]
+
+/-- `Z = 11` is not a square modulo `p`, as RFC 9380 §6.6.2 requires.
+
+`-Z` is a square, so a root of `Z` would make `-1` a square, which `p ≡ 3 (mod 4)` rules out. -/
+theorem Z_not_isSquare : ¬IsSquare (Rfc9380G1.z : F) := by
+  rw [← Z_eq_spec]
+  rintro ⟨r, hr⟩
+  have hZ : Fp.toZMod Z ≠ 0 := fun h =>
+    (show Z ≠ (0 : Fp) by decide_eq_at_model [Z]) (Fp.toZMod_inj.mp (h.trans Fp.toZMod_zero.symm))
+  have hr0 : r ≠ 0 := fun h => hZ (hr.trans (by rw [h, mul_zero]))
+  -- The quotient of the root of `-Z` by `r` squares to `-1`.
+  apply Cryptography.Fp2.zmod_mul_self_ne_neg_one (p := Fp.modulus) (by decide)
+    (Fp.toZMod sqrtNegZ / r)
+  field_simp
+  linear_combination sqrtNegZ_sq - hr
+
+/-- `g` of the map is the model's `g`, in `ZMod p`. -/
+private theorem toZMod_g (x : Fp) :
+    Fp.toZMod (g x) =
+      Rfc9380Sswu.g (Fp.toZMod Aprime) (Fp.toZMod Bprime) (Fp.toZMod x) := by
+  simp only [g, Rfc9380Sswu.g]
+  push_toZMod
+  ring
+
+/-- `g(B' / (Z A'))` is a square modulo `p`, the other side condition of RFC 9380 §6.6.2. -/
+theorem isSquare_g_exceptional :
+    IsSquare (Rfc9380Sswu.g (Rfc9380G1.aPrime : F) Rfc9380G1.bPrime
+      (Rfc9380G1.bPrime / (Rfc9380G1.z * Rfc9380G1.aPrime))) := by
+  rw [← Aprime_eq_spec, ← Bprime_eq_spec, ← Z_eq_spec]
+  have ok := sqrt_exceptional_ok
+  cases root : Fp.sqrt (g (Bprime * BaseField.inverse (Z * Aprime))) with
+  | error e => rw [root] at ok; cases ok
+  | ok c =>
+    -- The root of the library squares to `g` there, and so does its image in `ZMod p`.
+    have square := congrArg Fp.toZMod (Fp.sqrt_ok root)
+    rw [Fp.toZMod_mul, toZMod_g, Fp.toZMod_mul, Fp.baseField_inverse, Fp.toZMod_inverse,
+      Fp.toZMod_mul, ← div_eq_mul_inv] at square
+    exact ⟨Fp.toZMod c, square.symm⟩
+
+/-- The first abscissa of the map is the model's `x1`, RFC 9380 §6.6.2 steps 1 to 3. -/
+private theorem toZMod_x1 (u : Fp) :
+    Fp.toZMod (x1 u) =
+      Rfc9380Sswu.x1 (Fp.toZMod Aprime) (Fp.toZMod Bprime) (Fp.toZMod Z) (Fp.toZMod u) := by
+  have denominator : Fp.toZMod (Z * (u * u) * (Z * (u * u)) + Z * (u * u)) =
+      Fp.toZMod Z ^ 2 * Fp.toZMod u ^ 4 + Fp.toZMod Z * Fp.toZMod u ^ 2 := by
+    push_toZMod
+    ring
+  unfold x1 Rfc9380Sswu.x1
+  dsimp only
+  rw [← denominator]
+  by_cases zero : Fp.toZMod (Z * (u * u) * (Z * (u * u)) + Z * (u * u)) = 0
+  · rw [ite_eq_left (by rw [Fp.baseField_isZero, G1.isZero_iff]; exact zero),
+      ite_eq_left (by rw [zero, inv_zero])]
+    simp only [Fp.baseField_inverse, Fp.toZMod_inverse, Fp.toZMod_mul, div_eq_mul_inv]
+  · rw [ite_eq_right (fun isZero => zero (by rwa [Fp.baseField_isZero, G1.isZero_iff] at isZero)),
+      ite_eq_right (inv_ne_zero zero)]
+    simp only [Fp.baseField_inverse, Fp.baseField_one, Fp.toZMod_inverse, Fp.toZMod_mul,
+      Fp.toZMod_add, Fp.toZMod_neg, Fp.toZMod_one, div_eq_mul_inv]
+
+/-- The square root of the base field succeeds exactly on the squares of `ZMod p`. -/
+private theorem isSome_sqrt_iff (a : Fp) :
+    (BaseField.sqrt a).isSome = true ↔ IsSquare (Fp.toZMod a) := by
+  constructor
+  · intro isSome
+    obtain ⟨c, root⟩ := Option.isSome_iff_exists.mp isSome
+    exact ⟨Fp.toZMod c, by rw [← Fp.toZMod_mul, Fp.baseField_sqrt_mul_self root]⟩
+  · rintro ⟨r, square⟩
+    have root : Fp.toZMod.symm r * Fp.toZMod.symm r = a :=
+      Fp.toZMod.injective (by rw [Fp.toZMod_mul, RingEquiv.apply_symm_apply, square])
+    rw [Fp.baseField_sqrt_complete root]
+    rfl
+
+/-- The map returns its chosen abscissa and the root of `g` there, with the sign of `u`.
+
+It holds over any base field. -/
+private theorem simpleSwuG1_eq_ok {K : Type} [BaseField K] {u : K} {point : K × K}
+    (ok : simpleSwuG1 u = .ok point) :
+    ∃ y, BaseField.sqrt (g (if (BaseField.sqrt (g (x1 u))).isSome then x1 u
+        else Z * (u * u) * x1 u)) = some y ∧
+      point = (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u,
+        if BaseField.sgn0 u = BaseField.sgn0 y then y else -y) := by
+  revert ok
+  unfold simpleSwuG1 g x1
+  intro ok
+  dsimp only at ok ⊢
+  split at ok
+  · rename_i y root
+    cases ok
+    exact ⟨y, root, rfl⟩
+  · cases ok
+
+/-- A square root of `ZMod p` that the model can use: the library's, and 0 off the squares. -/
+private noncomputable def sqrtOrZero (a : F) : F :=
+  Fp.toZMod ((BaseField.sqrt (Fp.toZMod.symm a)).getD 0)
+
+/-- At the image of an element with a root, the root of the model is the image of that root. -/
+private theorem sqrtOrZero_toZMod {a y : Fp} (root : BaseField.sqrt a = some y) :
+    sqrtOrZero (Fp.toZMod a) = Fp.toZMod y := by
+  rw [sqrtOrZero, RingEquiv.symm_apply_apply, root, Option.getD_some]
+
+/-- On a square, the root squares back. -/
+private theorem sqrtOrZero_mul_self {a : F} (square : IsSquare a) :
+    sqrtOrZero a * sqrtOrZero a = a := by
+  have image : Fp.toZMod (Fp.toZMod.symm a) = a := RingEquiv.apply_symm_apply _ a
+  obtain ⟨y, root⟩ :=
+    Option.isSome_iff_exists.mp ((isSome_sqrt_iff (Fp.toZMod.symm a)).mpr (image.symm ▸ square))
+  have value := sqrtOrZero_toZMod root
+  rw [image] at value
+  rw [value, ← Fp.toZMod_mul, Fp.baseField_sqrt_mul_self root, image]
+
+/-- The map gives the point of the model in `ZMod p`, with the library's square root. -/
+private theorem simpleSwuG1_eq_map (u : Fp) :
+    (fun point => (Fp.toZMod point.1, Fp.toZMod point.2)) <$> simpleSwuG1 u =
+      .ok (Rfc9380Sswu.map sqrtOrZero Rfc9380Sswu.sgn0Fp (Fp.toZMod Aprime) (Fp.toZMod Bprime)
+        (Fp.toZMod Z) (Fp.toZMod u)) := by
+  obtain ⟨point, ok⟩ := simpleSwuG1_ok u
+  obtain ⟨y, root, rfl⟩ := simpleSwuG1_eq_ok ok
+  -- Both take `x1` when `g(x1)` is a square, and `x2 = Z u^2 x1` otherwise.
+  have abscissa :
+      Fp.toZMod (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u) =
+        Rfc9380Sswu.x (Fp.toZMod Aprime) (Fp.toZMod Bprime) (Fp.toZMod Z) (Fp.toZMod u) := by
+    rw [Rfc9380Sswu.x, Rfc9380Sswu.x2, ← toZMod_x1, ← toZMod_g]
+    by_cases isSome : (BaseField.sqrt (g (x1 u))).isSome = true
+    · rw [ite_eq_left isSome, ite_eq_left ((isSome_sqrt_iff _).mp isSome)]
+    · rw [ite_eq_right isSome, ite_eq_right (mt (isSome_sqrt_iff _).mpr isSome), Fp.toZMod_mul,
+        Fp.toZMod_mul, Fp.toZMod_mul, pow_two]
+  -- The two signs agree, since both read the parity of the representative below `p`.
+  have sign : ∀ a : Fp, BaseField.sgn0 a = Rfc9380Sswu.sgn0Fp (Fp.toZMod a) := fun a => by
+    rw [Fp.baseField_sgn0, Fp.val_eq]
+    rfl
+  rw [ok, Except.map_ok]
+  generalize (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u) = chosen
+    at root abscissa ⊢
+  -- The root of the model at `g(x)` is the image of the root that the map took.
+  have rootEq := sqrtOrZero_toZMod root
+  rw [toZMod_g, abscissa] at rootEq
+  refine congrArg Except.ok (Prod.ext abscissa ?_)
+  rw [apply_ite Fp.toZMod, Fp.toZMod_neg, sign u, sign y, ← rootEq]
+  rfl
+
+/-- The SSWU map gives the point of the model of RFC 9380 §8.8.1, for every choice of square root.
+
+The point is read in `ZMod p`, and `sqrt` returns a root of each square of `ZMod p`.
+
+The side conditions of §6.6.2 hold for `E'`, so the model's point does not depend on the root. -/
+theorem simpleSwuG1_eq_map_rfc {sqrt : F → F} (hsqrt : ∀ a, IsSquare a → sqrt a * sqrt a = a)
+    (u : Fp) :
+    (fun point => (Fp.toZMod point.1, Fp.toZMod point.2)) <$> simpleSwuG1 u =
+      .ok (Rfc9380G1.simpleSwu sqrt (Fp.toZMod u)) := by
+  rw [simpleSwuG1_eq_map, Aprime_eq_spec, Bprime_eq_spec, Z_eq_spec, Rfc9380G1.simpleSwu,
+    Rfc9380Sswu.map_eq_of_sqrt hsqrt (fun _ square => sqrtOrZero_mul_self square)
+      Rfc9380Sswu.sgn0Fp (fun _ nonzero => Rfc9380Sswu.sgn0Fp_neg_ne (by decide) nonzero)
+      Z_not_isSquare isSquare_g_exceptional]
 
 /-! ## Polynomials as coefficient lists, lowest degree first
 
