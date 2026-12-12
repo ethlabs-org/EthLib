@@ -148,13 +148,6 @@ theorem factor_mul_weight_transferLog_le {fork : Fork} (h : .glamsterdam ≤ for
   simp only [allowance, h, ↓reduceIte]
   exact p.transferPaid sender recipient amount
 
-/-- The allowance is at most 5000. -/
-theorem allowance_le (fork : Fork) : p.allowance fork ≤ 5000 := by
-  unfold allowance
-  split
-  · exact p.transfer_le
-  · exact Nat.zero_le _
-
 end LogPrice
 
 /-- An upper bound on the length of the RLP encoding of a log, which LOG pays eight times over.

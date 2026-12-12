@@ -399,7 +399,6 @@ private theorem applyTransactions_receipt_logs {env : Evm.BlockEnvironment fork}
     transactions[i]
   have hge := Transactions.validateTransaction_gas_ge hvalid
   have hlogsBound := Transactions.processTransaction_weightOf Evm.LogPrice.eight run.outOk
-  have hallow := Evm.LogPrice.eight.allowance_le fork
   have hallow' : Evm.LogPrice.eight.allowance fork ≤ 1464 := by
     unfold Evm.LogPrice.allowance
     split <;> simp [Evm.LogPrice.eight]
