@@ -4090,10 +4090,11 @@ Not yet released.
 
 ### Changes that break callers
 
-- In Lean, `getUnslashedParticipatingIndices` (`Consensus/Participation.lean`) fails with `AccessorError.flagIndexOutOfRange` (new constructor, `Consensus/Accessors.lean`) for a flag index of 8 or more, as the source does, where it read the flag at the index modulo 8 ([#6208](https://github.com/ethereum/EthLib/pull/6208), closes [#6137](https://github.com/ethereum/EthLib/issues/6137)).
+- In Lean, `getUnslashedParticipatingIndices` (`Consensus/Participation.lean`) fails with `AccessorError.flagIndexOutOfRange` (new constructor, `Consensus/Accessors.lean`) for a flag index of 8 or more, as the source does, where it read the flag at the index modulo 8 ([#6208](https://github.com/ethereum/EthLib/pull/6208), reported in [#6137](https://github.com/ethereum/EthLib/issues/6137)).
   It fails at the first active validator, after the flags of that validator are read.
-  With no active validator it still returns no validator.
+  For a recent epoch with no active validators it returns the empty list, even at index 8 or above.
   Below 8 its result does not change.
+  `flagBit`, `addFlag` and `hasFlag` still take the index modulo 8, and their docs give their domain, below 8.
   An exhaustive match on `AccessorError` gains the case `flagIndexOutOfRange`.
   `getUnslashedParticipatingIndices_exists_ok` (`Consensus/Proofs/Transition/Totality/Justification.lean`) takes the premise `small : flagIndex < 8` after `flagIndex`.
   `flagIndex_lt_eight` (new, same file) gives that premise for the index of a flag that has a weight.
