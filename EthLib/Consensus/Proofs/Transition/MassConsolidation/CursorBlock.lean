@@ -12,7 +12,7 @@ import EthLib.Consensus.Proofs.Transition.SyncAggregate
 /-!
 # The withdrawal cursor through a block, outside its withdrawal step
 
-See `process_block` (gloas/beacon-chain.md:1795–1811 at d6491af02).
+See `process_block` (gloas/beacon-chain.md:1795–1812 at d6491af02).
 
 From Gloas, other steps keep the cursor: `nextWithdrawalIndex` and `payloadExpectedWithdrawals`.
 -/
@@ -80,7 +80,7 @@ private theorem cursorSame_processParentRequests {gloas : .glamsterdam ≤ fork}
     exact ⟨rfl, rfl⟩
   · obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact ⟨rfl, rfl⟩
-  -- Before PQ the preregistrations and the voluntary exits follow.
+  -- From PQ the validator and builder preregistrations and the voluntary exit requests follow.
   split at last
   · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
     obtain ⟨_, builderPre, voluntary⟩ := bind_ok_iff.mp rest
@@ -100,7 +100,7 @@ private theorem cursorSame_processParentRequests {gloas : .glamsterdam ≤ fork}
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
       · exact CursorSame.refl _
       · exact .of_writes (writesRegistry_initiateValidatorExit exit)
-  -- From PQ the registrations of the parent run in their place.
+  -- Before PQ the validator and builder PQ registrations follow, which act only at Heze.
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact ⟨rfl, rfl⟩
 
