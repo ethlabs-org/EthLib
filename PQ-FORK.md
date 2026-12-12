@@ -1898,8 +1898,9 @@ Two properties of upstream Gloas are recorded here and not raised as findings:
 - The partial withdrawal check is `==`, not `>=` (electra beacon-chain.md:1896). It keeps the queue within the limit once it is within it, but gives no protection above the limit. Below Gloas the type bounds the queue, and the run keeps the cap from there.
 - Gloas appends to `builderPendingWithdrawals` with no limit check, and its type `ProgressiveList[BuilderPendingWithdrawal]` sets no SSZ limit (`LIMIT = None`). So the bound on that list is a run fact, from the start bound and the rises above, not a guarantee of the specification.
 
-Before this change an anchor whose `builderPendingWithdrawals` had `2^256 − 1` entries satisfied `anchorChain`.
-One epoch end later the list could have `2^256` entries, and that state is not sized.
+The bounds before this change did not exclude an anchor whose `builderPendingWithdrawals` has `2^256 − 1` entries.
+If such an anchor began a successful held run, and a payment of the previous epoch reached the quorum, one epoch end later the list would have at least `2^256` entries, and that state would not be sized.
+This is a conditional separator: no such anchor and no successful held run from it were constructed.
 The new `RunBounded.builderWithdrawals` excludes that anchor: `anchorChain` now carries a `UInt64` start bound on the list.
 
 ### Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs
