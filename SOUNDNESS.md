@@ -11495,7 +11495,7 @@ The upgrade to Gloas also adds builders, from the pending deposits with builder 
 Each pending deposit of the Fulu state stays in the queue, tops up a builder, makes one builder or is dropped.
 So the builders and the queue after the upgrade number at most the pending deposits before it (`upgradeToGloas_builders_le`, `Consensus/Proofs/Transition/Upgrade.lean`).
 The Fulu queue holds at most `PENDING_DEPOSITS_LIMIT` deposits, `2^27` on mainnet.
-For a chain that starts at the result of the upgrade, `registriesFit_of_upgradeToGloas` takes a room of the builders that reads only the preset and the horizon.
+For a chain that starts at the result of the upgrade, `registriesFit_of_upgradeToGloas` takes a room of the builders that reads only the preset, the horizon and the slot of the last block before the upgrade.
 On mainnet that room lasts `2^34 - 2^21` slots after the latest block before the upgrade.
 The room of the validators stays a premise there: the upgrade keeps the Fulu registry, whose type allows up to `2^40` validators, so the upgrade itself leaves no room.
 The chain must stay inside one fork, from Gloas on, so a chain across the upgrade to Heze is not covered.

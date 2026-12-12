@@ -83,11 +83,8 @@ private theorem ChainStep.registries_le {forked after : ForkedBeaconState preset
       exact Nat.div_le_div_right (Nat.le_succ _)
     have sameEpoch : getCurrentEpoch after.state = getCurrentEpoch advanced :=
       congrArg (computeEpochAtSlot preset) slot
-    have product : ((getCurrentEpoch advanced).toNat - (getCurrentEpoch forked.state).toNat) *
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (getCurrentEpoch forked.state).toNat *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat =
-        (getCurrentEpoch advanced).toNat * preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-      rw [← Nat.add_mul, Nat.sub_add_cancel epochs]
+    have fewer := Nat.mul_le_mul_right preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat epochs
+    rw [Nat.sub_mul] at grown
     rw [sameEpoch, validators, slot, header, builders, advanceSlot_builders early advancedOk]
     exact ⟨epochs, by omega, by omega, .inl ⟨headerSlot, rfl⟩⟩
   | @block _ state _ engine signed validateResult applied =>
@@ -100,11 +97,8 @@ private theorem ChainStep.registries_le {forked after : ForkedBeaconState preset
     obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock computed
     have headerSlot : run.result.latestBlockHeader.slot = run.result.slot := by
       rw [header, same, atSlot]
-    have product : ((getCurrentEpoch run.result).toNat - (getCurrentEpoch state).toNat) *
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (getCurrentEpoch state).toNat *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat =
-        (getCurrentEpoch run.result).toNat * preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-      rw [← Nat.add_mul, Nat.sub_add_cancel epochs]
+    have fewer := Nat.mul_le_mul_right preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat epochs
+    rw [Nat.sub_mul] at grown
     dsimp only
     refine ⟨epochs, by omega, by rw [same], .inr ⟨?_, headerSlot, same,
       processBlock_builders_le early computed⟩⟩
@@ -226,9 +220,10 @@ theorem registriesFit_of_chainSteps {first last : ForkedBeaconState preset}
     (Nat.sub_le_sub_right inHorizon first.state.latestBlockHeader.slot.toNat)
   exact ⟨by omega, fun late => by have := builders late; omega⟩
 
-/-- A chain from the upgrade to Gloas needs no room of the builders at its first state.
+/-- A chain from the upgrade to Gloas needs no bound on the builders of its first state.
 
-The room of the builders reads only the preset and the horizon.
+The room of the builders reads the preset, the horizon and the slot of the last block before the
+upgrade.
 
 The room of the validators stays a premise: the Fulu registry may already be near its limit. -/
 theorem registriesFit_of_upgradeToGloas {pre : BeaconState preset .fusaka}
