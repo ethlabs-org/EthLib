@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `executionWins_of_isValidLightClientHeader_capella` (new, `Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) takes two valid light client headers of a fork from Deneb to Fulu, at slots from Capella and before Deneb, with one body root and different execution headers ([#6187](https://github.com/ethereum/EthLib/pull/6187), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It shows that their `capellaClaim` (new definition, same file), which holds both execution headers cut to the fields of Capella, wins the execution experiment at Capella with SHA-256.
+  The headers keep their fork; only the claim holds the cuts.
+  `prEvent_executionWins_capellaClaim_le` (new) bounds that win for an adversary of `q` queries that outputs any two headers of a fork from Deneb to Fulu, by `Q^2 / 2^256` with `Q = q + 4 * headerHashBound preset .shapella + 8`.
+  Two headers of which only one is at a slot before Deneb stay uncovered.
+  No existing statement changes.
+
 - In Lean, `OptimisticStore.Interleaved` (new, `Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) steps the optimistic store and the fork choice store of a node from Gloas, through imports of a new block into both stores, optimistic imports of a payload, new heads of the optimistic store, valid payloads, invalid payloads, and steps to any fork choice store with the same blocks and states, such as the store after a tick, an attestation or an envelope ([#6151](https://github.com/ethereum/EthLib/pull/6151), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   Its import of a block into the optimistic store is a choice of EthLib, which the optimistic sync guide does not give.
   Its optimistic import of a payload adds the root of the block, where the guide tracks the hash of the payload.
