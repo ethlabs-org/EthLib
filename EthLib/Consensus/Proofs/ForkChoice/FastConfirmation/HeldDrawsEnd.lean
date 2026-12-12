@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 
 /-!
-# Proofs: from PQ, the draws of an epoch transition end once their lists are not empty
+# Proofs: the assumption that the PQ proposer and payload draws end
 
 `PqDrawsEndOfCandidates` names the two draws that a candidate floor cannot make end.
 

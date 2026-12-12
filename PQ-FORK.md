@@ -7,29 +7,33 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-## The key premise of the draws held at no sync-period end after the upgrade (pq-orbit-swarm task 317)
+## The key premise of the draws failed at sync-period ends after the upgrade (pq-orbit-swarm task 317)
 
-**Status: integrator ruling on pq-orbit-swarm task 317, (a) and (b) taken; cross-family review pending.**
+**Status: integrator ruling on pq-orbit-swarm task 317, (a) and (b) taken; Claude Opus reading and GPT a5f9 cross-family review done, wording changes taken.**
 
-**Finding: from PQ, the `keys` arm of the draw premises could not hold at a sync-period end, so the results that read it held only vacuously on runs that cross one.**
-It is a premise that no PQ state can meet, not a consensus risk: the PQ epoch transition never reads these keys, so no actor gains anything.
+**Finding: from PQ, the `keys` arm of the draw premises failed at a reached sync-period end whose ready stages succeed and whose registry holds a validator with a key that the upgrade or a PQ deposit wrote, so the results that read it held only vacuously there.**
+An empty registry, or ready stages that fail, make the arm hold vacuously, and an arbitrary PQ state built by hand need not hold such keys.
+It is a premise that no such state can meet, not a consensus risk: the PQ epoch transition never reads these keys, so no actor gains anything.
 The finding is traced through the definitions and kernel-checked below; it is not reached on a run from genesis.
 
 From Altair, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Transition/Totality/CandidateDraws.lean`) asked that every validator's 48-byte key pass BLS `KeyValidate` at each sync-period end.
 A sync period is 256 epochs on mainnet, about 27 hours, and 8 epochs on minimal.
-From PQ no state passes that check:
+From PQ the keys that the fork writes never pass that check:
 - the upgrade writes `requestPubkey key`, 12 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
 - a PQ deposit writes the same form (`depositRecordPubkey`, through `applyPendingDeposit`);
 - a first byte of `0x00` has no compression bit, so `G1.uncompress` rejects it (BLS signature draft, Appendix C.2, step 2).
 
 Only the upgrade and the creation of a validator write a key field, and the registry only grows.
-So on a run through the upgrade from a registry that is not empty, the arm fails at every sync-period end whose ready stages succeed.
+So on a run through the upgrade from a registry that is not empty, every validator holds such a key, and the arm fails at every sync-period end whose ready stages succeed.
 Its only readers are the branches of `processEpoch_exists_ok_of_run` before PQ (`Transition/Totality/RunStep.lean`), and PQ draws no sync committee (`processSyncCommitteeUpdates` takes `fork < .pq`).
 
-These results took the arm through `DrawsEnd` and held only vacuously on runs that cross a sync-period end after the upgrade:
-- `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain`, `_of_chain_mainnet` and `_of_chain_pqMainnet` (`Totality/ChainRun.lean`);
-- `advanceSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_of_run` and `processSlotsAcross_exists_ok_mainnet` (`Totality/Run.lean`);
+These results took the arm and held only vacuously there:
+- at a PQ state whose next epoch starts a sync period, whose ready stages succeed and whose registry holds such a key: `processEpoch_exists_ok_of_run` and `PqRunInputs.epochInputs` (`Totality/RunStep.lean`), which take `EpochDrawsEnd` of that state, and `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean`), which takes it at an epoch end;
+- on runs through the upgrade that reach such an end: `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain` and `processSlotsAcross_exists_ok_of_chain_pqMainnet` (`Totality/ChainRun.lean`), which take `DrawsEnd`;
 - through `DrawsEnd.of_candidates`, `HeldHeadAdvanceInputs.advance` and the PQ fast-confirmation headlines that take `heldAdvance`, for horizons with such an end after a held state.
+
+`advanceSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_mainnet` (`Totality/Run.lean`) and `processSlotsAcross_exists_ok_of_chain_mainnet` (`Totality/ChainRun.lean`) also take `DrawsEnd`.
+Their premise `EpochsBeforePq` keeps every epoch end of the run before PQ, so the arm never bound them.
 
 Kernel-checked against `work/fradamt/pq-ring` `687f94420`, in a scratch file outside the tree, with only `propext`, `Classical.choice` and `Quot.sound`:
 - `G1.keyValidatePoint (requestPubkey key).bytes = .error .invalidG1Point` for every `key`;

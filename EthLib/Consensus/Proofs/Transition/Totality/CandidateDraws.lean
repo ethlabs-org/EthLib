@@ -261,7 +261,7 @@ def PtcDrawsEndOfMembers (state : BeaconState preset fork) (epoch : Epoch) : Pro
 
 Before PQ it is `EpochDrawsEnd` itself.
 
-From PQ it keeps the key check, and asks each draw only for a list with entries. -/
+From PQ only the proposer and PTC draw premises remain, each for a list with entries. -/
 structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- Before PQ, the draws end, as `EpochDrawsEnd` states. -/

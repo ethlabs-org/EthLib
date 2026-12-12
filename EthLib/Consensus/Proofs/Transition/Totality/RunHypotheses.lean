@@ -194,7 +194,7 @@ Each draw reads the state that the stages before it reach.
 
 Each draw must end under the bounds that the run proves on the state it reads.
 
-From Altair, at a sync committee period, every key of the state it reads must also be valid. -/
+From Altair until PQ, at a sync committee period, every key of the state it reads must be valid. -/
 structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
