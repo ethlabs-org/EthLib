@@ -66,6 +66,9 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         # From presets/{name}/pq.yaml of the PQ spec at a76ac920d.
         "MAX_ATTESTATIONS_PQ": "16",
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
+        # From presets/{name}/pq.yaml of the PQ spec at 55b1cd6c3.
+        "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "64"}[name],
+        "MAX_ATTESTER_SLASHINGS_PQ": {"mainnet": "64", "minimal": "32"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
         "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",
         "MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "4",

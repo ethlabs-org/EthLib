@@ -90,18 +90,18 @@ def isSlashableIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
 /-- PQ: whether the two attestations of a slashing carry at most the signatures a block carries.
 
 Each attesting index has its own XMSS signature, so the count is the sum of the two index lists.
-
-This is the new REJECT of PQ `validate_attester_slashing_gossip` at spec 7375a227c.
 -/
 def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bool :=
   slashing.attestation1.attestingIndices.data.size + slashing.attestation2.attestingIndices.data.size
-    ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+    ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
 
 /-- PQ: the structure checks of one indexed attestation of a slashing, before any signature.
 
 The number is 1 for the first attestation and 2 for the second, as the reasons name it.
 
 PQ spec `536d5326b` adds these checks to `validate_attester_slashing_gossip`.
+
+PQ spec `f66bfa8c9` makes the signature a list, so the last check counts signatures, not bytes.
 
 They run before the check that a validator in the intersection is slashable. -/
 def indexedAttestationStructure (pq : .pq ≤ fork) (number : Nat)
@@ -113,10 +113,9 @@ def indexedAttestationStructure (pq : .pq ≤ fork) (number : Nat)
   -- REJECT unless its indices are sorted and unique.
   (rejectUnless (decide (indices = sortedSet indices))
     s!"indexed attestation {number} indices are not sorted and unique").andThen fun _ =>
-  -- REJECT unless its signature has the length of one XMSS signature for each index.
-  rejectUnless (decide ((attestation.signature.xmss pq).data.size =
-    indices.length * XMSS_SIGNATURE_SIZE.toNat))
-    s!"indexed attestation {number} has the wrong signature length"
+  -- REJECT unless it has one XMSS signature for each index.
+  rejectUnless (decide ((attestation.signature.xmss pq).data.size = indices.length))
+    s!"indexed attestation {number} has the wrong number of signatures"
 
 /-- The checks of an attester slashing on its topic.
 
@@ -139,7 +138,7 @@ def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen 
     slashing.attestation2.data) "attestation data is not slashable").andThenM fun _ => do
   -- The checks that follow read the state after the head.
   --
-  -- PQ `get_head_state` at spec a5e2fd145 reads it through the lazy checkpoint read.
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
   let state ← store.getHeadState config
   -- REJECT unless every index of the first attestation names a validator of that state.
   (rejectUnless (indicesInRange state slashing.attestation1)
@@ -202,7 +201,7 @@ def validateProposerSlashing (config : Config) (checks : SignatureChecks) (seen 
   (rejectUnless (header1 != header2) "headers are not different").andThenM fun _ => do
   -- The checks that follow read the state after the head.
   --
-  -- PQ `get_head_state` at spec a5e2fd145 reads it through the lazy checkpoint read.
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
   let state ← store.getHeadState config
   -- REJECT unless the proposer index names a validator of that state.
   match state.validators.data[index.toNat]? with

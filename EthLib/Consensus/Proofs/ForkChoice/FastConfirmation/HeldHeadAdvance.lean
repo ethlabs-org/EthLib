@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
+public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
@@ -127,7 +128,7 @@ def ChainWitness (config : Config) (start : RunStart) (step : BlockStep)
 Each field is an input of `ChainHolds.processSlotsAcross_exists_ok` or of `DrawsEnd.of_candidates`.
 
 PQ-FORK states how each is discharged. -/
-structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep)
+structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : BlockLimits)
     (budget epochs lastEpoch : Nat) (horizon : Epoch) (limit : Nat) : Prop where
   /-- The state type has a lawful SSZ projection at every fork, as on mainnet and minimal. -/
   projection : ∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)
@@ -143,15 +144,33 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep)
   conditions : ChainConditions preset config start step budget epochs lastEpoch
   /-- The candidates fill the slots at each epoch end that a held honest state reaches. -/
   floor : HeldCandidatesFloor (e := e) horizon limit
-  /-- Each held honest state is a state of the chain, whose epoch ends meet their open inputs.
+  /-- The stores of the execution verify signatures as the headline's do. -/
+  checksBls : checks = .bls
+  /-- The step covers the limits of a block at each fork up to the store's. -/
+  covers : ∀ f, f ≤ fork → step.Covers preset limits start budget epochs f
+  /-- The least inclusion delay is positive, as on mainnet and minimal. -/
+  inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat
+  /-- The increment is at most the least balance to activate, as on mainnet and minimal. -/
+  activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE
+  /-- The store's fork is a consensus fork. -/
+  consensus : fork.consensus = fork
+  /-- Each honest store starts as a store of the anchor, built with the checks of the execution. -/
+  stores : ∀ w ∈ J, Store.ForwardReachableWith config checks anchorState anchorBlock (e.start w)
+  /-- The anchor state is at the slot of its latest block header. -/
+  fresh : anchorState.latestBlockHeader.slot = anchorState.slot
+  /-- The anchor state keeps the facts of the chain, whose epochs reach the horizon. -/
+  anchorChain : ∃ startEpoch blocks,
+    ChainHolds config start step budget startEpoch blocks anchorState ∧
+      startEpoch + epochs ≤ lastEpoch ∧ horizon.toNat ≤ startEpoch + epochs
+  /-- Each run from the anchor state to a held honest state is within the deposit budget. -/
+  depositBudget : ∀ state, HeldHonestState (e := e) limit state →
+    ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩,
+      run.DepositBudget limits step.allowance
+  /-- From PQ, each block's orbit charge on a run from the anchor to a held honest state is bounded.
 
-  The open inputs are those of the chosen witness, up to the horizon. -/
-  chain : ∀ state, HeldHonestState (e := e) limit state →
-    ∃ spent startEpoch blocks,
-      ChainWitness config start step budget epochs lastEpoch horizon state spent startEpoch blocks ∧
-      ∀ count, (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
-        PqEpochsOpen config .bls (start.spend spent) (step.spend spent) budget epochs
-          ⟨fork, state⟩ count
+  The bound is the step's orbit bound. -/
+  charged : ∀ state, HeldHonestState (e := e) limit state →
+    ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksCharged step.orbit
   /-- From a held honest state, the draws up to the horizon end once their lists are not empty. -/
   draws : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
     (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
@@ -160,14 +179,124 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep)
   sized : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
     (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
       StatesSized config .bls ⟨fork, state⟩ count
+  /-- From a held state of a chain, each epoch end within the horizon meets its open inputs. -/
+  epochsOpen : ∀ state spent startEpoch blocks, HeldHonestState (e := e) limit state →
+    ChainWitness config start step budget epochs lastEpoch horizon state spent startEpoch blocks →
+    ∀ count, (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
+      PqEpochsOpen config .bls (start.spend spent) (step.spend spent) budget epochs
+        ⟨fork, state⟩ count
 
+/-- **From PQ, each held honest state within the horizon is a state of the chain.**
+
+The anchor state keeps the facts of the chain, and the store's runs from it meet the inputs.
+
+The open inputs at each epoch end come from `epochsOpen` at the held parent of each block.
+
+So the run to each held state is the store's own chain of blocks, built block by block. -/
+theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
+    {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
+      limit)
+    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (pq : .pq ≤ fork) {state : BeaconState preset fork}
+    (held : HeldHonestState (e := e) limit state)
+    (within : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat) :
+    ∃ spent startEpoch blocks,
+      ChainWitness config start step budget epochs lastEpoch horizon state spent startEpoch
+        blocks := by
+  have bls := inputs.checksBls
+  subst bls
+  obtain ⟨-, -, -, positive⟩ := inputs.conditions.advanceFacts
+  obtain ⟨w, member, k, time, root, found⟩ := held
+  obtain ⟨startEpoch, blocks, anchorHolds, fits, cover⟩ := inputs.anchorChain
+  -- A run from the anchor state whose epoch ends meet the open inputs gives a witness.
+  have witness : ∀ s : BeaconState preset fork, HeldHonestState (e := e) limit s →
+      s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
+      ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, s⟩,
+        run.PqSupplyOpenAtEnds budget step.epochOrbit →
+        ∃ spent startEpoch blocks,
+          ChainWitness config start step budget epochs lastEpoch horizon s spent startEpoch
+            blocks := by
+    intro s heldS withinS run opened
+    have budgeted := inputs.depositBudget s heldS run
+    obtain ⟨count, chain⟩ := run.chainHolds_of_inputs inputs.conditions fits inputs.covers
+      inputs.inclusion inputs.activationIncrement (fun _ => inputs.delays) inputs.consensus
+      inputs.fresh anchorHolds
+      (show s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs by omega)
+      budgeted (Run.signersAtEnds_of_pq pq run) opened
+      (inputs.charged s heldS run)
+    exact ⟨run.blockSpent, startEpoch, blocks + count, budgeted.2, chain, fits, cover⟩
+  have forward := e.forwardReachableWith (anchorState := anchorState)
+    (anchorBlock := anchorBlock) inputs.stores k w member
+  -- Each held state of the store within the horizon has such a run, by induction on its slot.
+  have runs := forward.reachable.blockState_induction forward.blockStatesFromParents
+    (fun _ s => s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
+      ∃ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, s⟩,
+        run.PqSupplyOpenAtEnds budget step.epochOrbit)
+    (fun _ _ _ => ⟨.nil, trivial⟩)
+    (fun _ block parent s c engine signed _ heldS _ allowed message parentHeld transitioned
+      previous withinS => by
+      subst allowed
+      subst message
+      have bounds := stateTransition_slot transitioned
+      have sEq : s.slot.toNat = signed.message.slot.toNat := congrArg UInt64.toNat bounds.2
+      have pLt : parent.slot.toNat < signed.message.slot.toNat := UInt64.lt_iff_toNat_lt.mp bounds.1
+      have slotLt : parent.slot.toNat < s.slot.toNat := by omega
+      have parentWithin := (Nat.div_le_div_right (c := preset.SLOTS_PER_EPOCH.toNat)
+        slotLt.le).trans withinS
+      obtain ⟨tailP, openedP⟩ := previous parentWithin
+      have parentHeldHonest : HeldHonestState (e := e) limit parent :=
+        ⟨w, member, k, time, _, parentHeld⟩
+      obtain ⟨spentP, startP, blocksP, witnessP⟩ :=
+        witness parent parentHeldHonest parentWithin tailP openedP
+      -- The block's slot is before the next fork.
+      have before : ∀ next ∈ config.nextFork fork,
+          signed.message.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat :=
+        fun next scheduled => by
+          have := forkWindow next scheduled
+          rw [← sEq]
+          exact (Nat.div_lt_iff_lt_mul positive).mp (by omega)
+      have across : stateTransitionAcross config .bls engine ⟨fork, parent⟩ signed true = .ok s :=
+        (stateTransitionAcross_of_before inputs.consensus before).trans transitioned
+      obtain ⟨advanced, slotsOk, applied⟩ := stateTransitionAcross_ok across
+      simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at slotsOk
+      obtain ⟨_, _, adv⟩ := slotsOk
+      have advEq : advanced.slot.toNat = signed.message.slot.toNat := by
+        have advSlot := advanceSlotsAcross_slot _ adv
+        simp only at advSlot
+        omega
+      -- The epoch ends on the way meet the open inputs, from the parent's `epochsOpen`.
+      have bound : (parent.slot.toNat + (signed.message.slot.toNat - parent.slot.toNat)) /
+          preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat := by
+        have : parent.slot.toNat + (signed.message.slot.toNat - parent.slot.toNat) =
+            s.slot.toNat := by omega
+        rw [this]
+        exact withinS
+      have pqEpochs := inputs.epochsOpen parent spentP startP blocksP parentHeldHonest witnessP _
+        bound
+      have supply : PqEpochSupplyOpen config .bls budget step.epochOrbit ⟨fork, parent⟩
+          (signed.message.slot.toNat - parent.slot.toNat) :=
+        fun steps below r rOk boundary cached cachedOk pqR =>
+          (pqEpochs steps below r rOk boundary cached cachedOk pqR).supplyOpen
+      obtain ⟨slots, slotsOpened⟩ := exists_run_of_advanceSlotsAcross_open _ adv supply
+      have due : upgradeDue config (⟨fork, advanced⟩ : ForkedBeaconState preset) = false :=
+        upgradeDue_of_before fun next scheduled => by
+          have := before next scheduled
+          show advanced.slot.toNat < _
+          omega
+      exact ⟨(tailP.append slots).snoc (.block engine signed due applied),
+        Run.pqSupplyOpenAtEnds_append tailP openedP slots slotsOpened⟩)
+    found
+  obtain ⟨run, opened⟩ := runs within
+  exact witness state ⟨w, member, k, time, root, found⟩ within run opened
 
 /-- **From PQ, a held honest state advances to the start of each later epoch up to the horizon.**
 
 The advance stays within the registry limit. The horizon precedes the next scheduled fork. -/
 theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
-    {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
-    (inputs : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
+    {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
+      limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {state : BeaconState preset fork}
     (held : HeldHonestState (e := e) limit state)
@@ -178,7 +307,15 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
   obtain ⟨rootsNonzero, mixesNonzero, lookahead, positive⟩ := inputs.conditions.advanceFacts
   have := inputs.projection
   have := inputs.slashingsNonzero
-  obtain ⟨spent, startEpoch, blocks, witness, epochsOpen⟩ := inputs.chain state held
+  have stateWithin : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat := by
+    have behindNat := UInt64.lt_iff_toNat_lt.mp behind
+    have withinNat := UInt64.le_iff_toNat_le.mp within
+    have : (getCurrentEpoch state).toNat = state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+      simp [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
+    omega
+  obtain ⟨spent, startEpoch, blocks, witness⟩ :=
+    inputs.chainWitness forkWindow pq held stateWithin
+  have epochsOpen := inputs.epochsOpen state spent startEpoch blocks held witness
   obtain ⟨spentLe, holds, fits, cover⟩ := witness
   have conditions := inputs.conditions.spend spentLe
   obtain ⟨w, member, k, time, root, found⟩ := held
@@ -289,8 +426,9 @@ The store is held at a time up to the limit, and the window ends in an epoch up 
 
 This is the receiver read's `ShufflingSourcesAdvance`, and the caller's for `NearWindowCounts`. -/
 theorem HeldHeadAdvanceInputs.shufflingSourcesAdvance {start : RunStart} {step : BlockStep}
-    {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
-    (inputs : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
+    {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
+      limit)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {w : ValidatorIndex} (member : w ∈ J) {k : Nat}
     (time : (e.world k).time ≤ limit) {head : Root} {first last : Slot}

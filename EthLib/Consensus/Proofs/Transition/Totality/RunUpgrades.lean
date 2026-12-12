@@ -34,7 +34,7 @@ private theorem effectiveBalanceSum_eq_of_validators {fork post : Fork}
 /-- At the upgrade to PQ, each effective balance and each balance is that of the merged state. -/
 private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     post.validators.data.size = merged.validators.data.size ∧
       (∀ i : Nat, ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
         ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) ∧
@@ -862,6 +862,10 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
     (ok : upgradeToPq config pre = .ok post) :
     RunBounded config start budget elapsed post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  -- The filter of the upgrade keeps every field but the registrations.
+  have epochEq : (getCurrentEpoch (removeUnfinalizedRegistrations pre)).toNat =
+      (getCurrentEpoch pre).toNat := rfl
+  have balanceEq : balanceSum (removeUnfinalizedRegistrations pre) = balanceSum pre := rfl
   obtain ⟨size, reads, balances⟩ := upgradeToPq_reads ok merge
   obtain ⟨pending, scores, roots, summaries, deposit, consolidationChurn, consolidations,
     queueSize, slashings⟩ := upgradeToPq_carried ok
@@ -880,9 +884,10 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
             (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
           (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
             preset.HYSTERESIS_QUOTIENT.toNat) := by
-    by_cases entry : ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-        isPqConsolidation r.pqData = true
-    · obtain ⟨within, matched⟩ := ratio pre rfl entry
+    by_cases entry : ∃ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+        (by decide)).data, isPqConsolidation r.pqData = true
+    · obtain ⟨r, member, flag⟩ := entry
+      obtain ⟨within, matched⟩ := ratio pre rfl ⟨r, (Array.mem_filter.mp member).1, flag⟩
       obtain ⟨mergedWithin, mergedLe⟩ := mergeConsolidationRegistrations_within merge
       replace mergedWithin := mergedWithin within
       have postWithin : EffectiveWithinBalances post := fun i => by
@@ -896,8 +901,8 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
       rw [postBalances]
       omega
     · -- Without a consolidation entry the merge changes nothing.
-      have keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-          isPqConsolidation r.pqData = false := fun r member => by
+      have keys : ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+          (by decide)).data, isPqConsolidation r.pqData = false := fun r member => by
         cases flag : isPqConsolidation r.pqData
         · rfl
         · exact absurd ⟨r, member, flag⟩ entry
@@ -1141,6 +1146,8 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     obtain ⟨-, -, balances⟩ := upgradeToPq_reads upgraded merge
     obtain ⟨pending, -, -, -, -, -, -, -, slashings⟩ := upgradeToPq_carried upgraded
     have lowered := (mergeConsolidationRegistrations_within merge).2
+    -- The filter of the upgrade keeps the balances.
+    have balanceEq : balanceSum (removeUnfinalizedRegistrations state) = balanceSum state := rfl
     refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
