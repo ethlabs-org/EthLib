@@ -222,8 +222,7 @@ theorem registriesFit_of_chainSteps {first last : ForkedBeaconState preset}
 
 /-- A chain from the upgrade to Gloas needs no bound on the builders of its first state.
 
-The room of the builders reads the preset, the horizon and the slot of the last block before the
-upgrade.
+Its builder room reads the preset, the horizon and the slot of the last block before the upgrade.
 
 The room of the validators stays a premise: the Fulu registry may already be near its limit. -/
 theorem registriesFit_of_upgradeToGloas {pre : BeaconState preset .fusaka}
