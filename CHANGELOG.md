@@ -30,17 +30,22 @@ Not yet released.
   The proof of `onChainAggregate_checks_of_gossip_of_runKept` now reads `slotEpoch_of_gossip` and `computeOnChainAggregate_data`.
 
 - In Lean, `Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor` (new, `Consensus/Proofs/OnChainAggregateStore.lean`) shows, from Electra and within one fork, that the on-chain aggregate of aggregates that gossip accepted passes `checkAttestationCommittees` and `isValidIndexedAttestation` with the BLS checks at the state of an including block, from one store built by the handlers ([#6177](https://github.com/ethereum/EthLib/pull/6177), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  The state is the one after the slots, the slashings and a given list of earlier attestations of the including block, so the result applies in particular at an actual inclusion, with the attestations before the aggregate in that block.
   It takes the common state of `onChainAggregate_checks_of_gossip_of_runKept` as the state of the block where the walks back from the voted block and from the parent of the including block meet, for any signature checks on the including block's run.
   It assumes that the store's state for the vote is the state that gossip read.
   It assumes that the target epoch is at most the epoch of the common state plus `MIN_SEED_LOOKAHEAD`.
   That bound is not only a limit of the proof, since branches that split earlier can have other committees.
-  `Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target` (new, same file) discharges that bound on one branch, in a store built with the BLS checks.
+  `Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target` (new, same file) discharges the epoch bound at a shared target checkpoint, in a store built with the BLS checks under a forward clock.
   It assumes that the store's checkpoint-block check gives the target root for the voted block.
-  It assumes that the including block is after the start of the target epoch.
+  It assumes that the store holds the including block, strictly after the start of the target epoch.
+  It assumes that the including block's ancestor at that start has the target root.
+  The two blocks may lie on branches that split after the target checkpoint.
+  The state of that checkpoint is at or after the target epoch, which gives the epoch bound, but not the mix-ring bounds.
   Both keep the gossip, registry, preset and mix-ring premises of `onChainAggregate_checks_of_gossip_of_runKept`, and assume that the anchor block is not after the anchor state.
   `Store.ForwardReachableWith.target_run` (new, `Consensus/Proofs/ForkChoice/JustifiedVotes.lean`), formerly private there, with the same statement, gives the including block's side.
   `Store.blockStateAtEpoch_eq_ok` (new, `Consensus/Proofs/Gossip/Attestation.lean`) reads the vote state as the block's state, advanced to the start of the epoch if earlier, and the proof of `blockStateAtEpoch_start_le_slot` now reads it.
-  `computeEpochAtSlot_le_getCurrentEpoch` and `getCurrentEpoch_eq_of_start` (new, `Consensus/Proofs/Accessors.lean`) bound the epoch of a state at or after an epoch start, and the proof of `Store.ForwardReachableWith.committeesKept_of_voteOrigin` now reads the second.
+  `computeEpochAtSlot_le_getCurrentEpoch` (new, `Consensus/Proofs/Accessors.lean`) bounds from below the epoch of a state at or after the start of an epoch.
+  `getCurrentEpoch_eq_of_start` (new, same file) gives that epoch exactly for a state at the start, and the proof of `Store.ForwardReachableWith.committeesKept_of_voteOrigin` now reads it.
 
 - In Lean, `Logic.meets_runsPrecompile` (new, `Execution/Proofs/Evm/Logic/Precompile.lean`) shows that the runner of the interpreter, with the one-counter gas meter, meets an assumption on messages that run a precompile, at every bound ([#6152](https://github.com/ethereum/EthLib/pull/6152), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `Logic.RunsPrecompile` (new definition, same file) is that assumption: the frame that ends the message is the frame the precompile stops in, from the frame the message enters, rolled back on a failure.
