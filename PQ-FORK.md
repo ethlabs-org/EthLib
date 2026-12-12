@@ -311,6 +311,7 @@ The epoch's flag rewards read it in `getFlagIndexDeltas` (`baseTotal`, `Transiti
 A block's proposer reward reads it for `getAttesterBaseReward` (`Transition/Operations.lean`).
 Leaf L11(a)'s `effectiveRise_le_pq` and leaf L11(b)'s `effectiveFall_le_of_scales` bound the rise and the fall at that base.
 So the producer compares terms of one base, which closes the bridge that leaf L11(a) left open.
+`pinTerms.total` also reads `quorumReserve` (its `quorum` term), and `PinBalanceDriftWithin` reads that total as its allowance from PQ, so the lower base strengthens that open premise of the PQ headline.
 Keeping the old read would have needed that the attesting set's base read succeeds wherever the curve's does, which a preset can break by overflow, so the restatement is the smaller change.
 
 - **The cap.** A retained PQ validator can have an 8,192 ETH cap, and the old headroom was zero at an effective balance of 2,048 ETH.
@@ -356,7 +357,7 @@ The reserves are exact, in ETH to the Gwei, and each stays below the vote margin
 | Quiet: 1,062,500 validators at 32 ETH, cap 32 ETH; a core of 6,144 and two disjoint orbits of 2,048 for E−1 and E (C0 196,608 ETH) | 34,000,000 ETH, 347 | 18,737.679801632 ETH | 78,643.2 ETH | 137,625.6 ETH |
 | The same, with 512 orbit(E−1) members compounding (cap 2,048 ETH) and in core(E) or core(E+1) | 34,000,000 ETH, 347 | 18,743.444110112 ETH | 78,643.2 ETH | 137,625.6 ETH |
 | The quiet row, with both orbits made of 8,192 ETH validators, none of them in core(E) or core(E+1), `coreJoining` 0 | 67,423,360 ETH, 246 | 56,477.579537056 ETH | 78,643.2 ETH | 137,625.6 ETH |
-| One free seat: 6,143 core seats of 160 ETH, an 8,192 ETH entrant in core(E+1) and orbit(E), `coreJoining` 8,192 ETH (C0 982,880 ETH) | 991,072 ETH, 2,032 | 18,854.770479672 ETH (unchanged: the registry is the attesting set) | 393,152 ETH | 688,016 ETH |
+| One free seat: 6,143 core seats of 160 ETH, an 8,192 ETH entrant in core(E+1) and orbit(E), `coreJoining` 8,192 ETH, no other validators (C0 982,880 ETH) | 991,072 ETH, 2,032 | 18,854.770479672 ETH (unchanged: the registry is the attesting set) | 393,152 ETH | 688,016 ETH |
 
 Under the attesting set's total the five reserves were 23,770, 20,567, 20,633, 77,731 and 18,855 ETH, at 570, 3,952, 3,952, 491 and 2,032 Gwei per increment.
 In the threshold and free-seat rows every validator is in core(E) or orbit(E), so all active stake equals the attesting set's total and the base does not move.
@@ -652,6 +653,8 @@ new: theorem Execution.confirmedWalk_end_on_honest_heads_pq … (pq : .pq ≤ fo
      the same in …_pq_mainnet and …_pq_minimal, which take `upgraded` and discharge `delays`
 ```
 
+The mainnet and minimal configurations set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), so no anchor satisfies `upgraded` and `…_pq_mainnet` and `…_pq_minimal` are vacuous there, as they were before.
+
 `quorumDrift_le_quorumReserve_of_pq` (`FastConfirmation/QuorumDriftBound.lean`) is the per-call bound, with the core's balance as the total.
 In the call's epoch the counting state reads the call's core and its effective balances, so the totals and stakes agree.
 In the next epoch it reads these pieces:
@@ -669,11 +672,15 @@ new:                 (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorSt
 
 A call reads its store's current target, and the anchor store's target is the anchor's own epoch, so targets reach the anchor's epoch.
 So the non-strict premise leaves calls whose target is `PQ_FORK_EPOCH`, whose boundary is the upgrade slot.
-There the upgrade's merge can raise a stored cap, and the band of hysteresis that the drift bound reads fails.
+There the upgrade's merge can raise a stored cap, and the hysteresis band fails.
 Take a mainnet validator at 2,048 ETH effective, with 2,049.25 ETH and one Gwei of balance.
 If its cap rises from 2,048 ETH to 8,192 ETH, its balance is above the upward band.
 Its effective balance rises by 1 ETH, to 2,049 ETH; at the old cap it stays at 2,048 ETH.
-The kernel known answer `tests/kernel/KernelVectors/UpgradeCapBand.lean` checks both updates.
+The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` checks both updates, with the cap passed in by hand; `CapCrossingControl.raised_hysteresis_fails` beside it proves the state-level band failure.
+**The strict premise is needed by this proof route, which reads the band; the non-strict premise is not shown false.**
+The control breaks `Hysteresis` at the upgrade slot, not `QuorumDriftWithin`: the reserve's `crossing` reads the actual balance and charges such a seat at least 1.25 ETH and one Gwei.
+Caps do not fall from PQ, and no other witness against the non-strict form is known.
+Lifting it to the non-strict form is open.
 The strict premise gives every target an epoch after the PQ fork epoch (`anchorEpoch_le_target`), which the run builders of leaf L11(c) need.
 It excludes anchors in `PQ_FORK_EPOCH` itself, the coverage restriction already ruled acceptable.
 `delays` is the premise of `Run.pendingConsolidation_invariant` from PQ, which both effective-balance bounds read.
