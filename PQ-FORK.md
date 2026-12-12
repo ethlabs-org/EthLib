@@ -1374,7 +1374,8 @@ The `heldAdvance` headlines take this structure in place of `windowsRead` ([L3](
 | `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: the draws end once their lists have entries |
 | `anchorChain` | the anchor state keeps `ChainHolds` at an epoch whose chain reaches the horizon | open: an assumption on the anchor, like `room` |
 | `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
-| `charged` | on each such run, each block's orbit charge is within the step's orbit bound (`Run.PqBlocksCharged`) | open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor` |
+| `activeFloor` | on each such run, `TotalActiveFloor` holds after each block (`Run.PqBlocksFloored`) | open: a scenario assumption on the registry. It replaces `charged`, which `Run.pqBlocksCharged_of_floored` now derives ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)) |
+| `ejection`, `orbitFloor` | `0 < EJECTION_BALANCE`, and the floor bound at the PQ cap and the budget is within the step's orbit bound | `decide` and `BlockStep.orbit_pqMainnet` on mainnet, where the two bounds are equal |
 | `epochsOpen` | `PqEpochsOpen` up to the horizon, from each held state and each of its chain witnesses | open (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)). Previously one chosen `ChainWitness` per held state had to satisfy `PqEpochsOpen`; now every `ChainWitness` of that state must, for the same counts up to the same horizon. It also gives `Run.PqSupplyOpenAtEnds` on the ancestry run |
 | `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet. The headlines take the whole structure as one premise and construct none of its fields. A caller can construct `stores` from `anchored` and `initial`, and `fresh` from the anchor premises. `blockStep_covers_pqMainnet` (`Transition/Totality/ChainRun.lean`) gives `covers` only for `BlockLimits.mainnet`, `BlockStep.pqMainnet`, `RunStart.mainnet startEpoch`, `2 ^ 57` and 1894 epochs, not for an arbitrary `limits`. The standalone `Store.Reachable.chainHolds_of_blockState_pqMainnet` still takes `reachable`, `imported` and `fresh` |
 | `conditions : ChainConditions` | the bounds of the chain | on mainnet, `chainConditions_pqMainnet` (`Transition/Totality/ChainRun.lean`) proves it only for `start = RunStart.mainnet startEpoch`, `step = BlockStep.pqMainnet`, `budget = 2 ^ 57`, `epochs = 1894` and `lastEpoch = startEpoch + 1894`, with `startEpoch ≤ 2 ^ 40`; the other fields must then hold at those same parameters. No producer on minimal |
@@ -1413,9 +1414,64 @@ So `ChainHolds` at every held state reduces to four inputs: `ChainHolds` at the 
 The headline supplies the store facts besides them through `HeldHeadAdvanceInputs`; the standalone `…_pqMainnet` still takes `reachable`, `imported` and `fresh`, and derives the absence of a next fork and `consensus` from `.pq ≤ fork`.
 The signers' bound before PQ (`Run.SignersAtEnds`) holds on every run from a PQ state (`Run.signersAtEnds_of_pq`), so the mainnet PQ form does not take it.
 `PqEpochSupplyOpenAt` is open already ([the PQ run supply bound is open](#the-pq-run-supply-bound-is-open)); `PqEpochsOpen` implies it at the step's epoch orbit term.
-The orbit charge has no producer from the run; `PqBlockCharge.of_floor` gives it under `TotalActiveFloor`.
+The orbit charge has no producer from the run alone; `Run.pqBlocksCharged_of_floored` gives it under `TotalActiveFloor` after each block ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)).
 
 `HeldHeadAdvanceInputs` ([above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)) uses the bridge: its field `chain` is replaced by `anchorChain`, `depositBudget` and `charged`, and the open supply inputs come from its field `epochsOpen`.
+
+### The orbit charge of held runs follows from the active floor
+
+**Status: new lemma, and one field of `HeldHeadAdvanceInputs` replaced (pq-orbit-swarm task 318); cross-family review pending.**
+
+**The floor after each block gives the block's charge.**
+`Run.pqBlocksCharged_of_floored` (`FastConfirmation/HeldBlocksCharged.lean`, new) proves `run.PqBlocksCharged step.orbit`.
+The run starts at a state of a chain and meets the inputs of `Run.chainHolds_of_inputs`, except the charge.
+It also meets `Run.PqBlocksFloored` (new): `TotalActiveFloor` at the state after each block of the run.
+The proof is an induction on the run.
+The run before a block keeps `ChainHolds`, through `Run.chainHolds_of_inputs` and the charges of the earlier blocks.
+That chain gives the block the other two inputs of `PqBlockCharge.of_floor`.
+Each effective balance is at most `MAX_EFFECTIVE_BALANCE_PQ`, by `Shaped` and `CapOrder`, and the base-reward total is at most the budget, by `getBaseRewardTotal_le_budget`.
+A block keeps the slot, both attesting sets and the base-reward total, so the floor after the block is also the floor before it.
+`PqBlockCharge.of_floor` then bounds both charges of the block by `orbitFloorBound preset config MAX_EFFECTIVE_BALANCE_PQ budget`.
+The new field `orbitFloor` puts that bound within the step's orbit bound.
+
+**The candidate floor does not give `TotalActiveFloor`.**
+`floor` (`HeldCandidatesFloor`) bounds the proposer candidates from below: at least `SLOTS_PER_EPOCH` at each epoch end that a held state reaches.
+`TotalActiveFloor` bounds the orbit candidate count `C` from above: `C · EJECTION_BALANCE ≤ T`, where `T` is the base-reward total, all active stake from PQ.
+No run fact bounds `C` from above either, as the docstring of `TotalActiveFloor` and [the ring section](#proofs-that-the-ring-breaks) record (r980, r981, r987).
+A conditional separator, as arithmetic only, takes a core of 6,144 validators at 32 ETH.
+It adds 100,000 orbit candidates at 1 ETH each, ejected and still waiting in the exit queue.
+Then `T` is 296,608 ETH and `C · EJECTION_BALANCE` is 1,600,000 ETH, so the floor fails, while the 106,144 candidates meet the candidate floor.
+Reachability is not shown: the orbit candidates must stay active while the inactivity leak lowers their balances from 16 ETH to 1 ETH, which needs a long exit queue.
+So `TotalActiveFloor` stays a premise, along the run, in place of `charged`.
+
+**Statement change.**
+
+```text
+old: charged : ∀ state, HeldHonestState (e := e) limit state →
+       ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksCharged step.orbit
+new: activeFloor : ∀ state, HeldHonestState (e := e) limit state →
+       ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksFloored config
+     ejection : 0 < config.EJECTION_BALANCE.toNat
+     orbitFloor : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤
+       step.orbit
+```
+
+Under the other fields, the new fields imply the old one: `HeldHeadAdvanceInputs.chainWitness` derives each run's charge with `Run.pqBlocksCharged_of_floored`.
+The converse fails, so the structure now assumes more of the registry, not less.
+The charge bounds a product, the count times the base reward per increment, and the floor bounds the count alone.
+For example, at `T = 2^50` Gwei and `C = 70,369`, the floor fails, since `C · 16 ETH > T`.
+But the base reward per increment is `64·10^9 / √T = 1,907` Gwei, so `2 · 56 · 8,192 · C · 1,907 = 123,123,240,927,232` Gwei, below the mainnet step's orbit bound.
+The new premise is the one that `PqBlockCharge.of_floor` and the mainnet `ScenarioChain` already read, so the headline's open charge now rests on that named scenario assumption.
+`ejection` and `orbitFloor` are facts of the configuration and the step: `decide` and `BlockStep.orbit_pqMainnet` prove them on mainnet.
+The conclusions of `HeldHeadAdvanceInputs.chainWitness`, `.advance`, `.shufflingSourcesAdvance` and the `heldAdvance` headlines do not change.
+
+**Mainnet: the floor bound equals the step's orbit bound.**
+`BlockStep.orbit_pqMainnet` states `BlockStep.pqMainnet.orbit = orbitFloorBound Preset.mainnet Config.mainnet (8,192 ETH) 2^57`, 1,393,230,062,551,040 Gwei.
+The independent arithmetic: `√(2^57)` rounds down to 379,625,062, and `2 · 56 · 8,192 · ((379,625,065 · 64 · 10^9) / (16 · 10^9))` is `917,504 · 1,518,500,260`.
+There is no room to spare.
+At a budget of `379,625,063^2` Gwei the floor bound is 3,670,016 Gwei above the step's bound.
+At the range of a `Gwei` total, `2^64 - 1`, it is 15,762,598,703,136,768 Gwei, 11.3 times the step's bound.
+So the charge needs the chain's budget, not only the range of the total.
 
 ### The receiver's committee window read is proved from the held-head advance
 
@@ -1445,10 +1501,10 @@ heldAdvance form, in its place:
 **The net cost.**
 Under the headline's other premises, `heldAdvance` implies the old read, so the old read is no stronger; whether it is strictly weaker is unknown.
 So the `windowsRead` forms stay public, and a caller picks either.
-All three `heldAdvance` headlines need the open fields `floor`, `draws`, `sized`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen`.
+All three `heldAdvance` headlines need the open fields `floor`, `draws`, `sized`, `anchorChain`, `depositBudget`, `activeFloor` and `epochsOpen`.
 When L3 was reviewed, the chain part was one field, `chain`: a `ChainWitness` for each held state plus `PqEpochsOpen` for it.
 The bridge above replaced it with `anchorChain`, `depositBudget` and `charged`, and `epochsOpen` now asks `PqEpochsOpen` of every witness of a held state.
-The generic form also needs `projection`, `slashingsNonzero`, `orbit`, `delays` and `conditions`, and the store and run facts of the bridge (`stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement`).
+The generic form also needs `projection`, `slashingsNonzero`, `orbit`, `delays`, `ejection`, `orbitFloor` and `conditions`, and the store and run facts of the bridge (`stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement`).
 Preset laws cover `projection`, `slashingsNonzero`, `orbit` and `delays` on mainnet and minimal.
 `conditions` has a mainnet producer only for one choice of the chain parameters, and none on minimal ([the field table above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
 The `heldAdvance` headlines no longer take `counts` ([L4, below](#the-callers-near-window-counts-are-proved-from-the-held-head-advance)); they still take the held stake floors `enough` and `terminal`, and the candidate floor bounds the candidates at the epoch ends of held states, not those stake floors.

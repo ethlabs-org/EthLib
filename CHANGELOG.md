@@ -34,6 +34,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Run.pqBlocksCharged_of_floored` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldBlocksCharged.lean`) proves `Run.PqBlocksCharged` on a run of a chain from `Run.PqBlocksFloored`, `TotalActiveFloor` after each block, through `PqBlockCharge.of_floor`.
+  **Statement change:** `HeldHeadAdvanceInputs` drops its field `charged` and takes `activeFloor : ∀ state, HeldHonestState (e := e) limit state → ∀ run, run.PqBlocksFloored config`, with `ejection : 0 < config.EJECTION_BALANCE.toNat` and `orbitFloor : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤ step.orbit`.
+  A caller that built `charged` now builds these three; on mainnet `decide` gives `ejection`, and `BlockStep.orbit_pqMainnet.ge` gives `orbitFloor`, with `BlockStep.orbit_pqMainnet` new.
+  The new fields imply the old one but not conversely; PQ-FORK "The orbit charge of held runs follows from the active floor" says why the candidate floor does not give `TotalActiveFloor`.
+
 - In Lean, `Execution.checkpointVoterTotalsRead` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalTransport.lean`) proves `CheckpointVoterTotalsRead` from the run, the ring window and the stake ceiling: from PQ each honest justified state reads its fork-choice voters, the current core, and their total.
   `Store.Reachable.voterTotalRead_of_checkpointState` gives the same read for any checkpoint state of a reachable store whose active stake is below `2^64`.
 
