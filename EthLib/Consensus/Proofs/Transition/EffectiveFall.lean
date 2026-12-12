@@ -2866,8 +2866,9 @@ theorem effectiveFall_le_of_scales
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall, plus what a PQ merge on the branch of
-        -- `y` takes from it (r829 (iii)).
+        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        --
+        -- That merge loss is the one of r829 (iii).
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -3480,7 +3481,6 @@ theorem effectiveFall_le_of_scales
       have two := fallGap_sub increment preset.downwardBand EB low c
       exact fall_credit_arith fallZ gapTrue one two (by simpa only [effV] using hc)
 
-
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
 
 Every orbit member's base penalty is scaled by at most the same factor `max 1 scale`. -/
@@ -3589,7 +3589,9 @@ theorem effectiveFall_le
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- It falls by at most the computed fall plus what a PQ merge on `y`'s branch takes from it.
+        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        --
+        -- That merge loss is the one of r829 (iii).
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --

@@ -602,6 +602,8 @@ Its orbit premise reads, for each member `i` of the previous epoch's orbit at th
 It takes no other new premise.
 `effectiveFall_le` keeps its statement and is the constant case, `scale := fun _ => scale`.
 A caller may pass `⌈C / K⌉` for that orbit's members and 0 for everyone else, so a voter outside the orbit is charged its unscaled base penalty, not the orbit's factor.
+Leaf L11(d) owes the bridge to the reserve: `orbitScaleAt` is 1 for orbit members outside both cores, so it cannot be passed as `scale` directly.
+L11(d) passes `⌈C / K⌉` on the previous orbit's members and 0 elsewhere, and proves that this equals `orbitScaleAt` on every core(E) voter of a reached state.
 
 The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
 An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.
