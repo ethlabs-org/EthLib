@@ -101,6 +101,10 @@ The port of [pq-orbit-swarm#251](https://github.com/ethlabs-org/pq-orbit-swarm/i
 Its spec is that of `50179bbb9`; it adds tests only.
 It lands together with the Heze side above, so the prefix classification that subsection describes is gone on the combined head: every reader classifies by `isConsolidationEntry`.
 
+The opt-in ring snapshot under `review/pq-ring/` (`lake build PqRing`) predates these two ports.
+It still builds the old four-field registration and reads the removed `isPqConsolidation`, so it does not build on this branch.
+Its port is pending, and no gate of this branch builds it.
+
 ### What the library mirrors
 
 - `upgradeToPq` (`Transition/UpgradePq.lean`) removes the unfinalized registrations, then runs `process_validator_pq_registrations` (`mergeConsolidationRegistrations`, `Transition/UpgradeMerge.lean`, fork.md :206–233). The Lean name stays from the earlier merge.
@@ -135,6 +139,7 @@ Pyspec cases are minimal, at `d6491af02`. "Arbitrary state" marks a case that a 
 | `mergeConsolidationRegistrations_exit_of_keyOnly` | `keyOnly`: no entry of `i` with prefix data → no consolidation entry of `i` (`isConsolidationEntry`) | Forced by the classification: only a matching consolidation entry exits its source; excluding all consolidation entries suffices |
 | `PqUpgradeReady.of_keyOnly` | witness with a prefix-free registration → a self-registration and no consolidation entry, active and unslashed at each epoch the upgrade draws | See the readiness premise below |
 | `RegisteredUnslashed`, `MergeRatio`, `mergeSources` | entries with the prefix → consolidation entries | Forced by the classification; their statements otherwise stay |
+| `RunBounded.of_upgradeNext`, `RunBounded.of_processUpgrades` | `slots : preset.SLOTS_PER_EPOCH ≠ 0` → no `slots` premise | The PQ merge carries the exit queue and bounds source exits by the current epoch. The one-upgrade proof needs no division bound; the repeated-upgrade proof uses the preserved slot to identify the epochs. |
 
 `ValidatorCaps.CapsRise` drops its compounding clause, which the threshold pass breaks; it is private.
 Two private lemmas of `PinDriftBound/ExitCharges`, `processUpgrades_credentials` and `slot_compounding_kept`, now end before PQ, as their only public reader `step_flip_not_slot` already does: the threshold pass makes a registered `0x01` validator `0x02`, also on a run from genesis.

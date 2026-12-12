@@ -27,6 +27,7 @@ Not yet released.
 - Stored PQ caps count from `MIN_ACTIVATION_BALANCE`, not from `MAX_EFFECTIVE_BALANCE_ELECTRA`, so a stored cap can lower the Electra maximum.
 - In Lean, the totality theorems of the upgrade take `MergeCapsOrdered` and `2^17` increments below `2^64` in place of a registry-size bound; `Hysteresis.upgrade` and the two `EffectiveKept` slot theorems except the validators whose cap the threshold pass raised; the cap and shape theorems across the upgrade and `Run.compounding_of_exit_assigned` take Heze registration eligibility.
   `PQ-FORK.md` "The PQ upgrade applies the registrations of #5989" records each change.
+- Callers of `RunBounded.of_upgradeNext` and `RunBounded.of_processUpgrades` no longer pass a proof that `SLOTS_PER_EPOCH` is nonzero.
 - In Lean, `MassConsolidation/Selection.lean` characterizes the pairs that `get_consolidation_targets` selects after the finality filter, and proves unique sources, no target that is a source, and a ranking; it changes no existing statement.
   `PQ-FORK.md` "The upgrade selects stars (mass consolidation: Selection)" lists the new theorems.
 - `isPqConsolidation` and `pqConsolidationTarget` (`Transition/PqRegistrations.lean`) and `PQ_CONSOLIDATION_PREFIX` (`Constants.lean`) are removed, since the pin classifies a consolidation by its `target_index`.
