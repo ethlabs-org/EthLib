@@ -795,6 +795,47 @@ Two formulas extrapolate the charge past depth 4, before the cohort, the turnove
 Those are the last depths below the margin for each formula, not depths that a proof covers.
 The depth-extension leaf [pq-orbit-swarm#198](https://github.com/ethlabs-org/pq-orbit-swarm/issues/198) removes this entry.
 
+### The core chain from a split state bounds admissions and displacements at every depth
+
+**Status: new statements, cross-family review pending. No existing statement changes.**
+
+`Run.coreLedger` (`FastConfirmation/CoreChain.lean`) is new: leaf L8(i′) and the displacement law.
+For a run from PQ that crosses `d` epochs from a source `S`, it gives a list `updates` with a `Run.CoreLedger` for that run.
+The ledger ties the list to the run: the `i`-th update runs at epoch `epoch(S) + i`, so there is one per epoch boundary, in increasing order.
+It is the input of the attesting-set update of the run's own slot step from its state at that boundary (`Run.UpdateAt`, through `Run.Contains`), and a run from `S` reaches that state.
+`Run.UpdateAt` also states that the step's next slot starts an epoch (`slotRun.next % SLOTS_PER_EPOCH = 0`), so the step ran `processEpoch`; the output state alone does not show which branch `epochIfLast` took.
+The first update reads `S`'s own next core, each later one reads the core the update before it wrote (`chainRead`), and the last state's next core is the last core written.
+Over the list, the stake admitted and the stake displaced, each plus the bank left, are at most `S`'s `core_entry_balance`, `d` times the churn bound, and the slashed and unslashed core stake that left the cores read (`coreDepartedSlashedSum`, `coreDepartedUnslashedSum`).
+The two are bounded separately, not jointly.
+The bank is charged once over the run, not once per update, because each update keeps only what its budget did not spend.
+Each member that an update displaces while still a candidate weighs at most an entrant that the same update admits and keeps; the entry loop replaces only a lowest-ranked member, and rank orders by effective balance first.
+Every member of a core that the last state holds (previous, current or next epoch) was in a core that `S` holds, or one of the updates admitted it.
+All four sums price an index at the effective balance of its own update's input, which comes after that epoch's effective-balance update.
+That is neither the split state nor the counted state.
+`Run.coreLedger_of_genesis` fixes the bank at `MAX_EFFECTIVE_BALANCE_PQ` and the churn at `coreEntryChurnCap` for a source reached from genesis: on mainnet, 8,192 ETH + 512 ETH per epoch, so 10,752 ETH plus departures at `d = 5`, for each of the two sums.
+The law holds at every depth with no balance premise.
+`UpdateInputOn` is `UpdateInputWithin` without the near window's epoch bound; the churn premise reads it.
+
+The contract of the export changed during review, before it landed.
+The first form gave independent `UpdateInputOn` witnesses, each reachable by some run from `S`, so a list could be permuted, repeated or taken off the branch.
+The landed form is an exact boundary list bound to the supplied run, with the same separate sums at update-input prices.
+
+```text
+old: ∃ updates, epoch S + |updates| = epoch state ∧ (∀ u ∈ updates, UpdateInputOn S u ∧ cut u) ∧
+       admitted ∧ displaced ∧ covered
+new: ∃ updates, Run.CoreLedger pq run state churn updates
+       -- length, epochAt, onRun (Run.UpdateAt run mid updates[i], with lastSlot), readAt,
+       -- lastNext, cut, admitted, displaced, covered
+```
+
+#### OPEN: endpoint support and repricing of the core ledger
+
+The ledger does not discharge `PinCoreLedgerLaw` (`FastConfirmation/PinJustifiedPq.lean`) by itself, and no theorem converts its sums to the pin's prices.
+Two steps are open, as a separate leaf:
+- **Endpoint support.** The ledger's departures are classified at each update's input; the pin classifies exits and slashings at the last state (`PinDeparted`), and also quantifies over the last state's next core, which the final update writes.
+- **Repricing.** The sums use update-input effective balances; the pin prices at `pinPrice`, which is `max(cap_P, EB_S)` on the cohort and `EB_S` elsewhere.
+  Admissions and displacements need event-price bounds separately, and departure credits need pin-priced endpoint departures without double counting.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.
