@@ -12,7 +12,9 @@ Not yet released.
 - In Lean, `processAttestation_onChainAggregate_of_gossip` (new, `Consensus/Proofs/OnChainAggregate.lean`) shows, from Electra and within one fork, that the attestation step with the BLS checks accepts the on-chain aggregate of network aggregates that gossip accepted (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   It takes the premises of `onChainAggregate_checks_of_gossip_of_runKept` on the gossip and the runs that keep the committees and keys.
   It takes those of `processAttestation_exists_ok` on the shared data and on the state of the block, and gives each attester the timely target flag when the target root matches.
+  It takes no premise that the target epoch is the epoch of the slot: `slotEpoch_of_gossip` (new, same file) derives it from the gossip acceptance.
   `computeOnChainAggregate_data` (new, same file) shows that the on-chain aggregate of network aggregates of one data has that data.
+  The proof of `onChainAggregate_checks_of_gossip_of_runKept` now reads both lemmas.
   No existing statement changes.
 
 - In Lean, `processSyncCommitteeUpdates_draw` (new, `Consensus/Proofs/Transition/EpochParticipation.lean`) shows that a successful sync committee update in the last epoch of a period stores as the next committee the draw from the state before the update ([#6106](https://github.com/ethereum/EthLib/pull/6106)).
