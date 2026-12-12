@@ -680,7 +680,8 @@ A theorem that discharges the cross-upgrade case from that guard is `T2` of the 
 
 ### `CheckpointVoterTotalsRead` is proved from the run
 
-From PQ the voters of fork choice in a justified state are the core of its current attesting set, and the window weights read their total.
+From PQ the voters of fork choice in a justified state are the core of its current attesting set.
+Reading the whole core's total suffices to read the total of its members in each window.
 `CheckpointVoterTotalsRead (e := e) time` says that both reads succeed in each honest store's justified state up to `time`.
 It was an open premise of SourceWindowMargin and of the PQ headline (leaf L5).
 It is now a theorem, and the theorems of fast confirmation safety no longer take it.
@@ -705,6 +706,7 @@ It is now a theorem, and the theorems of fast confirmation safety no longer take
 - `Execution.callInvariant_of_run` (ConfirmedCallStep) drops `voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit`.
 - `Execution.confirmedRoot_covers` (ConfirmedCallStep) drops the same premise.
 - `Execution.confirmedRoot_covers_of_lt_pq` (ConfirmedCallStep) drops the same premise.
+- The private `callInvariant_step` drops the same gated premise.
 - `Execution.confirmedWalk_end_on_honest_heads_pq` drops `voterTotals : CheckpointVoterTotalsRead (e := e) limit`; its conclusion is unchanged.
 - `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` drops the same premise; its conclusion is unchanged.
 - `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` drops the same premise; its conclusion is unchanged.
