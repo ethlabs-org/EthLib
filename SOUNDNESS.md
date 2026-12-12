@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1466 | 70 |
-| altair | 1484 | 71 |
-| bellatrix | 1493 | 71 |
-| shapella | 1503 | 71 |
-| dencun | 1517 | 71 |
-| pectra | 1542 | 71 |
-| fusaka | 1549 | 71 |
-| glamsterdam | 1667 | 76 |
-| hegota | 1657 | 75 |
+| phase0 | 1467 | 70 |
+| altair | 1485 | 71 |
+| bellatrix | 1494 | 71 |
+| shapella | 1504 | 71 |
+| dencun | 1518 | 71 |
+| pectra | 1543 | 71 |
+| fusaka | 1550 | 71 |
+| glamsterdam | 1668 | 76 |
+| hegota | 1658 | 75 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -1083,10 +1083,14 @@ The inputs of small order are then the 32-byte strings whose low 255 bits, read 
 With bit 255 clear or set, that makes 14 strings.
 For each of `1` and the two u-coordinates of order 8, `u ^ 3 + 486662 u ^ 2 + u` is a square modulo `p`, so a point of the curve has it.
 `Z` becomes `0` after two doublings of the ladder for `1`, of order 4, and after three for each value of order 8.
-No theorem in the tree checks these values, so the theorem applies to them only through a caller's proof that `8 • P = 0`.
+`eight_smul_eq_zero_iff_uCoord_mem` (`Proofs/X25519/Torsion.lean`) proves that a point of the curve has order dividing 8 exactly when its u-coordinate is `0`, `1`, `orderEightU₁` or `orderEightU₂`, the two of order 8.
+`addOrderOf_eq_eight_of_uCoord_mem` proves that a point at either of those two has order exactly 8.
+The point at infinity reads as the u-coordinate `0`, as the point `(0, 0)` does.
 The same notes count `8 ℓ` points on the curve and 4 times a prime on its quadratic twist.
-With `A = 486662`, `p - 1` lies on the twist, since `A - 2 = 486660` is not a square modulo `p`; no theorem shows either.
-So the theorem on the curve cannot apply to `p - 1`; its form on a twist below can, given a proof that `8 • Q = 0`.
+With `A = 486662`, `p - 1` lies on the twist, since `A - 2 = 486660` is not a square modulo `p`.
+`not_isSquare_curveRhs_neg_one` proves that `u^3 + A u^2 + u` is not a square at `u = -1`, that is `p - 1`.
+`uCoord_ne_neg_one` proves that no point of the curve has the u-coordinate `-1`, and `exists_twistUCoord_eq_neg_one` that a point of the twist has it.
+So the theorem on the curve cannot apply to `-1`, and its form on a twist below does.
 
 X25519 accepts a u-coordinate on the quadratic twist of the curve, and the theorems below cover it.
 `twist` (`Proofs/MontgomeryCurve.lean`) is the curve `B v^2 = u^3 + A u^2 + u`, as a Weierstrass curve in `x = B u` and `y = B^2 v`.
@@ -1103,7 +1107,10 @@ The quadratic twist of Curve25519 is the case `B = 2` (`curve25519Twist`, `Proof
 X25519 returns the encoded u-coordinate of `[k] P`, for the clamped scalar `k` and a point `P` of the curve or of the twist whose u-coordinate is the decoded input.
 The point is on the curve when `u^3 + A u^2 + u` is a square at the decoded input `u`, and on the twist when it is not; the theorem does not compute the point.
 `x25519_eq_encodeUCoordinate_zero_of_eight_smul_eq_zero_twist` (`Proofs/X25519/SmallOrder.lean`) gives the all-zero output for a point of such a curve whose order divides 8, for every key and each `B` other than `0`.
-No theorem shows that `p - 1` is the u-coordinate of such a point of the twist, so that theorem applies to it only through a caller's proof that `8 • Q = 0`.
+`eight_smul_eq_zero_iff_twistUCoord_mem` (`Proofs/X25519/Torsion.lean`) proves that a point of the quadratic twist has order dividing 8 exactly when its u-coordinate is `0` or `-1`.
+`four_smul_eq_zero_of_eight_smul_eq_zero_twist` proves that such a point has order dividing 4, so the twist has no point of order 8.
+`x25519_eq_encodeUCoordinate_zero_of_mem` joins the forms on the curve and on the twist: X25519 returns 32 zero bytes for every key on every input that decodes to `0`, `1`, `-1`, `orderEightU₁` or `orderEightU₂`.
+The decoding masks bit 255 and reduces modulo `p`, so this covers the 14 inputs of small order above.
 No theorem counts the points of the curve or of the twist.
 No theorem shows that an all-zero output comes only from an input of small order.
 No theorem assumes or bounds the hardness of the Diffie-Hellman problem on the curve.
@@ -1496,12 +1503,28 @@ By §5, the initiator sends with the first and the responder with the second.
 `transport_writeMessage_readMessage_writeMessage` and `transport_readMessage_writeMessage_readMessage` compose these with the chaining-key theorems above.
 After message 3, each peer's transport succeeds, and its keys are the HKDF outputs of the chaining key that mixes `ee`, `es` and `se`.
 In them the remote ephemeral key `re` is the first 32 bytes of message 2 for the initiator, and of message 1 for the responder.
-The remote static key `rs` is the one that the final state stores, and no theorem ties it to the ciphertext that carried it.
+The remote static key `rs` is the one that the final state stores.
 For two honest peers, `handshake_complete` gives it as the other peer's static public key.
+`remoteStatic_writeMessage_readMessage` and `remoteStatic_readMessage_writeMessage_readMessage` (`Networking/Proofs/Noise/Handshake.lean`) tie it to the ciphertext that carried it.
+They hold from any prologue, after these local calls succeed: the initiator's write and read, or the responder's read, write and read.
+For the initiator, `rs` is the ChaCha20-Poly1305 decryption of bytes 32 to 80 of message 2, under the cipher key of `ee` at nonce 0.
+For the responder, `rs` is the decryption of the first 48 bytes of message 3, under the cipher key of `es` at nonce 1.
+Nonce 0 of that key encrypted the payload of message 2.
+The associated data is the handshake hash, which `MixHash` of §5.2 builds from the protocol name, the prologue and the parts of the messages before the token.
+For the initiator, those parts are the first 32 bytes of message 1, the rest of message 1, and the first 32 bytes of message 2.
+For the responder, they are the two parts of message 1, then bytes 0 to 32, 32 to 80 and the rest of message 2.
 Each theorem takes the other peer's messages as any bytes that reading accepts, so its key equation holds whoever sent them.
 It states the keys, not their secrecy.
-No theorem lifts these keys to `libp2p_complete`.
-Only the libp2p read verifies an identity, and completion checks that the stored remote has the remote static key of the handshake.
+`libp2p_transport_initiator` and `libp2p_transport_responder` (`Networking/Proofs/Noise/Libp2pHandshake.lean`) lift these keys to the libp2p suite, with no premise on the other peer.
+They hold from the empty prologue, after these local calls succeed: the initiator's write, read and write, or the responder's read, write and read.
+Each takes the other peer's messages as any bytes that the reads accept.
+Then `complete` returns the remote that the read of message 2 or 3 stored, with the transport ciphers above.
+The `rs` in those ciphers is the static key of that remote, which is the decryption above.
+The public key encoded from the returned identity key decodes back to it.
+The returned signature verifies under it over the `noise-libp2p-static-key:` prefix followed by the decrypted static key.
+No theorem here states a signing event or the identity of the peer that sent the messages.
+These are functional statements: they say nothing of secrecy, and nothing of the unforgeability of ChaCha20-Poly1305.
+Only the libp2p read verifies the supplied signature, and completion checks that the stored remote has the remote static key of the handshake.
 The raw transport split of an XX state checks neither.
 The Python tests compare the raw XX handshake with a published test vector.
 No published vector covers the libp2p payload, so its tests check the keys and signatures with independent code.
@@ -11484,20 +11507,34 @@ Mainnet and minimal have 32 and 8 slots an epoch.
 With fewer than six, the specification itself can overflow when it multiplies the balance of one slot by six.
 The step changes only the pending payments and the withdrawals of the builders, so it keeps the bounds on the amounts of a run of slots (`WithinBudget`).
 
-The builder payments of Gloas carry four hypotheses and one restriction.
+The payment theorems of Gloas take five hypotheses, and their chain starts at a state from Gloas on.
+Two are on the preset, one is the facts at the first state, and one bounds each registry at the last state.
 `chainSteps_paysQuorum` proves that along a chain through the last slot of an epoch, each payment of the previous epoch that reaches its quorum is paid exactly once.
 Paid means that the withdrawal of the payment joins the queue of the withdrawals of the builders.
 The last slot of the epoch queues the withdrawals of exactly those payments.
 A run of slots and blocks over the whole chain (`PaymentChain`) releases each of them, and releases no payment twice.
 The withdrawals of such a run are fixed by the states that each step computes.
 Its payments are fixed too, up to their order: a slot lists only payments that reach the quorum, and a block only the payment of its parent.
-`paymentChain_of_chainSteps` proves that every chain inside one fork is such a run, and `PaymentChain.nodup` gives "at most once" for any such run.
-The facts on the payments must hold at the first state, as `paymentFacts_upgradeToGloas` proves for the upgrade to Gloas.
-These theorems also take a positive payment quorum (`PaymentQuorumPositive`), at least two slots in an epoch, and at most 2^40 entries in each registry at the last state.
-`paymentQuorumPositive_presets` and `twoSlotsPerEpoch_presets` prove the first two for the mainnet and minimal presets.
+`paymentChain_of_chainSteps` proves that every chain that starts from Gloas on is such a run, including one across the upgrade to Heze.
+`PaymentChain.nodup` gives "at most once" for any such run, and takes only the run.
+The run itself takes a Gloas bound only at each step, on the fork of its state.
+So a run with no step may start before Gloas.
+`PaymentChain.paymentRun` turns a run whose first and last states are of one fork into a run of payment steps (`PaymentRun`) with the same lists, since inside one fork the upgrades after each slot change nothing.
+A slot releases its payments on the state it reaches, before the upgrades due at that slot.
+So the last slot of Gloas releases its payments on a Gloas state.
+`paymentOpen_of_processUpgrades` (`Consensus/Proofs/Transition/PaymentReleaseRun.lean`) shows that those upgrades open no payment, since the upgrade to Heze copies the slot, the pending payments and the latest block header, and of the latest bid it keeps the slot and the value.
+`processUpgrades_slot` (`Consensus/Proofs/Transition/ForkBoundary.lean`) shows that they keep the slot.
+`paymentChain_of_chainSteps` and `chainSteps_paysQuorum` take the same standing premises.
+The preset needs a positive payment quorum (`PaymentQuorumPositive`) and at least two slots in an epoch.
+The facts on the payments must hold at the first state.
+At the last state, the registry of validators must hold at most 2^40 entries, and so must that of builders, for each Gloas bound on its fork.
+`chainSteps_paysQuorum` also takes a slot that ends an epoch.
+The facts on the payments at the first state hold at the result of the upgrade to Gloas, by `paymentFacts_upgradeToGloas`.
+When the upgrades to Gloas and to Heze fall at one slot, `ForkedPaymentFacts.processUpgrades` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) gives the facts at the result of both.
+`paymentQuorumPositive_presets` and `twoSlotsPerEpoch_presets` prove the two premises on the preset for the mainnet and minimal presets.
 For the validators, 2^40 is `VALIDATOR_REGISTRY_LIMIT`.
 The registry of the builders has no limit in the specification, so for it the bound is an assumption, which matches `BUILDER_INDEX_FLAG`.
-`registries_le_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) bounds how both registries grow along such a chain.
+`registries_le_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) bounds how both registries grow along such a chain whose first and last states are of one fork.
 The validators grow only in [`process_pending_deposits`](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/gloas/beacon-chain.md#modified-process_pending_deposits) at the end of an epoch, which applies at most `MAX_PENDING_DEPOSITS_PER_EPOCH` deposits.
 So they grow by at most that many for each epoch from the current epoch of the first state to that of the last (`advanceSlot_validators_size_le` for one slot, `Consensus/Proofs/Transition/Totality/EpochBounds.lean`, and `registries_le_of_chainSteps` for the chain).
 From Gloas a block adds no validator: it applies no deposit of the deposit contract and carries no deposit requests of its own; it applies those of the payload of its parent, which only queue (`processBlock_validators_size_le_of_gloas`, `Consensus/Proofs/Transition/Totality/RegistryLoadBlock.lean`).
@@ -11508,15 +11545,14 @@ An exit request keeps the number of builders (`processBuilderExitRequest_builder
 The [block header](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/phase0/beacon-chain.md#block-header) check takes each block at a later slot than the latest block header before it, so a slot holds at most one block (`processBlock_parentRoot`).
 So the builders grow by at most that much for each slot after the latest block of the first state, up to the slot of the last state.
 The bound is not tight: a chain may add fewer, for example when no deposit is pending or a payload carries no builder deposit request.
-`registriesFit_of_chainSteps` derives the hypotheses `validatorsFit` and `buildersFit` of the payment theorems at the last state from room at the first, for a chain that ends by a horizon slot.
+`registriesFit_of_chainSteps` derives the hypotheses `validatorsFit` and `buildersFit` of the payment theorems at the last state from room at the first, for a chain inside one fork that ends by a horizon slot.
 The room is that the sizes of the two registries at the first state, plus those growths up to the horizon, are at most `2^40`.
 On mainnet, from an empty registry of builders, the room for builders lasts `2^34` slots, about 6,500 years.
 Without that room, `registriesFit_of_chainSteps` does not apply, and the payment theorems keep `validatorsFit` and `buildersFit` as hypotheses.
+`registries_le_of_chainSteps` and `registriesFit_of_chainSteps` take a chain inside one fork, so for a chain across the upgrade to Heze the caller supplies both bounds at the last state.
 The upgrade to Gloas also adds builders, from the pending deposits with builder credentials.
 No theorem bounds the registries at that upgrade, so a chain that starts there still needs the room as a premise.
-The chain must stay inside one fork, from Gloas on, so a chain across the upgrade to Heze is not covered.
-A run of payment steps relates two states of one fork, and carrying open payments through that upgrade needs a run across forks.
-The five facts that the runs assume do hold through that upgrade, by `PaymentFacts.upgradeToHeze`.
+The five facts that the runs assume hold through the upgrade to Heze, by `PaymentFacts.upgradeToHeze`.
 The "at least once" half is stated for a chain split at the epoch step, which fixes the step that pays.
 The quorum is read on the state that the epoch transition reaches before its step of the payments.
 A bid whose payment a slashing cancels may still be paid by the late path of the bid, and then the run releases it once.
@@ -11525,7 +11561,7 @@ The same facts bound the builder index of each queued withdrawal.
 A step queues only the withdrawal of an open payment, which has a positive amount, so each queued withdrawal of the builders has one (`QueuedWithdrawalsFunded`, the fifth fact of `PaymentFacts`).
 The balance of its builder covers that amount, and an index past the registry has no balance.
 So the withdrawal names a builder of the registry (`PaymentFacts.builderWithdrawalsInside`).
-Unlike the runs of payment steps, the facts themselves cross forks: `ForkedPaymentFacts.chainStep` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) carries them across one step of a chain, with the upgrades to Gloas and to Heze.
+A run of payment steps (`PaymentRun`) stays inside one fork, but the facts themselves cross forks, as `PaymentChain` does: `ForkedPaymentFacts.chainStep` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) carries them across one step of a chain, with the upgrades to Gloas and to Heze.
 `Run.paymentFacts` gives them for the last state of a run from genesis, and `reachable_builderWithdrawalsInside` states the bound on the index there.
 These theorems take the same positive quorum and at least two slots in an epoch, and at most 2^40 entries in each registry of the last state.
 
