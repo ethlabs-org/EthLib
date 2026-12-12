@@ -490,7 +490,8 @@ Under Heze, a payment of epoch F − 1 keeps gaining weight from same-slot attes
 Heze also pays a revealed payload at the child block: `apply_parent_execution_payload` calls `settle_builder_payment` (heze/beacon-chain.md:497–507).
 PQ keeps that path for a full parent from before the upgrade (pq/beacon-chain.md:2150–2173), so the child of the last block of F − 1 is the first PQ block.
 At the upgrade no block of F has run, so the payment of the last block of F − 1 has weight 0 when the slots after it are empty.
-An unregistered builder's payment of that block is cleared unpaid whatever the attesters or the builder do, since its child settles the cleared entry after the upgrade.
+When the child of that block is in F, an unregistered builder's payment of that block is cleared unpaid whatever the attesters or the builder do, since the child settles the cleared entry after the upgrade.
+When every slot of F is empty and the child is in F + 1 or later, the parent is older than the previous epoch, and the child appends the withdrawal of a positive bid directly from the parent bid that the upgrade keeps (pq/beacon-chain.md:2174–2183).
 For an earlier block of F − 1, a delivered payload was settled by its child before the upgrade, and a withheld payload loses only its late attestations.
 The proposer loses the bid, the builder keeps it, once, for at most `SLOTS_PER_EPOCH` payments, with no reversal.
 The closest accepted alternative is the builder's choice not to register, which the owners accept for the builder's own weight.
