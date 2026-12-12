@@ -7,6 +7,76 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## EthLib signs with leanXMSS from PQ (pq-orbit-swarm task 336)
+
+**Status: Claude Opus 5.5 author; cross-family (non-Claude) review pending.**
+
+Every PQ function that signs with `xmss_sign` is translated at `pq-orbit` [196f71028](https://github.com/ethlabs-org/consensus-specs/tree/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq), and the export `getValidatorSignatureOf` returns the leanXMSS signatures of the four validator duties from PQ.
+The two builder functions are Lean-only, with no export.
+
+### What the library mirrors
+
+- `xmss_sign` (beacon-chain.md:996–1010) returns `xmss.Sign(privkey, leaf_index, message)` of the pinned library, py-lean-pq 0.23.0b3.
+  `Cryptography/Xmss/SingleTreeSign.lean` translates the library's key derivation and signing, from its crate `lean_xmss`.
+  SHAKE256 of the seed gives the public parameter, the randomizer secret, every chain start and every surrogate node.
+  The randomizer is the least admissible trial counted up from a first randomizer, so signing is deterministic.
+- A key covers a range of leaves, `KeyLeaves`.
+  The specification's key covers every leaf, `KeyLeaves.all`: "`privkey`, is a 32-byte seed from which its leanXMSS key is derived" (validator.md:195–196).
+  The consensus tests prune their keys to the leaves 32,256 to 33,279 (`utils/xmss.py`), so their public keys are not those of the full keys.
+  In a pruned key, a node with no leaf of the range below it is a surrogate.
+- `xmssSign` (`Consensus/Xmss.lean`) fails where the library raises.
+  It fails on a leaf index at or above `2^32`, which it does not wrap, and on a leaf outside the key's range.
+  It also fails when no randomizer trial below `2^32` is admissible, which has negligible probability.
+- `SingleTree.verify_sign` (`Proofs/Xmss/SingleTreeSigner.lean`) proves that every signature the signer makes verifies under `publicKey` of its seed and range.
+  It replaces the proofs-side model of the full key, so `SingleTree.SecretKey`, `keyMaterial`, `publicParam`, `chainStarts`, `leafAt`, `keyGen`, `randomizerBase`, `trialRandomizer`, the model's `sign` and `honestSignerBlockSignature` are removed.
+
+| Spec function at 196f71028 | Before | Lean site now |
+| --- | --- | --- |
+| `xmss_sign` (beacon-chain.md:996–1010) | absent: EthLib verified, but signed nowhere | `xmssSign` (`Consensus/Xmss.lean`), over `SingleTree.sign` (`Cryptography/Xmss/SingleTreeSign.lean`) |
+| `get_signed_proposer_preferences` (validator.md:269–300) | `getSignedProposerPreferences` raised `noXmssSigner` | `getSignedProposerPreferencesXmss`, with `getProposerPreferencesXmssSignature` (`Consensus/HonestValidator.lean`) |
+| `get_block_signature` (validator.md:630–641) | `getBlockSignature` raised `noXmssSigner` | `getBlockXmssSignature` |
+| `get_attestation_signature` (validator.md:656–667) | `getAttestationSignature` raised `noXmssSigner` | `getAttestationXmssSignature` |
+| `get_payload_attestation_message_signature` (validator.md:714–725) | `getPayloadAttestationMessageSignature` raised `noXmssSigner` | `getPayloadAttestationMessageXmssSignature` |
+| `get_execution_payload_bid_signature` (builder.md:75–90) | `getExecutionPayloadBidSignature` raised `BuilderSigningError.noXmssSigner` | `getExecutionPayloadBidXmssSignature` (`Consensus/HonestBuilder.lean`) |
+| `get_execution_payload_envelope_signature` (builder.md:98–109) | `getExecutionPayloadEnvelopeSignature` raised `BuilderSigningError.noXmssSigner` | `getExecutionPayloadEnvelopeXmssSignature` |
+
+The BLS functions keep their statements and still raise `noXmssSigner` from PQ, since a BLS key makes no PQ signature.
+Each PQ function takes `.pq ≤ fork`, except the signature of preferences, whose domain reads only the root of the genesis validators.
+`ValidatorDutyError.xmss`, code 16, and `BuilderSigningError.xmss` carry the signer's error.
+
+### The export
+
+`getValidatorSignatureOf` (`Consensus/Exports/HonestValidator.lean`) accepts the forks up to PQ, through `consensusForkUpTo .pq` (`Consensus/Exports/Parameters.lean`).
+It takes two more arguments, `leaf_index` and `key_leaves`, which are `None` before PQ; any other value has code 0 there.
+From PQ, `secret_key` is the 32-byte seed and `leaf_index` is required.
+`key_leaves` is `None` for the specification's key, or the first and the last leaf of a pruned key.
+Signing with the specification's key hashes all `2^32` one-time keys, while a test key signs in about a second.
+The signer records no leaf, so both docstrings state the caller's duty to reserve each leaf before releasing a signature.
+From PQ the duties `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` sign with leanXMSS.
+Every other duty has code 0 there: PQ removes aggregation and sync committees, and its RANDAO reveal is a VRF proof.
+
+Callers before PQ: `ethlib.consensus.get_validator_signature` gains the keyword arguments `leaf_index` and `key_leaves`, both `None` by default, so its calls keep their results.
+The native `consensus_get_validator_signature` takes 9 arguments in place of 7, so a direct caller of it passes `None, None` before PQ.
+The builder's signatures have no export, before or from PQ.
+
+### Statements that change
+
+| Public statement | Old → new |
+| --- | --- |
+| `SingleTree.verify_sign`, `SingleTree.sign_leafIndex` (`Proofs/Xmss/SingleTreeSigner.lean`) | the model's `sign seed e msg` of the full key, verified under `keyGen seed` → the specification's `sign seed leaves e msg` of a key over any range, verified under `publicKey seed leaves` |
+| `honestXmssBlockSignature_of_honestSigner` → `honestXmssBlockSignature_of_getBlockXmssSignature` (`Proofs/HonestXmssSigner.lean`) | a block signature that the model `honestSignerBlockSignature` finds → one that `getBlockXmssSignature` returns, under the same premises on the registered key and the epoch |
+| `xmssSigns` of `exists_honestBlock_gathersVotesPq` and of the private `exists_signed_of_processBlock` (`Proofs/LivenessBlock.lean`) | `∃` a model key and a 32-bit leaf, the key registered and the model signing → `∃` key leaves, a seed and a `UInt64` leaf index, `publicKey seed leaves` registered and `getBlockXmssSignature` returning |
+
+`leanXmssVerify_xmssSign` (new) states that a signature of `xmssSign` verifies under the encoding of `publicKey`.
+`forkOf` keeps its statement, and its three theorems unfold `consensusForkUpTo`.
+
+### Known answers
+
+The families `pq-xmss-sign` and `pq-signing` of `lake exe known-answers` read cases that pyspec wrote at 196f71028 (`tests/consensus/pq/README.md`).
+`pq-xmss-sign` has 7 cases: three leaves of a test key, a second key, two leaves outside the key and the index `2^32`.
+`pq-signing` has 13 cases: two leaves for each of the six duties, and a block at a leaf outside the key.
+`bindings/python/tests/consensus/test_pq_signing.py` runs the nine cases of the four validator duties through the export: two valid leaves for each duty, and the rejected block.
+
 ## The key premise of the draws failed at sync-period ends after the upgrade (pq-orbit-swarm task 317)
 
 **Status: integrator ruling on pq-orbit-swarm task 317, (a) and (b) taken; Claude Opus reading and GPT a5f9 cross-family review done, wording changes taken.**
@@ -4493,7 +4563,7 @@ This summary repeats, in short, what the entries below record; each item links t
 |---|---|---|---|
 | `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | forced by the spec: the upgrade gives attester records only to its signers, so an unregistered active validator splits the two reads of that epoch ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)) | open by design; lifting it would change the model | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE, docs fixed in `de6d6aab6` |
 | `separated : ForkEpochsSeparated` | excludes one slot that upgrades to both Electra and PQ; no planned network does ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | none needed on mainnet; minimal never starts Electra | aea8 ACCEPT on F2's receiver bound |
-| `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_honestSigner` under Model A, given the registered key and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE, docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142`, re-checked at `c701bc5b8` |
+| `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_getBlockXmssSignature` under Model A, for the signature that `getBlockXmssSignature` returns, given the registered key and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE, docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142`, re-checked at `c701bc5b8` |
 | `xmssVotes` (PQ GathersVotes arm) | the attester analogue of Model B: the leanXMSS signature of each honest gap voter on its vote root verifies under `getValidatorXmssPubkey` | open; pending row (Q-mono's PQ GathersVotes arm) | pending |
 | `distinctRoots`, restated as a collision disjunct (r415) | the collector groups votes by data root; the restated form concludes the gathering or two different `AttestationData` of one epoch with one root | pending row (Q-mono's PQ GathersVotes arm, restated per r415) | pending |
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
@@ -4519,12 +4589,8 @@ The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 78 public 
 - Broken, with a control or a checked witness: 15 rows.
 - Broken, with a cited reason and no kernel control yet: 17 rows, `isValidIndexedAttestation_lt_size` and `topicBound_eq_pectra` included.
 - Pre-PQ facts by design: 15 rows.
-- Not forced: `reservedReplay_upgrades`, being widened (r410), and `getSignedProposerPreferences_ok`, not translated at PQ.
+- Not forced: `reservedReplay_upgrades`, being widened (r410), and `getSignedProposerPreferences_ok`, the BLS duty, whose PQ duty is `getSignedProposerPreferencesXmss`.
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
-
-### Spec functions not yet translated at PQ
-
-Every PQ function that signs with `xmss_sign` is missing at PQ or errors there, and the export `getValidatorSignatureOf` still returns BLS signatures at PQ ([list](#spec-functions-not-yet-translated-at-pq)).
 
 ### Mainnet figures
 
@@ -5583,9 +5649,9 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   `leanXmssVerify` accepts the padded root under the proposer's registered key.
 - **Use:** `verifyBlockSignature_of_honestXmss` turns it into the PQ check of `verifyBlockSignature`.
   `applySignedBlock_of_processBlock_pq` takes it, guarded by `.pq ≤ fork`.
-  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the honest-signer model `honestSignerBlockSignature`.
-  The registered key is the encoding of the signer's key, and the signer finds a signature.
-  It derives the premise from them with `honestXmssBlockSignature_of_honestSigner`.
+  The PQ arm of `exists_signed_of_processBlock` instead takes the conditions of the translated `get_block_signature`, `getBlockXmssSignature`.
+  The registered key is the encoding of the public key of the signer's seed and leaves, and the signer returns a signature.
+  It derives the premise from them with `honestXmssBlockSignature_of_getBlockXmssSignature`.
   Before PQ nothing changes: the BLS signer still signs.
 - **Against the spec:** `get_block_signature` ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)) computes `get_domain(state, DOMAIN_BEACON_PROPOSER, compute_epoch_at_slot(block.slot))`, then `compute_signing_root(block, domain)`, then `xmss_sign(privkey, leaf_index, signing_root)`.
   Each clause of the premise follows from that, as below.
@@ -5602,15 +5668,13 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The premise requires verification under the returned key; interpreting it as an honest signature assumes the first match contains the proposer's own key.
 - **Leaf:** `leanXmssVerify` checks the signature at the leaf it carries, whatever the leaf ([entry](#pq-accepts-a-signature-at-any-xmss-leaf)).
 - **Cryptography:** that `xmss_sign` at a leaf yields a signature that leanXMSS verifies under the matching public key is assumed by the premise itself.
-  The proofs-side model discharges this premise with `SingleTree.verify_sign`.
-  `honestXmssBlockSignature_of_honestSigner` in `Proofs/HonestXmssSigner` discharges the premise for a block that `honestSignerBlockSignature` signs.
-  That theorem still takes the registered key and the block's epoch as premises, and the model gives nothing when a randomizer search finds no codeword.
-- **Not translated: the PQ `get_block_signature`.**
-  The specification layer has no PQ `get_block_signature`.
-  `honestSignerBlockSignature` takes a seed and derives the full-range key in the proof model.
-  It uses a 32-bit leaf index in place of `leaf_index : Uint64`.
-  An adapter from the spec's `Uint64` leaf index must reject an index at or above `2^32`, not wrap it, since a wrapped index would sign at another leaf.
-  The model does not cover key pruning or retention of spent-leaf state.
+  `SingleTree.verify_sign` discharges it for the translated signer.
+  `honestXmssBlockSignature_of_getBlockXmssSignature` in `Proofs/HonestXmssSigner` discharges the premise for a block that `getBlockXmssSignature` signs.
+  That theorem still takes the registered key and the block's epoch as premises, and the signer fails when a randomizer search finds no codeword.
+- **Translated: the PQ `get_block_signature`** ([entry](#ethlib-signs-with-leanxmss-from-pq-pq-orbit-swarm-task-336)).
+  `getBlockXmssSignature` takes the spec's `privkey: Bytes32` and `leaf_index: Uint64`, and the leaves of the key.
+  `xmssSign` rejects an index at or above `2^32` and does not wrap it, since a wrapped index would sign at another leaf.
+  The signer keeps no record of spent leaves.
 - **Not claimed:** leaf reuse.
   The guide forbids it, but consensus never checks it, so verification does not depend on it.
 - **Scope:** only the block-signature cuts move.
@@ -5647,51 +5711,14 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   - `pqRoom`: `BaseRewardRoom.of_deficit`, from a bound on the sum of the effective balances.
 - **Premises assumed:**
   - `inTree`: the slot is below `2^VRF_TREE_DEPTH`, the bound that `processBlock_honestBlock` also takes, since the honest reveal of a later slot opens no leaf.
-  - `xmssSigns` (Model A): the proposer holds the key that the state registers for it, at a leaf of its own.
-    The honest-signer model finds its signature of each honest block.
-    `honestXmssBlockSignature_of_honestSigner` proves that the found signature verifies.
+  - `xmssSigns` (Model A): the proposer holds the seed of the key that the state registers for it, and signs at a leaf of its own.
+    `getBlockXmssSignature` returns its signature of each honest block.
+    `honestXmssBlockSignature_of_getBlockXmssSignature` proves that the signature verifies.
   - `xmssVotes`: the leanXMSS signature of each honest voter of the gap on its vote root verifies under its registered key, the attester analogue of Model B.
 
 ### Spec functions not yet translated at PQ
 
-Every PQ spec function that takes `privkey` or calls `xmss_sign` is missing at PQ, or errors there until it is translated.
-The specification layer models no key derivation from `privkey: Bytes32`, and has no `xmss_sign`.
-The proofs-side model `Xmss.HonestSigner.sign` signs with an already-derived key and a 32-bit leaf, so it is not a translation.
-
-Each entry has the same owner and the same end state.
-
-- **Owner:** Q-mono.
-- **End state:** translate the function with the spec's exact types, `privkey: Bytes32` and `leaf_index: Uint64`, once a signer model with key derivation exists.
-  It then returns an `XMSSSignature` from `xmss_sign(privkey, leaf_index, signing_root)`.
-
-The list, from the pinned specs:
-
-- **`xmss_sign`** ([beacon-chain.md:770–774](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#new-xmss_sign)).
-  Today: absent.
-  `Cryptography/Xmss` verifies (`leanXmssVerify`), but signs nowhere in the specification layer.
-- **`get_signed_proposer_preferences`** ([validator.md:221–251](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#broadcasting-signedproposerpreferences)).
-  Today: `getSignedProposerPreferences` in `HonestValidator.lean` throws `.noXmssSigner` at PQ.
-  Before PQ it signs with BLS through `getProposerPreferencesSignature`.
-- **`get_block_signature`** ([validator.md:515–527](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature)).
-  Today: errors at PQ.
-  `getBlockSignature` signs with a BLS `SecretKey` before PQ, and throws `.noXmssSigner` from PQ, since no PQ block carries a BLS signature.
-  The proofs-side `honestSignerBlockSignature` models it for a derived key; see the section above.
-- **`get_attestation_signature`** ([validator.md:541–553](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#signature-1)).
-  Today: errors at PQ.
-  `getAttestationSignature` signs with BLS before PQ, and throws `.noXmssSigner` from PQ; a PQ `SingleAttestationPq` carries an `XMSSSignature`.
-- **`get_payload_attestation_message_signature`** ([validator.md:575–587](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#constructing-the-payloadattestationmessage)).
-  Today: errors at PQ.
-  `getPayloadAttestationMessageSignature` signs with BLS from Gloas to PQ, and throws `.noXmssSigner` from PQ.
-- **`get_execution_payload_bid_signature`** ([builder.md:32–48](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadbid)).
-  Today: errors at PQ.
-  `getExecutionPayloadBidSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` for a PQ bid.
-- **`get_execution_payload_envelope_signature`** ([builder.md:55–67](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/builder.md#constructing-the-signedexecutionpayloadenvelope)).
-  Today: errors at PQ.
-  `getExecutionPayloadEnvelopeSignature` in `HonestBuilder.lean` signs with BLS before PQ, and throws `BuilderSigningError.noXmssSigner` from PQ.
-
-The export `getValidatorSignatureOf` does not reach PQ: `forkOf` accepts forks only up to Heze (`forkUpTo .hegota`), so it rejects `pq` as not yet specified.
-Once the export accepts `pq`, these duties return the library's `.noXmssSigner` error there.
-The three generic request-root equalities and the private attestation signing equality require `fork < .pq`.
+The functions that sign with `xmss_sign` are translated ([entry](#ethlib-signs-with-leanxmss-from-pq-pq-orbit-swarm-task-336)).
 
 #### Fork-choice rules across the upgrade
 
@@ -7304,10 +7331,9 @@ The classes come from an audit of the public binders named `early`, `beforePq` o
 `HonestBuilder` and `HonestValidator`
 - `verifyExecutionPayloadBidSignature_of_sign`, `verifyExecutionPayloadEnvelopeSignature_of_sign`, `verifyBlockSignature_of_getBlockSignature`, `validatePtcMessage_getPayloadAttestationMessageSignature` and `isValidProposerPreferencesSignature_of_sign`: forced, since each reads a BLS signature, and from PQ the object carries a leanXMSS signature.
 - `processRandao_ne_invalidRandaoReveal`: forced, since the PQ RANDAO reveal is a VRF proof verified for the proposer and slot, not a BLS signature of the epoch (beacon-chain.md:520, 2052–2060 at `71f90794f`).
-- `getSignedProposerPreferences_ok`: not translated at PQ, rather than forced.
-  The PQ duty exists (validator.md:221–251 at `71f90794f`) and signs with `xmss_sign(privkey, leaf_index, signing_root)`, but key derivation from `privkey: Bytes32` is not modelled, so the spec-layer function throws `.noXmssSigner` at PQ (`HonestValidator.lean:468`).
+- `getSignedProposerPreferences_ok`: the BLS duty before PQ, rather than forced.
+  The PQ duty signs with `xmss_sign(privkey, leaf_index, signing_root)` (validator.md:269–300 at `196f71028`), and `getSignedProposerPreferencesXmss` translates it (pq-orbit-swarm task 336); the BLS function still throws `.noXmssSigner` at PQ.
   Its `before` premise is implied by `made`, so it costs no coverage.
-  It belongs in Q-mono's list "Spec functions not yet translated at PQ".
 
 `LightClient/Authenticate`, `LightClient/Execution` and `LightClient/Upgrade`
 - `stateForkAtSlot_gindices`, `getLcExecutionRoot_rebuild`, `LightClientHeader.isValidLightClientHeader_toGloas` and `LightClientHeader.isValidLightClientHeader_upgrade`: forced, since PQ removes the light client protocol.
@@ -7474,7 +7500,7 @@ The review column links the verdict for each row.
 | `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | 8a4e ACCEPT-WITH-CHANGE |
 | `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | 8a4e ACCEPT |
 | `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | 8a4e ACCEPT |
-| `getSignedProposerPreferences_ok` | not translated at PQ: the duty exists (validator.md:221–251), key derivation is not modelled, the function throws `.noXmssSigner`; listed under "Spec functions not yet translated at PQ" | `8d49521ae` | 9762 REJECT as forced |
+| `getSignedProposerPreferences_ok` | the BLS duty; the PQ duty is `getSignedProposerPreferencesXmss` (pq-orbit-swarm task 336), and the BLS function throws `.noXmssSigner` at PQ | `8d49521ae` | 9762 REJECT as forced; the PQ translation awaits review |
 | `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
 | `lightClientGindices_eq_of_glamsterdam_le` | removed: no sync committees (beacon-chain.md:220) | `fcd9b4289` | Claude only; GPT owed |
 | `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |

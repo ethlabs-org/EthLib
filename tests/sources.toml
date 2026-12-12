@@ -76,6 +76,11 @@ directories = []
 commit = "895561cf369882efc5597d4683b96e71878a2b69"
 directories = ["tests/consensus/pq"]
 
+# The signatures of `xmss_sign` and of each PQ duty that calls it.
+[repositories."ethlabs-org/consensus-specs (PQ signing)"]
+commit = "196f71028467b7ca50673f33ed70dee65070a78a"
+directories = ["tests/consensus/pq"]
+
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.
 [repositories."ethlabs-org/consensus-specs (current PQ presets)"]

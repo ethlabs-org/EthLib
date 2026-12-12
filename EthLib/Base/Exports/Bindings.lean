@@ -1573,7 +1573,8 @@ def bindings : List Binding := [
   ⟨"consensus_get_validator_signature",
     `EthLib.Consensus.Exports.getValidatorSignatureExport,
     "(name: str, fork: str, state: bytes, config: dict[str, Any] | None, duty: str, " ++
-      "object: bytes, secret_key: bytes) -> bytes",
+      "object: bytes, secret_key: bytes, leaf_index: int | None, " ++
+      "key_leaves: tuple[int, int] | None) -> bytes",
     [`EthLib.Consensus.ValidatorDutyError], some "ValidatorDutyError"⟩,
   ⟨"consensus_get_attestation_data", `EthLib.Consensus.Exports.getAttestationDataExport,
     "(name: str, fork: str, state: bytes, head_root: bytes, head_slot: int, " ++
