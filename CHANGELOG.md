@@ -23,6 +23,8 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "An overwrite, exit or slash cancels only its owner's entry" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the Queue leaf: from empty registrations and a queue whose sources are exiting, EL consolidation and withdrawal requests, PQ registration requests and parent payloads, in any order, keep a pending source unregistered and each registration of a pending target a self-registration; it proves both orders of an EL and a PQ consolidation and the switch exception.
   All its statements are new; `PQ-FORK.md` "A pending source holds no registration, and a pending target only a self-registration" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the CursorBlock leaf: from Gloas, a successful block keeps `nextWithdrawalIndex` and `payloadExpectedWithdrawals` from the state before it to its headed state, and from its withdrawn state to the state after it; no statement describes the withdrawal step itself.
+  All its statements are new; `PQ-FORK.md` "A block moves the withdrawal cursor only in its withdrawal step" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
