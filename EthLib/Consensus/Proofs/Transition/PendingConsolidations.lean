@@ -1758,7 +1758,9 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
   obtain ⟨g, queue, moved⟩ := mergeConsolidationRegistrations_retarget merge
   have slot : mid.slot = pre.slot := (upgradeToPqMerged_builderFields upgraded).1.trans
     (mergeConsolidationRegistrations_frame merge).1
-  refine ⟨g, ?_, moved, ?_, upgradeToPq_validators_size ok⟩
+  -- A registration that the filter of the upgrade keeps is a registration of `pre`.
+  refine ⟨g, ?_, fun i => (moved i).imp_right fun ⟨inside, r, member, named⟩ =>
+    ⟨inside, r, (Array.mem_filter.mp member).1, named⟩, ?_, upgradeToPq_validators_size ok⟩
   · rw [← queue]
     subst midPost
     unfold upgradeToPqMerged at upgraded
@@ -1829,8 +1831,10 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   obtain ⟨x, atMerged, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v found
-  obtain ⟨x', atMerged', exits⟩ := mergeConsolidationRegistrations_exits merge eligible.eligible i v
-    found
+  -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
+  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
+  have filtered := eligible.eligible.removeUnfinalizedRegistrations
+  obtain ⟨x', atMerged', exits⟩ := mergeConsolidationRegistrations_exits merge filtered i v found
   obtain rfl : x' = x := Option.some.inj (atMerged'.symm.trans atMerged)
   have kept : x'.exitEpoch = v.exitEpoch ∧ x'.withdrawableEpoch = v.withdrawableEpoch :=
     exits.resolve_right fun moved => assigned moved.1
@@ -1842,14 +1846,14 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     · rfl
     · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
       obtain ⟨u, read, far, -⟩ :=
-        eligible.eligible r (mergeConsolidationRegistrations_registrations merge r
+        filtered r (mergeConsolidationRegistrations_registrations merge r
           (Array.mem_filter.mp member).1)
       rw [named, found] at read
       cases read
       exact absurd far assigned
   have computed := computeValidators_step (upgradeToPq_validators ok merge) i inMerged inPost
   rw [unregistered, (Array.getElem?_eq_some_iff.mp atMerged).2,
-    mergeConsolidationRegistrations_epoch merge] at computed
+    mergeConsolidationRegistrations_epoch merge, epochEq] at computed
   obtain ⟨activation, flag, exit, slashed, unslashed⟩ := upgradePqValidator_assigned computed
   simp only [upgradePqKeys_activationEpoch, upgradePqKeys_slashed, upgradePqKeys_exitEpoch,
     upgradePqKeys_withdrawableEpoch] at activation flag exit slashed unslashed
