@@ -393,6 +393,42 @@ All statements are new, so none changes an old one.
 
 No finding: the statement is proved, with no premise beyond the starting `QueueHolds` and the positive delay, which both presets meet.
 
+## Pending deposits name the upgraded key, and applying one on the upgraded state credits the source (mass consolidation: Deposits)
+
+`MassConsolidation/Deposits.lean` (namespace `MassConsolidation.Ranked`) proves what `upgradeToPq` does to the pending queues at consensus-specs `pq-orbit-consolidations` d6491af02: `compute_pending_deposits` (fork.md:373–404) and the copies of the partial-withdrawal and consolidation queues (fork.md:567–569).
+The bytes of the deposit queue are not unchanged: each deposit keeps its place and every field but its key.
+A deposit whose key a validator of the Heze state holds takes, from the first such validator, `XMSS_DEPOSIT_PREFIX ++ key`, that validator's XMSS key after the upgrade; any other deposit is unchanged.
+With distinct owners, for a moved source the key after is its derived key.
+On the state right after the upgrade, under the stated lookup hypotheses, applying the rewritten deposit (`applyPendingDeposit`) reduces to a checked `increaseBalance` at the first holder's index: the source, not its target, in the moved case.
+That equality does not say that the operation succeeds.
+Every theorem assumes success (`ok`); the index of a deposit's validator comes from the lookup (`first`), and the queue position from a successful read (`queued`).
+The credit needs a unique lookup after the upgrade: the general theorem names it (`unique`), and the moved corollary derives it from `OwnersDistinct` and `¬ LegacyKeyCollision` of the Heze keys, the existing SHAKE256 premise.
+No theorem here proves that a deposit is processed in a later state, swept, or processed at any particular time.
+`upgradeToPq_pendingDeposit_topUp` already gives the credit when every key after the upgrade is distinct (`PubkeysDistinct`); the credit here needs only that no earlier validator holds the key.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `depositAfter` | none → new definition | `compute_pending_deposits` on one deposit, over the registry before and the registry after |
+| `upgradeToPq_pendingDeposits` | none → the pending deposits after are those of `pre` mapped through `depositAfter pre.validators post.validators`, in order | Proved from `computePendingDepositsWith_eq_scan`; the merge keeps the keys and the deposits |
+| `upgradeToPq_pendingDeposits_size` | none → the upgrade keeps the number of pending deposits | Corollary |
+| `upgradeToPq_pendingDeposit` | none → the deposit at position `k` keeps every field but the key; unmatched, it is unchanged; matched first at `i`, its key is that of `post` at `i`, which is `requestPubkey` of its XMSS key | Corollary |
+| `upgradeToPq_pendingDeposit_of_moved` | none → with `OwnersDistinct`, a deposit first matched by a selected source becomes `requestPubkey (computeLegacyXmssPubkey key)` | Proved: with distinct owners the source holds no self-registration, so it takes its derived key |
+| `upgradeToPq_pendingDeposit_credit` | none → with `unique` (no earlier validator of `post` holds the key of `i`), `applyPendingDeposit` on `post` equals the checked `increaseBalance` at `i` by the deposit's amount | Proved through `computeDepositPubkey_requestPubkey` |
+| `upgradeToPq_pendingDeposit_credit_of_moved` | none → with `OwnersDistinct` and `¬ LegacyKeyCollision`, the source and the target differ, the deposit names the source's derived key, and `applyPendingDeposit` on `post` equals the checked `increaseBalance` at the source by its amount | Proved: an earlier registered validator cannot hold a derived key, which `get_validator_pq_registrations` filters, and an earlier unregistered one with the same derived key would hold the deposit's BLS key first, or collide |
+| `upgradeToPq_pendingQueues` | none → the pending partial withdrawals and consolidations after are those of `pre`, in order | Proved: the merge writes neither queue |
+
+Checks at the pin are in the description of the pull request that adds the module, outside the tree, as CONTRIBUTING asks of examples.
+A scratch run of pyspec at d6491af02 (minimal) gives the expected values, and each check is a kernel `decide` against the executable pieces that the statements name: `depositAfter`, `computeLegacyXmssPubkey` with `requestPubkey`, and the lookup of `depositTargetPosition`.
+Each names a wrong reading that gives another value: the key left unchanged, the last BLS match taken in place of the first, an unknown BLS key converted, the credit sent to the target, the credit without a unique lookup, and a queue reordered or dropped.
+
+No finding.
+The rating compares destinations only: the deposit of a moved source names the source, not its target, as the note of fork.md:198–204 says.
+That matches a top-up of an exited validator in Heze, which names that validator; the target's balance is not read.
+The note also says the sweep withdraws the deposit; no theorem here proves processing, the sweep or its timing.
+Without distinct owners the lookup can fail: in a constructed state where the source also self-registers a key that an earlier validator registered too, pyspec at the pin credits that earlier validator.
+Heze keeps one registration per validator (heze/beacon-chain.md:86–88), and `Run.validatorPqOwnersDistinct` keeps distinct owners along a run from genesis, so only a SHAKE256 collision remains, which `LegacyKeyCollision` names.
+
 ## Slots keep the withdrawal cursor (mass consolidation: CursorSlots)
 
 `MassConsolidation/CursorSlots.lean` (namespace `MassConsolidation.Ranked`) proves that slots do not move the withdrawal cursor from Gloas, at consensus-specs `pq-orbit-consolidations` d6491af02.
