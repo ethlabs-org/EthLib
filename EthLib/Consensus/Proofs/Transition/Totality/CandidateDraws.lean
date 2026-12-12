@@ -266,8 +266,10 @@ structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- Before PQ, the draws end, as `EpochDrawsEnd` states. -/
   beforePq : fork < .pq → EpochDrawsEnd config checks state
-  /-- From Altair, at a sync committee period, every key that the draw reads is valid. -/
-  keys : .altair ≤ fork →
+  /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
+
+  PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
+  keys : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, EpochTrace.run (EpochStage.action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,

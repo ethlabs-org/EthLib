@@ -55,8 +55,10 @@ From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`, so the draws of proposers and pay
 take their end as the premise. -/
 structure EpochDraws (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
-  /-- From Altair, at a sync committee period, every key that the draw reads is valid. -/
-  keys : .altair ≤ fork →
+  /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
+
+  PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
+  keys : .altair ≤ fork ∧ fork < .pq →
     -- When the next epoch starts a sync committee period, a new committee is drawn.
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
@@ -195,8 +197,10 @@ Each draw must end under the bounds that the run proves on the state it reads.
 From Altair, at a sync committee period, every key of the state it reads must also be valid. -/
 structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
-  /-- From Altair, at a sync committee period, every key that the draw reads is valid. -/
-  keys : .altair ≤ fork →
+  /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
+
+  PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
+  keys : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
@@ -660,7 +664,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
     obtain ⟨ended, rfl, endedSlot, -⟩ :=
       advanceSlotsAcross_quiet steps quiet (early (by omega)) computed
     -- At Phase 0 an epoch draws nothing.
-    refine ⟨fun _ _ _ => ⟨fun altair => absurd altair (by decide : ¬ Fork.altair ≤ .phase0),
+    refine ⟨fun _ _ _ => ⟨fun during => absurd during.1 (by decide : ¬ Fork.altair ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.altair ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.fusaka ≤ .phase0),
       fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0),

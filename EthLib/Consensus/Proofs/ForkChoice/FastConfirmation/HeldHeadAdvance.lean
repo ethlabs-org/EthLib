@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldDrawsEnd
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
@@ -171,10 +172,14 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : 
   The bound is the step's orbit bound. -/
   charged : ∀ state, HeldHonestState (e := e) limit state →
     ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksCharged step.orbit
-  /-- From a held honest state, the draws up to the horizon end once their lists are not empty. -/
+  /-- From a held honest state, the proposer and payload draws up to the horizon end.
+
+  Each ends once its list is not empty (`PqDrawsEndAtEnds`).
+
+  An assumption on the hash of the draws, beside the floor that gives the lists their entries. -/
   draws : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
     (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
-      DrawsEndOfCandidates config .bls ⟨fork, state⟩ count
+      PqDrawsEndAtEnds config .bls ⟨fork, state⟩ count
   /-- From a held honest state, the states reached up to the horizon are sized. -/
   sized : ∀ state, HeldHonestState (e := e) limit state → ∀ count,
     (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
@@ -397,9 +402,27 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     exact inputs.floor w member k time root state found ended
       (eq_or_processSlots_of_advanceSlots endedOk (by have := startSlot.toNat_lt; omega))
       boundary endedEpoch pq' candidates candidatesOk
+  -- From PQ, the other draw arms say nothing, and before the next fork no upgrade is due.
+  have ofCandidates : DrawsEndOfCandidates config .bls ⟨fork, state⟩ count := by
+    intro steps below reached reachedOk
+    have hashDraws := inputs.draws state ⟨w, member, k, time, root, found⟩ count bound steps below
+      reached reachedOk
+    obtain ⟨ended, endedOk, rfl⟩ := stays steps below reached reachedOk
+    refine ⟨fun boundary cached cachedOk =>
+      EpochDrawsEndOfCandidates.of_pq pq (hashDraws boundary cached cachedOk), ?_⟩
+    intro advanced advancedOk upgrading passes due _
+    have endedSlot := advanceSlots_slot steps endedOk
+    have advancedSlot := advanceSlot_slot advancedOk
+    have notDue : upgradeDue config (⟨fork, advanced⟩ : ForkedBeaconState preset) = false :=
+      upgradeDue_of_before fun next scheduled => by
+        have := before next scheduled
+        simp only at advancedSlot ⊢
+        omega
+    cases passes with
+    | refl => exact absurd (notDue.symm.trans due) Bool.false_ne_true
+    | step stepDue => exact absurd (notDue.symm.trans stepDue) Bool.false_ne_true
   have draws : DrawsEnd config .bls ⟨fork, state⟩ count :=
-    DrawsEnd.of_candidates lookahead positive inputs.orbit fill
-      (inputs.draws state ⟨w, member, k, time, root, found⟩ count bound)
+    DrawsEnd.of_candidates lookahead positive inputs.orbit fill ofCandidates
   have heldState : HeldHonestState (e := e) limit state := ⟨w, member, k, time, root, found⟩
   obtain ⟨after, afterOk, afterHolds⟩ := ChainHolds.processSlotsAcross_exists_ok conditions fits
     inputs.delays holds later (by rw [startEpochEq]; omega) signers draws

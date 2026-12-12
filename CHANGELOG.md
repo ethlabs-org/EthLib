@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The key premise of the draws holds only before PQ
+
+- In Lean, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Consensus/Proofs/Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Totality/CandidateDraws.lean`) asks `.altair ≤ fork ∧ fork < .pq` in place of `.altair ≤ fork`.
+  From PQ every key field holds 12 zero bytes and an XMSS key, which BLS key validation rejects.
+  So the old arm failed at every sync-period end after the upgrade, and the slot totality theorems of `Totality/Run.lean` and `Totality/ChainRun.lean` held only vacuously on runs that cross one.
+  The premise is weaker; a producer that refuted the guard with `.altair ≤ fork` alone takes its first half, and the statements of the readers do not change.
+- In Lean, the `draws` field of `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) is `PqDrawsEndAtEnds` in place of `DrawsEndOfCandidates`: it asks only the proposer and payload timeliness draws, `PqDrawsEndOfCandidates` (`FastConfirmation/HeldDrawsEnd.lean`, new), to end once their lists have entries.
+  It is an assumption on the hash of the draws, which the candidate floor cannot discharge.
+  `EpochDrawsEndOfCandidates.of_pq` (new) gives the other arms from PQ, and `HeldHeadAdvanceInputs.advance` keeps its statement.
+  PQ-FORK records each statement change ("The key premise of the draws held at no sync-period end after the upgrade").
+
 ### PQ core entry credit
 
 - `Run.CoreLedger` adds `admitted_limits` and `displaced_limits` for the sum of the entry limits at each update. Both ledger producers prove these fields. The conditional weak subjectivity margin charges opening credit once per branch.
