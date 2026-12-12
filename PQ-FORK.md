@@ -239,7 +239,8 @@ Checked cases at the pin, already in `pq-reftests`: `fork_merges_into_target` as
 A scratch state run through pyspec at the pin (minimal, `F = 10`, `delay = 16384`) gives the same epochs as `upgradeToPq` at all eight indices: a self-registered target, two moved sources (one slashed), an unregistered validator that never activated, an unregistered slashed one, one that exited before `F`, a source whose threshold differs from its target's, and a self-registered validator whose exit is after `F`.
 
 No finding.
-In a run from Heze, an exit or a slashing removes the validator's entry, so a registered validator or a source holds a far-future exit epoch.
+In a run from Heze, a validator writes an entry only while its exit epoch is `FAR_FUTURE_EPOCH` (heze/beacon-chain.md:737–738), and the exit, slashing or queued consolidation that first sets that epoch cancels the entry (Cancellation).
+So a registered validator or a source holds a far-future exit epoch; this argument is not proved as a run invariant here.
 The rows with a slashed source or an exit after `F` therefore test the rule on constructed states only.
 An unregistered validator that has not activated exits at `F`, before its activation epoch; `PqUnqueuedExit` already names that exception to the order of activation and exit.
 
@@ -268,6 +269,27 @@ All statements are new, so none changes an old one.
 | `store_refresh` | none → an identical accepted overwrite drops the entry with the older slot | Proved; it is the theorem behind "A late identical retry refreshes the slot" above |
 | `order`, `mem_store_self` | none → take a source with no entry that is no pending target, and a target with no self-entry matching the requested data and threshold. Then an admissible self-write by the target, followed by the consolidation, stores the source's entry. The reverse order leaves the target's self-entry and no entry for the source. A target that already holds a matching self-entry from an earlier payload needs no self-write in the same payload, and is outside `order` | Proved without distinct owners: `store` always holds its item (`mem_store_self`). A scratch instance on empty registrations checks that the premises hold together |
 | `rankedRegistrations_step` | none → a write keeps distinct owners and the strict ranking of stored consolidations | Proved with `MassConsolidation.Ranked.write` and `Ranked.remove` (EthLib PR #36), the same argument as `rankedLaws` at the level of the stored entries |
+
+## An overwrite, exit or slash cancels only its owner's entry (mass consolidation: Cancellation)
+
+`MassConsolidation/Cancellation.lean` (namespace `MassConsolidation.Ranked`) proves how the steps that drop a validator PQ registration act on the stored entries at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:315–400 and 725–792).
+An overwrite replaces its owner's entry (`store`, Admission), and a queued consolidation swap-removes it (`cancel`).
+An exit or a slashing swap-removes it only when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry.
+Every entry of another owner stays, so an incoming consolidation entry goes stale when its target writes other data or leaves, and nothing marks it.
+A still-eligible target can restore the stored match, without a request from the entry's source, but only if its request with the old data and threshold is admitted. Another self-owner may have claimed its old key in the meantime, and a target that has started to exit fails the request's exit check.
+A stored match (`matched`) is the Heze consolidation guard, not the PQ merge test: the merge also drops a self-entry whose key is a legacy key, and with repeated self-entries it takes the last eligible one.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `cancel`, `matched` | none → new definitions | `cancel` is the swap-remove of `remove_validator_pq_registration`; `matched` is the Heze consolidation guard's match on stored entries, not the PQ merge test |
+| `mem_cancel`, `cancel_keeps`, `cancel_nodup` | none → with distinct owners, cancelling removes exactly the owner's entry; every entry of another owner stays even when owners repeat | Proved from the swap-remove lemmas of `PqRegistrations` |
+| `store_keeps`, `store_replaces` | none → an overwrite keeps every entry of another owner, even when owners repeat; with distinct owners it drops the owner's other entries | Proved |
+| `rankedRegistrations_cancel` | none → cancelling keeps distinct owners and the strict ranking | Proved with `MassConsolidation.Ranked.remove` (EthLib PR #36) |
+| `admits_eq_matched` | none → for a consolidation entry, the consolidation guard without a pending target is `matched` | Proved |
+| `store_stale`, `cancel_stale` | none → a target's self-write with other data or threshold, or the target's cancellation, keeps each incoming entry and leaves it unmatched | Proved |
+| `store_restore`, `step_restore`, `stale_then_restore` | none → a stored self-write by the target with the entry's data and threshold keeps the entry and makes it match again, after any earlier stale write. Only `step_restore` speaks of a request, and it needs that request admitted; `store_restore` and `stale_then_restore` compose stored writes, not accepted requests | Proved; the known answers `consolidation_target_changes_pq_data` and `consolidation_target_changes_sweep_threshold` pin the stale case |
+| `removeValidatorPqRegistration_registrations`, `initiateValidatorExit_registrations`, `slashValidator_registrations`, `queueConsolidation_registrations` | none → before PQ, removal is `cancel`. An exit or a slashing cancels the validator's entry exactly when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry. A queued consolidation cancels the source's entry | Proved from the steps of each call |
 
 ## The upgrade applies only finalized registrations
 
@@ -351,7 +373,8 @@ Supplying it inside `ChainHolds`, a module the maintainers own, is the integrato
 **New lemmas.**
 `RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
 
-**Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot`, `Apriori/Ownership`, `ExitReserveBound` and `Totality/ChainHolds`.
+**Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot` and `Totality/ChainHolds`.
+`Apriori/Ownership` (`upgradeNext_exitsFall`), `ExitReserveBound` (`Step.appended_exits`) and `PinDriftBound/ExitCharges` (`processUpgrades_credentials`) instead derive their bounds from the shared upgrade laws `registryLifecycleTo_upgradeToPq`, `upgradeToPq_exit_of_far` and `processUpgrades_validators_of_electra`; their statements are unchanged.
 Their public statements are unchanged.
 The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
 
@@ -5479,7 +5502,8 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **No other guards:** the voter, exit, proposer and compounding readers keep their statements at every fork.
   `Internal.active_of_activeVoters`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum` read ordinary activity through `isActiveValidator_of_isAttestingAtFork`.
   `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` read `Run.registryLifecycleTo` on a run that reaches PQ, and `Run.registryLifecycleTo_of_lt` on one that ends before it; neither raises an assigned exit.
-  `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades, including the one to PQ (`computeValidators_kept`).
+  `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades that end before PQ (`processUpgrades_validators_of_electra`).
+  At PQ a self-registration can make `0x01` credentials compounding (#5989), so `processUpgrades_credentials` keeps its `early` premise.
 - **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
   So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
 - **Review:** with the Keys row.

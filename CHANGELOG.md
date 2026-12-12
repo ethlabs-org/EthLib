@@ -19,6 +19,8 @@ Not yet released.
   `PQ-FORK.md` "Heze registrations name a target and a sweep threshold (#5987)" records each change.
 - In Lean, `MassConsolidation.Ranked` gains the Admission leaf: after the checks that read the validators, a registration request writes only its source's entry with the current slot or is the identity, acceptance reads no slot, a consolidation whose target has no matching self-entry yet is stored only when the target's self-registration comes first in the payload, and a write keeps the stored consolidations ranked.
   All its statements are new; `PQ-FORK.md` "A registration request changes only its source" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the Cancellation leaf: an overwrite or a queued consolidation replaces or removes exactly its owner's entry, and an exit or a slashing removes it unless the validator was already exiting; every incoming entry stays. A target whose request with the same data and threshold is admitted restores a stale stored match.
+  All its statements are new; `PQ-FORK.md` "An overwrite, exit or slash cancels only its owner's entry" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)

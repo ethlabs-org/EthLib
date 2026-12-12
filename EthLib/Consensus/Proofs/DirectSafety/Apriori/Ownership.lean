@@ -1273,34 +1273,21 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     ExitsFall pre.state post.val.state := by
   by_cases beforePq : post.val.fork < .pq
   · exact .of_lifecycle (registryLifecycle_upgradeNext computed beforePq)
-  -- Only the upgrade from Heze reaches PQ.
-  obtain ⟨fork, state⟩ := pre
-  cases fork <;>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  case hegota =>
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged upgraded
-    intro index validator found set
-    -- The merge moves an exit only from the far future, and this one is assigned.
-    obtain ⟨mid, midFound, moved⟩ := mergeConsolidationRegistrations_exits merge
-      (eligible (by dsimp only; decide)
-        (by dsimp only; decide)).eligible.removeUnfinalizedRegistrations index validator found
-    have same : mid.exitEpoch = validator.exitEpoch := by
-      rcases moved with ⟨kept, -⟩ | ⟨far, -⟩
-      · exact kept
-      · exact absurd far set
-    have size := upgradeToPq_validators_size upgraded
-    have inside := (Array.getElem?_eq_some_iff.mp found).1
-    have outside : index < _ := size ▸ inside
-    obtain ⟨old, oldFound, -, -, -, le, -⟩ :=
-      upgradeToPq_validator_bounds upgraded merge (Array.getElem?_eq_getElem outside)
-    obtain rfl : old = mid := Option.some.inj (oldFound.symm.trans midFound)
-    rw [same] at le
-    exact ⟨_, Array.getElem?_eq_getElem outside, ExitsFall.set_of_le set le, le⟩
-  all_goals
-    obtain ⟨_, _, rfl⟩ := computed
-    exact (beforePq (by dsimp only; decide)).elim
+  obtain ⟨heze, upgraded, rfl, result, crossed⟩ :=
+    upgradeNext_toPq computed (Nat.le_of_not_lt beforePq)
+  rw [result]
+  intro index validator found set
+  have life := registryLifecycleTo_upgradeToPq crossed
+    (eligible (show Fork.hegota ≤ .hegota from Nat.le_refl _)
+      (show Fork.hegota < .pq by decide)).eligible
+  obtain ⟨w, read, kept⟩ := life.validators index validator found
+  -- The lifecycle law keeps an assigned exit or lowers it from above the fork epoch.
+  have le : w.exitEpoch.toNat ≤ validator.exitEpoch.toNat := by
+    rcases kept.exitEpoch set with same | ⟨late, lowered⟩
+    · rw [same]
+    · rw [lowered]
+      exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp late)
+  exact ⟨w, read, ExitsFall.set_of_le set le, le⟩
 
 /-- A chain step lets no assigned exit rise or become unassigned, at every fork.
 
