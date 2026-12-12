@@ -101,6 +101,10 @@ The port of [pq-orbit-swarm#251](https://github.com/ethlabs-org/pq-orbit-swarm/i
 Its spec is that of `50179bbb9`; it adds tests only.
 It lands together with the Heze side above, so the prefix classification that subsection describes is gone on the combined head: every reader classifies by `isConsolidationEntry`.
 
+The opt-in ring snapshot under `review/pq-ring/` (`lake build PqRing`) predates these two ports.
+It still builds the old four-field registration and reads the removed `isPqConsolidation`, so it does not build on this branch.
+Its port is pending, and no gate of this branch builds it.
+
 ### What the library mirrors
 
 - `upgradeToPq` (`Transition/UpgradePq.lean`) removes the unfinalized registrations, then runs `process_validator_pq_registrations` (`mergeConsolidationRegistrations`, `Transition/UpgradeMerge.lean`, fork.md :206–233). The Lean name stays from the earlier merge.
