@@ -13,7 +13,7 @@ If no target is a source, each balance moves at most once.
 
 The model uses natural numbers.
 
-The fork still needs a proof that each successful checked update implements `move`.
+`MassConsolidation.balanceOf_applyUpgradeConsolidation` proves that a successful transfer is `move`.
 -/
 
 @[expose] public section
