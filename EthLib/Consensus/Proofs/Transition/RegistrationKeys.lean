@@ -41,6 +41,17 @@ Each validator holds at most one registration. -/
 def PqKeysDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
   (validatorPqKeys state heze).Nodup ∧ OwnersDistinct state heze
 
+/-- The filter of the upgrade to PQ keeps the keys and the owners of the registrations distinct.
+
+It keeps a sublist of them. -/
+theorem PqKeysDistinct.removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
+    (held : PqKeysDistinct pre (by decide)) :
+    PqKeysDistinct (removeUnfinalizedRegistrations pre) (by decide) := by
+  unfold PqKeysDistinct OwnersDistinct validatorPqKeys at *
+  simp only [Array.toList_filter]
+  exact ⟨held.1.sublist (((List.filter_sublist).filter _).map _),
+    held.2.sublist (List.filter_sublist.map _)⟩
+
 /-- No registration is inherited from Gloas. -/
 theorem upgradeToHeze_pqKeysDistinct {pre : BeaconState preset .glamsterdam}
     {post : BeaconState preset .hegota} (ok : upgradeToHeze config pre = .ok post) :
