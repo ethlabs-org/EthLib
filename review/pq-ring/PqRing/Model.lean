@@ -16,6 +16,10 @@ for line, on the b002504af PQ state of this branch. It began as a sketch of pq-c
 `fork-choice.md` and `weak-subjectivity.md` below are the files of `specs/_features/pq` at
 48c8fb1c7.
 
+The `[New in PQ:…]` and `[Modified in PQ:…]` tags below are those of `pq-orbit` 21ca930a0.
+
+A docstring that names 48c8fb1c7 quotes the tag at that commit.
+
 Ring lanes state their properties against these names in their own files under
 `review/pq-ring/PqRing/` (#13 r554). A rename needs a ruling on #13. The code mirror of these
 functions in `EthLib.Consensus` (R5, `work/fradamt/pq-ring`) uses the same names.
@@ -94,7 +98,9 @@ structure RingConfig where
 def RingConfig.Valid (rc : RingConfig) : Prop :=
   rc.CORE_SIZE.toNat + rc.ORBIT_SIZE.toNat ≤ ATTESTING_SET_LIMIT
 
-/-- The mainnet ring configuration (configs/mainnet.yaml): `CORE_SIZE = 6144`, `ORBIT_SIZE = 2^11`. -/
+/-- The mainnet ring configuration: `CORE_SIZE = 6 * 2^10` and `ORBIT_SIZE = 2 * 2^10`.
+
+These are 6,144 and 2,048, the values of configs/mainnet.yaml. -/
 def RingConfig.mainnet : RingConfig := ⟨6144, 2 ^ 11⟩
 
 /-- The minimal ring configuration (configs/minimal.yaml), the same as mainnet. -/
@@ -191,15 +197,17 @@ def getAttestingSet (s : RingState preset) (epoch : Epoch) : Except RingError At
   unless set.epoch == epoch do throw (.staleAttestingSet epoch set.epoch)
   return set
 
-/-- `get_active_validator_indices` [Modified in PQ]: the attesting set of `epoch`, core and
-orbit together, sorted. -/
+/-- `get_active_validator_indices` [Modified in PQ:EIP8558]: the attesting set of `epoch`, sorted.
+
+It holds the core and the orbit together. -/
 def getActiveValidatorIndices (s : RingState preset) (epoch : Epoch) :
     Except RingError (List ValidatorIndex) := do
   let set ← getAttestingSet s epoch
   return (set.core ++ set.orbit).mergeSort (· ≤ ·)
 
-/-- `get_eligible_validator_indices` [Modified in PQ]: the previous epoch's attesting set, and
-the slashed validators not yet withdrawable, in registry order. -/
+/-- `get_eligible_validator_indices` [Modified in PQ:EIP8558], in registry order.
+
+They are the previous epoch's attesting set and the slashed validators not yet withdrawable. -/
 def getEligibleValidatorIndices (s : RingState preset) :
     Except RingError (List ValidatorIndex) := do
   let previousEpoch := getPreviousEpoch s.beacon
@@ -231,7 +239,7 @@ def getTotalActiveStake (s : RingState preset) : Except RingError Gwei :=
     (s.beacon.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
       if isActiveValidator validator epoch then some index.toUInt64 else none))
 
-/-- `get_base_reward_per_increment` [Modified in PQ]: over all active stake. -/
+/-- `get_base_reward_per_increment` [Modified in PQ:EIP8558]: over all active stake. -/
 def getBaseRewardPerIncrement (s : RingState preset) : Except RingError Gwei := do
   accessor (Consensus.getBaseRewardPerIncrement preset (← getTotalActiveStake s))
 
@@ -260,9 +268,13 @@ a slashing fills at no charge (ee145c6a8). -/
 def getCoreEntryChurnLimit (config : Config) (s : RingState preset) : Except RingError Gwei := do
   return (← getConsolidationChurnLimit config s) / 2
 
-/-- `compute_weak_subjectivity_period` [Modified in PQ] (weak-subjectivity.md): exit churn at 1,
-since an exit also frees a core seat that refills at once (ee145c6a8), activation churn at 1/3,
-consolidation churn and core entry churn at 1, over the attesting set's total. -/
+/-- `compute_weak_subjectivity_period` [Modified in PQ:EIP8558] (weak-subjectivity.md).
+
+It weighs exit churn at 1, since an exit also frees a core seat that refills at once (ee145c6a8).
+
+It weighs activation churn at 1/3, and consolidation churn and core entry churn at 1.
+
+Its total is the stake of the attesting set. -/
 def computeWeakSubjectivityPeriod (config : Config) (s : RingState preset) :
     Except RingError Epoch := do
   let t ← getTotalActiveBalance s
@@ -548,8 +560,13 @@ def getRewardsAndPenaltiesDeltas (config : Config) (s : RingState preset) :
   let (rewards, penalties) ← getInactivityPenaltyDeltas config s
   return flagDeltas ++ [(rewards.toList, penalties.toList)]
 
-/-- `process_rewards_and_penalties` [Modified in PQ]: nothing at the genesis epoch; otherwise
-each list of deltas in turn, each validator by increasing index, reward then penalty. -/
+/-- `process_rewards_and_penalties` [Modified in PQ] at 48c8fb1c7.
+
+It does nothing at the genesis epoch.
+
+Otherwise it applies each list of deltas in turn, by increasing index, reward then penalty.
+
+`pq-orbit` 21ca930a0 leaves it unmodified and scales the orbit in `get_flag_index_deltas`. -/
 def processRewardsAndPenalties (config : Config) (s : RingState preset) :
     Except RingError (RingState preset) := do
   if getCurrentEpoch s.beacon = GENESIS_EPOCH then return s
@@ -626,8 +643,9 @@ def computeExitEpochAndUpdateChurn (config : Config) (s : RingState preset) (exi
   return ({ s with beacon := { s.beacon with
     exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch } }, epoch)
 
-/-- `initiate_validator_exit` [Modified in PQ]: the exit, if not started, at the epoch of the exit
-queue; the registration stays. -/
+/-- `initiate_validator_exit` [Modified in PQ:EIP8530] starts an exit at the exit queue's epoch.
+
+An exit already started is kept, and the registration stays. -/
 def initiateValidatorExit (config : Config) (s : RingState preset) (index : ValidatorIndex) :
     Except RingError (RingState preset) := do
   let validator ← accessor (getValidator s.beacon index)
@@ -675,8 +693,9 @@ def getBeaconCommittee (s : RingState preset) (slot : Slot) (index : CommitteeIn
   let count ← arith (mulChecked perSlot preset.SLOTS_PER_EPOCH)
   accessor ((computeCommittee preset active.toArray seed position count).mapError .shuffle)
 
-/-- The committee part of `get_slot_committee` [Modified in PQ]: the members of every committee
-of `slot`, read from the shuffling source `source`.
+/-- The committee part of `get_slot_committee` [Modified in PQ:EIP8558].
+
+It gives the members of every committee of `slot`, read from the shuffling source `source`.
 
 The spec takes as source the state of the head's ancestor at `slot`, processed to the start of
 the slot's epoch if it is from an earlier one. The model has no ring store, so lanes take that
@@ -705,9 +724,13 @@ def getForkChoiceIndices (storeEpoch : Epoch) (s : RingState preset) :
   let next ← getActiveValidatorIndices s nextEpoch
   return (current ++ next).dedup.mergeSort (· ≤ ·)
 
-/-- `calculate_committee_fraction` [Modified in PQ]: `committee_percent` percent of a slot's share
-of the stake of the attesting set of the epoch after that of `state`, unslashed. The proposer boost
-and the reorg thresholds read it. -/
+/-- `calculate_committee_fraction` [Modified in PQ:EIP8558].
+
+It is `committee_percent` percent of a slot's share of the unslashed stake of an attesting set.
+
+That set is the one of the epoch after that of `state`.
+
+The proposer boost and the reorg thresholds read it. -/
 def calculateCommitteeFraction (s : RingState preset) (committeePercent : UInt64) :
     Except RingError Gwei := do
   let next ← arith (addChecked (getCurrentEpoch s.beacon) 1)
@@ -717,9 +740,13 @@ def calculateCommitteeFraction (s : RingState preset) (committeePercent : UInt64
   let committeeWeight ← arith (divChecked totalBalance preset.SLOTS_PER_EPOCH)
   arith (do divChecked (← mulChecked committeeWeight committeePercent) 100)
 
-/-- The end of `compute_committee_weight_between_slots` [Modified in PQ]: the total balance, in
-`balance_source`, of the participants of the slots whose votes fork choice counts. The spec drops
-the shortcut that returned the whole epoch's total. -/
+/-- The end of `compute_committee_weight_between_slots` [Modified in PQ:EIP8558].
+
+It is the total balance, in `balance_source`, of the participants of the counted slots.
+
+Fork choice counts the votes of those slots.
+
+The spec drops the shortcut that returned the whole epoch's total. -/
 def committeeWeightOf (storeEpoch : Epoch) (balanceSource : RingState preset)
     (participants : List ValidatorIndex) : Except RingError Gwei := do
   let voters ← getForkChoiceIndices storeEpoch balanceSource
@@ -755,8 +782,9 @@ def upgradeAttestingSets (rc : RingConfig) (post : BeaconState preset .pq) :
 
 /-! ## Proposers (beacon-chain.md, Modified `get_beacon_proposer_indices`) -/
 
-/-- `get_beacon_proposer_indices` [Modified in PQ]: proposers drawn by effective balance from the
-attesting candidates of `epoch`, in the attesting set or not (b471df7f2). -/
+/-- `get_beacon_proposer_indices` [Modified in PQ:EIP8558]: proposers drawn by effective balance.
+
+They are drawn from the attesting candidates of `epoch`, in the attesting set or not (b471df7f2). -/
 def getBeaconProposerIndices (s : RingState preset) (epoch : Epoch) :
     Except RingError (Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat) := do
   let indices := getAttestingCandidates s epoch
