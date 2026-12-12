@@ -262,7 +262,7 @@ A payment is part of what its builder owes, which the builder's balance covers.
 A builder with a positive balance is in the registry. -/
 theorem mergedPayments_named {pre m : BeaconState preset .hegota}
     (covered : BuilderDebtCovered pre (by decide))
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m) :
+    (merge : mergeConsolidationRegistrations pre = .ok m) :
     ∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size := by
@@ -270,9 +270,6 @@ theorem mergedPayments_named {pre m : BeaconState preset .hegota}
   intro payment member nonzero
   rw [builders]
   rw [payments] at member
-  -- The filter of the upgrade keeps the builders and their payments.
-  change payment.withdrawal.builderIndex.toNat < (pre.builders (by decide)).data.size
-  change payment ∈ (pre.builderPendingPayments (by decide)).elements.toArray at member
   -- The payment is part of what its builder owes.
   have part : payment.withdrawal.amount.toNat ≤ owedBy payment.withdrawal.builderIndex
       ((pre.builderPendingPayments (by decide)).elements.toList.map (·.withdrawal)) :=
@@ -444,7 +441,10 @@ theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
   have summed := effectiveBalanceSum_merged_le conditions holds counted ratio merge
   have sizeLe : m.validators.data.size ≤ start.load :=
     (mergeConsolidationRegistrations_keeps merge).1 ▸ holds.size_le
-  exact ⟨mergedPayments_named covered merge, mergedQuorum_exists conditions sizeLe summed,
+  -- The filter of the upgrade keeps the builders, their payments and the slots.
+  have filtered : BuilderDebtCovered (removeUnfinalizedRegistrations pre) (by decide) :=
+    covered.of_frame (state := pre) ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨mergedPayments_named filtered merge, mergedQuorum_exists conditions sizeLe summed,
     mergedDraws conditions holds shaped draws merge⟩
 
 /-- On a run, the upgrade to PQ succeeds at a due Heze state.

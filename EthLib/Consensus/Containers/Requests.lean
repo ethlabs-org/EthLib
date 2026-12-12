@@ -160,7 +160,7 @@ instance : SszType ValidatorPQRegistrationRequest :=
 
 From spec cf754297d it also holds the slot in which it was last written.
 
-The upgrade to PQ then applies only finalized registrations, as pending deposits wait for finality. -/
+The upgrade to PQ applies only finalized registrations, as pending deposits wait for finality. -/
 structure ValidatorPQRegistration where
   /-- The validator. -/
   validatorIndex : ValidatorIndex

@@ -40,7 +40,7 @@ upgradeToPq_merged (Proofs/Transition/UpgradePq.lean):
 
 upgradeToPq_validators, upgradeToPq_balances, upgradeToPq_builderFields,
 upgradeToPq_validator_bounds (Proofs/Transition/UpgradePq.lean),
-effectiveBalanceSum_merged_le, mergedPayments_named, mergedDraws
+effectiveBalanceSum_merged_le, mergedDraws
 (Proofs/Transition/Totality/UpgradePqRun.lean):
   old: (merge : mergeConsolidationRegistrations pre = .ok merged)
   new: (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
@@ -92,7 +92,8 @@ Supplying it inside `ChainHolds`, a module the maintainers own, is the integrato
 `RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
 
 **Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot`, `Apriori/Ownership`, `ExitReserveBound` and `Totality/ChainHolds`.
-Their statements are unchanged.
+Their public statements are unchanged.
+The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
 
 ### The key model
 
