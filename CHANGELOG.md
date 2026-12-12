@@ -26,6 +26,7 @@ Not yet released.
 
 - In Lean, `Run.finalized_le_currentEpoch` (`Consensus/Proofs/Transition/FinalizedEpoch.lean`) shows that each state a run reaches from a state with the transition invariant has its finalized epoch at most its current epoch, at every fork.
   `reachable_finalized_le_currentEpoch` states it from genesis, and `finalized_le_currentEpoch_of_upgradesPass` at each state that an upgrade of a run's slot reads, with the first slot of the finalized epoch below 2^64.
+  Readers that carry `ChainHolds` or `RunHolds` can use it for `PqFinalizedNotAhead`; the premise is not yet discharged, and its readers without either invariant still take it from their caller (PQ-FORK "readers that still take `PqFinalizedNotAhead` from their caller").
 
 - In Lean, `CollectedGroups.signatureCount_le` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) shows that a PQ body with the attestations that `computeBlockAttestations` emits and the attester slashings it was given is within `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, the count that the operations of a block check.
   `computeBlockAttestations_eq_error_of_lt` and `slashingSignatureCount_le_of_computeBlockAttestations` (`Consensus/Proofs/HonestBlockAttestations.lean`) state that the collector fails when the slashings alone exceed that cap, and that a successful run has slashings within it.

@@ -153,8 +153,8 @@ On a run it is a conjunct of `PqUpgradeDrawsEnd`, the run's open premise, so `Pq
 
 The fact itself follows from `Invariant` (`Transition/Invariants.lean`), whose `ordered` and `settled` fields give finalized ≤ previous justified ≤ current justified ≤ previous epoch.
 `Run.invariant` (`Transition/ChainRoots.lean`) carries `Invariant` from genesis and along runs, `ChainHolds` and `RunHolds` carry it, and `EpochElectra` already derives the same 64-bit bound from it.
-By the maintainers' ruling the premise stays open in this change, and [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) discharges it from `Invariant`.
-Supplying it inside `ChainHolds`, a module the maintainers own, is the integrator's call.
+By the maintainers' ruling the premise stays open in this change.
+[pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233) proves the bound on reached states ([below](#the-finalized-epoch-stays-at-most-the-current-epoch-on-runs)), and [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308) supplies it to the readers of the premise.
 
 ### Lemmas and edits
 
@@ -208,7 +208,7 @@ The law compares only the already fixed core; later updates, including branch-sp
 ## The finalized epoch stays at most the current epoch on runs
 
 Before this, EthLib had the bound only inside proofs (`PinDrift.Internal.finalized_le_current` for the FCR pin setting, and inline derivations); now it holds for each state that a run reaches (`Run.finalized_le_currentEpoch`, [pq-orbit-swarm#233](https://github.com/ethlabs-org/pq-orbit-swarm/issues/233)).
-The proof needs no new induction: the transition invariant already orders the finalized, previous justified and current justified epochs, and keeps the current justified epoch at most the previous epoch.
+The proof needs no new run induction: the transition invariant already orders the finalized, previous justified and current justified epochs, and keeps the current justified epoch at most the previous epoch.
 `Run.invariant` carries that invariant along every step of a run, and the upgrade frame carries it through each upgrade, the upgrade to PQ included.
 
 | Declaration | Old → new | Proof |
@@ -221,7 +221,23 @@ The proof needs no new induction: the transition invariant already orders the fi
 | `finalized_le_currentEpoch_of_upgradesPass` | none → both bounds at each state that an upgrade of a run's slot reads | The three lemmas above. |
 
 A run that starts from an arbitrary state needs the invariant there, as the other run invariants do.
-The last lemma reads the state that the upgrade to PQ reads with the quantifier of `PqUpgradesDrawEnd`, so its first conjunct is the premise `PqFinalizedNotAhead` of the upgrade once [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210) lands.
+`UpgradesPass.invariant` inducts only over the upgrades of one slot.
+
+The last lemma reads the state that the upgrade to PQ reads with the quantifier of `PqUpgradesDrawEnd`, and its first conjunct is `PqFinalizedNotAhead` of that state.
+Readers that carry an invariant can use it: the chain readers through `ChainHolds.invariant`, and the slot-run readers `advanceSlotsAcross_exists_ok_of_run` and `processSlotsAcross_exists_ok_of_run` through `RunHolds.invariant`.
+`Invariant.finalizedSlot_lt` repeats only the arithmetic of `PqFinalizedNotAhead.finalizedSlot_lt`, which takes the weaker input.
+
+#### OPEN: readers that still take `PqFinalizedNotAhead` from their caller
+
+This change does not discharge the premise of [pq-orbit-swarm#210](https://github.com/ethlabs-org/pq-orbit-swarm/issues/210): `PqUpgradeDrawsEnd` still carries it, and no reader is rewired.
+These readers have neither `ChainHolds` nor `RunHolds`, so each still takes the bound from its caller:
+
+- `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`;
+- `upgradeNext_exists_ok`, through `PqUpgradeTotal`;
+- `PqUpgradeTotal.obligations`, `PqUpgradeObligations.of_run`, `upgradeToPq_exists_ok_of_run`, `upgradeToPq_exists_ok_of_run_draws` and `upgradeToPq_exists_ok_of_context`;
+- the standalone `PqUpgradesOk.of_draws`, whose slot prefixes have no starting invariant.
+
+Splitting the premise out of `PqUpgradeDrawsEnd` and deriving it at the due-upgrade context is [pq-orbit-swarm#308](https://github.com/ethlabs-org/pq-orbit-swarm/issues/308).
 
 ## Effective-balance hysteresis at every fork
 
