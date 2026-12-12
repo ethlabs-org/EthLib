@@ -34,7 +34,7 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `Run.pqBlocksCharged_of_floored` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldBlocksCharged.lean`) proves `Run.PqBlocksCharged` on a run of a chain from `Run.PqBlocksFloored`, `TotalActiveFloor` after each block, through `PqBlockCharge.of_floor`.
+- In Lean, `Run.pqBlocksCharged_of_floored` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldBlocksCharged.lean`) proves `Run.PqBlocksCharged` on a run of a chain from `Run.PqBlocksFloored`, `TotalActiveFloor` after each block (`Step.PqFloored` for one step), through `PqBlockCharge.of_floor`.
   **Statement change:** `HeldHeadAdvanceInputs` drops its field `charged` and takes `activeFloor`, the floor after each block of each run to a held state within the horizon whose epoch ends meet the open supply inputs (`Run.PqBlocksFloored`), with `ejection : 0 < config.EJECTION_BALANCE.toNat` and `orbitFloor : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤ step.orbit`.
   A caller that built `charged` now builds these three; on mainnet `decide` gives `ejection`, and for `BlockStep.pqMainnet` at the budget `2^57` the new `BlockStep.orbit_pqMainnet` gives `orbitFloor` as `.ge`.
   On the runs that `HeldHeadAdvanceInputs.chainWitness` reads, the new fields give the charge, and a charge bound does not imply the floor as arithmetic; PQ-FORK "The orbit charge of held runs follows from the active floor" says why the candidate floor does not give `TotalActiveFloor`.

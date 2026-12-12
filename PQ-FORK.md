@@ -1416,7 +1416,7 @@ The signers' bound before PQ (`Run.SignersAtEnds`) holds on every run from a PQ 
 `PqEpochSupplyOpenAt` is open already ([the PQ run supply bound is open](#the-pq-run-supply-bound-is-open)); `PqEpochsOpen` implies it at the step's epoch orbit term.
 The orbit charge has no producer from the run alone; `Run.pqBlocksCharged_of_floored` gives it under `TotalActiveFloor` after each block ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)).
 
-`HeldHeadAdvanceInputs` ([above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)) uses the bridge: its field `chain` is replaced by `anchorChain`, `depositBudget` and `charged`, and the open supply inputs come from its field `epochsOpen`.
+`HeldHeadAdvanceInputs` ([above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)) uses the bridge: its field `chain` is replaced by `anchorChain`, `depositBudget` and `charged`, and the open supply inputs come from its field `epochsOpen`; `activeFloor` now replaces `charged` ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)).
 
 ### The orbit charge of held runs follows from the active floor
 
@@ -1425,7 +1425,7 @@ The orbit charge has no producer from the run alone; `Run.pqBlocksCharged_of_flo
 **The floor after each block gives the block's charge.**
 `Run.pqBlocksCharged_of_floored` (`FastConfirmation/HeldBlocksCharged.lean`, new) proves `run.PqBlocksCharged step.orbit`.
 The run starts at a state of a chain and meets the inputs of `Run.chainHolds_of_inputs`, except the charge.
-It also meets `Run.PqBlocksFloored` (new): `TotalActiveFloor` at the state after each block of the run.
+It also meets `Run.PqBlocksFloored` (new): `TotalActiveFloor` at the state after each block of the run, which `Step.PqFloored` (new) asks of one step.
 The proof is an induction on the run.
 The run before a block keeps `ChainHolds`, through `Run.chainHolds_of_inputs` and the charges of the earlier blocks.
 That chain gives the block the other two inputs of `PqBlockCharge.of_floor`.
