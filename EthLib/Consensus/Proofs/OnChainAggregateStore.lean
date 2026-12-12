@@ -6,11 +6,13 @@ public import EthLib.Consensus.Proofs.ForkChoice.JustifiedVotes
 /-!
 # Proofs: from Electra, the common state of an on-chain aggregate from one store
 
-The checks of the on-chain aggregate at the state of an including block need a common state.
+Two checks of the on-chain aggregate at an endpoint state need a common state.
 
-From it the vote state and the state of the including block follow by runs.
+The endpoint is the state after the slots, the slashings and given attestations of a block.
 
-This module takes that common state from one store, which also gives both runs.
+This module takes the common state from one store, which also gives the runs from it.
+
+The given attestations are a parameter, so the results apply at an actual inclusion in particular.
 -/
 
 @[expose] public section
@@ -83,7 +85,11 @@ private theorem slotEpoch_of_joined (electra : .pectra ≤ fork)
     (fun s m => let ⟨a, b, c, d, h, _⟩ := accepted s m; ⟨a, b, c, d, h⟩)
     (List.ne_nil_of_mem signedMember)
 
-/-- **From Electra, the on-chain aggregate passes its checks at an including block's state.**
+/-- **From Electra, the on-chain aggregate passes two checks at a state of an including block.**
+
+They are the committee check and the indexed check, after the given attestations `earlier`.
+
+At an actual inclusion, `earlier` lists the attestations before the aggregate in the block.
 
 The common state is the state of a block that the store holds below both blocks. -/
 theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor (electra : .pectra ≤ fork)
@@ -188,9 +194,13 @@ theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor (electra :
   exact onChainAggregate_checks_of_gossip_of_runKept electra sameData accepted within small
     distinct joined toVote.1 toBlock.1 toVote.2 toBlock.2 final lookahead voteInRing blockInRing
 
-/-- **From Electra, on one branch, the on-chain aggregate passes its checks at an inclusion.**
+/-- **From Electra, at a shared target checkpoint, the on-chain aggregate passes two checks.**
 
-The common state is the state of the target checkpoint. -/
+They are the committee check and the indexed check, after the given attestations `earlier`.
+
+At an actual inclusion, `earlier` lists the attestations before the aggregate in the block.
+
+The common state is the state of the target checkpoint, which branches may share. -/
 theorem Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target
     (electra : .pectra ≤ fork)
     {signedAggregates : List (SignedAggregateAndProof preset fork)}
@@ -303,7 +313,7 @@ theorem Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target
       exact Kept.refl _
   -- Gossip checked that the target epoch is the epoch of the slot.
   have slotEpoch := slotEpoch_of_joined electra sameData accepted joined
-  -- The state of the target checkpoint is at the target epoch, so the lookahead holds.
+  -- The state of the target checkpoint is at or after the target epoch, so the epoch bound holds.
   have late : start ≤ boundary.slot := by
     rcases lookaheadState_eq_ok_iff.mp boundaryOk with ⟨-, slotsOk⟩ | ⟨late, rfl⟩
     · exact UInt64.le_of_eq (processSlots_slot slotsOk).2.symm

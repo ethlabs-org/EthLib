@@ -6242,8 +6242,10 @@ The theorem also asks that `MIN_SEED_LOOKAHEAD` be at most `MAX_SEED_LOOKAHEAD`,
 `RunKept.attestationChecks` (same file) states this transfer for any attestation whose target is the epoch of its slot and that passes both checks after one of the runs.
 Each signer is active at the epoch of the slot in the common state, so it is in that registry and has one key in both states.
 `Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor` (`Consensus/Proofs/OnChainAggregateStore.lean`) derives the two runs from one store built by the handlers, for any signature checks on the including block's run.
+Its conclusion is the committee check and the indexed check at one endpoint: the state after the slots, the slashings and a given list of earlier attestations of the including block.
+No premise ties that list to the block's body, so the result applies in particular at an actual inclusion, with the attestations before the aggregate in the block.
 It assumes that the store holds the voted block and the parent of the including block, and that the walks back from both meet at one block.
-That block's state is the common state, and the store gives the runs from it to the vote state and to the state at which the including block runs the attestation.
+That block's state is the common state, and the store gives the runs from it to the vote state and to the endpoint.
 It assumes that the store's state for the vote, `blockStateAtEpoch` as EthLib's gossip reads it, is the state that gossip read.
 Gossip reads each aggregate at its own store, and no theorem shows that two stores give the same state for one vote, since their execution engines can differ.
 The including block may be on another branch than the voted block, with another target root.
@@ -6251,9 +6253,13 @@ It assumes that the target epoch is at most the epoch of the common state plus `
 The bound is not only a limit of the proof: when the branches split more than `MIN_SEED_LOOKAHEAD` epochs before the target epoch, their committees for it can differ.
 It keeps the bound that each of the two states is before the mix that the seed of the target epoch reads is written again.
 It keeps the premise that `MIN_SEED_LOOKAHEAD ≤ MAX_SEED_LOOKAHEAD`.
-`Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target` (same file) discharges the epoch bound for a store built with the BLS checks when the target checkpoint block is the ancestor of both blocks at the start of the target epoch.
-There the common state is the state of the target checkpoint: the target block's state advanced to the start of the target epoch (`lookaheadState`).
-It assumes that the store's checkpoint-block check gives the target root for the voted block, and that the including block is after the start of the target epoch.
+`Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target` (same file) discharges the epoch bound at a shared target checkpoint, for a store built with the BLS checks under a forward clock.
+The two blocks may lie on branches that split after that checkpoint.
+There the common state is the state of the target checkpoint: the target block's state, advanced to the start of the target epoch when it is earlier (`lookaheadState`).
+That state is at or after the target epoch, which gives the epoch bound.
+It gives neither mix-ring bound.
+It assumes that the store's checkpoint-block check gives the target root for the voted block.
+It assumes that the store holds the including block, strictly after the start of the target epoch, and that the block's ancestor at that start has the target root.
 It reads the including block's side from `Store.ForwardReachableWith.target_run` (`Consensus/Proofs/ForkChoice/JustifiedVotes.lean`).
 `Store.ForwardReachableWith.relation_of_checkpointState` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) derives a run from a store, from the state of a checkpoint to the state of a block above it, for any relation that slots and blocks keep.
 Both keep the gossip, registry, preset and mix-ring premises of `onChainAggregate_checks_of_gossip_of_runKept`, and assume that the anchor block is not after the anchor state.
