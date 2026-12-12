@@ -5873,7 +5873,7 @@ The invariant at earlier calls and the start facts of each call are derived, not
 The obligations of later calls are not read, so a caller may end the run at the call.
 
 Besides the shared run premises listed above, five premises of this endpoint lack an unconditional proof on some fork it covers.
-Of them only `room` has a conditional proof, from a room at genesis.
+The genesis-room corollary discharges `room` under the conditions below.
 No theorem derives `CallObligations`.
 From Gloas no theorem derives `supply`.
 From Gloas the registry has no limit in its type, so the endpoint takes `room` as an assumption on the anchor.
@@ -5888,7 +5888,8 @@ The call endpoint reads that room through the epoch after its horizon, so for it
 A caller with a run to the same anchor, at least one slot per epoch, the bound on the anchor's epoch and the matching room at the first state can supply `room` to any theorem that takes it.
 Some theorems that take `room` have no such run in their own statements, such as `registryWithinLimit_of_anchorRoom`, `Run.registryWithinLimit_of_room`, `Store.ForwardReachable.registriesWithinLimit_of_room`, `Execution.heldState_registry_small`, `Execution.honestRegistries_of_room` and `Execution.isAncestor_getHead_of_duty_epoch`.
 They can still take a `room` that a caller derives this way.
-`registryWithinLimit_of_anchorRoom` takes only a size inequality, with no run.
+`registryWithinLimit_of_anchorRoom` relates the state to the anchor by a size inequality and takes no run.
+It also requires the state's epoch bound and the anchor's room.
 No rule caps the stake of a state, so `supply` stays an assumption on the run, as `CheckpointStakeCeiling` does; it also reads known equivocators that are not active, which that ceiling does not count.
 `weights` is a configuration fact, which `Config.headWeightsFit_mainnet` and `Config.headWeightsFit_minimal` prove.
 Before Altair the walk assumes `JustifiedPinned`.
