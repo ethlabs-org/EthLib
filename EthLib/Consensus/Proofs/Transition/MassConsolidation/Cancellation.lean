@@ -13,11 +13,17 @@ See heze/beacon-chain.md:315–400 and 725–792 at d6491af02.
 
 An overwrite replaces that entry exactly (`store`, from Admission).
 
-The other three swap-remove it (`cancel`).
+A queued consolidation swap-removes it (`cancel`).
+
+An exit or a slashing swap-removes it only when the validator's exit epoch was `FAR_FUTURE_EPOCH`.
+
+A validator already exiting keeps every entry.
 
 Every entry of another owner stays, including each consolidation entry that names the owner.
 
-So a consolidation entry goes stale when its target writes other data, exits or is slashed.
+So a consolidation entry goes stale when its target writes other data, or starts to exit.
+
+A slashing starts an exit too, unless the target was already exiting.
 
 Nothing marks it. An admitted self-write of the same data and threshold by the target restores it.
 -/
