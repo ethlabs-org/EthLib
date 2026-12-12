@@ -15,6 +15,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Queue
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Selection
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Survivors
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.WithdrawalCursor
 
 /-!
 # Proofs about mass consolidation at the PQ fork

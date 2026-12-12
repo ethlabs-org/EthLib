@@ -32,6 +32,8 @@ Not yet released.
 - In Lean, `MassConsolidation.Ranked` gains the CursorSlots leaf: from a Gloas-or-later state, a successful `advanceSlotAcross` keeps `nextWithdrawalIndex` and the data of `payloadExpectedWithdrawals`.
   This holds within an epoch, across the epoch transition and across the upgrades to Heze and PQ; the state after the slot is from Gloas too, and runs of slots keep both fields as well.
   All its statements are new; `PQ-FORK.md` "Slots keep the withdrawal cursor" lists them.
+- In Lean, `MassConsolidation` gains the WithdrawalCursor leaf: from Capella, a successful `process_withdrawals` moves `next_withdrawal_index` by the number of withdrawals in its batch (`withdrawalBatch`), and by zero after a parent without a payload; the indices of a batch rise strictly, and come before those that a later state expects once its index is at or past the one the step leaves.
+  All its statements are new; `PQ-FORK.md` "The next withdrawal index advances by the batch" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
