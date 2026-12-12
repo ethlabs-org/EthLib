@@ -11475,7 +11475,8 @@ These theorems also take a positive payment quorum (`PaymentQuorumPositive`), at
 `paymentQuorumPositive_presets` and `twoSlotsPerEpoch_presets` prove the first two for the mainnet and minimal presets.
 For the validators, 2^40 is `VALIDATOR_REGISTRY_LIMIT`.
 The registry of the builders has no limit in the specification, so for it the bound is an assumption, which matches `BUILDER_INDEX_FLAG`.
-`registries_le_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) bounds how both registries grow along such a chain.
+`registries_le_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) bounds how both registries grow along a chain from a state from Gloas on, also one across the upgrade to Heze.
+That upgrade copies the validators, the builders and the latest block header (`DirectSafety.processUpgrades_validators_of_electra`, `processUpgrades_builders_size` and `latestBlockHeader_processUpgrades`).
 The validators grow only in [`process_pending_deposits`](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/gloas/beacon-chain.md#modified-process_pending_deposits) at the end of an epoch, which applies at most `MAX_PENDING_DEPOSITS_PER_EPOCH` deposits.
 So they grow by at most that many for each epoch from the current epoch of the first state to that of the last (`advanceSlot_validators_size_le` for one slot, `Consensus/Proofs/Transition/Totality/EpochBounds.lean`, and `registries_le_of_chainSteps` for the chain).
 From Gloas a block adds no validator: it applies no deposit of the deposit contract and carries no deposit requests of its own; it applies those of the payload of its parent, which only queue (`processBlock_validators_size_le_of_gloas`, `Consensus/Proofs/Transition/Totality/RegistryLoadBlock.lean`).
@@ -11491,7 +11492,12 @@ The room is that the sizes of the two registries at the first state, plus those 
 On mainnet, from an empty registry of builders, the room for builders lasts `2^34` slots, about 6,500 years.
 Without that room, `registriesFit_of_chainSteps` does not apply, and the payment theorems keep `validatorsFit` and `buildersFit` as hypotheses.
 The upgrade to Gloas also adds builders, from the pending deposits with builder credentials.
-No theorem bounds the registries at that upgrade, so a chain that starts there still needs the room as a premise.
+Each pending deposit of the Fulu state stays in the queue, tops up a builder, makes one builder or is dropped.
+So the builders and the queue after the upgrade number at most the pending deposits before it (`upgradeToGloas_builders_le`, `Consensus/Proofs/Transition/Upgrade.lean`).
+The Fulu queue holds at most `PENDING_DEPOSITS_LIMIT` deposits, `2^27` on mainnet.
+For a chain that starts at the result of the upgrade, `registriesFit_of_upgradeToGloas` takes a room of the builders that reads only the preset and the horizon.
+On mainnet that room lasts `2^34 - 2^21` slots after the latest block before the upgrade.
+The room of the validators stays a premise there: the upgrade keeps the Fulu registry, whose type allows up to `2^40` validators, so the upgrade itself leaves no room.
 The chain must stay inside one fork, from Gloas on, so a chain across the upgrade to Heze is not covered.
 A run of payment steps relates two states of one fork, and carrying open payments through that upgrade needs a run across forks.
 The five facts that the runs assume do hold through that upgrade, by `PaymentFacts.upgradeToHeze`.
