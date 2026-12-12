@@ -323,7 +323,8 @@ Supplying it inside `ChainHolds`, a module the maintainers own, is the integrato
 **New lemmas.**
 `RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
 
-**Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot`, `Apriori/Ownership`, `ExitReserveBound` and `Totality/ChainHolds`.
+**Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot` and `Totality/ChainHolds`.
+`Apriori/Ownership` (`upgradeNext_exitsFall`), `ExitReserveBound` (`Step.appended_exits`) and `PinDriftBound/ExitCharges` (`processUpgrades_credentials`) instead derive their bounds from the shared upgrade laws `registryLifecycleTo_upgradeToPq`, `upgradeToPq_exit_of_far` and `processUpgrades_validators_of_electra`; their statements are unchanged.
 Their public statements are unchanged.
 The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
 
@@ -5451,7 +5452,8 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **No other guards:** the voter, exit, proposer and compounding readers keep their statements at every fork.
   `Internal.active_of_activeVoters`, `Internal.activated_of_activeVoters` and `Internal.activated_of_quorum` read ordinary activity through `isActiveValidator_of_isAttestingAtFork`.
   `Internal.inactive_from_exit`, `Internal.inactive_of_exited` and `Internal.exited_not_proposer` read `Run.registryLifecycleTo` on a run that reaches PQ, and `Run.registryLifecycleTo_of_lt` on one that ends before it; neither raises an assigned exit.
-  `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades, including the one to PQ (`computeValidators_kept`).
+  `Internal.step_flip_not_slot` reads the withdrawal credentials, which a slot keeps through the epoch and through the upgrades that end before PQ (`processUpgrades_validators_of_electra`).
+  At PQ a self-registration can make `0x01` credentials compounding (#5989), so `processUpgrades_credentials` keeps its `early` premise.
 - **Start invariant:** `Run.newly_slashed_withdrawableEpoch` takes the start invariant of slashed and registered keys, and `Internal.slashedStart` gives it from a run from genesis.
   So `Internal.slashed_withdrawable_of_clean` takes a run from genesis to its start state.
 - **Review:** with the Keys row.
