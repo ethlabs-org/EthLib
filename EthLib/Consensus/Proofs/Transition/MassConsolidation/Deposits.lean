@@ -11,7 +11,9 @@ import Mathlib.Data.List.Nodup
 
 The upgrade copies the partial-withdrawal and consolidation queues (fork.md:567–569).
 
-A later credit of a rewritten deposit reaches the validator that the deposit named before.
+After the upgrade, applying a rewritten deposit is a checked raise of its first holder's balance.
+
+That needs a unique lookup, and says nothing of when or whether the deposit is processed.
 -/
 
 @[expose] public section
