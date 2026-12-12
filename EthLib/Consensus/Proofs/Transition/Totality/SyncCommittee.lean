@@ -190,7 +190,9 @@ theorem computeBalanceWeightedSelection_ok {state : BeaconState preset fork}
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (sizeEq ▸ lt), Option.getD_some]
     exact (Except.ok.inj step).symm
   have notLarge : ¬(shuffleIndices = true ∧ size ≠ 0 ∧ 2 ^ 40 < indices.size) := by omega
-  simp only [notLarge, ↓reduceIte]
+  have notMany : ¬(shuffleIndices = true ∧ size ≠ 0 ∧ 256 < preset.SHUFFLE_ROUND_COUNT.toNat) :=
+    fun ⟨_, _, many⟩ => Nat.not_lt.mpr fits.2 many
+  simp only [notLarge, notMany, ↓reduceIte]
   obtain ⟨p, pLt, pEq⟩ := Array.getElem_of_mem member
   -- Any order that permutes the positions reaches the validator at the cap.
   have search : ∀ order : Nat → Nat, (∀ k < indices.size, order k < indices.size) →

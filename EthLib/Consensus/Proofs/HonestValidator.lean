@@ -526,7 +526,8 @@ theorem getCommitteeAssignment_ne_none {state : BeaconState preset fork} {epoch 
     rw [firstEpoch] at shuffleOk
     have indicesFit := getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
     obtain ⟨slot, index, committee, slotEpoch, indexLt, computed, mem⟩ :=
-      exists_mem_getBeaconCommittee indicesFit seedOk positive slotsFit small fits active
+      exists_mem_getBeaconCommittee indicesFit seedOk positive slotsFit
+        (shuffleRoundsFit_of_attesterShuffle shuffleOk) small fits active
     have step := forall_of_findSomeM?_eq_ok_none found (slot, index)
       (mem_committeePositions_of_epoch positive positioned slotEpoch indexLt)
     simp [computed, mem, Except.mapError, bind, Except.bind, pure, Except.pure] at step
@@ -615,6 +616,8 @@ It needs the epoch plus the length of the history of mixes to fit as well.
 
 It needs a seed lookahead shorter than that history, and at most `2^40` validators in the registry.
 
+It needs at most 256 rounds of the shuffle.
+
 It needs their number times a bound on the committees of an epoch to be below `2^64`.
 
 The bound is one more than the most committees of a slot, times the slots of an epoch. -/
@@ -624,7 +627,7 @@ theorem getCommitteeAssignment_exists {state : BeaconState preset fork} {epoch :
     (slotsFit : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (seedRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (few : state.validators.data.size ≤ 2 ^ 40)
+    (rounds : preset.ShuffleRoundsFit) (few : state.validators.data.size ≤ 2 ^ 40)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
     ∃ assignment, getCommitteeAssignment state epoch validatorIndex = .ok assignment := by
@@ -639,7 +642,7 @@ theorem getCommitteeAssignment_exists {state : BeaconState preset fork} {epoch :
     exact slotsFit
   have slotsOk := epochSlots_eq_ok_iff.mpr ⟨slotsEnd, rfl⟩
   obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le (state := state) (epoch := epoch)
-    seedRoom lookahead few
+    seedRoom lookahead rounds few
   obtain ⟨countFits, activeFits⟩ := committeeCount_fits (state := state) epoch committeeRoom
   cases positioned : committeePositions state epoch with
   | error fault =>
