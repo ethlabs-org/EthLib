@@ -18,6 +18,11 @@ Not yet released.
   `EpochDrawsEndOfCandidates.of_pq` (new) gives the other arms from PQ, and `HeldHeadAdvanceInputs.advance` keeps its statement.
   PQ-FORK records each statement change ("The key premise of the draws held at no sync-period end after the upgrade").
 
+### PQ pin allowance
+
+- **Statement change:** from PQ within depth 4, `pinReserve` reads `pinCallAllowance` (new: `max 1 (2 * pinDepth - 3)` quorum reserves of the call) in place of `PinTerms.total`, whose per-key terms are pre-PQ. `PinBalanceDriftWithin` reads the same allowance, and takes the clean-core premises that `quorum_outside_lt_of_pin` already has. `quorum_outside_lt_of_pin`'s premise `drift` reads `pinCallAllowance` in place of `(pinTerms config pulled anc fin).total`. Before PQ, and from PQ past depth 4, nothing changes. `pinTerms_total_le_pinReserve` becomes `pinTerms_total_le_pinReserve_of_lt_pq`; `pinReserve_of_pq` is new.
+- New in `FastConfirmation/PinBalanceDrift.lean`: `Step.pinEndReserve`, `Run.pinEndReserve`, `pinUplift`, the named premises `BridgeFits` (the fit of the ledger bridge in the call's allowance) and `PinBranchDriftWithin` (the branches' drift), and `pinBalanceDriftWithin_of_bridgeFits`, which derives `PinBalanceDriftWithin` from the two. This is a conditional statement only: whether the allowance suffices is open (pq-orbit-swarm task 324). PQ-FORK gives the reason, the finding on `pinTerms` at PQ, two coefficient separators and the mainnet slack.
+
 ### PQ core entry credit
 
 - `Run.CoreLedger` adds `admitted_limits` and `displaced_limits` for the sum of the entry limits at each update. Both ledger producers prove these fields. The conditional weak subjectivity margin charges opening credit once per branch.

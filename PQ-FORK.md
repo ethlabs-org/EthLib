@@ -90,6 +90,42 @@ The other sites that assume the end of these draws ask more, so the field does n
 `ProposersDrawEnd` (`Totality/ProposerLookahead.lean`) and `EpochDraws.proposersPq` and `ptcPq` ask it for any list, the empty one included, and without the bounds of the draw.
 The field keeps the predicates `ProposersDrawEndOfCandidates` and `PtcDrawsEndOfMembers` that `EpochDrawsEndOfCandidates` already reads.
 
+## OPEN: the PQ fast-confirmation headline may confirm nothing in steady mainnet rows
+
+**This is a coverage gap, not a result.**
+From PQ, the headline's balance premise `BridgeFits` fails under the conditions below, which cover the steady mainnet rows computed so far.
+Where a premise is false the theorem says nothing, so the headline confirms nothing there until the allowance is restated.
+The exact rows and conditions are pinned by pq-orbit-swarm task 320, which is being corrected.
+This section is narrowed to match once that lands.
+
+Two findings make `BridgeFits` false:
+- **The bridge has no room** (pq-orbit-swarm task 320).
+  The branches' epoch-end sums fill `pinCallAllowance = (2d−3)·quorumReserve` exactly.
+  So the slack is −bridge − 6·uplift.
+  At depth 4 that is −15,872 to −47,616 ETH when the bridge admits, before offsets.
+  At depth 2 it is −6·uplift with a nonempty cohort.
+  These are maximum-count figures; the row with the 8,192 ETH orbits is being corrected.
+- **The slot mismatch** (pq-orbit-swarm task 319).
+  `pinEndReserve` reads `quorumReserve` at each epoch's last state, where nP is 32.
+  `pinCallAllowance` reads it at the call's slot.
+  At slot 0 that leaves a shortfall of (2d−3)·Δ, with Δ about 1,535 to 1,551 ETH: about 7,678 ETH at depth 4 and about 1,536 ETH at depth 2 in the threshold row.
+  The partials term pulls the same way, because the ends read `fin`'s queue and the call reads `anc`'s.
+
+The ruled fix is the next statement step (pq-orbit-swarm tasks 319 and 324).
+From PQ, `pinCallAllowance` becomes:
+- `quorumReserve` read at a full epoch (nP = `SLOTS_PER_EPOCH`), times (2d−3);
+- plus an explicit, proved bridge bound;
+- plus six times a proved uplift bound;
+- plus the separator epoch end's fall, at least 49,152 ETH per branch.
+
+The actual bounds at each end reserve must be computed before that restatement is coded.
+This is a conditional sizing warning, not a reached counterexample.
+In the free-seat row, with no offsets and an exact 47,616 ETH bridge allowance, the two separator falls (98,304 ETH) exceed the allowance (94,273.852398360 ETH) by 4,030.147601640 ETH.
+
+Each mainnet row is reported against the vote margin before that change lands.
+Shrinking the bridge through the falls read at `fin` stays open as a tightening (task 322).
+Before PQ, nothing in this section applies.
+
 ## An attestation's XMSS signatures are a list (pq-orbit f66bfa8c9)
 
 **Status: same-family (Claude) reading done at `593cc3cff`, changes taken; cross-family review pending.**
@@ -491,7 +527,7 @@ The epoch's flag rewards read it in `getFlagIndexDeltas` (`baseTotal`, `Transiti
 A block's proposer reward reads it for `getAttesterBaseReward` (`Transition/Operations.lean`).
 Leaf L11(a)'s `effectiveRise_le_pq` and leaf L11(b)'s `effectiveFall_le_of_scales` bound the rise and the fall at that base.
 So the producer compares terms of one base, which closes the bridge that leaf L11(a) left open.
-`pinTerms.total` also reads `quorumReserve` (its `quorum` term), and `PinBalanceDriftWithin` reads that total as its allowance from PQ, so the lower base strengthens that open premise of the PQ headline.
+From PQ within depth 4 `PinBalanceDriftWithin` reads the call's allowance, one `quorumReserve` per epoch end ([entry](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit)), so the lower base also lowers that allowance.
 Keeping the old read would have needed that the attesting set's base read succeeds wherever the curve's does, which a preset can break by overflow, so the restatement is the smaller change.
 
 - **The cap.** A retained PQ validator can have an 8,192 ETH cap, and the old headroom was zero at an effective balance of 2,048 ETH.
@@ -691,7 +727,7 @@ The premises that were gated on a fork are stated without the gate.
 | `delays : config.UpgradeDelayFits` | the withdrawability delays fit the upgrade to PQ | new; `Config.upgradeDelayFits_mainnet` and `…_minimal` discharge it | L11 |
 | ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
-| `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the pin's named terms | [open](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) | L8, balance side (L11) |
+| `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | open; [restated from PQ](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit), and derived from `PinBranchDriftWithin` and `BridgeFits`, both open; whether the allowance suffices is task 324's | P-balance 4a (tasks 319, 324) |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
 | `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` | held honest states advance through the epochs up to the horizon; in the `heldAdvance` headlines it replaces `windowsRead`, which [follows from it](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance), and `counts`, which also [follows from it](#the-callers-near-window-counts-are-proved-from-the-held-head-advance); the `_of_windowsRead` forms keep `windowsRead` and `counts` | [open fields](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor) | L3, L4, L12, L13 |
 | ~~`voterTotals : CheckpointVoterTotalsRead (e := e) limit`~~ | each honest store reads the fork-choice voters of its justified state, and their total | no longer a premise, in the `heldAdvance` headlines and the `_of_windowsRead` forms: [proved](#checkpointvotertotalsread-is-proved-from-the-run) by `Execution.checkpointVoterTotalsRead` | L5 |
@@ -1133,7 +1169,7 @@ So a consolidation that raises an exiting member after the split costs nothing m
   `pinExitEnvelopeLaw_of_run` proves the law using activity fixed at the split, with no inherited-queue premise.
 - **`PinBalanceDriftWithin` (the balance side).**
   Since [#270](https://github.com/ethlabs-org/pq-orbit-swarm/issues/270) it also pays the ledger bridge `pinLedgerBridge` ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)).
-  Moving the pin's sets from `S`'s prices to the effective balances of `P` and `C` costs at most `pinTerms … .total`.
+  Moving the pin's sets from `S`'s prices to the effective balances of `P` and `C` costs at most the call's allowance `pinCallAllowance` ([entry](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit)).
   It also moves the call's turnover from `S`'s prices to `P`'s.
   It covers every pair of branches, including those that part before the target's epoch.
   To discharge it, a proof needs reserves charged over every epoch between the parting point and the target's epoch.
@@ -1330,13 +1366,15 @@ new: quorum := quorumReserve config state ancestor, with base i := getBaseReward
 ```
 
 From PQ the curve's total is all active stake, at least the attesting set's, so the new `quorum` is at most the old one.
-The budget of `PinBalanceDriftWithin` falls by exactly that difference, and the bridge does not change, since it reads effective balances only.
+The budget of `PinBalanceDriftWithin` fell by exactly that difference, and the bridge does not change, since it reads effective balances only.
+Since pq-orbit-swarm task 319 the PQ pin within depth 4 reads the call's allowance `pinCallAllowance` instead of `PinTerms.total` ([entry](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit)); the figures below are those of `PinTerms.total`.
 On mainnet, at the inputs of [the reserve table](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), the pin budget falls by 0 ETH in the threshold and free-seat rows, by 1,829.691274880 ETH in the quiet row, by 1,889.576958080 ETH in the 512-compounding row and by 21,253.269000320 ETH in the row of 8,192 ETH orbits.
 At the separator's call state `L` below, read as the quiet registry with `X1…X8` at 64 ETH in eight free seats of the core (1,062,492 validators, 34,000,000 ETH of stake), the `quorum` term falls from 20,566.483402400 ETH (3,950 Gwei per increment, at the attesting set's 262,400 ETH) to 18,737.690994464 ETH (347 Gwei per increment), by 1,828.792407936 ETH.
 **Whether the bridge fits was not established before this change and is not established after it.**
 The bridge's admission contributions below do not depend on the base and stay 15,872, 31,744 and 47,616 ETH, while the budget they must fit in falls by the amounts above.
 No term of the signed inequality was shown to cover them before; the OPEN components below still decide it.
-`PinBalanceDriftWithin` holds only when the existing budget `pinTerms … .total` also absorbs the signed bridge, together with the endpoint repricing that the premise already carried.
+`PinBalanceDriftWithin` holds only when its budget also absorbs the signed bridge, together with the endpoint repricing that the premise already carried.
+From PQ within depth 4 that budget is the call's allowance `pinCallAllowance` in place of `pinTerms … .total`, and `BridgeFits` names the fit ([entry](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit)).
 L11 must bound that combined signed inequality; no single term of it is a required budget.
 
 On mainnet at `d = 4` the conditional separator below gives the bridge an admission contribution before offsets of 15,872 ETH on the counted branch `B` (16,384 ETH at `pinPrice`, 512 ETH at update inputs).
@@ -1384,9 +1422,143 @@ Route 1 keeps every balance fall, partial withdrawals included, in one place, th
 
 #### OPEN
 
-- `PinBalanceDriftWithin` with the bridge has no producer; it is L11's.
+- `PinBalanceDriftWithin` with the bridge has no producer; from PQ it is [restated against the call's allowance](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit), and derived from the named premises `PinBranchDriftWithin` and `BridgeFits`; whether the allowance suffices is open (pq-orbit-swarm task 324).
   Only the partial-payment component of the bridge has a proposed bound (the read at `fin`); the cohort cap uplift, the other effective-balance changes and the repricing of the native credits have none.
 - `PinExitEnvelopeLaw` is unchanged, and `pinExitEnvelopeLaw_of_run` proves it; in the trace every `Xi` keeps exit epoch `FAR_FUTURE`, so none is `PinDeparted`.
+
+### From PQ the pin's allowance is one quorum reserve per epoch end, and `BridgeFits` names the bridge's fit
+
+**Status: statement step of pq-orbit-swarm task 319 (P-balance 4a), route (b) of the integrator's ruling on that task, accepted as a conditional statement only (GPT cross-family review, then the integrator's ruling on EthLib PR 72).**
+**Whether the allowance suffices is open.** `PinBranchDriftWithin` and `BridgeFits` are definitions, named premises; proving `PinBranchDriftWithin` from run facts is pq-orbit-swarm task 324, and tightening the allowance is pq-orbit-swarm task 322.
+
+**Finding: from PQ, `pinTerms`' per-key terms do not bound a validator's balance gain.**
+They read Electra's cap (`capMax := MAX_EFFECTIVE_BALANCE_ELECTRA`), so `rise i = capFor i - effective i` is 0 for a 2,048 ETH validator whose stored cap is 8,192 ETH.
+They read the 54/64 flag weights with no orbit or attester scale, and a rate at a quarter of `getTotalActiveBalance`, which from PQ is the attesting set's total.
+In the mainnet quiet state (1,062,500 × 32 ETH active, an attesting set of 262,144 ETH, `C = 1,056,356`, `K = 2,048`), `pinTerms` charges a 2,048 ETH validator 13,659,840 Gwei for one epoch (7,905 Gwei per increment at 65,536 ETH, times 54/64).
+An orbit(E−1) member earns 320,736,088 Gwei of flag rewards (347 Gwei per increment at 34,000,000 ETH, each flag scaled by `C / K` and floored), about 23 times as much.
+These are gaps of single terms, not a reached counterexample to the summed inequality.
+So `pinTerms`' PQ arm was not a valid bound, and from PQ `PinBalanceDriftWithin` could be unsatisfiable, which would make the PQ headline vacuous in those states.
+
+```text
+pinCallAllowance config state ancestor finalizedState      (new, QuorumReserve.lean)
+  := max 1 (2 * pinDepth state finalizedState - 3) * quorumReserve config state ancestor
+
+pinReserve config state ancestor finalizedState
+old: (pinTerms …).total + pinCoreReserve …
+new: (if .pq ≤ fork ∧ pinDepth state finalizedState ≤ 4 then pinCallAllowance …
+      else (pinTerms …).total) + pinCoreReserve …
+     before PQ, and from PQ past depth 4, unchanged (pinReserve_of_lt_pq, pinReserve_of_pq)
+
+PinBalanceDriftWithin (e := e) g last                      (PinJustifiedPq.lean, from PQ only)
+old: … → voters → updates … → driftLeft + bridge ≤ … + pinTurnover pulled pq + (pinTerms …).total
+new: … → voters → cleanA → cleanB → updates … →
+       driftLeft + bridge ≤ … + pinTurnover pulled pq + pinCallAllowance config pulled anc fin
+     cleanA, cleanB: no member of a core of the split or of the branch's state is slashed there,
+     the premises that quorum_outside_lt_of_pin already has
+
+quorum_outside_lt_of_pin (PinJustifiedPq.lean), its premise drift
+old: … ≤ … + pinTurnover pulled pq + (pinTerms config pulled anc fin).total
+new: … ≤ … + pinTurnover pulled pq + pinCallAllowance config pulled anc fin
+
+pinTerms_total_le_pinReserve → pinTerms_total_le_pinReserve_of_lt_pq (takes early : fork < .pq)
+quorumReserve_le_pinReserve: statement unchanged, since max 1 (2 * d - 3) ≥ 1
+```
+
+`2·d − 3` counts the epoch ends that the two branches cross from the split at depth `d = pinDepth`.
+The split is at or after the finalized state, so branch A, to the call's state, crosses at most `d − 2`, and branch B, to the counted state one epoch later at most, crosses at most `d − 1`.
+That is 5 epoch ends at depth 4 and 1 at depth 2.
+These are maxima, reached when the split is at the finalized state's epoch and the counted state is one epoch after the call's; the actual counts are `epoch(pulled) − epoch(split)` and `epoch(counted) − epoch(split)`.
+`quorum_outside_lt_of_pin` reads the new allowance in its premise `drift` (old → new above) and through `pinReserve_of_pq`; the headline keeps its statement text, and its meaning changes through `pinReserve` and `PinBalanceDriftWithin`.
+
+**Whether one quorum reserve per epoch end suffices is open, pinned to pq-orbit-swarm task 324.**
+Per key, the drift less the call's turnover is `A·(EB_pulled − price) + B·(EB_counted − price)`; the prices cancel, apart from the cohort's uplift.
+With `T = 3·[prev ∖ cur] + 2·[cur ∖ next] + [next ∖ cur]` over the call's cores, `V` the voter bit, `O` the bit of `quorumVoters counted ∖ voters` and `C` the counted current core bit, `A = 3·V − [cur] − T` and `B = 3·O − 2·C`.
+Over every admissible membership `A` lies in `[−4, 2]` and `B` in `[−2, 3]` (kernel-checked by enumeration).
+Two separators break the per-key argument that one quorum reserve, `2·gain + 3·loss`, covers both branches:
+- **On branch A, a fall can cost 4.** A key of the call's previous and next cores but not its current core has `V = 0` and `T = 4`, so `A = −4`.
+- **On branch B, a rise can cost 3.** `quorumVoters counted` covers the counted previous and current cores, so a key outside the voters in the counted previous core only has `O = 1` and `C = 0`, so `B = 3`.
+
+They are not a reached counterexample to the summed inequality.
+Task 324 must show that these keys are paid elsewhere, by a cancellation or a run invariant, or else add a compensating term, which changes `PinBranchDriftWithin` or `BridgeFits` and needs a ruling.
+The positive price coefficient `[cur] + T + 2·C` is at most 6, so six times the uplift is a valid bound.
+`PinTerms` and `pinTerms` are unchanged and keep their role before PQ, with `PinDrift.le_pinReserve`.
+
+**`BridgeFits` (new, `FastConfirmation/PinBalanceDrift.lean`).**
+The call cannot read the other branch's states, so its allowance is read at its own state.
+Each branch's drift is bounded at its own epoch ends: `Run.pinEndReserve config fin run` sums `quorumReserve config before fin` over the run's slot steps that end an epoch, where `before` is the last state of the epoch.
+It reads the queued partial withdrawals at `fin`: on mainnet, within depth 4, every partial that falls due was queued by then, since the withdrawal delay is 256 epochs; task 324 needs that as a law of the configuration.
+`pinUplift split pulled fin` is the cohort's `pinPrice` above its effective balance at the split; the drift reads it at most six times, the largest positive price coefficient above.
+
+```text
+BridgeFits (e := e) g last :=
+  ∀ pq, (the binders of PinBalanceDriftWithin, with clean cores,
+         over runs toPulled : split → pulled and toCounted : split → counted),
+    pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB … +
+      (toPulled.pinEndReserve config fin + toCounted.pinEndReserve config fin +
+        6 * pinUplift split pulled fin)
+    ≤ pinCallAllowance config pulled anc fin
+```
+
+`PinBranchDriftWithin` (new, same file) is the drift without the bridge, at most the call's turnover, the two branches' `pinEndReserve` and six times the uplift.
+`pinBalanceDriftWithin_of_bridgeFits` proves the new `PinBalanceDriftWithin` from `PinBranchDriftWithin` and `BridgeFits`.
+Both are definitions, named premises; neither is proved here.
+pq-orbit-swarm task 324 is to prove `PinBranchDriftWithin` from run facts, or stop on the separators above.
+Effective balances stay fixed inside an epoch, and at each epoch end L11's `effectiveRise_le_pq` and `effectiveFall_le_of_scales` bound the rises and the falls.
+If it closes, the headline's premise `balance` becomes `bridgeFits`.
+`HeldHeadAdvanceInputs` has no balance field, so none of its fields changes.
+
+**For pq-orbit-swarm task 320:** compute against `BridgeFits` as coded; whether the allowance suffices is open, and the definition may change after task 324.
+`BridgeFits` also moves the per-end reserves from the branches' states to the call's.
+**Finding: `BridgeFits` fails in every steady-state row at every depth from 2 to 4 for a call before its epoch's last slot, even with a zero bridge and zero uplift.**
+`quorumReserve` grows with `nP`, the call's slot in its epoch plus one, through `debited` (`18·nP`) and `creditedP`.
+`Run.pinEndReserve` reads it at each epoch's last state (`nP = 32`), while `pinCallAllowance` reads it at the call's state; a call at an epoch's first slot has `nP = 1`.
+Per epoch end, `q(32) − q(1)` is 1,535.640 ETH (threshold), 1,534.511 (quiet), 1,540.095 (512 compounding), 1,536.468 (8,192 ETH orbits) and 1,550.755 (free seat).
+For a call at slot 0 the branches' ends exceed the allowance by `(2d − 3)` times that: in the quiet row 1,534.511, 4,603.533 and 7,672.554 ETH at depths 2, 3 and 4, and in the free-seat row 7,753.775 ETH at depth 4.
+In a steady state the two sides are equal only for a call at its epoch's last slot, the best case; there `BridgeFits` leaves the bridge and six times the uplift no room.
+The partials term pulls the same way when partials are queued, since the ends read `fin`'s queue and the call reads `anc`'s.
+Task 320 should vary the call's slot.
+Reading the call's allowance at a full epoch (`nP = SLOTS_PER_EPOCH`) would close this gap; that is a change of definition, left to a ruling (option posted on task 319), and it also bears on tasks 320 and 324.
+If the bridge does not fit, the fallback ruled on task 270 applies: an allowance term, by a later ruling.
+
+#### Mainnet: the slack of the new pin reserve
+
+The reserve at depth `d ≤ 4` is the call's allowance, plus the core charge at an empty cohort, plus the call's turnover.
+The core charge is `5·(8,192 + 512·d) + 7·(16,384 + 3,072·d)` ETH: 251,904 at depth 4 (`pinCoreCharge_mainnet_four`) and 203,776 at depth 2.
+The margin is `(3p − 2)·C0`, with `C0` the core's stake and `p` the voters' share.
+Each row is a steady state: every epoch end has the row's quorum reserve, from [the reserve table](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale), and its inputs.
+The turnover is 8,192 ETH in the free-seat row (its entrant in core(E+1)).
+In the 512-compounding row the 512 orbit(E−1) members entered core(E), which equals core(E+1), and displaced 512 members of core(E−1) at 32 ETH: a well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have zero turnover.
+Its turnover is `3 · 512 · 32` = 49,152 ETH.
+The other rows hold the same core at E−1, E and E+1, with zero turnover.
+An integer model of `quorumReserve`, written apart from the code, gives these figures, in ETH.
+
+| Depth 4 | Threshold | Quiet | 512 compounding | Both orbits 8,192 ETH | Free seat |
+|---|---:|---:|---:|---:|---:|
+| `C0` | 12,582,912 | 196,608 | 196,608 | 196,608 | 982,880 |
+| Quorum reserve per epoch end | 23,769.589 | 18,737.680 | 18,743.444 | 56,477.580 | 18,854.770 |
+| **New allowance, 5 epoch ends** | **118,847.947** | **93,688.399** | **93,717.221** | **282,387.898** | **94,273.852** |
+| Core charge + turnover | 251,904 | 251,904 | 301,056 | 251,904 | 260,096 |
+| Pin reserve | 370,751.947 | 345,592.399 | 394,773.221 | 534,291.898 | 354,369.852 |
+| Slack at 80% | 4,662,412.853 | −266,949.199 | −316,130.021 | −455,648.698 | 38,782.148 |
+| Slack at 90% | 8,437,286.453 | −207,966.799 | −257,147.621 | −396,666.298 | 333,646.148 |
+
+| Depth 2 | Threshold | Quiet | 512 compounding | Both orbits 8,192 ETH | Free seat |
+|---|---:|---:|---:|---:|---:|
+| **New allowance, 1 epoch end** | **23,769.589** | **18,737.680** | **18,743.444** | **56,477.580** | **18,854.770** |
+| Core charge + turnover | 203,776 | 203,776 | 252,928 | 203,776 | 211,968 |
+| Pin reserve | 227,545.589 | 222,513.680 | 271,671.444 | 260,253.580 | 230,822.770 |
+| Slack at 80% | 4,805,619.211 | −143,870.480 | −193,028.244 | −181,610.380 | 162,329.230 |
+| Slack at 90% | 8,580,492.811 | −84,888.080 | −134,045.844 | −122,627.980 | 457,193.230 |
+
+**The three rows of a 6,144 × 32 ETH core are non-confirming because of the core charge.**
+The core charge alone exceeds their margins, 78,643.2 ETH at 80% and 137,625.6 ETH at 90%, at every depth (`pinCoreCharge_mainnet_stress`).
+So route (b) costs no row that confirmed before in the slack of `pinReserve` against the margin; the threshold and free-seat rows keep slack at both depths and both shares.
+That is not coverage: with `BridgeFits` as the premise, a call before its epoch's last slot fails it in every row (the finding above).
+**Route (b) adds a second obstruction.**
+In the quiet row at depth 4 the new allowance alone, 93,688.399008160 ETH, exceeds the 80% margin of 78,643.2 ETH by 15,045.199008160 ETH, so a tighter core charge would not confirm that row at 80% until the allowance tightens too.
+In the row of 8,192 ETH orbits the allowance alone is 282,388 ETH at depth 4 and 56,478 ETH at depth 2.
+pq-orbit-swarm task 322 tightens it, against the coefficients above, not the per-key weights `2·gain + 3·loss`; whether the allowance suffices at all is task 324's.
+Route (a), restating `pinTerms` from PQ, stays the fallback.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
