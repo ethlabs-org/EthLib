@@ -34,10 +34,17 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Execution.quorumDriftWithin_of_pq` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDrift.lean`) proves `QuorumDriftWithin` from PQ, through `quorumDrift_le_quorumReserve_of_pq` (`QuorumDriftBound.lean`).
+  **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` drops `drift` and takes `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` and `delays : config.UpgradeDelayFits`; `…_pq_mainnet` and `…_pq_minimal` drop `drift` and take `upgraded`.
+  `quorumReserve` reads the base reward at `getBaseRewardTotal`, which before PQ is the total active balance as before.
+  `upgraded` is strict because this proof reads the hysteresis band, which fails at the upgrade slot; the non-strict form is not shown false. The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` shows the band's arithmetic: a cap raised from 2,048 ETH to 8,192 ETH lifts a 2,048 ETH effective balance with 2,049.25 ETH and one Gwei of balance to 2,049 ETH.
+  The lower base also strengthens `PinBalanceDriftWithin`, which reads `quorumReserve` through `pinTerms.total`: from PQ its budget falls by the drop of the `quorum` term, 1,828.79 ETH at the mainnet separator state of PQ-FORK's ledger-bridge entry; whether the bridge fits stays open.
+  `review/pq-b002-upgrade-band/CapCrossingControl.lean` is ported to the current state and records, so `raised_hysteresis_fails` elaborates again; from PQ it reads validator 1's 100 ETH stored cap as 2048 ETH.
+  The PQ support rule these headlines read is the current one, `pq-orbit` c9f305954's, ported by pq-orbit-swarm task 311.
 - In Lean, `pinCoreLedgerLaw_of_genesis` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinCoreLedger.lean`) proves `PinCoreLedgerLaw` from PQ on every run from genesis, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `ledger`.
   **Statement change:** `PinCoreLedgerLaw` and `PinBranchLedger` keep the prices of each update's input, as `Run.CoreLedger` sums them, instead of `pinPrice`, and their membership clauses read only epochs up to the branch's last state.
   At `pinPrice` the old law can fail when a partial withdrawal lowers an entrant's effective balance after the split; PQ-FORK "`PinCoreLedgerLaw` holds at update-input prices, and the balance premise carries the ledger bridge" gives the conditional separator.
-  **Statement change:** `PinBalanceDriftWithin` also pays `pinLedgerBridge`, the signed move of both branches' ledgers to `pinPrice`, within the same terms; the reserve formula is unchanged, and the premise now holds only if those terms also absorb the bridge.
+  **Statement change:** `PinBalanceDriftWithin` also pays `pinLedgerBridge`, the signed move of both branches' ledgers to `pinPrice`, within the same terms; this change adds no allowance term, and the premise now holds only if those terms also absorb the bridge.
   `pinMembership` and `quorum_outside_lt_of_pin` take the restricted clauses and the new balance form; `PinBranchUpdates`, `PinCreditsClassified`, `coreAdmittedSet`, `coreDisplacedSet`, `coreDepartedSum` and `Run.pinBranchLedger_of_genesis` are new.
 
 - In Lean, `effectiveRise_le_pq` (`Consensus/Proofs/Transition/EffectiveRise.lean`) bounds the rise of the effective balances over an epoch end at every fork from Altair.
