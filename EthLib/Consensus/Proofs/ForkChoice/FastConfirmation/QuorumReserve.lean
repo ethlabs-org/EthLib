@@ -1154,6 +1154,357 @@ def pinCohort (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinCohortMember state finalizedState i,
     PinTerms.capAt ⟨fork, state⟩ i
 
+/-- The factor by which the epoch transition can scale a validator's flag deltas, for the pin.
+
+From PQ it is `max 1 ⌈C / K⌉` for every member of the previous orbit, else `1`.
+
+Unlike `orbitScaleAt`, it does not ask for membership of the state's cores.
+
+A pin branch can admit a previous-orbit member to a core that the state does not hold yet. -/
+def pinOrbitScaleAt (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet state pq (getPreviousEpoch state) with
+    | .ok previous =>
+      if previous.orbit.data.contains (UInt64.ofNat i) then
+        max 1 ((previous.orbitCandidateCount.toNat + previous.orbit.data.size - 1) /
+          previous.orbit.data.size)
+      else 1
+    | .error _ => 1
+  else 1
+
+/-- Whether a validator of a state is active at some epoch after the state's, up to `windowEnd`.
+
+An activation in the pin's window is assigned `1 + MAX_SEED_LOOKAHEAD` epochs ahead.
+
+So the state already holds the activation epoch (`computeActivationExitEpoch`). -/
+def pinUpcomingAt (state : BeaconState preset fork) (windowEnd : Epoch) (i : ℕ) : Bool :=
+  -- Its active epochs `[activation, exit)` meet `[current + 1, windowEnd]`.
+  (state.validators.data[i]?).any fun v =>
+    decide (getCurrentEpoch state + 1 ≤ windowEnd) && decide (v.activationEpoch ≤ windowEnd) &&
+      decide (getCurrentEpoch state + 1 < v.exitEpoch) && decide (v.activationEpoch < v.exitEpoch)
+
+/-- The credit of one validator in a reserve's epoch, at given orbit factors.
+
+From PQ a flag pays `b * w * P / (N * 64)`, with `N` the previous attesting set's balance.
+
+That set holds every participant, so `P / N` is at most one. -/
+def reserveCredit (config : Config) (state : BeaconState preset fork) (scale : ℕ → ℕ)
+    (i : ℕ) : ℕ :=
+  let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  let slots := preset.SLOTS_PER_EPOCH.toNat
+  let positions := Finset.range state.validators.data.size
+  let validator (i : ℕ) := state.validators.data[i]?
+  let effective (i : ℕ) := balanceAt state i
+  let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
+  let total := ((getTotalActiveBalance state).toOption.getD 0).toNat
+  let baseTotal := (getBaseRewardTotal config state).toOption.getD 0
+  let base (i : ℕ) := ((getBaseReward state baseTotal (UInt64.ofNat i)).toOption.getD 0).toNat
+  let num := max 1 ((∑ i ∈ positions with before i, effective i) / inc)
+  let den := max 1 (total / inc)
+  let flagWeight := if .pq ≤ fork then
+      ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
+        (participationFlagWeight fork flag).toNat).sum
+    else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+  let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
+    else 0
+  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .pq then
+      ((state.currentSyncCommittee during).value.pubkeys.toList.filter fun key =>
+        (validator i).any (·.pubkey == key)).length
+    else 0
+  (if .altair ≤ fork then
+     (if .pq ≤ fork then base i * scale i * flagWeight / WEIGHT_DENOMINATOR.toNat
+      else base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den))
+   else 3 * (base i * max num den / den) + base i) + slots * (seats i * seatReward)
+
+/-- The penalty of one validator in a reserve's epoch, at given orbit factors. -/
+def reservePenalty (config : Config) (state : BeaconState preset fork) (scale : ℕ → ℕ)
+    (i : ℕ) : ℕ :=
+  let slots := preset.SLOTS_PER_EPOCH.toNat
+  let p := parameters preset fork
+  let validator (i : ℕ) := state.validators.data[i]?
+  let effective (i : ℕ) := balanceAt state i
+  let baseTotal := (getBaseRewardTotal config state).toOption.getD 0
+  let base (i : ℕ) := ((getBaseReward state baseTotal (UInt64.ofNat i)).toOption.getD 0).toNat
+  let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
+    else 0
+  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .pq then
+      ((state.currentSyncCommittee during).value.pubkeys.toList.filter fun key =>
+        (validator i).any (·.pubkey == key)).length
+    else 0
+  let score (i : ℕ) := if altair : .altair ≤ fork then
+      (((state.inactivityScores altair).data[i]?).map (·.toNat)).getD 0 else 0
+  let delay := ((getFinalityDelay state).toOption.getD 0).toNat
+  let inactivity (i : ℕ) := if .altair ≤ fork then
+      effective i * (score i + config.INACTIVITY_SCORE_BIAS.toNat) /
+        (config.INACTIVITY_SCORE_BIAS.toNat * p.INACTIVITY_PENALTY_QUOTIENT.toNat)
+    else if preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY.toNat < delay then
+      4 * base i + effective i * delay / p.INACTIVITY_PENALTY_QUOTIENT.toNat
+    else 0
+  (if .altair ≤ fork then base i * scale i else 3 * base i) + inactivity i +
+    slots * (seats i * seatReward)
+
+/-- A validator's credit grows with its orbit factor. -/
+theorem reserveCredit_mono (config : Config) (state : BeaconState preset fork)
+    {scale scale' : ℕ → ℕ} (i : ℕ) (le : scale i ≤ scale' i) :
+    reserveCredit config state scale i ≤ reserveCredit config state scale' i := by
+  unfold reserveCredit
+  dsimp only
+  split_ifs <;> first | exact le_rfl | gcongr
+
+/-- A validator's penalty grows with its orbit factor. -/
+theorem reservePenalty_mono (config : Config) (state : BeaconState preset fork)
+    {scale scale' : ℕ → ℕ} (i : ℕ) (le : scale i ≤ scale' i) :
+    reservePenalty config state scale i ≤ reservePenalty config state scale' i := by
+  unfold reservePenalty
+  dsimp only
+  split_ifs <;> first | exact le_rfl | gcongr
+
+/-- The parts of a quorum reserve that the pin's allowance weighs separately.
+
+`falls` is the sum of the active validators' falls, a part of `loss`.
+
+`keptRise` is the gain without the joining stakes: the rises of validators already active. -/
+structure ReserveParts where
+  gain : ℕ
+  loss : ℕ
+  falls : ℕ
+  keptRise : ℕ
+
+/-- The gain and the loss of a quorum reserve, at given orbit factors and a given set of risers.
+
+`quorumReserve` is `2 * gain + 3 * loss` at `orbitScaleAt` and the validators active next epoch.
+
+The risers are the validators whose headroom and band crossings the gain counts. -/
+def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
+    (scale : ℕ → ℕ) (riser : ℕ → Bool) : ReserveParts :=
+  --
+  -- Every term reads the state, except the queue of partial withdrawals, which the ancestor holds.
+  let epoch := getCurrentEpoch state
+  let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  let slots := preset.SLOTS_PER_EPOCH.toNat
+  let p := parameters preset fork
+  let positions := Finset.range state.validators.data.size
+  let validator (i : ℕ) := state.validators.data[i]?
+  let effective (i : ℕ) := balanceAt state i
+  let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
+  let cap (i : ℕ) :=
+    ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
+  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+  let capMax := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+    else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    else preset.MAX_EFFECTIVE_BALANCE.toNat
+  let current (i : ℕ) := isActiveAt state epoch i
+  let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
+  let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
+  let recent (i : ℕ) := before i || current i
+  let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
+  -- The base reward reads the total that the epoch's rewards read: from PQ, all active stake.
+  let baseTotal := (getBaseRewardTotal config state).toOption.getD 0
+  let base (i : ℕ) := ((getBaseReward state baseTotal (UInt64.ofNat i)).toOption.getD 0).toNat
+  let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
+    else 0
+  -- PQ has no sync committee, so no seats.
+  let seats (i : ℕ) := if during : .altair ≤ fork ∧ fork < .pq then
+      ((state.currentSyncCommittee during).value.pubkeys.toList.filter fun key =>
+        (validator i).any (·.pubkey == key)).length
+    else 0
+  let sync (i : ℕ) := seats i * seatReward
+  let depositChurn := ((depositChurnLimit config state).toOption.getD 0).toNat
+  -- The rewards and penalties of an epoch enter as upper bounds on those of its end.
+  --
+  -- From PQ a flag pays `b * w * P / (N * 64)`, with `N` the previous attesting set's balance.
+  --
+  -- That set holds every participant, so `P / N` is at most one.
+  --
+  -- The orbit's flag deltas are scaled, so its members' base rewards are too.
+  let credit (i : ℕ) := reserveCredit config state scale i
+  let penalty (i : ℕ) := reservePenalty config state scale i
+  -- The proposer share of the sync rewards of a full epoch, paid per seat as in the sync step.
+  let syncProposer := if .altair ≤ fork then
+      slots * preset.SYNC_COMMITTEE_SIZE.toNat *
+        ((syncProposerReward (UInt64.ofNat seatReward)).toOption.getD 0).toNat
+    else 0
+  -- From PQ a proposer's reward reads each orbit attester's scaled base reward.
+  let proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) +
+    syncProposer
+  let whistleblower := (∑ i ∈ positions with (validator i).any (fun v =>
+      v.activationEpoch ≤ epoch && epoch < v.withdrawableEpoch), effective i) /
+    p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+  let depositCredit := if electra : .pectra ≤ fork then
+      (state.depositBalanceToConsume electra).toNat + depositChurn else 0
+  let due := if electra : .pectra ≤ fork then
+      (state.pendingConsolidations electra).data.toList.filter fun c =>
+        ((validator c.sourceIndex.toNat).map fun v =>
+          v.slashed || decide (v.withdrawableEpoch ≤ epoch + 1)).getD false
+    else []
+  let dueStake := (due.map fun c => effective c.sourceIndex.toNat).sum
+  let proposers := if .altair ≤ fork then slots else 2 * slots
+  let depositRecipients := if .pectra ≤ fork then preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+    else slots * preset.MAX_DEPOSITS.toNat
+  let recipients := (if .pectra ≤ fork then depositRecipients else 0) + due.length + proposers
+  let nP := state.slot.toNat - epoch.toNat * slots + 1
+  let debited := ((if .shapella ≤ fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) +
+    (if .pectra ≤ fork then preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0)) * nP
+  let transfers := depositCredit + dueStake + proposerCredit + whistleblower
+  let depositGain := if .pectra ≤ fork then 0 else depositRecipients * capMax
+  let slashBack (i : ℕ) :=
+    if slashed i then effective i / p.MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0
+  let syncP (i : ℕ) := nP * sync i
+  let blockDeposits := if h : fork < .hegota then
+      (if .pectra ≤ fork then 0
+       else min (preset.MAX_DEPOSITS.toNat * nP) (state.eth1DepositIndex h).toNat)
+    else 0
+  let creditedP :=
+    (if proposerCredit = 0 ∧ seatReward = 0 ∧ positions.filter (slashed ·) = ∅ then 0 else nP) +
+      blockDeposits
+  let creditMax := positions.sup fun i => if upcoming i then credit i else 0
+  let joining := joiningStake state
+  let crossing := ∑ i ∈ positions with riser i,
+    if effective i < cap i then
+      (let top := actual i + slashBack i + syncP i + credit i
+       if effective i + preset.upwardBand < top then top - effective i else 0)
+    else (if preset.upwardBand < credit i then credit i else 0)
+  let headroom :=
+    ∑ i ∈ positions with riser i, (capMax - effective i)
+  -- The gain counts validators that join the active set, and the band-crossing rises of the others.
+  --
+  -- From PQ it also counts the validators that join the core.
+  let keptRise := min headroom (crossing +
+    (recipients + debited) * preset.upwardBand + debited * creditMax + transfers + depositGain)
+  let gain := joining + (coreJoining state + keptRise)
+  let partials (i : ℕ) := if electra : .pectra ≤ fork then
+      (((ancestor.pendingPartialWithdrawals electra).data.toList.filter fun w =>
+        w.validatorIndex.toNat = i ∧ w.withdrawableEpoch ≤ epoch).map (·.amount.toNat)).sum
+    else 0
+  let fall (i : ℕ) :=
+    let low := min (actual i - syncP i) (effective i) - (partials i + penalty i)
+    if effective i ≤ low + preset.downwardBand then 0 else effective i - (low - low % inc)
+  let syncPMax := positions.sup fun i => if current i then syncP i else 0
+  let whistleblowerP :=
+    (∑ i ∈ positions with slashed i, effective i) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+  let maskBudget := if .pectra ≤ fork then
+      min (proposerCredit + whistleblowerP)
+        (preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
+          (capMax - preset.MIN_ACTIVATION_BALANCE.toNat))
+    else 0
+  -- The loss counts each active validator's penalties and due partial withdrawals.
+  --
+  -- It rounds them to bands.
+  let falls := ∑ i ∈ positions with current i, fall i
+  let loss := falls + creditedP * (inc + 2 * preset.downwardBand + syncPMax) + maskBudget
+  ⟨gain, loss, falls, keptRise⟩
+
+/-- The quorum reserve is twice the gain and three times the loss of `reserveGainLoss`.
+
+Its factors are `orbitScaleAt`, and its risers are the validators active in the next epoch. -/
+theorem quorumReserve_eq_reserveGainLoss (config : Config)
+    (state ancestor : BeaconState preset fork) :
+    quorumReserve config state ancestor =
+      2 * (reserveGainLoss config state ancestor (orbitScaleAt state)
+          (isActiveAt state (getCurrentEpoch state + 1))).gain +
+        3 * (reserveGainLoss config state ancestor (orbitScaleAt state)
+          (isActiveAt state (getCurrentEpoch state + 1))).loss := by
+  unfold quorumReserve reserveGainLoss
+  rfl
+
+/-- A fall of the reserve's shape grows with the amount subtracted from the balance. -/
+theorem reserveFall_mono {effective balance band inc p q : ℕ} (le : p ≤ q) :
+    (if effective ≤ balance - p + band then 0
+     else effective - (balance - p - (balance - p) % inc)) ≤
+    (if effective ≤ balance - q + band then 0
+     else effective - (balance - q - (balance - q) % inc)) := by
+  have floor : balance - q - (balance - q) % inc ≤ balance - p - (balance - p) % inc := by
+    rcases Nat.eq_zero_or_pos inc with zero | pos
+    · subst zero
+      simp
+    · have := Nat.div_add_mod (balance - q) inc
+      have := Nat.div_add_mod (balance - p) inc
+      have := Nat.mul_le_mul_left inc (Nat.div_le_div_right (c := inc)
+        (show balance - q ≤ balance - p by omega))
+      omega
+  split <;> split <;> omega
+
+/-- `reserveGainLoss` grows with the orbit factors and the set of risers, in both parts. -/
+theorem reserveGainLoss_mono (config : Config) (state ancestor : BeaconState preset fork)
+    {scale scale' : ℕ → ℕ} {riser riser' : ℕ → Bool} (scales : ∀ i, scale i ≤ scale' i)
+    (risers : ∀ i, riser i = true → riser' i = true) :
+    (reserveGainLoss config state ancestor scale riser).gain ≤
+        (reserveGainLoss config state ancestor scale' riser').gain ∧
+      (reserveGainLoss config state ancestor scale riser).loss ≤
+        (reserveGainLoss config state ancestor scale' riser').loss := by
+  have credit := fun i => reserveCredit_mono config state (scale' := scale') i (scales i)
+  have penalty := fun i => reservePenalty_mono config state (scale' := scale') i (scales i)
+  -- Every riser of the first set is a riser of the second.
+  have sub : (Finset.range state.validators.data.size).filter (fun i => riser i = true) ⊆
+      (Finset.range state.validators.data.size).filter (fun i => riser' i = true) :=
+    fun i member => by
+      simp only [Finset.mem_filter] at member ⊢
+      exact ⟨member.1, risers i member.2⟩
+  unfold reserveGainLoss
+  dsimp only
+  refine ⟨?_, ?_⟩
+  · gcongr _ + (_ + min ?_ (?_ + _ + _ * ?_ + _ + _))
+    · exact Finset.sum_le_sum_of_subset sub
+    · refine (Finset.sum_le_sum fun i _ => ?_).trans (Finset.sum_le_sum_of_subset sub)
+      have := credit i
+      split_ifs <;> omega
+    · refine Finset.sup_mono_fun fun i _ => ?_
+      split
+      · exact credit i
+      · exact le_rfl
+  · gcongr ?_ + _ + _
+    exact Finset.sum_le_sum fun i _ => reserveFall_mono (Nat.add_le_add_left (penalty i) _)
+
+/-- The gain and the loss of the pin's end reserve at a state, from PQ.
+
+They are those of `quorumReserve`, with two changes.
+
+Every member of the previous orbit is scaled, `pinOrbitScaleAt`.
+
+The headroom and the crossings count each validator active at some epoch up to `windowEnd`. -/
+def pinEndGainLoss (config : Config) (state ancestor : BeaconState preset fork)
+    (windowEnd : Epoch) : ReserveParts :=
+  reserveGainLoss config state ancestor (pinOrbitScaleAt state) (pinUpcomingAt state windowEnd)
+
+/-- The pin's orbit factor is at least the quorum reserve's, validator by validator. -/
+theorem orbitScaleAt_le_pinOrbitScaleAt (state : BeaconState preset fork) (i : ℕ) :
+    orbitScaleAt state i ≤ pinOrbitScaleAt state i := by
+  unfold orbitScaleAt pinOrbitScaleAt
+  split
+  · rename_i pq
+    cases prev : getAttestingSet state pq (getPreviousEpoch state) with
+    | error => simp
+    | ok previous => split <;> (repeat' split) <;> simp_all
+  · exact le_rfl
+
+/-- A validator active in the next epoch is a riser of the pin, when the window reaches it. -/
+theorem pinUpcomingAt_of_isActiveAt {state : BeaconState preset fork} {windowEnd : Epoch} {i : ℕ}
+    (active : isActiveAt state (getCurrentEpoch state + 1) i = true)
+    (reach : getCurrentEpoch state + 1 ≤ windowEnd) : pinUpcomingAt state windowEnd i = true := by
+  obtain ⟨v, found, live⟩ := isActiveAt_eq_true_iff.mp active
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
+  simp only [pinUpcomingAt, found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq]
+  rw [UInt64.le_iff_toNat_le] at reach live ⊢
+  rw [UInt64.lt_iff_toNat_lt] at live ⊢
+  rw [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
+  omega
+
+/-- The pin's end reserve is at least the quorum reserve at the same state.
+
+It holds when the window reaches the state's next epoch. -/
+theorem quorumReserve_le_pinEndReserve (config : Config) (state ancestor : BeaconState preset fork)
+    {windowEnd : Epoch} (reach : getCurrentEpoch state + 1 ≤ windowEnd) :
+    quorumReserve config state ancestor ≤
+      2 * (pinEndGainLoss config state ancestor windowEnd).gain +
+        3 * (pinEndGainLoss config state ancestor windowEnd).loss := by
+  rw [quorumReserve_eq_reserveGainLoss]
+  obtain ⟨gain, loss⟩ := reserveGainLoss_mono config state ancestor
+    (riser := isActiveAt state (getCurrentEpoch state + 1))
+    (riser' := pinUpcomingAt state windowEnd) (orbitScaleAt_le_pinOrbitScaleAt state)
+    fun _ active => pinUpcomingAt_of_isActiveAt active reach
+  unfold pinEndGainLoss
+  omega
+
 /-- The core turnover that a state already holds, at some weights.
 
 A receiver one epoch later counts the next core, and still counts the current core's voters.
@@ -1261,23 +1612,80 @@ def pinSeparatorTerm (state finalizedState : BeaconState preset fork) : ℕ :=
   6 * ∑ v ∈ ((pinPartialsDue state finalizedState).map (·.validatorIndex.toNat)).toFinset,
     balanceAt finalizedState v
 
+/-- The joint coefficient of a near-exit cohort member's uplift, drift and bridge together.
+
+It is the largest over every admissible membership at depth `d` (pq-orbit-swarm task 331):
+`3`, `6` and `8` at depths 2, 3 and 4. -/
+def pinCohortCoeff (depth : ℕ) : ℕ :=
+  if depth ≤ 2 then 3 else if depth = 3 then 6 else 8
+
+/-- The joint coefficient of the rise of a key with a partial due at the finalized state.
+
+The key is outside the cohort. The values are `6`, `7` and `9` at depths 2, 3 and 4. -/
+def pinDueCoeff (depth : ℕ) : ℕ :=
+  if depth ≤ 2 then 6 else if depth = 3 then 7 else 9
+
+/-- The extra weight on the call's falls that the bridge's repricing needs at depth `d`.
+
+It is `0`, `1` and `5` at depths 2, 3 and 4. -/
+def pinExtraFalls (depth : ℕ) : ℕ :=
+  if depth ≤ 2 then 0 else if depth = 3 then 1 else 5
+
+/-- Whether a validator of the call's state has a partial due in the window, outside the cohort.
+
+It is unslashed at the finalized state, and its exit is after the finalized state's epoch. -/
+def pinDueMember (state finalizedState : BeaconState preset fork) (i : ℕ) : Bool :=
+  !pinCohortMember state finalizedState i &&
+    (pinPartialsDue state finalizedState).any (·.validatorIndex.toNat == i) &&
+    (finalizedState.validators.data[i]?).any fun v =>
+      !v.slashed && decide (getCurrentEpoch finalizedState < v.exitEpoch)
+
+/-- The caps of the validators with a partial due in the window, outside the cohort. -/
+def pinDueCaps (state finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range state.validators.data.size with pinDueMember state finalizedState i,
+    PinTerms.capAt ⟨fork, state⟩ i
+
+/-- A validator is in at most one of the two uplift classes. -/
+theorem pinDueMember_disjoint {state finalizedState : BeaconState preset fork} {i : ℕ}
+    (due : pinDueMember state finalizedState i = true) :
+    pinCohortMember state finalizedState i = false := by
+  simp only [pinDueMember, Bool.and_eq_true, Bool.not_eq_true'] at due
+  exact due.1.1
+
+/-- The parts of the call's end reserve: the pin-only reserve at the call's epoch end. -/
+def pinCallParts (config : Config) (state finalizedState : BeaconState preset fork) :
+    ReserveParts :=
+  pinEndGainLoss config (atEpochEnd state) finalizedState (getCurrentEpoch state + 1)
+
+/-- The weighted end reserves of both branches at depth `d`, at the maximum count of ends.
+
+Branch A crosses `d - 2` ends at `2 * G + 4 * L`, branch B `d - 1` at `3 * G + 2 * L`.
+
+The bridge's repricing adds `pinExtraFalls d` falls and `3 * (d - 2)` kept rises. -/
+def pinWeightedEnds (parts : ReserveParts) (depth : ℕ) : ℕ :=
+  (depth - 2) * (2 * parts.gain + 4 * parts.loss) +
+    (depth - 1) * (3 * parts.gain + 2 * parts.loss) +
+    pinExtraFalls depth * parts.falls + 3 * (depth - 2) * parts.keptRise
+
 /-- From PQ within depth 4, the call's allowance for its balance drift since the split.
 
-It is one quorum reserve for each epoch end that the two branches cross, `2 * d - 3` at depth `d`.
+Its branch part weighs each epoch end that the branches cross, `pinWeightedEnds`.
 
-Each is read at a full epoch, with the partials of the finalized state, as the epoch ends read them.
+Each end is read at a full epoch, with the partials of the finalized state, as the pin-only reserve.
 
-It adds the bridge's partial payments and their validators' falls, read at the finalized state.
+It adds the bridge's exposure and its validators' falls, read at the finalized state.
 
-It adds the cohort's caps six times.
+It adds the cohort's caps and the caps of the keys with a partial due, at their joint coefficients.
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     ℕ :=
   max (quorumReserve config state ancestor)
-      (max 1 (2 * pinDepth state finalizedState - 3) *
-        quorumReserve config (atEpochEnd state) finalizedState) +
-    pinBridgeBound state finalizedState + 6 * pinCohort state finalizedState +
+      (pinWeightedEnds (pinCallParts config state finalizedState)
+        (pinDepth state finalizedState)) +
+    pinBridgeBound state finalizedState +
+    pinCohortCoeff (pinDepth state finalizedState) * pinCohort state finalizedState +
+    pinDueCoeff (pinDepth state finalizedState) * pinDueCaps state finalizedState +
     pinSeparatorTerm state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
@@ -1344,8 +1752,7 @@ theorem quorumReserve_le_pinReserve (config : Config)
   split
   · unfold pinCallAllowance
     have := Nat.le_max_left (quorumReserve config state ancestor)
-      (max 1 (2 * pinDepth state finalizedState - 3) *
-        quorumReserve config (atEpochEnd state) finalizedState)
+      (pinWeightedEnds (pinCallParts config state finalizedState) (pinDepth state finalizedState))
     omega
   · unfold PinTerms.total pinTerms
     dsimp only
