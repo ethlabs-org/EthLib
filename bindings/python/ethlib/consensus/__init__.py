@@ -2115,7 +2115,21 @@ def get_validator_signature(
     Before PQ it is the 96-byte BLS signature by a BLS secret key, with no leaf index.
     From PQ it is the 1,894-byte leanXMSS signature by the key of a 32-byte seed at
     ``leaf_index``. ``key_leaves`` is ``None`` for the specification's key over every
-    leaf, or the first and the last leaf of a pruned key.
+    leaf, which builds the whole tree of ``2**32`` one-time keys on each call, or the
+    inclusive first and last leaf of a pruned key, which derives a different public key.
+
+    The signer records no leaf, and the range check is not a check of spent leaves: the
+    same seed, range and leaf index can sign a second message, and verification does not
+    prevent it. Leaf management is the caller's responsibility:
+
+    - reserve each leaf atomically and durably before releasing a signature, across all
+      duties, concurrent calls, restarts and migrations;
+    - leaf 0 is used for a registered key's proof of possession;
+    - rotate the key once its leaves are exhausted;
+    - never share a key between a validator and a builder.
+
+    See ``get_next_xmss_leaf_index`` and "Protection best practices" in the PQ validator
+    guide.
     """
     return _native.consensus_get_validator_signature(
         name, fork, state, config, duty, obj, secret_key, leaf_index, key_leaves

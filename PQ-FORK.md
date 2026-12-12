@@ -11,7 +11,8 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 **Status: Claude Opus 5.5 author; cross-family (non-Claude) review pending.**
 
-Every PQ function that signs with `xmss_sign` is translated at `pq-orbit` [196f71028](https://github.com/ethlabs-org/consensus-specs/tree/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq), and the export `getValidatorSignatureOf` returns their leanXMSS signatures from PQ.
+Every PQ function that signs with `xmss_sign` is translated at `pq-orbit` [196f71028](https://github.com/ethlabs-org/consensus-specs/tree/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq), and the export `getValidatorSignatureOf` returns the leanXMSS signatures of the four validator duties from PQ.
+The two builder functions are Lean-only, with no export.
 
 ### What the library mirrors
 
@@ -50,6 +51,7 @@ It takes two more arguments, `leaf_index` and `key_leaves`, which are `None` bef
 From PQ, `secret_key` is the 32-byte seed and `leaf_index` is required.
 `key_leaves` is `None` for the specification's key, or the first and the last leaf of a pruned key.
 Signing with the specification's key hashes all `2^32` one-time keys, while a test key signs in about a second.
+The signer records no leaf, so both docstrings state the caller's duty to reserve each leaf before releasing a signature.
 From PQ the duties `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` sign with leanXMSS.
 Every other duty has code 0 there: PQ removes aggregation and sync committees, and its RANDAO reveal is a VRF proof.
 
@@ -73,7 +75,7 @@ The builder's signatures have no export, before or from PQ.
 The families `pq-xmss-sign` and `pq-signing` of `lake exe known-answers` read cases that pyspec wrote at 196f71028 (`tests/consensus/pq/README.md`).
 `pq-xmss-sign` has 7 cases: three leaves of a test key, a second key, two leaves outside the key and the index `2^32`.
 `pq-signing` has 13 cases: two leaves for each of the six duties, and a block at a leaf outside the key.
-`bindings/python/tests/consensus/test_pq_signing.py` runs the seven cases of the four validator duties through the export.
+`bindings/python/tests/consensus/test_pq_signing.py` runs the nine cases of the four validator duties through the export: two valid leaves for each duty, and the rejected block.
 
 ## The key premise of the draws failed at sync-period ends after the upgrade (pq-orbit-swarm task 317)
 

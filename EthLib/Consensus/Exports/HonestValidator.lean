@@ -237,6 +237,24 @@ Otherwise they are the first and the last leaf of a pruned key, such as a consen
 
 Signing with the specification's key builds its whole tree, which hashes `2^32` one-time keys.
 
+With `None`, each call builds that whole tree again.
+
+A pruned range derives another public key than the specification's key of the same seed.
+
+The signer records no leaf, and the range check is not a check of spent leaves.
+
+The same seed, range and leaf index can sign a second message, and verification does not prevent it.
+
+That exposes the leaf, so leaf management is the caller's responsibility:
+
+- reserve each leaf atomically and durably before releasing a signature;
+- keep that reservation across all duties, concurrent calls, restarts and migrations;
+- leave leaf 0 to the proof of possession of a registered key;
+- rotate the key once its leaves are exhausted;
+- never share a key between a validator and a builder.
+
+The validator guide gives this rule in `get_next_xmss_leaf_index` and "Protection best practices".
+
 The object comes as SSZ bytes, by duty:
 
 - `randao` and `block`: a block.
