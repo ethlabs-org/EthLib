@@ -362,8 +362,72 @@ All statements are new, so none changes an old one.
 | `registered_of_live_source` | none → a pending source that has not started to exit can register itself, which breaks `QueueExcluded`, so the exiting premise on the starting queue cannot go | Proved; a scratch run of pyspec at the pin gives `[(0, 0, 0)]` with `[(0, 1)]` pending |
 
 No finding. On a run from genesis, at both presets, both premises hold: Heze starts with no registrations, and it copies a Gloas queue whose every source has an exit (`Run.pendingConsolidation_invariant`, with the positive delay).
-`QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
-The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
+`QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remained a proof obligation; QueueRun, the next section, discharges it.
+The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; QueueRun covers them.
+
+## A run from Heze keeps the queue facts (mass consolidation: QueueRun)
+
+`MassConsolidationRuns/QueueBlock.lean`, `QueueSlot.lean` and `QueueRun.lean` (namespace `MassConsolidation.Ranked`) lift Queue's `QueueHolds` from the request steps to every step of a run, at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:610–690 and 725–792).
+For `run : Run config checks ⟨.hegota, first⟩ ⟨.hegota, last⟩`, `QueueHolds first` and `0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY` give `QueueHolds last` (`Run.queueHolds`).
+The premises are those of Queue: the delay keeps the exit epoch of a source queued by an EL request below `FAR_FUTURE_EPOCH`, and no other step needs it.
+A step outside the requests keeps the facts when it keeps the registry's lifecycle, keeps the owners distinct, and adds no registration and no pending consolidation (`QueueHolds.of_shrink`).
+In a block, the parent payload runs the requests (Queue's `queueHolds_parentExecutionPayload`, which also covers the empty parent).
+The header, the execution part with its withdrawals, the RANDAO and the sync aggregate write neither the registrations nor the queue.
+The operations only cancel: a proposer or attester slashing and a voluntary exit cancel the entry of a validator that starts to exit, and a credential change or an attestation keeps every entry.
+In a slot, the epoch's ejections cancel in the same way, `process_slashings` writes balances, and the pass over the pending consolidations keeps the unprocessed suffix, including the entry it stops at, so the queue only loses entries; the other stages write neither.
+A slot from Heze that ends at PQ leaves the facts unclaimed; a run that ends at Heze crosses no upgrade, since PQ follows Heze.
+The upgrade corollary keeps Queue's premise on the Gloas queue as a named premise; it does not prove it.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `EntriesShrink`, `QueueShrinks`, `QueueHoldsAt` | none → new definitions | `EntriesShrink`: with distinct owners before, the owners stay distinct and each registration after was there before. `QueueShrinks`: each pending consolidation after was pending before. `QueueHoldsAt`: `QueueHolds` of a forked state whose fork is from Heze until PQ |
+| `EntriesShrink.refl`, `EntriesShrink.trans`, `EntriesShrink.of_eq`, `EntriesShrink.of_cancel`, `EntriesShrink.of_exit`, `QueueShrinks.refl`, `QueueShrinks.trans`, `QueueShrinks.of_same` | none → both relations are reflexive and transitive; kept registrations, a `cancel`, and an exit or slashing as Cancellation states it shrink the registrations; a kept queue shrinks the queue | Proved from Cancellation's `mem_cancel` and `cancel_nodup` |
+| `QueueHolds.of_shrink` | none → a step that keeps the registry's lifecycle and shrinks the registrations and the queue keeps `QueueHolds` | Proved |
+| `entriesShrink_setValidatorAt`, `queueHolds_processOperations` | none → a write of one validator keeps the registrations; the operations of a block from Heze keep `QueueHolds` | Proved through `BlockOperationLaws` and `processOperations_parts_of`, with Cancellation's `slashValidator_registrations` and `initiateValidatorExit_registrations` and the `SamePendingQueue` step lemmas |
+| `queueHolds_processBlock` | none → a block from Heze until PQ keeps `QueueHolds`, with `delay` | Proved through `processBlock_parts_of` and `BlockInputLaws.walk` |
+| `queueHolds_processEpoch`, `queueHolds_advanceSlot` | none → an epoch and a slot from Heze until PQ keep `QueueHolds`, with no premise on the delay | Proved stage by stage over `processEpoch_trace`, with `registryLifecycle_processEpoch` |
+| `queueHoldsAt_advanceSlotAcross`, `Step.queueHoldsAt`, `Run.queueHoldsAt` | none → a slot with its upgrades, a step and a run from a state at Heze or later keep `QueueHoldsAt`; the step and the run take `delay` | Proved; an upgrade from Heze reaches PQ |
+| `Run.queueHolds` | none → a run from a Heze state to a Heze state keeps `QueueHolds`, with `delay` | From `Run.queueHoldsAt` |
+| `Run.queueHolds_of_upgradeToHeze` | none → a run from the state after a successful `upgradeToHeze`, when every pending source of Gloas is exiting, ends with `QueueHolds`, with `delay` | From Queue's `queueHolds_upgradeToHeze` and `Run.queueHolds` |
+
+No finding: the statement is proved, with no premise beyond the starting `QueueHolds` and the positive delay, which both presets meet.
+
+## Pending deposits name the upgraded key, and applying one on the upgraded state credits the source (mass consolidation: Deposits)
+
+`MassConsolidation/Deposits.lean` (namespace `MassConsolidation.Ranked`) proves what `upgradeToPq` does to the pending queues at consensus-specs `pq-orbit-consolidations` d6491af02: `compute_pending_deposits` (fork.md:373–404) and the copies of the partial-withdrawal and consolidation queues (fork.md:567–569).
+The bytes of the deposit queue are not unchanged: each deposit keeps its place and every field but its key.
+A deposit whose key a validator of the Heze state holds takes, from the first such validator, `XMSS_DEPOSIT_PREFIX ++ key`, that validator's XMSS key after the upgrade; any other deposit is unchanged.
+With distinct owners, for a moved source the key after is its derived key.
+On the state right after the upgrade, under the stated lookup hypotheses, applying the rewritten deposit (`applyPendingDeposit`) reduces to a checked `increaseBalance` at the first holder's index: the source, not its target, in the moved case.
+That equality does not say that the operation succeeds.
+Every theorem assumes success (`ok`); the index of a deposit's validator comes from the lookup (`first`), and the queue position from a successful read (`queued`).
+The credit needs a unique lookup after the upgrade: the general theorem names it (`unique`), and the moved corollary derives it from `OwnersDistinct` and `¬ LegacyKeyCollision` of the Heze keys, the existing SHAKE256 premise.
+No theorem here proves that a deposit is processed in a later state, swept, or processed at any particular time.
+`upgradeToPq_pendingDeposit_topUp` already gives the credit when every key after the upgrade is distinct (`PubkeysDistinct`); the credit here needs only that no earlier validator holds the key.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `depositAfter` | none → new definition | `compute_pending_deposits` on one deposit, over the registry before and the registry after |
+| `upgradeToPq_pendingDeposits` | none → the pending deposits after are those of `pre` mapped through `depositAfter pre.validators post.validators`, in order | Proved from `computePendingDepositsWith_eq_scan`; the merge keeps the keys and the deposits |
+| `upgradeToPq_pendingDeposits_size` | none → the upgrade keeps the number of pending deposits | Corollary |
+| `upgradeToPq_pendingDeposit` | none → the deposit at position `k` keeps every field but the key; unmatched, it is unchanged; matched first at `i`, its key is that of `post` at `i`, which is `requestPubkey` of its XMSS key | Corollary |
+| `upgradeToPq_pendingDeposit_of_moved` | none → with `OwnersDistinct`, a deposit first matched by a selected source becomes `requestPubkey (computeLegacyXmssPubkey key)` | Proved: with distinct owners the source holds no self-registration, so it takes its derived key |
+| `upgradeToPq_pendingDeposit_credit` | none → with `unique` (no earlier validator of `post` holds the key of `i`), `applyPendingDeposit` on `post` equals the checked `increaseBalance` at `i` by the deposit's amount | Proved through `computeDepositPubkey_requestPubkey` |
+| `upgradeToPq_pendingDeposit_credit_of_moved` | none → with `OwnersDistinct` and `¬ LegacyKeyCollision`, the source and the target differ, the deposit names the source's derived key, and `applyPendingDeposit` on `post` equals the checked `increaseBalance` at the source by its amount | Proved: an earlier registered validator cannot hold a derived key, which `get_validator_pq_registrations` filters, and an earlier unregistered one with the same derived key would hold the deposit's BLS key first, or collide |
+| `upgradeToPq_pendingQueues` | none → the pending partial withdrawals and consolidations after are those of `pre`, in order | Proved: the merge writes neither queue |
+
+Checks at the pin are in the description of the pull request that adds the module, outside the tree, as CONTRIBUTING asks of examples.
+A scratch run of pyspec at d6491af02 (minimal) gives the expected values, and each check is a kernel `decide` against the executable pieces that the statements name: `depositAfter`, `computeLegacyXmssPubkey` with `requestPubkey`, and the lookup of `depositTargetPosition`.
+Each names a wrong reading that gives another value: the key left unchanged, the last BLS match taken in place of the first, an unknown BLS key converted, the credit sent to the target, the credit without a unique lookup, and a queue reordered or dropped.
+
+No finding.
+The rating compares destinations only: the deposit of a moved source names the source, not its target, as the note of fork.md:198–204 says.
+That matches a top-up of an exited validator in Heze, which names that validator; the target's balance is not read.
+The note also says the sweep withdraws the deposit; no theorem here proves processing, the sweep or its timing.
+Without distinct owners the lookup can fail: in a constructed state where the source also self-registers a key that an earlier validator registered too, pyspec at the pin credits that earlier validator.
+Heze keeps one registration per validator (heze/beacon-chain.md:86–88), and `Run.validatorPqOwnersDistinct` keeps distinct owners along a run from genesis, so only a SHAKE256 collision remains, which `LegacyKeyCollision` names.
 
 ## A pending consolidation crosses the upgrade unchanged (mass consolidation: Carry)
 
@@ -373,13 +437,14 @@ A pending source holds no registration (Queue's `QueueHolds`), so the merge neit
 When the pass reaches the entry, an unslashed source whose withdrawable epoch is at most the next epoch moves `min(balance, effective balance)`, both read in the state of the pass, from the source to the target.
 Every statement assumes success (`ok`) where it calls the upgrade or the mature step, and reads its validator by lookup (`found`).
 In `upgradeToPq_carry`, `holds` gives the lookup (`QueueHolds.exiting`), so `found` only names the record; in `upgradeToPq_source_of_unregistered` it is the index premise, since the upgrade never reads that validator. In the mature step `ok` gives the lookup, and `found` only names the record.
-The run-level lift of `QueueHolds` is still open, so `upgradeToPq_carry` takes `holds : QueueHolds pre` as a named premise.
+Carry takes `QueueHolds pre` for an arbitrary Heze state.
+For a reached state, `Run.queueHolds` supplies it from an initial queue invariant and a positive withdrawal delay.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
 | `balanceAt` | none → new definition | The balance at an index as a natural number, zero past the balances, at any fork; at Heze it is Bridge's `balanceOf` |
-| `upgradeToPq_pendingConsolidations` | none → after a successful upgrade, the queue of the PQ state is that of the Heze state, entry for entry | Proved: the merge, the upgrade of the merged state and its attesting sets write no pending consolidation |
+| `upgradeToPq_pendingConsolidations` | none → after a successful upgrade, the queue of the PQ state is that of the Heze state, entry for entry | `(upgradeToPq_pendingQueues ok).2`, from Deposits (EthLib PR 54) |
 | `upgradeToPq_source_of_unregistered` | none → premises `ok`, no registration owned by `x`, and `found`; `x` keeps its effective balance, slashed flag and balance, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` | Proved: both ends of a selected pair own a registration (Selection's `getConsolidationTargets_valid`), so Survivors' `unrelatedBalance` keeps the balance, the threshold pass writes only self-registered records, and Exit's `upgradeToPq_epochs_of_unregistered` gives the epoch |
 | `upgradeToPq_carry` | none → premises `ok`, `holds : QueueHolds pre`, `queued` and `found`; the queue stays, and each pending source keeps its record as above | From the two above and `QueueHolds.source_unregistered` |
 | `passPendingConsolidations_cons_of_mature` | none → premises `ok`, `found`, `unslashed` and `mature`; the head step lowers the source and raises the target by `m = min(balanceAt source, effective balance)`, changes no other balance or field, and the pass goes on with the rest | Proved by unfolding the step; the checked addition succeeded, so the credit does not wrap. Stated additively, so it holds when source and target are equal |
@@ -397,7 +462,7 @@ No finding: every statement holds at the pin as written.
 Against the accepted baseline, the source's carried effective balance is the Electra rule that every consolidation already follows: a source whose balance fell below its effective balance moves only its balance, and one above it leaves the excess to the sweep.
 The upgrade only shortens an unslashed source's wait to at most `F + delay`, the rule that every unregistered validator gets (Exit); it does not change the amount.
 The funds go where Electra sends them: the credit to `T`, and any balance above the effective balance stays on `X` for the sweep.
-`upgradeToPq_pendingConsolidations` copies the queue as Deposits' `upgradeToPq_pendingQueues` (EthLib PR 54) does, each with its own proof; whichever lands second derives its copy from the other's theorem.
+`upgradeToPq_pendingConsolidations` is the consolidation half of Deposits' `upgradeToPq_pendingQueues` (EthLib PR 54), which landed first, so Carry derives its copy from that theorem.
 
 ## The upgrade applies only finalized registrations
 

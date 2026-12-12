@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Bridge
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Deposits
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Queue
 import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
@@ -31,58 +32,12 @@ def balanceAt (s : BeaconState preset fork) (i : ValidatorIndex) : Nat :=
 
 /-! ## The upgrade -/
 
-/-- The merge writes no pending consolidation. -/
-private theorem mergeConsolidationRegistrations_pendingConsolidations
-    {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    merged.pendingConsolidations = pre.pendingConsolidations := by
-  obtain ⟨_, first, -, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
-  have moved := (applyUpgradeConsolidations_invariant
-    (fun b => b.pendingConsolidations = pre.pendingConsolidations)
-    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      obtain ⟨_, rfl⟩ := setBalance_ok zero
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-      exact held) rfl transfers).1
-  exact (upgradeRegistrationSteps_invariant
-    (fun b => b.pendingConsolidations = pre.pendingConsolidations)
-    (fun _ _ _ _ _ _ _ _ held _ _ set _ _ => by
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      exact held) moved steps).1
-
-/-- The upgrade of a merged Heze state writes no pending consolidation. -/
-private theorem upgradeToPqMerged_pendingConsolidations {config : Config}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqMerged config pre = .ok post) :
-    (post.pendingConsolidations (by decide)).data =
-      (pre.pendingConsolidations (by decide)).data := by
-  unfold upgradeToPqMerged at ok
-  obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
-  simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
-  split at ok
-  · cases ok
-  simp only [Except.ok.injEq] at ok
-  subst ok
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
-  rfl
-
 /-- A successful upgrade to PQ keeps the pending consolidation queue, entry for entry. -/
 theorem upgradeToPq_pendingConsolidations {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (post.pendingConsolidations (by decide)).data =
-      (pre.pendingConsolidations (by decide)).data := by
-  obtain ⟨merged, _, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
-  rw [upgradeToPqMerged_pendingConsolidations upgraded,
-    mergeConsolidationRegistrations_pendingConsolidations merge]
+      (pre.pendingConsolidations (by decide)).data :=
+  (upgradeToPq_pendingQueues ok).2
 
 /-- A validator without a registration is in no pair that the upgrade selects. -/
 private theorem not_mem_getConsolidationTargets {pre : BeaconState preset .hegota}
@@ -216,9 +171,11 @@ theorem upgradeToPq_source_of_unregistered {config : Config} {pre : BeaconState 
 
 /-- The Carry statement at the upgrade: the queue stays, and each pending source keeps its record.
 
-`holds` gives the queue facts of the Heze state.
+Carry takes `QueueHolds pre` for an arbitrary Heze state.
 
-Their lift to a whole run is still open, so `holds` stays a premise.
+For a reached state, `Run.queueHolds` supplies it from an initial queue invariant.
+
+That also needs a positive withdrawal delay.
 
 No cap applies to the source: its balance and effective balance are those of `pre`. -/
 theorem upgradeToPq_carry {config : Config} {pre : BeaconState preset .hegota}
