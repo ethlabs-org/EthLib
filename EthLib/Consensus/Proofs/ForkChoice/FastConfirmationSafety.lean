@@ -4,6 +4,8 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesA
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreExitEnvelope
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 
 /-!
@@ -268,18 +270,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
     --
     -- With the run it bounds the active stake of honest checkpoint states.
+    --
+    -- From PQ that stake also bounds each weight of the weak-head test.
     (stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_PQ.toNat â‰¤ 2 * 10 ^ 17)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- Assumptions on runs: each branch's core updates since the split, and its departures.
-    --
-    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    -- The ledger prices each branch's admissions and displacements at the pin's prices.
     (ledger : PinCoreLedgerLaw (fork := fork) config .bls g)
-    (exits : PinExitEnvelopeLaw (fork := fork) config .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
@@ -291,10 +290,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     (included : TargetIncluded (e := e) limit)
     -- An assumption on the run: held honest states advance through the epochs up to the horizon.
     (heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
-    -- An assumption on the run: each caller's window of an epoch reads.
-    --
-    -- That window also covers the active validators of the epoch.
-    (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- An assumption on the run: each honest store reads the voters of its justified state.
     --
     -- It also reads their total.
@@ -359,7 +354,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
       initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre roots absent
       bounded enough terminal unslashed
       (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow ledger
-      exits balance with (pinned | slashedCore) | collision
+      (pinExitEnvelopeLaw_of_run genesis caps ringWindow.seedRoom exitWindow
+        (by exact UInt64.lt_iff_toNat_lt.mp long)) balance with (pinned | slashedCore) | collision
   rotate_left
   Â· exact .inr (.inl slashedCore)
   Â· exact .inr (.inr collision)
@@ -368,10 +364,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     .of_run_of_pq anchored initial genesis pre pq caps stakeFits
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
   rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
-      (fun _ => room) (fun _ => weights) (fun _ => supply) (fun _ => ringWindow)
+      (fun _ => room) (fun _ => weights) (fun _ => .of_stakeCeiling pq ceiling)
+      (fun _ => ringWindow)
       (fun _ => heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre
         genesis anchored initial anchorSlot bounded room absent)
-      callerWindows (fun _ => voterTotals)
+      -- From PQ each caller's window of an epoch reads, by its block of the epoch.
+      (e.callerEpochWindowsRead_of_run pq ringWindow fit (by omega) slots pre genesis anchored
+        anchorSlot initial absent bounded room)
+      (fun _ => voterTotals)
       (fun _ parentRoot parent n callerHead _ =>
         heldAdvance.nearWindowCounts forkWindow bounded caller parentRoot parent n callerHead)
       admitted half long maxAligned votes fits prompt windows
@@ -465,16 +465,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : Config.mainnet.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- Assumptions on runs: each branch's core updates since the split, and its departures.
-    --
-    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    -- The ledger prices each branch's admissions and displacements at the pin's prices.
     (ledger : PinCoreLedgerLaw (fork := fork) Config.mainnet .bls g)
-    (exits : PinExitEnvelopeLaw (fork := fork) Config.mainnet .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
@@ -486,10 +481,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     (included : TargetIncluded (e := e) limit)
     -- An assumption on the run: held honest states advance through the epochs up to the horizon.
     (heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
-    -- An assumption on the run: each caller's window of an epoch reads.
-    --
-    -- That window also covers the active validators of the epoch.
-    (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- An assumption on the run: each honest store reads the voters of its justified state.
     --
     -- It also reads their total.
@@ -538,9 +529,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
-    checkpointStakeFits_mainnet supply
-    scoreFits enough terminal ledger exits balance byzantine included heldAdvance callerWindows
-    voterTotals
+    checkpointStakeFits_mainnet
+    scoreFits enough terminal ledger balance byzantine included heldAdvance voterTotals
     reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end
@@ -617,16 +607,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    -- An assumption on the run: honest justified states bound each weak-head weight.
-    (supply : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) limit)
     (scoreFits : Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- Assumptions on runs: each branch's core updates since the split, and its departures.
-    --
-    -- They are leaves L8(i) and L8(iii) of the proof plan, and no theorem derives them yet.
+    -- The ledger prices each branch's admissions and displacements at the pin's prices.
     (ledger : PinCoreLedgerLaw (fork := fork) Config.minimal .bls g)
-    (exits : PinExitEnvelopeLaw (fork := fork) Config.minimal .bls g)
     -- An assumption on the run: the pin's sets keep their stake from the split to each branch.
     --
     -- No theorem derives it from PQ.
@@ -638,10 +623,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     (included : TargetIncluded (e := e) limit)
     -- An assumption on the run: held honest states advance through the epochs up to the horizon.
     (heldAdvance : HeldHeadAdvanceInputs (e := e) start step budget epochs lastEpoch horizon limit)
-    -- An assumption on the run: each caller's window of an epoch reads.
-    --
-    -- That window also covers the active validators of the epoch.
-    (callerWindows : CallerEpochWindowsRead (e := e) limit)
     -- An assumption on the run: each honest store reads the voters of its justified state.
     --
     -- It also reads their total.
@@ -690,9 +671,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     windows fit minLookahead exitWindow ring long parameters half maxAligned increment band delay
     withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
-    checkpointStakeFits_minimal supply
-    scoreFits enough terminal ledger exits balance byzantine included heldAdvance callerWindows
-    voterTotals
+    checkpointStakeFits_minimal
+    scoreFits enough terminal ledger balance byzantine included heldAdvance voterTotals
     reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 end

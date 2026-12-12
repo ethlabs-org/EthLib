@@ -336,6 +336,11 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   -- REJECT unless the target epoch is the epoch of the slot.
   (rejectUnless (data.target.epoch == computeEpochAtSlot preset data.slot)
     "attestation epoch does not match target epoch").andThenM fun _ => do
+  -- IGNORE unless the target epoch is the upgrade epoch or later (spec 476f6dc50).
+  --
+  -- It comes before the head state is read, so a pre-upgrade head state is not read for it.
+  (ignoreUnless (config.PQ_FORK_EPOCH ≤ data.target.epoch)
+    "attestation epoch is before the PQ upgrade").andThenM fun _ => do
   -- The committees of the target epoch, from the head state processed to it.
   let head ← gossipHeadState config store
   -- IGNORE when the head state does not hold the attesting set of the target epoch: the clock

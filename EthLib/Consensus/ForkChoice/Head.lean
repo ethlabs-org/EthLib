@@ -95,9 +95,7 @@ def getForkChoiceIndices (state : BeaconState preset fork) (pq : .pq ≤ fork) :
 
 A committee weighs the total balance of the unslashed active validators, over the epoch's slots.
 
-From PQ, `calculate_committee_fraction` at [b9cc5af44] uses the unslashed current core.
-
-[b9cc5af44]: https://github.com/ethlabs-org/consensus-specs/blob/b9cc5af44/specs/_features/pq/fork-choice.md#modified-calculate_committee_fraction
+From PQ, `calculate_committee_fraction` at b9cc5af44 uses the unslashed current core.
 -/
 def calculateCommitteeFraction (state : BeaconState preset fork) (committeePercent : UInt64) :
     Except ForkChoiceError Gwei := do
@@ -197,7 +195,7 @@ def storeTargetCheckpointState (checks : SignatureChecks) (target : Checkpoint) 
   let state ← store.computeCheckpointState config checks target
   return { store with checkpointStates := store.checkpointStates.insert target state }
 
-/-- The state that phase0 `get_checkpoint_state` at spec [f7dcb5cba] reads for a checkpoint.
+/-- The state that phase0 `get_checkpoint_state` at spec f7dcb5cba reads for a checkpoint.
 
 From PQ a checkpoint from before the upgrade is read at the upgrade epoch.
 
@@ -214,8 +212,6 @@ Two reads of the same key, from the same block state, with the same checks, give
 The slots it processes run with the real verifiers, as `getPulledUpHeadState` does.
 
 Epoch processing checks one signature: a new BLS key's deposit in `apply_pending_deposit`.
-
-[f7dcb5cba]: https://github.com/ethlabs-org/consensus-specs/blob/f7dcb5cbaa6ceaa4bd306b9b7a73e9f1e05b18ef/specs/_features/pq/fork-choice.md#modified-get_checkpoint_state
 -/
 def getCheckpointState (checkpoint : Checkpoint) :
     Except ForkChoiceError (BeaconState preset fork) := do

@@ -280,10 +280,9 @@ def lookaheadState (config : Config) (checks : SignatureChecks) (state : BeaconS
 
 /-- From PQ: whether the leanXMSS signature of a vote of the payload committee verifies.
 
-It verifies over the vote's data under `DOMAIN_PTC_ATTESTER` at the epoch of its slot, under
-the XMSS key of the validator, as PQ `on_payload_attestation_message` at spec [71f90794f] checks.
+It verifies over the vote's data under `DOMAIN_PTC_ATTESTER` at the epoch of its slot.
 
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/fork-choice.md#modified-on_payload_attestation_message
+It uses the validator's XMSS key, as PQ `on_payload_attestation_message` at spec 71f90794f does.
 -/
 def isValidPtcMessageXmssSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (pq : .pq ≤ fork) (message : PayloadAttestationMessage fork) :
@@ -509,7 +508,7 @@ def validateOnAttesterSlashing (checks : SignatureChecks)
     throw (.notSlashable slashing.attestation1.data slashing.attestation2.data)
   -- Both attestations are valid in the state of the justified checkpoint.
   --
-  -- phase0 `on_attester_slashing` at spec f7dcb5cba reads it through `get_checkpoint_state`.
+  -- The phase0 attester slashing handler at spec f7dcb5cba reads it through the checkpoint state.
   let state ← store.getCheckpointState config store.justifiedCheckpoint
   unless ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
       .transition do
