@@ -337,10 +337,12 @@ All statements are new, so none changes an old one.
 
 `MassConsolidation/Queue.lean` (namespace `MassConsolidation.Ranked`) proves how the pending consolidation queue and the stored registrations constrain each other from Heze until PQ, at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:610–690 and 725–792).
 `QueueHolds` holds three facts: each validator holds at most one registration, each pending source has started to exit, and `QueueExcluded`: a pending source holds no registration, and each registration of a pending target is a self-registration.
-The induction starts from empty registrations and a queue whose sources are exiting, as the upgrade to Heze leaves them, and runs over EL consolidation and withdrawal requests, PQ registration requests and whole parent payloads, in any order (`RequestSteps`).
+The induction starts from empty registrations and a queue whose sources are exiting, and runs over EL consolidation and withdrawal requests, PQ registration requests and whole parent payloads, in any order (`RequestSteps`).
 The EL request reads the registrations through its target guard, and the PQ request reads the queue through its pending-target guard and the exit epochs through its exit check; the steps are characterized on the stored entries (`enqueue`, Admission's `step`).
 Every theorem assumes successful calls (`ok`), and reads indices through the checks the steps already make (`SourceChecked`, `ConsolidationAccepted`, `SwitchAccepted`).
-A queued source exits at an epoch below `FAR_FUTURE_EPOCH` only when `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` is positive, so the theorems over EL requests take `delay : 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as `Run.pendingConsolidation_invariant` does; both presets meet it.
+Only the exclusion of pending sources needs the exiting premise; the self-registration fact of pending targets holds without it.
+The upgrade to Heze copies the Gloas queue, so it leaves exiting sources when every pending source of Gloas is exiting.
+A positive `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` guarantees that an EL request queues a source with an exit below `FAR_FUTURE_EPOCH`, so the theorems over EL requests take `delay : 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as `Run.pendingConsolidation_invariant` does; both presets meet it.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
@@ -359,7 +361,7 @@ All statements are new, so none changes an old one.
 | `consolidationRequest_switch_kept`, `processConsolidationRequest_eq_switch` | none → the switch exception: a request with one key keeps the entries and the queue, and a checked switch runs whatever the registrations hold | Proved |
 | `registered_of_live_source` | none → a pending source that has not started to exit can register itself, which breaks `QueueExcluded`, so the exiting premise on the starting queue cannot go | Proved; a scratch run of pyspec at the pin gives `[(0, 0, 0)]` with `[(0, 1)]` pending |
 
-No finding. On a run from genesis both premises hold: Heze starts with no registrations, and every pending source has an exit (`Run.pendingConsolidation_invariant`).
+No finding. On a run from genesis, at both presets, both premises hold: Heze starts with no registrations, and it copies a Gloas queue whose every source has an exit (`Run.pendingConsolidation_invariant`, with the positive delay).
 `QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
 The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
 

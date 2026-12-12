@@ -18,7 +18,7 @@ From empty registrations, EL and PQ requests keep a pending source unregistered.
 
 They also keep each entry of a pending target a self-registration.
 
-Both need every source of the starting queue to be exiting.
+Only the first needs every source of the starting queue to be exiting.
 -/
 
 @[expose] public section
@@ -36,6 +36,10 @@ def QueueExcluded (entries : Array ValidatorPQRegistration)
     (r.validatorIndex = p.targetIndex → r.targetIndex = p.targetIndex)
 
 /-- The entries and the queue after an EL consolidation request from `source` into `target`.
+
+It projects the request onto the stored entries and the queue.
+
+It holds for a request that passed the other checks of the EL step.
 
 A request with one validator only switches its credentials, and reads and writes neither.
 
@@ -547,7 +551,11 @@ EL first: the pair joins the queue, and the PQ request of the pending target is 
 
 EL last: the PQ entry is stored, and the EL request into its now registered target is refused.
 
-So the two orders end in different states, and both keep the exclusions. -/
+So the two orders end in different states.
+
+Both keep the exclusions only under the premises of the two preservation lemmas.
+
+They are `queueExcluded_enqueue` and `queueExcluded_step`. -/
 theorem enqueue_orders {source target other : ValidatorIndex} (apart : source ≠ target)
     (away : target ≠ other)
     (free : entries.any (fun r => r.validatorIndex == target && r.targetIndex != target) = false)
