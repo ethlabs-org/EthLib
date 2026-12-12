@@ -145,6 +145,19 @@ Pyspec cases are minimal, at `d6491af02`. "Arbitrary state" marks a case that a 
 Two private lemmas of `PinDriftBound/ExitCharges`, `processUpgrades_credentials` and `slot_compounding_kept`, now end before PQ, as their only public reader `step_flip_not_slot` already does: the threshold pass makes a registered `0x01` validator `0x02`, also on a run from genesis.
 The private `MergeBound` of `DirectSafety/FundingSlot` allows an effective balance at most its old value, which the cap gives; `fundedStake` keeps its bound.
 
+### Transition readers keep their cap bounds
+
+`CapStepR.upgradeToPq` holds unchanged at the pin because it bounds effective balance by `capBoundAt`.
+For compounding credentials at PQ, this is the larger of the validator's own cap and the Electra maximum.
+An unregistered validator can keep its 2,048 ETH effective balance while its credentials give it a 64 ETH cap.
+The bound is 2,048 ETH, and the stale-cap excess is 1,984 ETH.
+The pinned `stored_cap_below_effective_balance` case checks the later update to 64 ETH when hysteresis triggers.
+
+`effectiveFall_le` holds unchanged because it charges the whole effective balance for a PQ voter above its cap at `R`.
+The 2,048 ETH charge covers a 1,984 ETH clamp without an own-cap premise.
+The unregistered validator illustrates the cap arithmetic; the fall theorem applies only to active voters.
+This is a proof obligation: neither bound changes a balance, a withdrawal destination or a payout time.
+
 ### The readiness premise counts attesting candidates
 
 `PqUpgradeReady` asks, for each epoch the upgrade draws for (`F` and `F + 1`, since `MIN_SEED_LOOKAHEAD = 1` on both presets), a registered, unslashed validator active as the upgrade leaves it: a non-empty `get_attesting_candidates` there (pq beacon-chain.md :1396–1404).
