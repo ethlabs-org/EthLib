@@ -447,6 +447,18 @@ With WithdrawalCursor and CursorBlock, this frame gives the uniqueness of withdr
 The across-fork slot theorems assume a successful call (`ok`, `computed`) and a start at Gloas or later (`gloas`), and return the witness `target` that the state they reach is from Gloas.
 The same-fork frame lemmas need no Gloas witness.
 The result starts at Gloas; it does not cover the upgrade into Gloas.
+
+## A pending consolidation crosses the upgrade unchanged (mass consolidation: Carry)
+
+`MassConsolidation/Carry.lean` (namespace `MassConsolidation.Ranked`) follows a pending consolidation `X → T` from the Heze state through `upgrade_to_pq` to the pass of `process_pending_consolidations` at PQ, at consensus-specs `pq-orbit-consolidations` d6491af02 (fork.md:206–233 and 518–609, electra/beacon-chain.md:1231–1252, which PQ inherits).
+The upgrade copies `pending_consolidations` (fork.md:569).
+A pending source holds no registration (Queue's `QueueHolds`), so the merge neither moves it nor writes it, and `compute_validators` changes only its keys and epochs (fork.md:297–334): its balance, effective balance and slashed flag stay those of the Heze state, and no cap of the threshold pass applies to it.
+When the pass reaches the entry, an unslashed source whose withdrawable epoch is at most the next epoch moves `min(balance, effective balance)`, both read in the state of the pass, from the source to the target.
+Every statement assumes success (`ok`) where it calls the upgrade or the mature step, and reads its validator by lookup (`found`).
+In `upgradeToPq_carry`, `holds` gives the lookup (`QueueHolds.exiting`), so `found` only names the record; in `upgradeToPq_source_of_unregistered` it is the index premise, since the upgrade never reads that validator. In the mature step `ok` gives the lookup, and `found` only names the record.
+Carry takes `QueueHolds pre` for an arbitrary Heze state.
+For a reached state, `Run.queueHolds` supplies it from an initial queue invariant and a positive withdrawal delay.
+The run-level corollary of Carry follows from `Run.queueHolds` with those two premises; it is left to a follow-up.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
@@ -472,6 +484,27 @@ No finding. The exact debits of builders and validators are outside this leaf.
 | `advanceSlotsAcross_cursorAt`, `processSlotsAcross_cursorAt` | none → so do runs of slots and the advance to a later slot | Proved by induction on the count of slots |
 
 No finding: the spec writes the cursor only in `process_withdrawals`.
+
+| `balanceAt` | none → new definition | The balance at an index as a natural number, zero past the balances, at any fork; at Heze it is Bridge's `balanceOf` |
+| `upgradeToPq_pendingConsolidations` | none → after a successful upgrade, the queue of the PQ state is that of the Heze state, entry for entry | `(upgradeToPq_pendingQueues ok).2`, from Deposits (EthLib PR 54) |
+| `upgradeToPq_source_of_unregistered` | none → premises `ok`, no registration owned by `x`, and `found`; `x` keeps its effective balance, slashed flag and balance, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` | Proved: both ends of a selected pair own a registration (Selection's `getConsolidationTargets_valid`), so Survivors' `unrelatedBalance` keeps the balance, the threshold pass writes only self-registered records, and Exit's `upgradeToPq_epochs_of_unregistered` gives the epoch |
+| `upgradeToPq_carry` | none → premises `ok`, `holds : QueueHolds pre`, `queued` and `found`; the queue stays, and each pending source keeps its record as above | From the two above and `QueueHolds.source_unregistered` |
+| `passPendingConsolidations_cons_of_mature` | none → premises `ok`, `found`, `unslashed` and `mature`; the head step lowers the source and raises the target by `m = min(balanceAt source, effective balance)`, changes no other balance or field, and the pass goes on with the rest | Proved by unfolding the step; the checked addition succeeded, so the credit does not wrap. Stated additively, so it holds when source and target are equal |
+| `passPendingConsolidations_cons_of_slashed`, `passPendingConsolidations_cons_of_lt` | none → a slashed source at the head is read and dropped with no balance change; an unslashed source that cannot withdraw by the next epoch stops the pass with the state unchanged | Proved as equations, with no `ok` premise |
+
+Fail-without checks on the minimal preset are in the description of the pull request, outside the tree, as CONTRIBUTING asks of examples.
+Their expected values come from pyspec at d6491af02 (`upgrade_to_pq`, then `process_pending_consolidations`) on a state with a pending `0 → 1` whose source is unregistered, has `0x01` credentials and exits at `F = 4`.
+With balance 33 ETH and effective 32 ETH the target gains 32 ETH; with balance 31.9 ETH it gains 31.9 ETH; a slashed source gains it nothing; a source withdrawable at 9 stops the pass.
+Crediting the balance alone gives 33 ETH, crediting the effective balance alone 32 ETH, recapping the source at the upgrade to its balance in whole increments 31 ETH, and crediting a slashed or immature source 31.9 ETH.
+Testing maturity with `≥` in place of `>` credits nothing in the first two cases, where the withdrawable epoch 5 equals the next epoch; debiting the source's whole balance leaves it 0 ETH in the first case, where pyspec leaves 1 ETH.
+No case reaches the cap `F + delay` of the withdrawable epoch, which lies beyond every epoch used; Exit's `upgradeToPq_epochs_of_unregistered` covers that branch.
+The executable `upgradeToPq` and `processPendingConsolidations` give the pyspec values on all four states.
+
+No finding: every statement holds at the pin as written.
+Against the accepted baseline, the source's carried effective balance is the Electra rule that every consolidation already follows: a source whose balance fell below its effective balance moves only its balance, and one above it leaves the excess to the sweep.
+The upgrade only shortens an unslashed source's wait to at most `F + delay`, the rule that every unregistered validator gets (Exit); it does not change the amount.
+The funds go where Electra sends them: the credit to `T`, and any balance above the effective balance stays on `X` for the sweep.
+`upgradeToPq_pendingConsolidations` is the consolidation half of Deposits' `upgradeToPq_pendingQueues` (EthLib PR 54), which landed first, so Carry derives its copy from that theorem.
 
 ## The upgrade applies only finalized registrations
 
