@@ -34,6 +34,8 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "Slots keep the withdrawal cursor" lists them.
 - In Lean, `MassConsolidation` gains the WithdrawalCursor leaf: from Capella, a successful `process_withdrawals` moves `next_withdrawal_index` by the number of withdrawals in its batch (`withdrawalBatch`), and by zero after a parent without a payload; the indices of a batch rise strictly, and come before those that a later state expects once its index is at or past the one the step leaves.
   All its statements are new; `PQ-FORK.md` "The next withdrawal index advances by the batch" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the QueueOrigin leaf, in the new directory `MassConsolidationRuns/` for run-level facts: on a run before PQ from a state whose queue is empty from Electra, every pending source is exiting. This discharges the exiting premise for a run that crosses into Heze (`sourcesExiting_of_run`), and `queueHolds_upgradeToHeze_of_run` covers an upgrade applied to the Gloas state a run ends at.
+  All its statements are new; `PQ-FORK.md` "Every pending source of a run before PQ is exiting" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
