@@ -297,6 +297,15 @@ theorem processUpgrades_slot {forked after : ForkedBeaconState preset}
   processUpgrades_induction (property := fun state => state.state.slot = forked.state.slot)
     (fun same stepOk => (upgradeFrame_upgradeNext stepOk).slot.trans same) rfl computed
 
+/-- The upgrades due at a slot keep the number of validators. -/
+theorem processUpgrades_validators_size {forked after : ForkedBeaconState preset}
+    (computed : processUpgrades config checks forked = .ok after) :
+    after.state.validators.data.size = forked.state.validators.data.size :=
+  processUpgrades_induction
+    (property := fun upgraded =>
+      upgraded.state.validators.data.size = forked.state.validators.data.size)
+    (fun same stepOk => (upgradeNext_validators_size_eq stepOk).trans same) rfl computed
+
 /-- The upgrades due at a slot keep the invariant and the finalized checkpoint. -/
 theorem processUpgrades_invariant {forked after : ForkedBeaconState preset}
     (holds : Invariant forked.state)

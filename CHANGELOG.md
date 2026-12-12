@@ -9,6 +9,21 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, along a chain at every fork, the number of validators grows by bounded amounts, and from Gloas the anchor's registry room follows from a room at the Phase 0 genesis state ([#6192](https://github.com/ethereum/EthLib/pull/6192), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `validators_le_of_chainSteps` (new, `Consensus/Proofs/Transition/ValidatorRoom.lean`) bounds that growth by `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch and `MAX_DEPOSITS` for each slot after the first state's latest block.
+  `processUpgrades_validators_size` (new, `Consensus/Proofs/Transition/ForkBoundary.lean`) shows that the upgrades due at a slot keep the number of validators; it replaces a private copy in `Consensus/Proofs/DirectSafety/IntervalBounds.lean`.
+  `le_of_chainSteps_of_headerCharge` (new, `Consensus/Proofs/Transition/RootLinks.lean`) bounds a measure along a chain whose steps each charge for the rise of the slot of the latest block header.
+  A step may also raise the measure by the rise of an allowance, and the bound adds that rise from the first state to the last.
+  `validators_le_of_chainSteps` and the proof of `registries_le_of_chainSteps` read it.
+  `headerSlot_of_advanceSlotAcross` moves from `Consensus/Proofs/PlausibleLivenessSteps.lean` to `Consensus/Proofs/Transition/RootLinks.lean`, and `headerSlot_of_applySignedBlock` (now public, same file) takes any validation flag.
+  `GenesisRegistryRoom` (new definition, `Consensus/Proofs/ForkChoice/BlockRuns.lean`) states that the validators of a state fit in `VALIDATOR_REGISTRY_LIMIT` with `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch up to a horizon and `MAX_DEPOSITS` for each slot through the horizon's epoch.
+  `anchorRegistryRoom_of_run` (new, same file) derives the anchor's registry room from that room of the first state of a run to the anchor, for an anchor whose epoch is at most the horizon.
+  `genesisRegistryRoom_mainnet_iff` and `genesisRegistryRoom_mainnet` (new, same file) state that room on mainnet: a registry of at most `2^20` validators leaves room for every horizon up to 2082406399 epochs.
+  `Execution.finalized_ancestor_of_heads_or_apriori_of_genesisRoom` and `Execution.observedRestart_covers_or_apriori_of_genesisRoom` (new, `Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean`) take, from Gloas, that room of the Phase 0 genesis state through the horizon in place of the anchor's room.
+  `Execution.anchor_epoch_le_horizon` (new, same file) bounds the anchor's epoch by the horizon for them, from an honest store at an event by the time limit.
+  `Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom` (new, `Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) takes that room, from Gloas, through the epoch after the horizon, and that the anchor's epoch is at most the epoch after the horizon.
+  No existing statement changes.
+
 - In Lean, the errors of SELFDESTRUCT come in a fixed order, for every gas meter ([#6188](https://github.com/ethereum/EthLib/pull/6188)).
   `Execution/Proofs/Evm/Instructions/SelfDestruct.lean`: `selfdestructStep_eq_error_of_isStatic` (new) gives the error of a static frame from Glamsterdam, before any pop, and `selfdestructStep_eq_error_of_stack_eq_nil` (new) the stack underflow of an empty stack after that check.
   `selfdestructStep_eq_error_of_gasLeft_lt` (new) shows that from Glamsterdam a frame with less gas left than the price for a beneficiary with an account runs out of gas before the read of the beneficiary.
@@ -80,6 +95,19 @@ Not yet released.
   Only the condition that parents sit below their children is restricted to blocks of the fork choice store.
   Ancestor closure, which includes agreement on blocks, and the known roots still relate the two stores.
   The proofs of `OptimisticStore.onInvalidatedPayload_ok` and `OptimisticStore.payloadChain_exists` now read private steps that they share with it.
+
+- In Lean, `OptimisticStore.onInvalidatedPayload_removeDescendants_of_closed` (new, `Consensus/Proofs/ForkChoice/OptimisticSync.lean`) shows, before Gloas, that an invalid payload drops an optimistic root exactly when the fork choice store drops its block, when the fork choice store is ancestor closed in the optimistic store and knows that root ([#6198](https://github.com/ethereum/EthLib/pull/6198), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It takes both removals as successful, from the same root given as the first invalid block.
+  It does not require equal block maps, so it applies after earlier removals.
+  The proof of `OptimisticStore.onInvalidatedPayload_removeDescendants` now reads it, and that theorem moves below it in the file.
+  `OptimisticStore.AncestorClosed.removeDescendants` (new, same file) shows, at every fork, that both removals keep the fork choice store ancestor closed in the optimistic store, when each known parent of the fork choice store sits below its child.
+  `OptimisticStore.AncestorClosed.onInvalidatedPayload_removeDescendants` (new, same file) shows that, before Gloas, both removals keep the fork choice store ancestor closed in the optimistic store, keep each of its known parents below its child, and keep it knowing each optimistic root, when these hold before.
+  `OptimisticStore.contains_of_removeDescendants` (new, same file) proves the third of these, before Gloas.
+  By induction, these theorems relate each invalidation of a run before Gloas as the first one is related, when no other step comes between them and the fork choice removal of each invalidation succeeds; `OptimisticStore.AncestorClosed.onInvalidatedPayload_ok` gives the success of each optimistic removal.
+  At the start of the run, the fork choice store must be ancestor closed in the optimistic store, know each optimistic root and have each known parent below its child.
+  No theorem states that induction over the run.
+  `Store.blocks_of_removeDescendants`, `Store.parent_of_removeDescendants` and `Store.ParentsBelow.removeDescendants` (new, `Consensus/Proofs/ForkChoice/Optimistic.lean`) state, at every fork, that each block that stays after a removal of descendants was a block of the store, unchanged, that the removal keeps the known parent of each such block when each known parent sits below its child, and that it keeps each known parent below its child.
+  The proofs of `Store.parent_of_removeDescendants` and `Store.parent_of_removeFullDescendants` read one private step over removed roots that are closed under descent.
 
 - In Lean, the balance of previous-epoch participants is at most the active balance plus the stake of those that exit now ([#6180](https://github.com/ethereum/EthLib/pull/6180)).
   `getTotalBalance_le_active_add_exiting` (new, `Consensus/Proofs/Transition/FfgJustification.lean`) states it, for a registry within the limit of the preset.
@@ -4071,6 +4099,35 @@ Not yet released.
   `flagIndex_lt_eight` (new, same file) gives that premise for the index of a flag that has a weight.
   `getUnslashedParticipatingIndices_eq_nil_of_le` (new, `Consensus/Proofs/Participation.lean`) shows that a call that succeeds at a flag index of 8 or more returns no validator, and that no validator is then active in the epoch.
   Migration: pass `small`, for example `by decide` for a constant flag index, or `flagIndex_lt_eight flag` for a flag of `Fin PARTICIPATION_FLAG_WEIGHTS.length`.
+
+- From Glamsterdam, the `gasCost` of the opcode trace of the debug methods and of the lines of EIP-3155 counts no state gas of EIP-8037 ([#6196](https://github.com/ethereum/EthLib/pull/6196)).
+  The schema of the opcode logger asks for the execution gas that the step charged.
+  State gas that a step paid from the gas left, when the reservoir lacked it, counted in that step's cost.
+  So with an empty reservoir, a cold SSTORE that sets a new slot reported 110020, where its execution gas is 12100.
+  A SELFDESTRUCT that gives a cold beneficiary a new account reported 200600 in the same case, where it is 17000.
+  A CALL that starts a message with value for a new account counted the state gas of that account in the same way.
+  So did a CREATE or CREATE2 that starts its initcode.
+  A write that clears a slot new in the transaction refills that state gas into the gas left.
+  When at least 100 of the refill went to the gas left, it reported 0, where its execution gas is 100.
+  `stepCost` (`Execution/Rpc/Trace.lean`) now reads `GasMeter.gasHeld`, the gas left with the state gas paid from it, which a charge of state gas and a refill keep.
+  With the meter of the forks before Glamsterdam, the gas held is the gas left, so their traces do not change.
+  The `gas` of each entry is still the gas left, so from Glamsterdam it can fall by more than the cost of the step before it, or rise.
+  Migration: update Glamsterdam trace expectations, and do not derive `gasCost` from consecutive `gas` values.
+  In Lean, `stepCost_next`, `gasHeld_sstoreStep`, `stepCost_sstore`, `stepCost_sstore_fill`, `stepCost_sstore_refill`, `gasHeld_selfdestructStep` and `stepCost_selfdestruct` (new, `Execution/Proofs/Rpc/TraceGas.lean`) give the cost of a step that completes and is no call or creation, and the costs of SSTORE and SELFDESTRUCT.
+
+- The Keymanager API refuses a JSON value that is no object where its schema asks for an object with optional fields ([#6197](https://github.com/ethereum/EthLib/pull/6197)).
+  `optionalField` (`Consensus/KeymanagerApi/Types.lean`) read an array, `null`, a number, a string or a Boolean as an object with none of its fields.
+  So `POST /eth/v1/validator/{pubkey}/builder_config` with such a body answered HTTP 202, since every field of the configuration is optional.
+  It then replaced the stored configuration of the key with the empty one, which resolves as the configuration of the client.
+  It now answers HTTP 400 with `the request does not read`, and keeps the stored configuration.
+  `optionalField` now fails with `.field path`, at the path of the document, on a value that is no object.
+  In Python, `keymanager_json` of `FeeRecipient` or `GasLimit` on a value that is no object fails with `.field ""`, where it failed with `.field ".ethaddress"` or `.field ".gas_limit"`.
+  Their optional `pubkey` comes before the required field.
+  The readers whose first field is required fail as before.
+  Migration: send an object when setting a builder configuration, `{}` for the defaults, and expect `.field ""` for a FeeRecipient or GasLimit that is no object.
+  In Lean, `optionalField_mkObj` and `optionalField_nonObject` (new, `Consensus/Proofs/KeymanagerApi/Types.lean`) give the field of an object built from pairs and the refusal.
+  `readBuilderConfigSetting_nonObject` and `builderConfigCalls_post_nonObject` (new, `Consensus/Proofs/KeymanagerApi/BuilderConfig.lean`) give the refusal of a set whose body is no object, and the state that it keeps.
+  The proofs that unfolded `optionalField` on an object built from pairs now rewrite with `optionalField_mkObj`; their statements do not change.
 
 - In Lean, `registries_le_of_chainSteps` and `registriesFit_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) take a chain of forked states whose first state is from Gloas on, also one across the upgrade to Heze ([#6178](https://github.com/ethereum/EthLib/pull/6178), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The Gloas bound of the first state is the explicit argument `early`.

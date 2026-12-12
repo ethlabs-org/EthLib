@@ -16,6 +16,7 @@ import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
 import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
+import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadBlock
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.SlashedExit
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
@@ -106,86 +107,6 @@ private theorem active_stake_le_window {g x y : ForkedBeaconState preset}
   intro a b pre step before added addedOk
   exact funding_step_of_run (shared.append pre) genesis step gloas before delay added addedOk
 
-private theorem registry_deposit_bound {fork : Fork} {s t : BeaconState preset fork}
-    {before : fork < .hegota} {deposit : Deposit}
-    (ok : processDeposit config checks before s deposit = .ok t) :
-    t.validators.data.size ≤ s.validators.data.size + 1 := by
-  obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok ok
-  rcases applyDeposit_cases applied with rfl | ⟨_, _, _, rfl | ⟨-, added⟩, -, rfl⟩ | ⟨_, applied⟩
-  · exact Nat.le_succ _
-  · exact Nat.le_succ _
-  · rw [show _ = _ from addValidatorToRegistry_validators_eq_push added]
-    simp
-  · exact (applyPendingDeposit_validators_size_le_and_mem applied).1
-
-private theorem registry_fold_size {fork : Fork} {α : Type}
-    {action : BeaconState preset fork → α → Except TransitionError (BeaconState preset fork)}
-    (keeps : ∀ s a t, action s a = .ok t → t.validators.data.size = s.validators.data.size)
-    {items : List α} {s t : BeaconState preset fork}
-    (ok : items.foldlM action s = .ok t) : t.validators.data.size = s.validators.data.size :=
-  foldlM_ok_rel (fun a b : BeaconState preset fork =>
-      b.validators.data.size = a.validators.data.size)
-    (fun _ => rfl) (fun one two => two.trans one) keeps ok
-
-/-- The operations of a block add at most its deposits to the registry.
-
-From Gloas the block holds no deposit, and the operations keep the registry. -/
-private theorem registry_operations_bound {fork : Fork} {s t : BeaconState preset fork}
-    {body : BeaconBlockBody preset fork} {parentSlot : Slot}
-    (ok : processOperations config checks s body parentSlot = .ok t) :
-    t.validators.data.size ≤ s.validators.data.size + preset.MAX_DEPOSITS.toNat := by
-  by_cases gloas : Fork.glamsterdam ≤ fork
-  · simp only [processOperations, gloas, ↓reduceDIte] at ok
-    have same := (sameSizes_processOperationsGloas ok).1
-    omega
-  have early : fork < .glamsterdam := Nat.lt_of_not_le gloas
-  have notGloas : ¬ Fork.glamsterdam ≤ fork := gloas
-  simp only [processOperations, notGloas, ↓reduceDIte,
-    bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at ok
-  obtain ⟨_, _, _, _, a, proposers, b, attesters, c, attestations, d, deposits,
-    e, exits, f, changes, requests⟩ := ok
-  have sa := registry_fold_size (fun _ _ _ h => (sameSizes_processProposerSlashing h).1) proposers
-  have sb := registry_fold_size (fun _ _ _ h => (sameSizes_processAttesterSlashing h).1) attesters
-  have sc := registry_fold_size (fun _ _ _ h => (sameSizes_processAttestation h).1) attestations
-  have sd := foldlM_validators_size_le (fun _ _ _ h => registry_deposit_bound h) deposits
-  have se := registry_fold_size (fun _ _ _ h => (sameSizes_processVoluntaryExit h).1) exits
-  have sf : f.validators.data.size = e.validators.data.size :=
-    processBlsToExecutionChanges_step_of
-      (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
-      (fun one two => two.trans one) (fun h => (sameSizes_processBlsToExecutionChange h).1) changes
-  have st : t.validators.data.size = f.validators.data.size := by
-    split at requests
-    · exact (sameSizes_processExecutionRequests requests).1
-    · cases requests; rfl
-  have cap := (body.deposits (Nat.lt_trans early (by decide))).size_le early
-  simp only [Array.length_toList] at sd
-  omega
-
-/-- A block adds at most its deposits to the registry.
-
-The steps before the operations and the sync aggregate keep the size of the registry. -/
-private theorem registry_block_bound {fork : Fork} {s t : BeaconState preset fork}
-    {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
-    (ok : processBlock config checks engine s block = .ok t) :
-    t.validators.data.size ≤ s.validators.data.size + preset.MAX_DEPOSITS.toNat := by
-  obtain ⟨run, rfl⟩ := processBlock_ok ok
-  have head := (OperationsInput.of_run run.input).validators_size_eq
-  have tail : run.result.validators.data.size = run.operated.validators.data.size :=
-    run.syncedStep_of (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
-      fun _ synced => by
-        obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-        rfl
-  have bound := registry_operations_bound run.operatedOk
-  rw [head] at bound
-  omega
-
-private theorem registry_upgrades_size {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) :
-    t.state.validators.data.size = s.state.validators.data.size :=
-  processUpgrades_induction
-    (property := fun t => t.state.validators.data.size = s.state.validators.data.size)
-    (fun prior ok => (upgradeNext_validators_size_eq ok).trans prior) rfl ok
-
 private theorem registry_slot_bound {s t : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks s = .ok t) :
     t.state.slot.toNat = s.state.slot.toNat + 1 ∧
@@ -194,7 +115,7 @@ private theorem registry_slot_bound {s t : ForkedBeaconState preset}
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
   simp only [advanceSlotAcross, bind_ok_iff] at ok
   obtain ⟨advanced, slot, upgrades⟩ := ok
-  have size := registry_upgrades_size upgrades
+  have size := processUpgrades_validators_size upgrades
   have slotEq := processUpgrades_slot upgrades
   have nextSlot := advanceSlot_slot slot
   have growth := advanceSlot_validators_size_le slot
@@ -265,7 +186,8 @@ private theorem registry_run_bound {x y : ForkedBeaconState preset}
         done ▸ run.processedOk
       have slot := (frame_processBlock processed).slot
       have header := registry_block_header processed
-      have growth := registry_block_bound processed
+      have growth := Nat.le_trans (processBlock_validators_size_le processed)
+        (Nat.add_le_add_left (blockDepositCount_le signed.message.body) _)
       -- A successful block consumes the allowance and forbids another block at this slot.
       have used : ¬ after.latestBlockHeader.slot < after.slot := by
         rw [header.1, slot]

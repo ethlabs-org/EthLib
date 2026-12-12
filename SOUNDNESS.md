@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1467 | 70 |
-| altair | 1485 | 71 |
-| bellatrix | 1494 | 71 |
-| shapella | 1504 | 71 |
-| dencun | 1518 | 71 |
-| pectra | 1543 | 71 |
-| fusaka | 1550 | 71 |
-| glamsterdam | 1668 | 76 |
-| hegota | 1658 | 75 |
+| phase0 | 1468 | 70 |
+| altair | 1486 | 71 |
+| bellatrix | 1495 | 71 |
+| shapella | 1505 | 71 |
+| dencun | 1519 | 71 |
+| pectra | 1544 | 71 |
+| fusaka | 1551 | 71 |
+| glamsterdam | 1669 | 76 |
+| hegota | 1659 | 75 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -5872,10 +5872,11 @@ It writes the BLS checks and the anchor epoch `anchor.justifiedCheckpoint.epoch`
 The invariant at earlier calls and the start facts of each call are derived, not assumed.
 The obligations of later calls are not read, so a caller may end the run at the call.
 
-Besides the shared run premises listed above, five premises of this endpoint lack a proof on some fork it covers.
+Besides the shared run premises listed above, five premises of this endpoint lack an unconditional proof on some fork it covers.
+The genesis-room corollary discharges `room` under the conditions below.
 No theorem derives `CallObligations`.
-From Gloas no theorem derives `room` or `supply`.
-From Gloas the registry has no limit in its type, so no premise or theorem bounds the anchor's registry, and `room` stays an assumption on the anchor.
+From Gloas no theorem derives `supply`.
+From Gloas the registry has no limit in its type, so the endpoint takes `room` as an assumption on the anchor.
 No rule caps the stake of a state, so `supply` stays an assumption on the run, as `CheckpointStakeCeiling` does; it also reads known equivocators that are not active, which that ceiling does not count.
 `weights` is a configuration fact, which `Config.headWeightsFit_mainnet` and `Config.headWeightsFit_minimal` prove.
 Before Altair the walk assumes `JustifiedPinned`.
@@ -5893,6 +5894,26 @@ Both facts read a positive least inclusion delay, as on mainnet and minimal, so 
 A genesis state built from deposits is within the bands of hysteresis (`Genesis.hysteresis`), so a call in the genesis epoch also has a boundary state.
 The reserve is loose before Altair: a Phase 0 block pays no proposer for its attestations, yet `proposerCredit` still counts the recent base rewards, and the block proposers of an epoch are likely among its includers.
 So it may overstate the drift before Altair; whether it fits the confirmation margin is open at every fork.
+
+From Gloas, a room at genesis and a bound on the anchor's epoch can replace `room`.
+`Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) takes instead, from Gloas, `GenesisRegistryRoom` of the genesis state through the epoch after the horizon.
+It also takes, from Gloas, `anchorInHorizon`, that the anchor's epoch is at most the epoch after the horizon.
+Its premises place no honest event at or before the limit, so it cannot derive that bound from the stores, as the a priori endpoints below do.
+`anchorRegistryRoom_of_run` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) carries the room along the run from genesis to the anchor.
+That genesis is the Phase 0 genesis state of deposits, the only genesis EthLib models, so the room covers a Gloas anchor reached by a run from it.
+A chain launched at a later fork, such as one with a Gloas genesis state, is not covered, nor is an anchor that no run from a Phase 0 genesis state reaches.
+Along a chain at every fork, the number of validators grows by at most `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch and `MAX_DEPOSITS` for each slot after the first state's latest block (`validators_le_of_chainSteps`, `Consensus/Proofs/Transition/ValidatorRoom.lean`).
+The bound counts validators, not pending deposits: from Gloas a payload's deposit requests have no limit in their type, so only the validators they create are counted.
+On mainnet the room of genesis reads `v + 528 H + 512 <= 2^40` for `v` validators at genesis and a horizon of `H` epochs (`genesisRegistryRoom_mainnet_iff`).
+A genesis registry of at most `2^20` validators leaves room for every horizon up to 2082406399 epochs, about 25,000 years at 12-second slots (`genesisRegistryRoom_mainnet`).
+For the call endpoint, whose room runs through the epoch after the horizon, that horizon is 2082406398 epochs.
+`Config.mainnet` sets the Gloas fork epoch to `FAR_FUTURE_EPOCH`, so these premises matter only under a configuration that schedules Gloas.
+`anchorRegistryRoom_of_run` works from any first state of a run, not only a deposited genesis.
+A caller with a run to the same anchor, at least one slot per epoch, the bound on the anchor's epoch and the matching room at the first state can supply `room` to any theorem that takes it.
+Some theorems that take `room` have no such run in their own statements, such as `registryWithinLimit_of_anchorRoom`, `Run.registryWithinLimit_of_room`, `Store.ForwardReachable.registriesWithinLimit_of_room`, `Execution.heldState_registry_small`, `Execution.honestRegistries_of_room` and `Execution.isAncestor_getHead_of_duty_epoch`.
+They can still take a `room` that a caller derives this way.
+`registryWithinLimit_of_anchorRoom` relates the state to the anchor by a size inequality and takes no run.
+It also requires the state's epoch bound and the anchor's room.
 
 `ConfirmedCalls.segmentMembers_cover` in `Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCalls.lean` covers a one-confirmed segment that the call need not store, as long as its base is recent.
 The segment is the blocks of the call's head chain above a base block `a`, up to a block `b`, and each passes the call's one-confirmation test with the call's balance source.
@@ -5984,7 +6005,7 @@ Neither theorem shows that the evidence is one third of slashable stake, and nei
 At every fork, `Execution.finalized_ancestor_of_heads_or_apriori` and `Execution.observedRestart_covers_or_apriori` in `Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean` end instead in a collision or `AnchorAprioriEvidence`.
 They add `CapOrder` and `MaxEffectiveBalancesAligned`.
 From Gloas they also take the anchor's registry room through the horizon (`AnchorRegistryRoom`) and `VALIDATOR_REGISTRY_LIMIT <= 2^40`, which mainnet and minimal meet.
-From Gloas the registry has no limit in its type, so no theorem derives the room; with it, each held state has at most `2^40` keys (`Execution.heldState_registry_small`), as the a priori bound with the churns of Gloas needs.
+From Gloas the registry has no limit in its type, so the room is an assumption on the anchor; with it, each held state has at most `2^40` keys (`Execution.heldState_registry_small`), as the a priori bound with the churns of Gloas needs.
 The first also adds two slots per epoch; the second states its `1 < SLOTS_PER_EPOCH` as `2 <= SLOTS_PER_EPOCH.toNat`.
 That form reads `U <= 3 * A + 2 * drift anchor (max horizon (anchorEpoch - 1))` at the anchor, with its limits stated below.
 The drift term stays explicit by decision on [#2059](https://github.com/ethereum/EthLib/issues/2059).
@@ -5993,6 +6014,9 @@ The mainnet partition of the weak subjectivity section finalizes conflicting che
 These theorems assume synchrony among the honest stores, so that example does not refute them; it shows that churn bounds alone do not give one third.
 With empty runs, `AnchorAprioriEvidence` itself has no accountable key, so its drift-free form fails whenever `U > 0`.
 The fact-form core has no evidence alternative and no fork-boundary hypothesis.
+
+From Gloas, `Execution.finalized_ancestor_of_heads_or_apriori_of_genesisRoom` and `Execution.observedRestart_covers_or_apriori_of_genesisRoom` (`Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean`) take instead `GenesisRegistryRoom` of the Phase 0 genesis state through the horizon, as the second form of the call endpoint does.
+They need no premise on the anchor's epoch: `Execution.anchor_epoch_le_horizon` (same file) bounds it by the horizon, from an honest store at an event by the time limit.
 
 `Consensus/Proofs/ForkChoice/FastConfirmation/AnchorApriori.lean` reads each of the four evidence alternatives through the a priori drift of the anchor, at every fork.
 `CrossStoreDirectSafetyEvidence.apriori`, `CrossStoreJustifiedEvidence.apriori`, `HistoricalDirectSafetyEvidence.apriori` and `HeldStateFinalityEvidence.apriori` each give `AnchorAprioriEvidence`.
@@ -6721,8 +6745,9 @@ Both stores must hold the same blocks and start from the same first invalid bloc
 An optimistic root then leaves the optimistic set exactly when `Store.removeDescendants` removes its block.
 It rests on `mem_chain_iff_isAncestor`, which holds at every fork.
 It states that a root is in the chain of another exactly when, by `isAncestor`, that other root descends from it.
-The premise of the same blocks holds only up to the first removal.
-The optimistic store keeps the blocks that the fork choice drops, so before Gloas no theorem covers a later invalid payload.
+The premise of the same blocks fails after the first removal that drops a block, since the optimistic store keeps the blocks that the fork choice drops.
+The optimistic store never drops blocks, and a first invalid block that the fork choice does not know leaves the blocks of the fork choice store as they were.
+`onInvalidatedPayload_removeDescendants_of_closed` takes, in its place, that the fork choice store is ancestor closed in the optimistic store and knows the root, so it applies after earlier removals too.
 It takes both removals as successful.
 `Reachable.removeDescendants_ok` shows that the removal in the fork choice succeeds on a reachable store with two conditions.
 Its anchor block sits at or before the slot of its state, and its parent root names no known block.
@@ -6808,7 +6833,20 @@ An anchor whose block names a zero bid meets the second only if its state names 
 `OptimisticStore.Interleaved.onInvalidatedPayload_removeFullDescendants` then gives the relation between the two removals of the next invalid payload, after any number of earlier steps.
 `Store.LinkedBids.onBlock` and `Store.StatesKeepBidHashes.onBlock` (`ForkChoice/Reachable.lean`) are the block steps that these proofs and `Reachable` share.
 The removal keeps the hashes of the bids (`Store.StatesKeepBidHashes.removeFullDescendants`) and keeps the store linked (`Store.Linked.removeFullDescendants`, `ForkChoice/Optimistic.lean`).
-No theorem covers a second invalidation before Gloas.
+Before Gloas, `AncestorClosed.onInvalidatedPayload_removeDescendants` shows that two successful removals keep three properties of the fork choice store: ancestor closure in the optimistic store, each known parent below its child, and knowing each optimistic root.
+`contains_of_removeDescendants` shows the third one.
+Before Gloas, for a root that is optimistic before the invalidation, the relation `onInvalidatedPayload_removeDescendants_of_closed` takes ancestor closure, tracking of that root and both successful removals from the same first root.
+The next invalidation takes the two successful removals again.
+Parents below their children is what keeps closure through the fork choice removal.
+From the three properties the optimistic removal succeeds for any root, at every fork (`AncestorClosed.onInvalidatedPayload_ok`).
+The fork choice removal has a separate sufficient condition, `Store.removeDescendants_ok`: parents below their children, and each block with an unknown parent at or below every known block.
+`AncestorClosed.onInvalidatedPayload_removeDescendants` does not establish that second condition.
+`AncestorClosed.removeDescendants` keeps the ancestor closure at every fork, though from Gloas the fork choice removes with `Store.removeFullDescendants` instead.
+Consider a run of invalidations before Gloas, with no other step between them, where the fork choice removal of each invalidation succeeds.
+At its start, the fork choice store must be ancestor closed in the optimistic store, know each optimistic root and have each known parent below its child.
+By induction on the run, `AncestorClosed.onInvalidatedPayload_ok` gives the success of each optimistic removal, and `AncestorClosed.onInvalidatedPayload_removeDescendants` and `onInvalidatedPayload_removeDescendants_of_closed` then relate each invalidation as the first one is related.
+No theorem states that induction over the run.
+No theorem before Gloas covers an import of a block or a payload between two invalidations.
 Each block checks the parent hash of its bid against the latest block hash of the state that it runs on, and `Reachable.statesKeepBidHashes` names that hash.
 `Reachable.linkedBids` takes a condition on the anchor state and one on the final store, which are the caller's.
 In place of the condition on the final store, `OptimisticStore.Interleaved` asks that its first store not know the parent root of the anchor, and that each import's root differ from it.
@@ -9204,6 +9242,12 @@ With no bound, the trace has one entry for each step of a frame with code, as a 
 That count includes the STOP past the end of the code, which the official fixtures record; a frame with no code has no step, so a plain transfer gives no entry.
 Before Glamsterdam, take two consecutive entries at one depth whose first opcode completes and is neither a call nor a creation.
 Between them the gas falls by exactly the cost of the first (`traceRun_gas`, `Proofs/Rpc/TraceGas.lean`).
+From Glamsterdam that equation can fail: state gas that spills into the gas left lowers the gas of the next entry, and a refill raises it, while the cost counts neither.
+The gas held is the gas left with the state gas paid from it, which a charge of state gas and a refill keep.
+A step that completes and is neither a call nor a creation costs what it takes from the gas held (`stepCost_next`).
+With the meter of Glamsterdam, an SSTORE that completes costs its price alone (`stepCost_sstore`).
+So a write that sets a new slot costs the access and 10000 (`stepCost_sstore_fill`), and a warm write that clears a slot new in the transaction costs 100 (`stepCost_sstore_refill`).
+A SELFDESTRUCT that completes costs its price alone too, without the state gas of a new account for its beneficiary (`stepCost_selfdestruct`).
 A transaction that the body of a block runs has a trace (`traceTransaction_ok`), and from Byzantium its receipt says it succeeded exactly when the trace says it did not fail (`traceTransaction_failed`).
 The trace of a block has one entry per transaction, and each entry is the trace of that transaction alone, after those before it (`traceBlock_eq_ok`).
 A block whose transactions run after the start of its body has a trace (`traceBlock_ok`).
@@ -9227,7 +9271,8 @@ A byte that is no opcode at the fork is named `opcode 0x<byte> not defined`, in 
 The source leaves these points open, and EthLib picks:
 - `failed` counts every exceptional halt, while the schema names a revert and a lack of gas.
 - From Glamsterdam, `gas` and `gasCost` count execution gas only, without the reservoir of EIP-8037.
-  State gas that spills into the gas left counts in `gasCost` when the step keeps it, and not when the step refills it, as a call that starts no message does.
+  `gas` is the gas left, which state gas that spills into it lowers and a refill raises.
+  `gasCost` counts no state gas, whether the reservoir pays it or it spills.
 - A `refund` whose total is below zero counts as 0.
 - `stack`, `memory` and `returnData` are those before the step; empty memory and empty return data are left out, as the fixtures do.
 - `storage` holds every slot of the current account that the trace has seen, with its value after the last step that read or wrote it.
@@ -11099,7 +11144,10 @@ Through the bindings, the data of a get meets these conditions, since the reader
 No theorem shows that yet, since the configuration of a client in the Lean model carries no such invariant.
 `builderConfigCalls_get_of_delete` shows that a delete answers HTTP 204 and that a get then answers what a key never set gets, the configuration of the client.
 A set is refused with HTTP 400 when two entries share their URL and their authentication data, omitted data compared as the default data of the URL, as the schema says.
+A set whose body is no object is refused with HTTP 400 too, and keeps the state (`readBuilderConfigSetting_nonObject`, `builderConfigCalls_post_nonObject`).
+The schema types the body as an object, though it requires no field, and the reader of an optional field refuses any other value (`optionalField_nonObject`, `Consensus/Proofs/KeymanagerApi/Types.lean`).
 The Python suite runs the examples of a get and of a set of the source, and the example of issue #3615.
+There, a set whose body is an array, `null`, a number, a string or a Boolean answers 400 and keeps the stored configuration.
 It also runs a key that sets its defaults and omits its builders, over a client whose cap is 7, and an entry whose own cap is 0 keeps 0.
 
 The resolved entry carries the terms of a bid of the Beacon API configuration, with the URL and the data that reach the builder.
