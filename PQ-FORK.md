@@ -374,7 +374,7 @@ A step outside the requests keeps the facts when it keeps the registry's lifecyc
 In a block, the parent payload runs the requests (Queue's `queueHolds_parentExecutionPayload`, which also covers the empty parent).
 The header, the execution part with its withdrawals, the RANDAO and the sync aggregate write neither the registrations nor the queue.
 The operations only cancel: a proposer or attester slashing and a voluntary exit cancel the entry of a validator that starts to exit, and a credential change or an attestation keeps every entry.
-In a slot, the epoch's ejections cancel in the same way, `process_slashings` writes balances, and the pass over the pending consolidations keeps the entries it did not read, so the queue only loses entries; the other stages write neither.
+In a slot, the epoch's ejections cancel in the same way, `process_slashings` writes balances, and the pass over the pending consolidations keeps the unprocessed suffix, including the entry it stops at, so the queue only loses entries; the other stages write neither.
 A slot from Heze that ends at PQ leaves the facts unclaimed; a run that ends at Heze crosses no upgrade, since PQ follows Heze.
 The upgrade corollary keeps Queue's premise on the Gloas queue as a named premise; it does not prove it.
 All statements are new, so none changes an old one.
