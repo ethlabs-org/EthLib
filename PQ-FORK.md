@@ -665,6 +665,20 @@ All statements are new, so none changes an old one.
 
 No finding.
 
+## Withdrawal indices never repeat along a run from Gloas
+
+`MassConsolidationRuns/CursorRun.lean` in `MassConsolidation.Ranked` follows `process_withdrawals` at `pq-orbit-consolidations` d6491af02 (gloas/beacon-chain.md:2102–2126).
+An empty parent can leave the last batch in the state, but the cursor stays put, so the run does not count that batch again.
+The result concerns one consensus history.
+It does not show that execution paid each withdrawal once or that two different indices cannot draw on the same authorization.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `freshBatch`, `processBlock_freshBatch` | none → read the closing record only if the cursor changed | The withdrawal step advances by the number applied. The rest of the block preserves the cursor. |
+| `Step.withdrawalIndices` | none → the batch starts at the opening index and advances it by its size | Slots and upgrades preserve the cursor. A signed block contains a successful block transition. |
+| `Run.withdrawals`, `Run.withdrawalIndices` | none → concatenate the fresh batches in order. Their indices fill the interval from the opening cursor to the closing cursor, exclusive. | Each batch starts where the preceding run ends. Arithmetic is in natural numbers. |
+| `Run.withdrawalIndices_nodup` | none → no repeated index in the run | Consecutive indices increase strictly. |
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).

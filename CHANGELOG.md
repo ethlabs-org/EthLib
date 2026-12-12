@@ -42,6 +42,9 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "A moved source takes no queued partial, and a sweep visit pays its own address" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the CursorBlock leaf: from Gloas, a successful block keeps `nextWithdrawalIndex` and `payloadExpectedWithdrawals` from the state before it to its headed state, and from its withdrawn state to the state after it; no statement describes the withdrawal step itself.
   All its statements are new; `PQ-FORK.md` "A block moves the withdrawal cursor only in its withdrawal step" lists them.
+- In Lean, `MassConsolidation.Ranked.Run.withdrawalIndices` proves that newly applied withdrawals have consecutive indices throughout a run from Gloas, including across Heze and PQ.
+  An empty parent contributes no withdrawals even if the state still records an earlier batch.
+  `Run.withdrawalIndices_nodup` rules out repeated indices. `PQ-FORK.md` "Withdrawal indices never repeat along a run from Gloas" lists all the new statements.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
