@@ -597,6 +597,16 @@ A producer from PQ (the rest of leaf L11) still needs these:
 - PQ forms of the next-epoch activity and registry reads (`activeKept_of_chainSteps_of_beforePq`, `Run.registryLifecycle`);
 - a core-entry step: from PQ the counting total at the next epoch is at most the call's total, plus `coreJoining`, plus the rises over core(E+1).
 
+**The core-entry step is proved** (leaf L11d, [pq-orbit-swarm#303](https://github.com/ethlabs-org/pq-orbit-swarm/issues/303); cross-family review pending).
+`Run.coreTotal_le_coreJoining_add_rises` (`Consensus/Proofs/CoreEntryStep.lean`) takes the call's state `pulled` and a counting state of the next epoch, both reached by runs from one state of the call's epoch, which genesis reaches.
+It gives `total ≤ pulledTotal + coreJoining pulled + ∑ v ∈ coreSetAt pulled pq (E + 1), (balanceAt state v - balanceAt pulled v)`.
+Both states read the next core that the shared state holds (`Run.sharedNextCore_eq`).
+With effective balances within the PQ cap and `ATTESTING_SET_LIMIT · MAX_EFFECTIVE_BALANCE_PQ < 2^64`, the call's state reads the next core's total, which `coreJoining` reads.
+`coreJoining` is the net change of the two core totals at the call's state, and the reserve charges it as it is.
+So the step reads no entry budget (`updateCore_budget`, `admitEntrants_budget`) and no carry over a window.
+`sum_nextCore_le_upcoming` bounds the rises of the next core by the rises of the positions active in the next epoch, the sum that `effectiveRise_le` bounds.
+The statements are new, and no earlier statement changes.
+
 The run builders in `QuorumDrift.lean` hold from PQ (leaf L11c) when the target's epoch is after the PQ fork epoch.
 An upgrade is due only at the epoch of the next fork, so a slot step into PQ ends at the first slot of `PQ_FORK_EPOCH`.
 Past that epoch no boundary step crosses into PQ, and `hysteresis_of_run_slot` needs no unraised caps.

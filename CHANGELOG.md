@@ -2304,6 +2304,11 @@ Not yet released.
   A Heze step after the block step and before the state root check, as its own function that can fail and returns the state with its historical roots written, breaks 141 proofs outside `Consensus/Proofs/Transition/StateTransition.lean`, against 152 before.
   Most of these proofs take the result to be the state after the block step, which the new step changes.
   No existing statement changes.
+- In Lean, `Run.coreTotal_le_coreJoining_add_rises` (`Consensus/Proofs/CoreEntryStep.lean`) proves the core-entry step of leaf L11 from PQ.
+  A counting state of the call's next epoch has a core total of at most the call's total, plus `coreJoining`, plus the effective-balance rises of the next core's members.
+  `coreTotal_le_coreJoining_add_rises` is the same bound for a counting state that reads the call's next set as its current set.
+  `sum_nextCore_le_upcoming` moves the rises to the positions active in the next epoch.
+  PQ-FORK "OPEN: `QuorumDriftWithin` has no producer from PQ" records the step; `QuorumDriftWithin` still has no producer from PQ.
 
 ### Documentation
 
