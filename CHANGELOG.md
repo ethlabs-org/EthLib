@@ -25,7 +25,8 @@ Not yet released.
 ### Proof additions
 
 - In Lean, `activeKept_of_chainSteps` (`Consensus/Proofs/Transition/ActiveKeptPq.lean`) reads next-epoch activity along a chain at every fork, across the upgrade to PQ too.
-  Each validator's activity up to the start's current epoch plus `MAX_SEED_LOOKAHEAD` is kept, or ended by an exit that falls to `PQ_FORK_EPOCH` at or before that epoch (`ActiveKeptTo`); no validator becomes active there.
+  Each validator's activity up to the start's current epoch plus `MAX_SEED_LOOKAHEAD` is kept, or ended by an exit at `PQ_FORK_EPOCH` (`ActiveKeptTo`).
+  No validator becomes active in those epochs.
   `upgradeToPq_epochs` shows that the upgrade keeps each activation epoch and keeps each exit epoch or sets it to the upgrade epoch at or before it.
   `Run.activeKeptTo_of_genesis` and `Run.registryLifecycle_of_genesis` take the Heze eligibility of the registered validators from `Run.registeredEligible`.
   `activeKept_of_chainSteps_of_fork_eq` and `Run.registryLifecycle_of_fork_eq` need no fork guard for a run inside one fork.

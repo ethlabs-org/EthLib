@@ -8,17 +8,7 @@ import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 /-!
 # Proofs: next-epoch activity and the registry, across and after the upgrade to PQ
 
-Each step of a chain keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`, except the
-upgrade to PQ.
-
-That upgrade keeps every activation epoch.
-
-It keeps each exit epoch, or lowers it to the PQ fork epoch.
-
-So across any run from genesis, a validator active in an epoch up to that bound stays active, unless
-its exit falls to the PQ fork epoch at or before that epoch.
-
-No validator becomes active in such an epoch.
+Along a run, activity up to its start's fixed epoch is kept, or ended by an exit at the PQ epoch.
 
 A run that does not cross the upgrade keeps activity and the registry exactly.
 -/
@@ -35,8 +25,9 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- Activity in each epoch up to `bound`, kept, or ended by an exit that fell to `fall`.
 
-A position that was active in such an epoch may become inactive only when `fall` is at or before
-that epoch and the validator at it later exits at `fall`. -/
+A position active in such an epoch may become inactive there only by an exit at `fall`.
+
+Then `fall` is at or before that epoch, and the validator at the position later exits at `fall`. -/
 def ActiveKeptTo {post : Base.Fork} (fall bound : Epoch) (state : BeaconState preset fork)
     (after : BeaconState preset post) : Prop :=
   ∀ epoch ≤ bound, ∀ position,
@@ -90,8 +81,7 @@ theorem ActiveKept.trans_activeKeptTo {middle post : Base.Fork} {fall bound : Ep
   rw [← one epoch le position]
   exact two epoch le position
 
-/-- Two steps up to a fall are one, when the second keeps each assigned exit or lowers it to the
-fall.
+/-- Two steps up to a fall are one, when the second keeps or lowers each assigned exit to the fall.
 
 A validator whose exit fell in the first step keeps that exit in the second. -/
 theorem ActiveKeptTo.trans {middle post : Base.Fork} {fall bound : Epoch}
@@ -204,10 +194,16 @@ theorem activeKeptTo_upgradeToPq {pre : BeaconState preset .hegota}
         rw [fell]
         simp only [early, UInt64.lt_of_lt_of_le early low, decide_true]
 
-/-! ## Chains across the upgrade -/
+/-! ## Chains across the upgrade
 
-/-- One step of a chain keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`, or ends
-it by an exit that falls to the PQ fork epoch.
+Each step keeps activity up to its fixed epoch, the current epoch plus `MAX_SEED_LOOKAHEAD`.
+
+The upgrade to PQ is the exception: it keeps every activation, but may lower an exit to its epoch.
+-/
+
+/-- One step of a chain keeps activity up to the fixed epoch of its start.
+
+Or it ends that activity by an exit that falls to the PQ fork epoch.
 
 Only the upgrade to PQ lowers an exit, and it is due at the PQ fork epoch. -/
 theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
@@ -261,11 +257,13 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
       exact Nat.div_le_div_right (Nat.le_succ _)
     exact (activeKept_advanceSlot slotOk).trans_activeKeptTo (rest.2.1.mono fixed)
 
-/-- A run of steps of a chain keeps activity up to the fixed epoch of its start, at every fork, or
-ends it by an exit that falls to the PQ fork epoch.
+/-- A run of steps of a chain keeps activity up to the fixed epoch of its start, at every fork.
 
-So no validator becomes active in an epoch up to that bound, and activity in an epoch before the PQ
-fork epoch is kept exactly. -/
+Or it ends that activity by an exit that falls to the PQ fork epoch.
+
+So no validator becomes active in an epoch up to that bound.
+
+Activity in an epoch before the PQ fork epoch is kept exactly. -/
 theorem activeKept_of_chainSteps {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
@@ -293,8 +291,9 @@ theorem activeKept_of_chainSteps_of_fork_eq {first last : ForkedBeaconState pres
   · exact activeKept_of_chainSteps_of_pq steps pq
   · exact activeKept_of_chainSteps_of_beforePq steps (same ▸ Nat.lt_of_not_le pq)
 
-/-- A run that starts where a run from genesis ends keeps activity up to the fixed epoch of its
-start, or ends it by an exit that falls to the PQ fork epoch.
+/-- A run from where a run from genesis ends keeps activity up to the fixed epoch of its start.
+
+Or it ends that activity by an exit that falls to the PQ fork epoch.
 
 `Run.registeredEligible` gives the eligibility of the registered validators at Heze. -/
 theorem Run.activeKeptTo_of_genesis {g first last : ForkedBeaconState preset}
@@ -315,11 +314,13 @@ theorem Run.registryLifecycle_of_fork_eq {first last : ForkedBeaconState preset}
   · exact run.registryLifecycle_of_pq pq
   · exact run.registryLifecycle (same ▸ Nat.lt_of_not_le pq)
 
-/-- A run that starts where a run from genesis ends keeps each assigned epoch, or lowers it to the
-PQ fork epoch from after it.
+/-- A run from where a run from genesis ends keeps each assigned epoch.
 
-It lowers one only when it crosses the upgrade to PQ: a run that ends before PQ, or starts at PQ,
-keeps each assigned epoch exactly. -/
+Or it lowers the epoch to the PQ fork epoch from after it.
+
+It lowers one only when it crosses the upgrade to PQ.
+
+A run that ends before PQ, or starts at PQ, keeps each assigned epoch exactly. -/
 theorem Run.registryLifecycle_of_genesis {g first last : ForkedBeaconState preset}
     (run : Run config checks first last) (shared : Run config checks g first)
     (genesis : Genesis config checks g) :
