@@ -929,12 +929,21 @@ The ledgers give `adm_B + 2·adm_A + 2·disp_B ≤ 5·(o + d·c) + 2·credits_A 
 The bridge turns the credits into `2·departed_A + 3·departed_B` at `pinPrice`, and the removals of `B` add `2·departed_B`.
 So `quorum_outside_lt_of_pin` closes with `pinCoreCharge` unchanged, `5·(o + d·c) + 7·(envelope + cohort)`.
 
-**The reserve formula is unchanged only on condition that L11 ([#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)) discharges `PinBalanceDriftWithin`, which now carries the bridge.**
-No churn-based bound on the bridge is known.
-The conditional separator below puts 15,872 ETH into the bridge on mainnet at `d = 4` when the counted branch admits the eight entrants (16,384 ETH at `pinPrice`, 512 ETH at update inputs).
-On the call's branch, weight 2, it puts 31,744 ETH.
-The worst case is limited only by the backlog of partial withdrawals that the split state inherits.
-If L11 cannot fit the bridge in `pinTerms … .total`, a measured allowance goes into `pinLedgerBridge` and the reserve, with a new ruling.
+**The reserve formula is unchanged, by the integrator's ruling on #270 (form 1, no allowance term), and the balance premise now carries more.**
+`PinBalanceDriftWithin` holds only when the existing budget `pinTerms … .total` also absorbs the net repricing of the admitted and displaced members between `S` and their updates.
+Within the window a large repricing comes only from the mature backlog of partial withdrawals that `S` inherits; the rest is other debits and rounding.
+No churn bound caps it, because a request made after `S` cannot mature by `d = 4` (route 2 below).
+On mainnet at `d = 4` the conditional separator below needs 15,872 ETH of bridge on the counted branch (16,384 ETH at `pinPrice`, 512 ETH at update inputs).
+On the call's branch, at weight 2, it needs 31,744 ETH.
+So on such a continuation the premise is false unless its budget covers this.
+That narrows what can discharge the open premise; it does not change the reserve.
+
+**Discharge route, for L11 ([#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)).**
+The producer of the balance premise must bound the bridge by a state read at `fin`.
+That read is the sum, over the relevant indices, of the pending partial-withdrawal amounts that fall due in the window, plus the other debits and rounding.
+It plays the role that the cohort charge, read at `P`, plays for departures.
+If the read cannot be folded into the existing budget, the fallback is an allowance term equal to it, in both the balance budget and the reserve, with its mainnet number.
+That needs a later ruling; `pinLedgerBridge` is the one place to subtract it.
 
 #### The conditional separator of the old law
 
