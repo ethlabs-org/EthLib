@@ -2107,10 +2107,18 @@ def get_validator_signature(
     obj: bytes,
     secret_key: bytes,
     config: dict[str, Any] | None = None,
+    leaf_index: int | None = None,
+    key_leaves: tuple[int, int] | None = None,
 ) -> bytes:
-    """The 96-byte signature of the SSZ bytes of the object of a duty, by a secret key."""
+    """The signature of the SSZ bytes of the object of a duty, by a secret key.
+
+    Before PQ it is the 96-byte BLS signature by a BLS secret key, with no leaf index.
+    From PQ it is the 1,894-byte leanXMSS signature by the key of a 32-byte seed at
+    ``leaf_index``. ``key_leaves`` is ``None`` for the specification's key over every
+    leaf, or the first and the last leaf of a pruned key.
+    """
     return _native.consensus_get_validator_signature(
-        name, fork, state, config, duty, obj, secret_key
+        name, fork, state, config, duty, obj, secret_key, leaf_index, key_leaves
     )
 
 

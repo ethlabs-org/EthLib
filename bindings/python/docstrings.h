@@ -792,7 +792,7 @@
   "From Gloas: the slots after the slot of a state that a validator proposes, as a list."
 
 #define DOC_consensus_get_validator_signature \
-  "The signature of the object of a duty, by a secret key of 32 big-endian bytes."
+  "The signature of the object of a duty."
 
 #define DOC_consensus_get_attestation_data \
   "The attestation data of an attester, from the head block and the state at its slot, as SSZ."
