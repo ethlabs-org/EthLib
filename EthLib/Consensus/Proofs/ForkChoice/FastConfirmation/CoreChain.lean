@@ -639,6 +639,8 @@ abbrev coreDepartedUnslashedSum (pq : .pq ≤ fork) (updates : List (BeaconState
 
 The run contains the slot step from `mid` that runs the epoch.
 
+Its next slot starts an epoch, so `epochIfLast` ran `processEpoch` on that step.
+
 `update` is the input of that slot's attesting-set update, and `next` its output. -/
 def Run.UpdateAt {config : Config} {checks : SignatureChecks}
     {first last : ForkedBeaconState preset} (run : Run config checks first last)
@@ -646,6 +648,7 @@ def Run.UpdateAt {config : Config} {checks : SignatureChecks}
   ∃ (slotRun : AdvanceSlotRun config checks mid) (next : BeaconState preset fork)
     (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, slotRun.result⟩),
     run.Contains (Step.slot computed) ∧
+    slotRun.next % preset.SLOTS_PER_EPOCH = 0 ∧
     processEpoch config checks slotRun.cached = .ok slotRun.epoched ∧
     EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesBefore .attestingSetUpdate) slotRun.cached update ∧
@@ -930,7 +933,7 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
               ledger.onRun i old
             exact ⟨mid, ⟨slotRun', next', computed', .earlier contains _, rest⟩, epochMid, reach⟩
           · rw [eq]
-            exact ⟨m, ⟨slotRun, next, computed, .last pre _, epochedOk, head, updated⟩,
+            exact ⟨m, ⟨slotRun, next, computed, .last pre _, lastSlot, epochedOk, head, updated⟩,
               updateEpoch.symm, ⟨pre⟩⟩
         · intro i h
           rcases index i h with ⟨old, eq⟩ | ⟨rfl, eq⟩
