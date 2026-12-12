@@ -39,8 +39,8 @@ Not yet released.
 
 ### Proof additions
 
-- `review/pq-ring-fcr-p-balance-fit/bridge_fit.py` computes `BridgeFits` (pq-orbit-swarm task 319's `pinCallAllowance = (2·pinDepth − 3) · quorumReserve`) on the five mainnet rows of PQ-FORK's reserve table, at depths 4 and 2 and at 80% and 90% participation, and `bridge_fit.md` is its output. No statement changes.
-  In each steady row the branches' epoch-end reserves fill the allowance, so the bridge and the cohort uplift have no room: the separator's 15,872 and 47,616 ETH are shortfalls in every row at depth 4, and the row of 8,192 ETH orbits is 6 ETH short as stated. PQ-FORK "`BridgeFits` has no room for the bridge in the steady mainnet rows" records this as a coverage gap until pq-orbit-swarm task 322 lands.
+- `review/pq-ring-fcr-p-balance-fit/bridge_fit.py` computes `BridgeFits` as EthLib PR 72 codes it (landed head 928210b00) on the five steady mainnet rows of PQ-FORK's reserve table, for every count of epoch ends at depths 4 and 2, and the vote margin at 80% and 90% under the coded and the ruled allowance; `bridge_fit.md` is its output. No statement changes.
+  At the maximum count the branches' end reserves fill the allowance, so the bridge and the uplift have no room; with the conditional separator's bridge and its epoch-end falls (at least 49,152 ETH per branch) `BridgeFits` fails at both depths. These are maximum-count figures, not runs; PQ-FORK "`BridgeFits` leaves the bridge no room at the maximum count in the steady mainnet rows" gives the rows, the conditions and the non-confirming rows.
 
 - In Lean, `Execution.checkpointVoterTotalsRead` (`Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalTransport.lean`) proves `CheckpointVoterTotalsRead` from the run, the ring window and the stake ceiling: from PQ each honest justified state reads its fork-choice voters, the current core, and their total.
   `Store.Reachable.voterTotalRead_of_checkpointState` gives the same read for any checkpoint state of a reachable store whose active stake is below `2^64`.
