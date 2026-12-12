@@ -1,25 +1,43 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-reftests` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
 
 ## The cases
 
-`general/pq/xmss/verify/` pins the reserved leaves of `xmss_verify`.
-A leaf below `XMSS_RESERVED_LEAVES` = 2^15 = 32,768 signs only the messages of system contracts, so no signature at such a leaf is accepted.
+`minimal/pq/sanity/blocks/pyspec_tests/` holds three slashing-limit cases, first generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495` and now generated at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, the signature lists pin.
+The family `pq-slashing-blocks` runs their signed blocks through the full state transition, with signatures accepted as their `bls_setting: 2` requires.
+`attester_slashings_of_one_validator_at_count_limit` carries 32 slashings and 64 signatures and checks the exact post-state.
+`invalid_attester_slashing_signatures_over_limit` carries 32 slashings and 66 signatures, below the total limit of 128, and must fail with the 66-over-64 operations error.
+`invalid_attester_slashing_signatures_one_over_limit` carries 65 signatures and must fail with `tooManyOperations 65 64`.
+The block gossip checks require `too many signatures` for 65 and 66 signatures, and a different outcome or reason for 64.
+The tests come from `test/pq/sanity/test_blocks.py`, generated with the reference-test command below and those three case names.
+For the one-over case, apply only that test file's diff from `60cdd0746c5dbd74445d844ad7cb7a36bfa29e7e` to `f66bfa8c9` before running it.
+At `f66bfa8c9` the XMSS signatures of an attestation are a list, so the root of a block body that holds attester slashings changes.
+The bodies keep their bytes; each block's `state_root` changes, and so does the post-state of `attester_slashings_of_one_validator_at_count_limit`, through its latest block header.
+The same command at the parent `585ec6e07`, where the signatures are one byte list, writes the bytes first generated at `55b1cd6c3`.
 
-- `verify_leaf_32256` and `verify_leaf_32767` hold valid signatures at reserved leaves, and the output is `false`.
-- `verify_leaf_32768` holds a valid signature at the first leaf that is not reserved, and the output is `true`.
-- `verify_leaf_32768_wrong_message` holds the same signature over another message, and the output is `false`, so at that leaf the signature still decides.
+The same family builds slashing-topic inputs in Lean with index-list lengths 32 + 32, 33 + 32 and 1 + 64.
+It calls `validateAttesterSlashing` and compares the reason `too many attester slashing signatures`: absent at 64, present at 65.
+These inputs follow the sum bound in `p2p-interface.md` at `55b1cd6c3` and the at-limit and one-over test in `test/pq/unittests/test_attester_slashing_gossip.py` at `60cdd0746`.
+The last input checks an uneven split of the same sum; neither list alone exceeds 64.
+Signatures retain the template bytes because these tests check only the budget reason, before structure and signature checks, and do not claim acceptance.
+The other cases retain their generation pins and bytes: this port changes no state layout or rule that they exercise.
+
+`general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
+The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
+
+- `verify_leaf_32256`, `verify_leaf_32767` and `verify_leaf_32768` hold valid signatures at those leaves, and the output is `true`.
+- `verify_leaf_32768_wrong_message` holds the same signature as `verify_leaf_32768` over another message, and the output is `false`, so the signature still decides.
 
 Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `signature` in hex.
 It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
-`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `update_core`.
+`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `compute_core_indices_and_update_churn`, which stores the core in core rank order.
 The entry budget gains the effective balance of the core validators that left.
 The cost of filling a freed core seat comes out of that budget.
 During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
@@ -38,7 +56,7 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Over the three calls the builder is paid exactly its balance.
 
-`minimal/pq/fork/merge_consolidation_registrations/` pins `merge_consolidation_registrations`, the consolidation merge that `upgrade_to_pq` runs first (spec `3d396fa7aa211340a13948141768e13859c0d17e`, `fork.md` :79–212).
+`minimal/pq/fork/merge_consolidation_registrations/` pins `merge_consolidation_registrations`, the consolidation merge that `upgrade_to_pq` runs after it removes the unfinalized registrations (spec `3d396fa7aa211340a13948141768e13859c0d17e`, `fork.md` :79–212).
 The case `merge_retargets_pending_operations` holds the Heze `BeaconState` of the minimal preset before and after the merge, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Its Heze state has compounding credentials at one address, and these registrations:
 
@@ -47,22 +65,58 @@ Its Heze state has compounding credentials at one address, and these registratio
 - validators 5 and 6 share a public key, and validator 7 names it, so 7 merges into 6, the last validator with the key;
 - the pending consolidations into 1, 2 and 3 and the pending partial withdrawals of 1, 7 and 3 move to 4, 1 and 3, and to 4, 6 and 3.
 
+`minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, unchanged since `fcf6be6872e91266d3b3d73228f8ffb652668c17`, `validator.md` :412–431).
+Seven cases are the calls that the five unit tests of `test/pq/unittests/test_block_attestations.py` make, and four are the calls of scenarios that EthLib wrote.
+Each case is named after its test and the number of the call.
+Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz_snappy`, the single attestations, one encoding after the other, in `single_attestations.ssz_snappy`, the attester slashings of the block in `attester_slashings.ssz_snappy`, and the returned attestations in `attestations.ssz_snappy`.
+A case where `compute_block_attestations` raises holds no attestations, and its `data.yaml` has the line `raises: true`.
+Its `data.yaml` gives `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and `MAX_ATTESTATIONS_PQ` as the call read them, whether the test lowered them, and whether leanXMSS signatures were checked.
+
+- `leave_room_for_attester_slashing_0`: 1,024 includable single attestations and one attester slashing of one shared index, at the preset's limits. The slashing takes 2 of the 128 signatures, and the attestations hold the other 126.
+- `from_single_attestations_0`: single attestations out of order, from two committees, with a repeat; one attestation per data, in the order each data was first seen.
+- `stop_at_limits_0`, `_1` and `_2`: the signature limit at 3 and the attestation limit at 1, then both at 2, then no single attestation.
+- `skip_attester_outside_committee_0`: a single attestation whose attester is not in its committee, and one whose committee index is out of range, take no room.
+- `skip_signature_of_other_key_0`: a single attestation whose leanXMSS signature does not verify takes no room. This case alone checks signatures.
+- `slashing_of_three_indices_0`: 1,024 includable single attestations and one attester slashing of three shared indices. The slashing takes 6 signatures, one for each index of each of its attestations, and the attestations hold the other 122.
+- `slashings_at_the_limit_0`: one attester slashing of 64 shared indices takes all 128 signatures, so no attestation is returned.
+- `slashings_over_the_limit_0`: one attester slashing of 65 and 64 indices carries 129 signatures, one more than the limit, and `compute_block_attestations` raises on the subtraction.
+- `slashings_at_the_slashing_limit_0`: two attester slashings of 16 shared indices each carry 64 signatures, `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` on minimal. The attestations hold the other 64, and the block passes the state transition.
+
+`slashings_at_the_limit_0` and `slashings_over_the_limit_0` carry more than `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, so no block can hold their slashings; they pin only the collector's subtraction.
+
+The four unit tests that run without signature checks, and the four scenarios, give their single attestations placeholder signatures, so their cases run with checks that accept every signature.
+A case with lowered limits runs at the minimal preset with those two values in place of its own.
+
 `minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the signed object in `signed_<kind>.ssz`, both in plain SSZ, and the verdict of the check as `output` in `data.yaml`.
 
 - `execution_payload_envelope` pins `verify_execution_payload_envelope_signature`.
   A self-build is signed with the XMSS key of the proposer of the latest block, and `builder` with the XMSS key of builder 0.
-  The cases signed at reserved leaf 32,767 or with the key of another validator give `false`.
-  The envelope cases use spec `5e16bff5669d2a7f5118782ff291d9a867cdb801`, whose request container reserves position 8.
+  The cases signed at leaf 32,767 (`self_build_high_leaf`) give `true`, and the case signed with the key of another validator gives `false`.
 
 - `payload_attestation_message` pins the leanXMSS check of a PTC message in `on_payload_attestation_message`.
   The message of validator 0 is signed over its data under `DOMAIN_PTC_ATTESTER`, with the XMSS key of the validator.
-  The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
+  The case signed at leaf 32,767 (`high_leaf`) gives `true`, and the case signed with the key of validator 1 gives `false`.
 
 - `proposer_preferences` pins the leanXMSS check of the `proposer_preferences` gossip topic.
   The preferences of validator 0 are signed under `DOMAIN_PROPOSER_PREFERENCES` at the fork version of the proposal epoch, with the XMSS key of the validator.
-  The cases signed at the reserved leaf 0, or with the key of validator 1, give `false`.
+  The case signed at leaf 32,767 (`high_leaf`) gives `true`, and the case signed with the key of validator 1 gives `false`.
   The fork version comes from the schedule of the tests, which puts every fork at epoch 0.
+
+`minimal/pq/ssz_static/<container>/signature_list/` pins the roots of attestations whose signature is a list of XMSS signatures, from `pq-orbit` `f66bfa8c918d4c07161b2ca9a254647a3e400092`.
+That commit makes `XMSSSignatures` a `ProgressiveList[XMSSSignature]` in place of a `ByteList`.
+The bytes stay the signatures concatenated, and the roots change.
+Each case holds the value in plain SSZ as `serialized.ssz` and its root in `roots.yaml`, as the `ssz_static` format of consensus-specs does.
+The case agrees when the bytes decode to a value with that root and encode again to the same bytes.
+
+- `Attestation/signature_list/one_committee_signed` and `IndexedAttestation/signature_list/one_committee_signed`: an attestation of one committee at slot 1, signed by its four members with the test keys, and its indexed form.
+- `AttesterSlashing/signature_list/double_vote_signed`: a double vote, with both indexed attestations signed.
+
+The test that writes them also asserts that the bytes are the signatures concatenated, that each indexed attestation is valid, and that the root of the signatures differs from the root of the same bytes as the `ByteList` that `585ec6e07` declares.
+They come from `test_pq_signature_list_vectors.py`, with the generator command below run at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, adding `-k signature_list`.
+Apart from the three slashing-limit block cases, no case here changes at that commit.
+The generator's cases, the block attestation cases among them, and the 28 reference cases that run there have the same bytes at `f66bfa8c9` and at its parent `585ec6e07`, since none of their states holds the root of an attestation.
+The fork cases come from `895561cf3`, which already has the list.
 
 `minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
@@ -74,16 +128,23 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
 - `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
 - `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
-- `fork`: `fork/fork_restarts_exit_queue_carries_consolidation_queue` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the consolidation queue that the upgrade carries.
+- `fork`: `fork/fork_carries_exit_and_consolidation_queues` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the exit and consolidation queues that the upgrade carries.
 - `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
 - `operations`: the builder entry cases pin matching and conflicting bindings, name reuse and fresh keys, including the all-zero key.
+- `operations`: the twelve `builder_preregistration_request` cases pin `process_builder_preregistration_request`: a stored binding and its expiry, a full list and its last place, a key already preregistered, the refused keys of a builder, of a builder deposit and of an exiting builder, a returning builder, and three keys that only builders are checked against: a validator's key, a key preregistered for a validator, and a new key while the validator list is full.
 - `epoch_processing`: `attesting_set_update/exiting_candidate_does_not_enter_core` leaves a free seat empty when the candidate exits.
 - `epoch_processing`: `rewards_and_penalties/orbit_flag_deltas_scaled_inactivity_not` distinguishes the scaled flag deltas from the unscaled inactivity penalty.
 - `epoch_processing`: `orbit_inactivity_penalty_not_scaled_in_leak` checks that an orbit member pays its inactivity penalty without the 8/3 flag penalty multiplier.
 - `fork`: `fork_unregistered_exited_validator_keeps_exit` and `fork_orbits_drawn_per_epoch` pin the preserved exit and separate orbit draws.
 - `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
 - `epoch_processing`: `tie_rotates_by_seed_within_budget` and `tie_without_budget_keeps_core` pin entry at equal balance.
+- `epoch_processing`: `attesting_set_update/larger_candidate_replaces_smallest_core_validator` pins the ranked cut: a 40 ETH candidate takes the seat of the last-ranked validator of a full core.
+- `epoch_processing`: `attesting_set_update/no_core_entry_during_inactivity_leak` keeps the previous core, in its order, during a leak.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
+- `fork`: `fork_drops_unfinalized_registrations` keeps a registration written at the finalized slot and drops one written a slot later, whose validator takes its derived key and exits.
+- `fork`: `fork_unfinalized_consolidation_not_merged` merges neither a consolidation entry written after the finalized slot nor a finalized entry whose target's registration is not finalized.
+- `fork`: `fork_branches_agreeing_on_finality_share_keys` upgrades one branch of two that split after the finalized checkpoint; the test asserts that both give each index the same key or the derived key.
+- `fork`: `fork_merge_above_cap`, `fork_deposit_to_merged_validator`, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped` pin the consolidation merge after the filter, with entries written at slot 0 of a state finalized at epoch 0, so the filter keeps them.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
@@ -101,28 +162,40 @@ The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balan
 The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 The merge case is written by `test_merge_retargets_pending_operations` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
+The block attestation cases are written by `generator/pq_vectors/test_pq_block_attestation_vectors.py`.
+It runs the five unit tests of the specification unchanged and records each call they make to `compute_block_attestations`, so the expected attestations are those that the specification's own tests assert on.
+Its four scenarios, `test_block_attestations_slashing_of_three_indices`, `test_block_attestations_slashings_at_the_limit`, `test_block_attestations_slashings_over_the_limit` and `test_block_attestations_slashings_at_the_slashing_limit`, run on the state of the specification's test of slashings, and each asserts the claim listed above.
+Every expected result is what the executable specification returned or raised.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`
-- Generation commit: `0067c1d0b230c8ff7331807c8918615a0167fd30`
+- Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315` by default; a suite that names another pin below uses that pin.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Unchanged fixtures keep their original source pins.
-The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`.
-The deposit reference tests use `06c2a06766dfbeb8e28bc5bbcb201c2906a32e56`.
-The rank reference tests use `a8b0e5ed63eca81e03eada2e77130bee3a79f6e1`.
-The wire layout fixtures use `a8195ff421d1863dfcca8119d5cde6001b366ace`.
-The two `fork_next_epoch_keeps_core` cases and the payload attestation and proposer preferences pre-states use the generation commit above.
-The three reward reference cases use `6a1619b433320f25002455f1b5e4faad15f01ecb`.
-The stored cap reference case uses `30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8`.
-The inactivity leak case is the unmodified reference output at `a04235c400846a5032011160afabd641892332a3`.
+Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases and the twelve `builder_preregistration_request` cases.
+This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
+At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
+For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
+The spec test's `outside_core` does the same at that pin.
+At that pin two reference cases have new names: `fork_carries_exit_and_consolidation_queues` replaces `fork_restarts_exit_queue_carries_consolidation_queue`, and `new_builder_with_all_zero_key` replaces `new_builder_with_all_zero_key_is_registered`.
+For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
+The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
 
-The consolidation merge case uses `3d396fa7aa211340a13948141768e13859c0d17e`, and runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
+The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
+Heze registrations record the slot of their last write from `895561cf369882efc5597d4683b96e71878a2b69`, which changes the Heze states of the fork cases and of the consolidation merge case.
+So every case of `minimal/pq/fork/` comes from that commit, with the same commands.
+There, the seven older fork cases change only in `pre.ssz_snappy`; their `post.ssz_snappy` keeps its bytes.
+The three cases of `test/pq/fork/test_pq_fork_finalized_registrations.py` and the four named above from `test/pq/fork/test_pq_fork_merge.py` are new.
+The consolidation merge case runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
 
-The builder entry, exiting candidate, orbit scaling and two added upgrade cases use `bda788d4083c74cf06d86acf4c46eed105f319e9`.
-For orbit scaling, yield `pre` and `post` around the existing reward step without changing the assertions, then place the vector under `rewards_and_penalties`.
-The plain SSZ generators run at that pin for the current state and envelope layouts.
-Earlier reference states use their original values, re-encoded with an empty builder preregistration list.
+The block attestation cases use `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, the pin of the slashing limits: run the same command in a checkout of that commit.
+The ten cases other than `slashings_at_the_slashing_limit_0` were first generated at `fcf6be6872e91266d3b3d73228f8ffb652668c17`, and the run at `55b1cd6c3` writes the same bytes.
+`slashings_at_the_slashing_limit_0` needs `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, which `55b1cd6c3` adds.
+At an earlier commit, where `compute_block_attestations` takes no attester slashings, `test_pq_block_attestation_vectors.py` skips itself.
+
+At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.
+The test key starts at leaf 32,256, so no case signs below that leaf.
+The generator writes every case of `general/pq/xmss/verify`, `epoch_processing/attesting_set_update`, `operations/withdrawals` and the merge case byte for byte as committed.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -136,9 +209,10 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 ```
 
 Then copy the `general` and `minimal` directories of `$OUT` here; two runs give the same bytes.
+At the generation commit, add `-k 'not signature_list'`: `test_pq_signature_list_vectors.py` needs the list type of `f66bfa8c9`.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
-The builder and pending deposit cases are in the Gloas test directory and run with `--fork=pq`.
+The reference cases at `4f23e3e64ac8de2f2222257263b59bb4205b8315` came from one run, with `-k` naming every case and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
@@ -147,5 +221,14 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 ```
 
 Copy `$REF/minimal/pq/{operations,epoch_processing,fork}` under `minimal/pq/`.
+
+The four `rewards_and_penalties` cases and the twelve `builder_preregistration_request` cases use `0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3`.
+That commit weighs the source, target and head flags 15, 26 and 15, and it holds the reference tests of `process_builder_preregistration_request`.
+Run the same command in a checkout of that commit, after `make build`, with `-k "test_full_participation_pays_flag_share_of_base_reward or test_flag_rewards_weigh_previous_attesting_set or test_orbit_inactivity_penalty_not_scaled_in_leak or test_orbit_flag_deltas_scaled_inactivity_not"`.
+For the last case, yield `pre` and `post` around the reward step as above; the run writes it under `attesting_set_update`.
+For the preregistration cases, run it without `-k` on `tests/core/pyspec/eth_consensus_specs/test/pq/block_processing/test_process_builder_preregistration_request.py`, and copy `$REF/minimal/pq/operations/builder_preregistration_request`.
+Between the generation commit and that commit, `specs/_features/pq/beacon-chain.md` changes the two weights and no other rule: its other changes are notes and a set lookup in `process_attesting_set_update`.
+Three of the cases advance the state through epochs that apply the weights, so their states before the step change too.
+The state before the step of `orbit_flag_deltas_scaled_inactivity_not` is unchanged, byte for byte, and only its `post.ssz_snappy` changes.
 The XMSS signatures come from the specification's own leanXMSS library, with the test key `privkeys[0]`.
 The generator does not import EthLib.

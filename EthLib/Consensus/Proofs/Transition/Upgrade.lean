@@ -1476,6 +1476,15 @@ private theorem MergedOrTarget.second {g : BeaconState preset .hegota → Valida
       · exact absurd same here
       · exact .inr ⟨t', inRest, same⟩
 
+/-- The filter of the upgrade keeps the owners of the registrations distinct. -/
+private theorem owners_removeUnfinalized {pre : BeaconState preset .hegota}
+    (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
+      (·.validatorIndex)).Nodup) :
+    (((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data.toList.map
+      (·.validatorIndex)).Nodup := by
+  simp only [Array.toList_filter]
+  exact owners.sublist (List.filter_sublist.map _)
+
 /-- The merge leaves each position as it was, or gives it a new effective balance.
 
 That is its balance in whole increments, up to the PQ cap.
@@ -1564,7 +1573,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     rw [balances] at read
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
-    rcases mergedAt_merge owners mergedOk position with ⟨vSame, bSame⟩ |
+    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · -- The merge left the position: its bands at Heze give the band at PQ.
       rw [vSame] at seen
@@ -1595,7 +1604,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
     rw [effective]
-    rcases mergedAt_merge owners mergedOk position with ⟨vSame, bSame⟩ |
+    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · rw [vSame] at seen
       rw [bSame] at read
@@ -1608,8 +1617,9 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
 
 /-- A state before PQ whose registration owners, from Heze, are distinct. -/
 private def OwnersAt (forked : ForkedBeaconState preset) : Prop :=
-  ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-    ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup
+  ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+    ((forked.state.validatorPqRegistrations ⟨heze, before⟩).data.toList.map
+      (·.validatorIndex)).Nodup
 
 /-- An upgrade gives distinct owners: the upgrade to Heze writes no registration, and every other
 upgrade ends before Heze or at PQ. -/
@@ -1722,7 +1732,7 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     -- A consolidation target at the PQ upgrade is within one increment of its balance.
     (bands : preset.IncrementWithinUpwardBand)
     -- Each validator holds at most one registration, so the merge recounts every target.
-    (owners : ∀ heze : .hegota ≤ forked.fork,
+    (owners : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
       ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
     -- Each effective balance must be at most its largest value before the upgrades.
     (capped : ∀ validator ∈ forked.state.validators.data,
@@ -1730,7 +1740,8 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) :
     HysteresisUnraised after.state :=
   -- The other upgrades keep the balances, effective balances and credentials.
-  (banded_processUpgrades electraFloor electraCap pqCap bands (fun heze _ => owners heze)
+  (banded_processUpgrades electraFloor electraCap pqCap bands (fun heze before => owners ⟨heze,
+    before⟩)
     ⟨holds.unraised, fun _ => capped⟩ computed).1
 
 end EthLib.Consensus

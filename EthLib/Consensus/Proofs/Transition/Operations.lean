@@ -2255,12 +2255,13 @@ structure OperationsGloasRun (config : Config) (checks : SignatureChecks)
     body.proposerSlashings.data.size ≤ preset.MAX_PROPOSER_SLASHINGS.toNat
   /-- The block holds at most the limit of attester slashings. -/
   attesterSlashingsBounded :
-    body.attesterSlashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat
-  /-- The block holds at most the limit of attestations. -/
-  attestationsBounded : body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat
-  /-- From PQ the attestations and both sides of each attester slashing share a signature limit. -/
+    body.attesterSlashings.data.size ≤ (parameters preset fork).MAX_ATTESTER_SLASHINGS.toNat
+  /-- The block holds at most the limit of attestations, `MAX_ATTESTATIONS_PQ` from PQ. -/
+  attestationsBounded :
+    body.attestations.data.size ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat
+  /-- From PQ the total signature count and its attester-slashing part meet their limits. -/
   signaturesBounded : .pq ≤ fork →
-    getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+    hasValidSignatureCounts body = true
   /-- The block holds at most the limit of voluntary exits. -/
   voluntaryExitsBounded : body.exits.size ≤ preset.MAX_VOLUNTARY_EXITS.toNat
   /-- The block holds at most the limit of changes of BLS credentials. -/
@@ -2328,12 +2329,8 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
     split
     · exact (body.blsToExecutionChanges _).bound
     · exact Nat.zero_le _
-  have attesters : body.attesterSlashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat :=
-    by simpa [parameters, show Fork.pectra ≤ fork from Nat.le_trans (by decide) gloas] using
-      body.attesterSlashings.bound
-  have attestations : body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
-    simpa [parameters, show Fork.pectra ≤ fork from Nat.le_trans (by decide) gloas] using
-      body.attestations.bound
+  have attesters := body.attesterSlashings.bound
+  have attestations := body.attestations.bound
   have payloads : body.payloadVotes.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat := by
     unfold BeaconBlockBody.payloadVotes
     split
@@ -2351,7 +2348,7 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
       simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
         BeaconBlockBody.payloadVotes, before, capella, gloas, and_self, ↓reduceDIte] <;> assumption
   · have pq : .pq ≤ fork := Nat.le_of_not_gt before
-    simp only [pq, ↓reduceIte, before, ↓reduceDIte, checkCount, ensure_ok_iff,
+    simp only [pq, ↓reduceIte, before, ↓reduceDIte, ensure_ok_iff,
       bind_ok_iff, ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, budget, p, hp, s, hs, a, ha, rfl⟩ := computed
     refine ⟨⟨p, s, a, a, a, a, noDeposit, body.proposerSlashings.bound,
@@ -2384,7 +2381,7 @@ theorem processOperationsGloas_eq_result {body : BeaconBlockBody preset fork}
   · have pq : .pq ≤ fork := Nat.le_of_not_gt before
     have budget := run.signaturesBounded pq
     unfold processOperationsGloas
-    simp [↓reduceIte, *, checkCount, ensure, ← Array.foldlM_toList, run.proposerSlashedOk,
+    simp [↓reduceIte, *, ensure, ← Array.foldlM_toList, run.proposerSlashedOk,
       run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result, bind, Except.bind, pure,
       Except.pure]
 

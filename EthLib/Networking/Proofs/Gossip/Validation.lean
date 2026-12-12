@@ -55,6 +55,13 @@ theorem andThenM_eq_ok_accept {ε : Type} {first : ValidationResult}
     first.andThenM next = .ok accept ↔ first = accept ∧ next () = .ok accept := by
   cases first <;> simp [andThenM, pure, Except.pure]
 
+/-- Two checks in a row, then fallible next checks, run the second check after the first accepts. -/
+theorem andThen_andThenM {m : Type → Type} [Monad m] (first : ValidationResult)
+    (second : Unit → ValidationResult) (next : Unit → m ValidationResult) :
+    (first.andThen second).andThenM next =
+      first.andThenM fun u => (second u).andThenM next := by
+  cases first <;> rfl
+
 end ValidationResult
 
 /-- An ignore check accepts exactly when its condition holds. -/

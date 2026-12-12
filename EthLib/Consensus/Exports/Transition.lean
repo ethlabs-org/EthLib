@@ -159,15 +159,20 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput BuilderExitRequest operation))
     else rejectArgument none s!"no operation builder_exit_request at {fork.name}"
   | "validator_pq_registration_request" =>
-    if heze : .hegota ≤ fork then do
+    if heze : .hegota ≤ fork ∧ fork < .pq then do
       toResult none (processValidatorPqRegistrationRequest state heze
         (← decodeInput ValidatorPQRegistrationRequest operation))
     else rejectArgument none s!"no operation validator_pq_registration_request at {fork.name}"
   | "builder_pq_registration_request" =>
-    if heze : .hegota ≤ fork then do
+    if heze : .hegota ≤ fork ∧ fork < .pq then do
       toResult none (processBuilderPqRegistrationRequest state heze
         (← decodeInput BuilderPQRegistrationRequest operation))
     else rejectArgument none s!"no operation builder_pq_registration_request at {fork.name}"
+  | "builder_preregistration_request" =>
+    if pq : .pq ≤ fork then do
+      toResult none (processBuilderPreregistrationRequest state pq
+        (← decodeInput BuilderPreregistrationRequest operation))
+    else rejectArgument none s!"no operation builder_preregistration_request at {fork.name}"
   | "parent_execution_payload" =>
     if gloas : .glamsterdam ≤ fork then do
       let block ← decodeInput (BeaconBlock preset fork) operation

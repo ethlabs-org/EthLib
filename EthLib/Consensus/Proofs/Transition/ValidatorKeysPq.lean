@@ -119,7 +119,7 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
   rw [Array.findRev?_eq_find?_reverse] at hr
   have holds := Array.find?_some hr
   have member := Array.mem_reverse.mp (Array.mem_of_find?_eq_some hr)
-  unfold upgradeValidatorRegistrations at member
+  rw [upgradeValidatorRegistrations_eq_filter] at member
   obtain ⟨inList, fresh⟩ := Array.mem_filter.mp member
   refine ⟨r, Array.mem_toList_iff.mpr inList, by simpa using holds, rfl, fun v inside same => ?_⟩
   -- A kept registration avoids the derived key of every validator.
@@ -203,7 +203,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
   have regs : ((merged.validatorPqRegistrations (by decide)).data.toList.map
       (pqKey ·.pqData)).Nodup := by
     rw [mergeConsolidationRegistrations_registrations_eq merge, Array.toList_filter]
-    exact keys.1
+    exact keys.removeUnfinalizedRegistrations.1
   have mergedDistinct : PubkeysDistinct merged := by
     unfold PubkeysDistinct
     rw [sameKeys]
@@ -222,7 +222,8 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (ok : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork)
     (distinct : PubkeysDistinct pre.state)
-    (registrations : ∀ heze : .hegota ≤ pre.fork, PqKeysDistinct pre.state heze) :
+    (registrations : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq,
+      PqKeysDistinct pre.state heze) :
     PubkeysDistinct post.val.state ∨ LegacyKeyCollision (validatorKeys pre.state) := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
@@ -230,7 +231,8 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
   case hegota =>
-    exact upgradeToPq_pubkeysDistinct upgraded distinct (registrations (Nat.le_refl _))
+    exact upgradeToPq_pubkeysDistinct upgraded distinct (registrations ⟨Nat.le_refl _, show
+      Fork.hegota < Fork.pq by decide⟩)
   all_goals exact absurd late (by dsimp; decide)
 
 /-- The BLS keys from which the upgrade to PQ of a step derives XMSS keys.
@@ -298,7 +300,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
       obtain ⟨-, -, result⟩ := processUpgrades_induction (forked := ⟨middle.fork, advanced⟩)
         (property := fun s => middle.fork ≤ s.fork ∧
           (s.fork < .pq → validatorKeys s.state = validatorKeys advanced ∧
-            ∀ heze : .hegota ≤ s.fork, PqKeysDistinct s.state heze) ∧
+            ∀ heze : .hegota ≤ s.fork ∧ s.fork < .pq, PqKeysDistinct s.state heze) ∧
           (PubkeysDistinct s.state ∨
             (LegacyKeyCollision (validatorKeys advanced) ∧ middle.fork < .pq ∧ .pq ≤ s.fork)))
         (fun {s t} ⟨forward, kept, held⟩ stepOk => by
@@ -308,7 +310,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
           refine ⟨Nat.le_trans forward (Nat.le_of_lt t.property), fun early => ?_, ?_⟩
           · refine ⟨(validatorKeys_eq_of_prefix_size (frame.pubkeysPrefix early)
               (upgradeNext_validators_size_eq stepOk)).trans keys, fun heze => ?_⟩
-            exact upgradeNext_pqKeysDistinct stepOk heze early
+            exact upgradeNext_pqKeysDistinct stepOk heze.1 early
           · rcases held with sDistinct | ⟨-, -, sLate⟩
             · by_cases early : t.val.fork < .pq
               · exact .inl (frame.pubkeysDistinct early sDistinct)
@@ -319,7 +321,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
                     Nat.le_of_not_lt early⟩
             · exact absurd sLate (Nat.not_le_of_lt start))
         ⟨Nat.le_refl _, fun early => ⟨rfl, fun heze =>
-          advanceSlot_pqKeysDistinct early advancedOk (registrations heze early)⟩,
+          advanceSlot_pqKeysDistinct early advancedOk (registrations heze.1 early)⟩,
           .inl (advancedDistinct distinct)⟩ upgraded
       rcases result with lastDistinct | ⟨collision, early, late⟩
       · exact .inl lastDistinct
@@ -384,13 +386,17 @@ theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
       after.amount = deposit.amount ∧
       post.validators.data.findIdx? (·.pubkey == after.pubkey) = some position := by
   have size := (computeValidators_spec (upgradeToPqMerged_validators ok)).1
-  obtain ⟨inPre, -, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
+  obtain ⟨inPre, found, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
   have inside : position < post.validators.data.size := size ▸ inPre
+  have firstFin : pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) =
+      some ⟨position, inPre⟩ :=
+    Array.findFinIdx?_eq_some_iff.mpr ⟨found, fun j earlier => by simpa using before j earlier⟩
   refine ⟨{ deposit with pubkey := requestPubkey post.validators.data[position].xmssPubkey },
     ?_, rfl, ?_⟩
   · rw [upgradeToPqMerged_pendingDeposits ok]
-    simp only [computePendingDeposits, Array.getElem?_map, queued, Option.map_some, first,
-      Array.getElem?_eq_getElem inside]
+    simp only [computePendingDeposits, computePendingDepositsWith_eq_scan, Array.getElem?_map,
+      queued, Option.map_some, firstFin, Fin.getElem_fin, upgradePqDataMap_getElem?]
+    rw [upgradeToPqMerged_pendingKey ok inPre, upgradeToPqMerged_pubkey ok inside]
   · rw [← upgradeToPqMerged_pubkey ok inside]
     refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩
     -- Distinct keys put the key at one position only.

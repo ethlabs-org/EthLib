@@ -266,7 +266,7 @@ private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState 
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (owned : fork < .pq → ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk (key block.proposerIndex))
-    -- From PQ the proposer holds the key that the state registers for it, at an unreserved leaf.
+    -- From PQ the proposer holds the key that the state registers for it, at a leaf of its own.
     --
     -- Its leanXMSS signature of the block, with any state root, is found.
     (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey)
@@ -275,7 +275,6 @@ private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState 
         block.proposerIndex) =
           Cryptography.Xmss.SingleTree.encodePublicKey
             (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
-      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
       ∀ root, ∃ signature, honestSignerBlockSignature config state
         { block with stateRoot := root } xmssKey leaf = some signature)
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
@@ -297,13 +296,13 @@ private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState 
   by_cases pq : .pq ≤ fork
   · -- From PQ the state after the block is sized, since PQ is past Gloas.
     -- The honest signer's signature verifies, at the epoch of the state's slot.
-    obtain ⟨xmssKey, leaf, registered, unreserved, found⟩ := xmssSigns pq
+    obtain ⟨xmssKey, leaf, registered, found⟩ := xmssSigns pq
     obtain ⟨root, signature, -, -, applied⟩ :=
       applySignedBlock_of_processBlock_pq pq processed (sized (Nat.le_trans (by decide) pq))
         fun root _ => by
           obtain ⟨signature, signed⟩ := found root
           exact ⟨signature, honestXmssBlockSignature_of_honestSigner pq registered
-            unreserved (by rw [honestBlock.slot]; rfl) signed⟩
+            (by rw [honestBlock.slot]; rfl) signed⟩
     exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
       gathers⟩
   · have beforePq : fork < .pq := Nat.lt_of_not_le pq
@@ -602,9 +601,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
     have scaledLe := Nat.mul_le_mul_right
       (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) lengthFits
     -- From Gloas the aggregates still fit in a block, and each names the committees of its slot.
-    have counted : datas.length ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
-      have := lengthFits
-      simpa only [parameters, ge_iff_le, electra, ↓reduceIte] using this
+    have counted := lengthFits
     obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_honestSlotAggregate
       (datas := datas) (sized := bodySized) (withdraws := withdraws) (gloasRoots := gloasRoots)
       (paymentRoom := conditions.paymentRoom) (counted := fun _ => counted)
@@ -923,9 +920,9 @@ private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
     ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains, Bool.false_eq_true,
     domainOk, rootOk, passes, rooted, pure, Except.pure]
 
-/-- From PQ, an honest proposer gathers the votes of a gap of at most 8 slots, up to the cap.
+/-- From PQ, an honest proposer gathers the votes of a gap of at most 16 slots, up to the cap.
 
-The gap is at most `MAX_ATTESTATIONS_ELECTRA` slots, which `capacity` of the conditions states.
+The gap is at most `MAX_ATTESTATIONS_PQ` slots, which `capacity` of the conditions states.
 
 The PQ validator guide says that a longer gap can exceed the caps (validator.md:345–347).
 
@@ -986,14 +983,13 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
           (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- The proposer holds the key that the state registers for it, at an unreserved leaf.
+    -- The proposer holds the key that the state registers for it, at a leaf of its own.
     --
     -- Its leanXMSS signature of each honest block, with any state root, is found.
     (xmssSigns : ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey) (leaf : UInt32),
       packBytes (getValidatorXmssPubkey state (by decide) proposer) =
           Cryptography.Xmss.SingleTree.encodePublicKey
             (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
-      XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat ∧
       ∀ block : BeaconBlock preset .pq, HonestBlock config state (key proposer) block →
         ∀ root, ∃ signature, honestSignerBlockSignature config state
           { block with stateRoot := root } xmssKey leaf = some signature)
@@ -1029,7 +1025,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     rw [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
   obtain ⟨window, windowMem, windowLength⟩ := exists_window state gap positive
   -- The gap holds at most the attestations of a block, one for each slot.
-  have gapFits : gap ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
+  have gapFits : gap ≤ preset.MAX_ATTESTATIONS_PQ.toNat := by
     have capacity := conditions.capacity
     simpa [parameters, show Fork.pectra ≤ Fork.pq from by decide] using capacity
   -- A slot of the gap is in the epoch of the state and before it, so within one epoch of it.
@@ -1190,6 +1186,8 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
       voteDataIs _ wMember, differ, aOk ▸ dataRootOk _, bOk ▸ dataRootOk _⟩
   left
   -- The first singles, up to the signature cap, fit both caps of the collector.
+  --
+  -- An honest block carries no attester slashing, so the signature budget is the cap.
   set cap := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat with capEq
   have split : singles = singles.take cap ++ singles.drop cap := (List.take_append_drop _ _).symm
   have signaturesFit : (demandPairs config .bls state (singles.take cap)).length ≤ cap := by
@@ -1199,7 +1197,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     rw [List.length_take]
     exact Nat.min_le_left _ _
   have groupsFit : ((demandPairs config .bls state (singles.take cap)).map (·.1)).dedup.length ≤
-      preset.MAX_ATTESTATIONS_ELECTRA.toNat := by
+      preset.MAX_ATTESTATIONS_PQ.toNat := by
     -- Each root of the demand is the data root of a slot of the gap.
     have rootsIn : ∀ r ∈ (demandPairs config .bls state (singles.take cap)).map (·.1),
         r ∈ window.map dataRoot := by
@@ -1285,22 +1283,25 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers
     (Classical.choose_spec (computeBlockAttestations_ok (config := config) (checks := .bls)
       (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (attesterSlashings := [])
       (fun s sIn => by
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget fun _ looped _ data members gIn =>
+      sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
           ⟨facts.1, facts.2.1, _, facts.2.2⟩))
-    conditions.holds.within sets.nodup sets.inRange committeeRoom signaturesFit groupsFit sameData
+    conditions.holds.within sets.nodup sets.inRange committeeRoom
+    (by rw [slashingSignatureCount_nil, Nat.add_zero]; exact signaturesFit) groupsFit sameData
   set out := Classical.choose (computeBlockAttestations_ok (config := config) (checks := .bls)
       (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (attesterSlashings := [])
       (fun s sIn => by
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget fun _ looped _ data members gIn =>
+      sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
           ⟨facts.1, facts.2.1, _, facts.2.2⟩) with outEq
@@ -1328,7 +1329,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   obtain ⟨validator, found, pubkey⟩ := conditions.registered proposer honestProposer
   -- The groups hold at most the signature cap of members.
   have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
-    collected.2.1
+    (Nat.le_of_add_right_le collected.2.1)
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     ⟨validator, by rw [proposerIs]; exact found, pubkey, conditions.unslashed _ found⟩
@@ -1371,8 +1372,8 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
     honestBlock' (fun before => absurd before (by decide))
     (fun _ => by
-      obtain ⟨xmssKey, leaf, registeredKey, unreserved, found⟩ := xmssSigns
-      exact ⟨xmssKey, leaf, by rw [proposerIs]; exact registeredKey, unreserved,
+      obtain ⟨xmssKey, leaf, registeredKey, found⟩ := xmssSigns
+      exact ⟨xmssKey, leaf, by rw [proposerIs]; exact registeredKey,
         found block honestBlock⟩)
     notDue processed (fun gloas => afterSized gloas after processed) ?_ ?_
   · -- Each vote of the block is that of an honest voter of the gap, on the data of its slot.

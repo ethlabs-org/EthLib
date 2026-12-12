@@ -9,12 +9,10 @@ import Std.Data.TreeSet
 /-!
 # The validator registry at the PQ fork
 
-The [fork specification] keeps BLS identifiers and reads signing keys from Heze's registrations.
+The fork specification keeps BLS identifiers and reads signing keys from Heze's registrations.
 
 It also forms the attesting sets of the upgrade epoch and the next, as `upgrade_to_pq` at the WIP
 mirror of pq-fast/gloas-min-ring 0272625d3 does.
-
-[fork specification]: https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#new-compute_validators
 -/
 
 @[expose] public section
@@ -27,10 +25,15 @@ open Base Uint64 Cryptography.Bls
 
 A derived key is the XMSS key derived from the BLS key of a validator.
 
-Anyone can compute such a key, so two validators could otherwise share one XMSS key. -/
+Anyone can compute such a key, so two validators could otherwise share one XMSS key.
+
+The derived keys sit in a search tree, so each registration looks its key up in `O(log V)` steps.
+
+`upgradeValidatorRegistrations_eq_filter` states the scan of the specification. -/
 def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
-  let legacy := pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes
+  let legacy : Std.TreeSet (Vector UInt8 36) :=
+    .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
   (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
 
 /-- PQ `get_builder_pq_registrations`: the builder registrations without a builder's derived key. -/
@@ -52,6 +55,17 @@ A later registration of the index overwrites an earlier one. -/
 def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vector UInt8 72) :=
   ((upgradeValidatorRegistrations pre).findRev? (·.validatorIndex.toNat == index)).map (·.pqData)
 
+/-- The dictionary of `compute_validators`: the PQ data of each registered index.
+
+It filters the registrations once, so a caller that reads many indices derives each BLS key once.
+
+It holds `upgradePqData pre index` at each index (`upgradePqDataMap_getElem?`). -/
+def upgradePqDataMap (pre : BeaconState preset .hegota) : Std.TreeMap Nat (Vector UInt8 72) :=
+  (upgradeValidatorRegistrations pre).foldl
+    (fun (data : Std.TreeMap Nat (Vector UInt8 72)) r =>
+      data.insert r.validatorIndex.toNat r.pqData)
+    {}
+
 /-- The keys of a validator after the PQ upgrade, as `compute_validators` assigns them.
 
 A registered validator takes the XMSS key and the VRF root of its PQ data.
@@ -68,15 +82,14 @@ def upgradePqKeys (pqData : Option (Vector UInt8 72)) (v : Validator) : Validato
     | none => computeLegacyVrfRoot v.pubkey.bytes
   { v with pubkey := requestPubkey key, xmssPubkey := key, vrfRoot := root }
 
-/-- The epochs of one validator at the PQ upgrade, as `compute_validators` at spec [0272625d3]
-assigns them (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+/-- The epochs of one validator at the PQ upgrade.
+
+PQ `compute_validators` at spec 0272625d3 assigns them (WIP mirror of pq-fast/gloas-min-ring).
 
 A registered validator is unchanged: nothing activates at the upgrade.
 
 An unregistered validator exits at the upgrade epoch at the latest, and unless it is slashed becomes
 withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later at the latest.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/fork.md#new-compute_validators
 -/
 def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     (v : Validator) : Except TransitionError Validator := do
@@ -86,18 +99,22 @@ def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     pure (min v.withdrawableEpoch late)
   return { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch := withdrawable }
 
-/-- PQ `compute_validators`, at spec [1747ff569]: the validators after the upgrade.
+/-- `computeValidators` with its dictionary of registrations, `upgradePqDataMap pre`, given.
+
+An index is registered when the dictionary holds data for it. -/
+def computeValidatorsWith (data : Std.TreeMap Nat (Vector UInt8 72)) (withdrawabilityDelay : Epoch)
+    (pre : BeaconState preset .hegota) : Except TransitionError (Array Validator) :=
+  pre.validators.data.zipIdx.mapM fun (v, i) =>
+    upgradePqKeys data[i]? <$>
+      upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay (data.contains i) v
+
+/-- PQ `compute_validators`, at spec 1747ff569: the validators after the upgrade.
 
 They are in registry order, with their XMSS keys and VRF roots.
-
-[1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_validators
 -/
 def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .hegota) :
-    Except TransitionError (Array Validator) := do
-  let registered := pqRegisteredIndices pre
-  pre.validators.data.zipIdx.mapM fun (v, i) =>
-    upgradePqKeys (upgradePqData pre i) <$>
-      upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay (registered.contains i) v
+    Except TransitionError (Array Validator) :=
+  computeValidatorsWith (upgradePqDataMap pre) withdrawabilityDelay pre
 
 /-- The PQ data of a builder key, as `compute_builders` reads it from its dictionary.
 
@@ -112,15 +129,13 @@ Only the registrations that `get_builder_pq_registrations` keeps count. -/
 def isRegisteredBuilder (pre : BeaconState preset .hegota) (builder : Builder) : Bool :=
   (upgradeBuilderRegistrations pre).any (·.builderPubkey == builder.pubkey)
 
-/-- PQ `compute_builders`, at spec [1747ff569]: the builders after the upgrade, with their keys.
+/-- PQ `compute_builders`, at spec 1747ff569: the builders after the upgrade, with their keys.
 
 A registered builder keeps its epochs and takes its registered key.
 
 Any other builder takes the key derived from its BLS key.
 
 It becomes withdrawable at the upgrade epoch at the latest.
-
-[1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_builders
 -/
 def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   let epoch := getCurrentEpoch pre
@@ -167,24 +182,60 @@ def computeBuilderPendingWithdrawals (pre : BeaconState preset .hegota) :
       some payment.withdrawal else none
   return ⟨(pre.builderPendingWithdrawals (by decide)).data ++ added.toArray⟩
 
-/-- PQ `compute_upgrade_attesting_set` at [5c920fa96] keeps the eligible upgrade core.
+/-- The upgrade core of PQ `initialize_attesting_sets`, at spec 4f23e3e64.
 
-Each epoch draws its orbit from its own candidates outside that core.
+It is the top `CORE_SIZE` by rank of the upgrade epoch's candidates that are not exiting.
 
-[5c920fa96]: https://github.com/ethlabs-org/consensus-specs/blob/5c920fa96/specs/_features/pq/fork.md#new-compute_upgrade_attesting_set
+The upgrade ranks it once (spec 98f9ffe58), so it has at most `CORE_SIZE` validators.
+-/
+def computeUpgradeCore (config : Config) (post : BeaconState preset .pq) :
+    Except AccessorError (List ValidatorIndex) := do
+  let epoch := getCurrentEpoch post
+  let eligible ← (← getAttestingCandidates post epoch).filterMapM fun index => do
+    return if (← getValidator post index).exitEpoch == FAR_FUTURE_EPOCH then some index else none
+  return (← sortByCoreRank post epoch eligible).take config.CORE_SIZE.toNat
+
+/-- The attesting set of an epoch that PQ `initialize_attesting_sets` writes, at spec fcf6be687.
+
+Its core is the upgrade core as stored, and it draws its orbit from its other candidates.
+
+Spec fcf6be687 drops the filter of the core by the epoch's candidates.
+
+`computeUpgradeAttestingSet_eq` proves that the filter kept every member of the core.
+-/
+def computeUpgradeAttestingSetWith (config : Config) (post : BeaconState preset .pq)
+    (upgradeCore : List ValidatorIndex) (epoch : Epoch) :
+    Except AccessorError (AttestingSet preset) := do
+  computeAttestingSet config post epoch upgradeCore (← getAttestingCandidates post epoch)
+
+/-- The state with the attesting set of one epoch written by the upgrade, from the upgrade core. -/
+def writeUpgradeAttestingSetWith (config : Config) (upgradeCore : List ValidatorIndex)
+    (post : BeaconState preset .pq) (epoch : Epoch) :
+    Except AccessorError (BeaconState preset .pq) := do
+  let attestingSet ← computeUpgradeAttestingSetWith config post upgradeCore epoch
+  let attestingSets ← writeCircular (n := preset.ATTESTING_SET_EPOCHS)
+    (post.attestingSets (Nat.le_refl _)) epoch attestingSet
+  return { post with attestingSets := fun _ => attestingSets }
+
+/-- PQ `compute_upgrade_attesting_set`, at spec 1a11b371e: an attesting set of the upgrade.
+
+It ranks the upgrade core for that epoch alone.
+
+Spec 98f9ffe58 removes it: `initialize_attesting_sets` ranks the upgrade core once.
+
+It keeps the members of that core that are the epoch's candidates, in rank order.
+
+`upgradeAttestingSets_eq` proves that the upgrade writes the sets this returns.
 -/
 def computeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
     Except AccessorError (AttestingSet preset) := do
-  let upgradeEpoch := getCurrentEpoch post
-  let upgradeCandidates ← getAttestingCandidates post upgradeEpoch
-  let upgradeCore := (← getCoreEntrants post upgradeEpoch [] upgradeCandidates).take
-    config.CORE_SIZE.toNat
+  let upgradeCore ← computeUpgradeCore config post
   let candidates ← getAttestingCandidates post epoch
-  -- Neither a new candidate nor a new seed can win a seat outside the entry budget.
+  -- The upgrade core in the upgrade epoch's rank order (spec 6a19d9df1).
   let core := upgradeCore.filter (candidates.contains ·)
-  computeAttestingSet config post epoch core.mergeSort candidates
+  computeAttestingSet config post epoch core candidates
 
-/-- The state with the attesting set of one epoch written by the upgrade. -/
+/-- The state with the set of one epoch that `compute_upgrade_attesting_set` computes. -/
 def writeUpgradeAttestingSet (config : Config) (post : BeaconState preset .pq) (epoch : Epoch) :
     Except AccessorError (BeaconState preset .pq) := do
   let attestingSet ← computeUpgradeAttestingSet config post epoch
@@ -208,40 +259,66 @@ def writeUpgradePreviousSet (post : BeaconState preset .pq) :
     return { post with attestingSets := fun _ => attestingSets }
   else return post
 
-/-- The upgraded state with its attesting sets, as `upgrade_to_pq` at spec 48c8fb1c7 writes them.
-
-WIP mirror of pq-fast/gloas-min-ring 48c8fb1c7.
+/-- PQ `initialize_attesting_sets`, at spec fcf6be687: the upgraded state with its sets.
 
 The epoch before the upgrade gets an empty set.
 
-The upgrade epoch and the next get their computed sets. -/
+The upgrade core is ranked once, and the upgrade epoch and the next get their sets from it.
+-/
 def upgradeAttestingSets (config : Config) (post : BeaconState preset .pq) :
     Except AccessorError (BeaconState preset .pq) := do
   let epoch := getCurrentEpoch post
   let post ← writeUpgradePreviousSet post
-  [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSet config) post
+  let upgradeCore ← computeUpgradeCore config post
+  [epoch, ← liftArith (addChecked epoch 1)].foldlM (writeUpgradeAttestingSetWith config upgradeCore)
+    post
 
-/-- PQ `compute_pending_deposits`, at spec [1747ff569]: the pending deposits after the upgrade.
+/-- The first position of each key in a registry, as `validator_pubkeys.index` finds it.
+
+A later validator with a key already held leaves its first position. -/
+def firstKeyPositions (validators : Array Validator) : Std.TreeMap BLSPubkey Nat :=
+  validators.zipIdx.foldl (fun positions (v, i) => positions.insertIfNew v.pubkey i) {}
+
+/-- `computePendingDeposits` with its dictionary of registrations, `upgradePqDataMap pre`, given.
+
+Each deposit derives at most one key, that of the validator it names.
+
+`validator_pubkeys.index` scans the registry for the first validator with the key of a deposit.
+
+Here `firstKeyPositions` holds that position for every key, built once.
+
+Building it and looking up all `D` deposit keys takes `O((V + D) log(V + 2))` key comparisons.
+
+A matched deposit also reads `data[index]?`, whose cost depends on the `data` given.
+
+`computePendingDepositsWith_eq_scan` states the scan of the specification. -/
+def computePendingDepositsWith (data : Std.TreeMap Nat (Vector UInt8 72))
+    (pre : BeaconState preset .hegota) : Array PendingDeposit :=
+  let positions := firstKeyPositions pre.validators.data
+  (pre.pendingDeposits (by decide)).data.map fun deposit =>
+    -- The first validator with the key of the deposit, as the spec's registry lookup finds it.
+    match positions[deposit.pubkey]? with
+    | some index =>
+      match pre.validators.data[index]? with
+      -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
+      | some validator => { deposit with pubkey := (upgradePqKeys data[index]? validator).pubkey }
+      | none => deposit
+    | none => deposit
+
+/-- PQ `compute_pending_deposits`, at spec 1747ff569: the pending deposits after the upgrade.
 
 A deposit for a validator of the Heze state names that validator's XMSS key in request form.
 
 Any other deposit keeps its key.
 
-`validators` are the validators after the upgrade, in the order of `pre`'s registry.
+The specification reads the key from `validators[index]`, the output of `compute_validators`.
 
-[1747ff569]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/fork.md#new-compute_pending_deposits
+That validator holds the key that `upgradePqKeys` gives the old validator at `index`.
+
+So the key is read from `pre`, and every index found is in range.
 -/
-def computePendingDeposits (pre : BeaconState preset .hegota) (validators : Array Validator) :
-    Array PendingDeposit :=
-  (pre.pendingDeposits (by decide)).data.map fun deposit =>
-    -- `validator_pubkeys.index(deposit.pubkey)`: the first validator with the key.
-    match pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
-    | some index =>
-      match validators[index]? with
-      -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
-      | some validator => { deposit with pubkey := requestPubkey validator.xmssPubkey }
-      | none => deposit
-    | none => deposit
+def computePendingDeposits (pre : BeaconState preset .hegota) : Array PendingDeposit :=
+  computePendingDepositsWith (upgradePqDataMap pre) pre
 
 /-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
 assignments in registry order.
@@ -252,7 +329,10 @@ From spec 0272625d3 every validator left active is registered, so each of them i
 active, and the upgrade fails when no validator is active and unslashed. -/
 def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
-  let validators ← computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
+  -- One dictionary of registrations serves the validators and the pending deposits.
+  let data := upgradePqDataMap pre
+  let validators ←
+    computeValidatorsWith data config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
   -- The builders that did not register exit, and their pending payments are settled or cleared
   -- (spec 0272625d3, WIP mirror of pq-fast/gloas-min-ring 0272625d3).
   let builders := computeBuilders pre
@@ -303,7 +383,7 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
     earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
     pendingDeposits := fun _ =>
-      ⟨computePendingDeposits pre validators, fun before => absurd before (by decide)⟩
+      ⟨computePendingDepositsWith data pre, fun before => absurd before (by decide)⟩
     pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
     pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
     -- The lookahead is drawn below, on the upgraded registry.
@@ -332,6 +412,8 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 /-- Upgrade a Heze state at the PQ boundary.
 
+It first removes the registrations written after the finalized slot (spec cf754297d).
+
 It merges the consolidation entries into their targets (spec 3d396fa7a, fork.md :188–212).
 
 Then it upgrades the merged state.
@@ -339,11 +421,16 @@ Then it upgrades the merged state.
 From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
-  -- `epoch = heze.get_current_epoch(pre)` comes first (fork.md :499).
+  -- The current epoch of the Heze state comes first (fork.md :499).
   --
   -- It fails for `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
-  let _ ← liftAccessor (liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH))
-  let merged ← liftAccessor (mergeConsolidationRegistrations pre)
+  --
+  -- The finalized slot of the filter comes next, and fails when it overflows 64 bits (cf754297d).
+  let _ ← liftAccessor (liftArith do
+    let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
+    computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
+  -- Only finalized registrations count, consolidation entries too.
+  let merged ← liftAccessor (mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre))
   upgradeToPqMerged config merged
 
 end EthLib.Consensus

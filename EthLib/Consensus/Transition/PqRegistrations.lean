@@ -51,11 +51,9 @@ Instead it must name a validator whose registration is not itself a consolidatio
 
 Upstream commits bfc0d92d6 and 5b3e78751 set the first two conditions.
 
-Commit 5efe1da49 adds consolidation PQ data, as [b002504af] specifies.
-
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request -/
+Commit 5efe1da49 adds consolidation PQ data, as spec b002504af specifies. -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork) (request : ValidatorPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   -- The key is that of a validator.
   let some position := findValidatorByPubkey state request.validatorPubkey | return state
@@ -78,7 +76,8 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   else if registrations.any fun r =>
       r.validatorIndex != validatorIndex && pqKey r.pqData == pqKey request.pqData then
     return state
-  let registration : ValidatorPQRegistration := ⟨validatorIndex, request.pqData⟩
+  -- The registration records the slot of its last write (cf754297d).
+  let registration : ValidatorPQRegistration := ⟨validatorIndex, request.pqData, state.slot⟩
   -- A registration of the validator takes the new data, and otherwise a new one joins the end.
   let registrations :=
     match registrations.findFinIdx? (·.validatorIndex == validatorIndex) with
@@ -93,9 +92,9 @@ The builder must not have started to exit.
 The request comes from the execution address of the builder, and its data is not yet registered.
 -/
 def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork) (request : BuilderPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .pq) (request : BuilderPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
   -- The key is that of a builder.
   let some position := findBuilderByPubkey state gloas request.builderPubkey | return state
   -- The position fits a builder index, as for the other requests of builders.

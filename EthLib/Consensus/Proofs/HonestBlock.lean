@@ -20,7 +20,7 @@ It carries honest attestations of some committees, or from Electra honest aggreg
 
 From PQ it carries the groups that the honest collector emits.
 
-On mainnet a block holds at most 128 attestations before Electra, and 8 from Electra.
+On mainnet a block holds at most 128 attestations before Electra, 8 from Electra, and 16 from PQ.
 
 From Gloas the honest block builds its own payload, and the parent payload carries no request.
 -/
@@ -347,7 +347,7 @@ private theorem processOperations_honest
       (processDeposit config .bls before) attested = .ok deposited)
     (sameAtGloas : .glamsterdam ≤ fork → deposited = attested)
     (countedGloas : .glamsterdam ≤ fork →
-      block.body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+      block.body.attestations.data.size ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (signedPq : .pq ≤ fork →
       getAttestationSignatureCount block.body ≤
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
@@ -367,7 +367,9 @@ private theorem processOperations_honest
         proposerSlashingsBounded := by simp [honestBlock.proposerSlashings]
         attesterSlashingsBounded := by simp [honestBlock.attesterSlashings]
         attestationsBounded := countedGloas gloas
-        signaturesBounded := signedPq
+        signaturesBounded := fun pq => by
+          simp [hasValidSignatureCounts, signedPq pq, getAttesterSlashingSignatureCount,
+            honestBlock.attesterSlashings]
         voluntaryExitsBounded := by simp [honestBlock.voluntaryExits]
         blsToExecutionChangesBounded := by simp [honestBlock.changes]
         payloadAttestationsBounded := by simp [honestBlock.payloadAttestations]
@@ -492,7 +494,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
         (64 * preset.baseRewardCeiling) / 448) +
           ((block.body.deposits before).data.toList.map (·.data.amount.toNat)).sum < 2 ^ 64)
     (countedGloas : .glamsterdam ≤ fork →
-      block.body.attestations.data.size ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+      block.body.attestations.data.size ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (signedPq : .pq ≤ fork →
       getAttestationSignatureCount block.body ≤
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
@@ -837,7 +839,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
     (depositRoom : fork < .pectra → ∀ before : fork < .hegota, budget + votes.length *
       (state.validators.data.size * (64 * preset.baseRewardCeiling) / 448) +
         ((block.body.deposits before).data.toList.map (·.data.amount.toNat)).sum < 2 ^ 64)
-    (counted : .glamsterdam ≤ fork → votes.length ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (counted : .glamsterdam ≤ fork →
+      votes.length ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (recent : ∀ vote ∈ votes, vote.1.target.epoch = getPreviousEpoch state ∨
       vote.1.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ vote ∈ votes, vote.1.target.epoch = computeEpochAtSlot preset vote.1.slot)
@@ -883,7 +886,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := fun pq => by
     have none := (emptyPq pq).2
     rw [Array.toList_eq_nil_iff] at none
-    simp [getAttestationSignatureCount, none, honestBlock.attesterSlashings]
+    simp [getAttestationSignatureCount, getAttesterSlashingSignatureCount, none,
+      honestBlock.attesterSlashings]
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom pendingRoom scores sized executes withdraws syncKeys
@@ -1085,7 +1089,8 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
     (room : budget + datas.length * (state.validators.data.size *
       (64 * preset.baseRewardCeiling) / 448) +
         state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
-    (counted : .glamsterdam ≤ fork → datas.length ≤ preset.MAX_ATTESTATIONS_ELECTRA.toNat)
+    (counted : .glamsterdam ≤ fork →
+      datas.length ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (recent : ∀ data ∈ datas, data.target.epoch = getPreviousEpoch state ∨
       data.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ data ∈ datas, data.target.epoch = computeEpochAtSlot preset data.slot)
@@ -1139,7 +1144,8 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := fun pq => by
     have none := (emptyPq pq).2
     rw [Array.toList_eq_nil_iff] at none
-    simp [getAttestationSignatureCount, none, honestBlock.attesterSlashings]
+    simp [getAttestationSignatureCount, getAttesterSlashingSignatureCount, none,
+      honestBlock.attesterSlashings]
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom (fun _ before => pendingRoom before) scores
@@ -1320,7 +1326,9 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     {singles : List SingleAttestationPq}
     {groups : List (AttestationData × List SingleAttestationPq)}
-    (collected : CollectedGroups config .bls state singles groups block.body.attestations.data)
+    -- An honest block carries no attester slashing, so the collector takes none.
+    (collected :
+      CollectedGroups config .bls state singles [] groups block.body.attestations.data)
     (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
     (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
@@ -1357,7 +1365,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       induction l with
       | nil => simp
       | cons a l ih => intro n; simp [ih, Nat.add_assoc]
-    unfold getAttestationSignatureCount
+    unfold getAttestationSignatureCount getAttesterSlashingSignatureCount
     rw [honestBlock.attesterSlashings, ← Array.foldl_toList, folded]
     simpa using CollectedGroups.signers_le collected
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
@@ -1417,7 +1425,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
             domain := fun _ => by
               simp only [getDomain, kept.forkVersions, kept.genesisValidatorsRoot, Option.getD_some]
             keys := by unfold XmssKeysKept validatorKeyFields; rw [kept.validators] }
-      have collectedI : CollectedGroups config .bls input singles groups
+      have collectedI : CollectedGroups config .bls input singles [] groups
           block.body.attestations.data :=
         ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2
           fun g _ member group => group.transport (readsI g member)⟩

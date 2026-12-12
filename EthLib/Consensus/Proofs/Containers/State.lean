@@ -57,7 +57,7 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
     (List.Sublist.refl _)).append (sinceNames_sublist _)).append (duringNames_sublist _)).append
     (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
     (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
-    (sinceNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _))
+    (sinceNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _))
 
 /-- At Fulu, the fields of a state are those of Electra and the proposer lookahead. -/
 theorem BeaconState.names_fusaka :

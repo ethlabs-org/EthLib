@@ -216,7 +216,7 @@ Each registered validator must have no exit, so that the merge raises no reached
 A consolidation source then had no exit, and a reached far exit makes the epoch the far one. -/
 theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post)
-    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     ∀ (index : Nat) (validator : Validator), pre.validators.data[index]? = some validator →
       validator.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat →
         ∃ later, post.validators.data[index]? = some later ∧
@@ -224,8 +224,11 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   intro index validator found reached
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
-  obtain ⟨x, xFound, exits⟩ :=
-    mergeConsolidationRegistrations_exits merge registered index validator found
+  -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
+  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
+  obtain ⟨x, xFound, exits⟩ := mergeConsolidationRegistrations_exits merge
+    registered.removeUnfinalizedRegistrations index validator found
+  rw [epochEq] at exits
   -- The merge keeps the exit: a source had the far exit, so the reached epoch is the far one.
   have exitEq : x.exitEpoch = validator.exitEpoch := by
     rcases exits with ⟨exit, -⟩ | ⟨far, exit, -⟩
@@ -240,7 +243,7 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   refine ⟨post.validators.data[index], Array.getElem?_eq_getElem outside, ?_⟩
   obtain ⟨u, role, keys⟩ := each index inside outside
   rw [keys, upgradePqKeys_exitEpoch]
-  rw [mergeConsolidationRegistrations_epoch merge] at role
+  rw [mergeConsolidationRegistrations_epoch merge, epochEq] at role
   -- The upgrade keeps the exit, or lowers it to the current epoch, which it has reached.
   rcases upgradePqValidator_exit role with same | lowered
   · exact same.trans exitEq
@@ -258,8 +261,8 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
-    (registered : ∀ heze : .hegota ≤ pre.fork, pre.fork < .pq →
-      RegisteredValidatorsEligible pre.state heze) :
+    (registered : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
+      RegisteredValidatorsEligible.Eligible pre.state ⟨heze, before⟩) :
     ReachedExitsKeptAcross pre post.val := by
   have slot := (upgradeFrame_upgradeNext computed).slot
   refine ⟨Nat.le_of_eq (by rw [slot]), ?_⟩
@@ -286,17 +289,18 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
 theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}
     (step : ChainStep config checks x y)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze) : ReachedExitsKeptAcross x y := by
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩) : ReachedExitsKeptAcross x y := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have rest := processUpgrades_induction (forked := ⟨x.fork, advanced⟩)
       (property := fun post => ReachedExitsKeptAcross ⟨_, advanced⟩ post ∧
-        ∀ heze : .hegota ≤ post.fork, post.fork < .pq →
-          RegisteredValidatorsEligible post.state heze)
+        ∀ (heze : .hegota ≤ post.fork) (before : post.fork < .pq),
+          RegisteredValidatorsEligible post.state ⟨heze, before⟩)
       (fun {_ _} ⟨before, held⟩ stepOk =>
-        ⟨before.trans (upgradeNext_reachedExitsKept stepOk held),
+        ⟨before.trans (upgradeNext_reachedExitsKept stepOk fun heze early =>
+          (held heze early).eligible),
           fun heze early => upgradeNext_registeredEligible stepOk heze early⟩)
       ⟨.refl _, fun heze early =>
         advanceSlot_registeredEligible early slotOk (registered heze early)⟩
@@ -312,11 +316,11 @@ theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}
 Each later state also keeps the exit epochs reached by then, so a reached exit stays fixed. -/
 theorem Run.reachedExitsKept {x y : ForkedBeaconState preset} (run : Run config checks x y)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze) :
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
     ReachedExitsKeptAcross x y := by
-  suffices both : ReachedExitsKeptAcross x y ∧ ∀ heze : .hegota ≤ y.fork, y.fork < .pq →
-      RegisteredValidatorsEligible y.state heze from both.1
+  suffices both : ReachedExitsKeptAcross x y ∧ ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .pq),
+      RegisteredValidatorsEligible y.state ⟨heze, before⟩ from both.1
   induction run with
   | nil => exact ⟨.refl _, registered⟩
   | snoc _ step ih =>

@@ -411,12 +411,10 @@ theorem upgradeValidatorRegistrations_merge {pre merged : BeaconState preset .he
       (List.map fun k : Cryptography.Bls.BLSPubkey => computeLegacyXmssPubkey k.bytes)
       (mergeConsolidationRegistrations_pubkeys ok)
     simpa [List.map_map, Function.comp_def] using same
-  show ((merged.validatorPqRegistrations (by decide)).data.filter fun r =>
-      !(merged.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
-        (pqKey r.pqData)) = _
-  rw [legacy, mergeConsolidationRegistrations_registrations_eq ok]
+  rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy,
+    mergeConsolidationRegistrations_registrations_eq ok]
   apply Array.toList_inj.mp
-  simp only [Array.toList_filter, upgradeValidatorRegistrations, List.filter_filter]
+  simp only [Array.toList_filter, List.filter_filter]
   exact List.filter_congr fun r _ => Bool.and_comm _ _
 
 /-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
@@ -443,7 +441,7 @@ It then sets the exit and the withdrawable epoch to the current epoch.
 A consolidation source holds a registration, so it had no exit. -/
 theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ ExitsFromFar (getCurrentEpoch pre) v w := by
   obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
@@ -457,7 +455,7 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
     -- The source holds a registration, so it had no exit.
     obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
     obtain ⟨u, uFound, far, -⟩ :=
-      registered.eligible r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
+      registered r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
     dsimp only at named
     rw [named] at uFound
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
@@ -746,7 +744,7 @@ Full validator equality across the merge implies it.
 It fails for an activated source with a positive effective balance, which the merge sets to zero.
 -/
 def MergeKeepsAt (pre : BeaconState preset .hegota) (i : Nat) : Prop :=
-  ∀ merged, mergeConsolidationRegistrations pre = .ok merged →
+  ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged →
     ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
       ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
 

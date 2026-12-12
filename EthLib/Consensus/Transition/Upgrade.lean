@@ -200,9 +200,9 @@ def carryFields (config : Config) (post : Fork) {fork : Fork} (pre : BeaconState
     payloadExpectedWithdrawals := fun gloas => absurd gloas (Nat.not_le_of_lt before)
     ptcWindow := fun gloas => absurd gloas (Nat.not_le_of_lt before)
     validatorPqRegistrations := fun heze =>
-      absurd (Nat.le_trans (by decide) heze) (Nat.not_le_of_lt before)
+      absurd (Nat.le_trans (by decide) heze.1) (Nat.not_le_of_lt before)
     builderPqRegistrations := fun heze =>
-      absurd (Nat.le_trans (by decide) heze) (Nat.not_le_of_lt before)
+      absurd (Nat.le_trans (by decide) heze.1) (Nat.not_le_of_lt before)
     validatorPreregistrations := fun pq =>
       absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt before)
     builderPreregistrations := fun pq =>

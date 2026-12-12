@@ -55,9 +55,7 @@ abbrev Attestations (preset : Preset) (fork : Fork) :=
 
 /-- The deposits of a block.
 
-From Gloas its limit is 0, so a block holds none; upstream commit 2465d6cdb sets it.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#modified-deposits -/
+From Gloas its limit is 0, so a block holds none; upstream commit 2465d6cdb sets it. -/
 abbrev Deposits (preset : Preset) (fork : Fork) :=
   LimitedForkList .glamsterdam fork Deposit
     (if .glamsterdam ≤ fork then 0 else preset.MAX_DEPOSITS.toNat)

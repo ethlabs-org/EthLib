@@ -3929,8 +3929,8 @@ private theorem Ctx.slashed_window {g x z m : ForkedBeaconState preset} {high : 
       epoch + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 < val.withdrawableEpoch.toNat := by
   intro flag
   -- Before Heze no validator needs a registration to be eligible.
-  have start : SlashedActivated z.state ∧ ∀ heze : .hegota ≤ z.fork, z.fork < .pq →
-      RegisteredValidatorsEligible z.state heze :=
+  have start : SlashedActivated z.state ∧ ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+      RegisteredValidatorsEligible z.state ⟨heze, before⟩ :=
     ⟨(c.shared.append hz).slashedActivated c.genesis c.caps c.delay,
       fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))⟩
   have lower := rm.newly_slashed_withdrawableEpoch c.caps
@@ -4118,7 +4118,7 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
     Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le pEarly) (by decide)
   by_cases fixed : p'.fork ≤ q.fork
   · exact EthLib.Consensus.hysteresis_of_crossing_slot ok c.bands (.inl fixed)
-      (UInt64.lt_iff_toNat_lt.mp lt) qEarly
+      (UInt64.lt_iff_toNat_lt.mp lt)
   obtain ⟨next, advanced, upgraded⟩ := bind_ok_iff.mp ok
   have first : next.slot % preset.SLOTS_PER_EPOCH = 0 := by
     by_contra inside
@@ -4127,7 +4127,7 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
     exact fixed (by rw [Except.ok.inj (upgraded.symm.trans same)]; exact Nat.le_refl _)
   obtain ⟨vr, br⟩ := mid_data (s := ⟨q.fork, next⟩) eQ upgraded (Nat.lt_trans pEarly (by decide))
   have eN : .pectra ≤ p'.fork := Nat.le_trans eQ (Step.slot ok).chainStep.fork_le
-  exact (hysteresis_of_advanceSlot c.bands advanced first qEarly).of_data vr br (fun v => by
+  exact (hysteresis_of_advanceSlot c.bands advanced first).of_data vr br (fun v => by
     have nP : ¬ Fork.pq ≤ p'.fork := Nat.not_le_of_lt (Nat.lt_trans pEarly (by decide))
     have nQ : ¬ Fork.pq ≤ q.fork := Nat.not_le_of_lt qEarly
     simp only [withdrawalMaxEffectiveBalance, eN, eQ, nP, nQ, decide_false, Bool.false_and,

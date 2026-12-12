@@ -840,8 +840,8 @@ theorem Stop.charge_cutoff {x y : ForkedBeaconState preset}
 theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     -- At Heze each registered validator has no exit, so the merge keeps assigned epochs.
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {i : Nat} {v w : Validator}
     (initial : x.state.validators.data[i]? = some v)
     (active : isActiveValidator v (getCurrentEpoch x.state) = true)
@@ -863,8 +863,8 @@ theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
 theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
     -- At Heze each registered validator has no exit, so the merge keeps assigned epochs.
-    (registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq →
-      RegisteredValidatorsEligible x.state heze)
+    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {c : DepartureCharge} (selected : stop.charge = some c)
     (initial : ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true)

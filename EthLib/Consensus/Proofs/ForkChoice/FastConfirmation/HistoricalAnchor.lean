@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
 /-!
 # Historical-anchor head ancestry
@@ -175,7 +176,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     participantsOk exit absent registries ringWindow voterTotals pqWindows callerAdvances
     ).resolve_right keys
   have applyHead (headRoute) := ancestor_head_of_window_margin anchored start membership
-    receiver (by rw [atTime]) (UInt64.le_of_eq anchorSlot) absent receiverHeadOk stateOk
+    receiver (by rw [atTime]) (UInt64.le_of_eq anchorSlot) absent (pre.pqForkEpoch_le genesis)
+    receiverHeadOk stateOk
     tree known caller callerTime (by rw [atTime]; exact callerTime) drift reads upToDate
     (Store.block_ok_iff.mp parentOk) currentOk receiverEpochOk receiverNear firstOk receiverLastOk
     windowOk participantsOk beforeOk headRoute scoreOk

@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
+public import EthLib.Consensus.Proofs.CoreUpdateEquivalence
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
@@ -65,15 +66,16 @@ public import EthLib.Consensus.Proofs.DirectSafety.BalanceSources
 public import EthLib.Consensus.Proofs.DirectSafety.ChurnBounds
 public import EthLib.Consensus.Proofs.DirectSafety.Cohorts
 public import EthLib.Consensus.Proofs.DirectSafety.ConsolidationPool
-public import EthLib.Consensus.Proofs.DirectSafety.CoreDrift
 public import EthLib.Consensus.Proofs.DirectSafety.CountPath
 public import EthLib.Consensus.Proofs.DirectSafety.DepartureQueue
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.EntryCarry
 public import EthLib.Consensus.Proofs.DirectSafety.ExitCarry
 public import EthLib.Consensus.Proofs.DirectSafety.FundingBlock
 public import EthLib.Consensus.Proofs.DirectSafety.FundingEpoch
 public import EthLib.Consensus.Proofs.DirectSafety.FundingSlot
 public import EthLib.Consensus.Proofs.DirectSafety.GloasChurn
 public import EthLib.Consensus.Proofs.DirectSafety.Includable
+public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
 public import EthLib.Consensus.Proofs.DirectSafety.LeakBudget
 public import EthLib.Consensus.Proofs.DirectSafety.LeakFloor
@@ -146,11 +148,14 @@ public import EthLib.Consensus.Proofs.ForkChoice.Checkpoints
 public import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreDrift
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
 public import EthLib.Consensus.Proofs.ForkChoice.ForwardClock
 public import EthLib.Consensus.Proofs.ForkChoice.Ghost
 public import EthLib.Consensus.Proofs.ForkChoice.Handlers
 public import EthLib.Consensus.Proofs.ForkChoice.Head
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
+public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
 public import EthLib.Consensus.Proofs.ForkChoice.HonestConfirmations
 public import EthLib.Consensus.Proofs.ForkChoice.HonestDuties
 public import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
@@ -184,6 +189,7 @@ public import EthLib.Consensus.Proofs.Exports.Parameters
 public import EthLib.Consensus.Proofs.ForkDigest
 public import EthLib.Consensus.Proofs.ForkSchedule
 public import EthLib.Consensus.Proofs.Gossip.Attestation
+public import EthLib.Consensus.Proofs.Gossip.AttesterSlashingFailures
 public import EthLib.Consensus.Proofs.Gossip.AttesterSlashingOrder
 public import EthLib.Consensus.Proofs.Gossip.Bid
 public import EthLib.Consensus.Proofs.Gossip.Block
@@ -261,6 +267,7 @@ public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.Transition.ActivationReserve
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 public import EthLib.Consensus.Proofs.Transition.AssignedProposers
 public import EthLib.Consensus.Proofs.Transition.AssignedProposersRun
 public import EthLib.Consensus.Proofs.Transition.AttestationAccepted
@@ -319,6 +326,7 @@ public import EthLib.Consensus.Proofs.Transition.FfgSlotSteps
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.FfgTwoEpochs
 public import EthLib.Consensus.Proofs.Transition.FfgVotes
+public import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.ForkVersions
 public import EthLib.Consensus.Proofs.Transition.Genesis
@@ -371,6 +379,7 @@ public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 public import EthLib.Consensus.Proofs.Transition.RegistrationKeys
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
+public import EthLib.Consensus.Proofs.Transition.RegistryKeysAt
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryWrites
 public import EthLib.Consensus.Proofs.Transition.Requests
@@ -378,6 +387,7 @@ public import EthLib.Consensus.Proofs.Transition.RetiredValidator
 public import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.RootLinks
 public import EthLib.Consensus.Proofs.Transition.RunKept
+public import EthLib.Consensus.Proofs.Transition.RunKeysAt
 public import EthLib.Consensus.Proofs.Transition.Schedule
 public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
@@ -398,6 +408,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.AltairWitness
 public import EthLib.Consensus.Proofs.Transition.Totality.AtCap
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.Transition.Totality.BuilderPayments
+public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun

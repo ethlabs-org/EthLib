@@ -141,7 +141,7 @@ theorem RingHolds.of_processAttestingSetUpdate
     (computed : processAttestingSetUpdate config state pq = .ok after)
     (hold : RingHolds state (getCurrentEpoch state).toNat) :
     after.slot = state.slot ∧ RingHolds after ((getCurrentEpoch state).toNat + 1) := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -149,7 +149,7 @@ theorem RingHolds.of_processAttestingSetUpdate
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
   -- The epoch written is the current one plus two.
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
@@ -182,7 +182,7 @@ theorem RingHolds.of_upgradeAttestingSets (three : preset.ATTESTING_SET_EPOCHS =
     {p q : BeaconState preset .pq} (ok : upgradeAttestingSets config p = .ok q)
     (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default) :
     q.forkVersions = p.forkVersions ∧ q.slot = p.slot ∧ RingHolds q (getCurrentEpoch p).toNat := by
-  unfold upgradeAttestingSets at ok
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
   obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
   have nextEq := (addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2

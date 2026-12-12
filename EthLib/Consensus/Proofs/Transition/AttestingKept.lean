@@ -50,7 +50,7 @@ theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
         (e % preset.ATTESTING_SET_EPOCHS = w % preset.ATTESTING_SET_EPOCHS →
           getAttestingSet after pq e =
             if e = w then .ok written else .error (.attestingSetNotHeld e w)) := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -58,7 +58,7 @@ theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := updateCore_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
   have epochNat : epoch.toNat =
       (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 := by
@@ -94,7 +94,7 @@ theorem processAttestingSetUpdate_getAttestingSet_of_ne {pq : .pq ≤ fork}
       ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) %
         preset.ATTESTING_SET_EPOCHS.toNat) :
     getAttestingSet after pq read = getAttestingSet state pq read := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
@@ -102,7 +102,7 @@ theorem processAttestingSetUpdate_getAttestingSet_of_ne {pq : .pq ≤ fork}
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, -⟩ := updateCore_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   -- The update epoch as a number.
   have epochNat : epoch.toNat =
       (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 := by

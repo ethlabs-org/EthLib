@@ -322,16 +322,32 @@ def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
           committees.contains index.val.toUInt64⟩ }
   else throw (.tooManyBits bits.size (maxAttesters preset fork))
 
+/-- From PQ: the signatures that attester slashings carry.
+
+Each attesting index of both attestations of a slashing has its own signature. -/
+def slashingSignatureCount (attesterSlashings : List (AttesterSlashing preset fork)) : Nat :=
+  (attesterSlashings.map fun slashing => slashing.attestation1.attestingIndices.data.size +
+    slashing.attestation2.attestingIndices.data.size).sum
+
 /-- PQ `compute_block_attestations`. The caller supplies includable singles in priority order.
 
-The signature limit here counts singles only; the block check also counts slashing evidence. -/
+It also takes the attester slashings of the block, whose signatures count toward the block's cap.
+
+It fails when those signatures alone exceed `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`. -/
 def computeBlockAttestations (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (singles : List SingleAttestationPq) :
+    (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
+    (attesterSlashings : List (AttesterSlashing preset .pq)) :
     Except ProposerError (Array (Attestation preset .pq)) := do
+  -- The signatures of the slashings; more of them than the cap of a block is an underflow.
+  let slashed := slashingSignatureCount attesterSlashings
+  if preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat < slashed then
+    throw (.arith (.underflow preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK slashed.toUInt64))
+  -- The signature budget of the attestations is the cap less the signatures of the slashings.
+  let signatureBudget := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat - slashed
   let mut groups : Array (Root × AttestationData × List SingleAttestationPq) := #[]
   let mut count := 0
   for s in singles do
-    if count == preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then break
+    if count == signatureBudget then break
     let epoch := computeEpochAtSlot preset s.data.slot
     if s.committeeIndex ≥ (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) then
       continue
@@ -348,7 +364,7 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       if members.any (fun m => m.attesterIndex == s.attesterIndex) then continue
       groups := groups.set i (key, data, s :: members)
     else
-      if groups.size == preset.MAX_ATTESTATIONS_ELECTRA.toNat then continue
+      if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then continue
       groups := groups.push (dataRoot, s.data, [s])
     count := count + 1
   groups.mapM fun (_, data, members) => do
@@ -358,12 +374,13 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       let committee ← (getBeaconCommittee state data.slot i).mapError .accessor
       bits := bits ++ committee.map (fun v => members.any (fun m => m.attesterIndex == v))
     let ordered := members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex
-    let bytes := ordered.foldl (fun acc s => acc ++ s.signature.toArray) #[]
+    -- The signatures in the order of their attesters' indices, one per element.
+    let signatures := (ordered.map (·.signature)).toArray
     -- The bits fit the limit of an attestation, and the signatures fit theirs.
     if fits : bits.size ≤ maxAttesters preset .pq then
-      if h : bytes.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
-          preset.MAX_COMMITTEES_PER_SLOT.toNat * XMSS_SIGNATURE_SIZE.toNat then
-        return ⟨⟨bits, fits⟩, data, (⟨bytes, h⟩ : XMSSSignatures preset),
+      if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
+          preset.MAX_COMMITTEES_PER_SLOT.toNat then
+        return ⟨⟨bits, fits⟩, data, (⟨signatures, h⟩ : XMSSSignatures preset),
           fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))

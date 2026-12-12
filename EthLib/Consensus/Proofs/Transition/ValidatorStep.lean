@@ -4523,11 +4523,11 @@ private theorem CapStep.epochEdge {f : Fork} {a b : BeaconState preset f} {k : E
        · exact edge ▸ rfl)
     | (split at edge
        · -- From PQ the attesting set update writes only the core entry balance and the sets.
-         unfold processAttestingSetUpdate at edge
+         rw [processAttestingSetUpdate_eq] at edge
          obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
          obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
          obtain ⟨⟨_, _⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
-         obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+         obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
          obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
          obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
          cases edge
@@ -5248,7 +5248,7 @@ private theorem mergeCap_target {Q : Prop} {e : Epoch} {pre b b' : BeaconState p
 /-- With every registration naming a validator that does not exit, the merge keeps `MergeCap`
 at each position, at the current epoch. -/
 private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hegota}
-    (registered : Q → RegisteredValidatorsEligible pre (by decide))
+    (registered : Q → RegisteredValidatorsEligible.Eligible pre (by decide))
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeCapAt Q (getCurrentEpoch pre) pre merged := by
   obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
@@ -5268,7 +5268,7 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
         v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
       obtain ⟨u, read, exit, -⟩ :=
-        (registered q).eligible r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
+        registered q r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
       dsimp only at named
       rw [named, found] at read
       obtain rfl := Option.some.inj read
@@ -5412,12 +5412,14 @@ with no exit, a source had none, and the upgrade's own activation epoch keeps th
 FAR, so a retired or slashed exit stays. -/
 private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (registered : RegisteredValidatorsEligible pre (by decide))
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
     (ok : upgradeToPq config pre = .ok post)
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) (slot : post.slot = pre.slot) :
     CapStepR config pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := mergeCap_merge (Q := True) (fun _ => registered) mergedOk
+  -- The filter of the upgrade keeps each registration it keeps eligible.
+  have keeps := mergeCap_merge (Q := True) (fun _ => registered.removeUnfinalizedRegistrations)
+    mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   have live := currentEpoch_ne_far ok
@@ -5539,8 +5541,8 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
 private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    (registered : t.val.fork = .pq → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze)
+    (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t)
     (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStepR config s.state t.val.state ∧
@@ -5729,7 +5731,8 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim⟩
     exact CapStepR.upgradeToPq caps (registered rfl
-      (by change Fork.hegota ≤ .hegota; decide) (by change Fork.hegota < .pq; decide)) upgraded
+      (by change Fork.hegota ≤ .hegota; decide) (by change Fork.hegota < .pq; decide))
+      upgraded
       (due rfl) frame.slot
 
 private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
@@ -5775,7 +5778,8 @@ private theorem upgradeDue_pq_epoch {s : ForkedBeaconState preset}
 /-- From Heze until PQ, every registration names a validator with execution credentials and no
 exit. -/
 private def RegAt (x : ForkedBeaconState preset) : Prop :=
-  ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze
+  ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq), RegisteredValidatorsEligible x.state ⟨heze,
+    before⟩
 
 /-- Before Heze there is no registration. -/
 private theorem RegAt.of_early {x : ForkedBeaconState preset} (early : x.fork < .hegota) :
@@ -5829,7 +5833,7 @@ private theorem CapStep.upgrades {s t : ForkedBeaconState preset}
       processUpgrades_fork_le (forked := next.val) rest
     obtain ⟨first, partials, funded, scheduled⟩ :=
       CapStepR.upgrade caps
-        (fun pq => registered (pq ▸ reaches)) nextOk
+        (fun pq heze before => (registered (pq ▸ reaches) heze before).eligible) nextOk
         (upgradeDue_pq_epoch due nextOk)
     obtain ⟨last, assigned, retained, charge, reserve⟩ :=
       ih next (fun _ => RegAt.upgradeNext nextOk) rest
@@ -6690,8 +6694,8 @@ theorem CapStep.slot {f : Fork} {s t : BeaconState preset f}
 theorem CapStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    (registered : t.val.fork = .pq → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze)
+    (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t)
     (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
     CapStep config s.state t.val.state ∧
@@ -6740,8 +6744,8 @@ validator that can still merge. -/
 theorem CapStep.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t)
     (caps : CapOrder preset)
-    (registered : .pq ≤ t.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze) :
+    (registered : .pq ≤ t.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩) :
     CapStep config s.state t.state ∧
       (t.fork < .glamsterdam → AssignedPartials s.state → AssignedPartials t.state) ∧
       (Invariant s.state → Invariant t.state) ∧
@@ -6843,8 +6847,8 @@ theorem CapStep.advanceSlot {f : Fork} {s t : BeaconState preset f}
 
 /-- The upgrades due at a slot are a cap step. -/
 theorem CapStep.processUpgrades {s t : ForkedBeaconState preset} (caps : CapOrder preset)
-    (registered : .pq ≤ t.fork → ∀ heze : .hegota ≤ s.fork, s.fork < .pq →
-      RegisteredValidatorsEligible s.state heze)
+    (registered : .pq ≤ t.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+      RegisteredValidatorsEligible s.state ⟨heze, before⟩)
     (ok : processUpgrades config checks s = .ok t) : CapStep config s.state t.state :=
   (CapStep.upgrades caps registered ok).1.toCapStep
 

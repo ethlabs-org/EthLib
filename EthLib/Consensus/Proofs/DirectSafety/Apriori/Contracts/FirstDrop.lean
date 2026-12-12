@@ -321,7 +321,8 @@ theorem retained_local_replay
     (active : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat) :
     tail.balanceEvents ((getCurrentEpoch y.state).toNat - 1) = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m y),
-        (∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze) →
+        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible m.state
+          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch y.state).toNat - 1 + 1 < v.exitEpoch.toNat := by
   constructor
@@ -338,7 +339,8 @@ private theorem Stop.selected_local_replay
     (replayed : stop.pre.balanceEvents high = .ok events) :
     stop.pre.balanceEvents (getCurrentEpoch stop.state.state).toNat = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m stop.state),
-        (∀ heze : .hegota ≤ m.fork, m.fork < .pq → RegisteredValidatorsEligible m.state heze) →
+        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible m.state
+          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch stop.state.state).toNat + 1 < v.exitEpoch.toNat := by
   constructor
@@ -1028,7 +1030,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         have readN : n.state.balances.data[i.toNat]? = some n.state.balances.data[i.toNat] :=
           Array.getElem?_eq_getElem (by rw [matched]; exact insideN)
         have ebN : effectiveAt n i.toNat ≤ actualBalanceAt n i.toNat + preset.downwardBand := by
-          have := (hyst (Nat.lt_trans middleEarly (by decide))).down i.toNat w _ final readN
+          have := hyst.down i.toNat w _ final readN
           simpa [effectiveAt, actualBalanceAt, final, readN] using this
         have rate : ρd * (added.map (penaltyDebit i.toNat)).sum ≤ ρn * effectiveAt m i.toNat := by
           have p := pass pre step .nil rfl added addedOk

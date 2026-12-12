@@ -710,7 +710,7 @@ theorem Reachable.getHead_eq_ghost_withBoost_of_gloas {state : BeaconState prese
     --
     -- So no viable block, the justified block included, may sit at the slot before the current one.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- Some node must be viable.
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     (found : store.getHead config = .ok head) :

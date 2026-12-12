@@ -616,7 +616,8 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   flagged : FlagsActive state
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
-  registrations : ∀ heze : .hegota ≤ fork, fork < .pq → RegisteredValidatorsEligible state heze
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+    RegisteredValidatorsEligible state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed: no repeats, members in the registry and active at
   the epoch of their set, and each set with a member near the current epoch. -/
   sets : AttestingSetsWellFormed state
@@ -1025,7 +1026,7 @@ It keeps each activation epoch, and changes an exit only from the far future to 
 epoch, since a consolidation source holds a registration and has no exit. -/
 private theorem departs_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) {y p : Nat}
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   have positions := mergeConsolidationRegistrations_positions ok
@@ -1075,7 +1076,7 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
 /-- The merge before the upgrade to PQ keeps the count of departures since an epoch. -/
 private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible pre (by decide)) (first : Nat) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) (first : Nat) :
     departedSince merged first = departedSince pre first := by
   have epoch : getCurrentEpoch merged = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame ok).1]
@@ -1096,14 +1097,15 @@ Before PQ they keep activity, and the upgrade to PQ changes no activity before i
 
 From Heze each registered validator must have no exit. -/
 private theorem processUpgrades_departedSince {forked after : ForkedBeaconState preset}
-    (registered : ∀ heze : .hegota ≤ forked.fork, forked.fork < .pq →
-      RegisteredValidatorsEligible forked.state heze)
+    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩)
     (computed : processUpgrades config checks forked = .ok after) (first : Nat) :
     departedSince after.state first = departedSince forked.state first :=
   (processUpgrades_induction
     (property := fun z => departedSince z.state first = departedSince forked.state first ∧
       z.state.slot = forked.state.slot ∧
-      ∀ heze : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state heze)
+      ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state
+        ⟨heze, before⟩)
     (fun {pre post} ⟨count, slot, eligible⟩ stepOk => by
       have slotNext := (upgradeFrame_upgradeNext stepOk).slot
       refine ⟨?_, slotNext.trans slot,
@@ -1122,7 +1124,8 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)) first))
+              (show Fork.hegota < Fork.pq by decide)).eligible.removeUnfinalizedRegistrations
+            first))
     ⟨rfl, rfl, registered⟩ computed).1
 
 /-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/
@@ -1365,8 +1368,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have exiting := (Internal.CapStep.advanceSlot computed).slashed_exit_assigned run.withdrawable
     holds.exiting
   have queued := holds.queued.advanceSlot computed
-  have registrations : ∀ heze : .hegota ≤ fork, fork < .pq →
-      RegisteredValidatorsEligible advanced heze := fun heze before =>
+  have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+      RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
     advanceSlot_registeredEligible before computed (holds.registrations heze before)
   have sets : AttestingSetsWellFormed advanced := by
     by_cases pq : .pq ≤ fork
@@ -1682,13 +1685,13 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
     (Internal.CapStep.processUpgrades run.caps (fun _ => holds.registrations)
       computed).slashed_exit_assigned run.withdrawable holds.exiting,
-    holds.queued.processUpgrades (fun before _ heze => holds.registrations heze before)
+    holds.queued.processUpgrades (fun before _ heze => holds.registrations heze.1 before)
       (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
       computed,
     holds.flagged.of_processUpgrades holds.wellFormed (fun _ _ => quiet first) computed,
     processUpgrades_induction
-      (property := fun z => ∀ heze : .hegota ≤ z.fork, z.fork < .pq →
-        RegisteredValidatorsEligible z.state heze)
+      (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+        RegisteredValidatorsEligible z.state ⟨heze, before⟩)
       (fun _ stepOk late before => upgradeNext_registeredEligible stepOk late before)
       holds.registrations computed,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).1,
@@ -1797,7 +1800,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   /-- The cached flag numerators fit before justification and the score updates. -/
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
   /-- The scaled rewards fit at the PQ cap. -/
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   /-- Before the attesting-set update, the largest PQ effective balance, one consolidation churn
   and the effective balances fit 64 bits. -/
@@ -1840,6 +1843,91 @@ def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
     ∀ cached, processSlot reached.state = .ok cached → ∀ pq : .pq ≤ reached.fork,
       PqEpochOpenAt config checks start step budget epochs cached pq
+
+/-- A checked arithmetic obstruction for the open PQ run supply bound.
+
+The theorem fixes three numerical bounds and lets every witness exceed them.
+
+The first bound is a previous set of 20,971,520 candidates, the registry at the chain's load bound.
+
+The second is the base reward of a validator that holds the whole active stake of 10^12 Gwei.
+
+That reward is `64 * 10^6` Gwei: 1000 increments at the rate of the 10^12 Gwei curve.
+
+The third is the set's seats, 10,240 times the `min 2048` orbit.
+
+Nothing bounds `slack` from below.
+
+Every witness with at least those bounds fails the arithmetic of `PqIssuanceFits`.
+
+Both issuance bounds only grow with each witness.
+
+The theorem does not show that a state of a chain meets the three bounds.
+
+Derivability of `PqEpochSupplyOpenAt` from the facts of a chain stays open.
+
+So does reachability of the numbers from genesis. -/
+theorem PqEpochSupplyOpenAt.counterexample_mainnet :
+    ∀ count bound scale slack : Nat,
+      20971520 ≤ count →
+      64000000 ≤ bound →
+      20971520 ≤ scale * 2048 →
+      Preset.mainnet.pqSlackIssuance (10 ^ 12) slack +
+          min (orbitIssuance count bound)
+            (orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12)) >
+        Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) + 10891518894144 := by
+  intro count bound scale slack countLe boundLe scaleLe
+  -- The first bound stands for a previous set at the registry load that the chain keeps.
+  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
+  have root : (10 ^ 12 : Nat).sqrt = 10 ^ 6 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have budgetRoot : (2 ^ 57 : Nat).sqrt = 379625062 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have maxBudget : max (10 ^ 9 : Nat) (2 ^ 57) = 2 ^ 57 := by
+    decide
+  -- No hypothesis bounds the slack, so zero is its smallest value.
+  have ordLe : 56000112 ≤ Preset.mainnet.pqSlackIssuance (10 ^ 12) slack := by
+    unfold Preset.pqSlackIssuance
+    rw [increment, factor, root]
+    have pos : 0 ≤ (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6) := Nat.zero_le _
+    omega
+  -- The count form at the witnesses the head forces, and its growth with each.
+  have countForm : 1174405120000000 ≤ orbitIssuance count bound := by
+    unfold orbitIssuance
+    -- The reward is 1000 increments at the rate of the 10^12 Gwei curve.
+    have perFlag : 64000000 * 56 / 64 ≤ bound * 56 / 64 :=
+      Nat.div_le_div_right (Nat.mul_le_mul_right _ boundLe)
+    calc 1174405120000000 = 20971520 * (64000000 * 56 / 64) := by omega
+      _ ≤ 20971520 * (bound * 56 / 64) := Nat.mul_le_mul_left _ perFlag
+      _ ≤ count * (bound * 56 / 64) := Nat.mul_le_mul_right _ countLe
+  -- The root form at the witnesses the head forces, and its growth with each.
+  have rootForm : 217692196700160 ≤
+      orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12) := by
+    unfold orbitIssuanceRootSlack
+    rw [increment, factor, maxBudget, budgetRoot, root]
+    -- The seats bound the scale at 10,240, the candidate count over the 2048 seats of the orbit.
+    have scaleRoom : 10240 ≤ scale := by omega
+    have inner : 21259003584 ≤
+        (64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6)) *
+          56 / 64 := by
+      have pos : 0 ≤ (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6) := Nat.zero_le _
+      omega
+    calc 217692196700160 = 10240 * 21259003584 := by omega
+      _ ≤ 10240 * ((64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 *
+            (64000000000 / 10 ^ 6)) * 56 / 64) := Nat.mul_le_mul_left _ inner
+      _ ≤ scale * ((64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 *
+            (64000000000 / 10 ^ 6)) * 56 / 64) := Nat.mul_le_mul_right _ scaleRoom
+  -- The allowance is 24,296,004,096 Gwei of issuance plus 10,891,518,894,144 Gwei of orbit term.
+  have issuance : Preset.mainnet.epochIssuanceBeforeAltair (2 ^ 57) = 24296004096 := by
+    unfold Preset.epochIssuanceBeforeAltair
+    rw [factor, budgetRoot]
+  rw [issuance]
+  -- Both issuance bounds only grow with each witness, so the smallest ones fail first.
+  have least : 217692196700160 ≤ min (orbitIssuance count bound)
+      (orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12)) :=
+    le_min (le_trans (by omega) countForm) rootForm
+  omega
 
 /-- The PQ inputs of the run at a state of a chain: the chain proves all but the open ones.
 
@@ -2105,8 +2193,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           ((getCurrentEpoch advanced).toNat - startEpoch) upgrading.state ∧
         Shaped upgrading.state ∧ PendingResolved upgrading.state ∧
         PendingVoted Set.univ upgrading.state ∧
-        (∀ heze : .hegota ≤ upgrading.fork, upgrading.fork < .pq →
-          RegisteredValidatorsEligible upgrading.state heze) ∧
+        (∀ (heze : .hegota ≤ upgrading.fork) (before : upgrading.fork < .pq),
+          RegisteredValidatorsEligible upgrading.state ⟨heze, before⟩) ∧
         (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 → MergeRatio upgrading))
     ⟨.refl _, rfl, advancedBounded, advancedHolds.shaped, advancedHolds.resolved,
       advancedHolds.voted, advancedHolds.registrations, fun first =>

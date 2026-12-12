@@ -326,11 +326,11 @@ theorem EpochStage.Edge.records {stage : EpochStage} {s t : BeaconState preset f
   case attestingSetUpdate =>
     split at edge
     · -- The update writes only the core entry balance and the sets.
-      unfold processAttestingSetUpdate at edge
+      rw [processAttestingSetUpdate_eq] at edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨⟨_, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
-      obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+      obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       cases edge
@@ -488,11 +488,11 @@ theorem EpochStage.Edge.exitQueue {stage : EpochStage} {s t : BeaconState preset
       exact ⟨rfl, rfl⟩
   case attestingSetUpdate =>
     split at edge
-    · unfold processAttestingSetUpdate at edge
+    · rw [processAttestingSetUpdate_eq] at edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨⟨_, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
-      obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+      obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       cases edge
@@ -1664,14 +1664,15 @@ Each registered validator must have no exit.
 The merge overwrites a consolidation source's exit with the current epoch, raising a past exit. -/
 theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (registered : RegisteredValidatorsEligible pre (by decide)) :
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   have positions := mergeConsolidationRegistrations_positions merge
   refine ⟨Nat.le_of_eq (size.trans positions.1).symm, fun i v found => ?_⟩
   obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
-  obtain ⟨x', xFound', exits⟩ := mergeConsolidationRegistrations_exits merge registered i v found
+  obtain ⟨x', xFound', exits⟩ := mergeConsolidationRegistrations_exits merge
+    registered.removeUnfinalizedRegistrations i v found
   obtain rfl := Option.some.inj (xFound'.symm.trans xFound)
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
   have outside : i < post.validators.data.size := size ▸ inMerged
@@ -1693,17 +1694,18 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
 /-- A chain step keeps the registered validators of Heze unexited, once it starts with them so. -/
 theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last)
-    (registered : ∀ heze : .hegota ≤ first.fork, first.fork < .pq →
-      RegisteredValidatorsEligible first.state heze) :
-    ∀ heze : .hegota ≤ last.fork, last.fork < .pq →
-      RegisteredValidatorsEligible last.state heze := by
+    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .pq),
+      RegisteredValidatorsEligible first.state ⟨heze, before⟩) :
+    ∀ (heze : .hegota ≤ last.fork) (before : last.fork < .pq),
+      RegisteredValidatorsEligible last.state ⟨heze, before⟩ := by
   intro late before
   have middle := Nat.lt_of_le_of_lt step.fork_le before
   cases step with
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-      ∀ h : .hegota ≤ z.fork, z.fork < .pq → RegisteredValidatorsEligible z.state h)
+      ∀ (h : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state ⟨h,
+        before⟩)
       (fun {_ post} _ step h early => upgradeNext_registeredEligible step h early)
       (fun h early => advanceSlot_registeredEligible early slot (registered h middle)) upgrades
       late before
@@ -1718,16 +1720,16 @@ Only the upgrade to PQ lowers one, and it is due at the PQ fork epoch. -/
 theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
-    (registered : ∀ heze : .hegota ≤ first.fork, first.fork < .pq →
-      RegisteredValidatorsEligible first.state heze) :
+    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .pq),
+      RegisteredValidatorsEligible first.state ⟨heze, before⟩) :
     RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have rest := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
       (property := fun post => RegistryLifecycleTo config.PQ_FORK_EPOCH advanced post.state ∧
-        ∀ heze : .hegota ≤ post.fork, post.fork < .pq →
-          RegisteredValidatorsEligible post.state heze)
+        ∀ (heze : .hegota ≤ post.fork) (before : post.fork < .pq),
+          RegisteredValidatorsEligible post.state ⟨heze, before⟩)
       (fun {pre post} due ⟨before, held⟩ stepOk => by
         refine ⟨?_, fun heze early => upgradeNext_registeredEligible stepOk heze early⟩
         by_cases late : .pq ≤ post.val.fork
@@ -1736,7 +1738,7 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
           rw [reached]
           exact before.trans
             (epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
-              (held (Nat.le_refl _) (show Fork.hegota < .pq by decide)))
+              (held (Nat.le_refl _) (show Fork.hegota < .pq by decide)).eligible)
         · exact before.trans
             ((registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).lifecycleTo _))
       ⟨(RegistryLifecycle.refl advanced).lifecycleTo _, fun heze early =>
@@ -1755,12 +1757,12 @@ exactly. -/
 theorem Run.registryLifecycleTo {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
-    (registered : ∀ heze : .hegota ≤ first.fork, first.fork < .pq →
-      RegisteredValidatorsEligible first.state heze) :
+    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .pq),
+      RegisteredValidatorsEligible first.state ⟨heze, before⟩) :
     RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state := by
   suffices both : RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state ∧
-      ∀ heze : .hegota ≤ last.fork, last.fork < .pq →
-        RegisteredValidatorsEligible last.state heze from both.1
+      ∀ (heze : .hegota ≤ last.fork) (before : last.fork < .pq),
+        RegisteredValidatorsEligible last.state ⟨heze, before⟩ from both.1
   induction run with
   | nil => exact ⟨(RegistryLifecycle.refl _).lifecycleTo _, registered⟩
   | snoc pre step ih =>

@@ -456,11 +456,11 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
   -- From PQ the attesting set update writes only the core entry balance and the sets.
   case attestingSetUpdate =>
     split at edge
-    · unfold processAttestingSetUpdate at edge
+    · rw [processAttestingSetUpdate_eq] at edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨⟨_, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
-      obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+      obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, _, _, _, rfl⟩ := edge

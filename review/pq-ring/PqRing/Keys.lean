@@ -72,9 +72,10 @@ variable {preset : Preset}
 
 /-! ## Reads -/
 
-/-- The validator registrations of a state, in order. -/
-def regsOf (state : BeaconState preset .pq) : List ValidatorPQRegistration :=
-  (state.validatorPqRegistrations (by decide)).data.toList
+/-- The validator registrations of a PQ state: none.
+
+From 3d396fa7a the PQ state holds no registration list (beacon-chain.md:706–709). -/
+def regsOf (_state : BeaconState preset .pq) : List ValidatorPQRegistration := []
 
 /-- The PQ key of a validator, its XMSS key then its VRF root, as the record holds them.
 

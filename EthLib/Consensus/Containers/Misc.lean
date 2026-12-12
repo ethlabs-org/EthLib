@@ -20,9 +20,7 @@ They name forks, checkpoints, validators, deposits and block headers.
 
 Each one but a validator encodes as an SSZ container of its fields, in declaration order.
 
-A validator takes the layout of its fork, which the ring [PQ beacon chain] changes.
-
-[PQ beacon chain]: https://github.com/ethlabs-org/consensus-specs/blob/1747ff569be33c94f41d36284506caa94d1d72b6/specs/_features/pq/beacon-chain.md#validator
+A validator takes the layout of its fork, which the ring's PQ beacon chain changes.
 -/
 
 @[expose] public section
@@ -147,12 +145,10 @@ abbrev AttestingSetIndices (preset : Preset) :=
 
 /-- From PQ: the attesting set of an epoch, as PQ `AttestingSet` defines it.
 
-WIP mirror of pq-fast/gloas-min-ring [0272625d3].
+WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 
 It holds the validators of the core and of the orbit, each in the order of their indices, and the
 number of candidates the orbit was drawn from, which scales its rewards.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#attestingset
 -/
 structure AttestingSet (preset : Preset) where
   /-- The epoch of the set. -/
@@ -303,13 +299,6 @@ instance : SszType BeaconBlockHeader :=
 def XMSS_SIGNATURE_SIZE : UInt64 := 1894
 
 abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
-
-/-- PQ `XMSS_RESERVED_LEAVES`, at spec [71f90794f]: the leaves below it are reserved for the
-messages that system contracts verify, and no signature at one of them is accepted.
-
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#constants
--/
-def XMSS_RESERVED_LEAVES : UInt64 := 2 ^ 15
 
 /-- A block header with the signature of its proposer.
 

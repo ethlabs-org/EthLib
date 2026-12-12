@@ -306,11 +306,11 @@ private theorem kept_processRegistryUpdates {config : Config}
 /-- From PQ, the attesting set update writes only the core entry balance and the sets. -/
 private theorem kept_processAttestingSetUpdate {config : Config} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) : Kept state after := by
-  unfold processAttestingSetUpdate at computed
+  rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨⟨_, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
-  obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+  obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   cases computed
@@ -822,11 +822,11 @@ theorem sameBalancesRegistryScores_tail (altair : .altair ≤ fork)
       exact ⟨rfl, rfl, rfl⟩
   case attestingSetUpdate =>
     split at edge
-    · unfold processAttestingSetUpdate at edge
+    · rw [processAttestingSetUpdate_eq] at edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨⟨_, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
-      obtain ⟨⟨_, rfl⟩, -, -⟩ := updateCore_spec coreOk
+      obtain ⟨⟨_, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
       cases edge

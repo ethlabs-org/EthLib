@@ -39,10 +39,86 @@ def joiningStake (state : BeaconState preset fork) : ℕ :=
         isActiveAt state (getCurrentEpoch state + 1) i = true,
     balanceAt state i
 
+/-- The stake that the next epoch's core adds to the quorum total of a state, from PQ.
+
+Both cores are read at the state: the epoch transition fixes each core two epochs ahead.
+
+It is the next core's balance less the current core's balance, and `0` before PQ. -/
+def coreJoining (state : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then
+    let next := (getAttestingSet state pq (getCurrentEpoch state + 1)).toOption.bind fun set =>
+      (getTotalBalance state set.core.data.toList).toOption
+    (next.map (·.toNat)).getD 0 - ((getTotalCoreBalance state pq).toOption.map (·.toNat)).getD 0
+  else 0
+
+/-- Before PQ no core joins. -/
+theorem coreJoining_of_lt_pq (early : fork < .pq) (state : BeaconState preset fork) :
+    coreJoining state = 0 :=
+  dite_eq_right (Nat.not_le_of_lt early)
+
+/-- The factor by which the epoch transition can scale a validator's flag deltas, from PQ.
+
+It is `max 1 ⌈C / K⌉` for a member of the previous orbit in the current or next core, else `1`. -/
+def orbitScaleAt (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+  -- The transition scales the previous orbit's deltas by `C / K`, rounded down.
+  --
+  -- `C` is that orbit's candidate count and `K` its size.
+  --
+  -- The quorum reads only the cores of the state's epoch and the next, so only their members count.
+  if pq : .pq ≤ fork then
+    match getAttestingSet state pq (getPreviousEpoch state),
+      getAttestingSet state pq (getCurrentEpoch state),
+      getAttestingSet state pq (getCurrentEpoch state + 1) with
+    | .ok previous, .ok current, .ok next =>
+      if previous.orbit.data.contains (UInt64.ofNat i) &&
+          (current.core.data.contains (UInt64.ofNat i) ||
+            next.core.data.contains (UInt64.ofNat i)) then
+        max 1 ((previous.orbitCandidateCount.toNat + previous.orbit.data.size - 1) /
+          previous.orbit.data.size)
+      else 1
+    | _, _, _ => 1
+  else 1
+
+/-- Before PQ no flag delta is scaled. -/
+theorem orbitScaleAt_of_lt_pq (early : fork < .pq) (state : BeaconState preset fork) (i : ℕ) :
+    orbitScaleAt state i = 1 :=
+  dite_eq_right (Nat.not_le_of_lt early)
+
+/-- The factor by which a block can scale an attester's base reward in its proposer's reward.
+
+From PQ it is the larger `max 1 ⌈C / K⌉` of the previous and current orbits that hold the attester.
+
+It is `1` for every other validator and before PQ. -/
+def attesterScaleAt (state : BeaconState preset fork) (i : ℕ) : ℕ :=
+  -- A block in the state's epoch carries attestations whose target is that epoch or the previous.
+  --
+  -- The attester's base reward is scaled by `C / K` of the target epoch's orbit, rounded down.
+  if pq : .pq ≤ fork then
+    let factor (epoch : Epoch) : ℕ :=
+      match getAttestingSet state pq epoch with
+      | .ok set =>
+        if set.orbit.data.contains (UInt64.ofNat i) then
+          max 1 ((set.orbitCandidateCount.toNat + set.orbit.data.size - 1) / set.orbit.data.size)
+        else 1
+      | .error _ => 1
+    max (factor (getPreviousEpoch state)) (factor (getCurrentEpoch state))
+  else 1
+
+/-- Before PQ no attester's base reward is scaled. -/
+theorem attesterScaleAt_of_lt_pq (early : fork < .pq) (state : BeaconState preset fork) (i : ℕ) :
+    attesterScaleAt state i = 1 :=
+  dite_eq_right (Nat.not_le_of_lt early)
+
 /-- The stake by which the quorum of a call can drift from its state to a later state of its chain.
 
 It bounds the drift from Altair. -/
 def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) : ℕ :=
+  -- From PQ the quorum total is the core's balance.
+  --
+  -- So the headroom reads the PQ cap, and the gain adds the stake that joins the core.
+  --
+  -- The orbit's scaled deltas scale its members' base rewards.
+  --
   -- The state is the call's pulled-up head state.
   --
   -- The ancestor is the state of the call's target block.
@@ -60,7 +136,9 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
     ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
-  let capMax := if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+  let capMax := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+    else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
   let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
@@ -72,7 +150,11 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
   let num := max 1 ((∑ i ∈ positions with before i, effective i) / inc)
   let den := max 1 (total / inc)
-  let flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+  -- The weights of the fork's flags: from PQ they sum to 56, not 54.
+  let flagWeight := if .pq ≤ fork then
+      ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
+        (participationFlagWeight fork flag).toNat).sum
+    else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
   let seatReward := if .altair ≤ fork then ((syncParticipantReward state).toOption.getD 0).toNat
     else 0
   -- PQ has no sync committee, so no seats.
@@ -92,17 +174,28 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
       4 * base i + effective i * delay / p.INACTIVITY_PENALTY_QUOTIENT.toNat
     else 0
   -- The rewards and penalties of an epoch enter as upper bounds on those of its end.
+  --
+  -- From PQ a flag pays `b * w * P / (N * 64)`, with `N` the previous attesting set's balance.
+  --
+  -- That set holds every participant, so `P / N` is at most one.
+  --
+  -- The orbit's flag deltas are scaled, so its members' base rewards are too.
   let credit (i : ℕ) :=
-    (if .altair ≤ fork then base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den)
+    (if .altair ≤ fork then
+       (if .pq ≤ fork then base i * orbitScaleAt state i * flagWeight / WEIGHT_DENOMINATOR.toNat
+        else base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den))
      else 3 * (base i * max num den / den) + base i) + slots * sync i
   let penalty (i : ℕ) :=
-    (if .altair ≤ fork then base i else 3 * base i) + inactivity i + slots * sync i
+    (if .altair ≤ fork then base i * orbitScaleAt state i else 3 * base i) + inactivity i +
+      slots * sync i
   -- The proposer share of the sync rewards of a full epoch, paid per seat as in the sync step.
   let syncProposer := if .altair ≤ fork then
       slots * preset.SYNC_COMMITTEE_SIZE.toNat *
         ((syncProposerReward (UInt64.ofNat seatReward)).toOption.getD 0).toNat
     else 0
-  let proposerCredit := (∑ i ∈ positions with recent i, base i) + syncProposer
+  -- From PQ a proposer's reward reads each orbit attester's scaled base reward.
+  let proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) +
+    syncProposer
   let whistleblower := (∑ i ∈ positions with (validator i).any (fun v =>
       v.activationEpoch ≤ epoch && epoch < v.withdrawableEpoch), effective i) /
     p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
@@ -142,8 +235,10 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
     else (if preset.upwardBand < credit i then credit i else 0)
   let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
   -- The gain counts validators that join the active set, and the band-crossing rises of the others.
-  let gain := joining + min headroom (crossing + (recipients + debited) * preset.upwardBand +
-    debited * creditMax + transfers + depositGain)
+  --
+  -- From PQ it also counts the validators that join the core.
+  let gain := joining + (coreJoining state + min headroom (crossing +
+    (recipients + debited) * preset.upwardBand + debited * creditMax + transfers + depositGain))
   let partials (i : ℕ) := if electra : .pectra ≤ fork then
       (((ancestor.pendingPartialWithdrawals electra).data.toList.filter fun w =>
         w.validatorIndex.toNat = i ∧ w.withdrawableEpoch ≤ epoch).map (·.amount.toNat)).sum
@@ -987,13 +1082,139 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
     lowEB, newKeySeats, newKeySlack, newKeyFloor, leakAt, ebUp, leak, partialsDue, base0, gainRate,
     floorC, drop, depositRecipients }
 
+/-! ## The core term of the pin reserve, from PQ
+
+From PQ only the core votes, and each branch rewrites the core at every epoch boundary.
+
+The core term charges what the two branches' core updates can move.
+
+It reads the call's pulled-up head state and the state of its target's finalized checkpoint.
+-/
+
+/-- The core of an epoch that a state holds, as a set.
+
+It is empty when the state does not hold the epoch's attesting set. -/
+def coreSetAt (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
+    Finset ValidatorIndex :=
+  match getAttestingSet state pq epoch with
+  | .ok set => set.core.data.toList.toFinset
+  | .error _ => ∅
+
+/-- The depth of a pin: the call's epoch plus two, less the epoch of the finalized state.
+
+It is the depth that `pinTerms` reads as `depthFin`. -/
+def pinDepth (state finalizedState : BeaconState preset fork) : ℕ :=
+  (getCurrentEpoch state).toNat + 2 - (getCurrentEpoch finalizedState).toNat
+
+/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_PQ`. -/
+def pinCoreTotal (config : Config) (preset : Preset) : Gwei :=
+  UInt64.ofNat ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+    preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
+
+/-- The largest core entry churn of one PQ epoch, at the largest PQ total.
+
+PQ `get_core_entry_churn_limit` is half the consolidation churn of the total.
+
+It is the formula of `coreEntryChurnCap`. -/
+def pinCoreChurn (config : Config) (preset : Preset) : ℕ :=
+  max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) /
+    config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat / 2
+
+/-- What the exit and consolidation queues can land in `epochs` epochs at the largest PQ total.
+
+Each epoch adds the exit churn and the consolidation churn of that total.
+
+Two PQ caps cover the exit and the consolidation that overshoot their churn.
+
+It is the formula of `exitReserveBoundWithin` at the PQ cap. -/
+def pinExitEnvelope (config : Config) (preset : Preset) (epochs : ℕ) : ℕ :=
+  epochs * ((roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      (pinCoreTotal config preset / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
+    (roundToIncrement preset
+      (pinCoreTotal config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
+  2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+
+/-- Whether a validator of the call's state exits in the pin's window.
+
+The window runs from after the finalized state's epoch to the epoch after the call's.
+
+A core member that leaves the core of a later epoch unslashed has its exit in this window. -/
+def pinCohortMember (state finalizedState : BeaconState preset fork) (i : ℕ) : Bool :=
+  (state.validators.data[i]?).any fun v =>
+    decide ((getCurrentEpoch finalizedState).toNat < v.exitEpoch.toNat) &&
+      decide (v.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1)
+
+/-- The near-exit cohort charge: the caps of the validators that exit in the pin's window.
+
+It is a read of the call's state, with no bound on the number of members. -/
+def pinCohort (state finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range state.validators.data.size with pinCohortMember state finalizedState i,
+    PinTerms.capAt ⟨fork, state⟩ i
+
+/-- The core turnover that a state already holds, at some weights.
+
+A receiver one epoch later counts the next core, and still counts the current core's voters.
+
+A receiver in the call's epoch still counts the previous core's voters. -/
+def coreTurnoverAt (weight : ValidatorIndex → ℕ) (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) : ℕ :=
+  let previous := coreSetAt state pq (getPreviousEpoch state)
+  let current := coreSetAt state pq (getCurrentEpoch state)
+  let next := coreSetAt state pq (getCurrentEpoch state + 1)
+  3 * stake weight (previous \ current) + 2 * stake weight (current \ next) +
+    stake weight (next \ current)
+
+/-- The core turnover that the call's state already holds, at its effective balances. -/
+def pinTurnover (state : BeaconState preset fork) (pq : .pq ≤ fork) : ℕ :=
+  coreTurnoverAt (fun v => balanceAt state v.toNat) state pq
+
+/-- The charge for both branches' core updates over `depth` epochs, with a cohort charge.
+
+Each branch admits at most `b`, the opening bank and the churn, and its departures `U`.
+
+It displaces at most as much, so a branch removes at most `b + 2 * U`.
+
+The call's turnover pays for the members of the split's next core that the call's core lacks.
+
+Then the counted branch's admissions cost once, and the call's admissions twice.
+
+The counted branch's removals cost twice.
+
+That is at most `5 * b + 2 * U_call + 5 * U_counted`, below `5 * b + 7 * (envelope + cohort)`.
+
+It is a bound, not a claim that the coefficients are the least possible. -/
+def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
+  5 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
+    7 * (pinExitEnvelope config preset depth + cohort)
+
+/-- The core term of the pin reserve: `0` before PQ.
+
+Within depth 4 it charges both branches' core updates since their split, and the call's turnover.
+
+Past depth 4 it is three times the call's core, so no voter set meets the reserved count. -/
+def pinCoreReserve (config : Config) (state finalizedState : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then
+    if pinDepth state finalizedState ≤ 4 then
+      pinCoreCharge config preset (pinDepth state finalizedState)
+          (pinCohort state finalizedState) +
+        pinTurnover state pq
+    else 3 * stake (fun v => balanceAt state v.toNat) (coreSetAt state pq (getCurrentEpoch state))
+  else 0
+
+/-- Before PQ the core term is `0`. -/
+theorem pinCoreReserve_of_lt_pq (early : fork < .pq) (config : Config)
+    (state finalizedState : BeaconState preset fork) :
+    pinCoreReserve config state finalizedState = 0 :=
+  dite_eq_right (Nat.not_le_of_lt early)
+
 /-- The reserve of a call for a counting state that may be on another branch.
 
 It bounds drift in the quorum inequality at the target's epoch or the next.
 
-The proof covers only `pectra ≤ fork < glamsterdam` under the pin's drift assumptions.
+The proof covers `pectra ≤ fork < glamsterdam` under the pin's drift assumptions.
 
-The reserve's other fork branches are not proved to bound the drift. -/
+From PQ the core term is added, and the proof takes the core and balance laws as assumptions. -/
 def pinReserve (config : Config) (state ancestor finalizedState : BeaconState preset fork) : ℕ :=
   -- The branches can differ in both active stake and validator balances.
   --
@@ -1006,13 +1227,30 @@ def pinReserve (config : Config) (state ancestor finalizedState : BeaconState pr
   -- Past that window, the fall charges the call's effective balance.
   --
   -- That window is measured from the finalized state.
-  (pinTerms config state ancestor finalizedState).total
+  --
+  -- From PQ the core term charges the core updates of both branches.
+  (pinTerms config state ancestor finalizedState).total + pinCoreReserve config state finalizedState
+
+/-- Before PQ the pin reserve is the sum of its named terms. -/
+theorem pinReserve_of_lt_pq (early : fork < .pq) (config : Config)
+    (state ancestor finalizedState : BeaconState preset fork) :
+    pinReserve config state ancestor finalizedState =
+      (pinTerms config state ancestor finalizedState).total := by
+  rw [pinReserve, pinCoreReserve_of_lt_pq early, Nat.add_zero]
+
+/-- The pin reserve contains the sum of its named terms. -/
+theorem pinTerms_total_le_pinReserve (config : Config)
+    (state ancestor finalizedState : BeaconState preset fork) :
+    (pinTerms config state ancestor finalizedState).total ≤
+      pinReserve config state ancestor finalizedState :=
+  Nat.le_add_right _ _
 
 /-- The pin reserve contains the quorum reserve. -/
 theorem quorumReserve_le_pinReserve (config : Config)
     (state ancestor finalizedState : BeaconState preset fork) :
     quorumReserve config state ancestor ≤ pinReserve config state ancestor finalizedState := by
-  unfold pinReserve PinTerms.total pinTerms
+  refine Nat.le_trans ?_ (pinTerms_total_le_pinReserve config state ancestor finalizedState)
+  unfold PinTerms.total pinTerms
   dsimp only
   exact Nat.le_add_right _ _
 

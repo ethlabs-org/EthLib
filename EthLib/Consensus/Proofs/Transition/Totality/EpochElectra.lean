@@ -61,11 +61,10 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   nodup : AttestingSetsNodup state
   ring : RingHolds state (getCurrentEpoch state).toNat
   fits : AttestingSetFits preset config
-  coreSize : config.CORE_SIZE ≠ 0
   head : ∀ scored, EpochTrace (action config checks) [.justification, .inactivity] state scored →
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
-  rewardsFit : preset.baseRewardCeiling cap * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling cap * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale cap < 2 ^ 64
   -- At the state after the scores, each flag's checked numerator fits 64 bits.
   --
@@ -394,6 +393,10 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- The first slot of the epoch two past the seed lookahead is at most `2^64`.
     (slotRoom : ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    -- From Gloas it is below `2^64`, so the window move fits the slot after the drawn epoch.
+    (gloasRoom : .glamsterdam ≤ fork →
+      ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
+        preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The validators plus the pending deposits are within the limit of the registry.
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- There is one balance, one flag set and one score per validator.
@@ -1194,13 +1197,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         rw [UInt64.toNat_div]
         exact Nat.div_le_self _ _
       obtain ⟨upd, updOk⟩ := processAttestingSetUpdate_exists_ok pq inputs.window ringMoved'
-        inRangeMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
+        inRangeMoved nodupMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
         finalizedMoved inputs.fits (by
           rw [validatorsMovedU]
           intro v member
           apply UInt64.le_iff_toNat_le.mpr
           simpa only [drawCap_eq_capMaxAt, capMaxAt, pq, ↓reduceIte] using capped10 v member)
-        inputs.coreSize churnOk (by omega)
+        churnOk (by omega)
       obtain ⟨validatorsU, -⟩ := processAttestingSetUpdate_spec updOk
       have setOk : action config checks .attestingSetUpdate moved = .ok upd :=
         action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]; exact updOk)
@@ -1254,7 +1257,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
             fewUpd ptcUpd
       obtain ⟨windowed, ok, -⟩ := processPtcWindow_ok gloas
         (by rw [currentEpochUpd]; exact seedRoom) lookahead
-        (by rw [currentEpochUpd]; exact slotRoom) positive.slotsPerEpoch
+        (by rw [currentEpochUpd]; exact gloasRoom gloas) positive.slotsPerEpoch
         (by
           rw [currentEpochUpd]
           exact ⟨ends, fun pq => (pqUpd.2 pq).1 pq, fun pq => (pqUpd.2 pq).2.1 pq,
@@ -1314,6 +1317,10 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- The first slot of the epoch two past the seed lookahead is at most `2^64`.
     (slotRoom : ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    -- From Gloas it is below `2^64`, so the window move fits the slot after the drawn epoch.
+    (gloasRoom : .glamsterdam ≤ fork →
+      ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
+        preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The validators plus the pending deposits are within the limit of the registry.
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- There is one balance, one flag set and one score per validator.
@@ -1486,9 +1493,9 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- The current epoch plus the seed lookahead, one and the length of the mixes fits in 64 bits.
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    -- The first slot of the epoch two past the seed lookahead is at most `2^64`.
+    -- The first slot of the epoch two past the seed lookahead is below `2^64`.
     (slotRoom : ((getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
-      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- The validators plus the pending deposits are within the limit of the registry.
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- There is one balance, one flag set and one score per validator.
@@ -1586,6 +1593,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     ∃ after, processEpoch config checks state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   apply processEpoch_total_core electra scale count bound (fun _ => inputs)
+    (slotRoom := slotRoom.le) (gloasRoom := fun _ => slotRoom)
     (fit := Or.inr fit)
     (kept := fun early => absurd pq (Nat.not_le_of_lt early))
     (participating := fun _ => participating)

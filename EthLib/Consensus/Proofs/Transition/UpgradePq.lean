@@ -3,7 +3,9 @@ module
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Mutators
+public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 import Std.Data.TreeSet.Lemmas
+import Std.Data.TreeMap.Lemmas
 
 /-!
 # Validators at the Heze to PQ boundary
@@ -22,6 +24,114 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
+/-- The registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
+
+They are those whose key is the derived key of no validator. -/
+theorem upgradeValidatorRegistrations_eq_filter (pre : BeaconState preset .hegota) :
+    upgradeValidatorRegistrations pre =
+      (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
+        !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+          (pqKey r.pqData) := by
+  simp [upgradeValidatorRegistrations, Std.TreeSet.contains_ofList]
+
+/-- A fold of first positions from `start` adds the first position of each key that it lacks. -/
+private theorem foldl_insertIfNew_getElem? (key : Cryptography.Bls.BLSPubkey) :
+    ∀ (validators : List Validator) (start : Nat)
+      (positions : Std.TreeMap Cryptography.Bls.BLSPubkey Nat),
+      ((validators.zipIdx start).foldl (fun positions (v, i) => positions.insertIfNew v.pubkey i)
+          positions)[key]? =
+        positions[key]?.or ((validators.findIdx? (·.pubkey == key)).map (· + start))
+  | [], _, _ => by simp
+  | v :: rest, start, positions => by
+    rw [List.zipIdx_cons, List.foldl_cons, foldl_insertIfNew_getElem? key rest (start + 1),
+      Std.TreeMap.getElem?_insertIfNew, List.findIdx?_cons]
+    by_cases same : v.pubkey = key
+    · subst same
+      by_cases held : v.pubkey ∈ positions
+      · obtain ⟨p, found⟩ := Option.isSome_iff_exists.mp
+          (Std.TreeMap.isSome_getElem?_iff_mem.mpr held)
+        simp [held]
+      · simp [held]
+    · have other : compare v.pubkey key ≠ .eq := fun eq => same (Std.LawfulEqCmp.eq_of_compare eq)
+      simp only [other, false_and, ↓reduceIte, beq_iff_eq, same, Option.map_map]
+      congr 2
+      funext i
+      simp only [Function.comp, Nat.add_assoc, Nat.add_comm 1 start]
+
+/-- The first position of a key is the first index whose validator holds it. -/
+theorem firstKeyPositions_getElem? (validators : Array Validator)
+    (key : Cryptography.Bls.BLSPubkey) :
+    (firstKeyPositions validators)[key]? =
+      (validators.findFinIdx? (·.pubkey == key)).map (·.val) := by
+  rw [firstKeyPositions, ← Array.foldl_toList, Array.toList_zipIdx,
+    foldl_insertIfNew_getElem? key validators.toList 0, ← Array.findIdx?_eq_map_findFinIdx?_val]
+  rcases validators with ⟨validators⟩
+  simp
+
+/-- The pending deposits after the upgrade, as `compute_pending_deposits` finds each validator.
+
+It is the first index whose validator holds the key of the deposit. -/
+theorem computePendingDepositsWith_eq_scan (data : Std.TreeMap Nat (Vector UInt8 72))
+    (pre : BeaconState preset .hegota) :
+    computePendingDepositsWith data pre =
+      (pre.pendingDeposits (by decide)).data.map fun deposit =>
+        match pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+        | some index =>
+          { deposit with pubkey :=
+              (upgradePqKeys data[index.val]? pre.validators.data[index]).pubkey }
+        | none => deposit := by
+  unfold computePendingDepositsWith
+  apply Array.map_congr_left
+  intro deposit _
+  rw [firstKeyPositions_getElem?]
+  cases pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+  | none => rfl
+  | some index => simp
+
+/-- The dictionary of `compute_validators` holds, at each index, the data of its last registration.
+-/
+theorem upgradePqDataMap_getElem? (pre : BeaconState preset .hegota) (index : Nat) :
+    (upgradePqDataMap pre)[index]? = upgradePqData pre index := by
+  unfold upgradePqDataMap upgradePqData
+  rw [Array.findRev?_eq_find?_reverse, ← Array.find?_toList, Array.toList_reverse]
+  -- Each insertion overwrites the data of its index, so the last registration of it is read.
+  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (Vector UInt8 72)),
+      (l.foldl (fun data r => data.insert r.validatorIndex.toNat r.pqData) m)[index]? =
+        ((l.reverse.find? (·.validatorIndex.toNat == index)).map (·.pqData)).or m[index]? by
+    simpa [← Array.foldl_toList] using step (upgradeValidatorRegistrations pre).toList {}
+  intro l
+  induction l with
+  | nil => intro m; simp
+  | cons r rest ih =>
+    intro m
+    rw [List.foldl_cons, ih, List.reverse_cons, List.find?_append]
+    by_cases hit : r.validatorIndex.toNat = index
+    · cases found : rest.reverse.find? (·.validatorIndex.toNat == index) <;> simp [hit]
+    · cases found : rest.reverse.find? (·.validatorIndex.toNat == index) <;>
+        simp [Std.TreeMap.getElem?_insert, hit]
+
+/-- An index is registered exactly when the dictionary of `compute_validators` holds data for it.
+-/
+theorem upgradePqDataMap_contains (pre : BeaconState preset .hegota) (index : Nat) :
+    (upgradePqDataMap pre).contains index = (pqRegisteredIndices pre).contains index := by
+  unfold upgradePqDataMap pqRegisteredIndices
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  -- Both folds insert the same indices, so they agree on every index from equal starts.
+  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (Vector UInt8 72))
+      (s : Std.TreeSet Nat), (∀ k, m.contains k = s.contains k) →
+      (l.foldl (fun data r => data.insert r.validatorIndex.toNat r.pqData) m).contains index =
+        (l.foldl (fun keys r => keys.insert r.validatorIndex.toNat) s).contains index by
+    exact step _ {} {} fun k => by simp
+  intro l
+  induction l with
+  | nil => intro m s same; exact same index
+  | cons r rest ih =>
+    intro m s same
+    refine ih _ _ fun k => ?_
+    by_cases hit : r.validatorIndex.toNat = k
+    · simp [Std.TreeMap.contains_insert, Std.TreeSet.contains_insert, hit]
+    · simp [Std.TreeMap.contains_insert, Std.TreeSet.contains_insert, same k]
+
 /-- Each index of the old registry maps to the validator assigned that index's role.
 
 It holds the keys that `compute_validators` gives it. -/
@@ -32,7 +142,7 @@ theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array V
         upgradePqValidator (getCurrentEpoch pre) delay
           ((pqRegisteredIndices pre).contains i) pre.validators.data[i] = .ok w ∧
         out[i] = upgradePqKeys (upgradePqData pre i) w := by
-  unfold computeValidators at ok
+  unfold computeValidators computeValidatorsWith at ok
   obtain ⟨len, mapped⟩ := array_mapM_ok ok
   refine ⟨by simpa using len, fun i hi ho => ?_⟩
   have atIndex := mapped i (by simpa using hi) ho
@@ -41,7 +151,8 @@ theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array V
   split at atIndex
   · cases atIndex
   · rename_i w computed
-    exact ⟨w, by simpa using computed, by simpa using (Except.ok.inj atIndex).symm⟩
+    exact ⟨w, by simpa [upgradePqDataMap_contains] using computed,
+      by simpa [upgradePqDataMap_getElem?] using (Except.ok.inj atIndex).symm⟩
 
 /-- The keys are the only fields that `upgradePqKeys` writes. -/
 @[simp] theorem upgradePqKeys_withdrawalCredentials (data : Option (Vector UInt8 72))
@@ -195,7 +306,7 @@ private theorem foldlM_writeUpgradeAttestingSet_frame {config : Config} :
 theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .pq}
     (ok : upgradeAttestingSets config p = .ok q) :
     q = { p with attestingSets := q.attestingSets } := by
-  unfold upgradeAttestingSets at ok
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
   obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, folded⟩ := bind_ok_iff.mp ok
   -- The empty set of the epoch before the upgrade (spec 48c8fb1c7) writes only the ring.
@@ -394,19 +505,21 @@ theorem lt_of_mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index 
   · exact r.validatorIndex.toNat_lt
 
 /-- The upgrade keeps the count of pending deposits. -/
-theorem computePendingDeposits_size (pre : BeaconState preset .hegota)
-    (validators : Array Validator) :
-    (computePendingDeposits pre validators).size = (pre.pendingDeposits (by decide)).data.size :=
+theorem computePendingDeposits_size (pre : BeaconState preset .hegota) :
+    (computePendingDeposits pre).size = (pre.pendingDeposits (by decide)).data.size :=
   Array.size_map ..
 
 /-! ## The upgrade to PQ: the merge of consolidation entries, then the merged upgrade -/
 
 /-- A successful upgrade to PQ merges the consolidation entries, then upgrades the merged state.
 
+It first removes the registrations written after the finalized slot (spec cf754297d).
+
 From spec 1747ff569 nothing restarts the departure queues, so the result is the merged upgrade. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧
+    ∃ merged mid,
+      mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧
       upgradeToPqMerged config merged = .ok mid ∧ mid = post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
@@ -676,7 +789,7 @@ theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .
 merged state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
@@ -688,7 +801,7 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
 /-- A successful upgrade to PQ carries the balances of the merged state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     post.balances.data = merged.balances.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok
@@ -701,7 +814,7 @@ on the merged state with the pending payments and withdrawals of spec ff6b25d3e,
 latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       post.builders (by decide) = computeBuilders merged ∧
       computeBuilderPendingPayments merged = .ok (post.builderPendingPayments (by decide)) ∧
@@ -732,7 +845,8 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
 state, as `upgradePqValidator_bounds` relates them. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) {i : Nat}
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
     ∃ v, merged.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
       w.effectiveBalance = v.effectiveBalance ∧
@@ -743,7 +857,9 @@ theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState
   rw [merge] at mok
   cases mok
   subst midPost
-  rw [← mergeConsolidationRegistrations_epoch merge]
+  -- The filter keeps the slot, so the epoch.
+  rw [show getCurrentEpoch pre = getCurrentEpoch (removeUnfinalizedRegistrations pre) from rfl,
+    ← mergeConsolidationRegistrations_epoch merge]
   exact upgradeToPqMerged_validator_bounds (post := mid) upgraded found
 
 /-- The churn limits do not read the departure queues. -/
@@ -777,15 +893,6 @@ theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegot
   -- Every entry holds a key, so the filter keeps them all.
   rw [Array.filter_eq_self.mpr (fun r member => by simp [keys r member])]
 
-/-- The upgrade writes the set of the epoch after its own, so that epoch fits in 64 bits. -/
-theorem upgradeAttestingSets_next {config : Config} {p q : BeaconState preset .pq}
-    (ok : upgradeAttestingSets config p = .ok q) : (getCurrentEpoch p).toNat + 1 < 2 ^ 64 := by
-  unfold upgradeAttestingSets at ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, nextOk, -⟩ := bind_ok_iff.mp ok
-  rw [liftArith, mapError_ok_iff] at nextOk
-  simpa using (Uint64.addChecked_ok_iff.mp nextOk).1
-
 /-- A successful upgrade to PQ is at an epoch whose successor fits in 64 bits. -/
 theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
@@ -810,10 +917,10 @@ theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota
 
 /-- The upgrade of a merged Heze state rewrites its pending deposits with `computePendingDeposits`.
 
-It reads the validators after the upgrade. -/
+It reads the keys of the validators after the upgrade from `pre`. -/
 theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
-    (post.pendingDeposits (by decide)).data = computePendingDeposits pre post.validators.data := by
+    (post.pendingDeposits (by decide)).data = computePendingDeposits pre := by
   unfold upgradeToPqMerged at ok
   obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
@@ -841,14 +948,12 @@ theorem upgradeToPqMerged_pendingAmounts {config : Config} {pre : BeaconState pr
     (post.pendingDeposits (by decide)).data.map (·.amount) =
       (pre.pendingDeposits (by decide)).data.map (·.amount) := by
   rw [upgradeToPqMerged_pendingDeposits ok]
-  unfold computePendingDeposits
+  rw [computePendingDeposits, computePendingDepositsWith_eq_scan]
   apply Array.toList_inj.mp
   simp only [Array.toList_map, List.map_map]
   refine List.map_congr_left fun deposit _ => ?_
   simp only [Function.comp]
-  split
-  · split <;> rfl
-  · rfl
+  split <;> rfl
 
 /-- After the upgrade, a validator's 48-byte key is the request form of its XMSS key. -/
 theorem upgradeToPqMerged_pubkey {config : Config} {pre : BeaconState preset .hegota}
@@ -859,5 +964,21 @@ theorem upgradeToPqMerged_pubkey {config : Config} {pre : BeaconState preset .he
   obtain ⟨w, -, eq⟩ := each i (size ▸ inside) inside
   rw [eq]
   rfl
+
+/-- The key that `computePendingDeposits` reads from `pre` at an index is the upgraded key there.
+
+It is the 48-byte key of the validator at that index after the upgrade, which the spec reads. -/
+theorem upgradeToPqMerged_pendingKey {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) {i : Nat}
+    (inPre : i < pre.validators.data.size) :
+    (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]).pubkey =
+      -- The upgrade keeps the size of the registry, so `i` is in range after it too.
+      (post.validators.data[i]'((computeValidators_spec (upgradeToPqMerged_validators ok)).1 ▸
+        inPre)).pubkey := by
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPqMerged_validators ok)
+  obtain ⟨w, computed, eq⟩ := each i inPre (size ▸ inPre)
+  rw [eq, upgradePqValidator_eq computed]
+  -- The epochs change, and the keys read only the BLS key.
+  split <;> rfl
 
 end EthLib.Consensus

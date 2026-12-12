@@ -123,12 +123,15 @@ A new validator neither exits nor is withdrawn, as for a key that reaches no val
 
 From PQ a new validator may exit at once (1747ff569 `apply_pending_deposit`).
 
-So the tests of a key may change only from PQ, when the key reached no validator. -/
+So the tests of a key may change only from PQ, when the key reached no validator.
+
+Its record key is then the record key of the deposit, the key of the new validator. -/
 theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (nextEpoch : Epoch) (pubkey : Cryptography.Bls.BLSPubkey) :
     depositTargetStatus after nextEpoch pubkey = depositTargetStatus state nextEpoch pubkey ∨
-      (.pq ≤ fork ∧ depositTargetPosition state pubkey = none) := by
+      (.pq ≤ fork ∧ depositTargetPosition state pubkey = none ∧
+        depositRecordPubkey fork pubkey = depositRecordPubkey fork deposit.pubkey) := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
     ⟨-, added, addedOk, same | ⟨index, validator, withdrawable, pq, position, read, -, written⟩⟩
   · exact .inl rfl
@@ -140,7 +143,13 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
       (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey fun _ => .inl ⟨rfl, rfl⟩)
   · -- The validator that exits at once is new, so a key that reached a validator keeps it.
     by_cases found : depositTargetPosition state pubkey = none
-    · exact .inr ⟨pq, found⟩
+    · by_cases key : depositRecordPubkey fork pubkey = depositRecordPubkey fork deposit.pubkey
+      · exact .inr ⟨pq, found, key⟩
+      -- The key reaches no validator before, and the new validator holds another key.
+      refine .inl (depositTargetStatus_push (exitAtOnce_spec addedOk position read written).1
+        (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey fun _ => .inr ?_)
+      change (depositRecordPubkey fork deposit.pubkey == depositRecordPubkey fork pubkey) = false
+      exact beq_eq_false_iff_ne.mpr (Ne.symm key)
     exact .inl (depositTargetStatus_push (exitAtOnce_spec addedOk position read written).1
       (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey fun none => absurd none found)
 
@@ -150,7 +159,7 @@ theorem depositTargetStatus_applyPendingDeposit_of_lt_pq {deposit : PendingDepos
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     depositTargetStatus after = depositTargetStatus state := by
   funext nextEpoch pubkey
-  rcases depositTargetStatus_applyPendingDeposit computed nextEpoch pubkey with same | ⟨pq, -⟩
+  rcases depositTargetStatus_applyPendingDeposit computed nextEpoch pubkey with same | ⟨pq, -, -⟩
   · exact same
   · exact absurd pq (Nat.not_le_of_lt before)
 
@@ -495,7 +504,7 @@ private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState 
     rcases statusStart p member with same | ⟨pq, unknown⟩
     · -- The deposit keeps the tests of every key, except a key that no validator had.
       rcases depositTargetStatus_applyPendingDeposit step nextEpoch p.1.pubkey with
-        kept | ⟨pq, unknown⟩
+        kept | ⟨pq, unknown, -⟩
       · exact .inl (kept.symm.trans same)
       · exact .inr ⟨pq, unknown⟩
     · exact .inr ⟨pq, depositTargetPosition_applyPendingDeposit step unknown⟩
@@ -503,7 +512,7 @@ private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState 
     · exact ⟨_, found⟩
     obtain ⟨s, okS⟩ := statusOk d member
     rcases depositTargetStatus_applyPendingDeposit step nextEpoch d.pubkey with
-      kept | ⟨-, unknown⟩
+      kept | ⟨-, unknown, -⟩
     · exact ⟨s, kept.symm.trans okS⟩
     · exact ⟨_, depositTargetStatus_of_not_mem unknown⟩
 
