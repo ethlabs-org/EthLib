@@ -122,7 +122,7 @@ def PinGuarded (last : ℕ) : Prop :=
 
 /-- Past the withdrawal delay the reserve covers three times the stake of any active voters. -/
 private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset fork}
-    {voters : Finset ValidatorIndex} (indexable : pulled.RegistryIndexable)
+    {voters : Finset ValidatorIndex} (early : fork < .pq) (indexable : pulled.RegistryIndexable)
     -- From PQ a voter is a member of an attesting set, active by `AttestingSetsActive`.
     (inRange : AttestingSetsInRange pulled) (activeSets : AttestingSetsActive pulled)
     (active : voters ⊆ activeVoters pulled)
@@ -148,7 +148,7 @@ private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset f
     omega
   have bound := charge t
   simp only [fall] at bound
-  refine Nat.le_trans ?_ (pinTerms_total_le_pinReserve config pulled anc fin)
+  refine Nat.le_trans ?_ (pinTerms_total_le_pinReserve_of_lt_pq early config pulled anc fin)
   change 3 * (∑ v ∈ voters, balanceAt pulled v.toNat) ≤ t.total
   omega
 
@@ -221,7 +221,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
   by_cases lag : (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat ≤
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   swap
-  · have bound := voterStake_le_deepReserve (anc := anc)
+  · have bound := voterStake_le_deepReserve (anc := anc) early
       (BeaconState.RegistryWithinLimit.indexable (pulled.validators.bound preGloas))
       -- Before Gloas no attesting set is read.
       (.of_lt early _) (AttestingSetsWellFormed.of_lt early _).active

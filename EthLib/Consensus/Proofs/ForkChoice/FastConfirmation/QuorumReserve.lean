@@ -1210,13 +1210,24 @@ theorem pinCoreReserve_of_lt_pq (early : fork < .pq) (config : Config)
     pinCoreReserve config state finalizedState = 0 :=
   dite_eq_right (Nat.not_le_of_lt early)
 
+/-- From PQ within depth 4, the call's allowance for its balance drift since the split.
+
+It is one quorum reserve of the call for each epoch end that the two branches cross.
+
+At depth `d` branch A crosses at most `d - 2` and branch B at most `d - 1`, so `2 * d - 3`. -/
+def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
+    ℕ :=
+  max 1 (2 * pinDepth state finalizedState - 3) * quorumReserve config state ancestor
+
 /-- The reserve of a call for a counting state that may be on another branch.
 
 It bounds drift in the quorum inequality at the target's epoch or the next.
 
 The proof covers `pectra ≤ fork < glamsterdam` under the pin's drift assumptions.
 
-From PQ the core term is added, and the proof takes the core and balance laws as assumptions. -/
+From PQ the core term is added, and the proof takes the core and balance laws as assumptions.
+
+From PQ within depth 4 the named terms give way to the call's allowance, `pinCallAllowance`. -/
 def pinReserve (config : Config) (state ancestor finalizedState : BeaconState preset fork) : ℕ :=
   -- The branches can differ in both active stake and validator balances.
   --
@@ -1231,30 +1242,49 @@ def pinReserve (config : Config) (state ancestor finalizedState : BeaconState pr
   -- That window is measured from the finalized state.
   --
   -- From PQ the core term charges the core updates of both branches.
-  (pinTerms config state ancestor finalizedState).total + pinCoreReserve config state finalizedState
+  --
+  -- From PQ within depth 4 the call's allowance replaces the named terms, which are pre-PQ.
+  (if .pq ≤ fork ∧ pinDepth state finalizedState ≤ 4 then
+      pinCallAllowance config state ancestor finalizedState
+    else (pinTerms config state ancestor finalizedState).total) +
+    pinCoreReserve config state finalizedState
 
 /-- Before PQ the pin reserve is the sum of its named terms. -/
 theorem pinReserve_of_lt_pq (early : fork < .pq) (config : Config)
     (state ancestor finalizedState : BeaconState preset fork) :
     pinReserve config state ancestor finalizedState =
       (pinTerms config state ancestor finalizedState).total := by
-  rw [pinReserve, pinCoreReserve_of_lt_pq early, Nat.add_zero]
+  have notPq : ¬ (.pq ≤ fork ∧ pinDepth state finalizedState ≤ 4) :=
+    fun both => Nat.not_le_of_lt early both.1
+  rw [pinReserve, ite_eq_right notPq, pinCoreReserve_of_lt_pq early, Nat.add_zero]
 
-/-- The pin reserve contains the sum of its named terms. -/
-theorem pinTerms_total_le_pinReserve (config : Config)
+/-- From PQ within depth 4 the pin reserve is the call's allowance plus the core term. -/
+theorem pinReserve_of_pq (pq : .pq ≤ fork) (config : Config)
+    {state finalizedState : BeaconState preset fork} (shallow : pinDepth state finalizedState ≤ 4)
+    (ancestor : BeaconState preset fork) :
+    pinReserve config state ancestor finalizedState =
+      pinCallAllowance config state ancestor finalizedState +
+        pinCoreReserve config state finalizedState := by
+  rw [pinReserve, ite_eq_left ⟨pq, shallow⟩]
+
+/-- Before PQ, the pin reserve contains the sum of its named terms. -/
+theorem pinTerms_total_le_pinReserve_of_lt_pq (early : fork < .pq) (config : Config)
     (state ancestor finalizedState : BeaconState preset fork) :
     (pinTerms config state ancestor finalizedState).total ≤
       pinReserve config state ancestor finalizedState :=
-  Nat.le_add_right _ _
+  (pinReserve_of_lt_pq early config state ancestor finalizedState).ge
 
 /-- The pin reserve contains the quorum reserve. -/
 theorem quorumReserve_le_pinReserve (config : Config)
     (state ancestor finalizedState : BeaconState preset fork) :
     quorumReserve config state ancestor ≤ pinReserve config state ancestor finalizedState := by
-  refine Nat.le_trans ?_ (pinTerms_total_le_pinReserve config state ancestor finalizedState)
-  unfold PinTerms.total pinTerms
-  dsimp only
-  exact Nat.le_add_right _ _
+  rw [pinReserve]
+  refine Nat.le_trans ?_ (Nat.le_add_right _ (pinCoreReserve config state finalizedState))
+  split
+  · exact Nat.le_mul_of_pos_left _ (Nat.lt_of_lt_of_le Nat.one_pos (Nat.le_max_left _ _))
+  · unfold PinTerms.total pinTerms
+    dsimp only
+    exact Nat.le_add_right _ _
 
 variable {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
   genesisTimeMs) J}
