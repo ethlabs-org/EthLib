@@ -203,7 +203,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
   have regs : ((merged.validatorPqRegistrations (by decide)).data.toList.map
       (pqKey ·.pqData)).Nodup := by
     rw [mergeConsolidationRegistrations_registrations_eq merge, Array.toList_filter]
-    exact keys.1
+    exact keys.removeUnfinalizedRegistrations.1
   have mergedDistinct : PubkeysDistinct merged := by
     unfold PubkeysDistinct
     rw [sameKeys]

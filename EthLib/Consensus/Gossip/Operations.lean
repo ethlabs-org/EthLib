@@ -90,14 +90,10 @@ def isSlashableIndex (state : BeaconState preset fork) (index : ValidatorIndex) 
 /-- PQ: whether the two attestations of a slashing carry at most the signatures a block carries.
 
 Each attesting index has its own XMSS signature, so the count is the sum of the two index lists.
-
-This is the new REJECT of PQ `validate_attester_slashing_gossip` at spec [7375a227c].
-
-[7375a227c]: https://github.com/ethlabs-org/consensus-specs/blob/7375a227c76fa2525539797b29e61cf09c8181b7/specs/_features/pq/p2p-interface.md#modified-attester_slashing
 -/
 def attesterSlashingSignaturesFit (slashing : AttesterSlashing preset fork) : Bool :=
   slashing.attestation1.attestingIndices.data.size + slashing.attestation2.attestingIndices.data.size
-    ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+    ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
 
 /-- PQ: the structure checks of one indexed attestation of a slashing, before any signature.
 
@@ -141,11 +137,13 @@ def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen 
   (rejectUnless (isSlashableAttestationData slashing.attestation1.data
     slashing.attestation2.data) "attestation data is not slashable").andThenM fun _ => do
   -- The checks that follow read the state after the head.
-  let state ← store.headState config
+  --
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
+  let state ← store.getHeadState config
   -- REJECT unless every index of the first attestation names a validator of that state.
   (rejectUnless (indicesInRange state slashing.attestation1)
     "validator index out of range in indexed attestation 1").andThenM fun _ => do
-  -- Ring PQ `validate_attester_slashing_gossip` at `eff870613` checks signatures last.
+  -- At ring PQ `eff870613` the attester slashing gossip checks the signatures last.
   if pq : .pq ≤ fork then
     (rejectUnless (indicesInRange state slashing.attestation2)
       "validator index out of range in indexed attestation 2").andThenM fun _ =>
@@ -202,7 +200,9 @@ def validateProposerSlashing (config : Config) (checks : SignatureChecks) (seen 
   -- REJECT unless the two headers differ.
   (rejectUnless (header1 != header2) "headers are not different").andThenM fun _ => do
   -- The checks that follow read the state after the head.
-  let state ← store.headState config
+  --
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
+  let state ← store.getHeadState config
   -- REJECT unless the proposer index names a validator of that state.
   match state.validators.data[index.toNat]? with
   | none => return .reject "proposer index out of range"

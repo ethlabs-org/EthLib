@@ -52,11 +52,9 @@ def ReqRespProtocol.firstChunkFork : ReqRespProtocol → Fork
   | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot => .fusaka
   | .executionPayloadEnvelopesByRange | .executionPayloadEnvelopesByRoot => .glamsterdam
 
-/-- Gloas [redefines `DataColumnSidecar`], and Heze and PQ inherit that container.
+/-- Gloas redefines `DataColumnSidecar`, and Heze and PQ inherit that container.
 
 Both data column sidecar protocols use it at version 1.
-
-[redefines `DataColumnSidecar`]: https://github.com/ethlabs-org/consensus-specs/blob/a04235c40/specs/gloas/p2p-interface.md#modified-datacolumnsidecar
 -/
 def ProtocolId.allowsPqDigest (id : ProtocolId) : Bool :=
   match id.protocol with

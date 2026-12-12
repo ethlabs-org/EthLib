@@ -1,7 +1,10 @@
+"""Write the signed PQ indexed attestation and its changed variants, with the spec's verdicts."""
+
 import sys
 from pathlib import Path
-from eth_consensus_specs.pq import minimal as pq
+
 from eth_consensus_specs.heze import minimal as heze
+from eth_consensus_specs.pq import minimal as pq
 from eth_consensus_specs.test.helpers.attestations import sign_indexed_attestation
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
 
@@ -15,6 +18,7 @@ sign_indexed_attestation(pq, s, i)
 
 
 def record(spec, label, state, indexed, expect):
+    """Write the state, attestation and root of a case once the spec gives the expected verdict."""
     actual = spec.is_valid_indexed_attestation(state, indexed)
     assert actual == expect, (label, actual)
     for suffix, data in [
@@ -27,6 +31,7 @@ def record(spec, label, state, indexed, expect):
 
 
 def mutate(label, data):
+    """Record a copy of the attestation with other signature bytes, which the spec must reject."""
     j = i.copy()
     j.signature = pq.XMSSSignatures(data=data)
     record(pq, label, s, j, False)

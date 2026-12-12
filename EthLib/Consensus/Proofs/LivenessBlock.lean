@@ -1186,6 +1186,8 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
       voteDataIs _ wMember, differ, aOk ▸ dataRootOk _, bOk ▸ dataRootOk _⟩
   left
   -- The first singles, up to the signature cap, fit both caps of the collector.
+  --
+  -- An honest block carries no attester slashing, so the signature budget is the cap.
   set cap := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat with capEq
   have split : singles = singles.take cap ++ singles.drop cap := (List.take_append_drop _ _).symm
   have signaturesFit : (demandPairs config .bls state (singles.take cap)).length ≤ cap := by
@@ -1281,22 +1283,25 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers
     (Classical.choose_spec (computeBlockAttestations_ok (config := config) (checks := .bls)
       (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (attesterSlashings := [])
       (fun s sIn => by
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget fun _ looped _ data members gIn =>
+      sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
           ⟨facts.1, facts.2.1, _, facts.2.2⟩))
-    conditions.holds.within sets.nodup sets.inRange committeeRoom signaturesFit groupsFit sameData
+    conditions.holds.within sets.nodup sets.inRange committeeRoom
+    (by rw [slashingSignatureCount_nil, Nat.add_zero]; exact signaturesFit) groupsFit sameData
   set out := Classical.choose (computeBlockAttestations_ok (config := config) (checks := .bls)
       (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (attesterSlashings := [])
       (fun s sIn => by
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      sameData signatureBudget fun _ looped _ data members gIn =>
+      sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
           ⟨facts.1, facts.2.1, _, facts.2.2⟩) with outEq
@@ -1324,7 +1329,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   obtain ⟨validator, found, pubkey⟩ := conditions.registered proposer honestProposer
   -- The groups hold at most the signature cap of members.
   have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
-    collected.2.1
+    (Nat.le_of_add_right_le collected.2.1)
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     ⟨validator, by rw [proposerIs]; exact found, pubkey, conditions.unslashed _ found⟩

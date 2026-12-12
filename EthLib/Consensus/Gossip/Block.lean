@@ -148,12 +148,11 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
     (computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch).mapError .arith
   (ignoreUnless (finalizedSlot < block.slot)
     "block is not from a slot greater than the latest finalized slot").andThenM fun _ =>
-  -- From PQ, REJECT past `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` attestation signatures.
+  -- From PQ, REJECT if either the total signature count or its slashing part exceeds its limit.
   --
   -- The types of the operation lists bound their counts, so no other count check remains.
-  (rejectUnless (fork < .pq ∨
-      getAttestationSignatureCount block.body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
-    "too many attestation signatures").andThenM fun _ =>
+  (rejectUnless (fork < .pq ∨ hasValidSignatureCounts block.body = true)
+    "too many signatures").andThenM fun _ =>
   -- IGNORE unless the parent block is known.
   match store.blocks[block.parentRoot]? with
   | none => return .ignore "block's parent has not been seen"
@@ -163,7 +162,9 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
   | none => return .reject "block's parent is invalid"
   | some parentState => do
   -- REJECT unless the proposer index names a validator of the state after the head.
-  let state ← store.headState config
+  --
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
+  let state ← store.getHeadState config
   match state.validators.data[block.proposerIndex.toNat]? with
   | none => return .reject "proposer index out of range"
   | some proposer => do
@@ -245,7 +246,9 @@ def validateBeaconBlock (config : Config) (checks : SignatureChecks) (seen : See
   (ignoreUnless (!(decide (.shapella ≤ fork)) || status != PAYLOAD_STATUS_INVALIDATED)
     "block's parent is valid and its payload is invalid").andThenM fun _ => do
   -- REJECT unless the proposer index names a validator of the state after the head.
-  let state ← store.headState config
+  --
+  -- At PQ spec a5e2fd145 the head state read goes through the lazy checkpoint read.
+  let state ← store.getHeadState config
   match state.validators.data[block.proposerIndex.toNat]? with
   | none => return .reject "proposer index out of range"
   | some proposer => do

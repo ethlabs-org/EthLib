@@ -47,9 +47,9 @@ theorem onBlock_proposerBoostRoot_cases {checks : SignatureChecks}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨_, _, read, -, voted, vote, recorded, record, boosted, boost, moved, move, final⟩ :=
+    obtain ⟨_, _, read, -, voted, vote, recorded, record, boosted, boost, final⟩ :=
       added
-    rw [computePulledUpTip_boost final, (updateCheckpointsPq_kept move).2.1]
+    rw [computePulledUpTip_boost final, updateCheckpoints_boost]
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     -- The record reads the clock of the store, and the boost update reads the record.
     obtain ⟨block, now, elapsed, limit, found, nowOk, -, -, timely⟩ :=
@@ -131,7 +131,9 @@ theorem ForwardReachable.proposerBoostRoot_current
         split at step
         · -- A tick to a new slot drops the boost.
           rename_i moved
-          simp [(updateCheckpointsPq_kept step).2.1, moved.1] at boosted
+          simp only [pure, Except.pure, Except.ok.injEq] at step
+          subst step
+          simp [updateCheckpoints_boost, moved.1] at boosted
         · simp only [pure, Except.pure, Except.ok.injEq] at step
           subst step
           by_cases moved : old < new
@@ -345,7 +347,7 @@ theorem getHead_eq_of_proposal (before : fork < .glamsterdam) {anchor : Store pr
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)
@@ -356,7 +358,10 @@ theorem getHead_eq_of_proposal (before : fork < .glamsterdam) {anchor : Store pr
     head = ⟨root, .pending⟩ := by
   obtain ⟨lower, boosted, leaf⟩ := boosted_leaf_of_proposal anchored anchorSlot start honest
     receiver proposal rooted nonzero dueOk duePositive inSlot early held headed later stays unknown
-  exact Store.getHead_eq_of_boost (lower := lower) before justifiedState tree viable boosted
+  -- Before PQ the lazy read of the justified state is the held one.
+  have held := (Store.getCheckpointState_of_lt_pq (Nat.lt_trans before (by decide))).symm.trans
+    justifiedState
+  exact Store.getHead_eq_of_boost (lower := lower) before held tree viable boosted
     nonzero proposerScore (light _) leaf found
 
 /-- From Gloas, a timely honest block heads an honest store that holds it before the deadline.
@@ -396,7 +401,7 @@ theorem getHead_root_eq_of_proposal_of_gloas (gloas : .glamsterdam ≤ fork)
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)
@@ -516,7 +521,7 @@ theorem getHead_eq_of_synchronous_proposal (before : fork < .glamsterdam)
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)
@@ -586,7 +591,7 @@ theorem getHead_root_eq_of_synchronous_proposal_of_gloas (gloas : .glamsterdam �
     -- An assumption on roots: no block that the store holds has the parent root of the anchor.
     (unknown : ((e.world k).state u).blocks[anchorBlock.parentRoot]? = none)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {score : Gwei}
-    (justifiedState : ((e.world k).state u).checkpointState
+    (justifiedState : ((e.world k).state u).getCheckpointState config
       ((e.world k).state u).justifiedCheckpoint = .ok state)
     (tree : ((e.world k).state u).getFilteredNodeTree config = .ok nodes)
     (viable : ⟨root, .pending⟩ ∈ nodes)
