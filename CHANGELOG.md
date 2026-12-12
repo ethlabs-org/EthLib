@@ -4097,7 +4097,7 @@ Not yet released.
 
 ### Changes that break callers
 
-- From Gloas, `proposerCandidates` (`Consensus/Proposers.lean`) drops an index of the given active list that names no validator of the registry ([#6214](https://github.com/ethereum/EthLib/pull/6214), fixes [#6172](https://github.com/ethereum/EthLib/issues/6172)).
+- From Gloas, `proposerCandidates` (`Consensus/Proposers.lean`) drops an index of the supplied list that names no validator of the registry ([#6214](https://github.com/ethereum/EthLib/pull/6214), fixes [#6172](https://github.com/ethereum/EthLib/issues/6172)).
   From Gloas the spec excludes slashed validators, as EIP-8045 specifies.
   The spec filters the active validators of the registry, so it does not define the case of a supplied index with no record.
   The filter kept an index with no validator record.
@@ -4105,7 +4105,7 @@ Not yet released.
   EthLib now also drops indices of the supplied list that have no registry record, so the draw runs on the rest.
   This changes the public helper, with no change to protocol proposer selection.
   The only caller in EthLib, `getBeaconProposerIndices`, passes the active indices of the state, which all name a validator, so its proposers do not change.
-  Before Gloas the candidates are still the active indices.
+  Before Gloas the candidates are still the supplied list.
   In Lean, `proposerCandidates_spec` (`Consensus/Proofs/Proposers.lean`) now concludes that each candidate belongs to the supplied list and names a validator of the registry that is unslashed.
   It concluded that any record present for the candidate is unslashed.
   Migration: read the record and its `slashed` field from the existing witness of the new conclusion.
