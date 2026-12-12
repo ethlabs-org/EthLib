@@ -673,27 +673,60 @@ The update writes a set of at least `min ORBIT_SIZE candidates` members (`proces
 A committee count times `SLOTS_PER_EPOCH` is at most the set it cuts (`committeeCountOf_mul_le`).
 
 **The advance theorem.**
-`HeldHeadAdvanceInputs start step budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
+`HeldHeadAdvanceInputs start step limits budget epochs lastEpoch horizon limit` (`FastConfirmation/HeldHeadAdvance.lean`, new) groups what the chain law `ChainHolds.processSlotsAcross_exists_ok` reads for an advance of a held honest state.
 `HeldHeadAdvanceInputs.advance` proves that such a state advances to the start of each later epoch up to the horizon, within the registry limit, when the horizon precedes the next fork.
 `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives `ShufflingSourcesAdvance` for any honest store up to the limit: the receiver's read for L3, and the caller's for L4.
+Both infer `limits` from `inputs`, and their conclusions are unchanged.
 When L3 (pq-orbit-swarm #160) is on `work/fradamt/pq-ring`, the headline and its corollaries take this structure in place of `windowsRead`, and L4 drops `counts` through the same theorem.
 
 | Field | What it says | How it is discharged |
 |---|---|---|
 | `floor : HeldCandidatesFloor` | the candidate floor above | open: a liveness assumption on the registry |
 | `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: the draws end once their lists have entries |
-| `chain` | each held state has a `ChainWitness`: `ChainHolds` at a spend within the allowance, with epochs reaching the horizon | by the Run → `ChainReaches` bridge, pq-orbit-swarm #184, which replaces it with three fields: `PqBlocksCharged` (open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor`), `ChainHolds` at the anchor, and `DepositBudget` |
-| `chain`, second part | `PqEpochsOpen` up to the horizon, for the chosen witness | open, unchanged and not widened (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)) |
+| `anchorChain` | the anchor state keeps `ChainHolds` at an epoch whose chain reaches the horizon | open: an assumption on the anchor, like `room` |
+| `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
+| `charged` | on each such run, each block's orbit charge is within the step's orbit bound (`Run.PqBlocksCharged`) | open; `PqBlockCharge.of_floor` discharges it under `TotalActiveFloor` |
+| `epochsOpen` | `PqEpochsOpen` up to the horizon, from each held state and each of its chain witnesses | open (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)). Previously one chosen `ChainWitness` per held state had to satisfy `PqEpochsOpen`; now every `ChainWitness` of that state must, for the same counts up to the same horizon. It also gives `Run.PqSupplyOpenAtEnds` on the ancestry run |
+| `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet. The headline discharges these seven fields; the standalone `Store.Reachable.chainHolds_of_blockState_pqMainnet` still takes `reachable`, `imported` and `fresh` |
 | `conditions : ChainConditions` | the bounds of the chain | `chainConditions_pqMainnet` on mainnet; no producer on minimal |
 | `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
 | `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
 | `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet` and `Config.upgradeDelayFits_minimal` (`Transition/PqUnqueuedExit.lean`), so it costs nothing on the shipped presets |
 | `projection`, `slashingsNonzero` | the SSZ projection and the slashings-vector instance that the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
 
+`HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness`, which the field `chain` assumed before.
+It gives a witness only for a held state within the horizon, while `chain` gave one for every held state; but the epoch clause of `chain` said nothing beyond the horizon, and `advance` reads only states within it.
+It builds the store's own ancestry run from the anchor state, block by block, and passes it to `Run.chainHolds_of_inputs` (`ForkChoice/HeldChainHolds.lean`).
+At each block, the parent's witness and `epochsOpen` give the open supply inputs of the slots before the block, so `Run.PqSupplyOpenAtEnds` is derived, not assumed.
 The other inputs of the chain law are derived, not assumed.
 `ChainConditions.advanceFacts` reads the nonempty vectors of roots and mixes, `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH` from `conditions.run` (`roots`, `apart`, `ring.seedRoom`).
 From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
 `DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
+
+### Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs
+
+Leaf L13 of the plan bridges a run to `ChainReaches`, so that a state an honest store holds keeps `ChainHolds`.
+`Run.chainReaches` (`Transition/Totality/DepositBudget.lean`) reads a run as a chain of blocks before PQ only.
+`Run.chainReaches_of_inputs` (`Consensus/Proofs/ForkChoice/HeldChainHolds.lean`) does so at every fork.
+From PQ, each block of `ChainReaches` needs two inputs that a run alone does not give, so the run supplies them:
+- `Run.PqSupplyOpenAtEnds`: each slot that ends an epoch from PQ meets `PqEpochSupplyOpenAt`, the open inputs of the PQ supply bound;
+- `Run.PqBlocksCharged`: from PQ, the orbit's charge before and after each block is within the step's orbit bound, as `PqBlockCharge` asks (`Step.PqCharged` for one step).
+
+`Run.chainHolds_of_inputs` then carries `ChainHolds` from the start of a run to its end, at every fork and preset.
+`Store.Reachable.chainHolds_of_blockState` applies it to each state that a reachable store holds, through the run from the anchor state, and `…_pqMainnet` fixes the mainnet PQ chain: through `startEpoch + 1894` at a budget of `2^57` Gwei, with no equality between `startEpoch` and the anchor's epoch.
+These are proofs, kernel-checked at every preset; no counterexample was found.
+
+The bridge starts at the anchor state, not at genesis, for two reasons.
+- No theorem gives `ChainHolds` at a `Genesis` state built from deposits; `runHolds_emptyGenesisState` covers the empty state only.
+- `chainConditions_pqMainnet` covers 1894 epochs from the chain's first epoch, so `ChainHolds` counted from genesis has no usable `ChainConditions` at a PQ anchor far from genesis.
+
+So `ChainHolds` at every held state reduces to four inputs: `ChainHolds` at the anchor state, the deposit budget of the store's runs (`Run.DepositBudget`, as before PQ), and the two PQ inputs above.
+The headline supplies the store facts besides them through `HeldHeadAdvanceInputs`; the standalone `…_pqMainnet` still takes `reachable`, `imported` and `fresh`, and derives the absence of a next fork and `consensus` from `.pq ≤ fork`.
+The signers' bound before PQ (`Run.SignersAtEnds`) holds on every run from a PQ state (`Run.signersAtEnds_of_pq`), so the mainnet PQ form does not take it.
+`PqEpochSupplyOpenAt` is open already ([the PQ run supply bound is open](#the-pq-run-supply-bound-is-open)); `PqEpochsOpen` implies it at the step's epoch orbit term.
+The orbit charge has no producer from the run; `PqBlockCharge.of_floor` gives it under `TotalActiveFloor`.
+
+`HeldHeadAdvanceInputs` ([above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)) uses the bridge: its field `chain` is replaced by `anchorChain`, `depositBudget` and `charged`, and the open supply inputs come from its field `epochsOpen`.
 
 ### The PQ headline takes no premise on the upgrade epoch
 
