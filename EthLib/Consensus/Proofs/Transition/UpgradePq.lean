@@ -26,8 +26,7 @@ open Base Uint64
 
 /-- The registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
 
-They are the registrations of validators for themselves whose key is the derived key of no
-validator (spec 50179bbb9). -/
+They are the self-registrations whose key is the derived key of no validator (spec 50179bbb9). -/
 theorem upgradeValidatorRegistrations_eq_filter (pre : BeaconState preset .hegota) :
     upgradeValidatorRegistrations pre =
       (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
@@ -567,8 +566,9 @@ private theorem mergeFrame_increaseBalance {s t : BeaconState preset .hegota} {i
 
 /-! ### The steps of the merge -/
 
-/-- A successful `process_validator_pq_registrations` finds the targets on `pre`, moves each
-source's balance, then writes each registration of a validator for itself in turn. -/
+/-- A successful `process_validator_pq_registrations` finds the targets on `pre`.
+
+It moves each source's balance, then writes each self-registration in turn. -/
 theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     ∃ targetOf first,
@@ -658,7 +658,8 @@ def RegistrationWrite (v w : Validator) : Prop :=
 /-- The switch to compounding credentials writes only their first byte, `0x01` to `0x02`. -/
 theorem upgradeCompoundingCredentials_spec (v : Validator) :
     upgradeCompoundingCredentials v =
-        { v with withdrawalCredentials := (upgradeCompoundingCredentials v).withdrawalCredentials } ∧
+        { v with
+          withdrawalCredentials := (upgradeCompoundingCredentials v).withdrawalCredentials } ∧
       ((upgradeCompoundingCredentials v).withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
         (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
           (upgradeCompoundingCredentials v).withdrawalCredentials[0] =
@@ -689,18 +690,83 @@ theorem storeUpgradeMaxEffectiveBalance_ok {v w : Validator} {m : Gwei}
     subst ok
     exact ⟨rfl, rfl⟩
 
-/-- A successful write of one registration of a validator for itself.
+/-- Storing the maximum gives compounding credentials the stored maximum, and keeps others. -/
+private theorem storeUpgradeMaxEffectiveBalance_eq {u c : Validator} {m : Gwei}
+    (ok : storeUpgradeMaxEffectiveBalance preset u m = .ok c) :
+    c = if hasCompoundingWithdrawalCredential u then setMaxEffectiveBalance preset u m else u := by
+  unfold storeUpgradeMaxEffectiveBalance at ok
+  split at ok
+  · rename_i compounding
+    repeat' first
+      | (split at ok)
+      | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok; done)
+    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    simp [compounding]
+  · rename_i compounding
+    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    simp [compounding]
 
-The validator's effective balance, or a target's balance in whole increments, is capped at the
-maximum that `get_upgrade_max_effective_balance` returns. -/
-theorem upgradeRegistrationStep_ok {targets : List ValidatorIndex}
+/-- The credentials that the second loop writes: the same, or compounding.
+
+From execution credentials, they are compounding credentials that store the maximum. -/
+private theorem storeUpgrade_credentials {v c : Validator} {m : Gwei}
+    (ok : storeUpgradeMaxEffectiveBalance preset (upgradeCompoundingCredentials v) m = .ok c) :
+    (c.withdrawalCredentials = v.withdrawalCredentials ∨
+        hasCompoundingWithdrawalCredential c = true) ∧
+      (hasExecutionWithdrawalCredential v = true →
+        ∃ u, hasCompoundingWithdrawalCredential u = true ∧
+          c.withdrawalCredentials = (setMaxEffectiveBalance preset u m).withdrawalCredentials) := by
+  rw [storeUpgradeMaxEffectiveBalance_eq ok]
+  have keeps (u : Validator) :
+      hasCompoundingWithdrawalCredential (setMaxEffectiveBalance preset u m) =
+        hasCompoundingWithdrawalCredential u := by
+    simp only [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+      isCompoundingWithdrawalCredential]
+    rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
+  have switched (eth1 : hasEth1WithdrawalCredential v = true) :
+      hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true := by
+    simp [upgradeCompoundingCredentials, eth1, hasCompoundingWithdrawalCredential,
+      isCompoundingWithdrawalCredential]
+  by_cases compounding : hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true
+  · simp only [compounding, ↓reduceIte]
+    exact ⟨.inr ((keeps _).trans compounding), fun _ => ⟨_, compounding, rfl⟩⟩
+  · have plain : hasEth1WithdrawalCredential v = false := by
+      cases h : hasEth1WithdrawalCredential v
+      · rfl
+      · exact absurd (switched h) compounding
+    have same : upgradeCompoundingCredentials v = v := by
+      simp [upgradeCompoundingCredentials, plain]
+    have notComp : hasCompoundingWithdrawalCredential v = false := by
+      rw [same] at compounding
+      simpa using compounding
+    simp only [same, notComp, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨.inl trivial, fun execution => ?_⟩
+    simp [hasExecutionWithdrawalCredential, plain, notComp] at execution
+
+/-- A successful write of one self-registration.
+
+The validator's effective balance, or a target's balance in whole increments, is capped.
+
+The cap is the maximum that `get_upgrade_max_effective_balance` returns.
+
+The credentials stay or become compounding, and from execution credentials they store the maximum.
+-/
+theorem upgradeRegistrationStep_written {targets : List ValidatorIndex}
     {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
     (ok : upgradeRegistrationStep targets b r = .ok b') :
     ∃ v m w, getValidator b r.validatorIndex = .ok v ∧ getUpgradeMaxEffectiveBalance b r = .ok m ∧
       b.setValidator r.validatorIndex w = .ok b' ∧ RegistrationWrite v w ∧
-      (w.effectiveBalance = min v.effectiveBalance m ∨
+      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
         (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
-          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) := by
+          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) ∧
+      w.effectiveBalance ≤ m ∧
+      (w.withdrawalCredentials = v.withdrawalCredentials ∨
+        hasCompoundingWithdrawalCredential w = true) ∧
+      (hasExecutionWithdrawalCredential v = true →
+        ∃ u, hasCompoundingWithdrawalCredential u = true ∧
+          w.withdrawalCredentials = (setMaxEffectiveBalance preset u m).withdrawalCredentials) := by
   unfold upgradeRegistrationStep at ok
   by_cases inTargets : targets.contains r.validatorIndex = true
   all_goals simp only [inTargets, Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at ok
@@ -712,7 +778,9 @@ theorem upgradeRegistrationStep_ok {targets : List ValidatorIndex}
     subst eOk
     obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
     obtain ⟨cEq, cByte⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
-    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inr ⟨by simpa using inTargets, bal, balOk, rfl⟩⟩
+    obtain ⟨creds, stored⟩ := storeUpgrade_credentials cOk
+    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inr ⟨by simpa using inTargets, bal, balOk, rfl⟩,
+      Std.min_le_right, creds, stored⟩
     · rw [cEq, uEq]
     · rw [cByte]; exact uByte
   · obtain ⟨v, vOk, m, mOk, c, cOk, e, eOk, set⟩ := ok
@@ -720,10 +788,28 @@ theorem upgradeRegistrationStep_ok {targets : List ValidatorIndex}
     subst eOk
     obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
     obtain ⟨cEq, cByte⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
+    obtain ⟨creds, stored⟩ := storeUpgrade_credentials cOk
     have cEb : c.effectiveBalance = v.effectiveBalance := by rw [cEq, uEq]
-    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inl (by simp [cEb])⟩
+    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inl ⟨by simpa using inTargets, by simp [cEb]⟩,
+      Std.min_le_right, creds, stored⟩
     · rw [cEq, uEq]
     · rw [cByte]; exact uByte
+
+/-- A successful write of one self-registration.
+
+The validator's effective balance, or a target's balance in whole increments, is capped.
+
+The cap is the maximum that `get_upgrade_max_effective_balance` returns. -/
+theorem upgradeRegistrationStep_ok {targets : List ValidatorIndex}
+    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
+    (ok : upgradeRegistrationStep targets b r = .ok b') :
+    ∃ v m w, getValidator b r.validatorIndex = .ok v ∧ getUpgradeMaxEffectiveBalance b r = .ok m ∧
+      b.setValidator r.validatorIndex w = .ok b' ∧ RegistrationWrite v w ∧
+      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
+        (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
+          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) :=
+  let ⟨v, m, w, vOk, mOk, set, write, eb, _⟩ := upgradeRegistrationStep_written ok
+  ⟨v, m, w, vOk, mOk, set, write, eb⟩
 
 /-- An invariant of the second loop: each write of a registration keeps it. -/
 theorem upgradeRegistrationSteps_invariant {targets : List ValidatorIndex}
@@ -732,7 +818,7 @@ theorem upgradeRegistrationSteps_invariant {targets : List ValidatorIndex}
     (step : ∀ b r v m w b', r ∈ regs → b.slot = first.slot → P b →
       getValidator b r.validatorIndex = .ok v → getUpgradeMaxEffectiveBalance b r = .ok m →
       b.setValidator r.validatorIndex w = .ok b' → RegistrationWrite v w →
-      (w.effectiveBalance = min v.effectiveBalance m ∨
+      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
         (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
           w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) → P b')
     (start : P first) (fold : regs.foldlM (upgradeRegistrationStep targets) first = .ok second) :
@@ -759,8 +845,9 @@ theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × Validator
     · exact .inl old
     · exact .inr (List.mem_singleton.mp new)
 
-/-- Each pair that `get_consolidation_targets` returns comes from a registration into another
-validator, whose own registration, kept by `get_validator_pq_registrations`, matches it. -/
+/-- Each pair that `get_consolidation_targets` returns comes from a registration into another one.
+
+That target's own registration, kept by `get_validator_pq_registrations`, matches it. -/
 theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
     {targetOf : List (ValidatorIndex × ValidatorIndex)}
     (ok : getConsolidationTargets pre = targetOf) :
@@ -824,7 +911,8 @@ theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .
         (mergeFrame_trans (mergeFrame_increaseBalance inc) frame))
   have two : MergeFrame merged first :=
     (upgradeRegistrationSteps_invariant (fun b => MergeFrame b first)
-      (fun _ _ _ _ _ _ _ _ frame _ _ set _ _ => mergeFrame_trans (mergeFrame_setValidator set) frame)
+      (fun _ _ _ _ _ _ _ _ frame _ _ set _ _ =>
+        mergeFrame_trans (mergeFrame_setValidator set) frame)
       ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ secondFold).1
   exact mergeFrame_trans two one
 
@@ -924,8 +1012,9 @@ theorem churnLimits_queues {fork : Base.Fork} (config : Config) (s : BeaconState
 
 /-- With no registration, `process_validator_pq_registrations` changes nothing.
 
-From spec 50179bbb9 it also writes the credentials and the effective balance of every validator
-registered for itself, so a registration without a consolidation can change the state. -/
+From spec 50179bbb9 it also writes the credentials and effective balance of each registrant.
+
+So a registration without a consolidation can change the state. -/
 theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegota}
     (none : (pre.validatorPqRegistrations (by decide)).data = #[]) :
     mergeConsolidationRegistrations pre = .ok pre := by

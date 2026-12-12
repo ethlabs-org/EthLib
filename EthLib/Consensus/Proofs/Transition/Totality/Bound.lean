@@ -224,6 +224,51 @@ theorem withdrawalMaxEffectiveBalance_setMax_pq {preset : Preset} (caps : CapOrd
     exact absurd ⟨Nat.le_trans (UInt64.le_iff_toNat_le.mp caps.compounding) ordered,
       Nat.le_refl _⟩ outside
 
+/-- From PQ, a compounding validator whose stored cap is set to an aligned amount has that cap.
+
+The amount is from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`. -/
+theorem withdrawalMaxEffectiveBalance_setMax {preset : Preset} (caps : CapOrder preset)
+    {fork : Base.Fork} (pq : .pq ≤ fork) {validator : Validator}
+    (compounding : hasCompoundingWithdrawalCredential validator = true) {m : Gwei}
+    (low : preset.MIN_ACTIVATION_BALANCE ≤ m) (high : m ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (alignedEq : m % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    withdrawalMaxEffectiveBalance preset fork (setMaxEffectiveBalance preset validator m) = m := by
+  have lowNat := UInt64.le_iff_toNat_le.mp low
+  have highNat := UInt64.le_iff_toNat_le.mp high
+  have fits : m.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 16 :=
+    Nat.lt_of_le_of_lt (Nat.div_le_div_right highNat) caps.pqStored.1
+  have aligned : m.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
+    have := congrArg UInt64.toNat alignedEq
+    simpa [UInt64.toNat_mod] using this
+  generalize hc : (m / preset.EFFECTIVE_BALANCE_INCREMENT).toUInt16 = count
+  have countNat : count.toNat = m.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+    rw [← hc, UInt64.toNat_toUInt16, UInt64.toNat_div]
+    exact Nat.mod_eq_of_lt fits
+  have stored : count.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat = m.toNat := by
+    rw [countNat]
+    exact Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero aligned)
+  generalize hv : setMaxEffectiveBalance preset validator m = raised
+  have creds : raised.withdrawalCredentials =
+      (validator.withdrawalCredentials.set 1 count.toUInt8).set 2 (count >>> 8).toUInt8 := by
+    rw [← hv, ← hc]
+    rfl
+  have still : hasCompoundingWithdrawalCredential raised = true := by
+    simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential] at compounding
+    simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential]
+    rw [creds, Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
+    exact compounding
+  have read : bytesToUint16 raised.withdrawalCredentials[1] raised.withdrawalCredentials[2] =
+      count := by
+    rw [creds, Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_self,
+      Vector.getElem_set_self]
+    exact bytesToUint16_split count
+  unfold withdrawalMaxEffectiveBalance
+  simp only [still, decide_eq_true pq, Bool.and_self, ↓reduceIte, read, stored]
+  split
+  · exact UInt64.toNat_inj.mp (by simp)
+  · rename_i outside
+    exact absurd ⟨lowNat, highNat⟩ outside
+
 /-- The largest cap on an effective balance at a fork, for any credentials.
 
 It is `MAX_EFFECTIVE_BALANCE` before Electra, and `MAX_EFFECTIVE_BALANCE_ELECTRA` from Electra.

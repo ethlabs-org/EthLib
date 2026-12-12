@@ -419,8 +419,9 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 It first removes the registrations written after the finalized slot (spec cf754297d).
 
-It applies the consolidations and the maximum effective balances of the registrations
-(`process_validator_pq_registrations`, spec 50179bbb9, fork.md :206–233).
+It applies the consolidations and the maximum effective balances of the registrations.
+
+That is `process_validator_pq_registrations`, spec 50179bbb9, fork.md :206–233.
 
 Then it upgrades that state.
 

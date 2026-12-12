@@ -841,6 +841,8 @@ A Heze state must name only unslashed sources in its consolidation entries. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
     (registered : RegisteredUnslashed forked)
+    (eligible : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible.Eligible forked.state ⟨heze, before⟩)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
@@ -849,12 +851,15 @@ private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconS
     (property := fun state => Shaped state.state ∧ RegisteredUnslashed state ∧
       balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
-        sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0))
-    (fun {pre post} ⟨held, unslashed, supplied, bound⟩ stepOk => ?_)
-    ⟨shaped, registered, budgeted, Nat.le_refl _⟩ computed).2.2.2
+        sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) ∧
+      ∀ (heze : .hegota ≤ state.fork) (before : state.fork < .pq),
+        RegisteredValidatorsEligible.Eligible state.state ⟨heze, before⟩)
+    (fun {pre post} ⟨held, unslashed, supplied, bound, eligible⟩ stepOk => ?_)
+    ⟨shaped, registered, budgeted, Nat.le_refl _, eligible⟩ computed).2.2.2.1
   obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
-  refine ⟨upgradeNext_shaped caps stepOk held, upgradeNext_registeredUnslashed stepOk,
-    supplyLe.trans supplied, Nat.le_trans ?_ bound⟩
+  refine ⟨upgradeNext_shaped caps (fun _ => eligible) stepOk held,
+    upgradeNext_registeredUnslashed stepOk, supplyLe.trans supplied, Nat.le_trans ?_ bound,
+    fun heze before => (upgradeNext_registeredEligible stepOk heze before).eligible⟩
   have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared, slashedEq] at rise
   have forward := post.property
@@ -1665,7 +1670,9 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     (by omega : (getCurrentEpoch forked.state).toNat - startEpoch ≤ epochs)
   -- Each registered validator has no exit, and each slashed one has an exit.
   have potentialLe := processUpgrades_sharedPotential_le (budget := budget) run.caps holds.shaped
-    (.of_eligible holds.registrations holds.exiting) (by omega) computed (getCurrentEpoch forked.state).toNat
+    (.of_eligible holds.registrations holds.exiting)
+    (fun heze before => (holds.registrations heze before).eligible) (by omega) computed
+    (getCurrentEpoch forked.state).toNat
   obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le computed
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
@@ -1679,7 +1686,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
       rw [epochEq, departed] <;> omega
   refine ⟨?_, (processUpgrades_invariant holds.invariant computed).1,
-    processUpgrades_shaped run.caps computed holds.shaped,
+    processUpgrades_shaped run.caps (fun heze before => (holds.registrations heze before).eligible)
+      computed holds.shaped,
     holds.wellFormed.of_processUpgrades computed, holds.resolved.of_processUpgrades computed,
     holds.early.of_processUpgrades computed, holds.voted.of_processUpgrades computed,
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
@@ -2243,7 +2251,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (fun zero => by have := advancedRun.slots; simp [zero] at this)
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
           (ratio first) nextOk,
-        upgradeNext_shaped advancedRun.caps nextOk shaped,
+        upgradeNext_shaped advancedRun.caps
+          (fun _ heze before => (registrations heze before).eligible) nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _,
         fun late before => upgradeNext_registeredEligible nextOk late before,
         fun _ => upgradeNext_mergeRatio nextOk⟩)

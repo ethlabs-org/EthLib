@@ -798,11 +798,21 @@ theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
   hysteresis_of_updateHysteresisAt
     (updateHysteresisAt_of_advanceSlot bands computed boundary)
 
+/-- The slot step from `middle` to `last` crosses into PQ, and its upgrades leave a cap gap at `i`.
+
+The gap is `UpgradeCapGap` at the Heze state the upgrades pass through (spec 50179bbb9).
+
+The state is the one the upgrades actually pass through, from the slot's own output. -/
+def SlotCapGap (config : Config) (checks : SignatureChecks) (middle last : ForkedBeaconState preset)
+    (i : Nat) : Prop :=
+  middle.fork < .pq ∧ .pq ≤ last.fork ∧ ∃ advanced, advanceSlot config checks middle.state =
+    .ok advanced ∧ UpgradesCapGap config checks ⟨middle.fork, advanced⟩ i
+
 /-- A slot step of a run from genesis to an epoch's first slot ends within the bands of hysteresis.
 
 The epoch transition of the step sets the bands.
 
-The upgrades of the slot keep them.
+The upgrades of the slot keep them, except where the PQ threshold pass leaves a gap (`SlotCapGap`).
 
 Every effective balance is at most its cap before the upgrades.
 
@@ -812,21 +822,19 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (run : Run config checks g middle) (ok : advanceSlotAcross config checks middle = .ok last)
     (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) (early : middle.fork < .pq) :
-    HysteresisUnraised last.state := by
+    HysteresisUnraisedExcept last.state (SlotCapGap config checks middle last) := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   have kept : last.state.slot = advanced.slot := processUpgrades_slot upgraded
-  exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
+  exact (Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
     (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first))
-    (caps.maxEffective_eq activation)
-    caps.compounding caps.pq bands
-    -- Each validator holds at most one registration at Heze (r668).
-    (fun heze => advanceSlot_ownersDistinct early advancedOk
-      (run.validatorPqOwnersDistinct genesis heze.1 early))
+    (caps.maxEffective_eq activation) caps.compounding
     (fun v member => capBoundAt_of_lt_pq early v ▸
       advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
-    upgraded
+    upgraded).mono fun _ ⟨late, gap⟩ => ⟨early, late, advanced, advancedOk, gap⟩
 
 /-- A slot step of a run from genesis to an epoch's first slot ends within the hysteresis bands.
+
+The exception is where the PQ upgrade's threshold pass leaves a gap (`SlotCapGap`).
 
 Only a crossing into PQ needs that no validator's cap rises at the upgrade. -/
 theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
@@ -836,15 +844,15 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
     (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0)
     (unraised : middle.fork < .pq → .pq ≤ last.fork →
       ∀ validator ∈ last.state.validators.data, ¬ capRaised preset validator) :
-    Hysteresis last.state := by
+    HysteresisExcept last.state (SlotCapGap config checks middle last) := by
   by_cases early : middle.fork < .pq
   · have held := hysteresisUnraised_of_run_slot genesis bands caps activation run ok first early
-    exact held.hysteresis (unraised early)
+    exact held.hysteresisExcept (unraised early)
   · obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     -- No upgrade follows a PQ start, so the slot's own update establishes the full bands.
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩)
       (Nat.le_of_not_gt early) upgraded
-    exact hysteresis_of_advanceSlot bands advancedOk first
+    exact (hysteresis_of_advanceSlot bands advancedOk first).except _
 
 /-- Before PQ, the bands of hysteresis give the band at the update cap at every position. -/
 theorem Hysteresis.updateHysteresisAt {state : BeaconState preset fork} (_early : fork < .pq)
@@ -1391,19 +1399,6 @@ theorem balanceDrift_slot_upper_of_lt {f : Fork} {s t : BeaconState preset f}
     effectiveAt ⟨f, t⟩ i ≤ max (effectiveAt ⟨f, s⟩ i) (actualBalanceAt ⟨f, t⟩ i) :=
   balanceDrift_slot_upper_outside ok i inside (.of_lt early)
 
-/-- The states that the upgrades due at a slot pass through, from a given state.
-
-The given state is one of them, and so is the result of each due upgrade from one of them. -/
-inductive UpgradesReach (config : Config) (checks : SignatureChecks) :
-    ForkedBeaconState preset → ForkedBeaconState preset → Prop
-  | refl (forked : ForkedBeaconState preset) : UpgradesReach config checks forked forked
-  | step {forked reached : ForkedBeaconState preset}
-      {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
-      (due : upgradeDue config forked = true)
-      (computed : upgradeNext config checks forked = .ok next)
-      (rest : UpgradesReach config checks next.val reached) :
-      UpgradesReach config checks forked reached
-
 /-- The merge at a Heze state that the upgrades reach, with PQ due, changes `i`'s effective balance.
 
 The state is the one the upgrades actually pass through, from the slot's own output. -/
@@ -1518,11 +1513,13 @@ private theorem _root_.EthLib.Consensus.Run.OutsideAll.last {x m n : ForkedBeaco
     (all : (pre.snoc step).OutsideAll i) : OutsideReserve m.state i :=
   all m pre (Run.nil.snoc step) rfl
 
-/-- The upgrade to PQ keeps an effective balance, clears it, or sets it at most the balance. -/
+/-- The upgrade to PQ keeps an effective balance, clears it, bounds it by the balance, or lowers it.
+-/
 private theorem effectiveAt_upgradeToPq_cases {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
     effectiveAt ⟨.pq, post⟩ i = effectiveAt ⟨.hegota, pre⟩ i ∨ effectiveAt ⟨.pq, post⟩ i = 0 ∨
-      effectiveAt ⟨.pq, post⟩ i ≤ actualBalanceAt ⟨.pq, post⟩ i :=
+      effectiveAt ⟨.pq, post⟩ i ≤ actualBalanceAt ⟨.pq, post⟩ i ∨
+        effectiveAt ⟨.pq, post⟩ i ≤ effectiveAt ⟨.hegota, pre⟩ i :=
   upgradeToPq_effectiveBalance_cases ok i
 
 /-- Before PQ, an upgrade never raises an effective balance. -/
@@ -1610,7 +1607,8 @@ theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
       obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
         upgradeNext_toPq nextOk (Nat.le_of_not_lt early)
       rw [reached]
-      rcases effectiveAt_upgradeToPq_cases upgradedOk i with kept | cleared | bounded <;> omega
+      rcases effectiveAt_upgradeToPq_cases upgradedOk i with kept | cleared | bounded | lowered <;>
+        omega
   | case2 s notDue => cases ok; exact Nat.le_max_left _ _
 
 /-- A slot inside one epoch only caches the slot.
@@ -3749,19 +3747,22 @@ This covers the slot that crosses into PQ.
 
 There `upgradeToPq` keeps the effective balances, the balances and the credentials.
 
-A cap that rises there can leave the balance above the upward band. -/
+A cap that rises there can leave the balance above the upward band.
+
+So can the threshold pass at a position of `SlotCapGap`. -/
 theorem updateHysteresisAt_of_run_slot {g middle last : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (run : Run config checks g middle) (ok : advanceSlotAcross config checks middle = .ok last)
     (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) (early : middle.fork < .pq) :
-    (∀ i, (.pq ≤ last.fork → ∀ validator, last.state.validators.data[i]? = some validator →
+    (∀ i, ¬ SlotCapGap config checks middle last i →
+      (.pq ≤ last.fork → ∀ validator, last.state.validators.data[i]? = some validator →
         ¬ capRaised preset validator) → UpdateHysteresisAt last.state i) ∧
       ∀ (i : Nat) (validator : Validator) (balance : Gwei),
         last.state.validators.data[i]? = some validator →
         last.state.balances.data[i]? = some balance →
         validator.effectiveBalance.toNat ≤ balance.toNat + preset.downwardBand :=
   have holds := hysteresisUnraised_of_run_slot genesis bands caps activation run ok first early
-  ⟨holds.updateHysteresisAt, holds.down⟩
+  ⟨fun i outside => holds.updateHysteresisAt i outside, holds.down⟩
 
 end EthLib.Consensus

@@ -367,17 +367,26 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
         exact holds _ (Array.getElem_mem _)
       · rw [exit, withdrawable]
         exact UInt64.le_refl _
-    -- A target's effective balance is its balance in whole increments, up to the PQ cap.
+    -- The merge caps an effective balance, or sets a target's to its balance in increments, capped.
+    --
+    -- Every cap is aligned.
     aligned := fun maxAligned holds validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
       obtain ⟨w, keep, -, effective, -⟩ := each position (size ▸ inNew) inNew
       rw [effective]
-      rcases keep.2.2.2.2.2.2 with same | zero | ⟨b, target⟩
+      rcases keep.2.2.2.2.2.2 with same | ⟨m, cap, capped⟩ | ⟨b, m, cap, target⟩
       · rw [same]
         exact holds _ (Array.getElem_mem _)
-      · simp [zero]
+      · rw [capped]
+        exact MergeCap.min (fun _ => holds _ (Array.getElem_mem _)) cap maxAligned
       · rw [target]
-        exact mergedEffective_aligned maxAligned.2.2.2
+        refine MergeCap.min (fun _ => ?_) cap maxAligned
+        have le : b % preset.EFFECTIVE_BALANCE_INCREMENT ≤ b := by
+          rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+          exact Nat.mod_le _ _
+        apply UInt64.toNat_inj.mp
+        rw [UInt64.toNat_mod, UInt64.toNat_sub_of_le _ _ le, UInt64.toNat_mod]
+        simp [Nat.sub_mod_eq_zero_of_mod_eq]
     -- Both lists of flags carry over as the same sequences.
     flags := fun _ current position flagged => by
       obtain ⟨flags, found, set⟩ := flagged

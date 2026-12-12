@@ -96,15 +96,19 @@ Each is proved for mainnet and minimal. -/
 structure PqUpgradePreset (preset : Preset) (config : Config) : Prop where
   quorum : preset.PaymentQuorumPositive
   stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16
+  /-- The threshold pass adds an increment to a cap of at most `2^16` increments. -/
+  room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64
   fits : AttestingSetFits preset config
 
 /-- The mainnet preset and configuration meet the facts of the upgrade to PQ. -/
 theorem PqUpgradePreset.mainnet : PqUpgradePreset Preset.mainnet Config.mainnet :=
-  ⟨paymentQuorumPositive_presets.1, storedPq_mainnet, attestingSetFits_mainnet⟩
+  ⟨paymentQuorumPositive_presets.1, storedPq_mainnet, incrementRoom_mainnet,
+    attestingSetFits_mainnet⟩
 
 /-- The minimal preset and configuration meet the facts of the upgrade to PQ. -/
 theorem PqUpgradePreset.minimal : PqUpgradePreset Preset.minimal Config.minimal :=
-  ⟨paymentQuorumPositive_presets.2, storedPq_minimal, attestingSetFits_minimal⟩
+  ⟨paymentQuorumPositive_presets.2, storedPq_minimal, incrementRoom_minimal,
+    attestingSetFits_minimal⟩
 
 /-- The index of each registration that the upgrade reads is a registered index. -/
 theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
@@ -136,33 +140,38 @@ theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
 
 /-- A sufficient condition on the Heze state for the witness of `PqUpgradeDrawsEnd`.
 
-For each epoch that the upgrade draws for, some validator is active and unslashed.
+For each epoch that the upgrade draws for, the upgrade epoch and the next, a candidate survives.
 
-It holds a key entry that the upgrade reads, and no consolidation entry names it.
+It is a validator active and unslashed at that epoch, with an eligible self-registration.
 
-The merge keeps its key entry, its activation, its slashing and its exit. -/
+It has no consolidation entry, so no transfer moves it.
+
+That is the right side of `MassConsolidation.attestingCandidates_iff`.
+
+That theorem equates it with non-empty `get_attesting_candidates` at that epoch (spec 50179bbb9).
+
+The merge keeps its registration, its activation, its slashing and its exit. -/
 theorem PqUpgradeReady.of_keyOnly {pre m : BeaconState preset .hegota}
     (merge : mergeConsolidationRegistrations pre = .ok m)
     (witness : ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ (i : Nat) (v : Validator),
       pre.validators.data[i]? = some v ∧
-      (∃ r ∈ upgradeValidatorRegistrations pre,
-        r.validatorIndex.toNat = i ∧ isPqConsolidation r.pqData = false) ∧
+      (∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i) ∧
       (∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-        r.validatorIndex.toNat = i → isPqConsolidation r.pqData = false) ∧
+        r.validatorIndex.toNat = i → isConsolidationEntry r = false) ∧
       v.slashed = false ∧ isActiveValidator v (getCurrentEpoch pre + offset.toUInt64) = true) :
     PqUpgradeReady m := by
   intro offset within
-  obtain ⟨i, v, found, ⟨r, member, named, key⟩, keyOnly, unslashed, active⟩ :=
+  obtain ⟨i, v, found, ⟨r, member, named⟩, keyOnly, unslashed, active⟩ :=
     witness offset within
   obtain ⟨w, wFound, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v found
   obtain ⟨w', wFound', exit⟩ :=
     mergeConsolidationRegistrations_exit_of_keyOnly merge keyOnly v found
   obtain rfl := Option.some.inj (wFound.symm.trans wFound')
   refine ⟨i, w, wFound, ?_, keep.2.1.trans unslashed, ?_⟩
-  · -- The merge keeps the key entry.
+  · -- The merge keeps the registrations.
     have kept : r ∈ upgradeValidatorRegistrations m := by
       rw [upgradeValidatorRegistrations_merge merge]
-      exact Array.mem_filter.mpr ⟨member, by simp [key]⟩
+      exact member
     exact named ▸ pqRegisteredIndices_contains kept
   · rw [mergeConsolidationRegistrations_epoch merge]
     simp only [computeRegisteredValidator, isActiveValidator, keep.2.2.1, exit] at active ⊢
@@ -298,12 +307,9 @@ theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
     (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m) :
     effectiveBalanceSum m ≤ budget := by
-  have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
-    have := conditions.slots
-    simp [zero] at this
   -- The merge reads the registrations that the filter of the upgrade keeps, a sublist.
   by_cases entry : ∃ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
-      (by decide)).data, isPqConsolidation r.pqData = true
+      (by decide)).data, isConsolidationEntry r = true
   · obtain ⟨r, member, flag⟩ := entry
     obtain ⟨within, matched⟩ := ratio pre rfl ⟨r, (Array.mem_filter.mp member).1, flag⟩
     obtain ⟨mergedWithin, mergedLe⟩ := mergeConsolidationRegistrations_within merge
@@ -317,15 +323,14 @@ theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
     refine conditions.effective_le_budget counted
       (.inr (bound.trans (Nat.mul_le_mul_right _ ?_)))
     omega
-  · -- Without a consolidation entry the merge changes nothing.
+  · -- Without a consolidation entry the pass raises no effective balance.
     have keys : ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
-        (by decide)).data, isPqConsolidation r.pqData = false := fun r member => by
-      cases flag : isPqConsolidation r.pqData
+        (by decide)).data, isConsolidationEntry r = false := fun r member => by
+      cases flag : isConsolidationEntry r
       · rfl
       · exact absurd ⟨r, member, flag⟩ entry
-    have same := (mergeConsolidationRegistrations_eq_self slots keys).symm.trans merge
-    cases same
-    exact holds.effective_le conditions counted
+    exact (mergeConsolidationRegistrations_effective_le merge keys).trans
+      (holds.effective_le conditions counted)
 
 /-- On a run, the payment quorum of the merged state is computed.
 
@@ -391,7 +396,8 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
   intro delay out outOk post validators mixes offset within
   have epoch := mergeConsolidationRegistrations_epoch merge
   obtain ⟨live, drawn⟩ := draws.2 m merge
-  obtain ⟨mergedSize, -, mergedCapped⟩ := mergeConsolidationRegistrations_keeps merge
+  obtain ⟨mergedSize, -, mergedCapped⟩ :=
+    mergeConsolidationRegistrations_keeps ⟨conditions.caps.compounding, conditions.caps.pq⟩ merge
   have size := (computeValidators_spec outOk).1
   have few : out.size ≤ 2 ^ 40 := by
     rw [size, mergedSize]
@@ -440,7 +446,8 @@ theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
   refine ⟨fun m merge => ?_, draws.1⟩
   have summed := effectiveBalanceSum_merged_le conditions holds counted ratio merge
   have sizeLe : m.validators.data.size ≤ start.load :=
-    (mergeConsolidationRegistrations_keeps merge).1 ▸ holds.size_le
+    (mergeConsolidationRegistrations_keeps ⟨conditions.caps.compounding, conditions.caps.pq⟩
+      merge).1 ▸ holds.size_le
   -- The filter of the upgrade keeps the builders, their payments and the slots.
   have filtered : BuilderDebtCovered (removeUnfinalizedRegistrations pre) (by decide) :=
     covered.of_frame (state := pre) ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -459,11 +466,12 @@ theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
     (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
     (fits : AttestingSetFits preset config)
     (ratio : MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd pre) :
     ∃ post, upgradeToPq config pre = .ok post :=
-  upgradeToPq_exists_ok_of_run conditions holds shaped counted ended registered stored fits
+  upgradeToPq_exists_ok_of_run conditions holds shaped counted ended registered stored room fits
     (PqUpgradeObligations.of_run conditions holds shaped counted ratio covered draws)
 
 /-! ## The context of a run at a due Heze state -/
@@ -491,6 +499,6 @@ theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
     ∃ post, upgradeToPq config pre = .ok post := by
   obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, registered, ratio⟩ := context
   exact upgradeToPq_exists_ok_of_run_draws conditions holds shaped counted ended registered
-    pq.stored pq.fits ratio covered draws
+    pq.stored pq.room pq.fits ratio covered draws
 
 end EthLib.Consensus

@@ -18,8 +18,9 @@ From genesis through Heze, each validator holds at most one PQ registration.
 Heze starts with none, a registration request adds one only for a validator without one or
 replaces its own, and an exit or a consolidation removes one. No deposit registers before PQ.
 
-The PQ upgrade reads it: a source with two consolidation entries would drop its first target from
-the merge's recount (`Hysteresis.upgrade`).
+The PQ upgrade reads it: each validator writes at most one registration for itself.
+
+So the keys of the upgraded registry stay distinct (`upgradeToPq_pubkeysDistinct`).
 
 The stored consolidation entries also form no loop (spec 50179bbb9, heze/beacon-chain.md:709–712).
 

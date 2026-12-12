@@ -3,4 +3,4 @@ fork: pq
 runner: fork
 handler: fork
 suite: pyspec_tests
-case: fork_invalid_consolidation_entries_dropped
+case: fork_applies_sweep_thresholds

@@ -6,13 +6,14 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 /-!
 # The merge of consolidation entries succeeds
 
-`mergeConsolidationRegistrations`, PQ `process_validator_pq_registrations` at spec 50179bbb9, fails
-only where the specification fails:
+`mergeConsolidationRegistrations` is PQ `process_validator_pq_registrations` at spec 50179bbb9.
+
+It fails only where the specification fails:
 
 - on a generic preset, with `SLOTS_PER_EPOCH = 0` when a source moves;
 - on a generic preset, with a zero increment;
-- on a generic preset, with a maximum whose count of increments needs more than 16 bits, or a sweep
-  threshold or maximum whose Gwei amount overflows 64 bits;
+- on a generic preset, with a maximum whose count of increments needs more than 16 bits;
+- on a generic preset, with a sweep threshold or maximum whose Gwei amount overflows 64 bits;
 - at a registration that names no validator;
 - or when a balance moved to a target overflows.
 
@@ -90,8 +91,11 @@ def MergeKept (pre b : BeaconState preset .hegota) : Prop :=
   b.validators.data.size = pre.validators.data.size ∧
     b.balances.data.size = pre.validators.data.size ∧ balanceSum b ≤ balanceSum pre
 
-/-- The order of the caps that the threshold pass reads: `MIN_ACTIVATION_BALANCE` is at most
-`MAX_EFFECTIVE_BALANCE_ELECTRA`, which is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- The order of the caps that the threshold pass reads.
+
+`MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+That is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
 abbrev MergeCapsOrdered (preset : Preset) : Prop :=
   preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA ∧
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
@@ -147,8 +151,9 @@ theorem getUpgradeMaxEffectiveBalance_le (ordered : MergeCapsOrdered preset)
     subst ok
     exact upgradeThresholdMax_le ordered firstOk
 
-/-- The threshold pass succeeds at a validator of the registry, with a maximum at most
-`MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- The threshold pass succeeds at a validator of the registry.
+
+Its maximum is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
 private theorem getUpgradeMaxEffectiveBalance_exists_ok (ordered : MergeCapsOrdered preset)
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -196,8 +201,9 @@ private theorem getUpgradeMaxEffectiveBalance_exists_ok (ordered : MergeCapsOrde
   · simp [pure, Except.pure]
   · exact ⟨_, rfl⟩
 
-/-- A write of one registration succeeds at a validator of the registry, and keeps the sizes and
-the registrations. -/
+/-- A write of one registration succeeds at a validator of the registry.
+
+It keeps the sizes and the registrations. -/
 private theorem upgradeRegistrationStep_exists_ok (ordered : MergeCapsOrdered preset)
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -238,8 +244,9 @@ private theorem upgradeRegistrationStep_exists_ok (ordered : MergeCapsOrdered pr
 
 /-- `mergeConsolidationRegistrations` succeeds where the specification does.
 
-From spec 50179bbb9 it also needs the caps ordered and room for `2^17` increments, which the
-threshold pass reads. -/
+From spec 50179bbb9 it also needs the caps ordered and room for `2^17` increments.
+
+The threshold pass reads both. -/
 theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -375,8 +382,9 @@ private theorem mergeKeeps_increaseBalance {cap : Gwei} {s t : BeaconState prese
   obtain ⟨_, set⟩ := increaseBalance_ok computed
   exact mergeKeeps_setBalance set
 
-/-- Writing a validator whose effective balance is within the bound, or at most that of the
-validator it replaces, keeps `MergeKeeps`. -/
+/-- Writing a validator keeps `MergeKeeps` when its effective balance is within the bound.
+
+It also does when that is at most the effective balance of the validator it replaces. -/
 private theorem mergeKeeps_setValidator {cap : Gwei} {s t : BeaconState preset .hegota}
     {i : ValidatorIndex} {v w : Validator} (found : s.validators.data[i.toNat]? = some v)
     (set : s.setValidator i w = .ok t)
@@ -394,9 +402,13 @@ private theorem mergeKeeps_setValidator {cap : Gwei} {s t : BeaconState preset .
 
 /-- The merge keeps the size of the registry and the registrations (spec 50179bbb9).
 
-With the caps ordered and every effective balance of `pre` at most `MAX_EFFECTIVE_BALANCE_PQ`,
-every one of the merged state is too: a source's falls to 0, a target's is its balance in whole
-increments capped by a maximum of at most `MAX_EFFECTIVE_BALANCE_PQ`, and any other is lowered. -/
+Take the caps ordered and every effective balance of `pre` at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+Then every one of the merged state is too.
+
+A source's falls to 0, and any other registered validator's is lowered.
+
+A target's is its balance in whole increments, capped by a maximum of at most the PQ cap. -/
 theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset)
     {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
@@ -422,7 +434,7 @@ theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset
     obtain ⟨v, m, w, vOk, mOk, set, -, eb⟩ := upgradeRegistrationStep_ok step
     have mLe := getUpgradeMaxEffectiveBalance_le ordered mOk
     refine mergeKeeps_trans (mergeKeeps_setValidator (getValidator_eq_ok_iff.mp vOk) set ?_) kept
-    rcases eb with capped | ⟨_, _, _, target⟩
+    rcases eb with ⟨-, capped⟩ | ⟨_, _, _, target⟩
     · exact .inr (by rw [capped]; exact Std.min_le_left)
     · exact .inl (by rw [target]; exact UInt64.le_iff_toNat_le.mpr (Nat.le_trans
         (UInt64.le_iff_toNat_le.mp (uint64_min_le_right _ _)) (UInt64.le_iff_toNat_le.mp mLe)))

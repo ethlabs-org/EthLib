@@ -254,14 +254,14 @@ def pqWithdrawals (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The PQ consolidation merge vectors of the minimal preset (pq-orbit 3d396fa7a).
+/-- The PQ registration pass vectors of the minimal preset (pq-orbit-consolidations 50179bbb9).
 
-Each case holds the Heze state before and after `merge_consolidation_registrations`.
+Each case holds the Heze state before and after `process_validator_pq_registrations`.
 
-The merge must give the bytes of the state after it, from the bytes of the state before it. -/
+The pass must give the bytes of the state after it, from the bytes of the state before it. -/
 def pqMerge (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/fork/merge_consolidation_registrations"
+  let dir := root / "tests/consensus/pq/minimal/pq/fork/process_validator_pq_registrations"
   for case in ← caseDirs dir do
     let pre ← IO.FS.readBinFile (case / "pre.ssz")
     let post ← IO.FS.readBinFile (case / "post.ssz")

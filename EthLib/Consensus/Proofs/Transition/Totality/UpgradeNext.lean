@@ -207,7 +207,10 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
-    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
+    -- The threshold pass reads the caps in order and adds an increment to a cap (spec 50179bbb9).
+    (ordered : MergeCapsOrdered preset)
+    (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
+    (matched : BalancesMatch pre)
     (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       r.validatorIndex.toNat < pre.validators.data.size)
     (supply : 2 * balanceSum pre < 2 ^ 64)
@@ -237,12 +240,13 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     ∃ post, upgradeToPq config pre = .ok post := by
   -- The filter keeps a sublist of the registrations, so each still names a validator.
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok
-    (pre := removeUnfinalizedRegistrations pre) slots increment stored matched room
+    (pre := removeUnfinalizedRegistrations pre) slots increment stored ordered room matched
     (fun r member => inRegistry r (Array.mem_filter.mp member).1) supply
   have epoch := mergeConsolidationRegistrations_epoch mergeOk
   obtain ⟨named, quorum, drawable⟩ := merged m mergeOk
   obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok (pre := m)
-    ((mergeConsolidationRegistrations_keeps mergeOk).2.2 cap) (by rw [epoch]; exact delayRoom)
+    ((mergeConsolidationRegistrations_keeps ordered mergeOk).2.2 cap)
+    (by rw [epoch]; exact delayRoom)
     ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom) named quorum
     (by rw [epoch]; exact nextRoom) fits ring (by rw [epoch]; exact drawable)
   refine ⟨mid, ?_⟩
@@ -272,7 +276,10 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
-    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
+    -- The threshold pass reads the caps in order and adds an increment to a cap (spec 50179bbb9).
+    (ordered : MergeCapsOrdered preset)
+    (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
+    (matched : BalancesMatch pre)
     (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       r.validatorIndex.toNat < pre.validators.data.size)
     (supply : 2 * balanceSum pre < 2 ^ 64)
@@ -298,8 +305,8 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
     -- The finalized epoch is not ahead, so the finalized slot that the upgrade reads fits.
     (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post :=
-  upgradeToPq_exists_ok cap slots increment stored matched room inRegistry supply delayRoom ptc
-    seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
+  upgradeToPq_exists_ok cap slots increment stored ordered room matched inRegistry supply delayRoom
+    ptc seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
     finalized
 
 /-- The conditions of `upgradeToPq_exists_ok` on a Heze state that `UpgradeReady` does not give.
@@ -310,7 +317,8 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
   (∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) ∧
   preset.SLOTS_PER_EPOCH ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
     preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16 ∧
-    BalancesMatch pre ∧ pre.validators.data.size ≤ 2 ^ 64 ∧
+    BalancesMatch pre ∧
+    (MergeCapsOrdered preset ∧ 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) ∧
     2 * balanceSum pre < 2 ^ 64 ∧
     (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
     AttestingSetFits preset config ∧ preset.ATTESTING_SET_EPOCHS ≠ 0 ∧
@@ -487,11 +495,11 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
       by simp [upgradeNext, ok]⟩
   | hegota =>
     obtain ⟨inRegistry, ptc, seedRoom, look, slotRoom, -⟩ := ready
-    obtain ⟨cap, slots, increment, stored, matched, room, supply, nextRoom, fits, ring, merged,
-      finalized⟩ := pqTotal pre rfl
-    obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) cap slots increment stored matched
-      room inRegistry supply (delayRoom rfl) ptc seedRoom look slotRoom nextRoom fits ring merged
-      finalized
+    obtain ⟨cap, slots, increment, stored, matched, ⟨ordered, room⟩, supply, nextRoom, fits, ring,
+      merged, finalized⟩ := pqTotal pre rfl
+    obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) cap slots increment stored
+      ordered room matched inRegistry supply (delayRoom rfl) ptc seedRoom look slotRoom nextRoom
+      fits ring merged finalized
     exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
   | _ => exact ready.elim
 

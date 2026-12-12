@@ -925,6 +925,14 @@ theorem storedPq_minimal :
     Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ / Preset.minimal.EFFECTIVE_BALANCE_INCREMENT <
       2 ^ 16 := by decide
 
+/-- On mainnet, `2^17` increments fit 64 bits, the room of the threshold pass. -/
+theorem incrementRoom_mainnet :
+    2 ^ 17 * Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := by decide
+
+/-- On minimal, `2^17` increments fit 64 bits, the room of the threshold pass. -/
+theorem incrementRoom_minimal :
+    2 ^ 17 * Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := by decide
+
 /-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
 
 The run gives the rest: the positive slots and increment, the matched balances, the registry size,
@@ -937,6 +945,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
     (fits : AttestingSetFits preset config)
     (obligations : PqUpgradeObligations pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
@@ -959,7 +968,8 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     fun v mem => UInt64.le_trans (shaped.capped v mem) (UInt64.le_trans
       (capBoundAt_le_capMaxAt conditions.caps .hegota v) conditions.caps.pq)
   exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
-    conditions.positive.increment stored shaped.balancesMatch (by omega)
+    conditions.positive.increment stored ⟨conditions.caps.compounding, conditions.caps.pq⟩ room
+    shaped.balancesMatch
     (fun r member => by
       obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)

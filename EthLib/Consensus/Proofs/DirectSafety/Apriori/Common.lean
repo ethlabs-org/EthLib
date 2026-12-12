@@ -776,7 +776,8 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     effectiveAt y i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
   obtain ⟨genesis, _, caps, _, early, endEpoch, guard⟩ := supported
-  obtain ⟨w, read, credentials⟩ := tail.compounding_of_exit_assigned caps i v found assigned
+  obtain ⟨w, read, credentials⟩ := tail.compounding_of_exit_assigned caps
+    (fun pq => absurd (Nat.lt_trans early (by decide)) (Nat.not_lt_of_le pq)) i v found assigned
   -- The window ends before Gloas, so no cap reads the PQ maximum.
   have yEarly : y.fork < .pq := Nat.lt_trans early (by decide)
   have yNotPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_gt yEarly

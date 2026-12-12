@@ -17,7 +17,17 @@ Not yet released.
 - In Lean, `validatorPqKeys` keeps the keys of self-registrations, `ConsolidationAccepted` gains the field `free`, and `Run.storedConsolidations_noLoop` is new.
   `RegistrationOwners` proves its theorems through `RegistrationLaws` and `Run.registrationsHold`, with unchanged statements.
   `PQ-FORK.md` "Heze registrations name a target and a sweep threshold (#5987)" records each change.
-- The fork side (#5989) is not ported yet: until it is, the PQ upgrade still reads the prefix, and this change does not land on its own.
+- The fork side (#5989) lands in the same merge; see the next section.
+
+### PQ upgrade registrations (#5989)
+
+- `upgrade_to_pq` follows consensus-specs `pq-orbit-consolidations` 50179bbb9: after the finality filter it runs `process_validator_pq_registrations`.
+  A consolidation entry that matches its target's self-registration moves its balance into the target and exits the source; every self-registration then gets compounding credentials that store its maximum effective balance from its sweep threshold, and its effective balance is capped there.
+  The registrations and the pending queues stay, so the PQ post-state of an upgrade with registrations changes.
+- Stored PQ caps count from `MIN_ACTIVATION_BALANCE`, not from `MAX_EFFECTIVE_BALANCE_ELECTRA`, so a stored cap can lower the Electra maximum.
+- In Lean, the totality theorems of the upgrade take `MergeCapsOrdered` and `2^17` increments below `2^64` in place of a registry-size bound; `Hysteresis.upgrade` and the two `EffectiveKept` slot theorems except the validators whose cap the threshold pass raised; the cap and shape theorems across the upgrade and `Run.compounding_of_exit_assigned` take Heze registration eligibility.
+  `PQ-FORK.md` "The PQ upgrade applies the registrations of #5989" records each change.
+- The PQ known answers that the fork side changes are regenerated at 50179bbb9: 17 `pq-reftests` fork cases, `stored_cap_below_effective_balance`, and the `pq-merge` case `registrations_consolidate_and_store_caps`.
 
 ### PQ slashing limits
 

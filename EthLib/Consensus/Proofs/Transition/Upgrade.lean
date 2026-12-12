@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.TargetFlags
 public import EthLib.Consensus.Transition.ForkBoundary
 public import EthLib.Consensus.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.UpgradePq
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
 # Proofs: the upgrades of the state
@@ -1368,189 +1369,268 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
 
 /-! ## The consolidation merge at the PQ upgrade -/
 
-/-- A merge target's effective balance: a balance in whole increments, up to the PQ cap. -/
-private abbrev targetEffective (preset : Preset) (b : Gwei) : Gwei :=
-  min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
+/-- At position `i`, the effective balance is within the downward band of the balance. -/
+private def DownAt (s : BeaconState preset .hegota) (i : Nat) : Prop :=
+  ∀ w b, s.validators.data[i]? = some w → s.balances.data[i]? = some b →
+    w.effectiveBalance.toNat ≤ b.toNat + preset.downwardBand
 
-/-- A merge target's effective balance, as a number. -/
-private theorem targetEffective_toNat (b : Gwei) :
-    (targetEffective preset b).toNat =
-      min (b.toNat - b.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
-  have rounded : (b - b % preset.EFFECTIVE_BALANCE_INCREMENT).toNat =
-      b.toNat - b.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
-      rw [UInt64.toNat_mod]; exact Nat.mod_le _ _)), UInt64.toNat_mod]
-  unfold targetEffective
-  rw [UInt64.min_def]
-  split
-  · rename_i h
-    rw [rounded, Nat.min_eq_left (rounded ▸ UInt64.le_iff_toNat_le.mp h)]
-  · rename_i h
-    rw [Nat.min_eq_right (Nat.le_of_lt (rounded ▸ UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h)))]
+/-- A position that is no target is as it was.
 
-/-- A position the merge leaves as it was, or one whose effective balance is its balance in whole
-increments, up to the PQ cap. A source that ends with nothing is of the second kind. -/
-private def MergedAt (pre s : BeaconState preset .hegota) (i : Nat) : Prop :=
-  (s.validators.data[i]? = pre.validators.data[i]? ∧
-      s.balances.data[i]? = pre.balances.data[i]?) ∨
-    ∃ w b, s.validators.data[i]? = some w ∧ s.balances.data[i]? = some b ∧
-      w.effectiveBalance = targetEffective preset b
+Or it is a source with no balance and no effective balance. -/
+private def MovedAt (pre s : BeaconState preset .hegota) (targets : List ValidatorIndex)
+    (i : Nat) : Prop :=
+  (∀ t ∈ targets, t.toNat ≠ i) →
+    (s.validators.data[i]? = pre.validators.data[i]? ∧
+        s.balances.data[i]? = pre.balances.data[i]?) ∨
+      ∃ w, s.validators.data[i]? = some w ∧ w.effectiveBalance = 0 ∧ s.balances.data[i]? = some 0
 
-/-- Every position is merged, or is a target still to take its effective balance. -/
-private def MergedOrTarget (pre s : BeaconState preset .hegota)
-    (targets : List ValidatorIndex) : Prop :=
-  ∀ i, MergedAt pre s i ∨ ∃ t ∈ targets, t.toNat = i
+/-- One move of the merge keeps `MovedAt` and the downward band at every position.
 
-/-- One move of the merge: the source ends merged with nothing.
-
-Its target is one of the targets still to take its effective balance. -/
-private theorem MergedOrTarget.move {pre b b1 b2 b' : BeaconState preset .hegota}
+The target gains a balance, and the source ends with nothing. -/
+private theorem moved_move {pre b b1 b2 b' : BeaconState preset .hegota}
     {targets : List ValidatorIndex} {source target : ValidatorIndex} {d : Gwei} {sv : Validator}
-    {e : Epoch} (held : MergedOrTarget pre b targets) (isTarget : target ∈ targets)
+    {e : Epoch} (held : (∀ i, MovedAt pre b targets i) ∧ ∀ i, DownAt b i)
+    (isTarget : target ∈ targets)
     (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
     (set : b2.setValidator source
       { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b') :
-    MergedOrTarget pre b' targets := by
-  obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    (∀ i, MovedAt pre b' targets i) ∧ ∀ i, DownAt b' i := by
+  obtain ⟨insideT, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
   obtain ⟨_, rfl⟩ := setBalance_ok zero
   obtain ⟨_, rfl⟩ := setValidator_ok set
-  intro i
-  by_cases isSource : source.toNat = i
-  · subst isSource
-    refine .inl (.inr ⟨{ sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e }, 0,
-      by simp [BeaconState.putValidator, BeaconState.putBalance], by
-      simp [BeaconState.putValidator, BeaconState.putBalance], ?_⟩)
-    apply UInt64.toNat_inj.mp
-    rw [targetEffective_toNat]
-    simp
-  by_cases here : target.toNat = i
-  · exact .inr ⟨target, isTarget, here⟩
-  rcases held i with (⟨v, bal⟩ | ⟨w, bb, v, bal, eff⟩) | ⟨t, member, same⟩
-  · refine .inl (.inl ⟨?_, ?_⟩)
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
-        using v
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
-        here] using bal
-  · refine .inl (.inr ⟨w, bb, ?_, ?_, eff⟩)
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
-        using v
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
-        here] using bal
-  · exact .inr ⟨t, member, same⟩
-
-/-- One step of the merge's second pass: a target takes its balance in whole increments, up to
-the PQ cap, as its effective balance. -/
-private def TargetStep (b : BeaconState preset .hegota) (target : ValidatorIndex)
-    (b' : BeaconState preset .hegota) : Prop :=
-  ∃ (B : Gwei) (w : Validator), b.balances.data[target.toNat]? = some B ∧
-    b.setValidator target w = .ok b' ∧ w.effectiveBalance = targetEffective preset B
-
-/-- The second pass of the merge: each target it visits ends merged. -/
-private theorem MergedOrTarget.second {g : BeaconState preset .hegota → ValidatorIndex →
-      Except AccessorError (BeaconState preset .hegota)}
-    (spec : ∀ b t b', g b t = .ok b' → TargetStep b t b') {pre : BeaconState preset .hegota} :
-    ∀ (ds : List ValidatorIndex) (b b' : BeaconState preset .hegota),
-      MergedOrTarget pre b ds → ds.foldlM g b = .ok b' → MergedOrTarget pre b' []
-  | [], b, b', held, ok => by
-    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    exact held
-  | t :: rest, b, b', held, ok => by
-    simp only [List.foldlM_cons, bind_ok_iff] at ok
-    obtain ⟨m, first, ok⟩ := ok
-    refine MergedOrTarget.second spec rest m b' (fun i => ?_) ok
-    obtain ⟨B, w, read, set, eff⟩ := spec b t m first
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    by_cases here : t.toNat = i
+  refine ⟨fun i notTarget => ?_, fun i w bal found read => ?_⟩
+  · by_cases isSource : source.toNat = i
+    · subst isSource
+      exact .inr ⟨{ sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e },
+        by simp [BeaconState.putValidator, BeaconState.putBalance], rfl,
+        by simp [BeaconState.putValidator, BeaconState.putBalance]⟩
+    have here : target.toNat ≠ i := notTarget target isTarget
+    rcases held.1 i notTarget with ⟨v, bal⟩ | ⟨w, v, eff, bal⟩
+    · refine .inl ⟨?_, ?_⟩
+      · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
+          using v
+      · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
+          here] using bal
+    · refine .inr ⟨w, ?_, eff, ?_⟩
+      · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
+          using v
+      · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
+          here] using bal
+  · by_cases isSource : source.toNat = i
+    · subst isSource
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        Array.getElem?_set_self, Option.some.injEq] at found
+      subst found
+      simp
+    have found' : b.validators.data[i]? = some w := by
+      simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
+        using found
+    by_cases here : target.toNat = i
     · subst here
-      exact .inl (.inr ⟨w, B, by simp [BeaconState.putValidator], by
-        simpa [BeaconState.putValidator] using read, eff⟩)
-    rcases held i with (⟨v, bal⟩ | ⟨w', bb, v, bal, eff'⟩) | ⟨t', member, same⟩
-    · exact .inl (.inl ⟨by simpa [BeaconState.putValidator, Array.getElem?_set, here] using v,
-        by simpa [BeaconState.putValidator] using bal⟩)
-    · exact .inl (.inr ⟨w', bb, by
-        simpa [BeaconState.putValidator, Array.getElem?_set, here] using v,
-        by simpa [BeaconState.putValidator] using bal, eff'⟩)
-    · rcases List.mem_cons.mp member with rfl | inRest
-      · exact absurd same here
-      · exact .inr ⟨t', inRest, same⟩
+      have read' : b.balances.data[target.toNat] + d = bal := by
+        simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
+          using read
+      have before := held.2 target.toNat w _ found' (Array.getElem?_eq_getElem insideT)
+      rw [← read', Uint64.toNat_add_of_lt fits]
+      omega
+    · exact held.2 i w bal found' (by
+        simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
+          here] using read)
 
-/-- The filter of the upgrade keeps the owners of the registrations distinct. -/
-private theorem owners_removeUnfinalized {pre : BeaconState preset .hegota}
-    (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup) :
-    (((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup := by
-  simp only [Array.toList_filter]
-  exact owners.sublist (List.filter_sublist.map _)
+/-- After the merge, each position keeps its effective balance within the downward band.
 
-/-- The merge leaves each position as it was, or gives it a new effective balance.
-
-That is its balance in whole increments, up to the PQ cap.
-
-From spec 3d396fa7a the targets are found before any move, so distinct owners are not needed. -/
+Each position is written for a registration of its validator, as it was, or a source with nothing.
+-/
 private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
-    (_owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup)
-    (ok : mergeConsolidationRegistrations pre = .ok merged) (i : Nat) : MergedAt pre merged i := by
-  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
+    (down : ∀ i, DownAt pre i) (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    (∀ i, DownAt merged i) ∧ ∀ i,
+      (∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i) ∨
+      (merged.validators.data[i]? = pre.validators.data[i]? ∧
+          merged.balances.data[i]? = pre.balances.data[i]?) ∨
+        ∃ w, merged.validators.data[i]? = some w ∧ w.effectiveBalance = 0 ∧
+          merged.balances.data[i]? = some 0 := by
+  obtain ⟨targetOf, first, targetsOk, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
-  have one : MergedOrTarget pre first (targetOf.map (·.2)) :=
-    (applyUpgradeConsolidations_invariant (fun b => MergedOrTarget pre b (targetOf.map Prod.snd))
+  have one : (∀ i, MovedAt pre first (targetOf.map (·.2)) i) ∧ ∀ i, DownAt first i :=
+    (applyUpgradeConsolidations_invariant
+      (fun b => (∀ i, MovedAt pre b (targetOf.map (·.2)) i) ∧ ∀ i, DownAt b i)
       (fun _ source target _ _ _ _ _ member _ held _ inc zero _ set =>
-        held.move (List.mem_map.mpr ⟨(source, target), member, rfl⟩) inc zero set)
-      (fun i => .inl (.inl ⟨rfl, rfl⟩)) firstFold).1
-  have two : MergedOrTarget pre second [] := by
-    refine MergedOrTarget.second (fun b t b' step => ?_) _ first second
-      (fun i => (one i).imp_right fun ⟨t, member, same⟩ =>
-        ⟨t, List.mem_eraseDups.mpr member, same⟩) secondFold
-    unfold settleConsolidationTarget at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals exact ⟨_, _, getBalance_eq_ok_iff.mp (by assumption), step, rfl⟩
-  rcases two i with (⟨v, bal⟩ | ⟨w, b, v, bal, eff⟩) | ⟨_, nothing, _⟩
-  · exact .inl ⟨v, bal⟩
-  · exact .inr ⟨w, b, v, bal, eff⟩
-  · simp at nothing
+        moved_move held (List.mem_map.mpr ⟨(source, target), member, rfl⟩) inc zero set)
+      ⟨fun _ _ => .inl ⟨rfl, rfl⟩, down⟩ firstFold).1
+  -- The registration writes keep the balances, the downward band, and every position they skip.
+  have two : merged.balances = first.balances ∧ (∀ i, DownAt merged i) ∧
+      ∀ i, (∀ r ∈ (upgradeValidatorRegistrations first).toList, r.validatorIndex.toNat ≠ i) →
+        merged.validators.data[i]? = first.validators.data[i]? := by
+    refine (upgradeRegistrationSteps_invariant
+      (fun b => b.balances = first.balances ∧ (∀ i, DownAt b i) ∧
+        ∀ i, (∀ r ∈ (upgradeValidatorRegistrations first).toList, r.validatorIndex.toNat ≠ i) →
+          b.validators.data[i]? = first.validators.data[i]?)
+      (fun b r v m w b' member _ held vOk _ set _ eb => ?_)
+      ⟨rfl, one.2, fun _ _ => rfl⟩ secondFold).1
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    have vRead := getValidator_eq_ok_iff.mp vOk
+    refine ⟨held.1, fun i u bal found read => ?_, fun i skipped => ?_⟩
+    · by_cases here : r.validatorIndex.toNat = i
+      · subst here
+        simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+          Array.getElem?_set_self, Option.some.injEq] at found
+        subst found
+        have before := held.2.1 _ v bal vRead read
+        rcases eb with ⟨-, capped⟩ | ⟨-, b0, b0Ok, target⟩
+        · have low : w.effectiveBalance ≤ v.effectiveBalance := by
+            rw [capped]
+            exact Std.min_le_left
+          have := UInt64.le_iff_toNat_le.mp low
+          omega
+        · have b0Read := getBalance_eq_ok_iff.mp b0Ok
+          have read' : b.balances.data[r.validatorIndex.toNat]? = some bal := read
+          rw [read', Option.some.injEq] at b0Read
+          subst b0Read
+          have rounded : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
+            rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+            exact Nat.mod_le _ _
+          have whole := UInt64.toNat_sub_of_le _ _ rounded
+          have low : w.effectiveBalance ≤ bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT := by
+            rw [target]
+            exact Std.min_le_left
+          have := UInt64.le_iff_toNat_le.mp low
+          omega
+      · exact held.2.1 i u bal
+          (by simpa [BeaconState.putValidator, Array.getElem?_set, here] using found) read
+    · have here : r.validatorIndex.toNat ≠ i := skipped r member
+      simpa [BeaconState.putValidator, Array.getElem?_set, here] using held.2.2 i skipped
+  refine ⟨two.2.1, fun i => ?_⟩
+  by_cases registered : ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i
+  · exact .inl registered
+  refine .inr ?_
+  -- A target holds a registration for itself, so position `i` is none.
+  have notTarget : ∀ t ∈ targetOf.map (·.2), t.toNat ≠ i := by
+    intro t member same
+    obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp member
+    obtain ⟨-, -, -, -, -, u, uIn, uIndex, -⟩ := getConsolidationTargets_mem targetsOk p pIn
+    exact registered ⟨u, uIn, by rw [uIndex]; exact same⟩
+  have skipped : ∀ r ∈ (upgradeValidatorRegistrations first).toList,
+      r.validatorIndex.toNat ≠ i := by
+    intro r member same
+    rw [upgradeValidatorRegistrations_moves firstFold] at member
+    exact registered ⟨r, Array.mem_toList_iff.mp member, same⟩
+  have kept := two.2.2 i skipped
+  rcases one.1 i notTarget with ⟨v, bal⟩ | ⟨w, v, eff, bal⟩
+  · exact .inl ⟨kept.trans v, by rw [two.1]; exact bal⟩
+  · exact .inr ⟨w, kept.trans v, eff, by rw [two.1]; exact bal⟩
 
-/-- From PQ, a cap that has not risen is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-private theorem cap_le_electra
-    (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (validator : Validator)
-    (unraised : ¬ capRaised preset validator) :
-    withdrawalMaxEffectiveBalance preset .pq validator ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-  refine UInt64.le_trans (cap_le_of_unraised (fork := .hegota) (by decide) (by decide)
-    (Nat.le_refl _) validator unraised) ?_
-  have heze : withdrawalMaxEffectiveBalance preset .hegota validator =
-      getMaxEffectiveBalance preset validator := by
-    simp only [withdrawalMaxEffectiveBalance, show ¬ Fork.pq ≤ Fork.hegota by decide,
-      show Fork.pectra ≤ Fork.hegota by decide, decide_false, Bool.false_and,
-      Bool.false_eq_true, ↓reduceIte]
-  rw [heze]
-  unfold getMaxEffectiveBalance
-  split
-  · exact UInt64.le_refl _
-  · exact electraCap
+/-- At the PQ upgrade from `heze`, the threshold pass wrote validator `i`.
 
-/-- The upgrade to PQ keeps the bands, given distinct registration owners, the preset's cap order,
-and an increment within the upward band.
+The upward band of hysteresis fails there, as the merge leaves the validator (spec 50179bbb9).
 
-A position the merge leaves keeps its bands, as the other upgrades do. A merged position has its
-balance in whole increments, up to the PQ cap, as its effective balance. Below
-`MAX_EFFECTIVE_BALANCE_ELECTRA`, and so below the PQ cap, that is less than one increment under
-its balance; at or above it, the up band does not apply. -/
+Its effective balance is below its PQ cap, and more than the upward band below its balance.
+
+`get_upgrade_max_effective_balance` can raise a validator's cap to its balance in increments.
+
+The pass keeps the effective balance until the next effective-balance update. -/
+def UpgradeCapGap (heze : BeaconState preset .hegota) (i : Nat) : Prop :=
+  ∃ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) = .ok merged ∧
+    (∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedRegistrations heze),
+      r.validatorIndex.toNat = i) ∧
+    ∃ w b, merged.validators.data[i]? = some w ∧ merged.balances.data[i]? = some b ∧
+      w.effectiveBalance < withdrawalMaxEffectiveBalance preset .pq w ∧
+      w.effectiveBalance.toNat + preset.upwardBand < b.toNat
+
+/-- The bands of `HysteresisUnraised`, except that the upward band may fail at a position of `gap`.
+-/
+structure HysteresisUnraisedExcept {fork : Fork} (state : BeaconState preset fork)
+    (gap : Nat → Prop) : Prop where
+  up : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
+    state.validators.data[position]? = some validator →
+    state.balances.data[position]? = some balance →
+    -- From PQ, the cap of the validator has not risen.
+    (.pq ≤ fork → ¬ capRaised preset validator) →
+    validator.effectiveBalance < withdrawalMaxEffectiveBalance preset fork validator →
+    balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨ gap position
+  down : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
+    state.validators.data[position]? = some validator →
+    state.balances.data[position]? = some balance →
+    validator.effectiveBalance.toNat ≤ balance.toNat + preset.downwardBand
+
+/-- The bands of `Hysteresis`, except that the upward band may fail at a position of `gap`. -/
+structure HysteresisExcept {fork : Fork} (state : BeaconState preset fork)
+    (gap : Nat → Prop) : Prop where
+  up : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
+    state.validators.data[position]? = some validator →
+    state.balances.data[position]? = some balance →
+    validator.effectiveBalance < withdrawalMaxEffectiveBalance preset fork validator →
+    balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨ gap position
+  down : ∀ (position : Nat) (validator : Validator) (balance : Gwei),
+    state.validators.data[position]? = some validator →
+    state.balances.data[position]? = some balance →
+    validator.effectiveBalance.toNat ≤ balance.toNat + preset.downwardBand
+
+/-- The full bands hold with any exception. -/
+theorem HysteresisUnraised.except {fork : Fork} {state : BeaconState preset fork}
+    (holds : HysteresisUnraised state) (gap : Nat → Prop) : HysteresisUnraisedExcept state gap :=
+  ⟨fun p v b found read unraised below => .inl (holds.up p v b found read unraised below),
+    holds.down⟩
+
+/-- The full bands hold with any exception. -/
+theorem Hysteresis.except {fork : Fork} {state : BeaconState preset fork}
+    (holds : Hysteresis state) (gap : Nat → Prop) : HysteresisExcept state gap :=
+  ⟨fun p v b found read below => .inl (holds.up p v b found read below), holds.down⟩
+
+/-- A larger exception keeps the bands. -/
+theorem HysteresisUnraisedExcept.mono {fork : Fork} {state : BeaconState preset fork}
+    {gap other : Nat → Prop} (holds : HysteresisUnraisedExcept state gap)
+    (sub : ∀ i, gap i → other i) : HysteresisUnraisedExcept state other :=
+  ⟨fun p v b found read unraised below => (holds.up p v b found read unraised below).imp_right
+    (sub p), holds.down⟩
+
+/-- Without an exception, the bands are `HysteresisUnraised`. -/
+theorem HysteresisUnraisedExcept.unraised {fork : Fork} {state : BeaconState preset fork}
+    {gap : Nat → Prop} (holds : HysteresisUnraisedExcept state gap) (none : ∀ i, ¬ gap i) :
+    HysteresisUnraised state :=
+  ⟨fun p v b found read unraised below =>
+    (holds.up p v b found read unraised below).resolve_right (none p), holds.down⟩
+
+/-- Without an exception, the bands are `Hysteresis`. -/
+theorem HysteresisExcept.hysteresis {fork : Fork} {state : BeaconState preset fork}
+    {gap : Nat → Prop} (holds : HysteresisExcept state gap) (none : ∀ i, ¬ gap i) :
+    Hysteresis state :=
+  ⟨fun p v b found read below => (holds.up p v b found read below).resolve_right (none p),
+    holds.down⟩
+
+/-- With no cap risen, the bands that skip risen caps are the full bands. -/
+theorem HysteresisUnraisedExcept.hysteresisExcept {fork : Fork} {state : BeaconState preset fork}
+    {gap : Nat → Prop} (holds : HysteresisUnraisedExcept state gap)
+    (unraised : .pq ≤ fork → ∀ validator ∈ state.validators.data, ¬ capRaised preset validator) :
+    HysteresisExcept state gap :=
+  ⟨fun p v b found read below => holds.up p v b found read
+    (fun pq => unraised pq v (Array.mem_of_getElem? found)) below, holds.down⟩
+
+/-- Without an exception at position `i`, both bands hold there with the update cap. -/
+theorem HysteresisUnraisedExcept.updateHysteresisAt {fork : Fork} {state : BeaconState preset fork}
+    {gap : Nat → Prop} (holds : HysteresisUnraisedExcept state gap) (i : Nat) (outside : ¬ gap i)
+    (unraised : .pq ≤ fork →
+      ∀ validator, state.validators.data[i]? = some validator → ¬ capRaised preset validator) :
+    UpdateHysteresisAt state i := by
+  intro validator balance found read
+  exact ⟨fun below => (holds.up i validator balance found read
+    (fun pq => unraised pq validator found) below).resolve_right outside,
+    holds.down i validator balance found read⟩
+
+/-- The upgrade to PQ keeps the bands, except where the threshold pass leaves a gap.
+
+A position the merge leaves keeps its bands, as the other upgrades do.
+
+A source has nothing.
+
+A position the threshold pass writes keeps the downward band.
+
+Its effective balance falls, or, at a target, is at most its balance.
+
+Its upward band holds, or it is in `UpgradeCapGap`. -/
 private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq}
-    (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    (bands : preset.IncrementWithinUpwardBand)
-    (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup)
-    (holds : Banded ⟨.hegota, pre⟩) (ok : upgradeToPq config pre = .ok post) :
-    Banded ⟨.pq, post⟩ := by
+    {post : BeaconState preset .pq} (holds : Banded ⟨.hegota, pre⟩)
+    (ok : upgradeToPq config pre = .ok post) :
+    HysteresisUnraisedExcept post (UpgradeCapGap pre) := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have assigned := upgradeToPq_validators ok mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec assigned
@@ -1566,80 +1646,46 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     have inMerged : position < merged.validators.data.size := size ▸ inPost
     have kept := computeValidators_kept assigned position inMerged inPost
     exact ⟨inMerged, kept.2.1, kept.1⟩
-  refine ⟨⟨fun position validator balance found read unraised below => ?_,
-    fun position validator balance found read => ?_⟩,
-    fun early => absurd early (Nat.lt_irrefl _)⟩
+  obtain ⟨downs, cases⟩ := mergedAt_merge (pre := removeUnfinalizedRegistrations pre)
+    (fun i w b found read => holds.1.down i w b found read) mergedOk
+  refine ⟨fun position validator balance found read unraised below => ?_,
+    fun position validator balance found read => ?_⟩
   · obtain ⟨inMerged, effective, credentials⟩ := old found
     rw [balances] at read
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
-    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
-      ⟨w, b, vRead, bRead, merge⟩
+    have same := cap_of_credentials (preset := preset) (fork := .pq) credentials
+    rcases cases position with registered | ⟨vSame, bSame⟩ | ⟨_, -, -, bZero⟩
+    · -- The threshold pass wrote the position: its upward band holds, or it is a gap.
+      by_cases band : balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand
+      · exact .inl band
+      · refine .inr ⟨merged, mergedOk, registered, _, balance, seen, read, ?_, ?_⟩
+        · rw [← same.1, ← effective]
+          exact below
+        · rw [← effective]
+          omega
     · -- The merge left the position: its bands at Heze give the band at PQ.
       rw [vSame] at seen
       rw [bSame] at read
-      have same := cap_of_credentials (preset := preset) (fork := .pq) credentials
       rw [same.1, effective] at below
       rw [effective]
       have falls := cap_le_of_unraised (fork := .hegota) (by decide) (by decide) (Nat.le_refl _)
         merged.validators.data[position] (fun raised => unraised (Nat.le_refl _)
           (same.2.mpr raised))
-      exact holds.1.up position _ balance seen read
-        (fun pq => absurd pq (by dsimp only; decide)) (UInt64.lt_of_lt_of_le below falls)
-    · -- A merged position is less than one increment under its balance.
-      rw [seen] at vRead
-      obtain rfl := Option.some.inj vRead
-      obtain rfl := Option.some.inj (read.symm.trans bRead)
-      have capped := cap_le_electra electraCap validator (unraised (Nat.le_refl _))
-      rw [effective, merge] at below ⊢
-      have low := UInt64.lt_iff_toNat_lt.mp (UInt64.lt_of_lt_of_le below capped)
-      have pqNat := UInt64.le_iff_toNat_le.mp pqCap
-      have positive := bands.1
-      have within := bands.2
-      rw [targetEffective_toNat] at low ⊢
-      have := Nat.mod_lt balance.toNat positive
-      omega
+      exact .inl (holds.1.up position _ balance seen read
+        (fun pq => absurd pq (by dsimp only; decide)) (UInt64.lt_of_lt_of_le below falls))
+    · -- A source has no balance.
+      rw [bZero, Option.some.injEq] at read
+      subst read
+      exact .inl (by simp)
   · obtain ⟨inMerged, effective, -⟩ := old found
     rw [balances] at read
-    have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
-      Array.getElem?_eq_getElem inMerged
     rw [effective]
-    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
-      ⟨w, b, vRead, bRead, merge⟩
-    · rw [vSame] at seen
-      rw [bSame] at read
-      exact holds.1.down position _ balance seen read
-    · rw [seen] at vRead
-      obtain rfl := Option.some.inj vRead
-      obtain rfl := Option.some.inj (read.symm.trans bRead)
-      rw [merge, targetEffective_toNat]
-      omega
+    exact downs position _ balance (Array.getElem?_eq_getElem inMerged) read
 
-/-- A state before PQ whose registration owners, from Heze, are distinct. -/
-private def OwnersAt (forked : ForkedBeaconState preset) : Prop :=
-  ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
-    ((forked.state.validatorPqRegistrations ⟨heze, before⟩).data.toList.map
-      (·.validatorIndex)).Nodup
+/-- One upgrade before Heze, or from Heze before PQ, keeps the bands of hysteresis.
 
-/-- An upgrade gives distinct owners: the upgrade to Heze writes no registration, and every other
-upgrade ends before Heze or at PQ. -/
-private theorem ownersAt_upgradeNext {forked : ForkedBeaconState preset}
-    {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
-    (computed : upgradeNext config checks forked = .ok next) : OwnersAt next.val := by
-  obtain ⟨fork, state⟩ := forked
-  cases fork <;>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  all_goals first
-    | (obtain ⟨_, upgraded, rfl⟩ := computed
-       first
-         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-            intro _ _
-            simp [upgradeHezeFields])
-         | exact fun heze _ => absurd heze (by dsimp only; decide)
-         | exact fun _ before => absurd before (by dsimp only; decide))
-
-/-- One upgrade keeps the bands of hysteresis and the largest effective balances.
+It also keeps the largest effective balances.
 
 The upgrade to Electra needs the parameter conditions of `upgradeToElectra_banded`.
 
@@ -1648,8 +1694,7 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    (bands : preset.IncrementWithinUpwardBand) (owners : OwnersAt forked)
+    (notHeze : forked.fork ≠ .hegota)
     (holds : Banded forked) (computed : upgradeNext config checks forked = .ok next) :
     Banded next.val := by
   obtain ⟨fork, state⟩ := forked
@@ -1677,46 +1722,82 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact banded_carry validators balances (by decide) (by decide) (by decide) holds
-  · obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The PQ upgrade merges consolidation entries, then changes only epochs and carries balances.
-    exact banded_upgradeToPq electraCap pqCap bands
-      (owners (by dsimp only; decide) (by dsimp only; decide)) holds upgraded
+  · exact absurd rfl notHeze
+
+/-- The states that the upgrades due at a slot pass through, from a given state.
+
+The given state is one of them, and so is the result of each due upgrade from one of them. -/
+inductive UpgradesReach (config : Config) (checks : SignatureChecks) :
+    ForkedBeaconState preset → ForkedBeaconState preset → Prop
+  | refl (forked : ForkedBeaconState preset) : UpgradesReach config checks forked forked
+  | step {forked reached : ForkedBeaconState preset}
+      {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
+      (due : upgradeDue config forked = true)
+      (computed : upgradeNext config checks forked = .ok next)
+      (rest : UpgradesReach config checks next.val reached) :
+      UpgradesReach config checks forked reached
+
+/-- The upgrades due at a slot reach a Heze state with the upgrade to PQ due.
+
+There the threshold pass leaves position `i` in `UpgradeCapGap`. -/
+def UpgradesCapGap (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (i : Nat) : Prop :=
+  ∃ heze : BeaconState preset .hegota, UpgradesReach config checks forked ⟨.hegota, heze⟩ ∧
+    upgradeDue config ⟨.hegota, heze⟩ = true ∧ UpgradeCapGap heze i
 
 private theorem banded_processUpgrades {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    (bands : preset.IncrementWithinUpwardBand) (owners : OwnersAt forked)
     (holds : Banded forked) (computed : processUpgrades config checks forked = .ok after) :
-    Banded after := by
+    HysteresisUnraisedExcept after.state
+      (fun i => Fork.pq ≤ after.fork ∧ UpgradesCapGap config checks forked i) := by
   fun_induction processUpgrades config checks forked generalizing after with
   | case1 forked due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
-    exact ih next (ownersAt_upgradeNext nextOk)
-      (banded_upgradeNext electraFloor electraCap pqCap bands owners holds nextOk) rest
+    by_cases heze : forked.fork = .hegota
+    · -- The upgrade from Heze reaches PQ, and no upgrade follows PQ.
+      obtain ⟨fork, state⟩ := forked
+      dsimp only at heze
+      subst heze
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨post, upgraded, rfl⟩ := nextOk
+      have notDue : upgradeDue config (⟨.pq, post⟩ : ForkedBeaconState preset) = false := by
+        simp [upgradeDue, Config.nextFork]
+      rw [processUpgrades] at rest
+      simp only [notDue, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
+        Except.ok.injEq] at rest
+      subst rest
+      exact (banded_upgradeToPq holds upgraded).mono fun i gap =>
+        ⟨Nat.le_refl _, state, .refl _, due, gap⟩
+    · exact (ih next (banded_upgradeNext electraFloor electraCap heze holds nextOk) rest).mono
+        fun i ⟨pq, heze, reach, hezeDue, gap⟩ => ⟨pq, heze, .step due nextOk reach, hezeDue, gap⟩
   | case2 forked notDue =>
     cases computed
-    exact holds
+    exact holds.1.except _
 
 /-- The upgrades due at a slot keep the effective balances within the bands of hysteresis.
+
+The exception is where the PQ upgrade's threshold pass leaves a gap (`UpgradesCapGap`, 50179bbb9).
 
 From PQ the upward band skips a validator whose cap has risen (`HysteresisUnraised`).
 
 At the PQ upgrade a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA` rises above the cap before.
 
+The threshold pass can also raise a registered validator's cap above its effective balance.
+
+Then its balance can sit above the upward band.
+
+A `0x01` validator with 32 ETH effective balance, 34 ETH balance and threshold 0 is an example.
+
+It leaves with cap 34 ETH and effective balance 32 ETH (pyspec, minimal).
+
+The gap is read at the Heze state that the upgrades pass through, and only at a crossing into PQ.
+
 The bands hold before them with the largest effective balances of the fork before.
 
 The largest effective balance before Electra must be the activation balance.
 
-The activation balance must be at most the Electra cap, and the Electra cap at most the PQ cap
-(`CapOrder.compounding` and `CapOrder.pq`): the PQ cap clips a consolidation target's effective
-balance before the merge tests it against the Electra cap.
-
-The increment must be within the upward band: a consolidation target takes its balance in whole
-increments as its effective balance.
-
-From Heze, each validator must hold at most one registration: a second consolidation entry of a
-source drops the first target from the merge's recount.
+The activation balance must be at most the Electra cap.
 
 Each effective balance must be at most its largest value before the upgrades. -/
 theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
@@ -1727,21 +1808,12 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     -- The activation balance must be at most the largest Electra effective balance.
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    -- The Electra cap must be at most the PQ cap, which clips a consolidation target.
-    (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    -- A consolidation target at the PQ upgrade is within one increment of its balance.
-    (bands : preset.IncrementWithinUpwardBand)
-    -- Each validator holds at most one registration, so the merge recounts every target.
-    (owners : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
-      ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
     -- Each effective balance must be at most its largest value before the upgrades.
     (capped : ∀ validator ∈ forked.state.validators.data,
       validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset forked.fork validator)
     (computed : processUpgrades config checks forked = .ok after) :
-    HysteresisUnraised after.state :=
-  -- The other upgrades keep the balances, effective balances and credentials.
-  (banded_processUpgrades electraFloor electraCap pqCap bands (fun heze before => owners ⟨heze,
-    before⟩)
-    ⟨holds.unraised, fun _ => capped⟩ computed).1
+    HysteresisUnraisedExcept after.state
+      (fun i => Fork.pq ≤ after.fork ∧ UpgradesCapGap config checks forked i) :=
+  banded_processUpgrades electraFloor electraCap ⟨holds.unraised, fun _ => capped⟩ computed
 
 end EthLib.Consensus

@@ -18,6 +18,7 @@ import EthLib.Consensus.Proofs.Transition.TargetFlags
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.Withdrawals
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 
 /-!
 # Proofs: a block keeps the shape of the state
@@ -651,17 +652,29 @@ private theorem advanceSlotsAcross_shaped
     (caps : CapOrder preset) :
     ∀ {count : Nat} {forked after : ForkedBeaconState preset},
       advanceSlotsAcross config checks count forked = .ok after → Shaped forked.state →
+        (∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+          RegisteredValidatorsEligible forked.state ⟨heze, before⟩) →
         Shaped after.state
-  | 0, forked, after, computed, shaped => by
+  | 0, forked, after, computed, shaped, _ => by
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ shaped
-  | count + 1, forked, after, computed, shaped => by
+  | count + 1, forked, after, computed, shaped, registered => by
     simp only [advanceSlotsAcross, bind_ok_iff] at computed
     obtain ⟨next, nextOk, rest⟩ := computed
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp nextOk
+    -- The slot and the upgrades keep the registrations eligible.
+    have advancedHeld : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+        RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
+      advanceSlot_registeredEligible before advancedOk (registered heze before)
+    have nextHeld := processUpgrades_induction (forked := ⟨forked.fork, advanced⟩)
+      (property := fun f => ∀ (heze : .hegota ≤ f.fork) (before : f.fork < .pq),
+        RegisteredValidatorsEligible f.state ⟨heze, before⟩)
+      (fun _ ok => fun heze before => upgradeNext_registeredEligible ok heze before)
+      advancedHeld upgraded
     exact advanceSlotsAcross_shaped caps rest
-      (processUpgrades_shaped caps upgraded
-        (advanceSlot_shaped advancedOk shaped))
+      (processUpgrades_shaped (forked := ⟨forked.fork, advanced⟩) caps
+        (fun heze before => (advancedHeld heze before).eligible) upgraded
+        (advanceSlot_shaped advancedOk shaped)) nextHeld
 
 /-- A block that the transition accepts keeps the shape, from a state of an earlier fork or not.
 
@@ -676,12 +689,17 @@ theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine pre
     (caps : CapOrder preset)
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after)
-    (shaped : Shaped forked.state) : Shaped after := by
+    (shaped : Shaped forked.state)
+    -- From Heze every registration names a validator with execution credentials and no exit.
+    --
+    -- The PQ upgrade needs that (spec 50179bbb9).
+    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
+      RegisteredValidatorsEligible forked.state ⟨heze, before⟩) : Shaped after := by
   obtain ⟨advanced, slotsOk, applied⟩ := stateTransitionAcross_ok computed
   simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at slotsOk
   obtain ⟨_, _, advancedOk⟩ := slotsOk
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
   exact processBlock_shaped caps run.processedOk
-    (advanceSlotsAcross_shaped caps advancedOk shaped)
+    (advanceSlotsAcross_shaped caps advancedOk shaped registered)
 
 end EthLib.Consensus

@@ -439,7 +439,7 @@ private theorem capAt_le_of_exit {x z : ForkedBeaconState preset} (r : Run confi
     (found : x.state.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     PinTerms.capAt z i ≤ PinTerms.capAt x i := by
   obtain ⟨wz, foundZ, kept⟩ := r.compounding_of_exit_assigned caps
-    i w found assigned
+    (fun pq => absurd early (Nat.not_lt_of_le pq)) i w found assigned
   rw [Internal.capAt_of_found electraZ early foundZ, Internal.capAt_of_found electraX
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r.chainSteps) early) found]
   have order := UInt64.le_iff_toNat_le.mp caps.compounding
@@ -1029,10 +1029,11 @@ private theorem split_epoch_start_data (h : Setting config checks g split fin pu
     | snoc before last =>
       have crossing := earlier last (.last before last)
       have ok := DirectSafety.Apriori.Internal.slot_of_crossing last crossing
-      apply hysteresis_of_run_slot h.genesis h.bands h.caps h.facts.activation before ok
-      · exact nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
-          (by simpa only [getCurrentEpoch_toNat] using crossing)
-      · exact fun _ pq => absurd pq (Nat.not_le_of_lt h.beforePq)
+      refine (hysteresis_of_run_slot h.genesis h.bands h.caps h.facts.activation before ok ?_
+        fun _ pq => absurd pq (Nat.not_le_of_lt h.beforePq)).hysteresis
+          fun _ ⟨_, pq, _⟩ => absurd pq (Nat.not_le_of_lt h.beforePq)
+      exact nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
+        (by simpa only [getCurrentEpoch_toNat] using crossing)
   have below : getCurrentEpoch p.state < FAR_FUTURE_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots p.state; omega)
   have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps)

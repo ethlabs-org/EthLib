@@ -3,4 +3,4 @@ fork: pq
 runner: fork
 handler: fork
 suite: pyspec_tests
-case: fork_merges_validators_sharing_a_key
+case: fork_merges_into_target

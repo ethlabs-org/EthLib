@@ -6,15 +6,15 @@ public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 /-!
 # What the consolidation merge keeps
 
-The upgrade to PQ first runs `process_validator_pq_registrations`, at spec 50179bbb9
-(fork.md :206–233).
+The upgrade to PQ first runs `process_validator_pq_registrations` (50179bbb9, fork.md :206–233).
 
 It writes the validators and the balances only, and keeps the registrations and both queues.
 
 At each position it keeps the public key, the slashed flag and the activation epochs.
 
-It also keeps the eligibility epoch, and the first byte of the credentials unless `0x01` becomes
-`0x02`.
+It also keeps the eligibility epoch, and the first byte of the credentials.
+
+The one exception is `0x01`, which becomes `0x02`.
 
 A source exits at the current epoch and is withdrawable then, with no effective balance.
 
@@ -85,8 +85,9 @@ The first byte of the credentials is kept, or `0x01` becomes `0x02`.
 
 The exit and withdrawable epochs are kept, or both become `e`.
 
-The effective balance is kept, capped, or a balance in whole increments, capped; a source's zero
-is the last form with a zero balance. -/
+The effective balance is kept, capped, or a balance in whole increments, capped.
+
+A source's zero is the last form with a zero balance. -/
 def MergeKeep (e : Epoch) (v w : Validator) : Prop :=
   w.pubkey = v.pubkey ∧ w.slashed = v.slashed ∧ w.activationEpoch = v.activationEpoch ∧
     w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
@@ -224,6 +225,51 @@ theorem getUpgradeMaxEffectiveBalance_cap {b : BeaconState preset .hegota}
     subst ok
     exact firstAligned
 
+/-- Above `MAX_EFFECTIVE_BALANCE_ELECTRA`, `get_upgrade_max_effective_balance` is aligned.
+
+It is a whole number of increments there.
+
+Only the sweep threshold and the raise reach above it, and the PQ maximum must be aligned. -/
+theorem getUpgradeMaxEffectiveBalance_aligned_of_above
+    (pq : preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    {b : BeaconState preset .hegota} {r : ValidatorPQRegistration} {m : Gwei}
+    (ok : getUpgradeMaxEffectiveBalance b r = .ok m)
+    (above : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < m) :
+    m % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+  unfold getUpgradeMaxEffectiveBalance at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨first, firstOk, balance, -, raised, -, ok⟩ := ok
+  by_cases lt : raised < balance
+  · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
+    · simp [lt, zero, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map] at ok
+    simp [lt, zero, pure, Except.pure] at ok
+    subst ok
+    exact mergedEffective_aligned pq
+  · simp [lt, pure, Except.pure] at ok
+    subst ok
+    unfold upgradeThresholdMax at firstOk
+    simp only [bind_ok_iff] at firstOk
+    obtain ⟨threshold, thresholdOk, firstOk⟩ := firstOk
+    by_cases out : (decide (threshold < preset.MIN_ACTIVATION_BALANCE) ||
+        decide (threshold > preset.MAX_EFFECTIVE_BALANCE_PQ)) = true
+    · -- The Heze maximum is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+      simp only [out, ↓reduceIte, bind_ok_iff, pure, Except.pure] at firstOk
+      obtain ⟨v, -, eq⟩ := firstOk
+      simp only [Except.ok.injEq] at eq
+      subst eq
+      unfold getMaxEffectiveBalance at above
+      split at above
+      · exact absurd above (UInt64.lt_irrefl _)
+      · exact absurd (UInt64.lt_of_lt_of_le above electraCap) (UInt64.lt_irrefl _)
+    · simp only [out, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
+        Except.ok.injEq] at firstOk
+      subst firstOk
+      have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk))
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_mod, product.2]
+      simp
+
 /-- A merge of one source: the target takes its balance, then the source exits with nothing. -/
 private theorem MergePositions.source_step {e : Epoch} {b b1 b2 b3 : BeaconState preset .hegota}
     {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
@@ -244,7 +290,7 @@ private theorem MergePositions.registration {e : Epoch} {targets : List Validato
   refine .setValidator (getValidator_eq_ok_iff.mp vOk) ?_ set
   refine ⟨by rw [wEq], by rw [wEq], by rw [wEq], by rw [wEq], byte,
     .inl ⟨by rw [wEq], by rw [wEq]⟩, ?_⟩
-  rcases eb with capped | ⟨-, bal, -, target⟩
+  rcases eb with ⟨-, capped⟩ | ⟨-, bal, -, target⟩
   · exact .inr (.inl ⟨m, cap, capped⟩)
   · exact .inr (.inr ⟨bal, m, cap, target⟩)
 
@@ -450,6 +496,37 @@ theorem upgradeValidatorRegistrations_merge {pre merged : BeaconState preset .he
   rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy,
     mergeConsolidationRegistrations_registrations_eq ok]
 
+/-- The moves of the merge keep the registrations of validators for themselves.
+
+They keep the registrations and the keys, as the whole merge does. -/
+theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .hegota}
+    {targetOf : List (ValidatorIndex × ValidatorIndex)}
+    (fold : targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first) :
+    upgradeValidatorRegistrations first = upgradeValidatorRegistrations pre := by
+  have positions : MergePositions (getCurrentEpoch pre) pre first :=
+    (applyUpgradeConsolidations_invariant (MergePositions (getCurrentEpoch pre) pre)
+      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set =>
+        held.trans (.source_step inc zero found set)) (.refl _ pre) fold).1
+  have pubkeys : first.validators.data.toList.map (·.pubkey) =
+      pre.validators.data.toList.map (·.pubkey) := by
+    refine List.ext_getElem (by simp [positions.1]) fun i inFirst inPre => ?_
+    simp only [List.length_map, Array.length_toList] at inFirst inPre
+    obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
+    simp only [List.getElem_map, Array.getElem_toList,
+      Option.some.inj ((Array.getElem?_eq_getElem inFirst).symm.trans found)]
+    exact keep.1
+  have legacy : first.validators.data.map (fun v => computeLegacyXmssPubkey v.pubkey.bytes) =
+      pre.validators.data.map (fun v => computeLegacyXmssPubkey v.pubkey.bytes) := by
+    apply Array.toList_inj.mp
+    have same := congrArg
+      (List.map fun k : Cryptography.Bls.BLSPubkey => computeLegacyXmssPubkey k.bytes) pubkeys
+    simpa [List.map_map, Function.comp_def] using same
+  obtain ⟨vs, bs, rfl⟩ : MergeShape pre first :=
+    (applyUpgradeConsolidations_invariant (MergeShape pre)
+      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => held.trans (.source_step inc zero set))
+      (.refl pre) fold).1
+  rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy]
+
 /-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
 def ExitsFromFar (e : Epoch) (v w : Validator) : Prop :=
   (w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨
@@ -621,8 +698,9 @@ private theorem ebAt_putValidator {s : BeaconState preset .hegota} {k : Nat}
   · simp [ebAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set_ne inside same, same]
 
-/-- The merge keeps an effective balance, clears it, sets it at most the merged balance, or
-lowers it (spec 50179bbb9).
+/-- The merge keeps an effective balance, clears it, sets it at most the balance, or lowers it.
+
+That is spec 50179bbb9.
 
 A source exits with no effective balance.
 
@@ -666,7 +744,7 @@ private theorem ebAt_mergeConsolidationRegistrations
       have vRead := getValidator_eq_ok_iff.mp vOk
       have current : ebAt b r.validatorIndex.toNat = v.effectiveBalance.toNat := by
         simp [ebAt, vRead]
-      rcases eb with capped | ⟨-, bal, balOk, target⟩
+      rcases eb with ⟨-, capped⟩ | ⟨-, bal, balOk, target⟩
       · have le : w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat := by
           rw [capped]
           exact UInt64.le_iff_toNat_le.mp Std.min_le_left
@@ -715,8 +793,7 @@ private theorem ebAt_upgradeToPq_cases {config : Config} {pre : BeaconState pres
   rw [effective, balance]
   exact ebAt_mergeConsolidationRegistrations mergeOk i
 
-/-- The upgrade to PQ keeps an effective balance, clears it, sets it at most the balance, or
-lowers it.
+/-- The upgrade to PQ keeps an effective balance, clears it, bounds it by the balance, or lowers it.
 
 The merge clears a source's effective balance and sets a target's from its merged balance (r820).
 
