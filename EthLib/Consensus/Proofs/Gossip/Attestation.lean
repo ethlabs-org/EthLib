@@ -446,8 +446,9 @@ theorem validateSingleAttestationPq_of_index {pq : .pq ≤ fork}
   simp [validateSingleAttestationPq, dataIndexOutcome, isValidDataIndex, gloas, fresh, notSmall,
     pure, Except.pure]
 
-/-- From PQ, a single attestation whose target is two epochs before the head state's is ignored at
-the age guard (spec 0272625d3, 20877fe42), before any committee is read.
+/-- From PQ, the age guard ignores a single attestation before any committee is read.
+
+It does when the target is at least two epochs before the head state's (spec 0272625d3, 20877fe42).
 
 It needs only the checks before the guard to pass: no committee, subnet, signature or ancestry
 read, and no processed state, since the guard returns first. -/
@@ -628,7 +629,7 @@ Its attester has a valid one for its target epoch, or the block it votes for is 
 
 Or the clock ignores it, or its target is before `PQ_FORK_EPOCH` (spec 476f6dc50).
 
-Or its target is two epochs before the head state's (spec 0272625d3).
+Or its target is at least two epochs before the head state's (spec 0272625d3).
 
 Or the ancestry and payload checks of `voteOutcome` ignore it.
 
@@ -636,7 +637,9 @@ The last covers the finalized checkpoint not being an ancestor of the vote's blo
 
 From Gloas it also covers a vote that sees an unverified or optimistic payload.
 
-Those are pinned p2p-interface.md:617–619.
+Those are pinned PQ p2p-interface.md:893–901 and Gloas p2p-interface.md:489–499.
+
+The Gloas lines are the two IGNOREs of `verify_attestation_payload_status`.
 
 Each case after the first needs the checks before it to pass. -/
 theorem validateSingleAttestationPq_ignored

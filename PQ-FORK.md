@@ -1675,7 +1675,9 @@ An earlier draft of this port gave six skeleton theorems a premise `preAnchor` o
 
 Spec `a5e2fd145` adds `get_head_state` and reads it in the block, attester-slashing and proposer-slashing gossip validations, so PQ signatures and fork domains verify against an upgraded state while the head block is still from before the upgrade.
 `Store.getHeadState` (`Gossip/Seen.lean`) mirrors it: the state of the head block, which from PQ a head state from before the upgrade reads at the upgrade epoch through `getCheckpointState`.
-The two block-gossip validators (`Gossip/Block.lean`) and the two slashing validators (`Gossip/Operations.lean`) read it; the other gossip topics keep the plain head state, as the spec does.
+The two block-gossip validators (`Gossip/Block.lean`) and the two slashing validators (`Gossip/Operations.lean`) read it.
+From `476f6dc50` the payload-attestation validator reads it too ([Attestation gossip guards across the upgrade](#attestation-gossip-guards-across-the-upgrade)).
+Every other gossip topic, beacon attestation among them, keeps the plain head state, as the spec does.
 The public statements about those validators change their head premise with it:
 
 ```text
@@ -1699,14 +1701,24 @@ Without the PQ bound, the clock disparity at the upgrade's first slot admits a v
 From PQ the vote's checks also read `Store.getHeadState` (`Gossip/Seen.lean`, from #156) in place of `Store.headState`, as `get_head_state` does at `a5e2fd145`.
 Before PQ `getHeadState` is the plain head state, so nothing changes before PQ.
 
+`validatePayloadAttestationMessage_of_seen` and `_recordPayloadAttestationMessage` (`Proofs/Gossip/Payload.lean`) take no head premise, and change only their floor premise:
+
 ```text
 old: (gloasSlot : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
-     (head : store.headState config = .ok state)
 new: (floorSlot : payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot)
-     (head : store.getHeadState config = .ok state)
 ```
 
-`validatePayloadAttestationMessage_of_seen`, `_recordPayloadAttestationMessage`, `_eq`, `_ignored` and `_eq_accept` (`Proofs/Gossip/Payload.lean`) change this way, and the reject in `_eq` reads `payloadAttestationEpochReason fork`.
+`_recordPayloadAttestationMessage` states it for `other.data.slot`.
+`validatePayloadAttestationMessage_eq`, `_ignored` and `_eq_accept` change their head premise, and the floor in their conclusions:
+
+```text
+old: (head : store.headState config = .ok state)
+     ... config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot ...
+new: (head : store.getHeadState config = .ok state)
+     ... payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot ...
+```
+
+`_eq` also changes the reason of its first reject from "payload attestation's slot is pre-gloas" to `payloadAttestationEpochReason fork`.
 The new `validatePayloadAttestationMessage_of_before_floor` states the guard: a vote whose slot is before the floor is rejected first.
 
 `validateSingleAttestationPq` (`Gossip/Attestation.lean`) ignores a target before `PQ_FORK_EPOCH`, after the target-epoch check and before the head state is read.
