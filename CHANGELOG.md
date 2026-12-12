@@ -9,6 +9,17 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `advanceSlotAcross_exists_ok_of_run_of_noExitAtBoundary` (new, `Consensus/Proofs/Transition/Totality/ChainRun.lean`) gives the slot step from the last state of a run with blocks, with a condition on the exits in place of the two hypotheses on the signers (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  It assumes `NoExitAtBoundary` in the state before each slot step of the run that ends an epoch, and in the last state if the next slot ends an epoch.
+  It keeps every other hypothesis of `advanceSlotAcross_exists_ok_of_run`, at every fork.
+  A real chain fails `NoExitAtBoundary` in the exit epoch of an unslashed validator that was active in the epoch before, and no theorem shows the condition along a run.
+  `Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary` (new, `Consensus/Proofs/HonestRunSlotSteps.lean`) states it for an honest run that starts at a fork from Fulu on, with the hypotheses of `Run.Honest.advanceSlotAcross_exists_ok` other than the two on the signers.
+  An honest run is a run whose blocks are the honest block of the liveness model, `HonestBlock`, which a proposer cannot always build.
+  `Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary` (new, same file) states the honest form on mainnet, with the hypotheses of `Run.Honest.advanceSlotAcross_exists_ok_mainnet` other than the two on the signers.
+  `NoExitAtBoundary.signersWithinActive_of_processSlot` (new, `Consensus/Proofs/Transition/Totality/SignersBeforeAltair.lean`) gives the bound on the signers after the caching of a slot, from the condition on the exits and well formed pending attestations in the state before it.
+  The proof of `Run.signersAtEnds_of_noExitAtBoundary` (`Consensus/Proofs/Transition/Totality/ChainRun.lean`) reads `NoExitAtBoundary.signersWithinActive_of_processSlot`.
+  No existing statement changes.
+
 - In Lean, the slots of the blocks along a run strictly increase (`block_slot_lt_of_chainSteps`, `Consensus/Proofs/Transition/RootLinks.lean`, [#5627](https://github.com/ethereum/EthLib/issues/5627)).
   Two signed blocks that apply, with steps of a chain from the state after the first to the state before the second, have slots in strict order; `Run.block_slot_lt` (`ChainRoots.lean`) is its form for a run.
   `applySignedBlock_latestBlockHeader_slot` shows that a block that applies has a slot above that of the latest block header, which then has that slot; `ChainStep.latestBlockHeader_slot_le` and `latestBlockHeader_slot_le_of_chainSteps` show that no step lowers that slot.
