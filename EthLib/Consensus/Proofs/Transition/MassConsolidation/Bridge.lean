@@ -22,7 +22,9 @@ The threshold pass of `process_validator_pq_registrations` writes only validator
 
 So the whole pass leaves the balances of its transfers.
 
-Every statement assumes successful calls; none proves that a call succeeds.
+The transfer and merge results assume success; none proves that a call succeeds.
+
+The finality filter keeps every balance with no premise.
 -/
 
 @[expose] public section
