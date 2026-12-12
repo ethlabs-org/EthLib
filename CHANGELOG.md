@@ -20,6 +20,15 @@ Not yet released.
   The earlier equivocator arm also admitted known equivocators outside the attesting set, which no premise bounds; PQ-FORK "`CheckpointHeadWeightCeiling` follows from the stake ceiling from PQ" gives the old and new forms.
   `Store.headWeightAtMost_of_activeStake_le` (`Consensus/Proofs/ForkChoice/HeadTotality.lean`) is new.
 
+- In Lean, `Run.chainReaches_of_inputs` (`Consensus/Proofs/ForkChoice/HeldChainHolds.lean`) reads a run as a chain of blocks, then a run of slots, at every fork; `Run.chainReaches` does so before PQ only.
+  From PQ the run supplies two inputs that `ChainReaches` asks of each block: `Run.PqSupplyOpenAtEnds`, the open inputs of the PQ supply bound at each epoch end, and `Run.PqBlocksCharged`, the orbit's charge before and after each block.
+  `Run.chainHolds_of_inputs` carries `ChainHolds` along such a run, and `Store.Reachable.chainHolds_of_blockState` gives `ChainHolds` at each state a reachable store holds, from `ChainHolds` at the anchor state; `…_pqMainnet` fixes the mainnet PQ chain.
+  `Run.signersAtEnds_of_pq` shows that a run from a PQ state meets `Run.SignersAtEnds`.
+  PQ-FORK "Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs" says why the bridge starts at the anchor and not at genesis.
+  `HeldHeadAdvanceInputs` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldHeadAdvance.lean`) drops its field `chain` and takes `anchorChain`, `depositBudget` and `charged` in its place, with the anchor and preset facts the bridge reads; it also takes `limits : BlockLimits`.
+  The open inputs that `chain` carried for its chosen witness return to their own field `epochsOpen`, for each witness of a held state.
+  `HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness` from them and `epochsOpen`.
+
 - In Lean, `CheckpointStakeCeiling.of_run_of_pq` (`Consensus/Proofs/ForkChoice/FastConfirmation/StakeCeilingPq.lean`) proves `CheckpointStakeCeiling` from PQ: each honest checkpoint state follows from genesis by a run, so the checkpoint ceiling counts at most `CORE_SIZE + ORBIT_SIZE` selected validators (current core plus orbit; 8,192 on mainnet and minimal) at `MAX_EFFECTIVE_BALANCE_PQ` each.
   `Execution.confirmedWalk_end_on_honest_heads_pq` takes `stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17` in place of `ceiling`; `…_pq_mainnet` and `…_pq_minimal` take neither (`checkpointStakeFits_mainnet`, `checkpointStakeFits_minimal`).
   `card_getActiveValidatorIndices_le_of_sized` bounds the selected validators of a state with sized attesting sets.
