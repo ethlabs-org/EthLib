@@ -783,7 +783,35 @@ Two formulas extrapolate the charge past depth 4, before the cohort, the turnove
 - this entry's charge, `5 * (o + d * c) + 7 * envelope(d) = 155,648 + 24,064 * d` ETH, is below it up to depth 197.
 
 Those are the last depths below the margin for each formula, not depths that a proof covers.
-The depth-extension leaf [pq-orbit-swarm#198](https://github.com/ethlabs-org/pq-orbit-swarm/issues/198) removes this entry.
+
+**Depth 5 also changes which core pays for a missing member.**
+Take a split in the finalized epoch `c` and two branches in epoch `c + 3`.
+Let the call's branch replace `x` from the split's next core at `c + 2` and then keep its core unchanged.
+Let the counted branch keep `x` without admitting anyone.
+Then `x` is in the counted current core but not the call's.
+The first conclusion of `pinMembership` has no set for `x`: the counted branch did not admit it and the call's previous, current and next cores are equal.
+
+The receiver can also reach `c + 4`.
+A validator admitted into the `c + 2` core and slashed before the `c + 3` core is written can leave a credit without belonging to either endpoint's cores.
+The split holds epochs through `c + 1`; the receiver holds epochs from `c + 3`.
+`PinCreditsClassified` requires a slashed credit to belong to one of these endpoints.
+The [depth-extension leaf](https://github.com/ethlabs-org/pq-orbit-swarm/issues/198) checks both set examples.
+They separate the membership and credit laws; neither is a run from genesis or a counterexample to the numerical charge.
+A balance premise alone supplies neither missing membership.
+
+At zero turnover and cohort, the shallow formula rises linearly by 24,064 ETH per epoch.
+The percentages below exclude other pin terms and use a 4,920,000 ETH margin.
+At these depths the implemented reserve for a 12.3M ETH call core is 36.9M ETH (750%).
+
+| Depth | Extrapolated charge (ETH) | Margin used |
+|---:|---:|---:|
+| 5 | 275,968 | 5.61% |
+| 8 | 348,160 | 7.08% |
+| 16 | 540,672 | 10.99% |
+| 32 | 925,696 | 18.81% |
+| 64 | 1,695,744 | 34.47% |
+| 128 | 3,235,840 | 65.77% |
+| 197 | 4,896,256 | 99.52% |
 
 ### The core chain from a split state bounds admissions and displacements at every depth
 
