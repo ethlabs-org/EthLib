@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `Execution.callerEpochWindowsRead_of_run` (`Consensus/Proofs/ForkChoice/FastConfirmation/CallerWindows.lean`) proves `CallerEpochWindowsRead` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `callerWindows`.
+  **Statement change:** after `.pq ≤ fork`, `CallerEpochWindowsRead` also takes a block of the window's epoch that the caller's head descends from.
+  Without that block the read can run an epoch transition that no block ran, and fail; PQ-FORK "`CallerEpochWindowsRead` is proved for windows that the head's chain reaches" gives a separator on a constructed state.
+  `duty_of_active`, the premise's only reader, passes that block, and a producer of the premise accepts it as a hypothesis.
+
 - In Lean, `CheckpointHeadWeightCeiling.of_stakeCeiling` (`Consensus/Proofs/ForkChoice/FastConfirmation/HonestHeads.lean`) derives `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` from PQ, so `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` no longer take `supply`; with `CheckpointStakeCeiling.of_run_of_pq` the headlines take neither ceiling.
   **Statement change:** from PQ, the equivocator arm of `Store.HeadWeightAtMost` requires core membership: the validator must be a voter of fork choice of the state, as PQ `is_head_weak` requires; before PQ it is unchanged.
   The predicate stays a conservative cap: a known equivocator in the orbit but outside the core still satisfies its active arm.
@@ -66,7 +71,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
-  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `CallerEpochWindowsRead`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
+  It is a skeleton (cross-family review pending): `QuorumDriftWithin`, `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `ReceiverCommitteeWindowsRead`, `NearWindowCounts` and `CheckpointVoterTotalsRead` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline".
   `…_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
   `Execution.confirmedRoot_covers_of_lt_pq` (`FastConfirmation/ConfirmedCallStep.lean`) is the form of `Execution.confirmedRoot_covers` before PQ, with its earlier statement.
   `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement.
