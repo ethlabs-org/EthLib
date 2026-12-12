@@ -1063,7 +1063,8 @@ d > 4:  3 * stake(P's current core)
   It is a read of the state with no bound on the number of members: an ejection books at 16 ETH and a consolidation source at any weight.
   It covers every validator exiting in that window, not only core members of the split, because `P` cannot read the other branch's cores.
 - `pinTurnover` is `3 * |previous \ current| + 2 * |current \ next| + |next \ current|` of `P`'s cores, at `P`'s effective balances.
-- Past depth 4 the reserve is three times the call's core, which holds every voter set, so no call meets its count ([coverage gap](#open-the-pq-pin-confirms-nothing-from-depth-5)).
+- Past depth 4 and up to `pinDeepLimit` (5 on mainnet and minimal), the [deep charge](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise) applies.
+  Past that the reserve is three times the call's core, which holds every voter set, so no call meets its count ([coverage gap](#open-the-pq-pin-confirms-nothing-past-depth-5)).
 
 #### Two deviations from the ruled term
 
@@ -1194,26 +1195,97 @@ It also covers members of `S`'s cores slashed between their core's write and `S`
 The ledger needs that fallback: such a member departs at the first update after `S` on both branches, and its stake funds both branches' admissions.
 Honest validators are not slashed in counted states (`HonestCountedStatesUnslashed`), so the slashed validator is not one of the call's voters there.
 
-### OPEN: the PQ pin confirms nothing from depth 5
+### Past depth 4, the PQ pin covers depth 5 under the open deep balance premise
 
-The PQ pin's depth guard is 4: past it the reserve is three times the call's core.
-Healthy finality is depth 4, so the useful case stays covered.
+**Status: statement changes and new proofs (pq-orbit-swarm task 198, stage 1); cross-family review pending.**
+The d ≤ 4 path keeps every statement: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `PinCoreSlashed`, `pinCallAllowance` and `pinCoreCharge`.
+From depth 5 up to `pinDeepLimit` the pin has its own laws, charge and allowance.
+`pinDeepLimit` is `min pinDeepGuard (MAX_SEED_LOOKAHEAD + 1)`; `pinDeepGuard` is 5, and the limit is 5 on mainnet and minimal.
 
-**Why the guard is 4.**
-A branch's last state is at most one epoch after the call: `epoch(last) ≤ epoch(P) + 1 = epoch(fin) + d - 1 ≤ epoch(S) + d - 1`.
-`PinDeparted` reads exits by the last state's epoch.
-At depth 5 a new exit at `epoch(S) + 5` still cannot be a `PinDeparted` departure.
-So depth 5 is the first depth that the implemented guard leaves uncovered.
-That is a choice of the guard, not a counterexample to the inherited exits.
+**Two finite separators show why the d ≤ 4 laws stop at 4.**
+Both are kernel-checked by `decide` in `FastConfirmation/PinDeepCoefficients.lean`; they separate the set laws, and neither is a run from genesis.
+- **Membership** (`separator1_landed_fails`, `separator1_deep_holds`): split in epoch `c` with next core `K = {0, 2}`.
+  The call's branch A writes `{1, 2}` from `c + 2` on; the counted branch B keeps `{0, 2}`; both states are at `c + 3`.
+  Then `0` is in B's current core and not A's, and the landed first conclusion of `pinMembership` has no set for it: B admitted nothing, and A's previous, current and next cores are equal.
+  At depth 4 A's previous core was `K` itself, and the call's turnover paid for `0`.
+- **Credit support** (`separator2_landed_fails`, `separator2_deep_holds`): `3` is in no core of the split and none of the counted state at `c + 4`.
+  B admitted it to the core of `c + 2`, and it was slashed before the update at the end of `c + 1`, which credits it.
+  `PinCreditsClassified` needs a slashed credit to be in a core of one of the branch's two ends, so it has no place for `3`.
 
-**What the specification confirms, and what the theorem guarantees.**
-From depth 5 on the specification may keep confirming, but this theorem guarantees nothing at PQ.
-Two formulas extrapolate the charge past depth 4, before the cohort, the turnover and the other terms:
-- the rulings' two-envelope term, `147,456 + 21,504 * d` ETH, is below the 4.92M ETH margin of a 12.3M ETH core up to depth 221;
-- this entry's charge, `5 * (o + d * c) + 7 * envelope(d) = 155,648 + 24,064 * d` ETH, is below it up to depth 197.
+**The deep laws handle both.**
+- The call's branch also pays its removals once: `pinMembership_deep` (call three or more epochs after the split) and `PinPq.turnover_le_ledgers_deep`.
+  The charge per validator is `admB + 2·admA + 2·remB + remA` and the call's turnover; `PinDeep.regions_deep` checks it on every membership, and `member5_all` checks the deep conclusions on every core pattern of one validator at depth 5.
+- Credits take their support from the states of the run: `PinRunHeld`, `PinRunDeparted`, `PinRunCreditsClassified` and `PinRunBranchLedger` (new).
+  Each update's read core is the next core of the run's state at that update.
+- `PinRunLedgerLaw` (new) holds at every depth with no depth premise: `pinRunLedgerLaw_of_genesis` (`PinCoreLedger.lean`).
+- `PinRunExitLaw` (new) bounds run-supported departures by `pinPostEnvelope d + pinCohort`: `pinRunExitLaw_of_run` (`CoreExitEnvelope.lean`).
+  Up to `pinDeepLimit`, an exit by the counted state is at most `MAX_SEED_LOOKAHEAD` epochs after the split, so the split fixes it and it persists on the call's branch, in the cohort.
+  `pinPostEnvelope d` is 0 up to depth 5.
 
-Those are the last depths below the margin for each formula, not depths that a proof covers.
-The depth-extension leaf [pq-orbit-swarm#198](https://github.com/ethlabs-org/pq-orbit-swarm/issues/198) removes this entry.
+**Statement changes.**
+
+```text
+pinCoreReserve, from PQ:
+  old: d ≤ 4 → pinCoreCharge d cohort + pinTurnover;  else 3 * stake(P's current core)
+  new: d ≤ 4 → (unchanged);  4 < d ≤ pinDeepLimit → pinDeepCoreCharge d cohort + pinTurnover;
+       else 3 * stake(P's current core)
+  pinDeepCoreCharge d cohort = 6 * (o + d * c) + 9 * cohort + 5 * pinPostEnvelope d
+pinReserve, from PQ:
+  old: d ≤ 4 → pinCallAllowance;  else pinTerms.total
+  new: d ≤ 4 → (unchanged);  4 < d ≤ pinDeepLimit → pinDeepAllowance;  else pinTerms.total
+justifiedPinned_of_pq_setting and the six PQ headlines of FastConfirmationSafety.lean:
+  new premise  deepBalance : PinDeepBalanceDriftWithin g limit   (OPEN)
+  new laws     PinRunLedgerLaw, PinRunExitLaw                      (proved; the headlines pass them)
+  conclusion   … ∨ PinCoreSlashed g limit ∨ LegacyKeyCollision
+           →   … ∨ PinCoreSlashed g limit ∨ PinDeepCoreSlashed g limit ∨ LegacyKeyCollision
+```
+
+The deep charge comes from `6·b + 4·U_A + 5·U_B`, with `U_A ≤ cohort` and `U_B ≤ cohort + pinPostEnvelope d`.
+It does not carry the d ≤ 4 charge's `7 · envelope`, which [L8(iii)](https://github.com/ethlabs-org/pq-orbit-swarm/issues/192) found slack.
+`PinDeepCoreSlashed` is `PinCoreSlashed` with run support and a window of `pinDeepGuard - 1` epochs from the split.
+A slashed member of an intermediate core signed two conflicting messages, like one of an endpoint core, so the new alternative adds a proof obligation, not a consensus risk.
+On the old reserve every voter set failed its count at depth 5, so the headlines were vacuous there; they now confirm under the new premise.
+
+**`PinDeepBalanceDriftWithin` is OPEN, owned by the task 324 family.**
+It is `PinBalanceDriftWithin` for `4 < d ≤ pinDeepLimit`, with run-supported credits and absence of slashing, the deep bridge `pinDeepLedgerBridge` (admit, displace and credit at `2, 1, 3` on the call's branch, `1, 2, 3` on the counted one), and `pinDeepAllowance`.
+
+**The allowance at depth 5.**
+`pinDeepAllowance` is the call's quorum reserve, at least, or `pinDeepEnds d` end reserves, plus `pinDeepBridgeBound` (8 times the envelope's exposure), `11 * pinCohort` and `pinSeparatorTerm`.
+The coefficients are decided over admissible memberships at depth 5 (`endsA_depth5`, `endsB_depth5`, `ends_depth5_tight`, `bridge_depth5`, `cohort_depth5`, `cohort_depth5_tight`):
+- per end, task 324's shape (a) weights plus 12 falls (`pinDeepFalls 5`) and 10 rises, the enumerated values;
+- `pinDeepEnds 5 = 14`, since `28·gain + 32·loss ≤ 14·(2·gain + 3·loss)` (`extras_depth5`);
+- one key's events in the bridge weigh at most 3 on A and 5 on B;
+- a cohort key's uplift weighs at most 11.
+
+**OPEN: the interim allowance misses pending and previous-orbit risers.**
+This is the interim form: each end reserve is `quorumReserve` at the call's epoch end, which counts the next epoch's risers at `orbitScaleAt`, as pq-ring's own `pinCallAllowance` does at d ≤ 4.
+It misses pending risers and previous-orbit keys outside the call's cores, which task 324's `pinEndGainLoss` counts.
+The gap closes when task 324 lands: `pinDeepAllowance` then reads `ReserveParts` through `pinCallParts`, `(d − 2)·(2G + 4L) + (d − 1)·(3G + 2L) + pinDeepFalls d · F + (4d − 10) · keptRise`, and adds `12 · pinDueCaps` (form agreed on task 324).
+
+**Pricing on mainnet, depth 5.** These are steady rows of the shared `pin_allowance.py`, with cohort, due keys, bridge and separator at 0; they are stress rows, not reached states.
+The 80% margin is `0.4 · C0`.
+
+| Row | Interim form (ETH) | Margin used | With task 324's parts (ETH) | Margin used |
+|---|---:|---:|---:|---:|
+| Threshold, 6,144 × 2,048 ETH | 397,286.252511232 | 7.89% | 396,072.462794752 | 7.87% |
+| Free seat, light orbit (32 ETH) | 337,126.132969232 | 85.75% | 254,101.193941776 | 64.63% |
+
+The old reserve at depth 5 is three times the call's core: 37,748,736 ETH on the threshold row, 750% of its margin.
+**The free seat stops confirming from depth 6:** priced with task 324's parts and the stage-2 charge, its slack at 80% is −13,149 ETH at d = 6.
+
+### OPEN: the PQ pin confirms nothing past depth 5
+
+Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
+Healthy finality is depth 4, and depth 5 is covered under `PinDeepBalanceDriftWithin`.
+
+**Stage 2 of pq-orbit-swarm task 198 raises `pinDeepGuard`; it needs two arguments that stage 1 does not have.**
+- **Bookings after the split.** Past `MAX_SEED_LOOKAHEAD + 1`, exits booked at or after the split land by the counted state.
+  `PinRunExitLaw` then needs the post-split queue law, `pinPostEnvelope d = pinExitEnvelope (d − 5)` at booked prices, with the repricing to the split in the deep bridge; `pinDeepLimit` drops its seed bound with it.
+- **The departed-key rise.** Task 324's `pinEndRise_le_keptRise` needs `windowEnd ≤ activityFixedEpoch start`, that is `MAX_SEED_LOOKAHEAD ≥ d − 1`.
+  That holds, with no slack, only at d = 5 on both presets; past it the rise of a departed key after the fixed epoch must be proved another way.
+
+The falls extra past depth 5 is the enumerated value, which grows quadratically (22, 35, 51 at depths 6 to 8); the linear `6d − 9` needs its own per-key lemma.
+With task 324's parts, the threshold row's term stays below its 80% margin through depth 41 (98.89%) and passes it at 42 (101.37%), before those arguments; the figure is repriced at that head before the guard is raised.
 
 ### The core chain from a split state bounds admissions and displacements at every depth
 

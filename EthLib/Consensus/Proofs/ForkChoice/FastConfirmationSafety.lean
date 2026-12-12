@@ -212,7 +212,9 @@ The pin of each call's justification follows within depth 4 from one more assump
 
 It is the balance drift of the pin, which also pays the bridge from each branch's core ledger.
 
-The core ledger and the exit envelope of each branch follow from the run.
+Past depth 4, up to `pinDeepLimit` (5 on both presets), the pin reads the deep balance drift.
+
+The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
 It assumes that each near honest receiver reads its committee window (`windowsRead`).
 -/
@@ -288,6 +290,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: the same past depth 4, up to `pinDeepLimit`, with the deep bridge.
+    --
+    -- No theorem derives it from PQ.
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -339,6 +345,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise core stake was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
+    PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   -- From PQ the run gives the quorum drift bound, since the anchor is past the PQ fork epoch.
@@ -357,7 +365,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
   -- Without a collision of legacy keys, honest finalized checkpoints are on justified chains.
   by_cases collision : LegacyKeyCollision pre.legacyKeys
-  · exact .inr (.inr collision)
+  · exact .inr (.inr (.inr collision))
   have heldEarly := e.heldStatesBeforeUpgrade_of_bounded anchored initial anchorSlot slots
     fit.positive forkWindow bounded
   rcases (e.crossStoreFinality_or_evidence anchored initial anchorSlot anchorBoundary slots bounded
@@ -375,10 +383,18 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         simp only [UInt64.toNat_one] at this
         omega) genesis)
       (pinExitEnvelopeLaw_of_run genesis caps ringWindow.seedRoom exitWindow
-        (by exact UInt64.lt_iff_toNat_lt.mp long)) balance with (pinned | slashedCore) | collision
+        (by exact UInt64.lt_iff_toNat_lt.mp long)) balance
+      (pinRunLedgerLaw_of_genesis caps ringWindow (by
+        have := UInt64.lt_iff_toNat_lt.mp long
+        simp only [UInt64.toNat_one] at this
+        omega) genesis)
+      (pinRunExitLaw_of_run genesis caps ringWindow.seedRoom exitWindow
+        (by exact UInt64.lt_iff_toNat_lt.mp long)) deepBalance with
+    (pinned | slashedCore | deepSlashed) | collision
   rotate_left
   · exact .inr (.inl slashedCore)
-  · exact .inr (.inr collision)
+  · exact .inr (.inr (.inl deepSlashed))
+  · exact .inr (.inr (.inr collision))
   -- From PQ the run caps the active stake of honest checkpoint states.
   have ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit :=
     .of_run_of_pq anchored initial genesis pre pq caps stakeFits
@@ -407,7 +423,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     exact holds.1 slot next following slotOk nextOk followingOk (T k) low
       (Nat.lt_succ_of_le high) w member k hd rfl ready headOk
   · exact .inl (.inr bad)
-  · exact .inr (.inr collision)
+  · exact .inr (.inr (.inr collision))
 
 /-- From PQ, the root stored by an honest call lies on each up-to-date honest head.
 
@@ -425,7 +441,9 @@ The pin of each call's justification follows within depth 4 from one more assump
 
 It is the balance drift of the pin, which also pays the bridge from each branch's core ledger.
 
-The core ledger and the exit envelope of each branch follow from the run.
+Past depth 4, up to `pinDeepLimit` (5 on both presets), the pin reads the deep balance drift.
+
+The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
 The held-head advance gives each near receiver's window read and the caller's advance through it.
 -/
@@ -502,6 +520,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: the same past depth 4, up to `pinDeepLimit`, with the deep bridge.
+    --
+    -- No theorem derives it from PQ.
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -546,6 +568,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise core stake was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
+    PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre genesis
@@ -553,7 +577,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room bounded roots
-    absent unslashed stakeFits scoreFits enough terminal balance byzantine included
+    absent unslashed stakeFits scoreFits enough terminal balance deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
     reference caller
@@ -642,6 +666,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: the same past depth 4, up to `pinDeepLimit`, with the deep bridge.
+    --
+    -- No theorem derives it from PQ.
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -694,6 +722,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise core stake was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
+    PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
@@ -703,7 +733,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     band delay withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
     checkpointStakeFits_mainnet
-    scoreFits enough terminal balance byzantine included windowsRead
+    scoreFits enough terminal balance deepBalance byzantine included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 
@@ -774,6 +804,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: the same past depth 4, up to `pinDeepLimit`, with the deep bridge.
+    --
+    -- No theorem derives it from PQ.
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -819,13 +853,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise core stake was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
+    PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal balance byzantine included
+    unslashed scoreFits enough terminal balance deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller
@@ -914,6 +950,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: the same past depth 4, up to `pinDeepLimit`, with the deep bridge.
+    --
+    -- No theorem derives it from PQ.
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -966,6 +1006,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise core stake was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
+    PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
@@ -975,7 +1017,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     band delay withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
     checkpointStakeFits_minimal
-    scoreFits enough terminal balance byzantine included windowsRead
+    scoreFits enough terminal balance deepBalance byzantine included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 
@@ -1046,6 +1088,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     --
     -- No theorem derives it from PQ.
     (balance : PinBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: the same past depth 4, up to `pinDeepLimit`, with the deep bridge.
+    --
+    -- No theorem derives it from PQ.
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -1091,13 +1137,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise core stake was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
+    PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal balance byzantine included
+    unslashed scoreFits enough terminal balance deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller
