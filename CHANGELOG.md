@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the field `Fp2` of BLS12-381 is isomorphic, as a ring, to two fields built in Mathlib ([#6176](https://github.com/ethereum/EthLib/pull/6176), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  `Fp2.equivAdjoinRoot` (new definition, `Cryptography/Proofs/Bls/Fp2GaloisField.lean`) is a ring isomorphism from `Fp2` onto `AdjoinRoot (X^2 + 1)` over `ZMod p`.
+  `Fp2.equivGaloisField` (new definition, same file) is a ring isomorphism from `Fp2` onto Mathlib's `GaloisField p 2`.
+  `Fp2.irreducible_X_sq_add_one` (new) shows that `X^2 + 1` is irreducible over `ZMod p`, since `p` is 3 modulo 4.
+  `Fp2.equivAdjoinRoot_i` and `Fp2.equivAdjoinRoot_ofFp` (new) show that the first isomorphism sends `i` to the root and an element of `Fp` to its residue in `ZMod p`.
+  `Fp2.equivGaloisField_ofFp` (new) shows that the second sends an element of `Fp` to its residue in the prime field, and `Fp2.equivGaloisField_i_mul_self` (new) that it sends `i` to a square root of `-1`.
+  `Fp2.ofFp_c0_add_ofFp_c1_mul_i` (new, `Cryptography/Proofs/Bls/Fp2.lean`) shows that an element is `ofFp c0 + ofFp c1 * i`.
+  No existing statement changes.
+
 - In Lean, the receipts that the eth protocol completes for a block are bound to the receipts that the block executes.
   `Execution/Proofs/Network/ReceiptBinding.lean` (new): `map_toConsensus_of_stateTransitionWith` gives the wire form of each receipt of a block that passes its transition.
   `receiveReceiptsPart_of_stateTransitionWith` completes those forms against the receipts root of the header from eth/69: whole before eth/70, and from eth/70 as a last part that continues what the node holds.
