@@ -86,15 +86,15 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1444 | 48 |
-| altair | 1460 | 48 |
-| bellatrix | 1469 | 48 |
-| shapella | 1479 | 48 |
-| dencun | 1493 | 48 |
-| pectra | 1518 | 48 |
-| fusaka | 1525 | 48 |
-| glamsterdam | 1642 | 51 |
-| hegota | 1631 | 51 |
+| phase0 | 1467 | 70 |
+| altair | 1485 | 71 |
+| bellatrix | 1494 | 71 |
+| shapella | 1504 | 71 |
+| dencun | 1518 | 71 |
+| pectra | 1543 | 71 |
+| fusaka | 1550 | 71 |
+| glamsterdam | 1668 | 76 |
+| hegota | 1658 | 75 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4260,6 +4260,22 @@ From eth/69 on, the reader does not check the type of a receipt against the fork
 
 The caller gives the receipts root, the fork of the block and the eth version, and the check trusts them.
 
+`receiveReceiptsPart_of_stateTransitionWith` (`Execution/Proofs/Network/ReceiptBinding.lean`) takes that root from a block that passes its transition, with no observer.
+From eth/69, the wire forms of the receipts that the block executes complete against the root of its header.
+Before eth/70 they arrive whole; from eth/70 the last part, with the flag clear, continues what the node holds.
+`receiveReceiptsPart_binding_of_stateTransitionWith` states the converse: a list that completes is those wire forms and reads as those receipts, or a search over the bytes finds a Keccak-256 collision.
+It asks that each type the list reads be below `0xc0`, as `receiptsRoot_binding` does.
+The reader from eth/69 takes any byte as a type, so a list with a larger type is outside that statement.
+`receiveReceiptsPart_bytes_of_stateTransitionWith` covers every completed list, at every version and type.
+The list reads as receipts whose bytes are those of the block's receipts, or a search finds a Keccak-256 collision.
+Only reading those bytes back as the same receipts needs the bound on the types.
+The first two statements do not cover eth/68.
+`receiveHeldParts_receiveReceiptsPart_iff_of_stateTransitionWith` takes, from eth/70, those wire forms in parts cut short, each asked from the index after the held receipts, then a last part with the flag clear.
+It states that they complete exactly when there is no part before the last, or the list held before the last part passes.
+That list passes when it has fewer receipts than gas limits and passes the checks of EIP-7975.
+The statement takes the sizes and the gas limits as inputs, and does not tie them to the block.
+With no part before the last, the held list passes without the count check, whatever its length.
+
 `servesReceipts` (`Execution/Network/Receipts.lean`) states the other side: the rule that a node follows when it answers GetReceipts.
 It reads the receipt lists that the node holds, by block hash, in the form that the version sends.
 Before eth/70, [Receipts (0x10)](https://github.com/ethereum/devp2p/blob/b0c213de97978053a0f62c3ea4d23c0a3d8784bc/caps/eth.md#receipts-0x10) asks that each list correspond to a requested block and hold its complete list of receipts.
@@ -4305,6 +4321,9 @@ So a peer can keep a list unfinished forever, and limiting that is up to the nod
 `receiveReceiptsPart_eq_complete_iff` states that a node completes a list exactly when the part continues the held receipts, the flag is clear and the held part followed by the new part matches the root.
 `receiveReceiptsPart_eq_held_iff` states when it keeps a list cut short.
 `receiveReceiptsPart_rest` states that, from eth/70, a held first part and the rest of a matching list, asked from the next index, complete that list.
+`receiveHeldParts` runs the receiver over parts cut short, each asked from the index after the held receipts.
+`receiveHeldParts_eq_some_iff` states that, from eth/70, the node keeps every part exactly when there is no part, or the last list it holds has fewer receipts than gas limits and passes the checks.
+With no part, the held receipts are not checked.
 `receiveReceiptsPart_held_of_servesReceipts` states that, from eth/70, a node keeps the receipts it held followed by a part that an honest server cuts short.
 Here an honest server answers by the rule on the lists, `servesReceipts`, with the flag set.
 The theorem assumes that the complete list of the block, read with the sizes of its encodings, passes the checks of EIP-7975.
@@ -11462,17 +11481,31 @@ Mainnet and minimal have 32 and 8 slots an epoch.
 With fewer than six, the specification itself can overflow when it multiplies the balance of one slot by six.
 The step changes only the pending payments and the withdrawals of the builders, so it keeps the bounds on the amounts of a run of slots (`WithinBudget`).
 
-The builder payments of Gloas carry four hypotheses and one restriction.
+The payment theorems of Gloas take five hypotheses, and their chain starts at a state from Gloas on.
+Two are on the preset, one is the facts at the first state, and one bounds each registry at the last state.
 `chainSteps_paysQuorum` proves that along a chain through the last slot of an epoch, each payment of the previous epoch that reaches its quorum is paid exactly once.
 Paid means that the withdrawal of the payment joins the queue of the withdrawals of the builders.
 The last slot of the epoch queues the withdrawals of exactly those payments.
 A run of slots and blocks over the whole chain (`PaymentChain`) releases each of them, and releases no payment twice.
 The withdrawals of such a run are fixed by the states that each step computes.
 Its payments are fixed too, up to their order: a slot lists only payments that reach the quorum, and a block only the payment of its parent.
-`paymentChain_of_chainSteps` proves that every chain inside one fork is such a run, and `PaymentChain.nodup` gives "at most once" for any such run.
-The facts on the payments must hold at the first state, as `paymentFacts_upgradeToGloas` proves for the upgrade to Gloas.
-These theorems also take a positive payment quorum (`PaymentQuorumPositive`), at least two slots in an epoch, and at most 2^40 entries in each registry at the last state.
-`paymentQuorumPositive_presets` and `twoSlotsPerEpoch_presets` prove the first two for the mainnet and minimal presets.
+`paymentChain_of_chainSteps` proves that every chain that starts from Gloas on is such a run, including one across the upgrade to Heze.
+`PaymentChain.nodup` gives "at most once" for any such run, and takes only the run.
+The run itself takes a Gloas bound only at each step, on the fork of its state.
+So a run with no step may start before Gloas.
+`PaymentChain.paymentRun` turns a run whose first and last states are of one fork into a run of payment steps (`PaymentRun`) with the same lists, since inside one fork the upgrades after each slot change nothing.
+A slot releases its payments on the state it reaches, before the upgrades due at that slot.
+So the last slot of Gloas releases its payments on a Gloas state.
+`paymentOpen_of_processUpgrades` (`Consensus/Proofs/Transition/PaymentReleaseRun.lean`) shows that those upgrades open no payment, since the upgrade to Heze copies the slot, the pending payments and the latest block header, and of the latest bid it keeps the slot and the value.
+`processUpgrades_slot` (`Consensus/Proofs/Transition/ForkBoundary.lean`) shows that they keep the slot.
+`paymentChain_of_chainSteps` and `chainSteps_paysQuorum` take the same standing premises.
+The preset needs a positive payment quorum (`PaymentQuorumPositive`) and at least two slots in an epoch.
+The facts on the payments must hold at the first state.
+At the last state, the registry of validators must hold at most 2^40 entries, and so must that of builders, for each Gloas bound on its fork.
+`chainSteps_paysQuorum` also takes a slot that ends an epoch.
+The facts on the payments at the first state hold at the result of the upgrade to Gloas, by `paymentFacts_upgradeToGloas`.
+When the upgrades to Gloas and to Heze fall at one slot, `ForkedPaymentFacts.processUpgrades` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) gives the facts at the result of both.
+`paymentQuorumPositive_presets` and `twoSlotsPerEpoch_presets` prove the two premises on the preset for the mainnet and minimal presets.
 For the validators, 2^40 is `VALIDATOR_REGISTRY_LIMIT`.
 The registry of the builders has no limit in the specification, so for it the bound is an assumption, which matches `BUILDER_INDEX_FLAG`.
 `registries_le_of_chainSteps` (`Consensus/Proofs/Transition/PaymentReleaseRoom.lean`) bounds how both registries grow along a chain from a state from Gloas on, also one across the upgrade to Heze.
@@ -11487,10 +11520,11 @@ An exit request keeps the number of builders (`processBuilderExitRequest_builder
 The [block header](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/phase0/beacon-chain.md#block-header) check takes each block at a later slot than the latest block header before it, so a slot holds at most one block (`processBlock_parentRoot`).
 So the builders grow by at most that much for each slot after the latest block of the first state, up to the slot of the last state.
 The bound is not tight: a chain may add fewer, for example when no deposit is pending or a payload carries no builder deposit request.
-`registriesFit_of_chainSteps` derives the hypotheses `validatorsFit` and `buildersFit` of the payment theorems at the last state from room at the first, for a chain that ends by a horizon slot.
+`registriesFit_of_chainSteps` derives the hypotheses `validatorsFit` and `buildersFit` of the payment theorems at the last state from room at the first, for a chain inside one fork that ends by a horizon slot.
 The room is that the sizes of the two registries at the first state, plus those growths up to the horizon, are at most `2^40`.
 On mainnet, from an empty registry of builders, the room for builders lasts `2^34` slots, about 6,500 years.
 Without that room, `registriesFit_of_chainSteps` does not apply, and the payment theorems keep `validatorsFit` and `buildersFit` as hypotheses.
+`registries_le_of_chainSteps` and `registriesFit_of_chainSteps` take a chain inside one fork, so for a chain across the upgrade to Heze the caller supplies both bounds at the last state.
 The upgrade to Gloas also adds builders, from the pending deposits with builder credentials.
 Each pending deposit of the Fulu state stays in the queue, tops up a builder, makes one builder or is dropped.
 So the builders and the queue after the upgrade number at most the pending deposits before it (`upgradeToGloas_builders_le`, `Consensus/Proofs/Transition/Upgrade.lean`).
@@ -11498,9 +11532,7 @@ The Fulu queue holds at most `PENDING_DEPOSITS_LIMIT` deposits, `2^27` on mainne
 For a chain that starts at the result of the upgrade, `registriesFit_of_upgradeToGloas` takes a room of the builders that reads only the preset, the horizon and the slot of the last block before the upgrade.
 On mainnet that room lasts `2^34 - 2^21` slots after the latest block before the upgrade.
 The room of the validators stays a premise there: the upgrade keeps the Fulu registry, whose type allows up to `2^40` validators, so the upgrade itself leaves no room.
-The chain must stay inside one fork, from Gloas on, so a chain across the upgrade to Heze is not covered.
-A run of payment steps relates two states of one fork, and carrying open payments through that upgrade needs a run across forks.
-The five facts that the runs assume do hold through that upgrade, by `PaymentFacts.upgradeToHeze`.
+The five facts that the runs assume hold through the upgrade to Heze, by `PaymentFacts.upgradeToHeze`.
 The "at least once" half is stated for a chain split at the epoch step, which fixes the step that pays.
 The quorum is read on the state that the epoch transition reaches before its step of the payments.
 A bid whose payment a slashing cancels may still be paid by the late path of the bid, and then the run releases it once.
@@ -11509,7 +11541,7 @@ The same facts bound the builder index of each queued withdrawal.
 A step queues only the withdrawal of an open payment, which has a positive amount, so each queued withdrawal of the builders has one (`QueuedWithdrawalsFunded`, the fifth fact of `PaymentFacts`).
 The balance of its builder covers that amount, and an index past the registry has no balance.
 So the withdrawal names a builder of the registry (`PaymentFacts.builderWithdrawalsInside`).
-Unlike the runs of payment steps, the facts themselves cross forks: `ForkedPaymentFacts.chainStep` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) carries them across one step of a chain, with the upgrades to Gloas and to Heze.
+A run of payment steps (`PaymentRun`) stays inside one fork, but the facts themselves cross forks, as `PaymentChain` does: `ForkedPaymentFacts.chainStep` (`Consensus/Proofs/Transition/PaymentFactsRun.lean`) carries them across one step of a chain, with the upgrades to Gloas and to Heze.
 `Run.paymentFacts` gives them for the last state of a run from genesis, and `reachable_builderWithdrawalsInside` states the bound on the index there.
 These theorems take the same positive quorum and at least two slots in an epoch, and at most 2^40 entries in each registry of the last state.
 
