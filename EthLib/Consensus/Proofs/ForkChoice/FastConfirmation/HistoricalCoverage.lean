@@ -550,9 +550,15 @@ The receiver's head covers the parent, and its store epoch is at most two after 
 window runs from the slot after the parent to the slot before the receiver's current slot, at times
 from the call to `time`.
 
-From PQ the committees of a slot come from a shuffling source: the head's ancestor at the slot, with
-its slots processed to the start of the slot's epoch. `RingStore` holds the set of that epoch, but
-no theorem shows that the processing succeeds, so this is an open assumption on the run (PQ-FORK).
+From PQ the committees of a slot come from a shuffling source (`Store.getSlotCommittee`).
+
+That source is the head's ancestor at the slot, processed to the start of the slot's epoch.
+
+`RingStore` holds the set of that epoch.
+
+No theorem shows that the processing succeeds unconditionally, so this is an assumption on the run.
+
+`HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` (L3) derives it from the held-head advance.
 -/
 @[expose] public def ReceiverCommitteeWindowsRead (parentRoot : Root) (parent : BeaconBlock preset
   fork)
