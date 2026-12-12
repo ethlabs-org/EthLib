@@ -222,6 +222,25 @@ No finding.
 - `pq-reftests` `stored_cap_below_effective_balance` is regenerated at the pin: a stored 64 ETH cap now lowers an effective balance of 2,048 ETH to 64 ETH. Its state before keeps its bytes.
 - `tests/consensus/pq/README.md` gives both commands.
 
+## A registration request changes only its source (mass consolidation: Admission)
+
+`MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:725–792; the spec text is unchanged since 05eaf56ec).
+Only the bridge from validator processing (`request_eq`, `request_rejected`, `request_accepted`) assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
+The statements on the stored entries (`mem_store`, `admits_slots`, `store_refresh`, `order`, `rankedRegistrations_step`) and `admitted_registrations` need no such check; `SourceChecked.admitted` keeps another request's checks once they hold.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `admits`, `store`, `step`, `pendingTarget`, `SourceChecked`, `admitted` | none → new definitions | `admits` is the guard of the request on the stored entries; `store` writes the source's entry or appends it |
+| `request_eq` | none → after `SourceChecked`, the request returns `admitted`: `store` with the current slot when `admits`, else the state itself | Proved by unfolding the request |
+| `request_rejected` | none → a rejected request is the identity | From `request_eq` |
+| `request_accepted`, `mem_store`, `mem_store_of_mem`, `store_nodup` | none → with distinct owners, an accepted write keeps exactly the entries of other validators and adds the source's entry | Proved; distinct owners come from `Run.validatorPqOwnersDistinct` |
+| `admitted_registrations`, `SourceChecked.admitted` | none → a checked request writes only the registrations, so a later request's checks still pass | Proved |
+| `admits_slots` | none → acceptance reads no slot: rewriting every slot gives the same answer | Proved |
+| `store_refresh` | none → an identical accepted overwrite drops the entry with the older slot | Proved; it is the theorem behind "A late identical retry refreshes the slot" above |
+| `order`, `mem_store_self` | none → take a source with no entry that is no pending target, and a target with no self-entry matching the requested data and threshold. Then an admissible self-write by the target, followed by the consolidation, stores the source's entry. The reverse order leaves the target's self-entry and no entry for the source. A target that already holds a matching self-entry from an earlier payload needs no self-write in the same payload, and is outside `order` | Proved without distinct owners: `store` always holds its item (`mem_store_self`). A scratch instance on empty registrations checks that the premises hold together |
+| `rankedRegistrations_step` | none → a write keeps distinct owners and the strict ranking of stored consolidations | Proved with `MassConsolidation.Ranked.write` and `Ranked.remove` (EthLib PR #36), the same argument as `rankedLaws` at the level of the stored entries |
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
