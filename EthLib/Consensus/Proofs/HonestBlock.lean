@@ -367,7 +367,9 @@ private theorem processOperations_honest
         proposerSlashingsBounded := by simp [honestBlock.proposerSlashings]
         attesterSlashingsBounded := by simp [honestBlock.attesterSlashings]
         attestationsBounded := countedGloas gloas
-        signaturesBounded := signedPq
+        signaturesBounded := fun pq => by
+          simp [hasValidSignatureCounts, signedPq pq, getAttesterSlashingSignatureCount,
+            honestBlock.attesterSlashings]
         voluntaryExitsBounded := by simp [honestBlock.voluntaryExits]
         blsToExecutionChangesBounded := by simp [honestBlock.changes]
         payloadAttestationsBounded := by simp [honestBlock.payloadAttestations]
@@ -884,7 +886,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := fun pq => by
     have none := (emptyPq pq).2
     rw [Array.toList_eq_nil_iff] at none
-    simp [getAttestationSignatureCount, none, honestBlock.attesterSlashings]
+    simp [getAttestationSignatureCount, getAttesterSlashingSignatureCount, none,
+      honestBlock.attesterSlashings]
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom pendingRoom scores sized executes withdraws syncKeys
@@ -1141,7 +1144,8 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := fun pq => by
     have none := (emptyPq pq).2
     rw [Array.toList_eq_nil_iff] at none
-    simp [getAttestationSignatureCount, none, honestBlock.attesterSlashings]
+    simp [getAttestationSignatureCount, getAttesterSlashingSignatureCount, none,
+      honestBlock.attesterSlashings]
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
     altair apart honestBlock ⟨proposer, found, pubkey, unslashed _ found⟩ fresh inTree
     votesRoom periodFits proven registryRoom (fun _ before => pendingRoom before) scores
@@ -1361,7 +1365,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       induction l with
       | nil => simp
       | cons a l ih => intro n; simp [ih, Nat.add_assoc]
-    unfold getAttestationSignatureCount
+    unfold getAttestationSignatureCount getAttesterSlashingSignatureCount
     rw [honestBlock.attesterSlashings, ← Array.foldl_toList, folded]
     simpa using CollectedGroups.signers_le collected
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested

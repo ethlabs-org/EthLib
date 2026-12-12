@@ -38,42 +38,122 @@ theorem lookaheadState_slot {config : Config} {checks : SignatureChecks}
     cases computed
     exact UInt64.le_antisymm early (UInt64.not_lt.mp notBelow)
 
-/-- Setting the votes at some positions keeps the number of votes. -/
-theorem size_setPtcVotes {n : Nat} (votes : Array (Option Bool)) (positions : List (Fin n))
-    (value : Bool) : (setPtcVotes votes positions value).size = votes.size := by
-  unfold setPtcVotes
-  induction positions generalizing votes with
-  | nil => rfl
-  | cons p rest ih => rw [List.foldl_cons, ih, Array.size_setIfInBounds]
+/-- Setting a vote at a position that holds a seat succeeds, and writes the value there. -/
+theorem setPtcVote_of_inside {votes : Array (Option Bool)} {position : Nat} (value : Bool)
+    (inside : position < votes.size) :
+    setPtcVote votes position value = .ok (votes.set position (some value) inside) := by
+  simp [setPtcVote, inside, pure, Except.pure]
 
-/-- Setting the votes at some positions leaves every other position as it was. -/
-theorem setPtcVotes_get_of_not_mem {n : Nat} {votes : Array (Option Bool)}
-    {positions : List (Fin n)} {value : Bool} {position : Fin n} (notMem : position ∉ positions) :
-    (setPtcVotes votes positions value)[position.val]? = votes[position.val]? := by
-  unfold setPtcVotes
-  induction positions generalizing votes with
-  | nil => rfl
-  | cons p rest ih =>
-    rw [List.foldl_cons, ih (fun h => notMem (List.mem_cons_of_mem _ h))]
-    have other : p.val ≠ position.val := fun same => notMem (by simp [Fin.ext same])
-    simp [other]
+/-- Setting a vote at a position that holds no seat fails. -/
+theorem setPtcVote_of_outside {votes : Array (Option Bool)} {position : Nat} (value : Bool)
+    (outside : votes.size ≤ position) :
+    ∃ error, setPtcVote votes position value = .error error := by
+  have not : ¬ position < votes.size := Nat.not_lt_of_le outside
+  exact ⟨.ptcPositionOutOfRange position votes.size, by
+    simp [setPtcVote, not, throw, throwThe, MonadExceptOf.throw]⟩
 
-/-- Setting the votes at some positions puts the value at each of them inside the votes. -/
-theorem setPtcVotes_get_of_mem {n : Nat} {votes : Array (Option Bool)}
-    {positions : List (Fin n)} {value : Bool} {position : Fin n} (mem : position ∈ positions)
-    (inside : position.val < votes.size) :
-    (setPtcVotes votes positions value)[position.val]? = some (some value) := by
-  induction positions generalizing votes with
+/-- A vote that is set succeeds only at a seat, and then writes the value there. -/
+theorem setPtcVote_ok {votes after : Array (Option Bool)} {position : Nat} {value : Bool}
+    (set : setPtcVote votes position value = .ok after) :
+    ∃ inside : position < votes.size, after = votes.set position (some value) inside := by
+  unfold setPtcVote at set
+  split at set
+  · rename_i inside
+    simp only [pure, Except.pure, Except.ok.injEq] at set
+    exact ⟨inside, set.symm⟩
+  · simp [throw, throwThe, MonadExceptOf.throw] at set
+
+/-- Setting the votes at some positions keeps the sizes and sets each position of the committee.
+
+Every other position keeps its vote, in both arrays. -/
+theorem setPtcVotes_spec {n : Nat} {timeliness availability timely available : Array (Option Bool)}
+    {positions : List (Fin n)} {present value : Bool}
+    (set : setPtcVotes timeliness availability positions present value =
+      .ok (timely, available)) :
+    timely.size = timeliness.size ∧ available.size = availability.size ∧
+      (∀ position : Fin n, position ∉ positions →
+        timely[position.val]? = timeliness[position.val]? ∧
+          available[position.val]? = availability[position.val]?) ∧
+      ∀ position ∈ positions, timely[position.val]? = some (some present) ∧
+        available[position.val]? = some (some value) := by
+  unfold setPtcVotes at set
+  induction positions generalizing timeliness availability with
+  | nil =>
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at set
+    obtain ⟨rfl, rfl⟩ := set
+    simp
+  | cons first rest ih =>
+    rw [List.foldlM_cons] at set
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at set
+    obtain ⟨_, ⟨t1, tOk, a1, aOk, rfl⟩, restOk⟩ := set
+    obtain ⟨tInside, rfl⟩ := setPtcVote_ok tOk
+    obtain ⟨aInside, rfl⟩ := setPtcVote_ok aOk
+    obtain ⟨tSize, aSize, same, put⟩ := ih restOk
+    refine ⟨by rw [tSize, Array.size_set], by rw [aSize, Array.size_set], ?_, ?_⟩
+    · intro position notMem
+      have other : first.val ≠ position.val := fun h => notMem (by simp [Fin.ext h])
+      obtain ⟨t, a⟩ := same position (fun h => notMem (List.mem_cons_of_mem _ h))
+      exact ⟨by rw [t]; simp [other], by rw [a]; simp [other]⟩
+    · intro position mem
+      by_cases later : position ∈ rest
+      · exact put position later
+      · obtain rfl : position = first := by simpa [later] using mem
+        obtain ⟨t, a⟩ := same position later
+        exact ⟨by rw [t]; simp [tInside], by rw [a]; simp [aInside]⟩
+
+/-- Setting the votes at positions that each hold a seat in both arrays succeeds. -/
+theorem setPtcVotes_ok_of_inside {n : Nat} {timeliness availability : Array (Option Bool)}
+    {positions : List (Fin n)} (present value : Bool)
+    (inside : ∀ position ∈ positions,
+      position.val < timeliness.size ∧ position.val < availability.size) :
+    ∃ timely available,
+      setPtcVotes timeliness availability positions present value = .ok (timely, available) := by
+  unfold setPtcVotes
+  induction positions generalizing timeliness availability with
+  | nil => exact ⟨_, _, rfl⟩
+  | cons first rest ih =>
+    obtain ⟨tSeat, aSeat⟩ := inside first (List.mem_cons_self ..)
+    rw [List.foldlM_cons]
+    simp only [setPtcVote_of_inside present tSeat, setPtcVote_of_inside value aSeat, bind,
+      Except.bind, pure, Except.pure]
+    exact ih fun position mem => by
+      simpa only [Array.size_set] using inside position (List.mem_cons_of_mem _ mem)
+
+/-- A position that an array holds no seat at makes setting the votes fail. -/
+theorem setPtcVotes_error_of_outside {n : Nat} {timeliness availability : Array (Option Bool)}
+    {positions : List (Fin n)} {present value : Bool} {position : Fin n}
+    (mem : position ∈ positions)
+    (outside : timeliness.size ≤ position.val ∨ availability.size ≤ position.val) :
+    ∃ error,
+      setPtcVotes timeliness availability positions present value = .error error := by
+  unfold setPtcVotes
+  induction positions generalizing timeliness availability with
   | nil => cases mem
   | cons first rest ih =>
-    by_cases later : position ∈ rest
-    · exact ih later (by rw [Array.size_setIfInBounds]; exact inside)
-    · obtain rfl : position = first := by simpa [later] using mem
-      -- No later position writes this one again.
-      have step : setPtcVotes votes (position :: rest) value =
-          setPtcVotes (votes.setIfInBounds position.val (some value)) rest value := rfl
-      rw [step, setPtcVotes_get_of_not_mem later]
-      simp [inside]
+    rw [List.foldlM_cons]
+    by_cases tSeat : first.val < timeliness.size
+    · by_cases aSeat : first.val < availability.size
+      · have later : position ∈ rest := by
+          rcases List.mem_cons.mp mem with same | later
+          · subst same; omega
+          · exact later
+        simp only [setPtcVote_of_inside present tSeat, setPtcVote_of_inside value aSeat, bind,
+          Except.bind, pure, Except.pure]
+        exact ih later (by simpa only [Array.size_set] using outside)
+      · obtain ⟨error, failed⟩ := setPtcVote_of_outside value (Nat.not_lt.mp aSeat)
+        exact ⟨error, by
+          simp only [setPtcVote_of_inside present tSeat, failed, bind, Except.bind]⟩
+    · obtain ⟨error, failed⟩ := setPtcVote_of_outside present (Nat.not_lt.mp tSeat)
+      exact ⟨error, by simp only [failed, bind, Except.bind]⟩
+
+/-- Positions 0 and 2, with room for two timeliness seats and none for availability, fail at 0.
+
+The first position is written in both arrays before the second.
+
+So the error is the availability write at position 0, not the timeliness write at position 2. -/
+theorem setPtcVotes_error_order :
+    setPtcVotes #[none, none] #[] [(⟨0, by decide⟩ : Fin 3), ⟨2, by decide⟩] true true =
+      .error (.ptcPositionOutOfRange 0 0) := rfl
 
 /-- The positions of a validator in a committee are the positions that hold it. -/
 theorem mem_ptcPositions {committee : PayloadTimelinessCommittee preset fork}
@@ -197,44 +277,6 @@ theorem updateCheckpoints_checkpointsAdvance (justified finalized : Checkpoint) 
   -- Each checkpoint advances by its own comparison.
   refine ⟨?_, ?_⟩ <;> dsimp only [CheckpointAdvances] <;> split <;> simp_all
 
-/-- PQ `update_checkpoints` is `updateCheckpoints` with the checkpoint states possibly replaced.
-
-From PQ it may store the state of the new justified checkpoint (spec 11946ee99). -/
-theorem updateCheckpointsPq_eq {checks : SignatureChecks} {justified finalized : Checkpoint}
-    {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    ∃ states, after = { store.updateCheckpoints justified finalized with
-      checkpointStates := states } := by
-  unfold updateCheckpointsPq at ok
-  split at ok
-  · unfold storeTargetCheckpointState at ok
-    dsimp only at ok
-    split at ok
-    · cases ok
-      exact ⟨_, rfl⟩
-    · obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-      cases ok
-      exact ⟨_, rfl⟩
-  · cases ok
-    exact ⟨_, rfl⟩
-
-/-- PQ `update_checkpoints` moves the checkpoints as `updateCheckpoints` does. -/
-theorem updateCheckpointsPq_checkpointsAdvance {checks : SignatureChecks}
-    {justified finalized : Checkpoint} {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    store.CheckpointsAdvance after := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  exact updateCheckpoints_checkpointsAdvance _ _
-
-/-- PQ `update_checkpoints` keeps the clock, the blocks and their states. -/
-theorem updateCheckpointsPq_frame {checks : SignatureChecks} {justified finalized : Checkpoint}
-    {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    after.blocks = store.blocks ∧ after.blockStates = store.blockStates ∧
-      after.timeMs = store.timeMs ∧ after.genesisTimeMs = store.genesisTimeMs := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  simp [updateCheckpoints_eq]
-
 /-- Two stores with the same checkpoints advance from one to the other. -/
 theorem CheckpointsAdvance.of_eq {a b : Store preset fork}
     (justified : b.justifiedCheckpoint = a.justifiedCheckpoint)
@@ -327,25 +369,6 @@ def SameCheckpoints (store after : Store preset fork) : Prop :=
 theorem SameCheckpoints.refl (store : Store preset fork) : SameCheckpoints store store :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-/-- PQ `update_checkpoints` writes the checkpoints of `updateCheckpoints`. -/
-theorem updateCheckpointsPq_sameCheckpoints {checks : SignatureChecks}
-    {justified finalized : Checkpoint} {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    SameCheckpoints (store.updateCheckpoints justified finalized) after := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  exact ⟨rfl, rfl, rfl, rfl⟩
-
-/-- PQ `update_checkpoints` keeps the equivocators, the boost and the unrealized justifications.
--/
-theorem updateCheckpointsPq_kept {checks : SignatureChecks} {justified finalized : Checkpoint}
-    {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    after.equivocatingIndices = store.equivocatingIndices ∧
-      after.proposerBoostRoot = store.proposerBoostRoot ∧
-      after.unrealizedJustifications = store.unrealizedJustifications := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  simp [updateCheckpoints_eq]
-
 /-- Two stores with the same checkpoints have the same justified checkpoint. -/
 theorem SameCheckpoints.justified {after : Store preset fork}
     (same : SameCheckpoints store after) :
@@ -394,8 +417,8 @@ theorem computePulledUpTip_frame {root : Root} {checks : SignatureChecks}
       processJustificationAndFinalization state = .ok counted :=
     ⟨blockState_ok_iff.mp found, mapError_ok_iff.mp countedOk⟩
   split at pulled
-  · -- From PQ the realized update may also store the state of the new justified checkpoint.
-    obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq pulled
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
     refine ⟨(CheckpointsAdvance.of_eq (by simp) (by simp)).trans
         (updateCheckpoints_checkpointsAdvance _ _), by simp [updateCheckpoints_eq],
       by simp [updateCheckpoints_eq], ⟨by simp [updateCheckpoints_eq],
@@ -429,7 +452,8 @@ theorem onTickPerSlot_frame {timeMs : UInt64} {checks : SignatureChecks}
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
       split at ticked
-      · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ticked
+      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
+        subst ticked
         refine ⟨by simp [updateCheckpoints_eq], by simp [updateCheckpoints_eq], ?_,
           by simp [updateCheckpoints_eq], by simp [updateCheckpoints_eq], _, .inr rfl, ?_⟩
         · exact (CheckpointsAdvance.of_eq (by rfl) (by rfl)).trans
@@ -526,27 +550,6 @@ theorem blockStateAtEpoch_ne_tickNotAdvancing {checks : SignatureChecks} {root :
       · simp at stalled
   · simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at stalled
 
-/-- PQ `update_checkpoints` fails only where a checkpoint state fails, never as a stalled clock. -/
-theorem updateCheckpointsPq_ne_tickNotAdvancing {checks : SignatureChecks}
-    {justified finalized : Checkpoint} {slot : Slot} :
-    store.updateCheckpointsPq config checks justified finalized ≠
-      .error (.tickNotAdvancing slot) := by
-  intro stalled
-  unfold updateCheckpointsPq storeTargetCheckpointState computeCheckpointState at stalled
-  split at stalled
-  · dsimp only at stalled
-    split at stalled
-    · simp [pure, Except.pure] at stalled
-    · cases b : blockStateAtEpoch config (store.updateCheckpoints justified finalized) checks
-          justified.root justified.epoch with
-      | error e =>
-        rw [b] at stalled
-        simp only [bind, Except.bind, Except.error.injEq] at stalled
-        subst stalled
-        exact blockStateAtEpoch_ne_tickNotAdvancing b
-      | ok v => simp [b, bind, Except.bind, pure, Except.pure] at stalled
-  · simp [pure, Except.pure] at stalled
-
 /-- A tick within a slot fails only on an arithmetic error, never as a stalled clock. -/
 theorem onTickPerSlot_ne_tickNotAdvancing {timeMs : UInt64} {checks : SignatureChecks}
     {slot : Slot} :
@@ -564,7 +567,7 @@ theorem onTickPerSlot_ne_tickNotAdvancing {timeMs : UInt64} {checks : SignatureC
       | ok since =>
         simp only [a, b, c, Except.mapError, bind, Except.bind] at stalled
         split at stalled <;> (try split at stalled) <;>
-          simp_all [pure, Except.pure, updateCheckpointsPq_ne_tickNotAdvancing]
+          simp_all [pure, Except.pure]
 
 /-- A slot that the clock reads implies a slot duration above zero. -/
 theorem slotDuration_pos {slot : Slot} (current : store.getCurrentSlot config = .ok slot) :
@@ -744,14 +747,14 @@ theorem nodup_addEquivocators {slashing : AttesterSlashing preset fork}
 
 /-- An attester slashing passes exactly when its votes are slashable together and both are valid.
 
-Each attestation is checked in the state of the justified block.
+Each attestation is checked in the state of the justified checkpoint.
 
 The store then adds the validators in both attestations to the equivocators. -/
 theorem onAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
     {slashing : AttesterSlashing preset fork} {after : Store preset fork} :
     store.onAttesterSlashing config checks slashing = .ok after ↔
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
-      (∃ state, store.blockState store.justifiedCheckpoint.root = .ok state ∧
+      (∃ state, store.getCheckpointState config store.justifiedCheckpoint = .ok state ∧
         isValidIndexedAttestation config checks state slashing.attestation1 = .ok true ∧
         isValidIndexedAttestation config checks state slashing.attestation2 = .ok true) ∧
       after = store.addEquivocators slashing := by
@@ -759,7 +762,7 @@ theorem onAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
   cases slashable : isSlashableAttestationData slashing.attestation1.data
     slashing.attestation2.data <;>
     simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
-  cases found : store.blockState store.justifiedCheckpoint.root with
+  cases found : store.getCheckpointState config store.justifiedCheckpoint with
   | error _ => simp
   | ok state =>
     simp only [Except.ok.injEq, exists_eq_left']
@@ -866,7 +869,7 @@ theorem recordPtcVotes_onlyPtcVotes {gloas : .glamsterdam ≤ fork}
     OnlyPtcVotes store after := by
   unfold recordPtcVotes at recorded
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at recorded
-  obtain ⟨_, _, _, _, rfl⟩ := recorded
+  obtain ⟨_, _, _, _, ⟨_, _⟩, _, rfl⟩ := recorded
   exact ⟨_, _, rfl⟩
 
 /-- A vote of the payload committee changes only the vote maps. -/
@@ -1442,20 +1445,22 @@ theorem addBlock_ok {checks : SignatureChecks} {sources : BlockSources preset fo
         after.blockStates[blockRoot]? = some state := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
     added⟩ := added
   obtain ⟨le0, b0, bs0⟩ := (recordBlockPtcVotes_onlyPtcVotes vote).frame
   obtain ⟨le1, b1, bs1, -⟩ := recordBlockTimeliness_frame record
   obtain ⟨le2, b2, bs2, -⟩ := updateProposerBoostRoot_frame boost
   obtain ⟨le3, b3, bs3, -⟩ := computePulledUpTip_frame added
-  obtain ⟨bm, bsm, -, -⟩ := updateCheckpointsPq_frame move
+  have adv : boosted.CheckpointsAdvance
+      (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+        state.finalizedCheckpoint) := updateCheckpoints_checkpointsAdvance _ _
   refine ⟨((CheckpointsAdvance.of_eq rfl rfl).trans (le0.trans (le1.trans le2))).trans
-    ((updateCheckpointsPq_checkpointsAdvance move).trans le3), ?_, ?_⟩
-  · rw [b3, bm, b2, b1, b0]
+    (adv.trans le3), ?_, ?_⟩
+  · rw [b3, updateCheckpoints_blocks, b2, b1, b0]
     simp
   · obtain ⟨pre, found, -, -, transition⟩ := validateOnBlock_ok valid
     refine ⟨pre, state, found, transition, ?_⟩
-    rw [bs3, bsm, bs2, bs1, bs0]
+    rw [bs3, updateCheckpoints_blockStates, bs2, bs1, bs0]
     simp
 
 /-- A block that the store holds already leaves the store as it was. -/
@@ -1500,16 +1505,15 @@ theorem onBlock_insert {checks : SignatureChecks} {sources : BlockSources preset
     Bool.false_eq_true] at added
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
     added⟩ := added
   obtain ⟨-, b0, bs0⟩ := (recordBlockPtcVotes_onlyPtcVotes vote).frame
   obtain ⟨-, b1, bs1, -⟩ := recordBlockTimeliness_frame record
   obtain ⟨-, b2, bs2, -⟩ := updateProposerBoostRoot_frame boost
   obtain ⟨-, b3, bs3, -⟩ := computePulledUpTip_frame added
   obtain ⟨pre, found, -, -, transition⟩ := validateOnBlock_ok valid
-  obtain ⟨bm, bsm, -, -⟩ := updateCheckpointsPq_frame move
-  refine ⟨by rw [b3, bm, b2, b1, b0], pre, state, found, transition, ?_⟩
-  rw [bs3, bsm, bs2, bs1, bs0]
+  refine ⟨by rw [b3, updateCheckpoints_blocks, b2, b1, b0], pre, state, found, transition, ?_⟩
+  rw [bs3, updateCheckpoints_blockStates, bs2, bs1, bs0]
 
 /-- A new block that the handler accepts passed the check of its parent's payload.
 
@@ -1580,16 +1584,15 @@ theorem onBlock_sameClock {checks : SignatureChecks} {sources : BlockSources pre
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
     added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     have first := (recordBlockTimeliness_frame record).2.2.2.1
     have second := (updateProposerBoostRoot_frame boost).2.2.2.1
     have third := (computePulledUpTip_frame added).2.2.2.1
-    obtain ⟨-, -, tm, gm⟩ := updateCheckpointsPq_frame move
     refine ⟨?_, ?_⟩
-    · rw [third.1, tm, second.1, first.1]
-    · rw [third.2, gm, second.2, first.2]
+    · rw [third.1, updateCheckpoints_timeMs, second.1, first.1]
+    · rw [third.2, updateCheckpoints_genesisTimeMs, second.2, first.2]
 
 /-- One more vote keeps each latest vote, or replaces it with a vote of a later rank. -/
 theorem recordVote_rank {equivocating : List ValidatorIndex} {message : LatestMessage fork}
@@ -1946,20 +1949,14 @@ theorem onPayloadAttestationMessage_from_block {checks checks' : SignatureChecks
 
 The validator holds at least one position in the committee of that slot.
 
-The store must hold a seat for each member of the committee in both votes of that block.
+At each of its positions, the store then holds both values of the vote for that block.
 
-At each of its positions, the store then holds both values of the vote for that block. -/
+The theorem needs no premise on the size of the votes, since a vote with no seat fails. -/
 theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
     {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork} {isFromBlock : Bool}
     {state : BeaconState preset fork} {after : Store preset fork}
     (found : store.blockStates[message.data.beaconBlockRoot]? = some state)
     (same : message.data.slot = state.slot)
-    (timelySized : ∀ votes,
-      (store.payloadTimelinessVote gloas)[message.data.beaconBlockRoot]? = some votes →
-        (ptcSize preset fork).toNat ≤ votes.size)
-    (availableSized : ∀ votes,
-      (store.payloadDataAvailabilityVote gloas)[message.data.beaconBlockRoot]? = some votes →
-        (ptcSize preset fork).toNat ≤ votes.size)
     (accepted : store.onPayloadAttestationMessage config checks gloas message isFromBlock =
       .ok after) :
     ∃ ptc timeliness availability, getPtc config state gloas message.data.slot = .ok ptc ∧
@@ -1995,19 +1992,10 @@ theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
       exact accepted
   unfold recordPtcVotes at accepted
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at accepted
-  obtain ⟨timeliness, timelyOk, availability, availableOk, rfl⟩ := accepted
-  have timelyLe := timelySized timeliness (by
-    unfold ptcVotes at timelyOk
-    split at timelyOk <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw])
-  have availableLe := availableSized availability (by
-    unfold ptcVotes at availableOk
-    split at availableOk <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw])
-  refine ⟨ptc, setPtcVotes timeliness (ptcPositions ptc message.validatorIndex)
-    message.data.payloadPresent, setPtcVotes availability
-    (ptcPositions ptc message.validatorIndex) message.data.blobDataAvailable,
-    same ▸ ptcOk, nonempty, by simp, by simp, fun position mem =>
-    ⟨setPtcVotes_get_of_mem mem (Nat.lt_of_lt_of_le position.isLt timelyLe),
-      setPtcVotes_get_of_mem mem (Nat.lt_of_lt_of_le position.isLt availableLe)⟩⟩
+  obtain ⟨timeliness, timelyOk, availability, availableOk, ⟨newTimeliness, newAvailability⟩,
+    recorded, rfl⟩ := accepted
+  refine ⟨ptc, newTimeliness, newAvailability, same ▸ ptcOk, nonempty, by simp, by simp,
+    fun position mem => (setPtcVotes_spec recorded).2.2.2 position mem⟩
 
 /-- Before PQ, the votes of the payload committee in a block change nothing at slot 0. -/
 theorem notifyPtcMessages_of_zero {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}

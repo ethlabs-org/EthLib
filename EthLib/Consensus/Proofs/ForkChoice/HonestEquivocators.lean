@@ -52,7 +52,9 @@ private theorem computePulledUpTip_equivocatingIndices {checks : SignatureChecks
   simp only [bind_ok_iff] at pulled
   obtain ⟨state, -, pulledState, -, block, -, epoch, -, pulled⟩ := pulled
   split at pulled
-  · rw [(updateCheckpointsPq_kept pulled).1, updateUnrealizedCheckpoints_equivocatingIndices]
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
+    rw [updateCheckpoints_equivocatingIndices, updateUnrealizedCheckpoints_equivocatingIndices]
   · simp only [pure, Except.pure, Except.ok.injEq] at pulled
     subst pulled
     rw [updateUnrealizedCheckpoints_equivocatingIndices]
@@ -67,7 +69,9 @@ private theorem onTickPerSlot_equivocatingIndices {checks : SignatureChecks} {ti
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
       split at ticked
-      · exact (updateCheckpointsPq_kept ticked).1
+      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
+        subst ticked
+        exact updateCheckpoints_equivocatingIndices _ _
       · simp only [pure, Except.pure, Except.ok.injEq] at ticked
         subst ticked
         rfl
@@ -159,10 +163,10 @@ theorem onBlock_equivocatingIndices {signed : SignedBeaconBlock preset fork}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
       added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
-    rw [computePulledUpTip_equivocatingIndices added, (updateCheckpointsPq_kept move).1,
+    rw [computePulledUpTip_equivocatingIndices added, updateCheckpoints_equivocatingIndices,
       updateProposerBoostRoot_equivocatingIndices boost,
       recordBlockTimeliness_equivocatingIndices record]
 

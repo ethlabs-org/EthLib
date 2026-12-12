@@ -6,8 +6,10 @@ import EthLib.Cryptography.Hash.Sha256
 import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
 import EthLib.Consensus.ForkChoice.Handlers
-import EthLib.Consensus.HonestProposer
+import EthLib.Consensus.Gossip.Block
+import EthLib.Consensus.Gossip.Operations
 import EthLib.Consensus.Gossip.ProposerPreferences
+import EthLib.Consensus.HonestProposer
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -442,6 +444,70 @@ def pqBlockAttestations (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
+/-- The PQ slashing-limit block cases, including the specific over-budget rejection. -/
+def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let base := root / "tests/consensus/pq/minimal/pq/sanity/blocks/pyspec_tests"
+  for case in ← caseDirs base do
+    let some pre ← snappyFile (case / "pre.ssz_snappy")
+      | throw (IO.userError "slashing block case has no pre-state")
+    let some state := pqState pre
+      | throw (IO.userError "slashing block pre-state does not decode")
+    let some bytes ← snappyFile (case / "blocks_0.ssz_snappy")
+      | throw (IO.userError "slashing block case has no block")
+    let some block := (Serialization.Ssz.SszType.deserialize
+        (Consensus.SignedBeaconBlock Consensus.Preset.minimal .pq) bytes).toOption
+      | throw (IO.userError "slashing block does not decode")
+    let expected ← snappyFile (case / "post.ssz_snappy")
+    -- These cases set bls_setting to 2: the reference transition accepts every signature.
+    let result := Consensus.stateTransition pqTestConfig .acceptAll (.constant true) state block
+    let agrees := match result, expected with
+      | .ok after, some post =>
+        (Serialization.Ssz.SszType.serialize after).toOption == some post
+      | .error (.tooManyOperations count limit), none =>
+        let expectedCount := if case.fileName == some
+          "invalid_attester_slashing_signatures_one_over_limit" then 65 else 66
+        count == expectedCount && limit == 64
+      | _, _ => false
+    tally := tally.add case.toString agrees
+    let .ok stateRoot := Serialization.Ssz.SszType.hashTreeRoot state
+      | throw (IO.userError "slashing block pre-state has no root")
+    let .ok anchor := Consensus.BeaconBlock.genesis Consensus.Preset.minimal .pq stateRoot
+      | throw (IO.userError "slashing block anchor cannot be built")
+    let .ok store := Consensus.getForkchoiceStore pqTestConfig state anchor
+      | throw (IO.userError "slashing block store cannot be built")
+    let .ok time := Consensus.computeTimeAtSlotMs pqTestConfig store.genesisTimeMs
+        block.message.slot
+      | throw (IO.userError "slashing block time overflows")
+    -- Only the budget reason is compared: later checks may reject the at-limit block.
+    let gossip := Consensus.validateGloasBeaconBlock pqTestConfig .acceptAll {} store
+      (by decide) block time
+    let rejected := match gossip with
+      | .ok (.reject reason) => reason == "too many signatures"
+      | _ => false
+    tally := tally.add s!"{case}/gossip" (rejected == expected.isNone)
+    if expected.isSome then
+      let some template := block.message.body.attesterSlashings.data[0]?
+        | throw (IO.userError "slashing block has no slashings")
+      -- These inputs isolate that reason, without claiming acceptance of the remaining checks.
+      for (left, right, over) in [(32, 32, false), (33, 32, true), (1, 64, true)] do
+        let indices1 := (List.range left).toArray.map UInt64.ofNat
+        let indices2 := (List.range right).toArray.map UInt64.ofNat
+        if h1 : indices1.size ≤ Consensus.maxAttesters .minimal .pq then
+          if h2 : indices2.size ≤ Consensus.maxAttesters .minimal .pq then
+            let slashing := { template with
+              attestation1 := { template.attestation1 with attestingIndices := ⟨indices1, h1⟩ }
+              attestation2 := { template.attestation2 with attestingIndices := ⟨indices2, h2⟩ } }
+            let result := Consensus.validateAttesterSlashing pqTestConfig .acceptAll {}
+              store slashing
+            let rejected := match result with
+              | .ok (.reject reason) => reason == "too many attester slashing signatures"
+              | _ => false
+            tally := tally.add s!"slashing-topic/{left}+{right}" (rejected == over)
+          else throw (IO.userError "second index list exceeds the SSZ limit")
+        else throw (IO.userError "first index list exceeds the SSZ limit")
+  return tally
+
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
 The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
@@ -522,4 +588,5 @@ public def main (args : List String) : IO UInt32 := do
   let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
   let k ← KnownAnswers.report "pq-merge" (KnownAnswers.pqMerge root)
   let l ← KnownAnswers.report "pq-block-attestations" (KnownAnswers.pqBlockAttestations root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l then 0 else 1
+  let m ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l && m then 0 else 1

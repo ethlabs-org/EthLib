@@ -68,15 +68,14 @@ def bytesToUint16 (low high : UInt8) : UInt16 :=
 
 Before Electra it is the same for every validator.
 
-From PQ it is `get_max_effective_balance` at spec [30c8fc45e].
+From PQ it is `get_max_effective_balance` at spec 30c8fc45e.
 
 Bytes 1 and 2 of compounding credentials then hold it in ETH, little-endian.
 
 Only values in `[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]` count.
 
 Any other value reads as `MAX_EFFECTIVE_BALANCE_ELECTRA`, so a stored value can only raise the cap.
-
-[30c8fc45e]: https://github.com/ethlabs-org/consensus-specs/blob/30c8fc45edc4c9e07ed3471fb9f2935dfa9fb8e8/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance -/
+-/
 def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) :
     Gwei :=
   if .pq ≤ fork && hasCompoundingWithdrawalCredential validator then
@@ -93,7 +92,7 @@ def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validato
   else if .pectra ≤ fork then getMaxEffectiveBalance preset validator
   else preset.MAX_EFFECTIVE_BALANCE
 
-/-- PQ `set_max_effective_balance`, at spec [b002504af] (commit 8a8cf639f).
+/-- PQ `set_max_effective_balance`, at spec b002504af (commit 8a8cf639f).
 
 It stores a maximum effective balance in bytes 1 and 2 of the credentials, in ETH, little-endian.
 
@@ -101,9 +100,7 @@ It is not the spec function on a generic preset: it truncates the count to 16 bi
 spec fails. Its callers check the count first (`switchToCompoundingValidator`,
 `mergeConsolidationRegistrations`), and the proofs read it in this form.
 
-The spec calls it only with `MAX_EFFECTIVE_BALANCE_PQ`, whose count of ETH fits 16 bits.
-
-[b002504af]: https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#new-set_max_effective_balance -/
+The spec calls it only with `MAX_EFFECTIVE_BALANCE_PQ`, whose count of ETH fits 16 bits. -/
 def setMaxEffectiveBalance (preset : Preset) (validator : Validator) (maxEffectiveBalance : Gwei) :
     Validator :=
   let increments := (maxEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toUInt16

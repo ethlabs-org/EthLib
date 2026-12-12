@@ -74,14 +74,16 @@ def isEligibleValidator (fork : Base.Fork) (previousEpoch : Epoch) (validator : 
 An eligible validator at a position of `2^64` or more has no validator index, an overflow. -/
 def getEligibleValidatorIndices (state : BeaconState preset fork) :
     Except TransitionError (List ValidatorIndex) :=
-  -- From PQ, the attesting set of the previous epoch, and the slashed validators not yet
-  -- withdrawable, as PQ `get_eligible_validator_indices` at spec 488ade24c reads them.
+  -- From PQ, the previous epoch's attesting set and the slashed validators not yet withdrawable.
+  --
+  -- That is the PQ rule of the eligible validators at spec 488ade24c.
   if .pq ≤ fork then do
     let previous := getPreviousEpoch state
     let attesting := markIndices state.validators.data.size
       (← liftAccessor (getActiveValidatorIndicesChecked state previous))
-    state.validators.data.toList.zipIdx.filterMapM fun (validator, position) => do
-      let eligible ← if attesting.getD position false then pure true
+    (state.validators.data.zip attesting).toList.zipIdx.filterMapM
+        fun ((validator, marked), position) => do
+      let eligible ← if marked then pure true
         else if validator.slashed then do
           pure ((← liftAccessor (liftArith (addChecked previous 1))) < validator.withdrawableEpoch)
         else pure false
@@ -398,14 +400,17 @@ def applyAllDeltas (state : BeaconState preset fork) (deltas : Array Gwei × Arr
   -- Each validator of the registry, by increasing index.
   (List.range state.validators.data.size).foldlM (applyDeltas deltas.1 deltas.2) state
 
-/-- PQ `scale_orbit_deltas`, at spec [0272625d3] (WIP mirror of pq-fast/gloas-min-ring
-0272625d3): the deltas with those of the previous epoch's orbit scaled by its candidates over its
-size.
+/-- PQ `scale_orbit_deltas`, at spec 0272625d3.
 
-Each orbit validator's reward and penalty become `delta * orbit_candidate_count // len(orbit)`.
+It is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
+
+It gives the deltas with those of the previous epoch's orbit scaled by its candidates over its size.
+
+Each orbit validator's reward and penalty become `floor(delta * C / K)`.
+
+Here `C` is the count of candidates of the orbit, and `K` is its size.
+
 An index past the end of the deltas, or a 64-bit overflow, is an error.
-
-[0272625d3]: https://github.com/ethlabs-org/consensus-specs/blob/0272625d3/specs/_features/pq/beacon-chain.md#new-scale_orbit_deltas
 -/
 def scaleOrbitDeltas (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (deltas : Array Gwei × Array Gwei) : Except TransitionError (Array Gwei × Array Gwei) := do

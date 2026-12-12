@@ -153,7 +153,7 @@ theorem validateBeaconBlock_eq (gloas : ¬ .glamsterdam ≤ fork)
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -203,7 +203,7 @@ theorem validateBeaconBlock_ignored (gloas : ¬ .glamsterdam ≤ fork)
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -234,7 +234,7 @@ theorem validateBeaconBlock_eq_accept (gloas : ¬ .glamsterdam ≤ fork)
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -294,7 +294,7 @@ theorem validateGloasBeaconBlock_eq
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -311,9 +311,8 @@ theorem validateGloasBeaconBlock_eq
         (ignoreUnless (!future) "block is from a future slot").andThen fun _ =>
         (ignoreUnless (decide (finalizedSlot < signed.message.slot))
           "block is not from a slot greater than the latest finalized slot").andThen fun _ =>
-        (rejectUnless (decide (fork < .pq ∨ getAttestationSignatureCount signed.message.body ≤
-            preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat))
-          "too many attestation signatures").andThen fun _ =>
+        (rejectUnless (decide (fork < .pq ∨ hasValidSignatureCounts signed.message.body = true))
+          "too many signatures").andThen fun _ =>
         (rejectUnless valid "invalid proposer signature").andThen fun _ =>
         (ignoreUnless (!(Store.parentPayloadStatus signed.message parent == .full) ||
             store.isPayloadVerified gloas signed.message.parentRoot)
@@ -344,7 +343,7 @@ theorem validateGloasBeaconBlock_eq_accept
     (start : computeStartSlotAtEpoch preset store.finalizedCheckpoint.epoch = .ok finalizedSlot)
     (known : store.blocks[signed.message.parentRoot]? = some parent)
     (parentKnown : store.blockStates[signed.message.parentRoot]? = some parentState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[signed.message.proposerIndex.toNat]? = some proposer)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER
       signed.message.slot signed.message proposer.pubkey signed.message.proposerIndex
@@ -357,8 +356,7 @@ theorem validateGloasBeaconBlock_eq_accept
     validateGloasBeaconBlock config checks seen store gloas signed currentTimeMs = .ok accept ↔
       (signed.message.slot, signed.message.proposerIndex) ∉ seen.proposerSlots ∧
         future = false ∧ finalizedSlot < signed.message.slot ∧
-        (.pq ≤ fork → getAttestationSignatureCount signed.message.body ≤
-          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) ∧
+        (.pq ≤ fork → hasValidSignatureCounts signed.message.body = true) ∧
         valid = true ∧
         (Store.parentPayloadStatus signed.message parent = .full →
           store.isPayloadVerified gloas signed.message.parentRoot = true) ∧
@@ -372,11 +370,9 @@ theorem validateGloasBeaconBlock_eq_accept
           bid.parentBlockHash = advanced.latestBlockHash gloas) := by
   rw [validateGloasBeaconBlock_eq clock start known parentKnown head found signature checkpoint
     slots proposerOf bidOf]
-  -- The signature check passes before PQ, and from PQ when the count is within the cap.
-  have cap : (fork < .pq ∨ getAttestationSignatureCount signed.message.body ≤
-      preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) ↔ (.pq ≤ fork →
-        getAttestationSignatureCount signed.message.body ≤
-          preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :=
+  -- The signature check passes before PQ, and from PQ when both counts meet their limits.
+  have cap : (fork < .pq ∨ hasValidSignatureCounts signed.message.body = true) ↔
+      (.pq ≤ fork → hasValidSignatureCounts signed.message.body = true) :=
     ⟨fun passed pq => passed.resolve_left (Nat.not_lt_of_le pq),
       fun within => (Nat.lt_or_ge fork.ctorIdx Fork.pq.ctorIdx).imp_right within⟩
   simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept,

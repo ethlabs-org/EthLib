@@ -8,6 +8,23 @@ The fixture sources below record the commits used to generate the bytes.
 
 ## The cases
 
+`minimal/pq/sanity/blocks/pyspec_tests/` holds three slashing-limit cases generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`.
+The family `pq-slashing-blocks` runs their signed blocks through the full state transition, with signatures accepted as their `bls_setting: 2` requires.
+`attester_slashings_of_one_validator_at_count_limit` carries 32 slashings and 64 signatures and checks the exact post-state.
+`invalid_attester_slashing_signatures_over_limit` carries 32 slashings and 66 signatures, below the total limit of 128, and must fail with the 66-over-64 operations error.
+`invalid_attester_slashing_signatures_one_over_limit` carries 65 signatures and must fail with `tooManyOperations 65 64`.
+The block gossip checks require `too many signatures` for 65 and 66 signatures, and a different outcome or reason for 64.
+The tests come from `test/pq/sanity/test_blocks.py`, generated with the reference-test command below and those three case names.
+For the one-over case, apply only that test file's diff from `60cdd0746c5dbd74445d844ad7cb7a36bfa29e7e` to the generation pin before running it.
+Do not generate at the later commit: its signature-list representation changes block roots.
+
+The same family builds slashing-topic inputs in Lean with index-list lengths 32 + 32, 33 + 32 and 1 + 64.
+It calls `validateAttesterSlashing` and compares the reason `too many attester slashing signatures`: absent at 64, present at 65.
+These inputs follow the sum bound in `p2p-interface.md` at `55b1cd6c3` and the at-limit and one-over test in `test/pq/unittests/test_attester_slashing_gossip.py` at `60cdd0746`.
+The last input checks an uneven split of the same sum; neither list alone exceeds 64.
+Signatures retain the template bytes because these tests check only the budget reason, before structure and signature checks, and do not claim acceptance.
+The other cases retain their generation pins and bytes: this port changes no state layout or rule that they exercise.
+
 `general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
 The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
 

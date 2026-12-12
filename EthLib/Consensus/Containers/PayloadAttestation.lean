@@ -44,9 +44,7 @@ instance : SszType PayloadAttestationData :=
 
 /-- The vote of one member of the committee, with its signature.
 
-From PQ the signature is leanXMSS, as PQ `PayloadAttestationMessage` at spec [71f90794f] specifies.
-
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#payloadattestationmessage
+From PQ the signature is leanXMSS, as PQ `PayloadAttestationMessage` at spec 71f90794f specifies.
 -/
 structure PayloadAttestationMessage (fork : Fork) where
   /-- The member. -/
