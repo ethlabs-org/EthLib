@@ -241,7 +241,8 @@ private theorem onTickPerSlot_boost {checks : SignatureChecks}
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
       split at ticked
-      · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ticked
+      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
+        subst ticked
         simp [updateCheckpoints_boost]
       · simp only [pure, Except.pure, Except.ok.injEq] at ticked
         subst ticked
@@ -319,7 +320,8 @@ theorem computePulledUpTip_boost {checks : SignatureChecks}
   simp only [bind_ok_iff] at pulled
   obtain ⟨state, found, counted, countedOk, block, -, epoch, -, pulled⟩ := pulled
   split at pulled
-  · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq pulled
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
     simp [updateCheckpoints_boost, updateUnrealizedCheckpoints_boost]
   · simp only [pure, Except.pure, Except.ok.injEq] at pulled
     subst pulled
@@ -382,8 +384,8 @@ private theorem Reachable.boostHeld {anchorState : BeaconState preset fork}
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, -, head, -, recorded, recordedOk, timed, timedOk, boosted, boostedOk, moved,
-      movedOk, pulledOk⟩ := added
+    obtain ⟨state, -, head, -, recorded, recordedOk, timed, timedOk, boosted, boostedOk,
+      pulledOk⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes recordedOk
     have tBoost := recordBlockTimeliness_boost timedOk
     have tBlocks := (recordBlockTimeliness_frame timedOk).2.1
@@ -391,10 +393,7 @@ private theorem Reachable.boostHeld {anchorState : BeaconState preset fork}
     have bBlocks := (updateProposerBoostRoot_frame boostedOk).2.1
     have pBoost := computePulledUpTip_boost pulledOk
     have pBlocks := (computePulledUpTip_frame pulledOk).2.1
-    have mBoost : moved.proposerBoostRoot = boosted.proposerBoostRoot := by
-      obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq movedOk
-      exact updateCheckpoints_boost _ _
-    rw [pBoost, pBlocks, mBoost, (updateCheckpointsPq_frame movedOk).1, bBlocks, tBlocks]
+    rw [pBoost, pBlocks, updateCheckpoints_boost, updateCheckpoints_blocks, bBlocks, tBlocks]
     -- Every block held before stays held, and the new block's parent is held.
     have kept : ∀ {r : Root} {b : BeaconBlock preset fork}, s.blocks[r]? = some b →
         ∃ b', (s.blocks.insert blockRoot sg.message)[r]? = some b' := by
@@ -442,14 +441,14 @@ theorem getWeight_exists (before : fork < .glamsterdam)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- The proposer boost must fit the cap of `2 * 10^17` Gwei.
     (fits : config.ProposerScoreFits preset (2 * 10 ^ 17)) {state : BeaconState preset fork}
-    -- The store must hold the state of the justified checkpoint.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    -- The lazy read of the justified checkpoint holds its state.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- That state must have active stake at most `2 * 10^17` Gwei.
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17)
     {node : ForkChoiceNode} {block : BeaconBlock preset fork}
     (found : store.blocks[node.root]? = some block) :
-    ∃ weight, store.getWeight config store.justifiedTally node = .ok weight := by
+    ∃ weight, store.getWeight config (store.justifiedTally config) node = .ok weight := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   -- The votes for a held block can be read.
   --
@@ -504,8 +503,8 @@ theorem getHead_exists (before : fork < .glamsterdam) {anchorState : BeaconState
     (fits : config.ProposerScoreFits preset (2 * 10 ^ 17)) {nodes : List ForkChoiceNode}
     -- The viable nodes must be computed.
     (tree : store.getFilteredNodeTree config = .ok nodes) {state : BeaconState preset fork}
-    -- The store must hold the state of the justified checkpoint.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    -- The lazy read of the justified checkpoint holds its state.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- That state must have active stake at most `2 * 10^17` Gwei.
     (bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17) :
@@ -655,16 +654,25 @@ private theorem tiebreaker_exists_of_gloas {anchorState : BeaconState preset for
 /-! ## The weak-head test -/
 
 variable (store) in
-/-- Every set of validators active in a state or known to equivocate weighs at most a cap there.
+/-- Every set of validators that the weak-head test can add weighs at most a cap in a state.
 
-The store says which validators are known to equivocate.
+Each member is active in the state, or known to the store to equivocate.
 
 The weak-head test adds such weights: the votes for a block and the equivocators of its committees.
+
+From PQ the equivocator arm requires core membership: the validator is a voter of fork choice.
+
+PQ `is_head_weak` at f7dcb5cba (pq/fork-choice.md:401–409) adds only those equivocators.
+
+The predicate is a cap, not the exact list that the test counts.
+
+A known equivocator in the orbit but outside the core still satisfies the active arm.
 -/
 def HeadWeightAtMost (cap : ℕ) (state : BeaconState preset fork) : Prop :=
   ∀ T : Finset ValidatorIndex, (∀ v ∈ T,
       v ∈ (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ∨
-        v ∈ store.equivocatingIndices) →
+        (v ∈ store.equivocatingIndices ∧
+          ∀ pq : .pq ≤ fork, ∃ voters, getForkChoiceIndices state pq = .ok voters ∧ v ∈ voters)) →
     stake (fun v => balanceAt state v.toNat) T ≤ cap
 
 variable (store) in
@@ -689,6 +697,40 @@ theorem headWeightAtMost_of_effectiveBalanceSum_le {cap : ℕ} {state : BeaconSt
   refine Finset.sum_le_sum_of_ne_zero fun n _ nonzero => Finset.mem_range.mpr ?_
   refine Nat.lt_of_not_le fun outside => nonzero ?_
   simp [balanceAt, Array.getElem?_eq_none outside]
+
+/-- From PQ each voter of fork choice is active in the current epoch.
+
+The voters are the current core (`b9cc5af44`), a part of the current attesting set. -/
+private theorem mem_active_of_getForkChoiceIndices {state : BeaconState preset fork}
+    {pq : .pq ≤ fork} {voters : List ValidatorIndex}
+    (read : getForkChoiceIndices state pq = .ok voters) {v : ValidatorIndex} (member : v ∈ voters) :
+    v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
+  cases setOk : getAttestingSet state pq (getCurrentEpoch state) with
+  | error e => simp [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind] at read
+  | ok current =>
+    have same : current.core.data.toList = voters := by
+      simpa [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind, pure, Except.pure]
+        using read
+    rw [← same] at member
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk, AttestingSet.members]
+    exact List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member))
+
+variable (store) in
+/-- From PQ a cap on the active stake of a state caps each weight of the weak-head test.
+
+Each equivocator that the test counts is a voter of fork choice, and so active. -/
+theorem headWeightAtMost_of_activeStake_le (pq : .pq ≤ fork) {cap : ℕ}
+    {state : BeaconState preset fork}
+    (bounded : stake (fun v => balanceAt state v.toNat)
+      (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ cap) :
+    store.HeadWeightAtMost cap state := by
+  intro T members
+  refine le_trans (stake_mono ?_) bounded
+  intro v member
+  rcases members v member with active | ⟨-, voter⟩
+  · exact active
+  · obtain ⟨voters, read, mem⟩ := voter pq
+    exact List.mem_toFinset.mpr (mem_active_of_getForkChoiceIndices read mem)
 
 /-- Effective balances that sum to at most a cap bound the unslashed members of the next set.
 
@@ -757,16 +799,8 @@ theorem proposerScore_of_active_bound {scoreConfig : Config} {cap : ℕ}
   apply computeProposerScore_exists_of_pq pq fits positive within coreOk
   refine le_trans (stake_mono ?_) bounded
   intro v member
-  cases setOk : getAttestingSet state pq (getCurrentEpoch state) with
-  | error e => simp [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind] at coreOk
-  | ok current =>
-    have same : current.core.data.toList = core := by
-      simpa [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind, pure, Except.pure]
-        using coreOk
-    rw [← same] at member
-    exact List.mem_toFinset.mpr (by
-      simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk, AttestingSet.members]
-      exact List.mem_mergeSort.mpr (List.mem_append.mpr (.inl (List.mem_toFinset.mp member))))
+  exact List.mem_toFinset.mpr
+    (mem_active_of_getForkChoiceIndices coreOk (List.mem_toFinset.mp member))
 
 /-- The weak-head test of a held block can be computed. -/
 private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
@@ -778,8 +812,8 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     (fit : config.CommitteeWindowsFit preset)
     -- The head reads must fit.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17)) {state : BeaconState preset fork}
-    -- The store must hold the state of its justified checkpoint.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    -- The lazy read of the justified checkpoint holds its state.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- That state and each held state must have their registry within the limit.
     (within : state.RegistryWithinLimit) (held : HeldRegistriesWithinLimit store)
     -- The anchor state's attesting sets are well formed, which each held state inherits.
@@ -796,7 +830,7 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     -- From PQ the supporters of each held node are active in its epoch.
     {balances : List (ValidatorIndex × Gwei)}
     (balancesOk : forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- Take an equivocator active in a held block's state, at its epoch.
     --
@@ -804,7 +838,6 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     (registered : ActiveEquivocatorsRegistered store state) {root : Root}
     {block : BeaconBlock preset fork} (found : store.blocks[root]? = some block) :
     ∃ weak, store.isHeadWeak config root = .ok weak := by
-  have justifiedFound := checkpointState_ok_iff.mp stateOk
   have bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17 :=
     heads _ fun _ active => .inl active
@@ -897,9 +930,18 @@ private theorem isHeadWeak_exists {anchorState : BeaconState preset fork}
     rcases Finset.mem_union.mp member with supporter | equivocator
     · left
       exact List.mem_toFinset.mpr (mem_active_of_supporter within supporter)
-    · exact .inr (List.elem_iff.mp (List.mem_filter.mp (List.mem_toFinset.mp equivocator)).2)
-  exact ⟨_, isHeadWeak_ok_iff.mpr ⟨state, threshold, headState, block, votes, voters, committees,
-    justifiedFound, thresholdOk, headFound, found, votesOk, votersOk, mapped, known,
+    · -- From PQ the test counted it only as a voter of fork choice.
+      have filtered := List.mem_filter.mp (List.mem_toFinset.mp equivocator)
+      refine .inr ⟨List.elem_iff.mp filtered.2, fun pq => ?_⟩
+      have voter := (List.mem_filter.mp filtered.1).2
+      cases read : getForkChoiceIndices state pq with
+      | error err => simp [pq, read, bind, Except.bind] at votersOk
+      | ok indices =>
+        simp only [pq, ↓reduceDIte, read, bind, Except.bind, Except.ok.injEq] at votersOk
+        rw [← votersOk] at voter
+        exact ⟨indices, rfl, by simpa using voter⟩
+  exact ⟨_, isHeadWeak_ok_iff.mpr ⟨state, threshold, headState, block, votes, voters,
+    committees, stateOk, thresholdOk, headFound, found, votesOk, votersOk, mapped, known,
     Nat.lt_of_le_of_lt sumLe (by omega), rfl⟩⟩
 
 /-! ## From Gloas: the weight of a held node -/
@@ -913,7 +955,7 @@ private theorem shouldApplyProposerBoost_exists {anchorState : BeaconState prese
     (unknown : store.blocks[anchorBlock.parentRoot]? = none)
     (fit : config.CommitteeWindowsFit preset)
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17)) {state : BeaconState preset fork}
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (within : state.RegistryWithinLimit) (held : HeldRegistriesWithinLimit store)
     (ring : AttestingSetsWellFormed anchorState)
     -- From PQ the seed lookahead keeps them well formed; `Preset.seedLookahead_mainnet` gives it.
@@ -925,7 +967,7 @@ private theorem shouldApplyProposerBoost_exists {anchorState : BeaconState prese
     (anchorHeld : AttestingSetHeld anchorState (computeEpochAtSlot preset anchorBlock.slot))
     {balances : List (ValidatorIndex × Gwei)}
     (balancesOk : forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     (registered : ActiveEquivocatorsRegistered store state) :
     ∃ apply, store.shouldApplyProposerBoost config gloas = .ok apply := by
@@ -990,8 +1032,8 @@ theorem getWeight_exists_of_gloas {anchorState : BeaconState preset fork}
     (fits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     -- The head reads must fit that cap too.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17)) {state : BeaconState preset fork}
-    -- The store must hold the state of the justified checkpoint.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    -- The lazy read of the justified checkpoint holds its state.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- That state and each held state must have their registries within the limit.
     (within : state.RegistryWithinLimit) (held : HeldRegistriesWithinLimit store)
     -- The anchor state's attesting sets are well formed, which each held state inherits.
@@ -1007,12 +1049,12 @@ theorem getWeight_exists_of_gloas {anchorState : BeaconState preset fork}
     --
     -- From PQ the supporters of each held node are active in its epoch.
     (balancesOk : ∃ balances, forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
     (registered : ActiveEquivocatorsRegistered store state) {node : ForkChoiceNode}
     {block : BeaconBlock preset fork} (found : store.blocks[node.root]? = some block) :
-    ∃ weight, store.getWeight config store.justifiedTally node = .ok weight := by
+    ∃ weight, store.getWeight config (store.justifiedTally config) node = .ok weight := by
   -- The active stake is one of the weights that the head bounds.
   have bounded : stake (fun v => balanceAt state v.toNat)
       (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset ≤ 2 * 10 ^ 17 :=
@@ -1071,8 +1113,8 @@ theorem getHead_exists_of_gloas (gloas : .glamsterdam ≤ fork)
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17)) {nodes : List ForkChoiceNode}
     -- The viable nodes must be computed.
     (tree : store.getFilteredNodeTree config = .ok nodes) {state : BeaconState preset fork}
-    -- The store must hold the state of the justified checkpoint.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    -- The lazy read of the justified checkpoint holds its state.
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- That state must have its registry within the limit.
     --
     -- Each held state must have its registry within the limit too.
@@ -1090,7 +1132,7 @@ theorem getHead_exists_of_gloas (gloas : .glamsterdam ≤ fork)
     --
     -- From PQ the supporters of each held node are active in its epoch.
     (balancesOk : ∃ balances, forkChoiceBalances state = .ok balances)
-    -- Each set of active or known equivocating validators of that state weighs at most that cap.
+    -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- Take an equivocator active in a held block's state, at its epoch.
     --

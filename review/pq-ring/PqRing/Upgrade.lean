@@ -38,7 +38,7 @@ The statements, on `upgradeToPqRing config rc pre = .ok r`:
 
   Writes after their last shared finalized checkpoint can make the tips disagree.
 
-  `HezeKeyControl` shows one such case.
+  From pq-orbit 895561cf3 EthLib's upgrade drops such writes, but the ring upgrade does not.
 - The base of K0: `upgradeLegacy`, the legacy set `L₀`, and `upgradeLegacy_complete`.
 
   Then `upgradeToPqRing_exited`, `LegacyExited L₀ F r.beacon` at the upgrade epoch `F`.
@@ -370,7 +370,7 @@ The upgrade stamps nothing (U4.3).
 
 Writes after their last shared finalized checkpoint can make the tips disagree.
 
-`HezeKeyControl` shows one such case. -/
+From pq-orbit 895561cf3 EthLib's upgrade drops such writes, but the ring upgrade does not. -/
 theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
     {pre₁ pre₂ : BeaconState preset .hegota} {r₁ r₂ : RingState preset}
     {w₁ w₂ : BeaconState preset .pq} {i : ValidatorIndex}
@@ -567,9 +567,7 @@ theorem upgrade_depositKey {config : Config} {rc : RingConfig}
   rw [found]
   rfl
 
-/-- EthLib's `upgradeToPq` carries the finalized checkpoint, as the ring's does.
-
-`HezeKeyControl` reads it. -/
+/-- EthLib's `upgradeToPq` carries the finalized checkpoint, as the ring's does. -/
 theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.finalizedCheckpoint = pre.finalizedCheckpoint := by

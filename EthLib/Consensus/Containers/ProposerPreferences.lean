@@ -50,9 +50,7 @@ instance : SszType ProposerPreferences :=
 
 /-- Preferences with the signature of their proposer.
 
-From PQ the signature is leanXMSS, as PQ `SignedProposerPreferences` at spec [71f90794f] specifies.
-
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/p2p-interface.md#modified-signedproposerpreferences
+From PQ the signature is leanXMSS, as PQ `SignedProposerPreferences` at spec 71f90794f specifies.
 -/
 structure SignedProposerPreferences (fork : Fork) where
   /-- The preferences. -/

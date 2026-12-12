@@ -37,9 +37,7 @@ theorem AttestationCheck.xmssVerified {g a : ForkedBeaconState preset} {run : Ru
     ∃ domain, ∃ root, ∃ signature : XMSSSignature,
       getDomain config c.checked DOMAIN_BEACON_ATTESTER (some c.indexed.data.target.epoch) =
         .ok domain ∧ computeSigningRoot c.indexed.data domain = .ok root ∧
-      (∀ j : Fin XMSS_SIGNATURE_SIZE.toNat,
-        (c.indexed.signature.xmss pq).data[i.val * XMSS_SIGNATURE_SIZE.toNat + j.val]? =
-          some signature[j]) ∧
+      (c.indexed.signature.xmss pq).data[i.val]? = some signature ∧
       checks.xmssVerify (getValidatorXmssPubkey c.checked (Nat.le_trans (by decide) pq)
         c.indexed.attestingIndices.data.toList[i]) (pqSigningMessage root) signature = true := by
   have valid := c.valid
@@ -51,8 +49,7 @@ theorem AttestationCheck.xmssVerified {g a : ForkedBeaconState preset} {run : Ru
         Except.ok.injEq] at valid
       obtain ⟨domain, dom, root, signing, all⟩ := valid
       refine ⟨domain, root, _, dom, signing, ?_, List.all_eq_true.mp all i (List.mem_finRange _)⟩
-      intro j
-      simp [*]
+      simp
     · simp [pure, Except.pure] at valid
 
 /-- A step of a chain keeps the genesis validators root.
@@ -135,9 +132,7 @@ def xmssVoteCalls {g a : ForkedBeaconState preset} (run : Run config checks g a)
       call.key = getValidatorXmssPubkey checked (Nat.le_trans (by decide) pq) idx ∧
       getDomain config checked DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
         .ok domain ∧ computeSigningRoot indexed.data domain = .ok call.root ∧
-      ∀ j : Fin XMSS_SIGNATURE_SIZE.toNat,
-        (indexed.signature.xmss pq).data[i.val * XMSS_SIGNATURE_SIZE.toNat + j.val]? =
-          some call.signature[j]}
+      (indexed.signature.xmss pq).data[i.val]? = some call.signature}
 
 /-- Every successful call authenticates its registry identity on the root it checked. -/
 def XmssVoteSoundOn (checks : SignatureChecks) (calls : Set XmssVoteCall)

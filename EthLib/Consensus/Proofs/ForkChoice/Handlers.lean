@@ -277,44 +277,6 @@ theorem updateCheckpoints_checkpointsAdvance (justified finalized : Checkpoint) 
   -- Each checkpoint advances by its own comparison.
   refine ⟨?_, ?_⟩ <;> dsimp only [CheckpointAdvances] <;> split <;> simp_all
 
-/-- PQ `update_checkpoints` is `updateCheckpoints` with the checkpoint states possibly replaced.
-
-From PQ it may store the state of the new justified checkpoint (spec 11946ee99). -/
-theorem updateCheckpointsPq_eq {checks : SignatureChecks} {justified finalized : Checkpoint}
-    {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    ∃ states, after = { store.updateCheckpoints justified finalized with
-      checkpointStates := states } := by
-  unfold updateCheckpointsPq at ok
-  split at ok
-  · unfold storeTargetCheckpointState at ok
-    dsimp only at ok
-    split at ok
-    · cases ok
-      exact ⟨_, rfl⟩
-    · obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-      cases ok
-      exact ⟨_, rfl⟩
-  · cases ok
-    exact ⟨_, rfl⟩
-
-/-- PQ `update_checkpoints` moves the checkpoints as `updateCheckpoints` does. -/
-theorem updateCheckpointsPq_checkpointsAdvance {checks : SignatureChecks}
-    {justified finalized : Checkpoint} {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    store.CheckpointsAdvance after := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  exact updateCheckpoints_checkpointsAdvance _ _
-
-/-- PQ `update_checkpoints` keeps the clock, the blocks and their states. -/
-theorem updateCheckpointsPq_frame {checks : SignatureChecks} {justified finalized : Checkpoint}
-    {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    after.blocks = store.blocks ∧ after.blockStates = store.blockStates ∧
-      after.timeMs = store.timeMs ∧ after.genesisTimeMs = store.genesisTimeMs := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  simp [updateCheckpoints_eq]
-
 /-- Two stores with the same checkpoints advance from one to the other. -/
 theorem CheckpointsAdvance.of_eq {a b : Store preset fork}
     (justified : b.justifiedCheckpoint = a.justifiedCheckpoint)
@@ -407,25 +369,6 @@ def SameCheckpoints (store after : Store preset fork) : Prop :=
 theorem SameCheckpoints.refl (store : Store preset fork) : SameCheckpoints store store :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-/-- PQ `update_checkpoints` writes the checkpoints of `updateCheckpoints`. -/
-theorem updateCheckpointsPq_sameCheckpoints {checks : SignatureChecks}
-    {justified finalized : Checkpoint} {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    SameCheckpoints (store.updateCheckpoints justified finalized) after := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  exact ⟨rfl, rfl, rfl, rfl⟩
-
-/-- PQ `update_checkpoints` keeps the equivocators, the boost and the unrealized justifications.
--/
-theorem updateCheckpointsPq_kept {checks : SignatureChecks} {justified finalized : Checkpoint}
-    {after : Store preset fork}
-    (ok : store.updateCheckpointsPq config checks justified finalized = .ok after) :
-    after.equivocatingIndices = store.equivocatingIndices ∧
-      after.proposerBoostRoot = store.proposerBoostRoot ∧
-      after.unrealizedJustifications = store.unrealizedJustifications := by
-  obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ok
-  simp [updateCheckpoints_eq]
-
 /-- Two stores with the same checkpoints have the same justified checkpoint. -/
 theorem SameCheckpoints.justified {after : Store preset fork}
     (same : SameCheckpoints store after) :
@@ -474,8 +417,8 @@ theorem computePulledUpTip_frame {root : Root} {checks : SignatureChecks}
       processJustificationAndFinalization state = .ok counted :=
     ⟨blockState_ok_iff.mp found, mapError_ok_iff.mp countedOk⟩
   split at pulled
-  · -- From PQ the realized update may also store the state of the new justified checkpoint.
-    obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq pulled
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
     refine ⟨(CheckpointsAdvance.of_eq (by simp) (by simp)).trans
         (updateCheckpoints_checkpointsAdvance _ _), by simp [updateCheckpoints_eq],
       by simp [updateCheckpoints_eq], ⟨by simp [updateCheckpoints_eq],
@@ -509,7 +452,8 @@ theorem onTickPerSlot_frame {timeMs : UInt64} {checks : SignatureChecks}
   split at ticked <;>
     · obtain ⟨_, _, ticked⟩ := ticked
       split at ticked
-      · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq ticked
+      · simp only [pure, Except.pure, Except.ok.injEq] at ticked
+        subst ticked
         refine ⟨by simp [updateCheckpoints_eq], by simp [updateCheckpoints_eq], ?_,
           by simp [updateCheckpoints_eq], by simp [updateCheckpoints_eq], _, .inr rfl, ?_⟩
         · exact (CheckpointsAdvance.of_eq (by rfl) (by rfl)).trans
@@ -606,27 +550,6 @@ theorem blockStateAtEpoch_ne_tickNotAdvancing {checks : SignatureChecks} {root :
       · simp at stalled
   · simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at stalled
 
-/-- PQ `update_checkpoints` fails only where a checkpoint state fails, never as a stalled clock. -/
-theorem updateCheckpointsPq_ne_tickNotAdvancing {checks : SignatureChecks}
-    {justified finalized : Checkpoint} {slot : Slot} :
-    store.updateCheckpointsPq config checks justified finalized ≠
-      .error (.tickNotAdvancing slot) := by
-  intro stalled
-  unfold updateCheckpointsPq storeTargetCheckpointState computeCheckpointState at stalled
-  split at stalled
-  · dsimp only at stalled
-    split at stalled
-    · simp [pure, Except.pure] at stalled
-    · cases b : blockStateAtEpoch config (store.updateCheckpoints justified finalized) checks
-          justified.root justified.epoch with
-      | error e =>
-        rw [b] at stalled
-        simp only [bind, Except.bind, Except.error.injEq] at stalled
-        subst stalled
-        exact blockStateAtEpoch_ne_tickNotAdvancing b
-      | ok v => simp [b, bind, Except.bind, pure, Except.pure] at stalled
-  · simp [pure, Except.pure] at stalled
-
 /-- A tick within a slot fails only on an arithmetic error, never as a stalled clock. -/
 theorem onTickPerSlot_ne_tickNotAdvancing {timeMs : UInt64} {checks : SignatureChecks}
     {slot : Slot} :
@@ -644,7 +567,7 @@ theorem onTickPerSlot_ne_tickNotAdvancing {timeMs : UInt64} {checks : SignatureC
       | ok since =>
         simp only [a, b, c, Except.mapError, bind, Except.bind] at stalled
         split at stalled <;> (try split at stalled) <;>
-          simp_all [pure, Except.pure, updateCheckpointsPq_ne_tickNotAdvancing]
+          simp_all [pure, Except.pure]
 
 /-- A slot that the clock reads implies a slot duration above zero. -/
 theorem slotDuration_pos {slot : Slot} (current : store.getCurrentSlot config = .ok slot) :
@@ -824,14 +747,14 @@ theorem nodup_addEquivocators {slashing : AttesterSlashing preset fork}
 
 /-- An attester slashing passes exactly when its votes are slashable together and both are valid.
 
-Each attestation is checked in the state of the justified block.
+Each attestation is checked in the state of the justified checkpoint.
 
 The store then adds the validators in both attestations to the equivocators. -/
 theorem onAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
     {slashing : AttesterSlashing preset fork} {after : Store preset fork} :
     store.onAttesterSlashing config checks slashing = .ok after ↔
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
-      (∃ state, store.blockState store.justifiedCheckpoint.root = .ok state ∧
+      (∃ state, store.getCheckpointState config store.justifiedCheckpoint = .ok state ∧
         isValidIndexedAttestation config checks state slashing.attestation1 = .ok true ∧
         isValidIndexedAttestation config checks state slashing.attestation2 = .ok true) ∧
       after = store.addEquivocators slashing := by
@@ -839,7 +762,7 @@ theorem onAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
   cases slashable : isSlashableAttestationData slashing.attestation1.data
     slashing.attestation2.data <;>
     simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
-  cases found : store.blockState store.justifiedCheckpoint.root with
+  cases found : store.getCheckpointState config store.justifiedCheckpoint with
   | error _ => simp
   | ok state =>
     simp only [Except.ok.injEq, exists_eq_left']
@@ -1522,20 +1445,22 @@ theorem addBlock_ok {checks : SignatureChecks} {sources : BlockSources preset fo
         after.blockStates[blockRoot]? = some state := by
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
     added⟩ := added
   obtain ⟨le0, b0, bs0⟩ := (recordBlockPtcVotes_onlyPtcVotes vote).frame
   obtain ⟨le1, b1, bs1, -⟩ := recordBlockTimeliness_frame record
   obtain ⟨le2, b2, bs2, -⟩ := updateProposerBoostRoot_frame boost
   obtain ⟨le3, b3, bs3, -⟩ := computePulledUpTip_frame added
-  obtain ⟨bm, bsm, -, -⟩ := updateCheckpointsPq_frame move
+  have adv : boosted.CheckpointsAdvance
+      (boosted.updateCheckpoints state.currentJustifiedCheckpoint
+        state.finalizedCheckpoint) := updateCheckpoints_checkpointsAdvance _ _
   refine ⟨((CheckpointsAdvance.of_eq rfl rfl).trans (le0.trans (le1.trans le2))).trans
-    ((updateCheckpointsPq_checkpointsAdvance move).trans le3), ?_, ?_⟩
-  · rw [b3, bm, b2, b1, b0]
+    (adv.trans le3), ?_, ?_⟩
+  · rw [b3, updateCheckpoints_blocks, b2, b1, b0]
     simp
   · obtain ⟨pre, found, -, -, transition⟩ := validateOnBlock_ok valid
     refine ⟨pre, state, found, transition, ?_⟩
-    rw [bs3, bsm, bs2, bs1, bs0]
+    rw [bs3, updateCheckpoints_blockStates, bs2, bs1, bs0]
     simp
 
 /-- A block that the store holds already leaves the store as it was. -/
@@ -1580,16 +1505,15 @@ theorem onBlock_insert {checks : SignatureChecks} {sources : BlockSources preset
     Bool.false_eq_true] at added
   unfold addBlock at added
   simp only [bind_ok_iff] at added
-  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
     added⟩ := added
   obtain ⟨-, b0, bs0⟩ := (recordBlockPtcVotes_onlyPtcVotes vote).frame
   obtain ⟨-, b1, bs1, -⟩ := recordBlockTimeliness_frame record
   obtain ⟨-, b2, bs2, -⟩ := updateProposerBoostRoot_frame boost
   obtain ⟨-, b3, bs3, -⟩ := computePulledUpTip_frame added
   obtain ⟨pre, found, -, -, transition⟩ := validateOnBlock_ok valid
-  obtain ⟨bm, bsm, -, -⟩ := updateCheckpointsPq_frame move
-  refine ⟨by rw [b3, bm, b2, b1, b0], pre, state, found, transition, ?_⟩
-  rw [bs3, bsm, bs2, bs1, bs0]
+  refine ⟨by rw [b3, updateCheckpoints_blocks, b2, b1, b0], pre, state, found, transition, ?_⟩
+  rw [bs3, updateCheckpoints_blockStates, bs2, bs1, bs0]
 
 /-- A new block that the handler accepts passed the check of its parent's payload.
 
@@ -1660,16 +1584,15 @@ theorem onBlock_sameClock {checks : SignatureChecks} {sources : BlockSources pre
       Bool.false_eq_true] at added
     unfold addBlock at added
     simp only [bind_ok_iff] at added
-    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost, moved, move,
+    obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
     added⟩ := added
     obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
     have first := (recordBlockTimeliness_frame record).2.2.2.1
     have second := (updateProposerBoostRoot_frame boost).2.2.2.1
     have third := (computePulledUpTip_frame added).2.2.2.1
-    obtain ⟨-, -, tm, gm⟩ := updateCheckpointsPq_frame move
     refine ⟨?_, ?_⟩
-    · rw [third.1, tm, second.1, first.1]
-    · rw [third.2, gm, second.2, first.2]
+    · rw [third.1, updateCheckpoints_timeMs, second.1, first.1]
+    · rw [third.2, updateCheckpoints_genesisTimeMs, second.2, first.2]
 
 /-- One more vote keeps each latest vote, or replaces it with a vote of a later rank. -/
 theorem recordVote_rank {equivocating : List ValidatorIndex} {message : LatestMessage fork}
