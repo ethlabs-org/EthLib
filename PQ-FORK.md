@@ -215,6 +215,34 @@ The checked cases of the Selection subsection also exercise these transfers: in 
 
 No finding.
 
+### Moved, stale and self epochs at the upgrade (mass consolidation: Exit)
+
+The port of [pq-orbit-swarm#288](https://github.com/ethlabs-org/pq-orbit-swarm/issues/288) proves the exit and withdrawable epochs that `upgradeToPq` gives each validator of the Heze state at `d6491af02`: `apply_upgrade_consolidation` (fork.md:117–130) sets both epochs of a moved source to the upgrade epoch `F`, and `compute_validators` (fork.md:297–334) caps the epochs of every unregistered validator.
+The new module `MassConsolidation/Exit.lean` (namespace `MassConsolidation.Ranked`) adds statements only; no existing statement changes.
+It is the executable refinement of Survivors' `exitAfter`, with `withdrawableAfter` beside it, and it reproves no abstract law.
+Every upgrade statement assumes success (`ok`), and each one at a given index assumes that index is in the registry (`inRange`); none proves that a call succeeds.
+No statement reads an activation epoch, so a validator that has not activated takes the same epochs.
+Epochs are compared in `Nat`: a successful call computed `F + delay` without wrapping.
+
+| New public statement | What it says |
+| --- | --- |
+| `withdrawableAfter` | The withdrawable epoch after the upgrade: `F` for a moved source, the old epoch for a registered or slashed validator, else `min(old, F + delay)` |
+| `registeredAt`, `movedAt` | Whether an index keeps a self-registration after the finality and key filters, and whether it is the source of a selected pair |
+| `upgradePqValidator_epochs` | `compute_validators` on one validator, in `Nat`: it keeps the slashed flag, and gives the exit and withdrawable epochs of the rule |
+| `upgradeToPq_epochs` | At every index of the registry, the exit epoch is `exitAfter F old registered moved` and the withdrawable epoch is `withdrawableAfter F delay old slashed registered moved`. It needs no distinct owners: a moved source that also holds a self-registration keeps the epochs that the transfer wrote, which are `F` |
+| `upgradeToPq_epochs_of_moved` | Moved: a selected source has both epochs `F`, with no premise on owners, slashing or activation, and no range premise, since the transfer read its record |
+| `upgradeToPq_epochs_of_unregistered` | Stale: an unregistered index that is no selected source exits at `min(old, F)`, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` |
+| `upgradeToPq_epochs_of_stale` | With `OwnersDistinct`, a stored consolidation entry that the upgrade does not apply leaves its validator unregistered and unmoved, so it takes those epochs |
+| `upgradeToPq_epochs_of_registered` | Self: with `OwnersDistinct`, an index that keeps a self-registration is no selected source, so it keeps both epochs |
+
+Checked cases at the pin, already in `pq-reftests`: `fork_merges_into_target` asserts both epochs `F` for each merged source, `fork_drops_unfinalized_registrations` an exit at `F` for the validator whose registration is too late, and `fork_unregistered_exited_validator_keeps_exit` the epochs `min(old, F)` and `min(old, F + delay)`.
+A scratch state run through pyspec at the pin (minimal, `F = 10`, `delay = 16384`) gives the same epochs as `upgradeToPq` at all eight indices: a self-registered target, two moved sources (one slashed), an unregistered validator that never activated, an unregistered slashed one, one that exited before `F`, a source whose threshold differs from its target's, and a self-registered validator whose exit is after `F`.
+
+No finding.
+In a run from Heze, an exit or a slashing removes the validator's entry, so a registered validator or a source holds a far-future exit epoch.
+The rows with a slashed source or an exit after `F` therefore test the rule on constructed states only.
+An unregistered validator that has not activated exits at `F`, before its activation epoch; `PqUnqueuedExit` already names that exception to the order of activation and exit.
+
 ### Known answers
 
 - `pq-reftests` runs the 24 cases of `test/pq/fork` at the pin that touch the merge, the filter, the queues and the cores, with 0 disagreements. Twelve are new, seven of them from `test_pq_fork_consolidation_registrations.py`, and two older ones no longer exist there.
