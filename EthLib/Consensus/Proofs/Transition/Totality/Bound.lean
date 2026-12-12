@@ -221,7 +221,8 @@ theorem withdrawalMaxEffectiveBalance_setMax_pq {preset : Preset} (caps : CapOrd
   split
   · exact UInt64.toNat_inj.mp (by simp)
   · rename_i outside
-    exact absurd ⟨ordered, Nat.le_refl _⟩ outside
+    exact absurd ⟨Nat.le_trans (UInt64.le_iff_toNat_le.mp caps.compounding) ordered,
+      Nat.le_refl _⟩ outside
 
 /-- The largest cap on an effective balance at a fork, for any credentials.
 

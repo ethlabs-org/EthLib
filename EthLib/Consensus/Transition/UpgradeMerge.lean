@@ -122,6 +122,27 @@ def getUpgradeMaxEffectiveBalance (pre : BeaconState preset .hegota)
       preset.MAX_EFFECTIVE_BALANCE_PQ
   return maxEffectiveBalance
 
+/-- `0x01` credentials become `0x02`, and the rest of the credentials stays (fork.md :222–225). -/
+def upgradeCompoundingCredentials (validator : Validator) : Validator :=
+  if hasEth1WithdrawalCredential validator then
+    { validator with withdrawalCredentials :=
+      validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] }
+  else validator
+
+/-- Compounding credentials store the maximum effective balance (fork.md :226–227).
+
+Other credentials stay. -/
+def storeUpgradeMaxEffectiveBalance (preset : Preset) (validator : Validator)
+    (maxEffectiveBalance : Gwei) : Except AccessorError Validator := do
+  if hasCompoundingWithdrawalCredential validator then
+    -- `max_effective_balance // EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment.
+    if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
+    -- `Uint16` fails from `2^16` on (fork.md :77).
+    if 2 ^ 16 ≤ (maxEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat then
+      throw (.arith .overflow)
+    return setMaxEffectiveBalance preset validator maxEffectiveBalance
+  return validator
+
 /-- One pass of the second loop of `process_validator_pq_registrations` (fork.md :218–232).
 
 Execution credentials become compounding, and compounding credentials store the maximum.
@@ -133,28 +154,16 @@ def upgradeRegistrationStep (targets : List ValidatorIndex) (pre : BeaconState p
   let index := registration.validatorIndex
   let validator ← getValidator pre index
   let maxEffectiveBalance ← getUpgradeMaxEffectiveBalance pre registration
-  -- `0x01` becomes `0x02`, and the rest of the credentials stays.
-  let validator := if hasEth1WithdrawalCredential validator then
-      { validator with withdrawalCredentials :=
-        validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] }
-    else validator
-  let validator ← if hasCompoundingWithdrawalCredential validator then do
-      -- `max_effective_balance // EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment.
-      if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
-      -- `Uint16` fails from `2^16` on (fork.md :77).
-      if 2 ^ 16 ≤ (maxEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat then
-        throw (.arith .overflow)
-      pure (setMaxEffectiveBalance preset validator maxEffectiveBalance)
-    else pure validator
+  let validator ← storeUpgradeMaxEffectiveBalance preset (upgradeCompoundingCredentials validator)
+    maxEffectiveBalance
   -- A target counts its consolidated balance at once.
-  let validator ← if targets.contains index then do
+  let effectiveBalance ← if targets.contains index then do
       let balance ← getBalance pre index
       if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
-      pure { validator with
-        effectiveBalance := balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT }
-    else pure validator
+      pure (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+    else pure validator.effectiveBalance
   pre.setValidator index
-    { validator with effectiveBalance := min validator.effectiveBalance maxEffectiveBalance }
+    { validator with effectiveBalance := min effectiveBalance maxEffectiveBalance }
 
 /-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
 
