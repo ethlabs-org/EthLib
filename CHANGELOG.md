@@ -61,6 +61,10 @@ Not yet released.
 - In Lean, `hysteresis_of_run_slot` drops `middle.fork < .pq` and guards `unraised` by both a pre-PQ start and a PQ end; a PQ start needs no unraised-cap evidence.
   These six declarations are in `Consensus/Proofs/Transition/EffectiveKept.lean`; callers remove the discarded arguments and supply the extra antecedent of `unraised` where needed.
 
+- In Lean, `Run.coreLedger` and `Run.coreLedger_of_genesis` (`Consensus/Proofs/ForkChoice/FastConfirmation/CoreChain.lean`) give a `Run.CoreLedger` for a run from PQ at any depth `d`: the run's `d` attesting-set updates, one per epoch boundary of that run, in order.
+  Over them the stake admitted and the stake displaced are each, separately, at most the opening `core_entry_balance`, `d` churn bounds and the slashed and unslashed core stake that left, priced at each update's input; each displaced candidate weighs at most an entrant of its update, the first update reads the source's next core, and every held core of the last state lies in the source's held cores or the admitted sets.
+  `processAttestingSetUpdate_ledger` and `updateCore_ledger` give the same for one update; `Run.UpdateAt` names the run's epoch-boundary step of an update, and `UpdateInputOn` is the update input of a run without a window bound.
+
 - In Lean, `HeldHeadAdvanceInputs.advance` (`Consensus/Proofs/ForkChoice/FastConfirmation/HeldHeadAdvance.lean`) shows that from PQ a block state that an honest store holds advances to the start of each later epoch up to the horizon, within the registry limit.
   `HeldHeadAdvanceInputs.shufflingSourcesAdvance` gives the `ShufflingSourcesAdvance` that the PQ committee reads need when no block ran an epoch.
   The inputs include `HeldCandidatesFloor` (`FastConfirmation/HistoricalStatements.lean`), a new liveness premise: at each epoch end reached from a held state before the horizon, at least `SLOTS_PER_EPOCH` candidates for the epoch that the transition draws.
