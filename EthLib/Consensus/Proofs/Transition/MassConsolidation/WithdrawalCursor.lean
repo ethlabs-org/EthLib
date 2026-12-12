@@ -9,7 +9,9 @@ See `process_withdrawals` in capella, electra and gloas/beacon-chain.md at d6491
 
 Heze and PQ inherit the step of Gloas, with its return on a parent without a payload.
 
-So the indices of the withdrawals are unique and in order, within a batch and across batches.
+So the indices of a batch are unique and in order.
+
+They precede a later batch once its state's index is at or past the one the step leaves.
 -/
 
 @[expose] public section
@@ -23,7 +25,8 @@ variable {preset : Preset} {fork : Base.Fork}
 /-! ## Withdrawals whose indices count up by one -/
 
 /-- Along withdrawals whose indices count up by one, an earlier one has a smaller index. -/
-theorem ConsecutiveFrom.index_lt {start : Nat} {withdrawals : Array Withdrawal}
+theorem _root_.EthLib.Consensus.ConsecutiveFrom.index_lt {start : Nat}
+    {withdrawals : Array Withdrawal}
     (consecutive : ConsecutiveFrom start withdrawals) {i j : Nat} (lt : i < j)
     (inside : j < withdrawals.size) :
     (withdrawals[i]'(Nat.lt_trans lt inside)).index < withdrawals[j].index := by
@@ -31,7 +34,8 @@ theorem ConsecutiveFrom.index_lt {start : Nat} {withdrawals : Array Withdrawal}
   omega
 
 /-- The indices of withdrawals that count up by one rise strictly, in the order of the batch. -/
-theorem ConsecutiveFrom.sorted {start : Nat} {withdrawals : Array Withdrawal}
+theorem _root_.EthLib.Consensus.ConsecutiveFrom.sorted {start : Nat}
+    {withdrawals : Array Withdrawal}
     (consecutive : ConsecutiveFrom start withdrawals) :
     (withdrawals.toList.map (·.index)).Pairwise (· < ·) := by
   rw [List.pairwise_iff_getElem]
@@ -41,7 +45,8 @@ theorem ConsecutiveFrom.sorted {start : Nat} {withdrawals : Array Withdrawal}
   exact ConsecutiveFrom.index_lt consecutive lt hj
 
 /-- Withdrawals whose indices count up by one have no index twice. -/
-theorem ConsecutiveFrom.nodup {start : Nat} {withdrawals : Array Withdrawal}
+theorem _root_.EthLib.Consensus.ConsecutiveFrom.nodup {start : Nat}
+    {withdrawals : Array Withdrawal}
     (consecutive : ConsecutiveFrom start withdrawals) :
     (withdrawals.toList.map (·.index)).Nodup := by
   unfold List.Nodup
@@ -52,7 +57,8 @@ theorem ConsecutiveFrom.nodup {start : Nat} {withdrawals : Array Withdrawal}
 /-- A batch comes before a batch counted from a cursor at or past its end.
 
 Each index of the first is below each index of the second. -/
-theorem ConsecutiveFrom.index_lt_of_le {start cursor : Nat} {first second : Array Withdrawal}
+theorem _root_.EthLib.Consensus.ConsecutiveFrom.index_lt_of_le {start cursor : Nat}
+    {first second : Array Withdrawal}
     (one : ConsecutiveFrom start first) (two : ConsecutiveFrom cursor second)
     (le : start + first.size ≤ cursor) {i j : Nat} (hi : i < first.size)
     (hj : j < second.size) :
@@ -69,7 +75,7 @@ theorem getExpectedWithdrawals_sorted {state : BeaconState preset fork}
     (expected.withdrawals.toList.map (·.index)).Pairwise (· < ·) ∧
       (expected.withdrawals.toList.map (·.index)).Nodup :=
   have consecutive : ConsecutiveFrom _ expected.withdrawals := getExpectedWithdrawals_index computed
-  ⟨ConsecutiveFrom.sorted consecutive, ConsecutiveFrom.nodup consecutive⟩
+  ⟨consecutive.sorted, consecutive.nodup⟩
 
 /-! ## The steps of the withdrawals -/
 
@@ -265,17 +271,17 @@ theorem processWithdrawals_batch_index_mem {state after : BeaconState preset for
 
 /-- The batch of a step comes before the withdrawals that a later state expects.
 
-The later state must have a next index at or past the one that the step leaves. -/
-theorem processWithdrawals_batch_index_lt {state after later : BeaconState preset fork}
+The later state, at any fork from Capella, has a next index at or past the one the step leaves. -/
+theorem processWithdrawals_batch_index_lt {state after : BeaconState preset fork}
     {capella : .shapella ≤ fork} {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
     (computed : processWithdrawals state capella payload = .ok after)
-    {next : ExpectedWithdrawals} (found : getExpectedWithdrawals later capella = .ok next)
-    (le : (after.nextWithdrawalIndex capella).toNat ≤ (later.nextWithdrawalIndex capella).toNat)
+    {fork' : Base.Fork} {later : BeaconState preset fork'} {capella' : .shapella ≤ fork'}
+    {next : ExpectedWithdrawals} (found : getExpectedWithdrawals later capella' = .ok next)
+    (le : (after.nextWithdrawalIndex capella).toNat ≤ (later.nextWithdrawalIndex capella').toNat)
     {i j : Nat} (hi : i < (withdrawalBatch state after capella payload).size)
     (hj : j < next.withdrawals.size) :
     (withdrawalBatch state after capella payload)[i].index < next.withdrawals[j].index :=
-  ConsecutiveFrom.index_lt_of_le (processWithdrawals_batch_index computed)
-    (getExpectedWithdrawals_index found)
+  (processWithdrawals_batch_index computed).index_lt_of_le (getExpectedWithdrawals_index found)
     (processWithdrawals_nextWithdrawalIndex computed ▸ le) hi hj
 
 end EthLib.Consensus.MassConsolidation
