@@ -2050,7 +2050,25 @@ The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one 
 
 ### Core entry credit and the weak subjectivity window
 
-Across successful updates, gross admitted stake plus closing credit is at most opening credit plus fresh entry churn in healthy updates plus the effective balance of departures. At [56c37e91b](https://github.com/ethlabs-org/consensus-specs/blob/56c37e91b/specs/_features/pq/beacon-chain.md#new-update_core), a leak banks at most `MAX_EFFECTIVE_BALANCE_PQ`. The upgrade starts with zero credit, and a healthy update keeps zero or less than the balance of a waiting candidate. With protocol-bounded candidate balances, the opening credit of every such window is therefore at most `MAX_EFFECTIVE_BALANCE_PQ`, including during and immediately after a leak.
+| Statement | Old | New |
+| --- | --- | --- |
+| `Run.CoreLedger`, produced by `Run.coreLedger` and `Run.coreLedger_of_genesis` | Each of admissions and displacements plus closing credit fits opening credit, departures and a flat churn ceiling times the update count. | Both bounds remain. `admitted_limits` and `displaced_limits` also use the sum of the individual entry limits on the same trace. |
+
+`Run.coreLedgerAux` proves both forms in one induction. Each update uses its own limit before the proof applies the uniform ceiling.
+The sum counts limits, not expenditure. A leak with a retained core skips the churn read and can leave its allowance unused. If the read fails, the sum counts zero there.
+Each stake uses the effective balances at its update. The bounds apply separately, not to the sum of admissions and displacements.
+
+`DirectSafety.replacementCharge_pair_le` counts twice the displaced stake plus the admitted stake on each branch. In those units the two branches can spend six times the common opening credit, less three times the sum of their closing credits.
+`DirectSafety.safetyMargin_of_entryCarry` uses `Run.coreEntryWithin` from genesis to charge at most two validator caps in stake units.
+
+**OPEN: the weak subjectivity proof still owes `overlap` and `budget`.** The theorem takes `accountable`, `other` and `excess` as free natural numbers. A large enough `excess` makes the margin trivial. The result isolates the opening-credit charge.
+
+- `overlap` needs a two-branch proof from conflicting finality. The reference core stake must fit three times the accountable stake (`accountable`), both replacement charges and `other`, the charge for repricing and all losses outside replacement.
+- `budget` requires `other` plus three times both branches' combined entry limits and departure credits to fit `6 * E * churn + excess`. Here `E` is the period less the withdrawal delay, `churn` is the checkpoint's weighted churn and `excess` covers the amount above that allowance. Exit churn does not bound slashed departures.
+
+Across successful updates, gross admitted stake plus closing credit is at most opening credit plus fresh entry churn on updates that can admit entrants plus the effective balance of departures.
+In [`compute_core_indices_and_update_churn`](https://github.com/ethlabs-org/consensus-specs/blob/21ca930a0599526d6db3088a7ceca726ab2e9909/specs/_features/pq/beacon-chain.md#L1725-L1763), a leak with a nonempty retained core banks at most `MAX_EFFECTIVE_BALANCE_PQ`.
+The upgrade starts with zero credit. An update that can admit entrants keeps zero or less than the balance of a waiting candidate. With protocol-bounded candidate balances, the opening credit of every such window is therefore at most `MAX_EFFECTIVE_BALANCE_PQ`, including during and immediately after a leak.
 
 The `EntryCreditControl` fixture keeps validator 4 in the core through a leak.
 At ring spec `30c8fc45e`, `update_core` can refill during a leak only if the core is empty.
@@ -2069,6 +2087,8 @@ At 33.7 million ETH of active stake, weighted churn is 1,884,333,333,333 Gwei pe
 The weak subjectivity numerator counts only core stake (r999; see the core-only justification rule at [613c2731b](https://github.com/ethlabs-org/consensus-specs/commit/613c2731b)).
 The period is **1,150 epochs** if the whole 33.7 million ETH sits in the core, leaving the orbit empty.
 With 16,777,216 ETH in the orbit, the core holds 16,922,784 ETH and the same churn gives **705 epochs**.
+The executable period does not change. To reserve both opening caps inside the same 10% decay allowance, subtract 16,384 ETH from 10% of core stake before dividing by twice the weighted churn, round down and add 256 epochs.
+With no other excess this gives **1,145** and **700** epochs, five fewer in each case. With zero opening credit the carry costs no epochs.
 Neither calculation establishes safety for arbitrary finalized views.
 
 Core ranking reads the epoch seed and subtracts each ranked validator's effective balance from `MAX_EFFECTIVE_BALANCE_PQ` with checked arithmetic (`get_core_rank`, a8b0e5ed6).
