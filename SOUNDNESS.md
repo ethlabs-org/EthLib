@@ -7007,7 +7007,8 @@ The `_of_run` theorems and `slack_le_of_mem_justifyingBalances` take the state o
 The caller supplies the run from `x`: the weights come from any chain of steps, whose blocks need not be validated, while a run takes validated blocks with no upgrade due.
 `Run.exists_prefix_or_sharedRoot_of_chainSteps` (`Consensus/Proofs/Transition/ChainRunStates.lean`) gives, for each state of a chain from `x` to the last state of a run from `x`, a prefix of that run that ends there.
 Otherwise a state of the chain and a different state of the run share a slot and a hash tree root.
-That pair is the one the proof reads.
+A slot step applies to each of the two states.
+That pair is the one the proof reads, and `SharedChainRoot` (same file) names it.
 `Run.exists_prefix_of_chainSteps` (same file) gives the prefix alone, and assumes instead `ChainRootsDistinct`, that no such pair exists.
 For two sized states of one fork, a shared root is a SHA-256 collision (`SszType.hashTreeRoot_binding`).
 No theorem covers unsized states or states of two forks.
@@ -7078,15 +7079,16 @@ No theorem gives that run from the chain alone, since `Run.chainSteps` goes one 
 No run from `x` can reach such a state that comes before `x` on the chain, since a chain has no cycle (`eq_of_chainSteps_of_chainSteps`, `Consensus/Proofs/Transition/ChainRunStates.lean`): each step raises the slot, or keeps it and spends the block of that slot.
 The assumption can hold when `x` is a state of the chain whose epoch is at most the lower one, since every such state is then `x` or comes after it.
 Each block step of the chain after `x` must also be validated with no upgrade due, as a step of a run requires.
-`accountable_safety_slack_of_run` (same file) takes a chain that starts at `x` and a run from `x` to its last state.
-When `ChainRootsDistinct` holds, `Run.exists_prefix_of_chainSteps` gives the run to the state of each weight, and the bound follows.
-Otherwise its conclusion is that a state of the chain and a different state of the run share a slot and a hash tree root.
-`accountable_safety_slack_of_run_of_distinct` (same file) takes `ChainRootsDistinct` and concludes the bound alone.
+`accountable_safety_slack_or_sharedRoot_of_run` (same file) takes a chain that starts at `x` and a run from `x` to its last state.
+When no pair of `SharedChainRoot` exists, `Run.exists_prefix_or_sharedRoot_of_chainSteps` gives the run to the state of each weight, and the bound follows.
+Otherwise its conclusion is that pair: a state of the chain and a different state of the run share a slot and a hash tree root.
+`accountable_safety_slack_of_run` (same file) takes `ChainRootsDistinct` and concludes the bound alone.
 Neither needs a premise that the blocks of the chain are validated.
 The run from `x` to the last state stays assumed.
 As for `accountable_safety_slack_of_runs`, under the ancestry of roots, checkpoints of one chain conflict only when block roots collide, though no theorem states it, so the conclusion is weak.
-The shared root speaks of state roots, not block roots, and no theorem relates the two, so no theorem shows that `ChainRootsDistinct` and a conflict hold together.
-Both assume the bounds on the churns, the charges and the rise of each prefix of the run that ends at the state of a weight, since they read the prefix that `Run.exists_prefix_of_chainSteps` gives.
+No theorem shows that two conflicting checkpoints give a shared state root.
+So `ChainRootsDistinct` does not rule out a conflict.
+Both assume the bounds on the churns, the charges and the rise of each prefix of the run that ends at the state of a weight, since they read the prefix that `Run.exists_prefix_or_sharedRoot_of_chainSteps` gives.
 For a checkpoint of the previous epoch of the state of the weight, its slack holds the boundary stake, which the drift already charges twice, so the bound counts that stake twice more.
 
 `accountable_safety_dynamic` (`AccountableSafety.lean`) is Gasper Theorem 8.3.

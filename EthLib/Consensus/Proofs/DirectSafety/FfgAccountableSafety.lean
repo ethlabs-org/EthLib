@@ -199,11 +199,11 @@ It counts the stake of those that are unslashed at `x`.
 
 It assumes a run from `x` to the last state of the chain.
 
-A prefix of that run reaches each state whose weights the bound reads.
+Otherwise a state of the chain and a different state of the run share a slot and a root.
 
-Otherwise a state of the chain and a different state of the run share a slot and a root. -/
-theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root → β}
-    {g x last : ForkedBeaconState preset} {genesisBlock : β}
+A slot step applies to both of them. -/
+theorem accountable_safety_slack_or_sharedRoot_of_run {β : Type*} [Preorder β]
+    {block : Root → β} {g x last : ForkedBeaconState preset} {genesisBlock : β}
     {votes : Set (Models.Ffg.Vote ValidatorIndex β)} {c₁ c₂ : Models.Ffg.Checkpoint β}
     -- Take two finalized checkpoints of the refinement along a chain, whose blocks conflict.
     (h₁ : Models.Ffg.SlackFinalized (fun c => activeSetAt last.state c.epoch)
@@ -295,14 +295,9 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
             2 * (max (exitCap + big) (x.state.exitBalanceToConsume electra).toNat +
               max (cap + big) (x.state.consolidationBalanceToConsume electra).toNat +
               inherited + rise))) ∨
-    ∃ (u v : ForkedBeaconState preset) (root : Root), u ≠ v ∧
-      Relation.ReflTransGen (ChainStep config checks) x u ∧
-      Relation.ReflTransGen (ChainStep config checks) u last ∧
-      (∃ (pre : Run config checks x v) (rest : Run config checks v last), pre.append rest = run) ∧
-      u.state.slot = v.state.slot ∧
-      Serialization.Ssz.SszType.hashTreeRoot u.state = .ok root ∧
-        Serialization.Ssz.SszType.hashTreeRoot v.state = .ok root := by
-  by_cases distinct : ChainRootsDistinct config checks run
+    SharedChainRoot config checks run := by
+  by_cases pair : SharedChainRoot config checks run
+  · exact .inr pair
   · refine .inl ?_
     -- Each state of the window is on the chain, so a prefix of the run reaches it.
     have reach : ∀ forked, WindowState config checks x last (min c₁.epoch c₂.epoch)
@@ -310,7 +305,8 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
         ∃ (pre : Run config checks x forked) (rest : Run config checks forked last),
           pre.append rest = run := fun _ window =>
       let ⟨_, step, _, toLast⟩ := window.2.1
-      run.exists_prefix_of_chainSteps distinct window.1 (.head step toLast)
+      (run.exists_prefix_or_sharedRoot_of_chainSteps window.1 (.head step toLast)).resolve_right
+        pair
     exact accountable_safety_slack_of_runs h₁ h₂ hc shared genesis electra parameters caps aligned
       twoSlots maxLookahead guard from_x to_high (fun forked window => (reach forked window).choose)
       room exitCap cap big
@@ -320,24 +316,17 @@ theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root
       inherited inheritedExits rise
       (fun forked window => rises forked window _ (reach forked window).choose_spec)
       slashed slashedTerms
-  · -- A pair that breaks the assumption is a different state of the run with a shared root.
-    refine .inr (Classical.byContradiction fun none => distinct ?_)
-    intro u v root fromX toEnd onRun slot one two
-    exact Classical.byContradiction fun differ =>
-      none ⟨u, v, root, differ, fromX, toEnd, onRun, slot, one, two⟩
 
 open scoped Classical in
 /-- Two conflicting finalized checkpoints along one chain from `x` have slashable validators.
 
-The chain starts at a state `x` from Electra, and the bound is that of the form above.
+It takes the premises of the form above.
 
-It counts the stake of those that are unslashed at `x`.
+It also assumes that no state of the chain shares a slot and a root with another state of the run.
 
-It assumes a run from `x` to the last state of the chain.
-
-It assumes that no state of the chain shares a slot and a root with a different state of the run. -/
-theorem accountable_safety_slack_of_run_of_distinct {β : Type*} [Preorder β]
-    {block : Root → β} {g x last : ForkedBeaconState preset} {genesisBlock : β}
+It reads only pairs of states to which a slot step applies. -/
+theorem accountable_safety_slack_of_run {β : Type*} [Preorder β] {block : Root → β}
+    {g x last : ForkedBeaconState preset} {genesisBlock : β}
     {votes : Set (Models.Ffg.Vote ValidatorIndex β)} {c₁ c₂ : Models.Ffg.Checkpoint β}
     -- Take two finalized checkpoints of the refinement along a chain, whose blocks conflict.
     (h₁ : Models.Ffg.SlackFinalized (fun c => activeSetAt last.state c.epoch)
@@ -431,11 +420,8 @@ theorem accountable_safety_slack_of_run_of_distinct {β : Type*} [Preorder β]
           2 * (max (exitCap + big) (x.state.exitBalanceToConsume electra).toNat +
             max (cap + big) (x.state.consolidationBalanceToConsume electra).toNat +
             inherited + rise)) := by
-  rcases accountable_safety_slack_of_run h₁ h₂ hc shared genesis electra parameters caps aligned
-      twoSlots maxLookahead guard from_x to_high run room exitCap cap big exitRates rates bounded
-      inherited inheritedExits rise rises slashed slashedTerms with bound |
-    ⟨u, v, root, differ, fromX, toEnd, onRun, slot, one, two⟩
-  · exact bound
-  · exact absurd (distinct u v root fromX toEnd onRun slot one two) differ
+  exact (accountable_safety_slack_or_sharedRoot_of_run h₁ h₂ hc shared genesis electra parameters
+    caps aligned twoSlots maxLookahead guard from_x to_high run room exitCap cap big exitRates rates
+    bounded inherited inheritedExits rise rises slashed slashedTerms).resolve_right distinct
 
 end EthLib.Consensus.DirectSafety
