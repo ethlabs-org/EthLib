@@ -1620,6 +1620,8 @@ theorem dutiesResponse_attester_error {config : Config} {state : BeaconState pre
     (seedRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     -- The slot of the state plus the length of the buffer of roots is at most `2^64`.
     (room : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat ≤ 2 ^ 64)
+    -- The preset has at most 256 rounds of the shuffle.
+    (rounds : preset.ShuffleRoundsFit)
     -- It needs at most `2^40` validators in the registry.
     (few : state.validators.data.size ≤ 2 ^ 40)
     -- Their number times a bound on the committees of an epoch is below `2^64`.
@@ -1640,7 +1642,7 @@ theorem dutiesResponse_attester_error {config : Config} {state : BeaconState pre
     · exact .inr (.inr ⟨index, member, rfl⟩)
     -- The check leaves a seed lookahead shorter than the history, and a next epoch that fits.
     obtain ⟨_, assignedOk⟩ := getCommitteeAssignment_exists (validatorIndex := index)
-      (by omega) near slotsFit seedRoom (by omega) few committeeRoom
+      (by omega) near slotsFit seedRoom (by omega) rounds few committeeRoom
     rw [assignedOk] at assigned
     cases assigned
   rcases bind_eq_error failed with refused | ⟨_, -, failed⟩
@@ -1657,6 +1659,8 @@ theorem dutiesResponse_attester_error_code {config : Config} {state : BeaconStat
     (seedRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     -- The slot of the state plus the length of the buffer of roots is at most `2^64`.
     (room : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat ≤ 2 ^ 64)
+    -- The preset has at most 256 rounds of the shuffle.
+    (rounds : preset.ShuffleRoundsFit)
     -- It needs at most `2^40` validators in the registry.
     (few : state.validators.data.size ≤ 2 ^ 40)
     -- Their number times a bound on the committees of an epoch is below `2^64`.
@@ -1666,7 +1670,7 @@ theorem dutiesResponse_attester_error_code {config : Config} {state : BeaconStat
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (failed : dutiesResponse config state .attester epoch indices genesisRoot = .error error) :
     error.code = 400 := by
-  rcases dutiesResponse_attester_error slotsFit seedRoom room few committeeRoom failed with
+  rcases dutiesResponse_attester_error slotsFit seedRoom room rounds few committeeRoom failed with
     rfl | rfl | ⟨_, -, rfl⟩ <;> rfl
 
 /-- From Gloas, PTC duties that succeed come from an epoch at most the next one. -/

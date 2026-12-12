@@ -52,6 +52,8 @@ structure PtcDrawable (state : BeaconState preset fork) (epoch : Epoch) : Prop w
   The bound is one more than the most committees of a slot, times the slots of an epoch. -/
   committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
     preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+  /-- The shuffle has at most 256 rounds, so each round number fits in a byte. -/
+  rounds : preset.ShuffleRoundsFit
 
 /-- Two states with the same registry and mixes have the same beacon committee members in a slot. -/
 theorem slotCommitteeMembers_eq_of_eq {fork' : Fork}
@@ -88,7 +90,7 @@ theorem PtcDrawable.of_eq {fork' : Fork}
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
     (drawable : PtcDrawable state epoch) : PtcDrawable other epoch :=
   ⟨drawable.ends.of_eq validators mixes electra, validators ▸ drawable.few,
-    validators ▸ drawable.committeeRoom⟩
+    validators ▸ drawable.committeeRoom, drawable.rounds⟩
 
 /-- The committees of a slot, one after the other, cut the range of their positions. -/
 private theorem size_foldlM_committees {slot : Slot} {perSlot : UInt64}
@@ -227,7 +229,7 @@ theorem computePtc_ok {state : BeaconState preset fork} {slot : Slot}
     -- An epoch has at least one slot.
     (perEpoch : preset.SLOTS_PER_EPOCH ≠ 0)
     (ends : PtcDrawsEnd state (computeEpochAtSlot preset slot))
-    (few : state.validators.data.size ≤ 2 ^ 40)
+    (rounds : preset.ShuffleRoundsFit) (few : state.validators.data.size ≤ 2 ^ 40)
     -- The number of validators times a bound on the committees of an epoch is below `2^64`.
     --
     -- The bound is one more than the most committees of a slot, times the slots of an epoch.
@@ -242,7 +244,7 @@ theorem computePtc_ok {state : BeaconState preset fork} {slot : Slot}
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) (epoch := computeEpochAtSlot preset slot)
     DOMAIN_PTC_ATTESTER seedRoom lookahead
   obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le (state := state)
-    (epoch := computeEpochAtSlot preset slot) seedRoom lookahead few
+    (epoch := computeEpochAtSlot preset slot) seedRoom lookahead rounds few
   obtain ⟨members, membersOk⟩ : ∃ members, slotCommitteeMembersOf preset slot
       (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
       (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray shuffled =
@@ -352,7 +354,7 @@ theorem processPtcWindow_ok (gloas : .glamsterdam ≤ fork) {state : BeaconState
       have epochEq := computeEpochAtSlot_ptcWindowSlot lt slotEq
       obtain ⟨committee, ok⟩ := computePtc_ok (state := state) (slot := slot)
         (by rw [epochEq, epochNat]; omega) lookahead perEpoch
-        (by rw [epochEq]; exact drawable.ends) drawable.few drawable.committeeRoom
+        (by rw [epochEq]; exact drawable.ends) drawable.rounds drawable.few drawable.committeeRoom
       exact ⟨committee, by simp only [slotEq, bind, Except.bind, ok]⟩
     choose! out outOk using each
     refine ⟨Vector.ofFn fun i => out i.val, vector_mapM_eq_ok_iff.mpr fun i hi => ?_⟩
@@ -548,7 +550,7 @@ theorem initializePtcWindow_ok {state : BeaconState preset fork}
     rw [← epochEq] at drawn
     obtain ⟨committee, ok⟩ := computePtc_ok (state := state) (slot := slot)
       (by rw [epochEq, Base.Uint64.toNat_add_of_lt (by rw [quotNat]; omega), quotNat]; omega)
-      lookahead perEpoch drawn.ends drawn.few drawn.committeeRoom
+      lookahead perEpoch drawn.ends drawn.rounds drawn.few drawn.committeeRoom
     exact ⟨committee, by simp only [before, ↓reduceIte, slotEq, bind, Except.bind, ok]⟩
   choose! out outOk using each
   refine ⟨_, congrArg (Serialization.Ssz.RootedVector.ofVector <$> ·) (vector_mapM_eq_ok_iff

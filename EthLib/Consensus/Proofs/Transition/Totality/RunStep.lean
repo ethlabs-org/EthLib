@@ -125,6 +125,8 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- The last epoch plus the lookahead and the buffers of mixes and slashings fits in 64 bits. -/
   epochRoom : lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
     preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
+  /-- The shuffle has at most 256 rounds, so each round number fits in a byte. -/
+  rounds : preset.ShuffleRoundsFit
 
 /-! ## The facts that the conditions and the bounds give on a state of the run -/
 
@@ -453,6 +455,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ loadLe))
             loadRoom.2.2⟩)
         (draws.keys altair) (draws.sync altair) draws.proposers draws.ptc
+        fun _ => conditions.rounds
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
       have drawCapped := shaped.le_drawCap_of_lt_electra before
@@ -670,7 +673,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         (sizeLe.trans load.2.2) (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.2.1),
         sizeLe.trans load.2.2,
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
-          loadRoom.2.2⟩, by omega⟩
+          loadRoom.2.2, conditions.rounds⟩, by omega⟩
   | glamsterdam => exact draws
   | _ => simp [upgradeDue, Config.nextConsensusFork] at due
 
@@ -710,6 +713,7 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
     bands := Preset.hysteresisBandsBelow_mainnet
     hysteresis := by decide
     lookahead := seedLookahead_lt_presets.1
+    rounds := shuffleRoundsFit_presets.1
     apart := by decide
     members := syncCommitteeSize_ne_zero_presets.1
     aligned := maxEffectiveBalancesAligned_mainnet

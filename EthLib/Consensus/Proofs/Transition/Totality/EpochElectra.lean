@@ -237,7 +237,9 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
           validator.effectiveBalance.toNat ≤ drawCap preset fork) →
         moved.validators.data.size ≤ 2 ^ 40 →
         preset.PTC_SIZE.toNat * moved.validators.data.size < 2 ^ 64 →
-        PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
+        PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1))
+    -- From Gloas, the preset has at most 256 rounds of the shuffle.
+    (rounds : .glamsterdam ≤ fork → preset.ShuffleRoundsFit) :
     ∃ after, processEpoch config checks state = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) electra
@@ -660,7 +662,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
           refine ⟨ptcEnd gloas moved (run_ok_iff.mpr movedTrace) ?_ fewMoved
             (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size) ptcFits), fewMoved,
             Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ size))
-              committeeFits⟩
+              committeeFits, rounds gloas⟩
           rw [validatorsMoved, validatorsSynced]
           exact capped10)
       exact ⟨windowed, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]; exact ok)⟩

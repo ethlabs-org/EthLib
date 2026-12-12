@@ -108,14 +108,16 @@ structure Preset.ContinuationCommitteesFit (preset : Preset) : Prop where
     2 ^ 40 * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
   /-- The registry limit is at most `2^40`. -/
   registry : preset.VALIDATOR_REGISTRY_LIMIT.toNat ≤ 2 ^ 40
+  /-- The shuffle has at most 256 rounds, so each round number fits in a byte. -/
+  rounds : preset.ShuffleRoundsFit
 
 /-- The committees of mainnet fit. -/
-theorem Preset.continuationCommitteesFit_mainnet : Preset.mainnet.ContinuationCommitteesFit := by
-  constructor <;> decide
+theorem Preset.continuationCommitteesFit_mainnet : Preset.mainnet.ContinuationCommitteesFit :=
+  ⟨by decide, by decide, by decide, shuffleRoundsFit_presets.1⟩
 
 /-- The committees of minimal fit. -/
-theorem Preset.continuationCommitteesFit_minimal : Preset.minimal.ContinuationCommitteesFit := by
-  constructor <;> decide
+theorem Preset.continuationCommitteesFit_minimal : Preset.minimal.ContinuationCommitteesFit :=
+  ⟨by decide, by decide, by decide, shuffleRoundsFit_presets.2⟩
 
 /-- With at most `2^40` keys, the active validators times the committees of the epoch fit.
 
@@ -162,7 +164,7 @@ theorem committees_of_size_le {fork : Base.Fork} (state : BeaconState preset for
     have := parameters.lookahead
     omega
   rw [← epochEq]
-  exact getBeaconCommittees_exists seedRoom lookahead few room parameters.slots
+  exact getBeaconCommittees_exists seedRoom lookahead fit.rounds few room parameters.slots
 
 /-- The bounds on the preset that let a count of active validators bound every committee.
 

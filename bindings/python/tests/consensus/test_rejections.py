@@ -143,6 +143,7 @@ def test_uncaught_constructors():
         "ShuffleError.noCommittee",
         "ShuffleError.overflow",
         "ShuffleError.countTooLarge",
+        "ShuffleError.roundsTooMany",
         "ForkChoiceError.unknownCheckpointState",
         "ForkChoiceError.unknownUnrealizedJustification",
         "ForkChoiceError.parentSlotNotLower",

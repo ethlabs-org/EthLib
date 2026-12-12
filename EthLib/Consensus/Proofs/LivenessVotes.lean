@@ -216,8 +216,8 @@ theorem targetIndices_of_votesGathered {fork : Fork} {state : BeaconState preset
   -- So the honest validator sits in a committee of some slot of the epoch.
   obtain ⟨slot, position, committee, slotEpoch, positionLt, committeeOk, inCommittee⟩ :=
     exists_mem_getBeaconCommittee indicesFit seedOk
-      (fun zero => by rw [zero] at positive; exact absurd positive (by decide)) slotsFit small
-      shuffleRoom epochActive
+      (fun zero => by rw [zero] at positive; exact absurd positive (by decide)) slotsFit
+      (shuffleRoundsFit_of_computeCommittee firstCommittee) small shuffleRoom epochActive
   refine List.mem_toFinset.mpr (mem_currentTarget altair participating epochActive
     (unslashed index isHonest) ?_)
   by_cases lastSlot : (slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0
