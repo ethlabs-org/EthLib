@@ -9,6 +9,9 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `executionWins_of_isValidLightClientHeader_capella` (new, `Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) takes two valid light client headers of a fork from Deneb to Fulu, at slots from Capella and before Deneb.
+  With one body root and different execution headers, they win the execution experiment at Capella with SHA-256.
+  The headers keep their fork; the claim of the experiment holds their execution headers cut to the fields of Capella.
 - In Lean, `processSyncCommitteeUpdates_draw` (new, `Consensus/Proofs/Transition/EpochParticipation.lean`) shows that a successful sync committee update in the last epoch of a period stores as the next committee the draw from the state before the update ([#6106](https://github.com/ethereum/EthLib/pull/6106)).
   `getNextSyncCommitteeIndices_eq_of_eq` and `getNextSyncCommittee_eq_of_eq` (new, `Totality/SyncCommittee.lean`) show that two states with the same slot, validators and mixes, at forks on the same side of Electra, draw the same next sync committee.
   `processSyncCommitteeUpdates_boundary` (new) gives the state after the update in the last epoch of a period.

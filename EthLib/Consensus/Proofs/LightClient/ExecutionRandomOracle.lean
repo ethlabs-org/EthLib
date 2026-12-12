@@ -283,6 +283,65 @@ theorem executionWins_of_isValidLightClientHeader [NeZero preset.BYTES_PER_LOGS_
   exact executionWins_sha256_iff.mpr ⟨differ, _, _, firstRooted, secondRooted, firstClimbs,
     secondClimbs⟩
 
+/-- Two valid headers before Deneb, with one body root and different execution headers, win.
+
+The fork is from Deneb to Fulu, and each slot is from Capella and before Deneb.
+
+The headers keep their fork; the claim holds their Capella forms, at Capella, with SHA-256. -/
+theorem executionWins_of_isValidLightClientHeader_capella
+    [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] {config : Config} (deneb : .dencun ≤ fork)
+    (beforeGloas : fork < .glamsterdam) {first second : LightClientHeader preset fork}
+    (firstValid : isValidLightClientHeader config first = .ok true)
+    (secondValid : isValidLightClientHeader config second = .ok true)
+    -- Each slot is from Capella and before Deneb.
+    (firstStarted : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset first.beacon.slot)
+    (secondStarted : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset second.beacon.slot)
+    (firstEarly : computeEpochAtSlot preset first.beacon.slot < config.DENEB_FORK_EPOCH)
+    (secondEarly : computeEpochAtSlot preset second.beacon.slot < config.DENEB_FORK_EPOCH)
+    (sameRoot : first.beacon.bodyRoot = second.beacon.bodyRoot)
+    (differ : first.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩ ≠
+      second.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩) :
+    ExecutionWins (evalWithAnswerFn sha256Answers (extractExecution
+      ⟨first.beacon.bodyRoot,
+        (first.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩).toCapella
+          (Nat.le_trans (by decide) deneb),
+        (first.executionBranch (Nat.le_trans (by decide) deneb)).toList,
+        (second.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩).toCapella
+          (Nat.le_trans (by decide) deneb),
+        (second.executionBranch (Nat.le_trans (by decide) deneb)).toList⟩)) := by
+  have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) deneb
+  -- Each header climbs from its execution root, which is the root of its Capella form.
+  --
+  -- The Capella form drops both blob gas fields.
+  obtain ⟨firstLeaf, firstRead, firstClimbs⟩ :=
+    isValidLightClientHeader_executionBranch capella beforeGloas firstValid firstStarted
+  obtain ⟨firstRoot, firstRooted, firstExecution⟩ :=
+    getLcExecutionRoot_toCapella capella beforeGloas firstStarted firstEarly
+  rw [firstExecution, Except.ok.injEq] at firstRead
+  subst firstRead
+  obtain ⟨secondLeaf, secondRead, secondClimbs⟩ :=
+    isValidLightClientHeader_executionBranch capella beforeGloas secondValid secondStarted
+  obtain ⟨secondRoot, secondRooted, secondExecution⟩ :=
+    getLcExecutionRoot_toCapella capella beforeGloas secondStarted secondEarly
+  rw [secondExecution, Except.ok.injEq] at secondRead
+  subst secondRead
+  rw [← sameRoot] at secondClimbs
+  -- Before Deneb both blob gas fields are zero, so each header is the upgrade of its Capella form.
+  --
+  -- Two different headers therefore have different Capella forms.
+  have cutsDiffer : (first.execution ⟨capella, beforeGloas⟩).toCapella capella ≠
+      (second.execution ⟨capella, beforeGloas⟩).toCapella capella := by
+    intro same
+    obtain ⟨firstUsed, firstExcess⟩ :=
+      isValidLightClientHeader_blobGas_zero deneb beforeGloas firstValid firstEarly
+    obtain ⟨secondUsed, secondExcess⟩ :=
+      isValidLightClientHeader_blobGas_zero deneb beforeGloas secondValid secondEarly
+    apply differ
+    rw [ExecutionPayloadHeader.eq_upgrade_toCapella deneb _ firstUsed firstExcess,
+      ExecutionPayloadHeader.eq_upgrade_toCapella deneb _ secondUsed secondExcess, same]
+  exact executionWins_sha256_iff.mpr ⟨cutsDiffer, _, _, firstRooted, secondRooted, firstClimbs,
+    secondClimbs⟩
+
 /-- Two valid headers of a fork from Gloas, with one body root and different block hashes, win.
 
 The branch experiment runs with SHA-256 as the node hash.
