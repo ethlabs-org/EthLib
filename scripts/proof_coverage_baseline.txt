@@ -3210,6 +3210,11 @@ touched fusaka EthLib.Consensus.Builders
 touched glamsterdam EthLib.Consensus.Builders
 touched hegota EthLib.Consensus.Builders
 touched pq EthLib.Consensus.Builders
+touched phase0 EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched altair EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched bellatrix EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched shapella EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched dencun EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
 touched pectra EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
 touched fusaka EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
 touched glamsterdam EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
@@ -12141,6 +12146,7 @@ touched pq EthLib.Consensus.getUnslashedParticipatingIndices
 touched glamsterdam EthLib.Consensus.getUpcomingProposalSlots
 touched hegota EthLib.Consensus.getUpcomingProposalSlots
 touched pq EthLib.Consensus.getUpcomingProposalSlots
+touched hegota EthLib.Consensus.getUpgradeMaxEffectiveBalance
 touched phase0 EthLib.Consensus.getValidator
 touched altair EthLib.Consensus.getValidator
 touched bellatrix EthLib.Consensus.getValidator
@@ -12517,6 +12523,7 @@ touched dencun EthLib.Consensus.isCandidateBlock
 touched pectra EthLib.Consensus.isCandidateBlock
 touched fusaka EthLib.Consensus.isCandidateBlock
 touched glamsterdam EthLib.Consensus.isCandidateBlock
+touched glamsterdam EthLib.Consensus.isConsolidationEntry
 touched hegota EthLib.Consensus.isConsolidationEntry
 touched phase0 EthLib.Consensus.isDataColumnSidecarOfBlock
 touched altair EthLib.Consensus.isDataColumnSidecarOfBlock
@@ -12680,8 +12687,6 @@ touched fusaka EthLib.Consensus.isPartiallyWithdrawableValidator
 touched glamsterdam EthLib.Consensus.isPartiallyWithdrawableValidator
 touched hegota EthLib.Consensus.isPartiallyWithdrawableValidator
 touched pq EthLib.Consensus.isPartiallyWithdrawableValidator
-touched glamsterdam EthLib.Consensus.isPqConsolidation
-touched hegota EthLib.Consensus.isPqConsolidation
 touched phase0 EthLib.Consensus.isProposer
 touched altair EthLib.Consensus.isProposer
 touched bellatrix EthLib.Consensus.isProposer
@@ -13181,8 +13186,6 @@ touched fusaka EthLib.Consensus.lookaheadState
 touched glamsterdam EthLib.Consensus.lookaheadState
 touched hegota EthLib.Consensus.lookaheadState
 touched pq EthLib.Consensus.lookaheadState
-touched glamsterdam EthLib.Consensus.lookupConsolidationTarget
-touched hegota EthLib.Consensus.lookupConsolidationTarget
 touched phase0 EthLib.Consensus.markIndices
 touched altair EthLib.Consensus.markIndices
 touched bellatrix EthLib.Consensus.markIndices
@@ -13241,9 +13244,7 @@ touched fusaka EthLib.Consensus.mayDisconnect
 touched glamsterdam EthLib.Consensus.mayDisconnect
 touched hegota EthLib.Consensus.mayDisconnect
 touched pq EthLib.Consensus.mayDisconnect
-touched hegota EthLib.Consensus.mergeConsolidationEntries
 touched hegota EthLib.Consensus.mergeConsolidationRegistrations
-touched hegota EthLib.Consensus.mergeKeyHolders
 touched phase0 EthLib.Consensus.metadataFork
 touched altair EthLib.Consensus.metadataFork
 touched bellatrix EthLib.Consensus.metadataFork
@@ -14475,6 +14476,7 @@ touched fusaka EthLib.Consensus.setEpochParticipation
 touched glamsterdam EthLib.Consensus.setEpochParticipation
 touched hegota EthLib.Consensus.setEpochParticipation
 touched pq EthLib.Consensus.setEpochParticipation
+touched hegota EthLib.Consensus.setMaxEffectiveBalance
 touched pq EthLib.Consensus.setMaxEffectiveBalance
 touched phase0 EthLib.Consensus.setOrAppendList
 touched altair EthLib.Consensus.setOrAppendList
@@ -14529,7 +14531,6 @@ touched pq EthLib.Consensus.setRequestList
 touched glamsterdam EthLib.Consensus.settleBuilderPayment
 touched hegota EthLib.Consensus.settleBuilderPayment
 touched pq EthLib.Consensus.settleBuilderPayment
-touched hegota EthLib.Consensus.settleConsolidationTarget
 touched glamsterdam EthLib.Consensus.settleParentPayment
 touched hegota EthLib.Consensus.settleParentPayment
 touched pq EthLib.Consensus.settleParentPayment
@@ -14713,6 +14714,16 @@ touched fusaka EthLib.Consensus.stateTransitionAcross
 touched glamsterdam EthLib.Consensus.stateTransitionAcross
 touched hegota EthLib.Consensus.stateTransitionAcross
 touched pq EthLib.Consensus.stateTransitionAcross
+touched phase0 EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched altair EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched bellatrix EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched shapella EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched dencun EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched pectra EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched fusaka EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched glamsterdam EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched hegota EthLib.Consensus.storeUpgradeMaxEffectiveBalance
+touched pq EthLib.Consensus.storeUpgradeMaxEffectiveBalance
 touched phase0 EthLib.Consensus.sumDeltas
 touched altair EthLib.Consensus.sumDeltas
 touched bellatrix EthLib.Consensus.sumDeltas
@@ -15030,6 +15041,16 @@ touched pq EthLib.Consensus.upgradeAttestingSets
 touched glamsterdam EthLib.Consensus.upgradeBidToHeze
 touched hegota EthLib.Consensus.upgradeBidToHeze
 touched hegota EthLib.Consensus.upgradeBuilderPqData
+touched phase0 EthLib.Consensus.upgradeCompoundingCredentials
+touched altair EthLib.Consensus.upgradeCompoundingCredentials
+touched bellatrix EthLib.Consensus.upgradeCompoundingCredentials
+touched shapella EthLib.Consensus.upgradeCompoundingCredentials
+touched dencun EthLib.Consensus.upgradeCompoundingCredentials
+touched pectra EthLib.Consensus.upgradeCompoundingCredentials
+touched fusaka EthLib.Consensus.upgradeCompoundingCredentials
+touched glamsterdam EthLib.Consensus.upgradeCompoundingCredentials
+touched hegota EthLib.Consensus.upgradeCompoundingCredentials
+touched pq EthLib.Consensus.upgradeCompoundingCredentials
 touched phase0 EthLib.Consensus.upgradeDue
 touched altair EthLib.Consensus.upgradeDue
 touched bellatrix EthLib.Consensus.upgradeDue
@@ -15076,6 +15097,7 @@ touched fusaka EthLib.Consensus.upgradePqValidator
 touched glamsterdam EthLib.Consensus.upgradePqValidator
 touched hegota EthLib.Consensus.upgradePqValidator
 touched pq EthLib.Consensus.upgradePqValidator
+touched hegota EthLib.Consensus.upgradeRegistrationStep
 touched phase0 EthLib.Consensus.upgradeToAltair
 touched altair EthLib.Consensus.upgradeToAltair
 touched dencun EthLib.Consensus.upgradeToElectra
