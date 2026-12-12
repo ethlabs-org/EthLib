@@ -56,11 +56,12 @@ def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinCohortMember pulled finalizedState i,
     (pinPrice split pulled finalizedState (UInt64.ofNat i) - balanceAt split i)
 
-/-- With nothing due in the window, the bridge's partial payments and their falls are `0`. -/
-theorem pinBridgeTerms_of_none {state finalizedState : BeaconState preset fork}
-    (none : pinPartialsDue state finalizedState = []) :
+/-- An empty exposure envelope and no due partials give zero bridge and separator charges. -/
+theorem pinBridgeTerms_of_no_exposure {state finalizedState : BeaconState preset fork}
+    (none : pinPartialsDue state finalizedState = [])
+    (empty : pinBridgeEnvelope state finalizedState = ∅) :
     pinBridgeBound state finalizedState = 0 ∧ pinSeparatorTerm state finalizedState = 0 := by
-  simp [pinBridgeBound, pinSeparatorTerm, none]
+  simp [pinBridgeBound, pinSeparatorTerm, none, empty]
 
 section Execution
 
