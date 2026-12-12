@@ -220,20 +220,24 @@ No finding.
 The port of [pq-orbit-swarm#288](https://github.com/ethlabs-org/pq-orbit-swarm/issues/288) proves the exit and withdrawable epochs that `upgradeToPq` gives each validator of the Heze state at `d6491af02`: `apply_upgrade_consolidation` (fork.md:117–130) sets both epochs of a moved source to the upgrade epoch `F`, and `compute_validators` (fork.md:297–334) caps the epochs of every unregistered validator.
 The new module `MassConsolidation/Exit.lean` (namespace `MassConsolidation.Ranked`) adds statements only; no existing statement changes.
 It is the executable refinement of Survivors' `exitAfter`, with `withdrawableAfter` beside it, and it reproves no abstract law.
-Every upgrade statement assumes success (`ok`), and each one at a given index assumes that index is in the registry (`inRange`); none proves that a call succeeds.
-No statement reads an activation epoch, so a validator that has not activated takes the same epochs.
-Epochs are compared in `Nat`: a successful call computed `F + delay` without wrapping.
+Every upgrade statement assumes success (`ok`); none proves that a call succeeds.
+The general, unregistered and stale statements assume that their index is in the registry (`inRange`), since the upgrade may never read a validator whose entry the filters drop.
+The moved and self statements derive the range instead: the transfer reads its source, and the threshold pass reads each self-registered validator.
+A moved source takes `F` for both epochs before every other rule, even when it is slashed or registered.
+No statement reads an activation epoch, so the same formula applies to a validator that has not activated: it exits at `min(old, F)`, which is `F` only when its old exit is at or after `F`.
+Epochs are compared in `Nat`.
+Only the branch of an unregistered, unslashed, unmoved validator computes `F + delay`, with the delay `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` (16,384 epochs on mainnet and minimal), and a successful call computed it without wrapping.
 
 | New public statement | What it says |
 | --- | --- |
-| `withdrawableAfter` | The withdrawable epoch after the upgrade: `F` for a moved source, the old epoch for a registered or slashed validator, else `min(old, F + delay)` |
+| `withdrawableAfter` | The withdrawable epoch after the upgrade: `F` for a moved source, even a slashed or registered one; else the old epoch for a registered or slashed validator; else `min(old, F + delay)` |
 | `registeredAt`, `movedAt` | Whether an index keeps a self-registration after the finality and key filters, and whether it is the source of a selected pair |
 | `upgradePqValidator_epochs` | `compute_validators` on one validator, in `Nat`: it keeps the slashed flag, and gives the exit and withdrawable epochs of the rule |
 | `upgradeToPq_epochs` | At every index of the registry, the exit epoch is `exitAfter F old registered moved` and the withdrawable epoch is `withdrawableAfter F delay old slashed registered moved`. It needs no distinct owners: a moved source that also holds a self-registration keeps the epochs that the transfer wrote, which are `F` |
 | `upgradeToPq_epochs_of_moved` | Moved: a selected source has both epochs `F`, with no premise on owners, slashing or activation, and no range premise, since the transfer read its record |
 | `upgradeToPq_epochs_of_unregistered` | Unregistered: an index that is no selected source exits at `min(old, F)`, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` |
 | `upgradeToPq_epochs_of_stale` | With `OwnersDistinct`, a stored consolidation entry that the upgrade does not apply leaves its validator unregistered and unmoved, so it takes those epochs |
-| `upgradeToPq_epochs_of_registered` | Self: with `OwnersDistinct`, an index that keeps a self-registration is no selected source, so it keeps both epochs |
+| `upgradeToPq_epochs_of_registered` | Self: with `OwnersDistinct`, an index that keeps a self-registration is no selected source, so unless moved, which `OwnersDistinct` rules out, it keeps both epochs. It needs no range premise, and reads both validators by lookup |
 
 Checked cases at the pin, already in `pq-reftests`: `fork_merges_into_target` asserts both epochs `F` for each merged source, `fork_drops_unfinalized_registrations` an exit at `F` for the validator whose registration is too late, and `fork_unregistered_exited_validator_keeps_exit` the epochs `min(old, F)` and `min(old, F + delay)`.
 A scratch state run through pyspec at the pin (minimal, `F = 10`, `delay = 16384`) gives the same epochs as `upgradeToPq` at all eight indices: a self-registered target, two moved sources (one slashed), an unregistered validator that never activated, an unregistered slashed one, one that exited before `F`, a source whose threshold differs from its target's, and a self-registered validator whose exit is after `F`.
@@ -242,7 +246,11 @@ No finding.
 In a run from Heze, a validator writes an entry only while its exit epoch is `FAR_FUTURE_EPOCH` (heze/beacon-chain.md:737–738), and the exit, slashing or queued consolidation that first sets that epoch cancels the entry (Cancellation).
 So a registered validator or a source holds a far-future exit epoch; this argument is not proved as a run invariant here.
 The rows with a slashed source or an exit after `F` therefore test the rule on constructed states only.
-An unregistered validator that has not activated exits at `F`, before its activation epoch; `PqUnqueuedExit` already names that exception to the order of activation and exit.
+An unregistered validator that has not activated and whose old exit is at or after `F` exits at `F`, before its activation epoch; `PqUnqueuedExit` already names that exception to the order of activation and exit.
+
+| Public statement | Old → new | Why |
+| --- | --- | --- |
+| `upgradeToPq_epochs_of_registered` | `(inRange : i < pre.validators.data.size)`, conclusion `∃ w, post.validators.data[i]? = some w ∧ w.exitEpoch = pre.validators.data[i].exitEpoch ∧ …` → no `inRange`, conclusion `∃ v w, pre.validators.data[i]? = some v ∧ post.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch` | The premise followed from `ok` and `registered`: the threshold pass reads each surviving self-registered validator (fork.md:218–221), and the transfers keep the registrations and keys it reads. A weaker premise, the same conclusion; asked for by the cross-family review of EthLib PR 50 |
 
 ### Known answers
 
