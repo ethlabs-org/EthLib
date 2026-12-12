@@ -168,6 +168,11 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processBuilderPqRegistrationRequest state heze
         (← decodeInput BuilderPQRegistrationRequest operation))
     else rejectArgument none s!"no operation builder_pq_registration_request at {fork.name}"
+  | "builder_preregistration_request" =>
+    if pq : .pq ≤ fork then do
+      toResult none (processBuilderPreregistrationRequest state pq
+        (← decodeInput BuilderPreregistrationRequest operation))
+    else rejectArgument none s!"no operation builder_preregistration_request at {fork.name}"
   | "parent_execution_payload" =>
     if gloas : .glamsterdam ≤ fork then do
       let block ← decodeInput (BeaconBlock preset fork) operation
