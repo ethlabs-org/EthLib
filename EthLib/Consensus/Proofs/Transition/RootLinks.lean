@@ -656,6 +656,92 @@ theorem latestBlockHeader_slot_le_of_chainSteps {first last : ForkedBeaconState 
   | refl => exact Nat.le_refl _
   | tail _ step more => exact Nat.le_trans more step.latestBlockHeader_slot_le
 
+/-- A block step leaves the latest block header at the slot of the state it reaches. -/
+theorem headerSlot_of_applySignedBlock {fork : Fork} {before after : BeaconState preset fork}
+    {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
+    {validate : Bool}
+    (ok : applySignedBlock config checks engine before signed validate = .ok after) :
+    after.latestBlockHeader.slot = after.slot := by
+  obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+  have processed := run.processedOk
+  obtain ⟨atSlot, -, -⟩ := processBlock_parentRoot processed
+  obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock processed
+  rw [header, (frame_processBlock processed).slot, ← atSlot]
+
+/-- A slot step keeps the slot of the latest block header and moves the slot on by one. -/
+theorem headerSlot_of_advanceSlotAcross {forked after : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks forked = .ok after) :
+    after.state.latestBlockHeader.slot = forked.state.latestBlockHeader.slot ∧
+      after.state.slot.toNat = forked.state.slot.toNat + 1 := by
+  obtain ⟨moved, -, -, _, -, header⟩ := advanceSlotAcross_cases ok
+  refine ⟨?_, moved⟩
+  rw [header]
+  split <;> rfl
+
+/-- A slot step keeps the slot of the latest block header, and the slot does not go back.
+
+A block step puts the latest block header at the slot of the state. -/
+private theorem ChainStep.latestBlockHeader_slot_cases {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) :
+    (after.state.latestBlockHeader.slot = forked.state.latestBlockHeader.slot ∧
+        forked.state.slot.toNat ≤ after.state.slot.toNat) ∨
+      after.state.latestBlockHeader.slot = after.state.slot := by
+  cases step with
+  | slot computed =>
+    obtain ⟨header, moved⟩ := headerSlot_of_advanceSlotAcross computed
+    exact .inl ⟨header, by omega⟩
+  | block _ _ _ computed => exact .inr (headerSlot_of_applySignedBlock computed)
+
+/-- Along a chain, a measure grows by a charge per slot after the first state's latest block.
+
+Each step may raise it by the charge times the rise of the slot of the latest block header.
+
+Each step may also raise it by the rise of an allowance, and the bound adds that rise overall.
+
+Each block raises the slot of the header by at least one, so a slot holds at most one block. -/
+theorem le_of_chainSteps_of_headerCharge {first last : ForkedBeaconState preset}
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    (measure allowance : ForkedBeaconState preset → ℕ) (charge : ℕ)
+    (step : ∀ {x y : ForkedBeaconState preset},
+      Relation.ReflTransGen (ChainStep config checks) first x → ChainStep config checks x y →
+      measure y + allowance x ≤ measure x + allowance y +
+        (y.state.latestBlockHeader.slot.toNat - x.state.latestBlockHeader.slot.toNat) * charge) :
+    measure last + allowance first ≤ measure first + allowance last +
+      (last.state.slot.toNat - first.state.latestBlockHeader.slot.toNat) * charge := by
+  -- Along the chain, the header's slot stays that of the first state, or is at most the state's.
+  have holds : ∀ {forked : ForkedBeaconState preset},
+      Relation.ReflTransGen (ChainStep config checks) first forked →
+        first.state.latestBlockHeader.slot.toNat ≤ forked.state.latestBlockHeader.slot.toNat ∧
+        (forked.state.latestBlockHeader.slot = first.state.latestBlockHeader.slot ∨
+          forked.state.latestBlockHeader.slot.toNat ≤ forked.state.slot.toNat) ∧
+        measure forked + allowance first +
+            first.state.latestBlockHeader.slot.toNat * charge ≤
+          measure first + allowance forked +
+            forked.state.latestBlockHeader.slot.toNat * charge := by
+    intro forked reach
+    induction reach with
+    | refl => exact ⟨Nat.le_refl _, .inl rfl, Nat.le_refl _⟩
+    | @tail middle after reach next more =>
+      obtain ⟨headerUp, kept, grown⟩ := more
+      have rises := next.latestBlockHeader_slot_le
+      have bound := step reach next
+      rw [Nat.sub_mul] at bound
+      have mono := Nat.mul_le_mul_right charge rises
+      refine ⟨Nat.le_trans headerUp rises, ?_, by omega⟩
+      rcases next.latestBlockHeader_slot_cases with ⟨header, moved⟩ | header
+      · rcases kept with same | below
+        · exact .inl (header.trans same)
+        · exact .inr (by rw [header]; omega)
+      · exact .inr (by rw [header])
+  obtain ⟨headerUp, kept, grown⟩ := holds steps
+  rw [Nat.sub_mul]
+  rcases kept with same | below
+  · rw [same] at grown
+    omega
+  · have later := Nat.mul_le_mul_right charge below
+    have before := Nat.mul_le_mul_right charge headerUp
+    omega
+
 /-- Two signed blocks with steps of a chain between them have strictly increasing slots.
 
 The steps lead from the state after the first block to the state before the second. -/
