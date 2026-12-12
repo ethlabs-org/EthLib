@@ -4982,8 +4982,10 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Statements that change, old → new** (`c` is `slashingSignatureCount attesterSlashings`, `cap` is `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`):
   - `CollectedGroups` takes `attesterSlashings`, and its signature clause is `(groups.map (·.2.length)).sum ≤ cap` → `(groups.map (·.2.length)).sum + c ≤ cap`.
     The sum form is the count that the block check reads, and each reader that needs `≤ cap` still has it.
-  - `collectBody`, `collectBody_ok`, `collectBody_exists_ok`, `CollectInv` and its lemmas, `collect_loop` and `collected_group_members` take `signatureBudget : Nat` where they read `cap`.
+  - `collectBody`, `collectBody_ok`, `collectBody_exists_ok`, `CollectInv` and its lemmas, `collect_loop`, `collected_group_members` and the private `collectedGroup_of_inv` take `signatureBudget : Nat` where they read `cap`.
   - `computeBlockAttestations_eq`: the loop then the emission → an underflow error when `cap < c`, else the loop at budget `cap - c` then the emission.
+  - `computeBlockAttestations_ok`: no `attesterSlashings` and no premise on them, with `committeesFit` over the loop at `cap` → `attesterSlashings`, the new premise `slashingsFit : c ≤ cap`, and `committeesFit` over the loop at `cap - c`.
+    `computeBlockAttestations_ok_of_processBlock` discharges only `slashingsFit`, for the slashings of a block that a state accepts; it keeps `reads`, `sameData`, `budget` and `committeesFit`.
   - `computeBlockAttestations_covers`: `signatures : (demandPairs … pre).length ≤ cap` → `(demandPairs … pre).length + c ≤ cap`.
     `computeBlockAttestations_groups` takes the slashings and keeps its premises.
   - `CollectedGroups.signers_le` and `computeBlockAttestations_caps`: the set bits `≤ cap` → the set bits `+ c ≤ cap`.

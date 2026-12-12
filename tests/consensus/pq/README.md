@@ -151,10 +151,10 @@ Every expected result is what the executable specification returned or raised.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`
-- Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315`
+- Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315` by default; a suite that names another pin below uses that pin.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the cases of `minimal/pq/fork/`.
+Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases and the block attestation cases.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -174,7 +174,6 @@ The block attestation cases use `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, the 
 The ten cases other than `slashings_at_the_slashing_limit_0` were first generated at `fcf6be6872e91266d3b3d73228f8ffb652668c17`, and the run at `55b1cd6c3` writes the same bytes.
 `slashings_at_the_slashing_limit_0` needs `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, which `55b1cd6c3` adds.
 At an earlier commit, where `compute_block_attestations` takes no attester slashings, `test_pq_block_attestation_vectors.py` skips itself.
-Do not generate them at a later commit: there an attestation holds a list of signatures, which changes the bytes of the expected attestations.
 
 At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.
 The test key starts at leaf 32,256, so no case signs below that leaf.
