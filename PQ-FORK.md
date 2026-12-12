@@ -40,7 +40,7 @@ The port of [pq-orbit-swarm#250](https://github.com/ethlabs-org/pq-orbit-swarm/i
 A consolidation is no longer PQ data that starts with `PQ_CONSOLIDATION_PREFIX`.
 A registration names a target: itself for a self-registration, or another validator to consolidate into at the PQ fork, and then it repeats that target's PQ data and sweep threshold.
 The fork side (#5989) is ported separately, and this change lands only together with it.
-Until then the upgrade still classifies entries by the prefix, which the Heze side no longer writes (see the last subsection).
+Until then the upgrade still classifies entries by the prefix, which the Heze side no longer gives any meaning (see the last subsection).
 
 ### What the library mirrors
 
@@ -93,7 +93,9 @@ The family `heze-registrations` runs the pin's own Heze operations tests: 44 val
 
 The prefix helpers `isPqConsolidation` and `pqConsolidationTarget` stay for the fork side's readers.
 `PQ_CONSOLIDATION_PREFIX` is not in the pin.
-At the PQ upgrade the unchanged merge reads no prefixed entry, so it keeps a consolidation entry as a second key holder with its target's key.
+At the PQ upgrade the unchanged merge misclassifies entries in both directions.
+A consolidation entry repeats its target's unprefixed data, so the merge keeps it as a second key holder with its target's key.
+Heze still accepts a self-registration whose data starts with the old 24 zero bytes (`processValidatorPqRegistrationRequest` checks only the first 36 bytes for uniqueness), so the merge reads such an entry as a consolidation into the validator that its last 48 bytes name.
 `upgradeToPq_pubkeysDistinct` (`ValidatorKeysPq`) is then false on this model, not only unproved, and it no longer builds.
 These still classify by the prefix and need the fork-side port: `Transition/UpgradeMerge`, `Transition/UpgradePq`, `UpgradeMergeFacts`, `UpgradeMergeTotal`, the `UpgradePq` proofs, `Totality/UpgradePqRun`, `Totality/PotentialUpgrades`, `Totality/RunUpgrades` and `DirectSafety/IntervalFunding`.
 The PQ fork known answers hold Heze states in the old layout, so `pq-reftests` (its 14 fork cases) and `pq-merge` disagree until they are regenerated at the pin with the fork side.

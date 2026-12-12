@@ -519,10 +519,10 @@ theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork} (befo
   processBlock_holds ownersLaws before ok held
 
 /-- Ejection removes the registration; the other registry writes keep them. -/
-theorem processRegistryUpdates_ownersDistinct (before : fork < .pq)
+theorem processRegistryUpdates_ownersDistinct (_before : fork < .pq)
     (ok : processRegistryUpdates config state = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze :=
-  processRegistryUpdates_holds ownersLaws before ok held
+  processRegistryUpdates_holds ownersLaws _before ok held
 
 /-- Before PQ a slot keeps the owners distinct. -/
 theorem advanceSlot_ownersDistinct {checks : SignatureChecks} (before : fork < .pq)
