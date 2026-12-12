@@ -6,7 +6,7 @@ public import EthLib.Cryptography.Proofs.Bls.HashToCurve
 public import EthLib.Cryptography.Proofs.Models.Rfc9380G1
 
 /-!
-# Proofs: the map to `G1` reaches the curve
+# Proofs: the map to `G1` reaches the curve, and its SSWU map is RFC 9380's
 
 Sources: RFC 9380 §4.1, §6.6.2, §6.6.3, §8.8.1 and Appendix E.2.
 
@@ -206,6 +206,17 @@ theorem Aprime_eq_spec : Fp.toZMod (Aprime : Fp) = Rfc9380G1.aPrime := by
 theorem Bprime_eq_spec : Fp.toZMod (Bprime : Fp) = Rfc9380G1.bPrime := by
   rw [Bprime, Fp.baseField_ofNat, Fp.toZMod_ofNat, Rfc9380G1.bPrime, Nat.cast_ofNat]
 
+/-- `A'` of RFC 9380 §8.8.1 is not 0 modulo `p`, as §6.6.2 asks of `A`. -/
+theorem aPrime_ne_zero : (Rfc9380G1.aPrime : F) ≠ 0 := by
+  rw [← Aprime_eq_spec]
+  exact aprime_ne_zero
+
+/-- `B'` of RFC 9380 §8.8.1 is not 0 modulo `p`, as §6.6.2 asks of `B`. -/
+theorem bPrime_ne_zero : (Rfc9380G1.bPrime : F) ≠ 0 := by
+  rw [← Bprime_eq_spec]
+  exact fun h => (show Bprime ≠ (0 : Fp) by decide_eq_at_model [Bprime])
+    (Fp.toZMod_inj.mp (h.trans Fp.toZMod_zero.symm))
+
 /-- `Z = 11` is not a square modulo `p`, one of the two RFC 9380 §6.6.2 conditions the proof uses.
 
 `-Z` is a square, so a root of `Z` would make `-1` a square, which `p ≡ 3 (mod 4)` rules out. -/
@@ -277,13 +288,15 @@ private theorem isSome_sqrt_iff (a : Fp) :
     rw [Fp.baseField_sqrt_complete root]
     rfl
 
-/-- A call of the map that succeeds returns the abscissa `x` that it chose and a signed root.
+/-- A call of the map that succeeds returns the abscissa `x` it chose, and a value at `g(x)`.
 
 The abscissa is `x1 u` when `sqrt` succeeds on `g(x1 u)`, and `Z u^2 x1 u` otherwise.
 
-The ordinate is the value `y` that `sqrt` returned at `g(x)`, or `-y`, as `sgn0 u` picks.
+The ordinate is the selected value `y` of `sqrt` at `g(x)` or its negation, as `sgn0 u` picks.
 
-It holds over any base field, and says nothing of what `sqrt` returns; the field laws do. -/
+It holds over any base field.
+
+Whether the value squares to its input is a separate property of the square-root operation. -/
 private theorem simpleSwuG1_eq_ok {K : Type} [BaseField K] {u : K} {point : K × K}
     (ok : simpleSwuG1 u = .ok point) :
     ∃ x y, x = (if (BaseField.sqrt (g (x1 u))).isSome then x1 u else Z * (u * u) * x1 u) ∧
@@ -348,7 +361,9 @@ private theorem simpleSwuG1_eq_map (u : Fp) :
 
 /-- The SSWU map gives the point of the model of RFC 9380 §8.8.1, for every choice of square root.
 
-The point is read in `ZMod p`, and `sqrt` returns a root of each square of `ZMod p`.
+The point is read in `ZMod p`.
+
+Assume `sqrt` returns a root of each square of `ZMod p`.
 
 The two RFC conditions used by the proof hold for `E'`.
 
@@ -361,6 +376,15 @@ theorem simpleSwuG1_eq_map_rfc {sqrt : F → F} (hsqrt : ∀ a, IsSquare a → s
     Rfc9380Sswu.map_eq_of_sqrt hsqrt (fun _ square => sqrtOrZero_mul_self square)
       Rfc9380Sswu.sgn0Fp (fun _ nonzero => Rfc9380Sswu.sgn0Fp_neg_ne (by decide) nonzero)
       Z_not_isSquare isSquare_g_exceptional]
+
+/-- The model's pair lies on `E'`, for the BLS12-381 modulus and a `sqrt` that squares back.
+
+Assume `sqrt` returns a root of each square of `ZMod p`. -/
+theorem simpleSwu_mul_self {sqrt : F → F} (hsqrt : ∀ a, IsSquare a → sqrt a * sqrt a = a)
+    (u : F) :
+    (Rfc9380G1.simpleSwu sqrt u).2 * (Rfc9380G1.simpleSwu sqrt u).2 =
+      Rfc9380Sswu.g Rfc9380G1.aPrime Rfc9380G1.bPrime (Rfc9380G1.simpleSwu sqrt u).1 :=
+  Rfc9380Sswu.map_mul_self hsqrt _ Z_not_isSquare isSquare_g_exceptional u
 
 /-! ## Polynomials as coefficient lists, lowest degree first
 

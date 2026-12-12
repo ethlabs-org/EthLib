@@ -644,16 +644,17 @@ The specification's map before cofactor clearing gives the point of the model's 
 It compares the two points through `G2.toPoint`, and both points are valid.
 The left one is valid by `simpleSwu_isoMapG2_valid`, and the right one, the isogeny as written at the point of the map as written, by `Affine.simpleSwu_isoMapG2_valid` (both in `Proofs/Bls/Isogeny.lean`).
 No theorem shows that the model's map is a group homomorphism, or that its degree is 3.
-For G1, `Rfc9380G1.simpleSwu` (`Proofs/Models/Rfc9380G1.lean`) is the model of §6.6.2 with `A'`, `B'` and `Z = 11` as §8.8.1 prints them, and with `sgn0` of §4.1 for `m = 1`, in `ZMod p` for a prime `p`.
-The module imports nothing from the implementation.
+For G1, `Rfc9380G1.simpleSwu` (`Proofs/Models/Rfc9380G1.lean`) is the model of §6.6.2 with `A'`, `B'` and `Z = 11` as §8.8.1 prints them.
+It uses `sgn0` of §4.1 for `m = 1`, in `ZMod p` for a prime `p`, and the module imports nothing from the implementation.
 `simpleSwuG1_eq_map_rfc` (`Proofs/Bls/MapToG1.lean`) proves that the SSWU map of the map to G1 succeeds and gives the model's point, read in `ZMod p`, for every `sqrt` that returns a root of each square of `ZMod p`.
 The `p` of that statement is the library's modulus, which is the `p` that §8.8.2 prints by `modulus_eq_spec` (`Proofs/Bls/Isogeny.lean`), and §8.8.1 prints the same `p`.
 `Z_eq_spec`, `Aprime_eq_spec` and `Bprime_eq_spec` (`Proofs/Bls/MapToG1.lean`) prove that the three constants of the implementation are those of the model.
+As for G2, the generic root-independence theorem does not take the further criteria of §6.6.2 or nonzero `A` and `B` as premises.
+`aPrime_ne_zero` and `bPrime_ne_zero` (same file) show that `E'` of G1 meets both preconditions, so the model is the RFC's map there.
 `Z_not_isSquare` and `isSquare_g_exceptional` (same file) prove the two RFC conditions used by the proof, for `E'`: 11 is not a square modulo `p`, and `g(B' / (Z A'))` is.
-§6.6.2 lists further criteria for `Z`, among them `Z ≠ -1` and the irreducibility of `g(x) - Z`, and asks for nonzero `A` and `B`; no theorem here states them, and the proof does not need them.
-`Rfc9380Sswu.map_eq_of_sqrt` (`Proofs/Models/Rfc9380Sswu.lean`) gives that the model's point does not depend on the square root, for two functions that square back on squares, from those two conditions and a `sgn0` that tells each nonzero element from its negation.
-`Rfc9380Sswu.sgn0Fp_neg_ne` (same file) supplies that last fact for `sgn0` with `m = 1` when `p` is odd.
-`Rfc9380G1.simpleSwu` itself is defined for any prime and any `sqrt`, and returns a coordinate pair; it lies on `E'` only for the modulus of BLS12-381 with such a `sqrt`.
+`Rfc9380Sswu.sgn0Fp_neg_ne` (`Proofs/Models/Rfc9380Sswu.lean`) supplies the sign separation that root independence needs, for `sgn0` with `m = 1` when `p` is odd.
+`Rfc9380G1.simpleSwu` itself is defined for any prime and any `sqrt`, and returns a coordinate pair.
+For the BLS12-381 modulus and a function that squares back on squares, the pair lies on `E'` (`simpleSwu_mul_self`, `Proofs/Bls/MapToG1.lean`).
 No model covers the 11-isogeny of Appendix E.2, so no theorem compares the map to G1 after the SSWU map, or the precompile of EIP-2537 that reads it, with the RFC.
 
 `sign_ok` and `popProve_ok` (`Proofs/Bls/Signatures.lean`) prove that BLS signing never fails.

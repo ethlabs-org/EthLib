@@ -11,10 +11,14 @@ Not yet released.
 
 - In Lean, `Bls.MapToCurve.simpleSwuG1_eq_map_rfc` (new, `Cryptography/Proofs/Bls/MapToG1.lean`) shows that the SSWU map of the map to G1 gives the point of a model of RFC 9380 §8.8.1, for every choice of square root (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   The point is read in `ZMod p`, and the square root is any function that returns a root of each square of `ZMod p`.
-  `Models.Rfc9380G1.simpleSwu` (new, `Cryptography/Proofs/Models/Rfc9380G1.lean`) is that model, a coordinate pair for any prime and any square root function: the map of §6.6.2 with `Models.Rfc9380G1.aPrime`, `Models.Rfc9380G1.bPrime` and `Models.Rfc9380G1.z` (new, same file), the constants that §8.8.1 prints, and it imports nothing from the implementation.
+  `Models.Rfc9380G1.simpleSwu` (new, `Cryptography/Proofs/Models/Rfc9380G1.lean`) is that model, the map of §6.6.2, returning a coordinate pair for any prime and any square root function.
+  `Models.Rfc9380G1.aPrime`, `Models.Rfc9380G1.bPrime` and `Models.Rfc9380G1.z` (new, same file) are the constants that §8.8.1 prints.
+  The module imports nothing from the implementation.
   `Models.Rfc9380Sswu.sgn0Fp` (new, `Cryptography/Proofs/Models/Rfc9380Sswu.lean`) is `sgn0` of §4.1 for `m = 1`, which the model reads.
   `Models.Rfc9380Sswu.sgn0Fp_neg_ne` (new, same file) shows that, for an odd `p`, it tells each nonzero element from its negation.
   `Bls.MapToCurve.Z_eq_spec`, `Bls.MapToCurve.Aprime_eq_spec` and `Bls.MapToCurve.Bprime_eq_spec` (new, `Cryptography/Proofs/Bls/MapToG1.lean`) show that the three constants of the implementation are those of the model.
+  `Bls.MapToCurve.aPrime_ne_zero` and `Bls.MapToCurve.bPrime_ne_zero` (new, same file) show that `A'` and `B'` are nonzero, as §6.6.2 asks.
+  `Bls.MapToCurve.simpleSwu_mul_self` (new, same file) shows that the model's pair lies on `E'`, for a square root that returns a root of each square.
   `Bls.MapToCurve.Z_not_isSquare` and `Bls.MapToCurve.isSquare_g_exceptional` (new, same file) show the two RFC conditions used by the proof, for `E'`: `Z = 11` is not a square modulo `p`, and `g(B' / (Z A'))` is.
   The 11-isogeny of Appendix E.2 has no model, so no theorem compares the whole map to G1 with the RFC.
   No existing public statement changes.
