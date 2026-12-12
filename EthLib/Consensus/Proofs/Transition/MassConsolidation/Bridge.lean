@@ -6,8 +6,11 @@ public import EthLib.Consensus.Proofs.Mutators
 /-!
 # The checked transfers of the PQ upgrade refine `move`
 
-`apply_upgrade_consolidation` (fork.md:117–130 at d6491af02) raises the target's balance by the
-source's balance, with a checked addition, and then sets the source's balance to zero.
+`apply_upgrade_consolidation` (fork.md:117–130 at d6491af02) moves a balance in two writes.
+
+It raises the target's balance by the source's balance, with a checked addition.
+
+Then it sets the source's balance to zero.
 
 A successful call is Accounting's `move` on the balances read as natural numbers.
 
