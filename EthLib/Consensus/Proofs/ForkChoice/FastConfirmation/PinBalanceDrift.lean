@@ -56,7 +56,7 @@ def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinCohortMember pulled finalizedState i,
     (pinPrice split pulled finalizedState (UInt64.ofNat i) - balanceAt split i)
 
-/-! ## The constant bounds on mainnet
+/-! ## The constant terms on mainnet
 
 An ETH is `10 ^ 9` Gwei. -/
 
@@ -70,8 +70,8 @@ theorem pinBridgeBound_mainnet_four :
       pinSeparatorTerm Preset.mainnet 4 = 95232 * 10 ^ 9 := by
   decide
 
-/-- At depth 2 neither branch's ledger has an update, and both constant bounds are `0`. -/
-theorem pinBridgeBound_two (preset : Preset) :
+/-- At depth 2 neither branch's ledger has an update, and both constant terms are `0`. -/
+theorem pinBridgeTerms_two (preset : Preset) :
     pinBridgeBound preset 2 = 0 ∧ pinSeparatorTerm preset 2 = 0 := by
   simp [pinBridgeBound, pinSeparatorTerm]
 
@@ -93,7 +93,7 @@ Each branch's drift is charged at its own epoch ends, `Run.pinEndReserve`.
 
 The cohort's price above its split balance is charged six times.
 
-Their sum is at most the call's allowance, one quorum reserve per epoch end. -/
+Their sum is at most the call's allowance, `pinCallAllowance`. -/
 def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)

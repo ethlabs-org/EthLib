@@ -17,7 +17,7 @@ This section is narrowed to match once that lands.
 
 Two findings make `BridgeFits` false:
 - **The bridge has no room** (pq-orbit-swarm task 320).
-  The branches' epoch-end sums fill `pinCallAllowance = (2d−3)·quorumReserve` exactly.
+  The branches' epoch-end sums fill `pinCallAllowance = (2d−3)·quorumReserve` exactly (superseded: [the restated allowance](#from-pq-the-pins-allowance-reads-a-full-epoch-and-adds-constant-bridge-and-separator-terms) adds terms for the bridge, the uplift and the separator).
   So the slack is −bridge − 6·uplift.
   At depth 4 that is −15,872 to −47,616 ETH when the bridge admits, before offsets.
   At depth 2 it is −6·uplift with a nonempty cohort.
@@ -35,7 +35,7 @@ From PQ, `pinCallAllowance` becomes:
 - plus six times a proved uplift bound;
 - plus the separator epoch end's fall, at least 49,152 ETH per branch.
 
-The actual bounds at each end reserve must be computed before that restatement is coded.
+The actual bounds at each end reserve must be computed before that restatement is coded (superseded: [the restated allowance](#from-pq-the-pins-allowance-reads-a-full-epoch-and-adds-constant-bridge-and-separator-terms) gives the table).
 This is a conditional sizing warning, not a reached counterexample.
 In the free-seat row, with no offsets and an exact 47,616 ETH bridge allowance, the two separator falls (98,304 ETH) exceed the allowance (94,273.852398360 ETH) by 4,030.147601640 ETH.
 
@@ -1345,6 +1345,8 @@ Route 1 keeps every balance fall, partial withdrawals included, in one place, th
 
 ### From PQ the pin's allowance is one quorum reserve per epoch end, and `BridgeFits` names the bridge's fit
 
+**Superseded in part: [the allowance is restated](#from-pq-the-pins-allowance-reads-a-full-epoch-and-adds-constant-bridge-and-separator-terms) with a full epoch and the bridge, uplift and separator terms.**
+
 **Status: statement step of pq-orbit-swarm task 319 (P-balance 4a), route (b) of the integrator's ruling on that task, accepted as a conditional statement only (GPT cross-family review, then the integrator's ruling on EthLib PR 72).**
 **Whether the allowance suffices is open.** `PinBranchDriftWithin` and `BridgeFits` are definitions, named premises; proving `PinBranchDriftWithin` from run facts is pq-orbit-swarm task 324, and tightening the allowance is pq-orbit-swarm task 322.
 
@@ -1477,11 +1479,17 @@ In the row of 8,192 ETH orbits the allowance alone is 282,388 ETH at depth 4 and
 pq-orbit-swarm task 322 tightens it, against the coefficients above, not the per-key weights `2·gain + 3·loss`; whether the allowance suffices at all is task 324's.
 Route (a), restating `pinTerms` from PQ, stays the fallback.
 
-### From PQ the pin's allowance reads a full epoch and adds constant bridge and separator bounds
+### From PQ the pin's allowance reads a full epoch and adds constant bridge and separator terms
 
 **Status: the restatement ruled on pq-orbit-swarm tasks 319 and 320 (route (i), R2, the slot finding); cross-family review pending.**
 It is the ruled fix of [the coverage gap](#open-the-pq-fast-confirmation-headline-may-confirm-nothing-in-steady-mainnet-rows): `BridgeFits` no longer fails by construction from the slot mismatch or for want of room for the bridge.
 Whether the allowance suffices is still open (pq-orbit-swarm task 324), and the figures below are maximum-count.
+
+**`pinBridgeBound` and `pinSeparatorTerm` are sized to the separator's eight validators, not proved bounds; whether they bound the bridge and its validators' falls is open (task 324).**
+`MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP` (8 on mainnet) caps the partials of one payload, so up to 256 are paid per epoch, and from PQ a validator can sit at 8,192 ETH and fall to 32 ETH.
+Under the same per-validator accounting, 256 such validators give a first-end excess of the order of `2 · 3 · 256 · 8,160` ≈ 12.5M ETH, against the 95,232 ETH constant: an estimate, not a reached witness.
+`BridgeFits` is a premise, so the statements stay sound, but it is false in such states.
+Neither R2 nor R1 is a proved bound, and the choice between them, and between a constant and a conditional separator term, is put back to the integrator on task 319.
 
 ```text
 pinCallAllowance config state anc fin            (QuorumReserve.lean; read from PQ within depth 4)
@@ -1501,14 +1509,16 @@ new: pinSeparatorTerm preset d := if 3 ≤ d then 6 * pinBridgeUnit preset else 
 `pinReserve`, `PinBalanceDriftWithin`, `BridgeFits`, `PinBranchDriftWithin` and the headline keep their statement text; their meaning changes through `pinCallAllowance`.
 Before PQ, and from PQ past depth 4, nothing changes.
 `quorumReserve_le_pinReserve` keeps its statement through the outer `max`; within an epoch `nP` is at most `SLOTS_PER_EPOCH`, so the `max` changes no figure below.
-`pinBridgeUnit_mainnet`, `pinBridgeBound_mainnet_four` and `pinBridgeBound_two` check the constants.
+`pinBridgeUnit_mainnet`, `pinBridgeBound_mainnet_four` and `pinBridgeTerms_two` check the constants.
 
 - **The slot.** `atEpochEnd` moves the call's state to its epoch's last slot, so `nP = SLOTS_PER_EPOCH` in `debited` and `creditedP` at every slot.
   Its partials are read at `fin`, as `Run.pinEndReserve` reads them, so both sides read one queue.
 - **The bridge, R2.** `pinBridgeBound` is a constant: the separator's eight partials of one sweep, each from 2,048 to 64 ETH, weighted once on branch B and twice on branch A.
-  It bounds the bridge's gross admission contributions by the maximum count of task 270, and is `0` within depth 2, where neither ledger has an update.
+  It is sized to the separator's eight validators, not a proved bound; whether it bounds the bridge is open (pq-orbit-swarm task 324).
+  Task 270 calls 15,872, 31,744 and 47,616 ETH the admission contributions before offsets of one eight-validator trace, not a minimum allowance.
+  It is `0` within depth 2, where neither ledger has an update.
   R1, three times the partials due at `fin`, bounds only the partial-payment component, while task 270 leaves the other repricing sources open; it is deferred to pq-orbit-swarm task 322 as a tightening.
-- **The separator's falls.** At the branches' first epoch ends the eight validators fall from 2,048 ETH, weighted three times on each branch, `2 · 3 · 8 · 2,048` = 98,304 ETH.
+- **The separator's falls**, sized to the separator, not a proved bound. At the branches' first epoch ends the eight validators fall from 2,048 ETH, weighted three times on each branch, `2 · 3 · 8 · 2,048` = 98,304 ETH.
   The call's full-epoch reserves already read them at 64 ETH, `3 · 8 · 64` = 1,536 ETH each, so `pinSeparatorTerm` charges the excess, `2 · 3 · 8 · (2,048 − 64)` = 95,232 ETH, and no position counts twice.
 - **The uplift.** `6 · pinCohort` charges the cohort's caps, which bound each member's `(cap − EB_split)⁺`.
 
@@ -1540,7 +1550,7 @@ A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have
 | Free seat | 2 | 18,854.770479672 | 18,854.770479672 | 211,968.000000000 | 162,329.229520328 | 457,193.229520328 | 113,177.229520328 | 408,041.229520328 |
 
 - **Confirming:** the threshold row at both depths and shares; the free-seat row at depth 2, and at depth 4 at 90%.
-- **Not confirming:** the free-seat row at depth 4 and 80%, because the constant bridge and separator bounds (142,848 ETH) exceed its slack of 38,782 ETH; with the separator's eight validators it fails under any bridge bound.
+- **Not confirming:** the free-seat row at depth 4 and 80%, because the constant bridge and separator terms (142,848 ETH) exceed its slack of 38,782 ETH; with the separator's eight validators it fails under any bridge bound.
   The three rows of a 6,144 × 32 ETH core everywhere, because of the core charge (`pinCoreCharge_mainnet_stress`).
 - The separator's validators are a stress overlay, not a reachable witness.
 

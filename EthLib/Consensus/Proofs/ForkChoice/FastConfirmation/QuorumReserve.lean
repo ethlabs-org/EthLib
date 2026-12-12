@@ -1224,15 +1224,19 @@ def pinBridgeUnit (preset : Preset) : ℕ :=
   preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
     (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 2 * preset.MIN_ACTIVATION_BALANCE.toNat)
 
-/-- The constant bound on the ledger bridge's admissions: branch B once and branch A twice.
+/-- A constant for the ledger bridge's admissions: branch B once and branch A twice.
+
+It is sized to the separator's eight validators, not a proved bound (pq-orbit-swarm task 324).
 
 It is `0` within depth 2, where neither branch's ledger has an update. -/
 def pinBridgeBound (preset : Preset) (depth : ℕ) : ℕ :=
   if 3 ≤ depth then 3 * pinBridgeUnit preset else 0
 
-/-- The constant bound on the falls of the bridge's validators at the branches' first epoch ends.
+/-- A constant for the falls of the bridge's validators at the branches' first epoch ends.
 
-Each branch weighs them three times, above what the call's reserves read. `0` within depth 2. -/
+Each branch weighs them three times, above what the call's reserves read. `0` within depth 2.
+
+It is sized to the separator's eight validators, not a proved bound (pq-orbit-swarm task 324). -/
 def pinSeparatorTerm (preset : Preset) (depth : ℕ) : ℕ :=
   if 3 ≤ depth then 6 * pinBridgeUnit preset else 0
 
@@ -1242,7 +1246,7 @@ It is one quorum reserve for each epoch end that the two branches cross, `2 * d 
 
 Each is read at a full epoch, with the partials of the finalized state, as the epoch ends read them.
 
-It adds constant bounds on the bridge and on its validators' falls, and the cohort's caps six times.
+It adds constants for the bridge and for its validators' falls, and the cohort's caps six times.
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
