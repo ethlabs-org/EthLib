@@ -362,8 +362,36 @@ All statements are new, so none changes an old one.
 | `registered_of_live_source` | none → a pending source that has not started to exit can register itself, which breaks `QueueExcluded`, so the exiting premise on the starting queue cannot go | Proved; a scratch run of pyspec at the pin gives `[(0, 0, 0)]` with `[(0, 1)]` pending |
 
 No finding. On a run from genesis, at both presets, both premises hold: Heze starts with no registrations, and it copies a Gloas queue whose every source has an exit (`Run.pendingConsolidation_invariant`, with the positive delay).
-`QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
-The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
+`QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remained a proof obligation; QueueRun, the next section, discharges it.
+The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; QueueRun covers them.
+
+## A run from Heze keeps the queue facts (mass consolidation: QueueRun)
+
+`MassConsolidationRuns/QueueBlock.lean`, `QueueSlot.lean` and `QueueRun.lean` (namespace `MassConsolidation.Ranked`) lift Queue's `QueueHolds` from the request steps to every step of a run, at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:610–690 and 725–792).
+For `run : Run config checks ⟨.hegota, first⟩ ⟨.hegota, last⟩`, `QueueHolds first` and `0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY` give `QueueHolds last` (`Run.queueHolds`).
+The premises are those of Queue: the delay keeps the exit epoch of a source queued by an EL request below `FAR_FUTURE_EPOCH`, and no other step needs it.
+A step outside the requests keeps the facts when it keeps the registry's lifecycle, keeps the owners distinct, and adds no registration and no pending consolidation (`QueueHolds.of_shrink`).
+In a block, the parent payload runs the requests (Queue's `queueHolds_parentExecutionPayload`, which also covers the empty parent).
+The header, the execution part with its withdrawals, the RANDAO and the sync aggregate write neither the registrations nor the queue.
+The operations only cancel: a proposer or attester slashing and a voluntary exit cancel the entry of a validator that starts to exit, and a credential change or an attestation keeps every entry.
+In a slot, the epoch's ejections cancel in the same way, `process_slashings` writes balances, and the pass over the pending consolidations keeps the unprocessed suffix, including the entry it stops at, so the queue only loses entries; the other stages write neither.
+A slot from Heze that ends at PQ leaves the facts unclaimed; a run that ends at Heze crosses no upgrade, since PQ follows Heze.
+The upgrade corollary keeps Queue's premise on the Gloas queue as a named premise; it does not prove it.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `EntriesShrink`, `QueueShrinks`, `QueueHoldsAt` | none → new definitions | `EntriesShrink`: with distinct owners before, the owners stay distinct and each registration after was there before. `QueueShrinks`: each pending consolidation after was pending before. `QueueHoldsAt`: `QueueHolds` of a forked state whose fork is from Heze until PQ |
+| `EntriesShrink.refl`, `EntriesShrink.trans`, `EntriesShrink.of_eq`, `EntriesShrink.of_cancel`, `EntriesShrink.of_exit`, `QueueShrinks.refl`, `QueueShrinks.trans`, `QueueShrinks.of_same` | none → both relations are reflexive and transitive; kept registrations, a `cancel`, and an exit or slashing as Cancellation states it shrink the registrations; a kept queue shrinks the queue | Proved from Cancellation's `mem_cancel` and `cancel_nodup` |
+| `QueueHolds.of_shrink` | none → a step that keeps the registry's lifecycle and shrinks the registrations and the queue keeps `QueueHolds` | Proved |
+| `entriesShrink_setValidatorAt`, `queueHolds_processOperations` | none → a write of one validator keeps the registrations; the operations of a block from Heze keep `QueueHolds` | Proved through `BlockOperationLaws` and `processOperations_parts_of`, with Cancellation's `slashValidator_registrations` and `initiateValidatorExit_registrations` and the `SamePendingQueue` step lemmas |
+| `queueHolds_processBlock` | none → a block from Heze until PQ keeps `QueueHolds`, with `delay` | Proved through `processBlock_parts_of` and `BlockInputLaws.walk` |
+| `queueHolds_processEpoch`, `queueHolds_advanceSlot` | none → an epoch and a slot from Heze until PQ keep `QueueHolds`, with no premise on the delay | Proved stage by stage over `processEpoch_trace`, with `registryLifecycle_processEpoch` |
+| `queueHoldsAt_advanceSlotAcross`, `Step.queueHoldsAt`, `Run.queueHoldsAt` | none → a slot with its upgrades, a step and a run from a state at Heze or later keep `QueueHoldsAt`; the step and the run take `delay` | Proved; an upgrade from Heze reaches PQ |
+| `Run.queueHolds` | none → a run from a Heze state to a Heze state keeps `QueueHolds`, with `delay` | From `Run.queueHoldsAt` |
+| `Run.queueHolds_of_upgradeToHeze` | none → a run from the state after a successful `upgradeToHeze`, when every pending source of Gloas is exiting, ends with `QueueHolds`, with `delay` | From Queue's `queueHolds_upgradeToHeze` and `Run.queueHolds` |
+
+No finding: the statement is proved, with no premise beyond the starting `QueueHolds` and the positive delay, which both presets meet.
 
 ## Slots keep the withdrawal cursor (mass consolidation: CursorSlots)
 

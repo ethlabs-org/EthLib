@@ -23,6 +23,8 @@ Not yet released.
   All its statements are new; `PQ-FORK.md` "An overwrite, exit or slash cancels only its owner's entry" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the Queue leaf: from empty registrations and a queue whose sources are exiting, EL consolidation and withdrawal requests, PQ registration requests and parent payloads, in any order, keep a pending source unregistered and each registration of a pending target a self-registration; it proves both orders of an EL and a PQ consolidation and the switch exception.
   All its statements are new; `PQ-FORK.md` "A pending source holds no registration, and a pending target only a self-registration" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the QueueRun leaf, under `MassConsolidationRuns/`: with a positive withdrawal delay, a run from a Heze state with Queue's `QueueHolds` to a Heze state keeps it (`Run.queueHolds`), through every block and slot, and so does a run after a successful upgrade to Heze whose Gloas pending sources are exiting.
+  All its statements are new; `PQ-FORK.md` "A run from Heze keeps the queue facts" lists them.
 - In Lean, `MassConsolidation.Ranked` gains the CursorSlots leaf: from a Gloas-or-later state, a successful `advanceSlotAcross` keeps `nextWithdrawalIndex` and the data of `payloadExpectedWithdrawals`.
   This holds within an epoch, across the epoch transition and across the upgrades to Heze and PQ; the state after the slot is from Gloas too, and runs of slots keep both fields as well.
   All its statements are new; `PQ-FORK.md` "Slots keep the withdrawal cursor" lists them.
