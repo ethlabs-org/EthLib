@@ -1374,8 +1374,8 @@ The `heldAdvance` headlines take this structure in place of `windowsRead` ([L3](
 | `draws` | `DrawsEndOfCandidates` from each held state up to the horizon | open: the draws end once their lists have entries |
 | `anchorChain` | the anchor state keeps `ChainHolds` at an epoch whose chain reaches the horizon | open: an assumption on the anchor, like `room` |
 | `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
-| `activeFloor` | on each such run, `TotalActiveFloor` holds after each block (`Run.PqBlocksFloored`) | open: a scenario assumption on the registry. It replaces `charged`, which `Run.pqBlocksCharged_of_floored` now derives ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)) |
-| `ejection`, `orbitFloor` | `0 < EJECTION_BALANCE`, and the floor bound at the PQ cap and the budget is within the step's orbit bound | `decide` and `BlockStep.orbit_pqMainnet` on mainnet, where the two bounds are equal |
+| `activeFloor` | on each such run to a held state within the horizon whose epoch ends meet the open supply inputs, `TotalActiveFloor` holds after each block (`Run.PqBlocksFloored`) | open: a scenario assumption on the registry. It replaces `charged`, which `Run.pqBlocksCharged_of_floored` now derives ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)) |
+| `ejection`, `orbitFloor` | `0 < EJECTION_BALANCE`, and the floor bound at the PQ cap and the budget is within the step's orbit bound | `decide` on mainnet, and `BlockStep.orbit_pqMainnet` for `BlockStep.pqMainnet` at the budget `2^57`, where the two bounds are equal |
 | `epochsOpen` | `PqEpochsOpen` up to the horizon, from each held state and each of its chain witnesses | open (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)). Previously one chosen `ChainWitness` per held state had to satisfy `PqEpochsOpen`; now every `ChainWitness` of that state must, for the same counts up to the same horizon. It also gives `Run.PqSupplyOpenAtEnds` on the ancestry run |
 | `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet. The headlines take the whole structure as one premise and construct none of its fields. A caller can construct `stores` from `anchored` and `initial`, and `fresh` from the anchor premises. `blockStep_covers_pqMainnet` (`Transition/Totality/ChainRun.lean`) gives `covers` only for `BlockLimits.mainnet`, `BlockStep.pqMainnet`, `RunStart.mainnet startEpoch`, `2 ^ 57` and 1894 epochs, not for an arbitrary `limits`. The standalone `Store.Reachable.chainHolds_of_blockState_pqMainnet` still takes `reachable`, `imported` and `fresh` |
 | `conditions : ChainConditions` | the bounds of the chain | on mainnet, `chainConditions_pqMainnet` (`Transition/Totality/ChainRun.lean`) proves it only for `start = RunStart.mainnet startEpoch`, `step = BlockStep.pqMainnet`, `budget = 2 ^ 57`, `epochs = 1894` and `lastEpoch = startEpoch + 1894`, with `startEpoch ≤ 2 ^ 40`; the other fields must then hold at those same parameters. No producer on minimal |
@@ -1435,13 +1435,15 @@ A block keeps the slot, both attesting sets and the base-reward total, so the fl
 The new field `orbitFloor` puts that bound within the step's orbit bound.
 
 **The candidate floor does not give `TotalActiveFloor`.**
-`floor` (`HeldCandidatesFloor`) bounds the proposer candidates from below: at least `SLOTS_PER_EPOCH` at each epoch end that a held state reaches.
-`TotalActiveFloor` bounds the orbit candidate count `C` from above: `C · EJECTION_BALANCE ≤ T`, where `T` is the base-reward total, all active stake from PQ.
+The two floors bound different quantities.
+`floor` (`HeldCandidatesFloor`) asks `preset.SLOTS_PER_EPOCH.toNat ≤ candidates.size`, for the future proposer candidates at each eligible epoch end that a held state reaches.
+`TotalActiveFloor` asks `attestingSet.orbitCandidateCount.toNat * config.EJECTION_BALANCE.toNat ≤ total.toNat`, for the stored orbit counts `C` of the previous and current epoch against the same state's base-reward total `T`, all active stake from PQ.
+The first is a lower bound on a count; the second is an upper bound on a count.
 No run fact bounds `C` from above either, as the docstring of `TotalActiveFloor` and [the ring section](#proofs-that-the-ring-breaks) record (r980, r981, r987).
-A conditional separator, as arithmetic only, takes a core of 6,144 validators at 32 ETH.
+A separator, as arithmetic only, takes a core of 6,144 validators at 32 ETH.
 It adds 100,000 orbit candidates at 1 ETH each, ejected and still waiting in the exit queue.
 Then `T` is 296,608 ETH and `C · EJECTION_BALANCE` is 1,600,000 ETH, so the floor fails, while the 106,144 candidates meet the candidate floor.
-Reachability is not shown: the orbit candidates must stay active while the inactivity leak lowers their balances from 16 ETH to 1 ETH, which needs a long exit queue.
+It separates the two inequalities, not two reachable runs: no run reaches this state in a check, and the orbit candidates must stay active while the inactivity leak lowers their balances from 16 ETH to 1 ETH, which needs a long exit queue.
 So `TotalActiveFloor` stays a premise, along the run, in place of `charged`.
 
 **Statement change.**
@@ -1450,19 +1452,26 @@ So `TotalActiveFloor` stays a premise, along the run, in place of `charged`.
 old: charged : ∀ state, HeldHonestState (e := e) limit state →
        ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksCharged step.orbit
 new: activeFloor : ∀ state, HeldHonestState (e := e) limit state →
-       ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksFloored config
+       state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
+       ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩,
+         run.PqSupplyOpenAtEnds budget step.epochOrbit → run.PqBlocksFloored config
      ejection : 0 < config.EJECTION_BALANCE.toNat
      orbitFloor : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤
        step.orbit
 ```
 
-Under the other fields, the new fields imply the old one: `HeldHeadAdvanceInputs.chainWitness` derives each run's charge with `Run.pqBlocksCharged_of_floored`.
-The converse fails, so the structure now assumes more of the registry, not less.
+`activeFloor` asks the floor only on the runs that its one reader uses: runs to held states within the horizon whose epoch ends meet the open supply inputs.
+On those runs, under the other fields, `HeldHeadAdvanceInputs.chainWitness` derives each run's charge with `Run.pqBlocksCharged_of_floored`.
+The new fields do not give the old field on every run to every held state, which `chainWitness` never read.
+In the other direction, a bound on the charge does not imply the floor, as arithmetic.
 The charge bounds a product, the count times the base reward per increment, and the floor bounds the count alone.
 For example, at `T = 2^50` Gwei and `C = 70,369`, the floor fails, since `C · 16 ETH > T`.
 But the base reward per increment is `64·10^9 / √T = 1,907` Gwei, so `2 · 56 · 8,192 · C · 1,907 = 123,123,240,927,232` Gwei, below the mainnet step's orbit bound.
+This separator is arithmetic only: it exhibits no reachable held run that meets the old fields and fails the new ones.
+So, on the runs that matter, the structure may now assume more of the registry than before.
 The new premise is the one that `PqBlockCharge.of_floor` and the mainnet `ScenarioChain` already read, so the headline's open charge now rests on that named scenario assumption.
-`ejection` and `orbitFloor` are facts of the configuration and the step: `decide` and `BlockStep.orbit_pqMainnet` prove them on mainnet.
+`ejection` and `orbitFloor` are facts of the configuration and the step.
+On mainnet `decide` proves `ejection`, and `BlockStep.orbit_pqMainnet` proves `orbitFloor` for the step `BlockStep.pqMainnet` at the budget `2^57` only.
 The conclusions of `HeldHeadAdvanceInputs.chainWitness`, `.advance`, `.shufflingSourcesAdvance` and the `heldAdvance` headlines do not change.
 
 **Mainnet: the floor bound equals the step's orbit bound.**

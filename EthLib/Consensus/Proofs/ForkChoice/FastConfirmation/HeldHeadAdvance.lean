@@ -171,7 +171,9 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : 
 
   A scenario assumption on the registry, as PQ-FORK records. -/
   activeFloor : ∀ state, HeldHonestState (e := e) limit state →
-    ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksFloored config
+    state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat →
+    ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩,
+      run.PqSupplyOpenAtEnds budget step.epochOrbit → run.PqBlocksFloored config
   /-- The ejection balance is positive, as on mainnet and minimal. -/
   ejection : 0 < config.EJECTION_BALANCE.toNat
   /-- The floor bound at the PQ cap and the budget is within the step's orbit bound.
@@ -232,7 +234,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
     have charged := run.pqBlocksCharged_of_floored inputs.conditions fits inputs.inclusion
       inputs.activationIncrement inputs.consensus inputs.fresh anchorHolds inputs.ejection
       inputs.orbitFloor inputs.covers (fun _ => inputs.delays) reach budgeted
-      (Run.signersAtEnds_of_pq pq run) opened (inputs.activeFloor s heldS run)
+      (Run.signersAtEnds_of_pq pq run) opened (inputs.activeFloor s heldS withinS run opened)
     obtain ⟨count, chain⟩ := run.chainHolds_of_inputs inputs.conditions fits inputs.covers
       inputs.inclusion inputs.activationIncrement (fun _ => inputs.delays) inputs.consensus
       inputs.fresh anchorHolds reach budgeted (Run.signersAtEnds_of_pq pq run) opened charged
