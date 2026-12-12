@@ -1494,15 +1494,8 @@ private theorem processUpgrades_credentials {forked after : ForkedBeaconState pr
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
     ∃ w, after.state.validators.data[i]? = some w ∧
       w.withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
-  refine (processUpgrades_induction (property := fun u => .pectra ≤ u.fork ∧
-      (u.fork < .pq → ∃ w, u.state.validators.data[i]? = some w ∧
-        w.withdrawalCredentials[0] = v.withdrawalCredentials[0]))
-    (fun {pre post} ⟨preElectra, held⟩ stepOk => ?_) ⟨electra, fun _ => ⟨v, found, rfl⟩⟩
-    computed).2 early
-  refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), fun postEarly => ?_⟩
-  obtain ⟨w, read, same⟩ := held (Nat.lt_trans post.2 postEarly)
-  rw [upgradeNext_validators_of_electra preElectra stepOk postEarly]
-  exact ⟨w, read, same⟩
+  rw [processUpgrades_validators_of_electra electra computed early]
+  exact ⟨v, found, rfl⟩
 
 /-- From Electra, a slot that ends before PQ keeps whether each validator of its state compounds.
 
@@ -1704,11 +1697,9 @@ private theorem block_flip_balance {engine : ExecutionEngine preset fork}
     List.sum_nil, Internal.keyCredit]
   omega
 
-/-- A step that makes a registered key compound is not a slot step.
+/-- From Electra until PQ, a step that makes a registered key compound is not a slot step.
 
-A slot step keeps whether each validator of its first state compounds.
-
-The step starts at or after Electra. -/
+At the PQ crossing a self-registration can make `0x01` credentials compounding. -/
 theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config checks m n)
     (electra : .pectra ≤ m.fork) (early : n.fork < .pq)
     (i : ℕ) (inside : i < m.state.validators.data.size)
