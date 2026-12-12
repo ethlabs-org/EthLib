@@ -1,9 +1,9 @@
 """Write the known answers of `compute_block_attestations`, the honest proposer's collector."""
 
-# The cases are calls to `compute_block_attestations` at fcf6be687 (validator.md :412–431).
+# The cases are calls to `compute_block_attestations` at 55b1cd6c3, unchanged since fcf6be687.
 # Seven are the calls of the specification's own unit tests, which run here unchanged
 # (`test/pq/unittests/test_block_attestations.py`), so each one asserts its own claims.
-# Three are calls of the scenarios below, which pin how the attester slashings are counted.
+# Four are calls of the scenarios below, which pin how the attester slashings are counted.
 # Each call is written with its inputs, the two limits in force, and its output or its failure.
 
 import os
@@ -210,3 +210,37 @@ def test_block_attestations_slashings_over_the_limit(spec, state):
 
     with pytest.raises(ValueError):
         spec.compute_block_attestations(state, singles, [attester_slashing])
+
+
+@scenario
+def test_block_attestations_slashings_at_the_slashing_limit(spec, state):
+    """Two slashings with the slashing limit of signatures leave the rest to attestations."""
+    next_epoch(spec, state)
+    singles = _previous_epoch_singles(spec, state)
+    quarter = spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK // 4
+    indices = sorted(single.attester_index for single in singles)
+    # Two slashings of distinct validators, so that the block slashes each of them once.
+    attester_slashings = [
+        get_valid_attester_slashing_by_indices(
+            spec, state, part, part, signed_1=True, signed_2=True
+        )
+        for part in (indices[:quarter], indices[quarter : 2 * quarter])
+    ]
+
+    attestations = spec.compute_block_attestations(state, singles, attester_slashings)
+
+    block = build_empty_block_for_next_slot(spec, state)
+    block.body.attester_slashings = spec.AttesterSlashings(data=attester_slashings)
+    block.body.attestations = spec.Attestations(data=attestations)
+    # The slashings take the slashing limit, and the attestations hold every signature left.
+    assert spec.get_attester_slashing_signature_count(block.body) == (
+        spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
+    )
+    signatures = sum(
+        sum(1 for bit in attestation.aggregation_bits if bit) for attestation in attestations
+    )
+    assert signatures == (
+        spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK - spec.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK
+    )
+    assert spec.has_valid_signature_counts(block.body)
+    state_transition_and_sign_block(spec, state, block)
