@@ -1378,7 +1378,7 @@ The `heldAdvance` headlines take this structure in place of `windowsRead` ([L3](
 | `epochsOpen` | `PqEpochsOpen` up to the horizon, from each held state and each of its chain witnesses | open (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)). Previously one chosen `ChainWitness` per held state had to satisfy `PqEpochsOpen`; now every `ChainWitness` of that state must, for the same counts up to the same horizon. It also gives `Run.PqSupplyOpenAtEnds` on the ancestry run |
 | `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet. The headlines take the whole structure as one premise and construct none of its fields. A caller can construct `stores` from `anchored` and `initial`, and `fresh` from the anchor premises. `blockStep_covers_pqMainnet` (`Transition/Totality/ChainRun.lean`) gives `covers` only for `BlockLimits.mainnet`, `BlockStep.pqMainnet`, `RunStart.mainnet startEpoch`, `2 ^ 57` and 1894 epochs, not for an arbitrary `limits`. The standalone `Store.Reachable.chainHolds_of_blockState_pqMainnet` still takes `reachable`, `imported` and `fresh` |
 | `conditions : ChainConditions` | the bounds of the chain | on mainnet, `chainConditions_pqMainnet` (`Transition/Totality/ChainRun.lean`) proves it only for `start = RunStart.mainnet startEpoch`, `step = BlockStep.pqMainnet`, `budget = 2 ^ 57`, `epochs = 1894` and `lastEpoch = startEpoch + 1894`, with `startEpoch ≤ 2 ^ 40`; the other fields must then hold at those same parameters. No producer on minimal |
-| `sized` | `StatesSized` from each held state up to the horizon | open: no theorem gives `SszType.Sized` for a reached PQ state, and `AttestingSetsSized` bounds only the core and orbit |
+| `sized` | `StatesSized` from each held state up to the horizon | open, to be proved: five progressive lists have no run bound ([below](#sized-is-to-be-proved-from-run-bounds-on-five-lists)) |
 | `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
 | `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet` and `Config.upgradeDelayFits_minimal` (`Transition/PqUnqueuedExit.lean`), so it costs nothing on the shipped presets |
 | `projection`, `slashingsNonzero` | the SSZ projection and the slashings-vector instance that the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
@@ -1391,6 +1391,39 @@ The other inputs of the chain law are derived, not assumed.
 `ChainConditions.advanceFacts` reads the nonempty vectors of roots and mixes, `MIN_SEED_LOOKAHEAD < MAX_SEED_LOOKAHEAD` and `0 < SLOTS_PER_EPOCH` from `conditions.run` (`roots`, `apart`, `ring.seedRoom`).
 From PQ, `SignersAtEnds` and `EpochLimitBeforeAltair` say nothing, and `PqUpgradesOk` holds because no upgrade is due before the next fork.
 `DrawsEnd` comes from `floor` and `draws` through `DrawsEnd.of_candidates`.
+
+#### Fields that stay named assumptions by design
+
+These fields of `HeldHeadAdvanceInputs` stay named, and no task plans to discharge them inside the structure:
+- `floor` (`HeldCandidatesFloor`) is a liveness assumption on the registry: the candidates of each epoch reached are at least `SLOTS_PER_EPOCH`, and no run fact keeps validators registered.
+- `depositBudget`: the specification does not cap the deposits of a run, as before PQ.
+- `anchorChain` is an assumption on the anchor, like `room`. A corollary for anchors reached from genesis is possible, but no task is filed for it.
+- `epochsOpen` stays named here; pq-orbit-swarm task 124 derives its supply inputs on chains from run facts.
+- The preset facts `projection`, `slashingsNonzero`, `orbit`, `inclusion`, `activationIncrement` and `consensus` are fields so that the structure covers any preset. Each holds on mainnet and minimal: the instances of `Proofs/Containers/State.lean`, `orbitFillsSlots_mainnet` and `_minimal`, and `decide` for the other three at `.pq`.
+- `checksBls`, `stores` and `fresh` describe the execution that the theorem is about. Its stores verify with the BLS checks and start at the anchor, whose state is at the slot of its latest block header.
+
+`draws` (pq-orbit-swarm task 317), `charged` (task 318) and `sized` (task 316, [below](#sized-is-to-be-proved-from-run-bounds-on-five-lists)) are not on this list.
+
+#### `sized` is to be proved from run bounds on five lists
+
+From PQ, twelve lists of the state are progressive, with no limit in their type.
+Along an advance through empty slots, the run already bounds seven: `RunBounded.load` bounds `validators` and `pendingDeposits`, `Shaped` ties the balances, both participation lists and the inactivity scores to the registry, and `RunBounded.consolidationQueue` bounds `pendingConsolidations`.
+No run fact bounds the other five: `builderPendingWithdrawals`, `builders`, `pendingPartialWithdrawals`, `validatorPreregistrations` and `builderPreregistrations`.
+The last four grow only in blocks.
+`builderPendingWithdrawals` also grows at each epoch end from Gloas: `processBuilderPendingPayments` appends up to `SLOTS_PER_EPOCH` released payments (`Transition/BuilderPayments.lean`).
+
+So `anchorChain` allows an anchor whose `builderPendingWithdrawals` has `2^256 − 1` entries; that state has a root.
+One epoch end later the list has `2^256` entries, so the state is not `SszType.Sized` and `sized` fails.
+Scratch lemmas on pq-ring `687f94420` check the parts of this conditional separator, with no end-to-end run:
+- replacing the list keeps `ChainHolds` and `RunBounded`;
+- the settlement adds exactly the released payments, and a payment of weight `2^64 − 1` is always released;
+- from PQ, `Sized` gives fewer than `2^256` entries.
+
+The bound is a proof obligation, not a new risk: no run from genesis comes near `2^256` entries.
+The integrator ruled to prove it on the pattern of `RunStart.history`: a start bound in `RunStart` for each of the five lists, carried by `anchorChain`, and a rise per epoch and per block in `RunBounded`.
+That bound on `builderPendingWithdrawals` is a run fact, from the start bound and the per-epoch rise, not a guarantee of the specification.
+Gloas appends to the list with no limit check, and its type `ProgressiveList[BuilderPendingWithdrawal]` sets no SSZ limit (`LIMIT = None`), so nothing in the specification caps it.
+This is a property of upstream Gloas; it is recorded here and not raised as a finding.
 
 ### Held states keep the facts of a chain when the anchor does and the runs meet the PQ inputs
 
