@@ -45,10 +45,6 @@ private def ofZModHom : ZMod Fp.modulus →+* Fp2 where
   map_add' x y := by ext <;> simp
   map_mul' x y := by ext <;> simp
 
-/-- An element is `c0 + c1 i`. -/
-private theorem eq_ofFp_add_ofFp_mul_i (a : Fp2) : a = ofFp a.c0 + ofFp a.c1 * i := by
-  ext <;> simp
-
 /-- The ring map from `AdjoinRoot (X^2 + 1)` to `Fp2` that sends the root to `i`. -/
 private noncomputable def ofAdjoinRoot : AdjoinRoot (X ^ 2 + 1 : (ZMod Fp.modulus)[X]) →+* Fp2 :=
   AdjoinRoot.lift ofZModHom i (by
@@ -57,7 +53,7 @@ private noncomputable def ofAdjoinRoot : AdjoinRoot (X ^ 2 + 1 : (ZMod Fp.modulu
 private theorem ofAdjoinRoot_bijective : Function.Bijective ofAdjoinRoot := by
   refine ⟨ofAdjoinRoot.injective, fun a => ⟨AdjoinRoot.of _ (Fp.toZMod a.c0) +
     AdjoinRoot.of _ (Fp.toZMod a.c1) * AdjoinRoot.root _, ?_⟩⟩
-  rw [eq_ofFp_add_ofFp_mul_i a]
+  rw [← ofFp_c0_add_ofFp_c1_mul_i a]
   simp [ofAdjoinRoot, AdjoinRoot.lift_of, AdjoinRoot.lift_root, ofZModHom]
 
 /-- `Fp2` is isomorphic as a ring to `AdjoinRoot (X^2 + 1)` over `ZMod p`. -/
