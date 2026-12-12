@@ -27,6 +27,7 @@ Not yet released.
 - In Lean, `Execution.quorumDriftWithin_of_pq` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumDrift.lean`) proves `QuorumDriftWithin` from PQ, through `quorumDrift_le_quorumReserve_of_pq` (`QuorumDriftBound.lean`).
   **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` drops `drift` and takes `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` and `delays : config.UpgradeDelayFits`; `…_pq_mainnet` and `…_pq_minimal` drop `drift` and take `upgraded`.
   `quorumReserve` reads the base reward at `getBaseRewardTotal`, which before PQ is the total active balance as before.
+  The kernel known answer `KernelVectors.UpgradeCapBand` shows why `upgraded` is strict: at the upgrade slot a cap raised from 2,048 ETH to 8,192 ETH lifts a 2,048 ETH effective balance to 2,049 ETH.
   The PQ support rule these headlines read is pre-`c9f305954`; pq-orbit-swarm task 311 revalidates it.
 - In Lean, `effectiveRise_le_pq` (`Consensus/Proofs/Transition/EffectiveRise.lean`) bounds the rise of the effective balances over an epoch end at every fork from Altair.
   From PQ it caps at `MAX_EFFECTIVE_BALANCE_PQ`, scales the flag and proposer credits by the orbit factors, and sums over a set `keys`.

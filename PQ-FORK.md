@@ -306,7 +306,11 @@ The base reward reads the total that the epoch's rewards and a block's attester 
 Before PQ that is the total active balance (`getBaseRewardTotal_of_lt_pq`), so no term changes there.
 From PQ it is all active stake, where the old read took the attesting set's total.
 A larger total gives a smaller reward per increment, so the change lowers every base-reward term of the reserve from PQ.
-It closes the bridge that leaf L11(a) left open: `effectiveRise_le_pq` and `effectiveFall_le_of_scales` read this base, so the producer compares terms of one base.
+The lower base is sound only because, from PQ, the rewards the reserve bounds read the same total.
+The epoch's flag rewards read it in `getFlagIndexDeltas` (`baseTotal`, `Transition/EpochRewards.lean`).
+A block's proposer reward reads it for `getAttesterBaseReward` (`Transition/Operations.lean`).
+Leaf L11(a)'s `effectiveRise_le_pq` and leaf L11(b)'s `effectiveFall_le_of_scales` bound the rise and the fall at that base.
+So the producer compares terms of one base, which closes the bridge that leaf L11(a) left open.
 Keeping the old read would have needed that the attesting set's base read succeeds wherever the curve's does, which a preset can break by overflow, so the restatement is the smaller change.
 
 - **The cap.** A retained PQ validator can have an 8,192 ETH cap, and the old headroom was zero at an effective balance of 2,048 ETH.
@@ -343,28 +347,27 @@ Actual equals effective balance except in the threshold row.
 The deposit churn reads the current attesting balance: 256 ETH in the threshold and 8,192 ETH orbit rows, 128 ETH in the others.
 In the three rows of 1,062,500 validators the orbit factor is `⌈1,056,356 / 2,048⌉ = 516`.
 In the free-seat row the orbit is the entrant alone, so its factor is 1.
-Every reserve stays below the vote margin `(3p − 2) · C0`:
+The base reward reads all active stake, `getBaseRewardTotal`.
+The reserves are exact, in ETH to the Gwei, and each stays below the vote margin `(3p − 2) · C0`:
 
-| State | Reserve | Margin at 80% | Margin at 90% |
-|---|---:|---:|---:|
-| Threshold: 6,144 core seats at 2,048 ETH effective, 2,049.25 ETH + 1 Gwei actual, cap 8,192 ETH, no other validators (C0 12,582,912 ETH) | 23,770 ETH | 5,033,165 ETH | 8,808,038 ETH |
-| Quiet: 1,062,500 validators at 32 ETH, cap 32 ETH; a core of 6,144 and two disjoint orbits of 2,048 for E−1 and E (C0 196,608 ETH) | 20,567 ETH | 78,643 ETH | 137,626 ETH |
-| The same, with 512 orbit(E−1) members compounding (cap 2,048 ETH) and in core(E) or core(E+1) | 20,633 ETH | 78,643 ETH | 137,626 ETH |
-| The quiet row, with both orbits made of 8,192 ETH validators, none of them in core(E) or core(E+1), `coreJoining` 0 | 77,731 ETH | 78,643 ETH | 137,626 ETH |
-| One free seat: 6,143 core seats of 160 ETH, an 8,192 ETH entrant in core(E+1) and orbit(E), `coreJoining` 8,192 ETH (C0 982,880 ETH) | 18,855 ETH | 393,152 ETH | 688,016 ETH |
+| State | Base total, Gwei per increment | Reserve | Margin at 80% | Margin at 90% |
+|---|---|---:|---:|---:|
+| Threshold: 6,144 core seats at 2,048 ETH effective, 2,049.25 ETH + 1 Gwei actual, cap 8,192 ETH, no other validators (C0 12,582,912 ETH) | 12,582,912 ETH, 570 | 23,769.589465088 ETH (unchanged: the registry is the attesting set) | 5,033,164.8 ETH | 8,808,038.4 ETH |
+| Quiet: 1,062,500 validators at 32 ETH, cap 32 ETH; a core of 6,144 and two disjoint orbits of 2,048 for E−1 and E (C0 196,608 ETH) | 34,000,000 ETH, 347 | 18,737.679801632 ETH | 78,643.2 ETH | 137,625.6 ETH |
+| The same, with 512 orbit(E−1) members compounding (cap 2,048 ETH) and in core(E) or core(E+1) | 34,000,000 ETH, 347 | 18,743.444110112 ETH | 78,643.2 ETH | 137,625.6 ETH |
+| The quiet row, with both orbits made of 8,192 ETH validators, none of them in core(E) or core(E+1), `coreJoining` 0 | 67,423,360 ETH, 246 | 56,477.579537056 ETH | 78,643.2 ETH | 137,625.6 ETH |
+| One free seat: 6,143 core seats of 160 ETH, an 8,192 ETH entrant in core(E+1) and orbit(E), `coreJoining` 8,192 ETH (C0 982,880 ETH) | 991,072 ETH, 2,032 | 18,854.770479672 ETH (unchanged: the registry is the attesting set) | 393,152 ETH | 688,016 ETH |
 
-**The both-orbits-of-8,192-ETH row leaves 912 ETH of margin at 80% participation (77,731 ETH against 78,643 ETH), and 59,895 ETH at 90%.**
-In such a state, confirmations at 80% participation may vanish: the reserve takes all but 912 ETH of the vote margin.
-The state is transient.
-The core ranks higher effective balances first, so an 8,192 ETH validator outside a core of 32 ETH validators outranks its last member.
-The row's attesting balance is 16,973,824 ETH, so the fresh entry allowance is `floor(16,973,824 / 65,536) / 2 = 129.5` ETH per epoch.
-With zero carry and no departures, 64 such accruals fund the first entrant.
-The table does not establish how fast later entrants follow.
-An entrant that displaces a 32 ETH member raises `C0` by 8,160 ETH, and the margin at 80% by 3,264 ETH.
+Under the attesting set's total the five reserves were 23,770, 20,567, 20,633, 77,731 and 18,855 ETH, at 570, 3,952, 3,952, 491 and 2,032 Gwei per increment.
+In the threshold and free-seat rows every validator is in core(E) or orbit(E), so all active stake equals the attesting set's total and the base does not move.
+
+**The tightest row, both orbits of 8,192 ETH validators at 80% participation, has 56,477.580 ETH of reserve against 78,643.2 ETH of margin, a slack of 22,165.6 ETH.**
+Under the attesting set's total its slack was 912 ETH.
+At 90% the slack is 81,148.0 ETH.
 The row also takes both orbits to be drawn only from the 4,096 validators of 8,192 ETH.
 `computeOrbitIndices` draws each orbit uniformly from the 1,056,356 candidates outside the core, so that draw is a worst case, not a likely one.
 The bound is sound; the integrator ruled not to tighten it unless a reviewer finds a term that is loose.
-The scaled proposer credit adds 1,334 ETH to the quiet row and 42,424 ETH to the 8,192 ETH orbit row: it enters the gain twice and `maskBudget` three times.
+The scaled proposer credit adds 117 ETH to the quiet row and 21,255 ETH to the 8,192 ETH orbit row: it enters the gain twice and `maskBudget` three times.
 
 The reserve, `QuorumDriftWithin` and `CallObligations` (through `pinReserve`) read the new terms from PQ only.
 
@@ -657,9 +660,20 @@ In the next epoch it reads these pieces:
 - `effectiveFall_le_of_scales` with the factor `⌈C / K⌉` for the previous orbit's members and `0` for every other validator, which for a voter of the current core is at most `orbitScaleAt`;
 - the facts of a run from PQ: no merge gain or loss, every effective balance within its own cap, and the ledger's attester rewards within `base i * attesterScaleAt state i`.
 
-**The anchor premise is strict.**
+**The anchor premise is strict, where the ruled default was non-strict.**
+
+```text
+old (ruled default): (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
+new:                 (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+```
+
 A call reads its store's current target, and the anchor store's target is the anchor's own epoch, so targets reach the anchor's epoch.
-So the non-strict premise `PQ_FORK_EPOCH ≤ anchor epoch` leaves calls whose target is `PQ_FORK_EPOCH`, whose boundary is the upgrade slot.
+So the non-strict premise leaves calls whose target is `PQ_FORK_EPOCH`, whose boundary is the upgrade slot.
+There the upgrade's merge can raise a stored cap, and the band of hysteresis that the drift bound reads fails.
+Take a mainnet validator at 2,048 ETH effective, with 2,049.25 ETH and one Gwei of balance.
+If its cap rises from 2,048 ETH to 8,192 ETH, its balance is above the upward band.
+Its effective balance rises by 1 ETH, to 2,049 ETH; at the old cap it stays at 2,048 ETH.
+The kernel known answer `tests/kernel/KernelVectors/UpgradeCapBand.lean` checks both updates.
 The strict premise gives every target an epoch after the PQ fork epoch (`anchorEpoch_le_target`), which the run builders of leaf L11(c) need.
 It excludes anchors in `PQ_FORK_EPOCH` itself, the coverage restriction already ruled acceptable.
 `delays` is the premise of `Run.pendingConsolidation_invariant` from PQ, which both effective-balance bounds read.
@@ -695,9 +709,7 @@ From PQ the statement changes in these places, and before PQ each reads as befor
 - The proposer credit reads `base i * max 1 (attesterScale i)`.
   `attesterScale` bounds the factor of every orbit attester of the previous and current epochs, as `getAttesterBaseReward` scales it at the target epoch.
 - The base reward reads `getBaseRewardTotal`, the total that the epoch's rewards read: from PQ all active stake.
-  The reserve's base reads `getTotalActiveBalance`, the attesting set's total, so L11d needs a bridge, which is not proved here.
-  A larger total gives a smaller reward per increment (`getBaseRewardPerIncrement_le_of_le`).
-  The set's total is at most the active stake when its members are active, since `getTotalBalance` counts each index once, and the reserve's read must succeed.
+  The reserve's base reads the same total, so the producer compares terms of one base.
 - The cap is the fork's own, `capMaxAt` (`MAX_EFFECTIVE_BALANCE_PQ` from PQ), as in the reserve.
   A per-validator cap read at the call's state, `capBoundAt`, does not bound the rise.
   A validator with execution credentials can switch to compounding on the other branch.
