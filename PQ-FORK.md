@@ -7,6 +7,42 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## OPEN: the PQ fast-confirmation headline may confirm nothing in steady mainnet rows
+
+**This is a coverage gap, not a result.**
+From PQ, the headline's balance premise `BridgeFits` fails under the conditions below, which cover the steady mainnet rows computed so far.
+Where a premise is false the theorem says nothing, so the headline confirms nothing there until the allowance is restated.
+The exact rows and conditions are pinned by pq-orbit-swarm task 320, which is being corrected.
+This section is narrowed to match once that lands.
+
+Two findings make `BridgeFits` false:
+- **The bridge has no room** (pq-orbit-swarm task 320).
+  The branches' epoch-end sums fill `pinCallAllowance = (2d−3)·quorumReserve` exactly.
+  So the slack is −bridge − 6·uplift.
+  At depth 4 that is −15,872 to −47,616 ETH when the bridge admits, before offsets.
+  At depth 2 it is −6·uplift with a nonempty cohort.
+  These are maximum-count figures; the row with the 8,192 ETH orbits is being corrected.
+- **The slot mismatch** (pq-orbit-swarm task 319).
+  `pinEndReserve` reads `quorumReserve` at each epoch's last state, where nP is 32.
+  `pinCallAllowance` reads it at the call's slot.
+  At slot 0 that leaves a shortfall of (2d−3)·Δ, with Δ about 1,535 to 1,551 ETH: about 7,678 ETH at depth 4 and about 1,536 ETH at depth 2 in the threshold row.
+  The partials term pulls the same way, because the ends read `fin`'s queue and the call reads `anc`'s.
+
+The ruled fix is the next statement step (pq-orbit-swarm tasks 319 and 324).
+From PQ, `pinCallAllowance` becomes:
+- `quorumReserve` read at a full epoch (nP = `SLOTS_PER_EPOCH`), times (2d−3);
+- plus an explicit, proved bridge bound;
+- plus six times a proved uplift bound;
+- plus the separator epoch end's fall, at least 49,152 ETH per branch.
+
+The actual bounds at each end reserve must be computed before that restatement is coded.
+This is a conditional sizing warning, not a reached counterexample.
+In the free-seat row, with no offsets and an exact 47,616 ETH bridge allowance, the two separator falls (98,304 ETH) exceed the allowance (94,273.852398360 ETH) by 4,030.147601640 ETH.
+
+Each mainnet row is reported against the vote margin before that change lands.
+Shrinking the bridge through the falls read at `fin` stays open as a tightening (task 322).
+Before PQ, nothing in this section applies.
+
 ## An attestation's XMSS signatures are a list (pq-orbit f66bfa8c9)
 
 **Status: same-family (Claude) reading done at `593cc3cff`, changes taken; cross-family review pending.**
