@@ -1106,8 +1106,8 @@ def consensus_get_upcoming_proposal_slots(name: str, fork: str, state: bytes, co
     """From Gloas: the slots after the slot of a state that a validator proposes, as a list."""
     ...
 
-def consensus_get_validator_signature(name: str, fork: str, state: bytes, config: dict[str, Any] | None, duty: str, object: bytes, secret_key: bytes, /) -> bytes:
-    """The signature of the object of a duty, by a secret key of 32 big-endian bytes."""
+def consensus_get_validator_signature(name: str, fork: str, state: bytes, config: dict[str, Any] | None, duty: str, object: bytes, secret_key: bytes, leaf_index: int | None, key_leaves: tuple[int, int] | None, /) -> bytes:
+    """The signature of the object of a duty."""
     ...
 
 def consensus_get_attestation_data(name: str, fork: str, state: bytes, head_root: bytes, head_slot: int, committee_index: int, payload_status: int, /) -> bytes:
