@@ -54,7 +54,7 @@ theorem mem_of_mem_proposerCandidates {state : BeaconState preset fork}
   · exact (Array.mem_filter.mp member).1
   · exact member
 
-/-- From Gloas, each candidate to propose is among the active validators.
+/-- From Gloas, each candidate to propose belongs to the supplied list.
 
 It names a validator of the registry, and that validator is unslashed. -/
 theorem proposerCandidates_spec (gloas : .glamsterdam ≤ fork) {active : Array ValidatorIndex}

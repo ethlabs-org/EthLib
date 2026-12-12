@@ -67,7 +67,9 @@ def computeProposerIndices (state : BeaconState preset fork) (epoch : Epoch) (se
 /-- The candidates to propose among the active validators of an epoch, unslashed from Gloas. -/
 def proposerCandidates (state : BeaconState preset fork) (active : Array ValidatorIndex) :
     Array ValidatorIndex :=
-  -- From Gloas only present, unslashed validators are candidates, as EIP-8045 specifies.
+  -- From Gloas the spec excludes slashed validators, as EIP-8045 specifies.
+  --
+  -- EthLib also drops indices of the supplied list that have no registry record.
   if .glamsterdam ≤ fork then
     active.filter fun index =>
       match state.validators.data[index.toNat]? with
