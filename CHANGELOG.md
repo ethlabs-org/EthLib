@@ -59,6 +59,20 @@ Not yet released.
   The proof of `Run.signersAtEnds_of_noExitAtBoundary` (`Consensus/Proofs/Transition/Totality/ChainRun.lean`) reads `NoExitAtBoundary.signersWithinActive_of_processSlot`.
   No existing statement changes.
 
+- In Lean, `Desc.hashBound` (new, `Serialization/Proofs/Ssz/HashBound.lean`) counts the hashes that the SSZ root of a value of a type takes at most ([#6153](https://github.com/ethereum/EthLib/pull/6153), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  A type that holds a progressive list or bitlist with no declared limit has no count.
+  `valueTreeAt_messages_length` (new) bounds the hash inputs of the expanded computation of a root by the count.
+  `boundedCalls`, `Desc.fieldsHashBound`, `Desc.optionsHashBound`, `slotHashBound`, `MerkleLayout.ownCalls` and `Leaves.nestedCalls` are new definitions in the same file.
+  Its helper statements are `boundedCalls_four_pow`, `merkleLayout_hashBound`, `merkleLayout_nested_hashBound_isSome`, and, in the namespace `CommitmentTree`, `messages_length_fork`, `perfectTrees_messages_length`, `bounded_messages_length`, `progressive_messages_length` and `withMixin_messages_length`, for any hash.
+  `hashTreeRootAtM_queryBound` (new, `Serialization/Proofs/Ssz/RandomOracle.lean`) bounds the oracle calls of the root under the oracle by the count.
+  `extract_queryBound` (new) bounds the calls of the extraction of whole values by four times the count, and `prEvent_wins_le_of_adversary` (new) states the whole-value bound for an adversary of `q` queries.
+  `merkleizeProgressiveUncheckedM_queryBound` and `rehash_queryBound` (new) bound the calls of a progressive tree and of a rehash.
+  `placeSlots_length` (new, `Serialization/Proofs/Ssz/Codec/Layout.lean`) shows that a successful placement has one slot per position.
+  `packedBits_size` (new, `Serialization/Proofs/Ssz/Codec/Layout.lean`) gives the nodes of packed bits, and replaces a private copy in `Serialization/Proofs/Ssz/Codec/PathDomain.lean`.
+  `hashTreeRootM_bytes48_queryBound`, `hashTreeRootM_bytes48List_queryBound` and `hashTreeRootM_bytes48Vector_queryBound` (`Serialization/Proofs/Ssz/BranchRandomOracle.lean`) are now corollaries of `hashTreeRootAtM_queryBound`, and the private `mapM_bytes48_queryBound` is gone.
+  The first two keep their statements, and the third no longer needs a premise, below.
+  `headerHashBound` (new, `Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) is the count of the execution payload header type at a fork, and `hashBound_executionPayloadHeader` (new) shows that the type has that count.
+
 - In Lean, `processSyncCommitteeUpdates_draw` (new, `Consensus/Proofs/Transition/EpochParticipation.lean`) shows that a successful sync committee update in the last epoch of a period stores as the next committee the draw from the state before the update ([#6106](https://github.com/ethereum/EthLib/pull/6106)).
   `getNextSyncCommitteeIndices_eq_of_eq` and `getNextSyncCommittee_eq_of_eq` (new, `Totality/SyncCommittee.lean`) show that two states with the same slot, validators and mixes, at forks on the same side of Electra, draw the same next sync committee.
   `processSyncCommitteeUpdates_boundary` (new) gives the state after the update in the last epoch of a period.
@@ -721,6 +735,11 @@ Not yet released.
   `crypt_eq_ok_iff_spec`, `encrypt_eq_ok_iff_spec` and `decrypt_eq_ok_iff_spec` (new, same file) tie the cipher and the AEAD to it, within the limits of §§2.3 and 2.8.
   `toNat_rotl32` and `toNat_uint32OfBytes` (new, `Base/Proofs/Word32.lean`) give the value of a rolled word and of a word read from four bytes.
   `byteAtOrZero_of_lt` (new, `Base/Proofs/Bytes.lean`) reads a byte within a buffer.
+  No existing statement changes.
+
+- In Lean, `Base.getElem_readBytes` (new, `Base/Proofs/Bytes.lean`) gives the source index of each byte in a read.
+  If the `n` bytes starting at `offset` fit in the buffer and `j < n`, byte `j` of the result is byte `offset + j` of the buffer.
+  The Keccak proofs for two and four lanes use this theorem for reads of 16 and 32 bytes.
   No existing statement changes.
 
 - In Lean, `Run.headerCallList` (new, `Consensus/Proofs/DirectSafety/HeaderCalls.lean`) lists the header calls of a run by replaying each of its blocks up to its operations (part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
@@ -3805,6 +3824,12 @@ Not yet released.
   These two and `PaymentFacts.chainSteps`, whose statement does not change, move to `Consensus/Proofs/Transition/PaymentFactsRun.lean`.
   `PaymentChain.paymentRun`, `ChainStep.buildersGrow` and `buildersGrow_of_chainSteps` are removed.
   Migration: pass the forked first and last states and the Gloas bound of the first, and for `chainSteps_paysQuorum` the upgrades of its slot, and use `buildersGrowAcross_of_chainSteps` in place of the removed builder bounds.
+
+- In Lean, `extractExecution_queryBound` and `prEvent_executionWins_le_of_adversary` (`Consensus/Proofs/LightClient/ExecutionRandomOracle.lean`) no longer take `hroots`, the premise that the extraction of whole values makes at most `n` calls on every two headers ([#6153](https://github.com/ethereum/EthLib/pull/6153), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  Their bounds read `4 * headerHashBound preset fork + 8` where they read `n + 8`.
+  `hashTreeRootM_bytes48Vector_queryBound` (`Serialization/Proofs/Ssz/BranchRandomOracle.lean`) no longer needs the length equality `count : vectors.length = length`, and takes `length` and `vectors` explicitly.
+  Migration: drop the `hroots` argument and any explicit `n`, and pass `length` and `vectors` in place of `count`.
+  A caller with a sharper budget than the count uses `prEvent_executionWins_le` with its own total `Q`.
 
 - In Lean, `Logic.popTopics_append` moves from `Execution/Proofs/Evm/Logic/Log.lean` to `Execution/Proofs/Evm/Instructions/LogData.lean`, as `popTopics_append` in the namespace `EthLib.Execution.Evm`, so that the LOG step lemmas use it ([#6047](https://github.com/ethereum/EthLib/pull/6047)).
   Its statement does not change.
