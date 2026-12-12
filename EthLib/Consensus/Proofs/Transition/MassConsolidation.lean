@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Admission
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Bridge
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Cancellation
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Caps
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.CursorSlots
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.History
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Queue
