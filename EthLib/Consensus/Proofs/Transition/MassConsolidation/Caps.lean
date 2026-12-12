@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
 public import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
+import Batteries.Data.UInt
 
 /-!
 # The caps of the threshold pass refine `Threshold.cap`
@@ -38,15 +39,6 @@ abbrev capOf (preset : Preset) (r : ValidatorPQRegistration) (v : Validator) (ba
     (requestOf preset r v) balance.toNat
 
 /-! ## The cap -/
-
-/-- The smaller of two words, read as a natural number. -/
-private theorem toNat_min (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
-  rw [UInt64.min_def]
-  split
-  · rename_i le
-    exact (Nat.min_eq_left (UInt64.le_iff_toNat_le.mp le)).symm
-  · rename_i gt
-    exact (Nat.min_eq_right (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp gt)))).symm
 
 /-- The first maximum is the threshold in range, else the Heze maximum of the validator. -/
 theorem upgradeThresholdMax_toNat {pre : BeaconState preset .hegota}
@@ -114,7 +106,7 @@ theorem getUpgradeMaxEffectiveBalance_toNat {pre : BeaconState preset .hegota}
     · simp [lt, zero, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map] at ok
     simp only [lt, zero, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
     subst ok
-    simp only [test.mp lt, ↓reduceIte, toNat_min, Base.Uint64.toNat_sub_mod]
+    simp only [test.mp lt, ↓reduceIte, UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
   · simp only [lt, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
     subst ok
     simp only [mt test.mpr lt, ↓reduceIte]
@@ -248,11 +240,12 @@ theorem upgradeRegistrationStep_effectiveBalance {targets : List ValidatorIndex}
   simp only [capOf] at cap
   rcases eb with ⟨outside, eq⟩ | ⟨member, bal, balOk, eq⟩
   · have no : targets.contains r.validatorIndex = false := by simpa using outside
-    simp only [Threshold.weight, no, Bool.false_eq_true, ↓reduceIte, eq, toNat_min, cap]
+    simp only [Threshold.weight, no, Bool.false_eq_true, ↓reduceIte, eq, UInt64.toNat_min, cap]
   · rw [read, Except.ok.injEq] at balOk
     subst balOk
     have yes : targets.contains r.validatorIndex = true := by simpa using member
-    simp only [Threshold.weight, yes, ↓reduceIte, eq, toNat_min, cap, Base.Uint64.toNat_sub_mod]
+    simp only [Threshold.weight, yes, ↓reduceIte, eq, UInt64.toNat_min, cap,
+      Base.Uint64.toNat_sub_mod]
 
 /-- Storing a cap writes bytes 1 and 2 only. -/
 private theorem setMaxEffectiveBalance_credentials (u : Validator) (m : Gwei) {j : Nat}
@@ -415,11 +408,13 @@ theorem upgradeRegistrationStep_storedCap (ordered : MergeCapsOrdered preset)
 
 /-! ## The hysteresis exception -/
 
-/-- The next update of effective balances catches up with a cap that the pass raised.
+/-- The next update catches up with a raised cap once the balance leaves the upward band.
 
 The pass keeps a non-target's old weight under a raised cap, so its balance can exceed the band.
 
-Then the update at PQ, at the same balance, gives the weight a transfer target gets at the pass. -/
+When it does, the update at PQ gives the weight a transfer target gets at the pass.
+
+Inside the band the update keeps the old weight. -/
 theorem updatedEffectiveBalance_of_upgradeRegistrationStep
     (ordered : MergeCapsOrdered preset)
     (aligned : MaxEffectiveBalancesAligned preset)
@@ -443,7 +438,8 @@ theorem updatedEffectiveBalance_of_upgradeRegistrationStep
   subst found'
   rcases updatedEffectiveBalance_split update with ⟨-, inside, -⟩ | ⟨rfl, -⟩
   · omega
-  · simp only [Threshold.weight, ↓reduceIte, toNat_min, Base.Uint64.toNat_sub_mod, stored, capOf]
+  · simp only [Threshold.weight, ↓reduceIte, UInt64.toNat_min, Base.Uint64.toNat_sub_mod, stored,
+      capOf]
 
 /-! ## The whole pass -/
 
@@ -567,177 +563,5 @@ theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState pr
   rw [index, wFound, Option.some.injEq] at yFound
   subst yFound
   exact yKeep.2.2 (compounding (uKeep.2.1 execution))
-
-/-! ## Controls
-
-Each case runs the executable on the minimal preset, where an increment is 1 ETH.
-
-Each expected value is what the spec's own functions give at d6491af02, not a value of this file.
-
-The comment above each case names a wrong reading of the spec that gives another value.
--/
-
-/-- Credentials with first byte `prefix0`, two zero bytes, then `0x22` in bytes 3 to 31. -/
-private abbrev controlCredentials (prefix0 : UInt8) : Bytes32 :=
-  (Vector.replicate 32 (0x22 : UInt8)).set 0 prefix0 |>.set 1 0 |>.set 2 0
-
-/-- An active validator with the given credentials and effective balance. -/
-private abbrev controlValidator (prefix0 : UInt8) (effective : Gwei) : Validator :=
-  ⟨⟨Vector.replicate 48 0⟩, controlCredentials prefix0, effective, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
-
-/-- Validator 0's self-registration with the given threshold. -/
-private abbrev controlRegistration (threshold : UInt16) : ValidatorPQRegistration :=
-  ⟨0, 0, Vector.replicate 72 7, threshold, 0⟩
-
-/-- Any Heze state whose registry holds only validator 0, at the given balance. -/
-private abbrev controlState (s : BeaconState Preset.minimal .hegota) (prefix0 : UInt8)
-    (effective balance : Gwei) : BeaconState Preset.minimal .hegota :=
-  { s with
-    validators := Serialization.Ssz.RootedForkList.ofData #[controlValidator prefix0 effective]
-      (fun _ => by rw [Array.size_singleton]; decide)
-    balances := ⟨#[balance], fun _ => by rw [Array.size_singleton]; decide⟩ }
-
-/-- The first three credential bytes after the switch and the store of `cap`. -/
-private abbrev controlStored (prefix0 : UInt8) (cap : Gwei) : Option (UInt8 × UInt8 × UInt8) :=
-  (storeUpgradeMaxEffectiveBalance Preset.minimal
-    (upgradeCompoundingCredentials (controlValidator prefix0 32000000000)) cap).toOption.map
-      fun w => (w.withdrawalCredentials[0], w.withdrawalCredentials[1], w.withdrawalCredentials[2])
-
--- Equality does not raise: a balance of exactly one increment over 32 ETH keeps 32 ETH.
---
--- Raising at equality (`≥` for `>`) gives 33 ETH.
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 2 32000000000 33000000000)
-      (controlRegistration 32)).toOption = some 32000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
--- The same at the `0x01` fallback of 32 ETH, which the threshold 0 selects.
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 1 32000000000 33000000000)
-      (controlRegistration 0)).toOption = some 32000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
--- Strictly more than one increment raises: 33.5 ETH gives 33 ETH, and 34 ETH gives 34 ETH.
---
--- Raising only at two increments over, or to the unrounded balance, gives other values.
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 2 32000000000 33500000000)
-      (controlRegistration 32)).toOption = some 33000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 2 32000000000 34000000000)
-      (controlRegistration 32)).toOption = some 34000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
--- Threshold 0 is out of range, so a `0x02` validator falls back to the Heze maximum of 2,048 ETH.
---
--- Without the fallback the zero request is raised to the balance, 40 ETH.
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 2 32000000000 40000000000)
-      (controlRegistration 0)).toOption = some 2048000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
--- Thresholds 31 and 65,535 ETH are out of range too, and fall back to 2,048 ETH.
---
--- Without the fallback, 31 rises to 40 ETH, and 65,535 ETH stays above `MAX_EFFECTIVE_BALANCE_PQ`.
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 2 32000000000 40000000000)
-      (controlRegistration 31)).toOption = some 2048000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 2 32000000000 40000000000)
-      (controlRegistration 65535)).toOption = some 2048000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
--- The fallback is the Heze maximum of the validator: 32 ETH for `0x01`, which 40 ETH raises.
---
--- A fallback to `MAX_EFFECTIVE_BALANCE_ELECTRA` for every validator gives 2,048 ETH.
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 1 32000000000 40000000000)
-      (controlRegistration 0)).toOption = some 40000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
--- An in-range threshold of 64 ETH is the cap, and a balance of 9,000 ETH raises it to 8,192 ETH.
---
--- A raise without the protocol maximum gives 9,000 ETH.
-example (s : BeaconState Preset.minimal .hegota) :
-    (getUpgradeMaxEffectiveBalance (controlState s 2 32000000000 9000000000000)
-      (controlRegistration 64)).toOption = some 8192000000000 := by
-  dsimp only [Except.toOption, getUpgradeMaxEffectiveBalance, upgradeThresholdMax, getValidator,
-    getBalance, controlState]
-  decide +kernel
-
--- A registered `0x01` validator with 34 ETH and threshold 0 has a 34 ETH cap (above).
---
--- It becomes `0x02` and stores 34 increments.
---
--- Leaving it `0x01` stores no cap: `(1, 0, 0)`.
-example : controlStored 1 34000000000 = some (2, 34, 0) := by
-  decide +kernel
-
--- `0x00` credentials stay as they are.
---
--- Making every registered validator `0x02` gives `(2, 34, 0)`.
-example : controlStored 0 34000000000 = some (0, 0, 0) := by
-  decide +kernel
-
--- The weights that `upgradeRegistrationStep_effectiveBalance` equates with the write.
---
--- A non-target with 32 ETH weight, a 32 ETH request and 34 ETH keeps 32 ETH under the 34 ETH cap.
-example : Threshold.weight false 1000000000 8192000000000 32000000000 34000000000 32000000000 =
-    32000000000 := by
-  decide
-
--- A target with the same balance takes 34 ETH. Recomputing no target weight keeps 32 ETH.
-example : Threshold.weight true 1000000000 8192000000000 32000000000 34000000000 32000000000 =
-    34000000000 := by
-  decide
-
--- A target at exactly one increment over its 32 ETH request keeps 32 ETH.
---
--- Raising at equality, or an uncapped target weight, gives 33 ETH.
-example : Threshold.weight true 1000000000 8192000000000 32000000000 33000000000 32000000000 =
-    32000000000 := by
-  decide
-
--- The switch and the stored cap keep bytes 3 to 31, so the execution address.
---
--- Rebuilding the credentials from the prefix and the cap loses the address.
-example :
-    ((setMaxEffectiveBalance Preset.minimal
-      (upgradeCompoundingCredentials (controlValidator 1 32000000000)) 34000000000)
-        |>.withdrawalCredentials.toList.drop 3) = (controlCredentials 1).toList.drop 3 := by
-  decide
-
--- At PQ the stored 34 increments read back as a 34 ETH cap.
---
--- The next update at 34 ETH lifts the kept 32 ETH weight to 34 ETH.
---
--- Reading the cap of the old `0x01` credentials leaves 32 ETH.
-example :
-    (updatedEffectiveBalance Preset.minimal
-      (withdrawalMaxEffectiveBalance Preset.minimal .pq (setMaxEffectiveBalance Preset.minimal
-        (upgradeCompoundingCredentials (controlValidator 1 32000000000)) 34000000000))
-      34000000000 32000000000).toOption = some 34000000000 := by
-  decide +kernel
 
 end EthLib.Consensus.MassConsolidation.Ranked

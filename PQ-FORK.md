@@ -234,15 +234,15 @@ The stored-cap and catch-up statements also take `MergeCapsOrdered`, `MaxEffecti
 | `updatedEffectiveBalance_of_upgradeRegistrationStep` | none → when the written weight is more than the upward band below the balance, the next update at PQ, at that balance, gives `Threshold.weight true`, the weight a target gets | Proved; it is the catch-up of the hysteresis exception that `Hysteresis.upgrade` names (`UpgradeCapGap`) |
 | `mergeConsolidationRegistrations_credentials` | none → the whole pass keeps bytes 3 to 31 of every validator's credentials, and every self-registered validator with `0x01` or `0x02` credentials leaves `0x02` | Proved by an invariant over the transfers and the threshold pass |
 
-The module ends with controls on the minimal preset.
-Their expected values come from pyspec at `d6491af02` (`get_upgrade_max_effective_balance`, `process_validator_pq_registrations` and `process_effective_balance_updates`), and each comment names a reading of the spec that gives another value:
+Controls on the minimal preset are in the description of EthLib PR 51, outside the tree, as CONTRIBUTING asks of known answers and examples.
+Their expected values come from pyspec at `d6491af02` (`get_upgrade_max_effective_balance`, `process_validator_pq_registrations` and `process_effective_balance_updates`), and each names a reading of the spec that gives another value:
 
 - 33 ETH over a 32 ETH request, at `0x02` threshold 32 and at the `0x01` fallback, keeps a 32 ETH cap; raising at equality gives 33 ETH.
 - Thresholds 0, 31 and 65,535 at `0x02` fall back to 2,048 ETH; without the fallback they give 40, 40 and 65,535 ETH. At `0x01` the fallback is 32 ETH, which 40 ETH raises to 40 ETH.
 - A registered `0x01` validator stores 34 increments as `0x02`; left as `0x01` it stores none. `0x00` credentials stay.
 - A non-target keeps 32 ETH under a 34 ETH cap, a target takes 34 ETH, and the next update lifts the non-target to 34 ETH; reading the old `0x01` cap leaves 32 ETH.
 
-Each wrong reading was run as a variant of the executable outside the tree, and gives the value named.
+The controls were kernel-checked against the executable outside the tree, and each wrong reading, run as a variant of the executable, gives the value named.
 
 No finding: every statement holds at the pin as written.
 The non-target gap is the accepted hysteresis exception of the `Hysteresis.upgrade` entry above, not a new one.
