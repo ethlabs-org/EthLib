@@ -8,7 +8,8 @@ The figures are maximum-count: every epoch end that a branch can cross is charge
 The rows are stress rows, not reachable witnesses.
 
 The model of `quorumReserve` is written from its definition, apart from the code.
-It reads a state at the last slot of its epoch, so `nP = 32`, as `atEpochEnd` does.
+It reads a state at the last slot of its epoch, so `nP = 32`, as `atEpochEnd` does on mainnet.
+The overlay columns add the trace's terms to the steady state; they are not a priced state.
 Inputs, every row: mainnet, a full epoch of blocks, no queued deposits or consolidations, no carry,
 inactivity scores 0, nobody slashed, everyone active in E − 1, E and E + 1.
 """
@@ -129,10 +130,16 @@ EXPECTED = [
     18_854_770_479_672,
 ]
 
-# The eight-validator trace of task 270: eight partials of 1,984 ETH due at `fin`, from 2,048 ETH.
+# Task 270's eight-validator trace: eight 1,984 ETH partials in `fin`'s queue, from 2,048 ETH.
 TRACE_KEYS = 8
 TRACE_AMOUNT = 1984 * GWEI
 TRACE_BALANCE = 2048 * GWEI
+# The trace's partials fall due in the call's epoch E, as an offset from E.
+TRACE_DUE = 0
+# The windows the Lean reads, as offsets from E.
+# `quorumReserve` takes partials due by E; `pinPartialsDue`, so both new terms, those due by E + 1.
+RESERVE_WINDOW = 0
+TERMS_WINDOW = 1
 
 
 def core_charge(depth):
@@ -141,13 +148,19 @@ def core_charge(depth):
 
 
 def allowance(reserve, depth, overlay):
-    """`pinCallAllowance` in Gwei, with the eight-validator trace's partials queued or not."""
+    """
+    `pinCallAllowance` in Gwei, with the eight-validator trace's partials queued or not.
+
+    With the trace this is the steady state plus the trace's additive terms,
+    not a reachable state priced end to end.
+    """
     ends = max(1, 2 * depth - 3)
     bridge = separator = 0
-    if overlay:
-        # The call reads the eight validators with their partial still due in `fin`'s queue.
-        # That is 64 ETH at depth 4, and 2,048 ETH in the split's epoch at depth 2.
+    if overlay and TRACE_DUE <= RESERVE_WINDOW:
+        # The reserve's fall for the eight, as ruled: 64 ETH at depth 4, 2,048 ETH at depth 2.
+        # It is added, not recomputed; penalties and rounding are not modelled.
         reserve += 3 * TRACE_KEYS * (64 if depth >= 3 else 2048) * GWEI
+    if overlay and TRACE_DUE <= TERMS_WINDOW:
         # `pinBridgeBound` is three times the amounts due.
         # `pinSeparatorTerm` is six times their validators' effective balances at `fin`.
         bridge = 3 * TRACE_KEYS * TRACE_AMOUNT
@@ -172,7 +185,11 @@ def main():
         "The pin reserve is the allowance, the core charge at an empty cohort and the turnover.",
         "The slack is the vote margin `(3p − 2) · C0` less the pin reserve.",
         "Nothing is queued in the steady rows, so the bridge and separator terms are 0.",
-        "The overlay queues the eight-validator trace: 1,984 ETH due at `fin` for each.",
+        "The overlay queues the eight-validator trace: 1,984 ETH each in `fin`'s queue, due in E.",
+        "The overlay columns are the steady state plus the trace's additive terms,"
+        " not a reachable state priced end to end.",
+        "`quorumReserve` reads partials due by E; the bridge and separator terms read those due"
+        " by E + 1, as the Lean does.",
         "",
         "| Row | Depth | Quorum reserve, full epoch | Allowance | Core charge + turnover |"
         " Slack 80% | Slack 90% | Overlay slack 80% | Overlay slack 90% |",

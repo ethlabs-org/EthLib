@@ -4,7 +4,9 @@ Output of `pin_allowance.py`. Amounts are in ETH, exact to the Gwei, maximum-cou
 The pin reserve is the allowance, the core charge at an empty cohort and the turnover.
 The slack is the vote margin `(3p − 2) · C0` less the pin reserve.
 Nothing is queued in the steady rows, so the bridge and separator terms are 0.
-The overlay queues the eight-validator trace: 1,984 ETH due at `fin` for each.
+The overlay queues the eight-validator trace: 1,984 ETH each in `fin`'s queue, due in E.
+The overlay columns are the steady state plus the trace's additive terms, not a reachable state priced end to end.
+`quorumReserve` reads partials due by E; the bridge and separator terms read those due by E + 1, as the Lean does.
 
 | Row | Depth | Quorum reserve, full epoch | Allowance | Core charge + turnover | Slack 80% | Slack 90% | Overlay slack 80% | Overlay slack 90% |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

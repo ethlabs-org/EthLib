@@ -1590,10 +1590,13 @@ new: pinSeparatorTerm state fin :=
 
 `pinReserve`, `PinBalanceDriftWithin`, `BridgeFits`, `PinBranchDriftWithin` and the headline keep their statement text; their meaning changes through `pinCallAllowance`.
 Before PQ, and from PQ past depth 4, nothing changes.
-`quorumReserve_le_pinReserve` keeps its statement through the outer `max`; within an epoch `nP` is at most `SLOTS_PER_EPOCH`, so the `max` changes no figure below.
+`quorumReserve_le_pinReserve` keeps its statement through the outer `max`.
+The two arms read different queues, `anc`'s and `fin`'s, so `nP` alone does not decide which arm is larger; in the steady rows below nothing is queued and the full-epoch arm is the larger.
 `pinBridgeTerms_of_none` shows both new terms are 0 when nothing is due.
 
-- **The slot.** `atEpochEnd` moves the call's state to its epoch's last slot, so `nP = SLOTS_PER_EPOCH` in `debited` and `creditedP` at every slot.
+- **The slot.** `atEpochEnd` moves the call's state to its epoch's last slot, so `nP = SLOTS_PER_EPOCH` in `debited` and `creditedP` at every slot, on presets whose `SLOTS_PER_EPOCH` is a power of two, which covers mainnet and minimal.
+  Elsewhere the slot arithmetic in `UInt64` can wrap: with `SLOTS_PER_EPOCH = 3` at slot `2^64 − 1` the last slot wraps to slot 1 of epoch 0, so `nP = 2`.
+  The Lean keeps `atEpochEnd`; a generic preset that needs a full `nP` would parameterize the reserve's block count instead.
   Its partials are read at `fin`, as `Run.pinEndReserve` reads them, so both sides read one queue.
 - **The bridge.** **`pinBridgeBound` covers only the bridge's partial-payment source**: three times the amounts due in the window from `fin`'s queue, once for branch B and twice for branch A.
   The other repricing sources that task 270 lists stay OPEN inside `BridgeFits`: the other effective-balance changes and the repricing of native credits.
@@ -1630,10 +1633,13 @@ At depth 2 the call, in the split's epoch, reads the eight at 2,048 ETH, so its 
 `review/pq-ring-fcr-p-allowance/pin_allowance.py` computes it with an integer model of `quorumReserve` written apart from the code, and reproduces EthLib PR 69's reserves to the Gwei.
 The pin reserve is the allowance, the core charge at an empty cohort and the call's turnover; the slack is the margin `(3p − 2)·C0` less it.
 Every overlay term enters the reserve side; the margin is fixed.
-Nothing is queued in the steady rows, so both new terms are 0 there.
-The overlay queues the eight-validator trace.
+Nothing is queued in the steady rows, so both new terms are 0 there; the steady rows are computed.
+**The overlay columns are the steady state plus the trace's additive terms, not a reachable state priced end to end.**
+They queue the eight-validator trace, due in the call's epoch E, and add its reserve fall as ruled (`3 · 8 · 64` ETH at depth 4, `3 · 8 · 2,048` ETH at depth 2) without building the overlay state; a penalty or the rounding of the remaining balance can make the reserve's actual fall smaller.
+The windows match the Lean: `quorumReserve` reads partials due by E, and `pinPartialsDue`, so the bridge and separator terms, reads those due by E + 1.
+A partial due at E + 1 enters both new terms and not that reserve's fall.
 The 512-compounding row's turnover is 49,152 ETH: its 512 orbit(E−1) members entered core(E), which equals core(E+1), and displaced 512 members of core(E−1) at 32 ETH, weighted three times.
-A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have zero turnover, as EthLib PR 73's table assumed.
+A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have zero turnover; EthLib PR 73's table at `fd7b39b18` agrees.
 
 | Row | Depth | Quorum reserve, full epoch | Allowance | Core charge + turnover | Slack 80% | Slack 90% | Overlay slack 80% | Overlay slack 90% |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
