@@ -1227,13 +1227,31 @@ def pinPartialsDue (state finalizedState : BeaconState preset fork) :
       w.withdrawableEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1
   else []
 
-/-- The bridge's partial-payment source: three times the amounts due in the window.
+/-- The partials due for one registry index in the call's window, read at the finalized state. -/
+def pinPartialDueAmount (state finalizedState : BeaconState preset fork) (i : ℕ) : ℕ :=
+  ((pinPartialsDue state finalizedState).filter (fun w => w.validatorIndex.toNat = i) |>.map
+    (·.amount.toNat)).sum
 
-Branch B weighs them once and branch A twice.
+/-- The finalized state's effective balance above its actual balance at one registry index. -/
+def pinOriginDeficit (finalizedState : BeaconState preset fork) (i : ℕ) : ℕ :=
+  balanceAt finalizedState i - actualBalanceAt ⟨fork, finalizedState⟩ i
 
-It covers no other repricing source of the bridge; those stay open in `BridgeFits`. -/
+/-- Unslashed, not-yet-exited indices with a due partial or an above-band origin deficit. -/
+def pinBridgeEnvelope (state finalizedState : BeaconState preset fork) : Finset ℕ :=
+  (Finset.range finalizedState.validators.data.size).filter fun i =>
+    ((finalizedState.validators.data[i]?).any fun v =>
+      decide (v.slashed = false ∧ getCurrentEpoch finalizedState < v.exitEpoch)) = true ∧
+      (0 < pinPartialDueAmount state finalizedState i ∨
+        preset.downwardBand < pinOriginDeficit finalizedState i)
+
+/-- The payment, origin deficit and rounding allowance for an exposed index. -/
+def pinBridgeExposure (state finalizedState : BeaconState preset fork) (i : ℕ) : ℕ :=
+  pinPartialDueAmount state finalizedState i + pinOriginDeficit finalizedState i +
+    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)
+
+/-- Five times the exposure of the finalized-state envelope, without the cohort uplift. -/
 def pinBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
-  3 * ((pinPartialsDue state finalizedState).map (·.amount.toNat)).sum
+  5 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
 
 /-- The falls of the validators with a partial due in the window, three times on each branch.
 

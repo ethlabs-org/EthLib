@@ -1569,6 +1569,7 @@ Route (a), restating `pinTerms` from PQ, stays the fallback.
 ### From PQ the pin's allowance reads a full epoch and the partials due at the finalized state
 
 **Status: the restatement ruled on pq-orbit-swarm tasks 319 and 320 (route (i), the slot finding, and the 16:03 ruling on task 319 that withdrew the constant bounds); cross-family review pending.**
+Its three-times-due `pinBridgeBound` is superseded by pq-orbit-swarm task 322; see [the envelope definition](#the-task-322-envelope-definition).
 It is the ruled fix of [the coverage gap](#open-the-pq-fast-confirmation-headline-may-confirm-nothing-in-steady-mainnet-rows): `BridgeFits` no longer fails by construction from the slot mismatch, and the bridge's partial payments get their own term.
 Whether the allowance suffices is still open (pq-orbit-swarm task 324), and the figures below are maximum-count.
 
@@ -1583,7 +1584,8 @@ new: max (quorumReserve config state anc)
 new: atEpochEnd state := { state with slot := epoch * SLOTS_PER_EPOCH + (SLOTS_PER_EPOCH - 1) }
 new: pinPartialsDue state fin := fin's pending partial withdrawals with
        withdrawableEpoch ≤ epoch(state) + 1                                   -- [] before Electra
-new: pinBridgeBound state fin := 3 * Σ (pinPartialsDue state fin), amount
+earlier: pinBridgeBound state fin := 3 * Σ (pinPartialsDue state fin), amount
+         -- superseded by pq-orbit-swarm task 322: five times the envelope exposure below
 new: pinSeparatorTerm state fin :=
        6 * Σ v ∈ (pinPartialsDue state fin).map validatorIndex, balanceAt fin v
 ```
@@ -1592,13 +1594,14 @@ new: pinSeparatorTerm state fin :=
 Before PQ, and from PQ past depth 4, nothing changes.
 `quorumReserve_le_pinReserve` keeps its statement through the outer `max`.
 The two arms read different queues, `anc`'s and `fin`'s, so `nP` alone does not decide which arm is larger; in the steady rows below nothing is queued and the full-epoch arm is the larger.
-`pinBridgeTerms_of_none` shows both new terms are 0 when nothing is due.
+The earlier `pinBridgeTerms_of_none` is superseded by pq-orbit-swarm task 322's `pinBridgeTerms_of_no_exposure`, which also requires an empty envelope.
 
 - **The slot.** `atEpochEnd` moves the call's state to its epoch's last slot, so `nP = SLOTS_PER_EPOCH` in `debited` and `creditedP` at every slot, on presets whose `SLOTS_PER_EPOCH` is a power of two, which covers mainnet and minimal.
   Elsewhere the slot arithmetic in `UInt64` can wrap: with `SLOTS_PER_EPOCH = 3` at slot `2^64 − 1` the last slot wraps to slot 1 of epoch 0, so `nP = 2`.
   The Lean keeps `atEpochEnd`; a generic preset that needs a full `nP` would parameterize the reserve's block count instead.
   Its partials are read at `fin`, as `Run.pinEndReserve` reads them, so both sides read one queue.
-- **The bridge.** **`pinBridgeBound` covers only the bridge's partial-payment source**: three times the amounts due in the window from `fin`'s queue, once for branch B and twice for branch A.
+- **The bridge.** The earlier `pinBridgeBound` charged three times the amounts due in the window from `fin`'s queue, once for branch B and twice for branch A.
+  It is superseded by pq-orbit-swarm task 322; see [the envelope definition](#the-task-322-envelope-definition).
   The other repricing sources that task 270 lists stay OPEN inside `BridgeFits`: the other effective-balance changes and the repricing of native credits.
   A term is added for each once it is bounded (task 322).
   The cohort's cap uplift has its own term.
@@ -1618,8 +1621,107 @@ Under the same per-validator accounting, 256 such validators give a first-end ex
 For example, it has effective balance 64 ETH at `fin` and an old 1,984 ETH partial due; a deposit or a consolidation onto it then lifts it toward 8,192 ETH before the payment, so its fall at the first end exceeds `6 · 64`.
 Whether this is reachable is not checked; task 324 must rule it out or add a term for it.
 
-**Example: the eight-validator trace of task 270**, eight 2,048 ETH validators each with 1,984 ETH due at `fin`, labelled as a trace, not an allowance.
-There `pinBridgeBound` is `3 · 8 · 1,984` = 47,616 ETH, the trace's admission contributions before offsets, and `pinSeparatorTerm` is `6 · 8 · 2,048` = 98,304 ETH.
+**The origin-deficit sample for pq-orbit-swarm task 322.**
+Measured set: validators active and unslashed at epoch 495,500 (mainnet slot 15,856,016, from a public beacon API, not recomputed from SSZ), 722,237 keys, 0 above the downward margin.
+It is a superset of the keys of the event set that were active at that epoch.
+It does not measure keys that activate later, nor any future PQ event set.
+The request to `https://ethereum-beacon-api.publicnode.com` used state root `0x65db2f64702a4d2fcf8532da044ba20ae2ac4fef6b60d81796f6fc172a213f93`.
+The response was non-optimistic and not finalized when retrieved.
+The measured keys above the 250,000,000 Gwei downward margin have total deficit 0 Gwei and add 0 ETH at coefficient 5, including an increment per selected key.
+The proposed deficit term remains restricted to keys of charged admissions and displacements, active and unslashed at the epoch the update writes; partials and deficits are read at `fin`.
+This sample does not prove that term's bound or discharge the other repricing sources.
+
+#### The task 322 envelope definition
+
+The ruled envelope selects registry entries at `fin` that are unslashed, have `exitEpoch > epoch(fin)`, and have a partial due or a deficit above the downward margin.
+Its charge is five times the sum of each selected key's due amount, origin deficit and `INCREMENT − 1` Gwei.
+The branch-local sum still uses only charged admission and displacement keys.
+`PinBridge.restricted_sum_le` proves that this sum is covered by the envelope for actual pin-branch updates, using queue validity, permanent slashing and preservation of assigned exits.
+The covering and native-credit lemmas assume `MIN_SEED_LOOKAHEAD = 1`; the [preset controls](review/pq-ring-fcr-pin-allowance-tighten/NonPartialControl.lean) discharge it for mainnet and minimal with `decide`.
+Activity and slashing are read at the epoch that the update writes, two epochs after its input's epoch; partials and deficits stay read at `fin`.
+`PinBridge.effective_le_origin_max` proves the origin maximum under the isolated no-increase condition, and `effective_loss_le_of_payment_floor` proves the joint price bound on a PQ run with a payment floor.
+Cap monotonicity discharges the cap alternative, including the intermediate state before fork upgrades.
+`Run.pinPartialPaid_net_of_pq` bounds actual partial payments plus the remaining due queue by the origin's due queue, preserving multiplicities; `effective_loss_le_due_of_payment_floor` uses this amount in the isolated price bound.
+`PinBridge.partialDueAmount_eq_dueAmount` equates `pinPartialDueAmount call fin v.toNat` with `PinPartialQueue.dueAmount` on `fin`'s queue at cutoff `epoch(call) + 1`, including entries exactly at the cutoff.
+`PinBridge.spend_le_native_add_five` proves the coefficient 5 for admission and displacement spend given the per-event price bounds: unions charge each key once, whereas repeated native events only increase the subtracted sums.
+To connect its free `exposure` to the restricted sum, exposure must be zero off `chargedKeys`; uncharged keys therefore need `price ≤ effective` with no allowance, which remains an OPEN repricing premise.
+`PinBridge.native_credits_le_removed` proves that native departures charge a key at most once within three epochs, with at most two updates and the per-event price comparison still an input.
+These close the envelope, queue, coefficient and credit-multiplicity obligations of pq-orbit-swarm task 322, as scoped by the integrator.
+They do not establish an unrestricted price bound or discharge `BridgeFits`.
+
+**OPEN: non-partial repricing remains inside `BridgeFits`.**
+Rewards, penalties and other balance debits or credits between `fin` and an event are not charged to the envelope.
+For example, a non-cohort key at effective = actual = 8,192 ETH at `fin`, with nothing due, reprices to 8,191 ETH after a debit of 250,000,001 Gwei.
+At exactly the 250,000,000 Gwei downward margin it keeps 8,192 ETH; the first-update amount 665,900,413 Gwei used in the EthLib PR 73 review also gives 8,191 ETH.
+Conditional on first-update admissions on both branches and zero other price differences, the bridge contribution is `2 · 1 + 1 · 1 = 3 ETH`, while the envelope charge is zero.
+The [kernel controls](review/pq-ring-fcr-pin-allowance-tighten/NonPartialControl.lean) evaluate the actual scalar update and arithmetic; they do not construct reached memberships, an entire epoch's penalties or a counterexample to the complete signed `BridgeFits` inequality.
+No no-penalty premise is added, and no other budget is spent on this contribution.
+Joint allocation with the reserve's loss and gain terms is a separate follow-up; the unrestricted payment floor, native-credit price comparison and joint cohort budget remain OPEN.
+`effective_kept_of_constant_balance` carries a constant-actual-balance premise along the balance path, together with its origin maximum, within-band deficit, alignment, activation, invariant and cap premises.
+It does not discharge the OPEN uncharged-key price comparison for arbitrary runs.
+The cohort uplift split at `effective_split` stays OPEN and joins the follow-up on joint allocation with the reserve's loss and gain terms.
+
+**Depth two: no ledger updates, but the separator guard is still OPEN.**
+`PinBridge.bridge_nonpositive_of_depth_two` proves that both actual branch-update lists are empty, so their signed bridge is nonpositive regardless of prices.
+This says nothing about the counted branch's epoch-end balance fall, which may read earlier due payments.
+Dropping both conditional terms needs the separate timing argument for those reads, so neither term is dropped here.
+
+| Statement | Before | After | Reason and proof |
+| --- | --- | --- | --- |
+| `pinBridgeBound` | Three times the finalized queue's due amounts | Five times the envelope's per-key payment, origin deficit and rounding allowance | The coefficient, rounding and origin-deficit separators on pq-orbit-swarm task 322 invalidate the old partial-only allocation; the envelope comparison is proved, while the complete price bound remains unfinished. |
+| The zero-conditional-terms lemma | `pinBridgeTerms_of_none`, requiring no due entries | `pinBridgeTerms_of_no_exposure`, also requiring an empty envelope | An earlier paid withdrawal may leave a stale effective balance after its queue entry is removed; the new lemma unfolds both terms to zero. |
+| `pinBridgeEnvelope` | Absent | Fin registry keys, unslashed and not exited, with a due partial or above-band deficit | The call-readable superset in `restricted_sum_le`. |
+| `pinBridgeExposure` | Absent | Per-key due amount + positive origin deficit + increment minus one Gwei | Separates the payment, deficit and rounding charges. |
+| `pinOriginDeficit` | Absent | Positive effective-minus-actual balance at `fin` | Keeps an inherited deficit after its queue entry is removed. |
+| `pinPartialDueAmount` | Absent | Sum of one key's partial amounts due by `epoch(call) + 1` | Retains repeated queue entries. |
+| `PinBridge.chargedKeys` | Absent | Exposed keys among admissions on A/B and displacements on B | Restricts the event sum covered by the envelope. |
+| `Run.partialsDue_subset_of_pq` | Absent | Due entries on a PQ run are inherited from the origin queue | Requires a cutoff before the origin epoch plus the withdrawal delay. |
+| `Run.pinPartialPaid_le_due_of_pq` | Absent | Actual partial payments are bounded by the origin due amount | Requires the short cutoff and the endpoint epoch at most that cutoff. |
+| `PinBridge.cap_le_on_balance_path` | Absent | The origin withdrawal cap bounds every balance-path cap from below | Assumes `CapOrder` and an origin registry entry; includes pre-upgrade slot states. |
+| `PinBridge.updates_nil_of_next_epoch` | Absent | A PQ pin branch ending by the next epoch has no updates | The branch ledger's length proves the result. |
+| `PinBridge.effective_kept_of_constant_balance` | Absent | Effective balance cannot fall under the stated constant-balance and origin/cap premises | Its constant-balance premise remains OPEN for unrestricted runs, as explained above. |
+| `PinBridge.partialDueAmount_eq_dueAmount` | Absent | The envelope and queue ledger amounts agree at cutoff `epoch(call) + 1` | Unfolds both sums from Electra onward. |
+
+The [complete before/after matrix](review/pq-ring-fcr-pin-allowance-tighten/matrix.md) reports every PR 69 steady and trace row at depths 4 and 2 and participation 80% and 90%.
+It is regenerated by `matrix.py`, using the landed PR 77 inputs and checking their reserves to the Gwei.
+Steady margins do not change; the eight-key trace's charge rises from 47,616 to 79,399.999999960 ETH at both depths.
+The increment is 31,744 ETH from coefficient 5 and 39.999999960 ETH from eight rounding allowances.
+Threshold confirms in all these arithmetic cells; free seat confirms in the steady cells and in trace cells at 90%, but not at 80% with the trace.
+Its trace margins at 80% move from −114,817.852398360 to −146,601.852398320 ETH at depth 4 and from −32,742.770479672 to −64,526.770479632 ETH at depth 2.
+The three small-core rows remain non-confirming because of the core charge; the 512-compounding reserve is still only a lower bound.
+
+The same report gives the ruled branch weights separately: `A = 3V − current − T` lies in `[−4, 2]`, and `B = 3O − 2C` lies in `[−2, 3]`.
+Thus branch A needs `2·gain + 4·loss` and branch B `3·gain + 2·loss`, with maximum end counts `(2, 3)` at depth 4 and `(0, 1)` at depth 2.
+Their totals are `13·gain + 14·loss` and `3·gain + 2·loss`.
+The projected columns hold the original registries fixed; they do not include task 324's separate orbit-scale and pending-activation changes.
+Task 324 owns the producer and weighted reserves; this contribution neither duplicates those lemmas nor changes the production branch weights.
+The original free-seat registry is not a mainnet-size registry: task 324's composition and activation qualifications still apply.
+
+At mainnet slot 15,856,211, epoch 495,506, offset 19, the measured envelope has 0 keys, total exposure 0 Gwei and charge 0 ETH.
+The unfiltered response contains 2,422,433 validators, including 722,111 active unslashed validators and 92 pending validators; no unslashed, not-yet-exited validator has a deficit above 250,000,000 Gwei.
+The pending-partial queue contains 1,595 entries over 1,532 distinct indices, totalling 97,401,039,607,783 Gwei, with the first due at epoch 495,511.
+No entry is due by 495,509, the latest bridge cutoff for a depth-4 call with this state as `fin`, or by the depth-2 cutoff 495,507.
+The comparison count of currently active, unslashed validators above the downward margin is also 0.
+
+This is a measured set at that state, served by `https://ethereum-beacon-api.publicnode.com`, not recomputed from SSZ.
+The validators were fetched on 2026-12-12 from 18:03:01 to 18:03:31 UTC, and the queue from 18:03:01 to 18:03:02 UTC, using state root `0xcf7040b4b8b4f807dcb99a1a24ba8536c97c2bfe0e6076afc31d42412ba5f578`.
+The responses were non-optimistic and not finalized at retrieval.
+The canonical header returned by `https://lodestar-mainnet.chainsafe.io` matches the first provider's header, including the state root.
+The [measurement provenance](review/pq-ring-fcr-pin-allowance-tighten/mainnet-15856211/README.md) links the external validator archive and retains its hash, the small responses and the queue CSVs.
+The served state was not finalized, so the archive is provenance only and is not part of the library's Git history.
+These measurements do not identify a future PQ event set or establish that any row confirms under the remaining proof obligations.
+
+The retained queue spans 6,054 withdrawable epochs, from 495,511 through 501,564, with entries in only 250 epochs.
+Across all 6,050 complete five-epoch windows, including intervening zero epochs, the maximum scheduled amount is 2,828.269156026 ETH at 501,101–501,105, the median is 0, and the mean is 80.496708920 ETH.
+There are 5,101 empty windows.
+Holding the registry and origin deficits fixed at the measured state, the maximum window selects two keys with zero deficit and costs 14,151.345780120 ETH at coefficient 5.
+It leaves −408.345780120 ETH against the supplied +13,743 ETH zero-whistleblower, nothing-scheduled reference; the median window costs 0.
+The four-epoch maximum is 2,600 ETH, with charge 13,014.999999985 ETH and residual +728.000000015 ETH.
+These are scheduled-payment sensitivities, not future finalized states: they exclude new requests, unpaid backlog and future deficits, and prove no depth guard or reached-run failure.
+The saved per-epoch and rolling-window reports reproduce the figures, independently checked by SQL aggregation.
+
+**Before the envelope change: the eight-validator trace of task 270**, eight 2,048 ETH validators each with 1,984 ETH due at `fin`, labelled as a trace, not an allowance.
+Under EthLib PR 77's definition, `pinBridgeBound` was `3 · 8 · 1,984` = 47,616 ETH, the trace's admission contributions before offsets, and `pinSeparatorTerm` was `6 · 8 · 2,048` = 98,304 ETH.
 At depth 4 the branch side of `BridgeFits` rises by 150,528 ETH: the bridge 47,616, two first-end falls of 49,152 and three later ends of 1,536.
 The allowance rises by 153,600 ETH: 47,616 + 98,304 + the call's five full-epoch reserves of `3 · 8 · 64` = 1,536 each.
 `pinSeparatorTerm` charges the whole balance at `fin`, as the integrator ruled on task 319: it is 3,072 ETH above the trace's need, because it also counts the 64 ETH that the call's reserves already read.
@@ -1628,8 +1730,9 @@ That tightening differs from a literal reading of the ruling's "effective at `fi
 The call's five full-epoch reserves are not a separate term: `quorumReserve` is read at the call's own state, which holds the eight at 64 ETH.
 At depth 2 the call, in the split's epoch, reads the eight at 2,048 ETH, so its one reserve holds 49,152 ETH, and both terms add to that.
 
-#### Mainnet: the slack of the restated pin reserve
+#### Mainnet baseline before the task 322 envelope
 
+The following table preserves the PR 77 baseline; the current before/after matrix is linked above.
 `review/pq-ring-fcr-p-allowance/pin_allowance.py` computes it with an integer model of `quorumReserve` written apart from the code, and reproduces EthLib PR 69's reserves to the Gwei.
 The pin reserve is the allowance, the core charge at an empty cohort and the call's turnover; the slack is the margin `(3p − 2)·C0` less it.
 Every overlay term enters the reserve side; the margin is fixed.
@@ -1668,7 +1771,8 @@ Against PR 72's coded allowance, `BridgeFits` leaves the bridge and the cohort u
 `BridgeFits` is EthLib PR 72's, landed at 928210b00, whose Lean equals 43143d2d4 apart from comments.
 It asks that `pinLedgerBridge`, plus `Run.pinEndReserve` on each branch (one quorum reserve per epoch end the branch crosses, read against `fin`), plus `6 · pinUplift`, is at most `pinCallAllowance`.
 PR 72 codes the allowance as `max 1 (2·d − 3)` quorum reserves of the call's state, read against `anc`.
-The ruled allowance reads that reserve at a full epoch against `fin`, and adds `pinBridgeBound` (three times the partials due at `fin`), `pinSeparatorTerm` (six times the whole balance at `fin` of each validator with a partial due) and `6 · pinCohort`.
+The earlier ruled allowance read that reserve at a full epoch against `fin`, and added `pinBridgeBound` (three times the partials due at `fin`), `pinSeparatorTerm` (six times the whole balance at `fin` of each validator with a partial due) and `6 · pinCohort`.
+That bridge definition is superseded by pq-orbit-swarm task 322; see [the envelope definition](#the-task-322-envelope-definition).
 `review/pq-ring-fcr-p-balance-fit/bridge_fit.py` computes every figure below, exact in Gwei; `bridge_fit.md` beside it is its output and gives every count of ends.
 
 **What the table models.**
@@ -1692,7 +1796,8 @@ Every reserve reads the eight at its own state, with their 1,984 ETH partials du
 The overlay adds these falls as stress terms; it does not derive them from the payment of a partial.
 That holds for the call's full-epoch reserve and for each branch's end reserves alike, so each branch's first end carries 49,152 ETH and each later end 1,536 ETH, inside that end's reserve.
 The bridge is an admission at the update that ends `c`, a branch's first update, so it needs two ends on that branch: 31,744 ETH on A and 15,872 ETH on B, 47,616 ETH at the maximum count of depth 4, 0 at depth 2.
-`pinBridgeBound` is 3 · 8 · 1,984 = 47,616 ETH and `pinSeparatorTerm` is 6 · 8 · 2,048 = 98,304 ETH, the whole-balance form the integrator ruled until task 324 proves the per-key decomposition.
+The earlier `pinBridgeBound` was 3 · 8 · 1,984 = 47,616 ETH and `pinSeparatorTerm` was 6 · 8 · 2,048 = 98,304 ETH, the whole-balance form the integrator ruled until task 324 proves the per-key decomposition.
+That bridge definition is superseded by pq-orbit-swarm task 322; see [the envelope definition](#the-task-322-envelope-definition).
 At depth 4 and the maximum count the allowance rises by 5 · 1,536 + 47,616 + 98,304 = 153,600 ETH and the branch side by 47,616 + 2 · 49,152 + 3 · 1,536 = 150,528 ETH, a slack of 3,072 ETH: the 64 ETH that the call's reserves already read, counted twice, which is sound.
 
 | Row | Reserve per end | Depth 4, max (2, 3): steady | Depth 4, max: trace | Depth 4, least trace slack below max | Depth 2, max (0, 1): steady | Depth 2, max: trace |
