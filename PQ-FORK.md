@@ -365,6 +365,29 @@ No finding. On a run from genesis, at both presets, both premises hold: Heze sta
 `QueueHolds` is proved over `RequestSteps`, not over a whole run, so lifting it to `Run` remains a proof obligation.
 The other steps of a run write the registrations only by cancelling one entry (`RegistrationLaws`), and the queue only in the epoch's pass, which keeps a suffix; no theorem here covers them.
 
+## A fold of builder deposits credits exactly the accepted amounts (mass consolidation: BuilderInputs)
+
+`MassConsolidation/BuilderInputs.lean` (namespace `MassConsolidation`) proves what the builder deposit requests of a payload add, at consensus-specs `pq-orbit-consolidations` d6491af02.
+Heze runs them in turn (heze/beacon-chain.md:528) with Gloas's `process_builder_deposit_request` (gloas/beacon-chain.md:2360–2386), and PQ modifies the rule (pq/beacon-chain.md:2661–2700).
+`builderDepositAccepted` classifies each request on the state that the requests before it left: the builder prefix, then the preregistration check, then a known key, the PQ fork, or before PQ a valid signature.
+The theorems hold at every fork from Gloas on, so at Heze and at PQ, and assume only that the calls succeed (`computed`).
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `builderDepositAccepted`, `builderDepositCredit`, `acceptedBuilderDepositAmount` | none → new definitions | `acceptedBuilderDepositAmount` sums the credits along the fold, each read on its own intermediate state |
+| `builderBalanceSum_processBuilderDepositRequest` | none → one request adds its credit to `builderBalanceSum`: its amount if accepted, else 0 | Proved by cases from the laws of `BuilderRequests.lean`. A reused index held a builder with no balance (`builderBalanceSum_addBuilderToRegistry`), and the legacy exit writes only the withdrawable epoch (`builderBalanceSum_processBuilderDepositRequest_pq`) |
+| `processBuilderDepositRequest_eq_of_accepted_false` | none → a rejected request that succeeds returns its input state: a missing prefix, a preregistration with other credentials, or an invalid signature of a new key before PQ | Proved; at the pin, the pyspec tests `test_process_builder_deposit_request__new_builder_non_builder_withdrawal_prefix`, `test_builder_deposit_mismatching_preregistration_discarded` and `test_process_builder_deposit_request__new_builder_invalid_sig` check the three cases |
+| `builderDepositAccepted_of_pq` | none → from PQ a request that passes both checks is accepted, a new legacy key included | Proved |
+| `builderDeposits_foldlM` | none → a successful fold keeps `balances` and `pendingDeposits`, and raises `builderBalanceSum` by exactly `acceptedBuilderDepositAmount` | Proved by induction on the requests; a scratch run of pyspec at the pin on the minimal preset agrees (below) |
+
+The scratch run folds six requests on a PQ state whose builder 0 is reusable.
+They credit 1000000001 (a new legacy key, which takes index 0 and gets withdrawable epoch 2 at once), 0 (a preregistration with other credentials), 3000000003 (a matching preregistration), 4000000004, 5000000005 (a top-up of the legacy key) and 0 (an execution prefix), 13000000013 in total.
+The fourth request repeats the third key with other credentials: on the initial state its preregistration would reject it, but the third request used that preregistration up, so it is a top-up.
+Validator balances and pending deposits stay unchanged.
+
+No finding. The exact debits of builders and validators are outside this leaf.
+
 ## The upgrade applies only finalized registrations
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
