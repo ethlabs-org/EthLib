@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.BuilderInputs
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.BuilderQueue
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Cancellation
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Caps
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Carry
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.CursorSlots
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Deposits
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
@@ -15,6 +16,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Queue
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Selection
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Survivors
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.WithdrawalCursor
 
 /-!
 # Proofs about mass consolidation at the PQ fork

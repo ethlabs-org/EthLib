@@ -393,6 +393,32 @@ All statements are new, so none changes an old one.
 
 No finding: the statement is proved, with no premise beyond the starting `QueueHolds` and the positive delay, which both presets meet.
 
+## Every pending source of a run before PQ is exiting (mass consolidation: QueueOrigin)
+
+`MassConsolidationRuns/QueueOrigin.lean` (namespace `MassConsolidation.Ranked`) proves that every pending source is exiting along a run before PQ, at consensus-specs `pq-orbit-consolidations` d6491af02.
+Inside a run the upgrade to Heze happens within a slot, on the state that the slot advanced, so the form that discharges the exiting premise is `sourcesExiting_of_run`, for a run that ends at Heze, including when it crosses into Heze (a run of zero steps from a Heze state qualifies); it gives `SourcesExiting` of the Heze state the run reaches.
+`queueHolds_upgradeToHeze_of_run` covers the other shape, an upgrade applied to the Gloas state a run ends at, and discharges the premise of `queueHolds_upgradeToHeze` that every pending source of Gloas is exiting.
+Its scope is a run that starts at any state whose consolidation queue is empty from Electra and that ends before PQ.
+A start before Electra, genesis included, has no queue, and the upgrade to Electra starts an empty one (electra/fork.md:102); the upgrades to Fulu, Gloas and Heze copy the queue and the registry (fulu/fork.md:107, gloas/fork.md:193, heze/fork.md:97).
+Along such a run, an EL consolidation request appends a source only after it assigns that source an exit epoch from the consolidation churn, and no step moves an assigned exit back to `FAR_FUTURE_EPOCH`.
+The module reads this from `PendingConsolidationInvariant`, through the existing steps `PendingConsolidationsSound.advanceSlot`, `.processBlock` and `.processUpgrades`, and duplicates none of them.
+The run ends before PQ, so the premises of those steps for the PQ upgrade are vacuous.
+Every theorem assumes successful calls: the steps of the run and, for the corollary, `upgradeToHeze`.
+It takes no premise on indices: the invariant gives each source's validator.
+It needs `delay : 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as `Run.pendingConsolidation_invariant` does; both presets meet it.
+The module sits outside `MassConsolidation/` because `PendingConsolidations.lean` reaches `Totality/`, which reaches `MassConsolidation/`, so an import from there closes a directory cycle.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `pendingSources_exiting_of_run` | none → on a run from a state whose queue is empty from Electra to a state before PQ, with `delay`, each pending source names a validator whose exit epoch is not `FAR_FUTURE_EPOCH` | Proved by induction on the run, from `PendingConsolidationsSound` |
+| `sourcesExiting_of_run` | none → on such a run to a Heze state `x`, `SourcesExiting x`: the run crosses into Heze inside a slot, and this is the exiting premise that the queue facts of `x` take | Proved from `pendingSources_exiting_of_run` |
+| `queueHolds_upgradeToHeze_of_run` | none → on such a run to a Gloas state `pre`, a successful `upgradeToHeze config pre = .ok post` gives `QueueHolds post`. This is `queueHolds_upgradeToHeze` with its exiting premise discharged; it covers an upgrade applied to a run's endpoint, not the upgrade inside a slot of the run | Proved |
+
+No finding. `empty` and `delay` are each needed; scratch runs of pyspec at the pin (minimal) give a pending source with exit `FAR_FUTURE_EPOCH` without either one. The other premises are not tested this way.
+Without `empty`, an Electra state whose queue holds `(0, 1)` with validator 0 not exiting is upgraded to Fulu and then Gloas, and both upgrades keep that pair and that exit.
+Without `delay`, an EL request with the delay set to 0 and the earliest consolidation epoch at `FAR_FUTURE_EPOCH` queues `(0, 1)` with exit and withdrawable epoch `FAR_FUTURE_EPOCH`; with the delay at 256 the same request overflows.
+
 ## Pending deposits name the upgraded key, and applying one on the upgraded state credits the source (mass consolidation: Deposits)
 
 `MassConsolidation/Deposits.lean` (namespace `MassConsolidation.Ranked`) proves what `upgradeToPq` does to the pending queues at consensus-specs `pq-orbit-consolidations` d6491af02: `compute_pending_deposits` (fork.md:373–404) and the copies of the partial-withdrawal and consolidation queues (fork.md:567–569).
@@ -492,6 +518,27 @@ With WithdrawalCursor and CursorBlock, this frame gives the uniqueness of withdr
 The across-fork slot theorems assume a successful call (`ok`, `computed`) and a start at Gloas or later (`gloas`), and return the witness `target` that the state they reach is from Gloas.
 The same-fork frame lemmas need no Gloas witness.
 The result starts at Gloas; it does not cover the upgrade into Gloas.
+
+## A pending consolidation crosses the upgrade unchanged (mass consolidation: Carry)
+
+`MassConsolidation/Carry.lean` (namespace `MassConsolidation.Ranked`) follows a pending consolidation `X → T` from the Heze state through `upgrade_to_pq` to the pass of `process_pending_consolidations` at PQ, at consensus-specs `pq-orbit-consolidations` d6491af02 (fork.md:206–233 and 518–609, electra/beacon-chain.md:1231–1252, which PQ inherits).
+The upgrade copies `pending_consolidations` (fork.md:569).
+A pending source holds no registration (Queue's `QueueHolds`), so the merge neither moves it nor writes it, and `compute_validators` changes only its keys and epochs (fork.md:297–334): its balance, effective balance and slashed flag stay those of the Heze state, and no cap of the threshold pass applies to it.
+When the pass reaches the entry, an unslashed source whose withdrawable epoch is at most the next epoch moves `min(balance, effective balance)`, both read in the state of the pass, from the source to the target.
+Every statement assumes success (`ok`) where it calls the upgrade or the mature step, and reads its validator by lookup (`found`).
+In `upgradeToPq_carry`, `holds` gives the lookup (`QueueHolds.exiting`), so `found` only names the record; in `upgradeToPq_source_of_unregistered` it is the index premise, since the upgrade never reads that validator. In the mature step `ok` gives the lookup, and `found` only names the record.
+Carry takes `QueueHolds pre` for an arbitrary Heze state.
+For a reached state, `Run.queueHolds` supplies it from an initial queue invariant and a positive withdrawal delay.
+The run-level corollary of Carry follows from `Run.queueHolds` with those two premises; it is left to a follow-up.
+
+## The next withdrawal index advances by the batch (mass consolidation: WithdrawalCursor)
+
+`MassConsolidation/WithdrawalCursor.lean` (namespace `MassConsolidation`) proves how `process_withdrawals` moves `next_withdrawal_index` from Capella, at consensus-specs `pq-orbit-consolidations` d6491af02.
+The step is capella/beacon-chain.md:534–544, electra/beacon-chain.md:1522–1534 and gloas/beacon-chain.md:2103–2128; Deneb and Fulu inherit the first two, and Heze and PQ call the Gloas step unchanged (heze/beacon-chain.md:473, pq/beacon-chain.md:2116).
+The batch of a step (`withdrawalBatch`) is read from what the step leaves: before Gloas the withdrawals that the payload carries, from Gloas those recorded in `payload_expected_withdrawals`, and none after a parent without a payload.
+From Gloas the batch holds the queued builder withdrawals, then the partial withdrawals, then the sweep of builders, then the sweep of validators (gloas/beacon-chain.md:1989–2027, as `getExpectedWithdrawals`), so the count holds each builder withdrawal once.
+Every theorem assumes only a successful call (`ok`); the general cursor lemmas also take indices that count up by one (`ConsecutiveFrom`), which the expected withdrawals give through `getExpectedWithdrawals_index`.
+No range premise on the index is needed: the checked addition of the step succeeds only below 2^64.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
@@ -517,6 +564,40 @@ No finding. The exact debits of builders and validators are outside this leaf.
 | `advanceSlotsAcross_cursorAt`, `processSlotsAcross_cursorAt` | none → so do runs of slots and the advance to a later slot | Proved by induction on the count of slots |
 
 No finding: the spec writes the cursor only in `process_withdrawals`.
+
+| `balanceAt` | none → new definition | The balance at an index as a natural number, zero past the balances, at any fork; at Heze it is Bridge's `balanceOf` |
+| `upgradeToPq_pendingConsolidations` | none → after a successful upgrade, the queue of the PQ state is that of the Heze state, entry for entry | `(upgradeToPq_pendingQueues ok).2`, from Deposits (EthLib PR 54) |
+| `upgradeToPq_source_of_unregistered` | none → premises `ok`, no registration owned by `x`, and `found`; `x` keeps its effective balance, slashed flag and balance, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` | Proved: both ends of a selected pair own a registration (Selection's `getConsolidationTargets_valid`), so Survivors' `unrelatedBalance` keeps the balance, the threshold pass writes only self-registered records, and Exit's `upgradeToPq_epochs_of_unregistered` gives the epoch |
+| `upgradeToPq_carry` | none → premises `ok`, `holds : QueueHolds pre`, `queued` and `found`; the queue stays, and each pending source keeps its record as above | From the two above and `QueueHolds.source_unregistered` |
+| `passPendingConsolidations_cons_of_mature` | none → premises `ok`, `found`, `unslashed` and `mature`; the head step lowers the source and raises the target by `m = min(balanceAt source, effective balance)`, changes no other balance or field, and the pass goes on with the rest | Proved by unfolding the step; the checked addition succeeded, so the credit does not wrap. Stated additively, so it holds when source and target are equal |
+| `passPendingConsolidations_cons_of_slashed`, `passPendingConsolidations_cons_of_lt` | none → a slashed source at the head is read and dropped with no balance change; an unslashed source that cannot withdraw by the next epoch stops the pass with the state unchanged | Proved as equations, with no `ok` premise |
+
+Fail-without checks on the minimal preset are in the description of the pull request, outside the tree, as CONTRIBUTING asks of examples.
+Their expected values come from pyspec at d6491af02 (`upgrade_to_pq`, then `process_pending_consolidations`) on a state with a pending `0 → 1` whose source is unregistered, has `0x01` credentials and exits at `F = 4`.
+With balance 33 ETH and effective 32 ETH the target gains 32 ETH; with balance 31.9 ETH it gains 31.9 ETH; a slashed source gains it nothing; a source withdrawable at 9 stops the pass.
+Crediting the balance alone gives 33 ETH, crediting the effective balance alone 32 ETH, recapping the source at the upgrade to its balance in whole increments 31 ETH, and crediting a slashed or immature source 31.9 ETH.
+Testing maturity with `≥` in place of `>` credits nothing in the first two cases, where the withdrawable epoch 5 equals the next epoch; debiting the source's whole balance leaves it 0 ETH in the first case, where pyspec leaves 1 ETH.
+No case reaches the cap `F + delay` of the withdrawable epoch, which lies beyond every epoch used; Exit's `upgradeToPq_epochs_of_unregistered` covers that branch.
+The executable `upgradeToPq` and `processPendingConsolidations` give the pyspec values on all four states.
+
+No finding: every statement holds at the pin as written.
+Against the accepted baseline, the source's carried effective balance is the Electra rule that every consolidation already follows: a source whose balance fell below its effective balance moves only its balance, and one above it leaves the excess to the sweep.
+The upgrade only shortens an unslashed source's wait to at most `F + delay`, the rule that every unregistered validator gets (Exit); it does not change the amount.
+The funds go where Electra sends them: the credit to `T`, and any balance above the effective balance stays on `X` for the sweep.
+`upgradeToPq_pendingConsolidations` is the consolidation half of Deposits' `upgradeToPq_pendingQueues` (EthLib PR 54), which landed first, so Carry derives its copy from that theorem.
+
+| `withdrawalBatch` | none → new definition | The payload's withdrawals before Gloas; from Gloas the recorded withdrawals after a parent with its payload, else empty |
+| `processWithdrawals_batch` | none → a successful step returns the state after a parent without a payload, with an empty batch, or applies the expected withdrawals, which are the batch | Proved from `processWithdrawals_of_parentEmpty`, `processWithdrawals_recorded` and `processWithdrawals_expected` |
+| `processWithdrawals_nextWithdrawalIndex` | none → from Capella, a successful step moves `next_withdrawal_index` by the size of its batch, on `Nat` | Proved through `applyExpectedWithdrawals_nextWithdrawalIndex` and `getExpectedWithdrawals_index`; scratch kernel checks outside the tree, with values from pyspec at the pin, refute a fixed step, a step on an empty parent, a count without or with twice the builder withdrawals, and an off-by-one at the last index |
+| `processWithdrawals_nextWithdrawalIndex_of_parentEmpty` | none → from Gloas, after a parent without a payload, the index stays | Proved |
+| `updateNextWithdrawalIndex_toNat`, `applyExpectedWithdrawals_nextWithdrawalIndex` | none → with indices that count up by one from the index, the update and the whole application add the number of withdrawals; the withdrawals, the record of the payload, the queues and both sweeps leave the index in place | Proved by unfolding each step |
+| `processWithdrawals_batch_index`, `processWithdrawals_batch_index_mem` | none → the batch counts up by one from the old index, so each index lies at or past the old index and below the new one | Proved |
+| `ConsecutiveFrom.index_lt`, `ConsecutiveFrom.sorted`, `ConsecutiveFrom.nodup`, `getExpectedWithdrawals_sorted` | none → within a batch, indices rise strictly in order, so none repeats | Proved from `ConsecutiveFrom`, and for the expected withdrawals from `getExpectedWithdrawals_index` |
+| `ConsecutiveFrom.index_lt_of_le`, `processWithdrawals_batch_index_lt` | none → each index of a step's batch is below each index that a later state expects, once that state's index is at or past the one the step leaves; the later state may be at another fork from Capella, so the statement spans an upgrade such as Heze to PQ | Proved |
+
+No finding. The step and the Lean agree on each fork from Capella to PQ, including the Gloas return on an empty parent and the builder withdrawals.
+Across a whole run, uniqueness also needs every other step to keep `next_withdrawal_index` from falling: the slot advance and the rest of the block around the withdrawal step.
+`processWithdrawals_batch_index_lt` takes that as its named premise `le`, and proves no frame; the frames are separate leaves (pq-orbit-swarm tasks 305 and 306).
 
 ## The upgrade applies only finalized registrations
 
