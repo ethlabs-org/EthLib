@@ -13468,6 +13468,12 @@ touched fusaka EthLib.Consensus.passPendingDeposits
 touched glamsterdam EthLib.Consensus.passPendingDeposits
 touched hegota EthLib.Consensus.passPendingDeposits
 touched pq EthLib.Consensus.passPendingDeposits
+touched glamsterdam EthLib.Consensus.payloadAttestationEpochFloor
+touched hegota EthLib.Consensus.payloadAttestationEpochFloor
+touched pq EthLib.Consensus.payloadAttestationEpochFloor
+touched glamsterdam EthLib.Consensus.payloadAttestationEpochReason
+touched hegota EthLib.Consensus.payloadAttestationEpochReason
+touched pq EthLib.Consensus.payloadAttestationEpochReason
 touched shapella EthLib.Consensus.payloadHeaderBlockHashGindex
 touched dencun EthLib.Consensus.payloadHeaderBlockHashGindex
 touched pectra EthLib.Consensus.payloadHeaderBlockHashGindex
