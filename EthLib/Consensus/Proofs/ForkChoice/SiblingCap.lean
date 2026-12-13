@@ -14,8 +14,11 @@ The rule counts the committees of the slots from the one after `p` to the one be
 
 Both blocks weigh at most that count plus the score of the boost.
 
-From PQ the rule has no shortcut for a range with a whole epoch, so the bound asks for a range
-without one: only then is a vote on the sibling's branch drawn from a shuffle the head's branch shares.
+From PQ the rule has no shortcut for a range with a whole epoch.
+
+So the bound asks for a range without one.
+
+Only then is a vote on the sibling's branch drawn from a shuffle the head's branch shares.
 
 All of this is before Gloas, with the weights of the model of the store.
 
@@ -113,11 +116,17 @@ private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : Beacon
 
 /-- The store's weight of the committees of a range covers the stake of a set of validators.
 
-Each member of the set must count where the store counts: before PQ it is active in the source of
-balances, from PQ it is a voter of fork choice there.
+Each member of the set must count where the store counts.
 
-Each must be in every set of members read for the range, except before PQ when the range holds a
-whole epoch, which the store weighs by the total active balance. -/
+Before PQ it is active in the source of balances.
+
+From PQ it is a voter of fork choice there.
+
+Each must be in every set of members read for the range, except in one case.
+
+That case is before PQ when the range holds a whole epoch.
+
+Before PQ the store weighs such a range by the total active balance. -/
 private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState preset fork}
     {startSlot endSlot : Slot} {weight : Gwei} {W : Finset ValidatorIndex}
     (weightOk : store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
@@ -148,8 +157,9 @@ private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState p
     intro v member
     exact ⟨reads (fun _ => whole) v member, counted v member⟩
 
-/-- A range without a whole epoch, from the slot after a parent to the slot before now, puts the
-current slot at most one epoch after the parent.
+/-- Take a range without a whole epoch, from the slot after a parent to the slot before now.
+
+It puts the current slot at most one epoch after the parent.
 
 So a range without a whole epoch gives the epoch bound that the sibling caps take from PQ. -/
 theorem near_of_partialRange {parentSlot currentSlot firstSlot lastSlot : Slot}
@@ -549,8 +559,9 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     --
     -- It must be a member of its committees, and count where the store counts.
     --
-    -- Before PQ it counts when it is active in the source, and from PQ when it is a voter of
-    -- fork choice there.
+    -- Before PQ it counts when it is active in the source.
+    --
+    -- From PQ it counts when it is a voter of fork choice there.
     (inside : ∀ v ∈ N, (∀ participants,
       store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants →
         v ∈ participants) ∧ ∃ validator,
@@ -568,8 +579,10 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
         supporters (voters state) (view lower nodes) sibling).image Nat.toUInt64))
     -- From PQ the current slot must be at most one epoch after the parent.
     --
-    -- The store then reads the committees of every slot, with no shortcut for a whole epoch, and a
-    -- vote on another branch is drawn from a shuffle the two branches share only near the parent.
+    -- The store then reads the committees of every slot, with no shortcut for a whole epoch.
+    --
+    -- A vote on another branch is drawn from a shuffle the two branches share only near the parent.
+    --
     -- `near_of_partialRange` gives it from a range without a whole epoch.
     (near : .pq ≤ fork → (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset parentBlock.slot).toNat + 1) :
@@ -630,8 +643,11 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   --
   -- That holds for a sibling off the chain of the head too.
   --
-  -- The current slot is at most one epoch after the parent: from PQ by assumption, before PQ since
-  -- the count read a range without a whole epoch.
+  -- The current slot is at most one epoch after the parent.
+  --
+  -- From PQ that holds by assumption.
+  --
+  -- Before PQ it holds since the count read a range without a whole epoch.
   have currentNear : (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset parentBlock.slot).toNat + 1 := by
     by_cases pq : .pq ≤ fork

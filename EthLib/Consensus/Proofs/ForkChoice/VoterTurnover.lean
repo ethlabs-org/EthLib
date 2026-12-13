@@ -5,12 +5,15 @@ public import EthLib.Consensus.Accessors
 /-!
 # Proofs: the voters that a core-only read drops
 
-From PQ a store reads the voters of fork choice in a state as the attesting sets of the state's epoch
-`S` and the next `T` while it is on time, and as the core of `S` once it is delayed
-(`getForkChoiceIndices`).
+From PQ a store reads the voters of fork choice in a state with `getForkChoiceIndices`.
 
-A voter of the first read that the second drops is in the orbit of `S`, in the orbit of `T`, or in
-the core of `T` but not in the core of `S`.
+While it is on time, that read gives the attesting sets of the state's epoch `S` and the next `T`.
+
+Once the store is delayed, the read gives the core of `S`.
+
+Take a voter of the first read that the second drops.
+
+It is in the orbit of `S`, in the orbit of `T`, or in the core of `T` but not in the core of `S`.
 
 This is a statement about the sets alone, with no store and no balance.
 SourceWindowMargin (`voterLossIn`) and MarginDrift read it.
