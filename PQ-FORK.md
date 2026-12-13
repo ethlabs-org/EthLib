@@ -6222,9 +6222,9 @@ On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBound
 A consolidation target that has booked its exit at 32 ETH can receive 2016 ETH before its exit epoch.
 `process_pending_consolidations` reads only the source, so the move happens when the source's withdrawable epoch ≤ the settling epoch < the target's exit epoch.
 The effective balance update then raises the target to 2048 ETH while it is still active.
-The kernel control is `review/pq-ring/PqRing/TargetExitControl.lean` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), which `lake build PqRing` builds against the current library (pq-orbit-swarm task 346).
-It checks the rise to 2048 ETH on a constructed Heze state with the Electra rules; that a run reaches this shape is argued from the rules above, not kernel-checked.
-In it `target_in_exit_reserve` shows that the near exit reserve then holds the target at 2048 ETH, while its exit was charged 32 ETH.
+The kernel control is `review/pq-ring/PqRing/TargetExitControl.lean`, which `lake build PqRing` builds against the current library (pq-orbit-swarm task 346).
+It checks this rise on a constructed Heze state with the Electra rules (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`).
+The `exitingStake` fit below lists what the control checks and what it does not.
 From PQ `increaseFrozenEffectiveBalance` also raises a reserve consolidation target without a seat, up to its maximum.
 `review/pq-unit3-receiver/HandoverRaiseControl.lean` (`holder_reserve_seatless`, `handover_raised_to_8192`) raises a handed-over holder from 32 ETH to 8192 ETH in one pass.
 That holder's first record ended at the current epoch, so it is not in the window, and the record guard of `risesHandover` leaves it out.
@@ -7385,14 +7385,19 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - the model has no floor on the curve total;
   - the exit queue bounds the effective balance booked per exit epoch, but not the effective balance at the exit.
 - F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH.
-  9762 confirmed it on mainline (r489), and F2's kernel control checks it on a constructed Heze state, on the standard axioms: `review/pq-ring/PqRing/TargetExitControl.lean`, which `lake build PqRing` builds against the current library (pq-orbit-swarm task 346).
-  F2 first checked it at 1bd753116 on `work/fradamt/pq-unit3-target-exit-control`, against an older library.
-  `target_in_exit_reserve` shows that the near exit reserve then holds the target at 2048 ETH, so a bound on that reserve needs a rise of at least 2016 ETH for it.
-  The control checks the near exit reserve `exitReserveWithin`, the left side of `Run.exitReserveWithin_le_tight`, on a constructed state; it does not compute `exitingStake` at the target's exit epoch, which would need a run over epochs 11 to 21.
+  9762 confirmed it on mainline (r489), and F2 first checked it at 1bd753116 on `work/fradamt/pq-unit3-target-exit-control`, against an older library.
   From PQ the same consolidation can raise a target with a stored 8192 ETH cap to 8192 ETH.
-  The same file checks it on a constructed PQ state at the PQ rules, where a 32 ETH target whose exit is booked receives 8160 ETH (`pqTarget_cap_8192`, `pq_source_settles_before_exit`, `pq_target_active_at_8192`).
-  The only earlier 8192 ETH control was the seat handover `handover_raised_to_8192` (`review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de`, retired), which checked the historical seat model, not this case.
   Rewards also accrue over the exit-queue delay, which no constant bounds.
+  `review/pq-ring/PqRing/TargetExitControl.lean`, which `lake build PqRing` builds against the current library (pq-orbit-swarm task 346), checks both on the standard axioms.
+  The only earlier 8192 ETH control was the seat handover `handover_raised_to_8192` (`review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de`, retired), which checked the historical seat model, not this case.
+  In the PQ case the exit is booked directly in the constructed state, not by `initiateValidatorExit`: from PQ the exit churn reads the attesting sets, which the constructed state leaves empty.
+  So the 32 ETH charge in the PQ case rests on the Heze check `target_books_32` and the booking rule, which charges the effective balance at booking.
+  Checked and not checked, on constructed states, not on states reached from genesis:
+  - checked: the rise from 32 ETH to 2048 ETH on a Heze state with the Electra rules (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`);
+  - checked: the rise to 8192 ETH on a PQ state at the PQ rules, for a 32 ETH target with a stored 8192 ETH cap that receives 8160 ETH (`pqTarget_cap_8192`, `pq_source_settles_before_exit`, `pq_target_active_at_8192`);
+  - checked: the reserve gap, since the near exit reserve `exitReserveWithin`, the left side of `Run.exitReserveWithin_le_tight`, holds the raised Heze target at 2048 ETH while its exit was charged 32 ETH, so a bound on it needs a rise of at least 2016 ETH (`target_in_exit_reserve`);
+  - not checked: `exitingStake` at the target's exit epoch;
+  - not checked: that a run from genesis reaches either state, which is argued from the rules for both cases.
 
 **Root form of the fit (r944; cross-family review pending).** `processRewardsAndPenalties_total_of_root` (`Totality/Rewards`) replaces `RewardsFit` by `RewardsFitRoot … slack`, whose numerator reads the square root of the total instead of the budget increments.
 - It takes `ParticipatingWithin config state altair slack`: each flag's participating balance is at most the base reward total plus `slack`.
