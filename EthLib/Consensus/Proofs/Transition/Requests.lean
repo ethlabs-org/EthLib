@@ -29,9 +29,13 @@ abbrev withoutEffective (v : Validator) : Validator := { v with effectiveBalance
 
 /-- What a pass over pending consolidations keeps of the registry.
 
-Before PQ it keeps the registry. From PQ it may raise the effective balance of a target without a
-seat (spec 42111688b), so each position that no consolidation targets keeps its validator, and every
-validator keeps each field other than its effective balance. -/
+Before PQ it keeps the registry.
+
+From PQ it asks that each position that no consolidation targets keeps its validator.
+
+From PQ it also asks that every validator keeps each field other than its effective balance.
+
+The pass changes only balances, so it keeps the whole registry at every fork. -/
 def PassRegistry (consolidations : List PendingConsolidation)
     (state result : BeaconState preset fork) : Prop :=
   (fork < .pq → result.validators = state.validators) ∧
@@ -205,8 +209,11 @@ private theorem passPendingConsolidations_kept_cache {nextEpoch : Epoch}
 
 /-- A pass over the pending consolidations keeps the sum of the balances.
 
-It keeps the registry before PQ. From PQ it keeps each validator that no consolidation targets,
-and every field other than the effective balance of each validator. -/
+It keeps the registry before PQ.
+
+From PQ it keeps each validator that no consolidation targets.
+
+From PQ it also keeps every field other than the effective balance of each validator. -/
 theorem passPendingConsolidations_kept {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result},
       passPendingConsolidations nextEpoch state consolidations = .ok result →
@@ -216,8 +223,11 @@ theorem passPendingConsolidations_kept {nextEpoch : Epoch} :
 
 /-- The pending consolidations of an epoch keep the sum of the balances.
 
-They keep the registry before PQ. From PQ they keep each validator that no queued consolidation
-targets, and every field other than the effective balance of each validator. -/
+They keep the registry before PQ.
+
+From PQ they keep each validator that no queued consolidation targets.
+
+From PQ they also keep every field other than the effective balance of each validator. -/
 theorem processPendingConsolidations_kept {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
     PassRegistry (state.pendingConsolidations electra).data.toList state after ∧

@@ -5,8 +5,11 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 /-!
 # A block keeps the attesting sets
 
-From PQ the attester sets are read through `getAttestingSet`, which reads the fork epoch and the
-ring of sets. No step of a block writes either, so each step keeps every read (`SetsKept`).
+From PQ the attester sets are read through `getAttestingSet`.
+
+That reads the fork epoch and the ring of sets.
+
+No step of a block writes either, so each step keeps every read (`SetsKept`).
 
 The chain follows the retired attester-record frame step by step (cb7ff52e4).
 -/

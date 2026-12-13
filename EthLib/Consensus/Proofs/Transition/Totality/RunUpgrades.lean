@@ -353,8 +353,11 @@ private theorem balanceSum_putBalance {fork : Fork} {state : BeaconState preset 
 
 /-! ## The merge at the upgrade to PQ keeps each effective balance within its balance -/
 
-/-- A merge of one source keeps each effective balance within its balance, and does not raise the
-sum of the balances.
+/-- A merge of one source keeps each effective balance within a multiple of its balance.
+
+That multiple is the hysteresis multiple.
+
+It does not raise the sum of the balances.
 
 The target gains a balance, and the source ends with no balance and no effective balance. -/
 private theorem mergeSource_within {b b1 b2 b3 : BeaconState preset .hegota} {e : Epoch}
@@ -999,8 +1002,9 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
       simp only at made ⊢
       omega⟩)
 
-/-- The exit churn of a state is at most its ceiling: the least churn, the effective balances and
-one increment. -/
+/-- The exit churn of a state is at most its ceiling:
+
+the sum of the least churn, the effective balances and one increment. -/
 private theorem getExitChurnLimit_le {fork : Fork} {state : BeaconState preset fork}
     {churn : Gwei} (computed : getExitChurnLimit config state = .ok churn) :
     churn.toNat ≤ exitChurnCeiling config state := by
@@ -1015,12 +1019,16 @@ private theorem getExitChurnLimit_le {fork : Fork} {state : BeaconState preset f
   unfold exitChurnCeiling
   split <;> omega
 
-/-- A Heze state with a consolidation entry has each effective balance within the hysteresis
-multiple of its balance, and a balance for each validator.
+/-- A Heze state with a consolidation entry must meet two conditions:
 
-The merge at the upgrade to PQ moves balances to targets and sets their effective balances from
-them, so this bounds the effective balances after it. Without a consolidation entry the merge
-changes nothing.
+- each effective balance within the hysteresis multiple of its balance;
+- a balance for each validator.
+
+The merge at the upgrade to PQ moves balances to targets.
+
+It sets their effective balances from them, so this bounds the effective balances after it.
+
+Without a consolidation entry the merge changes nothing.
 
 A state outside Heze satisfies it with nothing to check. -/
 def MergeRatio (forked : ForkedBeaconState preset) : Prop :=
@@ -1049,8 +1057,13 @@ theorem upgradeNext_mergeRatio {pre : ForkedBeaconState preset}
 
 /-- The upgrade to PQ keeps the bounds of a run.
 
-The merge raises no balance sum. With a consolidation entry each effective balance afterwards is
-within the hysteresis multiple of its balance, and without one the merge changes nothing.
+The merge raises no balance sum.
+
+With a consolidation entry, each effective balance afterwards is within a multiple of its balance.
+
+That multiple is the hysteresis multiple.
+
+Without one the merge changes nothing.
 
 An exit that the upgrade sets is at most the upgrade epoch, within the ceiling.
 
@@ -1266,8 +1279,9 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
 
 /-- The upgrades due at a slot keep the bounds of a run, with the same number of epochs.
 
-The conditions are those of one upgrade, on the state before the upgrades. Each upgrade keeps the
-slot, and gives a state that satisfies `MergeRatio`. -/
+The conditions are those of one upgrade, on the state before the upgrades.
+
+Each upgrade keeps the slot, and gives a state that satisfies `MergeRatio`. -/
 theorem RunBounded.of_processUpgrades {start : RunStart} {budget elapsed : Nat}
     {forked after : ForkedBeaconState preset}
     (holds : RunBounded config start budget elapsed forked.state)

@@ -5,8 +5,9 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 /-!
 # When the PQ registry upgrade succeeds
 
-The only failure is the checked sum of the current epoch and the withdrawability delay, for an
-unregistered validator that is not slashed.
+The only failure is the checked sum of the current epoch and the withdrawability delay.
+
+It can fail only for an unregistered validator that is not slashed.
 -/
 
 @[expose] public section
@@ -15,8 +16,9 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
-/-- One validator's upgrade fails only on an unregistered, unslashed validator whose late epoch
-overflows. -/
+/-- Take an unregistered, unslashed validator whose late epoch overflows.
+
+One validator's upgrade fails only on such a validator. -/
 theorem upgradePqValidator_exists_ok_iff {epoch delay : Epoch} {registered : Bool}
     {v : Validator} :
     (∃ w, upgradePqValidator epoch delay registered v = .ok w) ↔
@@ -26,8 +28,9 @@ theorem upgradePqValidator_exists_ok_iff {epoch delay : Epoch} {registered : Boo
     simp [upgradePqValidator, h, fit, liftAccessor, liftArith, addChecked, Except.mapError, bind,
       Except.bind, pure, Except.pure]
 
-/-- The registry upgrade succeeds exactly when each unregistered, unslashed validator can add the
-delay. -/
+/-- Take the unregistered, unslashed validators.
+
+The registry upgrade succeeds exactly when each of them can add the delay. -/
 theorem computeValidators_exists_ok_iff {delay : Epoch}
     {pre : BeaconState preset .hegota} :
     (∃ out, computeValidators delay pre = .ok out) ↔

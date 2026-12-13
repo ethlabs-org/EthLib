@@ -9,19 +9,35 @@ import EthLib.Base.Proofs.Uint64
 /-!
 # Proofs: from PQ, the epoch transition keeps who attests outside the slot it writes
 
-From PQ a validator attests at an epoch when it is in the attesting set of that epoch, read with
-`getAttestingSet`. The epoch transition at current epoch `c` writes one attesting set, that of the
-update epoch `w = c + MIN_SEED_LOOKAHEAD + 1`, into ring slot `w mod ATTESTING_SET_EPOCHS`. Every
-other stage keeps the ring and the fork epoch (`setsKept_epochStage`).
+From PQ a validator attests at an epoch when it is in the attesting set of that epoch.
 
-So the transition keeps every read of an epoch in another slot (`processEpoch_getAttestingSet`), and
-who attests there (`processEpoch_attesting`). With `MIN_SEED_LOOKAHEAD = 1` and three slots, these
-are the epochs `c` and `c + 1` of the window `c - 1 .. c + 1`.
+That set is read with `getAttestingSet`.
 
-**The read of `c - 1` is not kept** (ring, spec 0272625d3): `w = c + 2` shares the slot of
-`c - 1`, so after the transition that read fails the tag check, where before it returned the set.
-The records form of this file claimed it kept; PQ-FORK records the counterexample. A reader of the
-previous epoch reads it before the update, as `process_rewards_and_penalties` does.
+The epoch transition at current epoch `c` writes one attesting set, that of the update epoch.
+
+The update epoch is `w = c + MIN_SEED_LOOKAHEAD + 1`.
+
+The set goes into ring slot `w mod ATTESTING_SET_EPOCHS`.
+
+Every other stage keeps the ring and the fork epoch (`setsKept_epochStage`).
+
+So the transition keeps every read of an epoch in another slot (`processEpoch_getAttestingSet`).
+
+It also keeps who attests there (`processEpoch_attesting`).
+
+Take `MIN_SEED_LOOKAHEAD = 1` and three slots.
+
+Then these are the epochs `c` and `c + 1` of the window `c - 1 .. c + 1`.
+
+**The read of `c - 1` is not kept** (ring, spec 0272625d3).
+
+Here `w = c + 2` shares the slot of `c - 1`.
+
+So after the transition that read fails the tag check, where before it returned the set.
+
+The records form of this file claimed it kept; PQ-FORK records the counterexample.
+
+A reader of the previous epoch reads it before the update, as `process_rewards_and_penalties` does.
 -/
 
 @[expose] public section
@@ -33,13 +49,14 @@ open Base Uint64
 variable {preset : Preset} {config : Config} {checks : SignatureChecks} {fork : Fork}
   {state after : BeaconState preset fork}
 
-/-- The exact reads after the update. Let `w = current + MIN_SEED_LOOKAHEAD + 1` be the update
-epoch and `N = ATTESTING_SET_EPOCHS`.
+/-- The exact reads after the update.
 
-- Outside the slot of `w`, the read is unchanged. Since 48c8fb1c7 every epoch reads the ring, the
-  epochs before the fork included.
-- In the slot of `w`: `w` reads the set written, of epoch `w`; any other
-  epoch fails with `attestingSetNotHeld e w`. -/
+Let `w = current + MIN_SEED_LOOKAHEAD + 1` be the update epoch and `N = ATTESTING_SET_EPOCHS`.
+
+- Outside the slot of `w`, the read is unchanged.
+  Since 48c8fb1c7 every epoch reads the ring, the epochs before the fork included.
+- In the slot of `w`, `w` reads the set written, of epoch `w`.
+  Any other epoch in that slot fails the tag check. -/
 theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) :
     ∃ (w : Epoch) (written : AttestingSet preset),
@@ -86,8 +103,9 @@ theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
     · have ne : (epoch == e) = false := by simpa using Ne.symm eq
       simp [ne, eq, throw, throwThe, MonadExceptOf.throw]
 
-/-- The update keeps every read of an epoch outside the slot of the update epoch, which is
-`current + MIN_SEED_LOOKAHEAD + 1`. -/
+/-- The update keeps every read of an epoch outside the slot of the update epoch.
+
+The update epoch is `current + MIN_SEED_LOOKAHEAD + 1`. -/
 theorem processAttestingSetUpdate_getAttestingSet_of_ne {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) {read : Epoch}
     (other : read.toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
@@ -122,8 +140,9 @@ theorem processAttestingSetUpdate_getAttestingSet_of_ne {pq : .pq ≤ fork}
   dsimp only
   rw [readCircular_writeCircular_of_ne ringOk slot]
 
-/-- From PQ, the epoch transition keeps every read of an epoch outside the slot of its update
-epoch `current + MIN_SEED_LOOKAHEAD + 1`. -/
+/-- Take the update epoch `current + MIN_SEED_LOOKAHEAD + 1`.
+
+From PQ, the epoch transition keeps every read of an epoch outside the slot of that epoch. -/
 theorem processEpoch_getAttestingSet (pq : .pq ≤ fork)
     (computed : processEpoch config checks state = .ok after) {read : Epoch}
     (other : read.toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
@@ -148,9 +167,13 @@ theorem processEpoch_getAttestingSet (pq : .pq ≤ fork)
   rw [tailSets.getAttestingSet_eq, processAttestingSetUpdate_getAttestingSet_of_ne edge
     (by rw [epoch]; exact other), headSets.getAttestingSet_eq]
 
-/-- From PQ, the exact reads after the epoch transition, with `w = c + MIN_SEED_LOOKAHEAD + 1`:
-unchanged outside the slot of `w`; in that slot, the set written at `w` and
-`attestingSetNotHeld e w` at every other epoch. -/
+/-- From PQ, the exact reads after the epoch transition, with `w = c + MIN_SEED_LOOKAHEAD + 1`.
+
+From PQ, outside the slot of `w` they are unchanged.
+
+From PQ, in that slot the read at `w` is the set written at `w`.
+
+From PQ, in that slot the read of every other epoch `e` is `attestingSetNotHeld e w`. -/
 theorem processEpoch_getAttestingSet_exact (pq : .pq ≤ fork)
     (computed : processEpoch config checks state = .ok after) :
     ∃ (w : Epoch) (written : AttestingSet preset),
@@ -182,8 +205,13 @@ theorem processEpoch_getAttestingSet_exact (pq : .pq ≤ fork)
   · rw [tailSets.getAttestingSet_eq]
     exact (reads e).2 same
 
-/-- From PQ, the epoch transition keeps who attests at an epoch outside the slot of its update
-epoch. With `MIN_SEED_LOOKAHEAD = 1` and three slots, those are the epochs `c` and `c + 1`. -/
+/-- Take an epoch outside the slot of the update epoch.
+
+From PQ, the epoch transition keeps who attests at that epoch.
+
+With `MIN_SEED_LOOKAHEAD = 1` and three slots, the update epoch is `c + 2`.
+
+In the window `c - 1 .. c + 1`, the epochs outside its slot are `c` and `c + 1`. -/
 theorem processEpoch_attesting (pq : .pq ≤ fork)
     (computed : processEpoch config checks state = .ok after) {read : Epoch}
     (other : read.toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
@@ -193,8 +221,9 @@ theorem processEpoch_attesting (pq : .pq ≤ fork)
   unfold isAttestingValidator getActiveValidatorIndicesChecked
   simp only [pq, ↓reduceDIte, processEpoch_getAttestingSet pq computed other]
 
-/-- With `MIN_SEED_LOOKAHEAD = 1` and three slots, the current epoch and the next are outside the
-slot of the update epoch `c + 2`. -/
+/-- Take `MIN_SEED_LOOKAHEAD = 1` and three slots.
+
+Then the current epoch and the next are outside the slot of the update epoch `c + 2`. -/
 theorem processEpoch_attesting_window (pq : .pq ≤ fork)
     (computed : processEpoch config checks state = .ok after)
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (slots : preset.ATTESTING_SET_EPOCHS = 3)

@@ -364,8 +364,9 @@ theorem getExpectedWithdrawals_bounds {capella : .shapella ≤ fork}
 
 -- The state and the index stay as named arguments for callers, though the cap reads neither.
 set_option linter.unusedVariables false in
-/-- The cap that the sweep reads for a validator at an index: its largest effective balance of the
-fork, at every fork. -/
+/-- The cap that the sweep reads for a validator at an index, at every fork.
+
+It is the validator's largest effective balance of the fork. -/
 def SweepCap (state : BeaconState preset fork) (index : ValidatorIndex) (validator : Validator)
     (cap : Gwei) : Prop :=
   cap = sweepMaxEffectiveBalance preset fork validator
@@ -376,8 +377,9 @@ The validator's balance left after those withdrawals is the amount it can still 
 
 A fully withdrawable validator withdraws all of it.
 
-Otherwise one with an address whose effective balance is its cap withdraws the part above the
-cap. -/
+Otherwise take one with an address whose effective balance is its cap.
+
+It withdraws the part above the cap. -/
 private def SweepPays (state : BeaconState preset fork) (epoch : Epoch) (before : Array Withdrawal)
     (withdrawal : Withdrawal) : Prop :=
   ∃ validator left, getValidator state withdrawal.validatorIndex = .ok validator ∧
@@ -390,9 +392,11 @@ private def SweepPays (state : BeaconState preset fork) (epoch : Epoch) (before 
 
 /-- One visit of the sweep, with room for a withdrawal.
 
-It reads the validator, the balance left after the earlier withdrawals, and the cap of the
-validator. It then pays in full, pays the excess above the cap, or pays nothing, and moves on to
-the next validator. -/
+It reads the validator, the balance left after the earlier withdrawals, and its cap.
+
+It then pays in full, pays the excess above the cap, or pays nothing.
+
+Then it moves on to the next validator. -/
 private theorem getValidatorsSweepWithdrawals_loop_step {prior : Array Withdrawal} {epoch : Epoch}
     {count limit visits : Nat} {withdrawals : Array Withdrawal} {next : WithdrawalIndex}
     {index : ValidatorIndex} {processed : Nat} {result : Array Withdrawal × WithdrawalIndex × Nat}

@@ -11,8 +11,9 @@ import EthLib.Consensus.Proofs.Time
 
 A run keeps the committees of each epoch up to its start plus `MIN_SEED_LOOKAHEAD`.
 
-From PQ it keeps the attesting set of the epoch instead, while no epoch transition of the run
-writes the ring slot of that epoch (`RingApart`).
+Take an epoch whose ring slot no epoch transition of the run writes (`RingApart`).
+
+From PQ the run keeps the attesting set of that epoch instead.
 
 The run must end within the ring of mixes.
 
@@ -32,15 +33,19 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- From PQ, no epoch transition between two states writes the ring slot of `epoch`.
 
-The transition at current epoch `c` writes the update epoch `c + MIN_SEED_LOOKAHEAD + 1`, into the
-slot of that epoch modulo `ATTESTING_SET_EPOCHS`. -/
+The transition at current epoch `c` writes the update epoch `c + MIN_SEED_LOOKAHEAD + 1`.
+
+It writes into the slot of that epoch modulo `ATTESTING_SET_EPOCHS`. -/
 def RingApart {endFork : Base.Fork} (state : BeaconState preset fork) (after : BeaconState preset endFork) (epoch : Epoch) : Prop :=
   ∀ c : Epoch, getCurrentEpoch state ≤ c → c < getCurrentEpoch after →
     epoch.toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
       (c.toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) % preset.ATTESTING_SET_EPOCHS.toNat
 
-/-- With `MIN_SEED_LOOKAHEAD = 1` and three slots, a run keeps the slot of an epoch at most one
-after its start, while it ends at most one epoch after that epoch. -/
+/-- Let `MIN_SEED_LOOKAHEAD = 1` and the ring have three slots.
+
+Take an epoch at most one after the start of a run that ends at most one epoch after it.
+
+Then the run keeps the slot of that epoch. -/
 theorem RingApart.of_window {other : BeaconState preset fork} {epoch : Epoch}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (slots : preset.ATTESTING_SET_EPOCHS = 3)
     (high : epoch.toNat ≤ (getCurrentEpoch state).toNat + 1)
@@ -52,8 +57,9 @@ theorem RingApart.of_window {other : BeaconState preset fork} {epoch : Epoch}
   simp only [UInt64.reduceToNat]
   omega
 
-/-- The slot of an epoch is apart from the transitions of the first part and the second part of a
-run when it is apart from those of the whole run. -/
+/-- Let the slot of an epoch be apart from the transitions of a whole run.
+
+Then it is apart from those of the first part, and `RingApart.right` gives the second part. -/
 theorem RingApart.left {middle : BeaconState preset fork} {epoch : Epoch}
     (later : getCurrentEpoch middle ≤ getCurrentEpoch after)
     (apart : RingApart state after epoch) : RingApart state middle epoch :=
@@ -64,8 +70,9 @@ theorem RingApart.right {middle : BeaconState preset fork} {epoch : Epoch}
     (apart : RingApart state after epoch) : RingApart middle after epoch :=
   fun c low high => apart c (UInt64.le_trans earlier low) high
 
-/-- From PQ, two states with the same read of the attesting set at an epoch have the same active
-indices at it, by plain and by checked read. -/
+/-- Take two states with the same read of the attesting set at an epoch.
+
+From PQ they have the same active indices at it, by plain and by checked read. -/
 theorem getActiveValidatorIndices_eq_of_getAttestingSet {other : BeaconState preset fork}
     (pq : .pq ≤ fork) {epoch : Epoch}
     (same : getAttestingSet other pq epoch = getAttestingSet state pq epoch) :
@@ -81,8 +88,9 @@ theorem getAttestingSet_processBlock {block : BeaconBlock preset fork} (pq : .pq
     getAttestingSet after pq epoch = getAttestingSet state pq epoch :=
   (setsKept_processBlock computed).getAttestingSet_eq pq epoch
 
-/-- From PQ, a slot keeps the read of each epoch whose ring slot its epoch transition, if any,
-does not write. -/
+/-- Take an epoch whose ring slot the slot's epoch transition, if any, does not write.
+
+From PQ the slot keeps the read of that epoch. -/
 theorem getAttestingSet_advanceSlot (pq : .pq ≤ fork)
     (computed : advanceSlot config checks state = .ok after) {epoch : Epoch}
     (apart : RingApart state after epoch) :
@@ -117,8 +125,9 @@ Each RANDAO mix is kept at a position that no epoch between the two current epoc
 
 Before PQ it keeps activity up to the fixed epoch.
 
-From PQ it keeps the read of the attesting set of each epoch whose ring slot no epoch transition
-of the run writes (`RingApart`). -/
+Take each epoch whose ring slot no epoch transition of the run writes (`RingApart`).
+
+From PQ it keeps the read of the attesting set of that epoch. -/
 structure RunKept (state after : BeaconState preset fork) : Prop where
   later : getCurrentEpoch state ≤ getCurrentEpoch after
   grows : state.validators.data.size ≤ after.validators.data.size
@@ -312,8 +321,9 @@ theorem runKept_of_processSlots_of_stateTransition {middle : Slot}
     (fun ok => runKept_processSlots ok) (fun ok => runKept_processBlock ok)
     midOk atOrAfter computed
 
-/-- A run keeps the active indices of each epoch up to the fixed epoch of its start, by plain and by
-checked read.
+/-- Take each epoch up to the fixed epoch of a run's start.
+
+The run keeps the active indices of that epoch, by plain and by checked read.
 
 From PQ no epoch transition of the run may write the ring slot of the epoch. -/
 theorem RunKept.activeIndices (run : RunKept state after) {epoch : Epoch}
@@ -331,8 +341,9 @@ theorem RunKept.activeIndices (run : RunKept state after) {epoch : Epoch}
       (run.active early epoch fixed).getActiveValidatorIndicesChecked_eq
         (sets := fun pq => absurd pq (Nat.not_le_of_lt early))⟩
 
-/-- A run within one epoch keeps the active indices of each epoch up to the fixed epoch of its
-start, by plain and by checked read.
+/-- Take a run within one epoch, and each epoch up to the fixed epoch of its start.
+
+The run keeps the active indices of that epoch, by plain and by checked read.
 
 It writes no attesting set, so it needs no condition on them. -/
 theorem RunKept.activeIndices_of_sameEpoch (run : RunKept state after)

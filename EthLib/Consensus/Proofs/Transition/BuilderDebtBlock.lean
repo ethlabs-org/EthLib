@@ -95,8 +95,11 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   · exact holds.parentFresh p (position ▸ found)
   · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
 
-/-- A list of payments, read against another list of withdrawals position by position, owes each
-builder at most as much in the withdrawals and the payments that a step adds as the payments did. -/
+/-- Take a list of payments, read against another list of withdrawals position by position.
+
+Count what it owes each builder in the withdrawals and the payments that a step adds.
+
+That is at most as much as the payments did. -/
 private theorem owedBy_filterMap_add_le {index : BuilderIndex}
     {add : BuilderPendingPayment → Option BuilderPendingWithdrawal} :
     ∀ {xs : List BuilderPendingPayment} {ys : List BuilderPendingWithdrawal},
@@ -126,8 +129,9 @@ private theorem owedBy_filterMap_add_le {index : BuilderIndex}
         List.sum_nil] at head tail ⊢
       omega
 
-/-- A list of withdrawals owes nothing to a builder when each of its withdrawals to that builder has
-no amount. -/
+/-- Take a builder, and a list of withdrawals where each withdrawal to that builder has no amount.
+
+The list owes nothing to that builder. -/
 private theorem owedBy_eq_zero_of_forall {index : BuilderIndex} :
     ∀ {ws : List BuilderPendingWithdrawal},
       (∀ w ∈ ws, w.builderIndex = index → w.amount = 0) → owedBy index ws = 0
@@ -143,12 +147,25 @@ private theorem owedBy_eq_zero_of_forall {index : BuilderIndex} :
 
 /-- The upgrade to PQ keeps each builder's debt covered.
 
-A builder that did not register becomes withdrawable at the upgrade epoch (spec 0272625d3,
-`compute_builders`). Its nonzero pending payments are cleared, and those that reached the quorum are
-queued (`compute_builder_pending_payments`, `compute_builder_pending_withdrawals`), so it owes
-nothing in pending payments; its queued withdrawals stay, which `exitedClear` allows. A cleared
-parent payment opens the reserve of its latest bid: it had no weight, so with a positive quorum it
-is not queued, and the reserve takes the place of the debt. The balances are unchanged. -/
+A builder that did not register becomes withdrawable at the upgrade epoch.
+
+See spec 0272625d3, `compute_builders`.
+
+Its nonzero pending payments are cleared, and those that reached the quorum are queued.
+
+See `compute_builder_pending_payments` and `compute_builder_pending_withdrawals`.
+
+So it owes nothing in pending payments.
+
+Its queued withdrawals stay, which `exitedClear` allows.
+
+A cleared parent payment opens the reserve of its latest bid.
+
+That payment had no weight, so with a positive quorum it is not queued.
+
+The reserve takes the place of the debt.
+
+The balances are unchanged. -/
 theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : BuilderDebtCovered pre (by decide))
@@ -422,8 +439,9 @@ theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
 
 /-! ## Blocks -/
 
-/-- The payment and the requests of a full parent up to the builder exits never shrink the
-registry of builders. -/
+/-- Take the payment and the requests of a full parent up to the builder exits.
+
+They never shrink the registry of builders. -/
 private theorem builders_size_parentSteps {requests : ExecutionRequests preset fork}
     {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
     (settledOk : settleParentPayment state gloas = .ok settled)

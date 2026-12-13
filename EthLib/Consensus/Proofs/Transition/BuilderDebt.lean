@@ -151,8 +151,9 @@ theorem paymentsOwed_le_pendingBuilderTotal {gloas : .glamsterdam ≤ fork} (ind
   unfold paymentsOwed pendingBuilderTotal
   omega
 
-/-- A list of payments that keeps or empties each payment of another owes each builder at most as
-much. -/
+/-- Take a list of payments that keeps or empties each payment of another.
+
+It owes each builder at most as much. -/
 theorem owedBy_map_le_of_kept {index : BuilderIndex} :
     ∀ {xs ys : List BuilderPendingPayment}, ys.length = xs.length →
       (∀ k (inYs : k < ys.length) (inXs : k < xs.length), ys[k] = xs[k] ∨ ys[k] = .empty) →
@@ -202,11 +203,19 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
       builderBalance state gloas index
   -- A builder that has started exiting owes nothing in pending payments.
   --
-  -- It may still owe queued withdrawals, and the late path may still queue its last bid. The sweep
-  -- of builders pays a withdrawable builder only the balance left after the whole queue: it runs
-  -- only once the queue fits in the payload, and reserves every queued withdrawal of the payload.
-  -- The late path queues before the withdrawals of the same block, so it adds nothing after the
-  -- sweep (spec 0272625d3, test 41b45ffff; PQ-FORK, "Builder debt at the ring upgrade").
+  -- It may still owe queued withdrawals, and the late path may still queue its last bid.
+  --
+  -- The sweep of builders pays a withdrawable builder only the balance left after the whole queue.
+  --
+  -- The sweep runs only once the queue fits in the payload.
+  --
+  -- It reserves every queued withdrawal of the payload.
+  --
+  -- The late path queues before the withdrawals of the same block.
+  --
+  -- So it adds nothing after the sweep.
+  --
+  -- See spec 0272625d3, test 41b45ffff; PQ-FORK, "Builder debt at the ring upgrade".
   exitedClear : ∀ index builder, (state.builders gloas).data[index.toNat]? = some builder →
     builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH → paymentsOwed state gloas index = 0
   -- While the payment of the parent is in the window, it has no weight.
@@ -225,9 +234,15 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
   --
   -- Such a bid records no payment, so the position of the block keeps what it held.
   laterEmpty : LaterPaymentsEmpty state gloas
-  -- Before PQ, a builder that has started exiting owes nothing at all: no queued withdrawal, no
-  -- pending payment and no late reserve. From PQ the upgrade makes builders that did not register
-  -- withdrawable while they still owe queued withdrawals, so only `exitedClear` holds there.
+  -- Before PQ, a builder that has started exiting owes nothing at all.
+  --
+  -- Before PQ it owes no queued withdrawal, no pending payment and no late reserve.
+  --
+  -- From PQ the upgrade makes builders that did not register withdrawable.
+  --
+  -- It does so while they still owe queued withdrawals.
+  --
+  -- So from PQ only `exitedClear` holds there.
   exitedClearBeforePq : fork < .pq → ∀ index builder,
     (state.builders gloas).data[index.toNat]? = some builder →
       builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH →
