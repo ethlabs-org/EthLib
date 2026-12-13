@@ -10,8 +10,9 @@ import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 
 The epoch transition raises the supply potential only through the rewards.
 
-Before PQ the rewards are at most the issuance, which bounds the rise of the supply too. From PQ
-that bound is an open assumption, since the orbit rewards can add to the issuance.
+Before PQ the rewards are at most the issuance, which bounds the rise of the supply too.
+
+From PQ that bound is an open assumption, since the orbit rewards can add to the issuance.
 
 The bound holds for any state that meets its premises, not only for states reached from genesis.
 
@@ -43,8 +44,11 @@ The bound is the issuance before Altair of the budget, which is the larger one.
 
 Before PQ it assumes the signers of the previous epoch hold at most the total active balance.
 
-From PQ the rise of the rewards is an open assumption, `pqRewards`: the orbit rewards can add to the
-issuance, and r659's bound closes it only with an orbit-aware budget.
+From PQ the rise of the rewards is an open assumption, `pqRewards`:
+
+the orbit rewards can add to the issuance.
+
+r659's bound closes it only with an orbit-aware budget.
 
 The potential after it is read at the next epoch. -/
 theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChecks}
@@ -69,8 +73,9 @@ theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChe
     (sized : ParticipationMatches state) (resolved : PendingResolved state)
     -- Before PQ the signers of the previous epoch hold at most the total active balance.
     (signers : fork < .pq → SignersWithinActive state)
-    -- Open assumption: from PQ the rewards raise the potential by at most the issuance of the
-    -- budget plus `extra`, which covers the orbit rewards.
+    -- Open assumption: from PQ the rewards raise the potential by at most a sum.
+    --
+    -- The sum is the issuance of the budget plus `extra`, which covers the orbit rewards.
     (pqRewards : .pq ≤ fork → ∀ rewarded,
       EpochTrace (action config checks) [.justification, .inactivity, .rewards] state rewarded →
         sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤

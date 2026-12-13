@@ -325,8 +325,9 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq
 
 /-- A successful pass applies the scalar effective-balance update at each validator's index.
 
-The cap is the one the update reads for the validator at the input of the pass: the largest
-effective balance of the fork. -/
+The cap is the one the update reads for the validator at the input of the pass:
+
+the largest effective balance of the fork. -/
 theorem processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)

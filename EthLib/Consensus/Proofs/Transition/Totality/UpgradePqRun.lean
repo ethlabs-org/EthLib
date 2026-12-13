@@ -19,8 +19,8 @@ This file proves two of them from facts that a run already has.
 
 - Each nonzero pending payment of the merged state names a builder.
   The merge keeps the payments and the builders.
-  A payment is part of what its builder owes, and the builder debt invariant
-  (`BuilderDebtCovered`) bounds that by the builder's balance.
+  A payment is part of what its builder owes.
+  The builder debt invariant (`BuilderDebtCovered`) bounds that by the builder's balance.
   A builder with a positive balance is in the registry.
 - The payment quorum of the merged state is computed.
   The merge keeps the effective balances within the budget of the run.
@@ -192,8 +192,9 @@ That proposer is a registered, unslashed validator of the merged state, active a
 
 A validator that is not registered exits at the upgrade epoch, so it is not active then.
 
-So with no registered, unslashed, active validator the upgrade fails: the draw has no candidate
-and `computeBalanceWeightedSelection` throws `noCandidates`. -/
+So with no registered, unslashed, active validator the upgrade fails:
+
+the draw has no candidate and `computeBalanceWeightedSelection` throws `noCandidates`. -/
 theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
     {mid : BeaconState preset .pq} (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (ok : upgradeToPqMerged config m = .ok mid) :
@@ -249,8 +250,9 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
     -- The keys are fields that activity does not read.
     exact ⟨rfl, unslashed, active⟩
 
-/-- The upgrade to PQ fails when, after the merge, no registered, unslashed validator is active at
-the upgrade epoch.
+/-- The upgrade to PQ fails when:
+
+after the merge, no registered, unslashed validator is active at the upgrade epoch.
 
 The proposer draw of that epoch then has no candidate. -/
 theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
@@ -304,8 +306,9 @@ variable {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
 
 /-- On a run, the merge keeps the sum of the effective balances within the budget.
 
-With a consolidation entry, each effective balance is within the hysteresis multiple of its
-balance (`MergeRatio`), and the merge keeps that and raises no balance sum.
+With a consolidation entry, each effective balance is within the hysteresis multiple of its balance.
+
+That is `MergeRatio`, and the merge keeps that and raises no balance sum.
 
 Without one, the merge changes nothing. -/
 theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
@@ -345,8 +348,13 @@ theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
 
 /-- On a run, the payment quorum of the merged state is computed.
 
-Heze reads no attesting set, so the total active balance needs only the registry within its limit
-and the effective balances below `2^64`. With six slots or more the product cannot overflow. -/
+Heze reads no attesting set.
+
+So the total active balance needs only two facts:
+
+the registry within its limit, and the effective balances below `2^64`.
+
+With six slots or more the product cannot overflow. -/
 theorem mergedQuorum_exists {m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (sizeLe : m.validators.data.size ≤ start.load) (summed : effectiveBalanceSum m ≤ budget) :
@@ -601,8 +609,11 @@ theorem slots_le_active_of_upgradeToPqMergedLookahead {m : BeaconState preset .h
 
 /-! ## The draws on the upgraded registry -/
 
-/-- On a run, the proposers of the upgrade epoch and its lookahead are drawable on the registry that
-the upgrade gives the merged state, under `PqUpgradeDrawsEnd`.
+/-- On a run, the proposers of the upgrade epoch and its lookahead are drawable.
+
+They are drawable on the registry that the upgrade gives the merged state.
+
+This holds under `PqUpgradeDrawsEnd`.
 
 The merge and the upgrade keep the size of the registry, at most `2^40` on a run.
 
@@ -808,8 +819,9 @@ def PqUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop
     MergeRatio (⟨.hegota, pre⟩ : ForkedBeaconState preset) ∧
     PqFinalizedNotAhead pre
 
-/-- In the context of a run, the upgrade to PQ succeeds when its draws end and each builder's
-debt is covered. -/
+/-- In the context of a run, the upgrade to PQ succeeds when:
+
+its draws end and each builder's debt is covered. -/
 theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
     (pq : PqUpgradePreset preset config) (context : PqUpgradeContext config pre)
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd config pre) :

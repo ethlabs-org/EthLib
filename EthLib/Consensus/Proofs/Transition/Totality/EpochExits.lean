@@ -1067,8 +1067,9 @@ theorem bidCapAt_le_largest (fork : Base.Fork) :
   unfold bidCapAt
   split <;> simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceIte] <;> omega
 
-/-- From Electra, the bound of a validator's effective balance is at most the largest bid of its
-fork.
+/-- From Electra, take the bound of a validator's effective balance.
+
+It is at most the largest bid of its fork.
 
 From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`. -/
 theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
@@ -1100,8 +1101,11 @@ private theorem effectiveBalances_putValidator {state : BeaconState preset fork}
     exact same
   · rfl
 
-/-- One registry update from Electra keeps the slot, the consolidation queue and each effective
-balance. -/
+/-- One registry update from Electra keeps:
+
+- the slot;
+- the consolidation queue;
+- each effective balance. -/
 private def RegistryPassKept (s t : BeaconState preset fork) : Prop :=
   t.slot = s.slot ∧ t.earliestConsolidationEpoch = s.earliestConsolidationEpoch ∧
     t.validators.data.map (·.effectiveBalance) = s.validators.data.map (·.effectiveBalance) ∧
@@ -1132,8 +1136,11 @@ private theorem registryPassKept_exit {config : Config} {s t : BeaconState prese
       exact Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans this)
     rw [effectiveBalances_putValidator inside (by rw [read]), same]
 
-/-- From Electra, the pass of the registry updates keeps the slot, the consolidation queue and
-each effective balance. -/
+/-- From Electra, the pass of the registry updates keeps:
+
+- the slot;
+- the consolidation queue;
+- each effective balance. -/
 private theorem registryPassKept_foldlM {config : Config} {activationEpoch : Epoch}
     {indices : List Nat} {s t : BeaconState preset fork}
     (folded : indices.foldlM (updateRegistryEntryElectra config activationEpoch) s = .ok t) :
@@ -1266,8 +1273,9 @@ theorem bookingCost_le_length_mul {bookings : List (Nat × Nat)} {charge : Nat}
     rw [Nat.succ_mul]
     omega
 
-/-- Bookings at churns above the least activation balance cost at most their amounts in such churns,
-plus one epoch each. -/
+/-- Bookings at churns above the least activation balance cost at most a sum each.
+
+It is their amounts in such churns, plus one epoch each. -/
 theorem bookingCost_le_sum {bookings : List (Nat × Nat)} {least : Nat}
     (above : ∀ booking ∈ bookings, least < booking.2) :
     bookingCost bookings ≤ (bookings.map (·.1)).sum / (least + 1) + bookings.length := by
@@ -1286,8 +1294,9 @@ theorem bookingCost_le_sum {bookings : List (Nat × Nat)} {least : Nat}
 
 /-- The most that one epoch can move the consolidation cursor, from the preset and config alone.
 
-Each booking costs at most the largest amount in the least churn above the activation balance,
-plus one epoch.
+Each booking costs at most a sum.
+
+It is the largest amount in the least churn above the activation balance, plus one epoch.
 
 It charges `CORE_SIZE` seats and `MAX_PENDING_DEPOSITS_PER_EPOCH` bids.
 

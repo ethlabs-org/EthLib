@@ -102,8 +102,9 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   -- In an epoch, the blocks pay at most the weight of the flags over 448 for attestations.
   --
   -- That weight is at most a bound for the active validators, plus a share for each that leaves.
-  /-- The rewards step covers the bound on the weight of the flags of active validators, and the
-  orbit bound, over 448. -/
+  /-- The rewards step covers two bounds together, over 448:
+
+  the bound on the weight of the flags of active validators, and the orbit bound. -/
   rewards : attestationWeightBound preset fork budget +
     (if .pq ≤ fork then step.orbit else 0) ≤ 448 * step.rewards
   /-- The departure bound covers a share for each validator at the top of the registry load.
@@ -576,12 +577,21 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     exact QueueCapped.processBlock holds.consolidationQueue withdrawable computed
   · exact slashedAfter
 
-/-- From PQ, the orbit charge of a block, at the state before it (after its slots) and at the
-state after it, is within a bound: the orbit's flag charge of each state (`orbitFlagBound`), which
-is at most the candidate count times the largest base reward (`orbitFlagBound_le_floor`).
+/-- From PQ, the orbit charge of a block is within a bound at two states.
 
-The block cap reads the state before the block, and the weight after the block reads the state
-after it. Before PQ no orbit is read. -/
+They are the state before it (after its slots) and the state after it.
+
+The charge at each state is the orbit's flag charge of that state (`orbitFlagBound`).
+
+That charge is at most the candidate count times the largest base reward.
+
+See `orbitFlagBound_le_floor`.
+
+The block cap reads the state before the block.
+
+The weight after the block reads the state after it.
+
+Before PQ no orbit is read. -/
 def PqBlockCharge (config : Config) (checks : SignatureChecks) (orbit : Nat) {fork : Fork}
     (forked : ForkedBeaconState preset) (signed : SignedBeaconBlock preset fork)
     (after : BeaconState preset fork) : Prop :=
@@ -615,13 +625,19 @@ The whistleblower rewards rise by those of the block, and the slashed balances b
 
 Beyond deposits, whistleblower and sync rewards, it pays at most the rise of the weight over 448.
 
-That weight is the flags' with the orbit's, read at a base reward per increment that the block
-keeps. Before PQ the orbit's part is zero.
+That weight is the flags' with the orbit's.
+
+It is read at a base reward per increment that the block keeps.
+
+Before PQ the orbit's part is zero.
 
 The weight after the block is within its cap, so the cap stays.
 
-The cap is the rewards of one epoch plus the shares of those that leave now, times 448. From PQ
-those rewards cover the orbit's uplift, for a registry within the load at the top of the chain. -/
+The cap is the rewards of one epoch plus the shares of those that leave now, times 448.
+
+From PQ those rewards cover the orbit's uplift.
+
+That holds for a registry within the load at the top of the chain. -/
 private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
@@ -847,8 +863,9 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- At the end of each epoch before the block, the signers hold at most the active balance.
     (signers : SignersAtEnds config checks forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
-    -- Open assumption: from PQ each such epoch keeps the supply and the potential within the
-    -- issuance.
+    -- Open assumption:
+    --
+    -- from PQ each such epoch keeps the supply and the potential within the issuance.
     (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
     (computed :

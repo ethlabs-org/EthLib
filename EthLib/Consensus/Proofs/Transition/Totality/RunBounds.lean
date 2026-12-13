@@ -1100,8 +1100,11 @@ theorem processBlock_lists {config : Config} {checks : SignatureChecks}
   rw [inputs.latestBlockHeader] at newer
   exact UInt64.lt_iff_toNat_lt.mp newer
 
-/-- One epoch keeps the bounds of a run, one epoch further on, with the supply of the start raised
-by `extra`, what a PQ epoch may add beyond the issuance.
+/-- One epoch keeps the bounds of a run, one epoch further on.
+
+In those bounds the supply of the start is raised by `extra`.
+
+That is what a PQ epoch may add beyond the issuance.
 
 The conditions of the bound on the supply must hold on the state before it. -/
 theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
@@ -1125,8 +1128,11 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- Only the supply step before PQ reads it.
     (signers : fork < .pq → SignersWithinActive state)
-    -- From PQ the epoch raises the supply by at most the issuance of the budget plus `extra`, which
-    -- covers the orbit rewards. Before PQ the signers bound it by the issuance alone.
+    -- From PQ the epoch raises the supply by at most the issuance of the budget plus `extra`.
+    --
+    -- `extra` covers the orbit rewards.
+    --
+    -- Before PQ the signers bound it by the issuance alone.
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra)
@@ -1144,11 +1150,15 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- The bound on the carried exit churn plus three exit churns must be below `2^64`.
     (churnRoom : max start.exitChurn (exitChurnBound preset config budget) +
       3 * exitChurnBound preset config budget < 2 ^ 64)
-    -- From PQ the registry updates read the exit churn from the current attesting set, whose
-    -- members a run keeps in the registry.
+    -- From PQ the registry updates read the exit churn from the current attesting set.
+    --
+    -- A run keeps the members of that set in the registry.
     (inRange : AttestingSetsInRange state)
-    -- The caps of the preset are in order and each effective balance is within its cap, so the
-    -- attesting-set update keeps the core entry budget within the largest PQ effective balance.
+    -- The caps of the preset are in order and each effective balance is within its cap.
+    --
+    -- So the attesting-set update keeps the core entry budget within a bound.
+    --
+    -- The bound is the largest PQ effective balance.
     (caps : CapOrder preset) (capped : EffectiveBalancesCapped state)
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by

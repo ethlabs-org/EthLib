@@ -146,8 +146,9 @@ theorem processPendingConsolidations_total (state : BeaconState preset fork)
 
 /-- The amounts that a pass over pending consolidations moves, replayed beside the pass.
 
-Each is `min(b, e)` of its source, read when the pass reaches that consolidation. A chain of
-consolidations can move one balance twice, and then counts it twice. -/
+Each is `min(b, e)` of its source, read when the pass reaches that consolidation.
+
+A chain of consolidations can move one balance twice, and then counts it twice. -/
 def passMoved (nextEpoch : Epoch) (state : BeaconState preset fork) :
     List PendingConsolidation → Except TransitionError Nat
   | [] => pure 0

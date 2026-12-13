@@ -437,8 +437,10 @@ private theorem ConsolidationFields.trans {state middle after : BeaconState pres
     two.2.2.2.2.2.1.trans one.2.2.2.2.2.1, two.2.2.2.2.2.2.1.trans one.2.2.2.2.2.2.1,
     two.2.2.2.2.2.2.2.trans one.2.2.2.2.2.2.2⟩
 
-/-- A pass over the pending consolidations changes only the balances, and from PQ the effective
-balances of its targets. -/
+/-- A pass over the pending consolidations changes only:
+
+- the balances;
+- from PQ, the effective balances of its targets. -/
 private theorem passPendingConsolidations_fields {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
       {result : BeaconState preset fork × Nat},
@@ -483,8 +485,11 @@ private theorem passPendingConsolidations_fields {nextEpoch : Epoch} :
 
 /-- The pending consolidations change only the balances and their own queue.
 
-Before PQ they keep the registry. From PQ they may raise the effective balance of a target without
-a seat (spec 42111688b), so the registry is kept as `PassRegistry` states. -/
+Before PQ they keep the registry.
+
+From PQ they may raise the effective balance of a target without a seat (spec 42111688b).
+
+So from PQ the registry is kept as `PassRegistry` states. -/
 theorem processPendingConsolidations_fields {electra : .pectra ≤ fork}
     {state after : BeaconState preset fork}
     (computed : processPendingConsolidations state electra = .ok after) :

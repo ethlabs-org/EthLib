@@ -256,8 +256,11 @@ theorem RewardsFitBase.budget_lt {preset : Preset} {config : Config} {cap budget
 
 The base reward of one increment is `INC * BRF / r`, where `r = isqrt total`.
 
-The participating increments are at most `(total + slack) / INC`, where `slack` bounds the stake
-that stops being active (`participating_le_baseTotal_add_exitingStake`).
+The participating increments are at most `(total + slack) / INC`.
+
+Here `slack` bounds the stake that stops being active.
+
+See `participating_le_baseTotal_add_exitingStake`.
 
 Since `total < (r + 1)^2`, the total is at most `r * (r + 2)`, so their product is at most
 
@@ -268,7 +271,11 @@ Since `total < (r + 1)^2`, the total is at most `r * (r + 2)`, so their product 
 The root `r` is at most `isqrt (max INC budget)` and at least `isqrt INC`.
 
 So a base reward times a weight of at most 26 times the participating increments is at most
-`cap / INC * 26 * (BRF * (isqrt (max INC budget) + 2) + BRF * slack / isqrt INC)`. -/
+
+```text
+    cap / INC * 26 * (BRF * (isqrt (max INC budget) + 2) + BRF * slack / isqrt INC)
+```
+-/
 structure RewardsFitRoot (preset : Preset) (config : Config) (cap budget scoreBound slack : Nat) :
     Prop extends RewardsFitBase preset config cap budget scoreBound where
   flagNumeratorRoot : cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 26 *
@@ -581,8 +588,9 @@ theorem getBaseRewardPerIncrement_eq_div (positive : preset.EFFECTIVE_BALANCE_IN
       divChecked, nonzero, ite_false, Except.mapError]
   · rw [UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt fits, root]
 
-/-- From Altair, the base reward of a validator under a cap is at most the whole increments of the
-cap times the reward of one increment. -/
+/-- From Altair, the base reward of a validator under a cap is at most a product.
+
+It is the whole increments of the cap times the reward of one increment. -/
 theorem getBaseReward_le_mul (altair : .altair ≤ fork) {cap : Nat} {total per : Gwei}
     (perOk : getBaseRewardPerIncrement preset total = .ok per)
     (fits : cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat < 2 ^ 64)
@@ -1617,8 +1625,9 @@ theorem processRewardsAndPenalties_total {config : Config} {cap budget scoreBoun
   by_cases pq : .pq ≤ fork
   · exact pqNumerator pq _ _ totalOk perOk altair _ _ _ listed weighed
   simp only [participationFlagWeight, pq, ↓reduceIte]
-  -- The reward of one increment is at most its value at one increment, and the participating
-  -- increments are at most those of the budget.
+  -- The reward of one increment is at most its value at one increment.
+  --
+  -- The participating increments are at most those of the budget.
   obtain ⟨per', perOk', perLe⟩ :=
     getBaseRewardPerIncrement_le positive.increment fit.perIncrement low
   obtain rfl := Except.ok.inj (perOk.symm.trans perOk')
@@ -1626,14 +1635,17 @@ theorem processRewardsAndPenalties_total {config : Config} {cap budget scoreBoun
     (toNat_div_le_budgetIncrements participatingMax))
     (fit.flagNumerator _ (List.getElem_mem flagIndex.isLt))
 
-/-- The balance that sets a flag at the previous epoch is at most the base reward total plus a
-slack.
+/-- The balance that sets a flag at the previous epoch is at most a sum.
 
-`participating_le_baseTotal_add_exitingStake` gives it from PQ, with the stake that stops being
-active as the slack.
+The sum is the base reward total plus a slack.
 
-It is weaker than that bound: a member of the registry that leaves without having attested adds
-nothing to it. -/
+`participating_le_baseTotal_add_exitingStake` gives it from PQ.
+
+There the stake that stops being active is the slack.
+
+It is weaker than that bound:
+
+a member of the registry that leaves without having attested adds nothing to it. -/
 def ParticipatingWithin (config : Config) (state : BeaconState preset fork)
     (altair : .altair ≤ fork) (slack : Nat) : Prop :=
   ∀ (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {indices : List ValidatorIndex}
@@ -1750,8 +1762,9 @@ theorem RewardsFitRoot.ceilingWeighted {preset : Preset} {config : Config}
 
 The participating balance of each flag must be at most the base reward total plus `slack`.
 
-The base reward of one increment falls as the square root of that total, so the numerator is
-bounded without the budget increments that `RewardsFit` multiplies by.
+The base reward of one increment falls as the square root of that total.
+
+So the numerator is bounded without the budget increments that `RewardsFit` multiplies by.
 
 Each balance after the step is then at most the ceiling on the balances after the rewards. -/
 theorem processRewardsAndPenalties_total_of_root {config : Config}
