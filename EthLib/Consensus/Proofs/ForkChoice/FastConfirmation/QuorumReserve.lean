@@ -1269,12 +1269,17 @@ theorem reservePenalty_mono (config : Config) (state : BeaconState preset fork)
 
 `keptRise` is the gain without the joining stakes: the rises of validators already active.
 
-It keeps the deposit credit, which pays a pending key's top-up at a weighted end. -/
+It keeps the deposit credit, which pays a pending key's top-up at a weighted end.
+
+`rewardRise` is `keptRise` without the deposit credit and the due stake.
+
+The pin charges those two credits to its due keys separately (pq-orbit-swarm task 332). -/
 structure ReserveParts where
   gain : ℕ
   loss : ℕ
   falls : ℕ
   keptRise : ℕ
+  rewardRise : ℕ
 
 /-- The gain and the loss of a quorum reserve, at given orbit factors and a given set of risers.
 
@@ -1400,7 +1405,12 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   -- It rounds them to bands.
   let falls := ∑ i ∈ positions with faller i, fall i
   let loss := falls + creditedP * (inc + 2 * preset.downwardBand + syncPMax) + maskBudget
-  ⟨gain, loss, falls, keptRise⟩
+  -- The kept rise without the deposit credit and the due stake.
+  --
+  -- It is last, so the earlier `let`s keep their order for the readers that extract them.
+  let rewardRise := min headroom (crossing + (recipients + debited) * preset.upwardBand +
+    debited * creditMax + proposerCredit + whistleblower + depositGain)
+  ⟨gain, loss, falls, keptRise, rewardRise⟩
 
 /-- The quorum reserve is twice the gain and three times the loss of `reserveGainLoss`.
 
