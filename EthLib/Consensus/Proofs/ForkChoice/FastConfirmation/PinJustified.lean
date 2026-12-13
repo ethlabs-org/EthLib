@@ -42,7 +42,7 @@ variable {sources : BlockSources preset fork} {anchorState : BeaconState preset 
 
 /-- The finalized checkpoint of the call's target state is on the justified chain of another store.
 -/
-private theorem pin_finRead {A B : Store preset fork}
+theorem pin_finRead {A B : Store preset fork}
     (reachedA : Store.Reachable config anchorState anchorBlock A)
     (reachedB : Store.Reachable config anchorState anchorBlock B)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -122,7 +122,7 @@ def PinGuarded (last : ℕ) : Prop :=
 
 /-- Past the withdrawal delay the reserve covers three times the stake of any active voters. -/
 private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset fork}
-    {voters : Finset ValidatorIndex} (indexable : pulled.RegistryIndexable)
+    {voters : Finset ValidatorIndex} (early : fork < .pq) (indexable : pulled.RegistryIndexable)
     -- From PQ a voter is a member of an attesting set, active by `AttestingSetsActive`.
     (inRange : AttestingSetsInRange pulled) (activeSets : AttestingSetsActive pulled)
     (active : voters ⊆ activeVoters pulled)
@@ -148,6 +148,7 @@ private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset f
     omega
   have bound := charge t
   simp only [fall] at bound
+  refine Nat.le_trans ?_ (pinTerms_total_le_pinReserve_of_lt_pq early config pulled anc fin)
   change 3 * (∑ v ∈ voters, balanceAt pulled v.toNat) ≤ t.total
   omega
 
@@ -220,7 +221,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
   by_cases lag : (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat ≤
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   swap
-  · have bound := voterStake_le_deepReserve (anc := anc)
+  · have bound := voterStake_le_deepReserve (anc := anc) early
       (BeaconState.RegistryWithinLimit.indexable (pulled.validators.bound preGloas))
       -- Before Gloas no attesting set is read.
       (.of_lt early _) (AttestingSetsWellFormed.of_lt early _).active
@@ -474,7 +475,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
     anchorBoundary slots fits windows params roots absent genesis pre storeBound enough terminal
     caller receiver headOk check targetOk reserved afterAnchor callOk callBeginOk atCall
     originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch
-    early pins
+    early (pins u caller n)
     ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 end
 

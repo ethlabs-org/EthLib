@@ -160,8 +160,9 @@ def exitQueue (config : Config) (state : BeaconState preset fork) (exitBalance :
 
 /-- The entries without the first entry that matches: the last entry moves into its place.
 
-If no entry matches, the entries stay the same. Heze `remove_validator_pq_registration` and
-`remove_builder_pq_registration` remove a registration this way (`consensus-specs` #5978). -/
+If no entry matches, the entries stay the same.
+
+From Heze a validator's or a builder's PQ registration is removed this way. -/
 def swapRemoveRegistration {α : Type} (entries : Array α) (target : α → Bool) : Array α :=
   match entries.findFinIdx? target with
   | none => entries

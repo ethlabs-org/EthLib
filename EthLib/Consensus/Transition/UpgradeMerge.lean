@@ -12,13 +12,11 @@ Heze lets a validator register, in place of a key, PQ data naming a target by it
 
 The upgrade to PQ consolidates each such validator into its target, with no churn.
 
-It also removes every consolidation entry, as the [fork specification] (fork.md :79–213) states.
+It also removes every consolidation entry, as the fork specification (fork.md :79–213) states.
 
 It first finds the qualifying target of each entry on the state before any move.
 
 Then it moves each source's balance, then settles each target's effective balance.
-
-[fork specification]: https://github.com/ethlabs-org/consensus-specs/blob/3d396fa7a/specs/_features/pq/fork.md#new-merge_consolidation_registrations
 -/
 
 @[expose] public section
@@ -85,7 +83,7 @@ def getConsolidationTargets (pre : BeaconState preset .hegota) (keyHolders : Lis
 Then exit `source` at the upgrade epoch with no effective balance. -/
 def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target : ValidatorIndex) :
     Except AccessorError (BeaconState preset .hegota) := do
-  -- `heze.get_current_epoch(pre)`, which fails for `SLOTS_PER_EPOCH = 0`.
+  -- The current epoch of the Heze state, which fails for `SLOTS_PER_EPOCH = 0`.
   let epoch ← liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
   let pre ← increaseBalance pre target (← getBalance pre source)
   let pre ← pre.setBalance source 0
@@ -110,7 +108,7 @@ def settleConsolidationTarget (pre : BeaconState preset .hegota) (target : Valid
   let targetValidator := { targetValidator with effectiveBalance }
   -- A target consolidated above the default cap keeps its effective balance.
   if effectiveBalance > preset.MAX_EFFECTIVE_BALANCE_ELECTRA then
-    -- `set_max_effective_balance` converts the count of increments to `Uint16`.
+    -- The spec's setter of the cap converts the count of increments to `Uint16`.
     --
     -- That fails from `2^16` on (fork.md :73); the increment is not zero here.
     if 2 ^ 16 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT then
@@ -142,6 +140,27 @@ def retargetPendingOperations (pre : BeaconState preset .hegota)
   { pre with
     pendingConsolidations := fun _ => ⟨consolidations, fun h => absurd h (by decide)⟩
     pendingPartialWithdrawals := fun _ => ⟨withdrawals, fun h => absurd h (by decide)⟩ }
+
+/-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
+
+It removes each validator registration last written after the finalized slot.
+
+The finalized slot is the first slot of the finalized epoch.
+
+Its validator counts as unregistered, even if an earlier version of the registration was finalized.
+
+Consolidation entries are removed by the same rule. -/
+abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
+    BeaconState preset .hegota :=
+  -- A registration stays when its slot `s` has `s <= e * SLOTS_PER_EPOCH`, for finalized epoch `e`.
+  --
+  -- The product is taken in `Nat`, so this step cannot fail.
+  --
+  -- The specification fails when the product overflows 64 bits, and the upgrade checks that first.
+  let finalizedSlot := pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
+  let kept := (pre.validatorPqRegistrations (by decide)).data.filter
+    (·.slot.toNat ≤ finalizedSlot)
+  { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ }
 
 /-- The validators whose registration holds a key, `key_holders` (fork.md :194–201). -/
 def mergeKeyHolders (pre : BeaconState preset .hegota) : List ValidatorIndex :=

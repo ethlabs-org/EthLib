@@ -297,8 +297,9 @@ theorem validateSingleAttestation_eq
           "attester is not a member of the committee").andThen fun _ =>
         (rejectUnless valid "invalid attestation signature").andThen fun _ =>
         ancestry) := by
-  -- The count is read only once the target epoch is the epoch of the slot, and the committee of
-  -- that slot read the same count.
+  -- The count is read only once the target epoch is the epoch of the slot.
+  --
+  -- The committee of that slot read the same count.
   by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
   · have countOk : getCommitteeCountPerSlotChecked state attestation.data.target.epoch =
         .ok (getCommitteeCountPerSlot state attestation.data.target.epoch) := by
@@ -410,8 +411,7 @@ end Single
 
 /-! ## XMSS single attestations, from PQ -/
 
-/-- From PQ, a single attestation whose attester has a valid one for its target epoch is
-ignored. -/
+/-- From PQ, a single attestation whose attester has a valid one for its target epoch is ignored. -/
 theorem validateSingleAttestationPq_of_seen {pq : .pq ≤ fork} {attestation : SingleAttestationPq}
     (known : (attestation.data.target.epoch, attestation.attesterIndex) ∈
       seen.attestationValidatorEpochs) :
@@ -420,9 +420,13 @@ theorem validateSingleAttestationPq_of_seen {pq : .pq ≤ fork} {attestation : S
       .ok (.ignore "already seen attestation for this epoch and validator") := by
   simp [validateSingleAttestationPq, dataIndexOutcome, known, pure, Except.pure]
 
-/-- From PQ, once the key of an attestation (its target epoch and attester) is in the seen keys,
-the same attestation is ignored. This is about validation after the key is inserted; recording it
-is the caller's step (`GossipMessage.record`), not part of the validation. -/
+/-- Take the key of an attestation, its target epoch and attester.
+
+From PQ, once that key is in the seen keys, the same attestation is ignored.
+
+This is about validation after the key is inserted.
+
+Recording it is the caller's step (`GossipMessage.record`), not part of the validation. -/
 theorem validateSingleAttestationPq_recordAttestation {pq : .pq ≤ fork}
     {attestation : SingleAttestationPq} :
     validateSingleAttestationPq config checks
@@ -431,8 +435,9 @@ theorem validateSingleAttestationPq_recordAttestation {pq : .pq ≤ fork}
       .ok (.ignore "already seen attestation for this epoch and validator") :=
   validateSingleAttestationPq_of_seen (by simp [Seen.recordAttestation])
 
-/-- From PQ, a single attestation whose data index is above 1 is rejected, right after the check
-of the seen keys. -/
+/-- From PQ, a single attestation whose data index is above 1 is rejected.
+
+From PQ the rejection comes right after the check of the seen keys. -/
 theorem validateSingleAttestationPq_of_index {pq : .pq ≤ fork}
     {attestation : SingleAttestationPq}
     (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
@@ -446,11 +451,15 @@ theorem validateSingleAttestationPq_of_index {pq : .pq ≤ fork}
   simp [validateSingleAttestationPq, dataIndexOutcome, isValidDataIndex, gloas, fresh, notSmall,
     pure, Except.pure]
 
-/-- From PQ, a single attestation whose target is two epochs before the head state's is ignored at
-the age guard (spec 0272625d3, 20877fe42), before any committee is read.
+/-- From PQ, the age guard ignores a single attestation before any committee is read.
 
-It needs only the checks before the guard to pass: no committee, subnet, signature or ancestry
-read, and no processed state, since the guard returns first. -/
+It does when the target is at least two epochs before the head state's (spec 0272625d3, 20877fe42).
+
+It needs only the checks before the guard to pass:
+
+no committee, subnet, signature or ancestry read, and no processed state.
+
+That is because the guard returns first. -/
 theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
     {attestation : SingleAttestationPq} {head : BeaconState preset fork} {next : Epoch}
     (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
@@ -462,6 +471,7 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
     (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    (upgraded : config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch)
     (headOf : gossipHeadState config store = .ok head)
     (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
     (old : next < getCurrentEpoch head) :
@@ -473,9 +483,39 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
   have same : (attestation.data.target.epoch ==
       computeEpochAtSlot preset attestation.data.slot) = true := by simp [sameEpoch]
   unfold validateSingleAttestationPq
-  simp [dataIndexOutcome, index, fresh, voted, clock, same, headOf, nextOf, old, bind,
+  simp [dataIndexOutcome, index, fresh, voted, clock, same, upgraded, headOf, nextOf, old, bind,
     Except.bind, pure, Except.pure, Except.mapError, ignoreUnless, rejectUnless,
     ValidationResult.andThenM]
+
+/-- From PQ, a single attestation whose target is before `PQ_FORK_EPOCH` is ignored.
+
+It is the guard of spec 476f6dc50.
+
+It needs only the checks before the guard to pass, and reads no head state. -/
+theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
+    {attestation : SingleAttestationPq}
+    (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
+      seen.attestationValidatorEpochs)
+    (index : isValidDataIndex fork attestation.data.index = true)
+    (known : attestation.data.beaconBlockRoot ∈ store.blocks)
+    (validated : attestation.data.beaconBlockRoot ∈ store.blockStates)
+    (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok accept)
+    (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    (early : attestation.data.target.epoch < config.PQ_FORK_EPOCH) :
+    validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
+        subnetId =
+      .ok (.ignore "attestation epoch is before the PQ upgrade") := by
+  have voted : votedBlockOutcome store attestation.data.beaconBlockRoot = accept :=
+    votedBlockOutcome_eq_accept.mpr ⟨known, validated⟩
+  have same : (attestation.data.target.epoch ==
+      computeEpochAtSlot preset attestation.data.slot) = true := by simp [sameEpoch]
+  have notUpgraded : ¬ config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch :=
+    UInt64.not_le.mpr early
+  unfold validateSingleAttestationPq
+  simp [dataIndexOutcome, index, fresh, voted, clock, same, notUpgraded, bind, Except.bind, pure,
+    Except.pure, ignoreUnless, rejectUnless, ValidationResult.andThenM]
 
 section SinglePq
 
@@ -484,11 +524,17 @@ variable {pq : .pq ≤ fork} {attestation : SingleAttestationPq}
   {committee : Array ValidatorIndex} {signingRoot : Root} {valid : Bool}
   {head : BeaconState preset fork} {next : Epoch}
 
-/-- From PQ, the outcome of a single attestation is its chain of checks, in the order of
-`validate_beacon_attestation_gossip` (p2p-interface.md:548–604).
+/-- From PQ, the outcome of a single attestation is its chain of checks.
 
-This holds once its inputs are computed: the head state at the target epoch, the clock,
-the committee, the signing root, the XMSS check and the ancestry checks. -/
+From PQ they run in the order of `validate_beacon_attestation_gossip`.
+
+At spec a04235c40 that function is pq/p2p-interface.md:612–718.
+
+This holds once its inputs are computed:
+
+the head state at the target epoch, the clock, the committee and the signing root.
+
+The XMSS check and the ancestry checks are inputs too. -/
 theorem validateSingleAttestationPq_eq
     (headOf : gossipHeadState config store = .ok head)
     (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
@@ -516,6 +562,8 @@ theorem validateSingleAttestationPq_eq
         (rejectUnless (attestation.data.target.epoch ==
           computeEpochAtSlot preset attestation.data.slot)
           "attestation epoch does not match target epoch").andThen fun _ =>
+        (ignoreUnless (decide (config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch))
+          "attestation epoch is before the PQ upgrade").andThen fun _ =>
         (ignoreUnless (!decide (next < getCurrentEpoch head))
           "attestation epoch is older than the head state's previous epoch").andThen fun _ =>
         (rejectUnless (decide (attestation.committeeIndex <
@@ -526,8 +574,9 @@ theorem validateSingleAttestationPq_eq
           "attester is not a member of the committee").andThen fun _ =>
         (rejectUnless valid "invalid attestation signature").andThen fun _ =>
         ancestry) := by
-  -- The count is read only once the target epoch is the epoch of the slot, and the committee of
-  -- that slot read the same count.
+  -- The count is read only once the target epoch is the epoch of the slot.
+  --
+  -- The committee of that slot read the same count.
   by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
   · have countOk : getCommitteeCountPerSlotChecked state attestation.data.target.epoch =
         .ok (getCommitteeCountPerSlot state attestation.data.target.epoch) := by
@@ -551,8 +600,9 @@ theorem validateSingleAttestationPq_eq
     -- The data index check, accepted or not, is the same on both sides.
     all_goals split <;> (try split) <;> rfl
 
-/-- From PQ, a single attestation is valid exactly when every check of
-`validate_beacon_attestation_gossip` passes, once its inputs are computed. -/
+/-- Take a single attestation whose inputs are computed.
+
+From PQ it is valid exactly when every check of `validate_beacon_attestation_gossip` passes. -/
 theorem validateSingleAttestationPq_eq_accept
     (headOf : gossipHeadState config store = .ok head)
     (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
@@ -579,6 +629,7 @@ theorem validateSingleAttestationPq_eq_accept
           getCommitteeCountPerSlot state attestation.data.target.epoch ∧
         0 = subnetId ∧ time = accept ∧
         attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+        config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
         ¬ next < getCurrentEpoch head ∧
         attestation.attesterIndex ∈ committee ∧ valid = true ∧ ancestry = accept := by
   rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf rootOf
@@ -588,15 +639,23 @@ theorem validateSingleAttestationPq_eq_accept
   simp
   grind
 
-/-- From PQ, once its inputs are computed, a single attestation is ignored in five cases.
+/-- From PQ, once its inputs are computed, a single attestation is ignored in six cases.
 
 Its attester has a valid one for its target epoch, or the block it votes for is unknown.
 
-Or the clock ignores it, or its target is two epochs before the head state's (spec 0272625d3), or
-the ancestry and payload checks of `voteOutcome` ignore it. The last
-covers any ignore there: the finalized checkpoint not an ancestor of its block, and from Gloas a
-vote that sees the payload of a block whose envelope is not verified or whose payload is
-optimistic (pinned p2p-interface.md:617–619).
+Or the clock ignores it, or its target is before `PQ_FORK_EPOCH` (spec 476f6dc50).
+
+Or its target is at least two epochs before the head state's (spec 0272625d3).
+
+Or the ancestry and payload checks of `voteOutcome` ignore it.
+
+The last covers the finalized checkpoint not being an ancestor of the vote's block.
+
+From Gloas it also covers a vote that sees an unverified or optimistic payload.
+
+Those are pinned PQ p2p-interface.md:893–901 and Gloas p2p-interface.md:489–499.
+
+The Gloas lines are the two IGNOREs of `verify_attestation_payload_status`.
 
 Each case after the first needs the checks before it to pass. -/
 theorem validateSingleAttestationPq_ignored
@@ -624,12 +683,14 @@ theorem validateSingleAttestationPq_ignored
           attestation.data.beaconBlockRoot ∈ store.blockStates ∧
           ((∃ reason, time = .ignore reason) ∨ time = accept ∧
             attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+            (attestation.data.target.epoch < config.PQ_FORK_EPOCH ∨
+              config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
             (next < getCurrentEpoch head ∨ ¬ next < getCurrentEpoch head ∧
               attestation.committeeIndex <
                 getCommitteeCountPerSlot state attestation.data.target.epoch ∧
               0 = subnetId ∧
               attestation.attesterIndex ∈ committee ∧ valid = true ∧
-              ∃ reason, ancestry = .ignore reason))) := by
+              ∃ reason, ancestry = .ignore reason)))) := by
   rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf rootOf
     signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_ignore, ignoreUnless_eq_ignore, rejectUnless_ne_ignore,
@@ -704,8 +765,9 @@ theorem validateBeaconAttestation_eq
           "already seen attestation for this epoch and validator").andThen fun _ =>
         (rejectUnless valid "invalid attestation signature").andThen fun _ =>
         ancestry) := by
-  -- The count is read only once the target epoch is the epoch of the slot, and the committee of
-  -- that slot read the same count.
+  -- The count is read only once the target epoch is the epoch of the slot.
+  --
+  -- The committee of that slot read the same count.
   by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
   · have countOk : getCommitteeCountPerSlotChecked state attestation.data.target.epoch =
         .ok (getCommitteeCountPerSlot state attestation.data.target.epoch) := by
@@ -1074,8 +1136,9 @@ theorem validateAggregateInCommittee_eq
         (rejectUnless valid "invalid aggregate signature").andThen fun _ =>
         ancestry) := by
   rw [validateAggregateInCommittee_eq_accessors]
-  -- The count is read only once the target epoch is the epoch of the slot, and the committee of
-  -- that slot read the same count.
+  -- The count is read only once the target epoch is the epoch of the slot.
+  --
+  -- The committee of that slot read the same count.
   by_cases same : signed.message.aggregate.data.target.epoch =
       computeEpochAtSlot preset signed.message.aggregate.data.slot
   · have countOk :

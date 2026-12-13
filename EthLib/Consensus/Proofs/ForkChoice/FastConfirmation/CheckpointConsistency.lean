@@ -34,9 +34,12 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 An honest set pins each justified checkpoint if 3 times its stake exceeds the total plus a reserve.
 
-One of its members signed that checkpoint. -/
-def JustifiedPinned (anchorEpoch : Epoch) (margin first last : ℕ) : Prop :=
-  ∀ u ∈ J, ∀ n (head : Root) state total epoch (voters : Finset ValidatorIndex),
+One of its members signed that checkpoint.
+
+This is the pin of one call `n` of the caller `u`. -/
+def JustifiedPinnedAt (anchorEpoch : Epoch) (margin first last : ℕ) (u : ValidatorIndex)
+    (n : ℕ) : Prop :=
+  ∀ (head : Root) state total epoch (voters : Finset ValidatorIndex),
     (e.world n).time ≤ last →
     -- The call reads its fork-choice head.
     (∃ node, ((e.world n).state u).getHead config = .ok node ∧ node.root = head) →
@@ -77,6 +80,25 @@ def JustifiedPinned (anchorEpoch : Epoch) (margin first last : ℕ) : Prop :=
           data.target = ((e.world k).state w).justifiedCheckpoint ∧ data.slot < slot) ∨
         -- The reserve reads the call's blocks, so two honest stores may collide instead.
         HonestCollision (e := e) last
+
+/-- The pin of every honest call by `last`. -/
+def JustifiedPinned (anchorEpoch : Epoch) (margin first last : ℕ) : Prop :=
+  ∀ u ∈ J, ∀ n, JustifiedPinnedAt (e := e) anchorEpoch margin first last u n
+
+/-- The pin of each call of `u`'s list of calls up to the one at `index`.
+
+A walk of calls reads the pins of only these calls. -/
+def WalkPinned (anchorEpoch : Epoch) (margin first last : ℕ) (u : ValidatorIndex)
+    (events : List ℕ) (index : ℕ) : Prop :=
+  ∀ j ≤ index, ∀ n, events[j]? = some n →
+    JustifiedPinnedAt (e := e) anchorEpoch margin first last u n
+
+/-- The pin of every honest call gives the pin of each call of an honest caller's walk. -/
+theorem JustifiedPinned.walk {anchorEpoch : Epoch} {margin first last : ℕ}
+    (pinned : JustifiedPinned (e := e) anchorEpoch margin first last) {u : ValidatorIndex}
+    (caller : u ∈ J) (events : List ℕ) (index : ℕ) :
+    WalkPinned (e := e) anchorEpoch margin first last u events index :=
+  fun _ _ n _ => pinned u caller n
 
 /-- The honest count of a call, with the call's pin reserve on top of `margin`.
 
@@ -154,8 +176,9 @@ def CallCheckpointInputs (margin : ℕ) (anchorRoot : Root) (u : ValidatorIndex)
 Otherwise two honest stores collide. -/
 private theorem Execution.target_eq_or_unseen_signer (slots : 0 < config.SLOT_DURATION_MS)
     {anchorEpoch : Epoch} {margin first last : ℕ}
-    (pins : JustifiedPinned (e := e) anchorEpoch margin first last)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (nBound : (e.world n).time ≤ last)
+    {u : ValidatorIndex} {n : ℕ}
+    (pins : JustifiedPinnedAt (e := e) anchorEpoch margin first last u n)
+    (nBound : (e.world n).time ≤ last)
     {head : Root} {state anc fin : BeaconState preset fork} {total : Gwei} {epoch : Epoch}
     {target : Checkpoint} {voters : Finset ValidatorIndex}
     {participants : Std.TreeSet ValidatorIndex}
@@ -186,7 +209,7 @@ private theorem Execution.target_eq_or_unseen_signer (slots : 0 < config.SLOT_DU
         data.target = ((e.world k).state w).justifiedCheckpoint ∧ data.slot < slot) ∨
       HonestCollision (e := e) last := by
   -- The pin gives a voter that signed the justified checkpoint.
-  rcases pins u caller n head state total epoch voters nBound headOk stateOk totalOk epochOk target
+  rcases pins head state total epoch voters nBound headOk stateOk totalOk epochOk target
       anc fin targetOk ancOk finRead finAnchor (fun v hv => ⟨(members v hv).1, (members v hv).2.1⟩)
       quorum w receiver k slot kFirst kLast upToDate slotOk justifiedEpoch afterAnchor with
     ⟨v, member, i, -, m, sent, data, signed, dataTarget, dataSlot⟩ | collision
@@ -829,9 +852,10 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
-    (pins : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pins : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
@@ -876,7 +900,7 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
     ready hdOk early
     (fun stateOk totalOk targetOk ancOk finRead finAnchor after targetEpoch members quorum
         currentOk cpEpoch =>
-      (Execution.target_eq_or_unseen_signer slots pins caller (callLe.trans high)
+      (Execution.target_eq_or_unseen_signer slots pins (callLe.trans high)
         ⟨head, headOk, rfl⟩ stateOk totalOk callerEpochOk targetOk ancOk finRead finAnchor after
         targetEpoch members quorum receiver (Nat.zero_le _) (atTime ▸ high) ready currentOk
         cpEpoch).resolve_right (e.not_honestCollision_of_agree agree)))
@@ -953,7 +977,7 @@ Otherwise two keys of the run to the anchor derive one legacy key at the upgrade
 That would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
     (early : HeldStatesBeforeUpgrade (e := e) time)
-    (pins : JustifiedPinned (e := e) anchor.justifiedCheckpoint.epoch margin 0 time) :
+    (pins : JustifiedPinnedAt (e := e) anchor.justifiedCheckpoint.epoch margin 0 time u n) :
     (((e.world k).state w).justifiedCheckpoint = target ∨ HonestCollision (e := e) time ∨
       CrossStoreJustifiedEvidence (e := e) pre time) ∨
     LegacyKeyCollision pre.legacyKeys := by
@@ -1007,7 +1031,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
       targetOk (fun v hv => (members v hv).1) quorum
       (fun _ _ ancOk finRead finAnchor => countMargin stateOk targetOk ancOk finRead finAnchor)
       (fun _ _ ancOk finRead finAnchor quorum =>
-        (Execution.target_eq_or_unseen_signer slots pins caller callBound ⟨head, headOk, rfl⟩
+        (Execution.target_eq_or_unseen_signer slots pins callBound ⟨head, headOk, rfl⟩
           stateOk totalOk epochOk targetOk ancOk finRead finAnchor afterAnchor rfl members quorum
           receiver (Nat.zero_le _) byTime ready currentOk sameEpoch).resolve_right
           (e.not_honestCollision_of_agree agree)) with

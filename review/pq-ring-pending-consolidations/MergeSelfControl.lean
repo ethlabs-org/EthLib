@@ -4,29 +4,35 @@ import EthLib.Consensus.Transition.UpgradeMerge
 /-!
 # The PQ merge can retarget a pending consolidation onto its own source
 
-Arbitrary-state control for `PendingApart` across `mergeConsolidationRegistrations`
-(fork.md :145–206 at fa80959a1), the first step of `upgradeToPq`.
+Arbitrary-state control for `PendingApart` across `mergeConsolidationRegistrations`.
+
+That merge is fork.md :145–206 at fa80959a1, the first step of `upgradeToPq`.
 
 The state `heze` is a constructed minimal Heze state at slot 80, not a run from genesis.
 
 Its two validators have compounding credentials that name one address:
 
-- validator 0, `pendingSource`, is the source of the pending consolidation `(0, 1)`, so it has an
-  exit (epoch 20), and it holds a key registration;
-- validator 1, `pendingTarget`, is the target of that consolidation, and its registration is a
-  consolidation entry that names the key of validator 0.
+- validator 0, `pendingSource`, is the source of the pending consolidation `(0, 1)`.
+  So it has an exit (epoch 20).
+  It also holds a key registration.
+- validator 1, `pendingTarget`, is the target of that consolidation.
+  Its registration is a consolidation entry that names the key of validator 0.
 
-The merge consolidates 1 into 0, so `target_of[1] = 0`, and it moves the pending consolidation
-`(0, 1)` to the target of 1: it becomes `(0, 0)`.
+The merge consolidates 1 into 0, so `target_of[1] = 0`.
+
+It moves the pending consolidation `(0, 1)` to the target of 1: it becomes `(0, 0)`.
 
 - `merge_self`: the merged queue is exactly `[(0, 0)]`, so `PendingApart` fails after the merge.
-- `not_eligible`: `heze` breaks `RegisteredValidatorsEligible`, since validator 0 is registered
-  with an exit.
+- `not_eligible`: `heze` breaks `RegisteredValidatorsEligible`.
+  The reason is that validator 0 is registered with an exit.
 
-So the (x, x) entry needs a registered validator with an exit. On a reached run,
-`RegisteredValidatorsEligible` holds and every pending source has an exit, so no pending source is
-a merge target and the retarget cannot produce (x, x). That reached-run side is a proof
-obligation of the port, not part of this control.
+So the (x, x) entry needs a registered validator with an exit.
+
+On a reached run, `RegisteredValidatorsEligible` holds and every pending source has an exit.
+
+So on a reached run no pending source is a merge target, and the retarget cannot produce (x, x).
+
+That reached-run side is a proof obligation of the port, not part of this control.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/

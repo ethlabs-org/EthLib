@@ -14,19 +14,22 @@ The Heze state `pre` is at slot 80, epoch 10, with epoch 10 finalized, on the mi
 
 It is not a run from genesis.
 
-Both validators are registered, active and compounding, and with two places both get a record.
+Both validators are registered, active and compounding.
 
 - 0 stores 8192 ETH, with effective balance 2048 ETH and balance 2100 ETH.
 - 1 stores 100 ETH, with effective balance 1800 ETH and balance 1801 ETH.
 
-`post` is a PQ state with the registry, records, balances and slot of the upgrade.
+From PQ a stored cap below 2048 ETH reads as 2048 ETH, so validator 1's cap stays 2048 ETH.
+
+`post` is a PQ state with the registry, balances and slot of the upgrade, and empty attesting sets.
 
 These are the only fields that `Hysteresis` and `UpdateHysteresisAt` read.
 
 - `pre_bands`: the bands of `Hysteresis` hold at Heze: 0 is at its cap, and 1 is within the band.
-- `caps_at_pq`: from PQ the cap of 0 is 8192 ETH and that of 1 is 100 ETH.
+- `upgrade_keeps`: a registered validator keeps its epochs and takes the keys of its PQ data.
+- `caps_at_pq`: from PQ the cap of 0 is 8192 ETH and that of 1 is 2048 ETH.
 - `raised_band_fails` and `raised_hysteresis_fails`: at 0 the band after the upgrade fails.
-- `fallen_band_holds`: at 1 it holds, since 1800 ETH is not below its new cap.
+- `fallen_band_holds`: at 1 it holds, since its balance is within the band.
 -/
 
 namespace EthLib.Consensus.CapCrossingControl
@@ -59,20 +62,29 @@ def storing (low high : UInt8) : Bytes32 :=
 /-- A compounding validator storing 8192 ETH, at effective balance 2048 ETH. -/
 def raised : Validator :=
   ⟨⟨Vector.replicate 48 1⟩, storing 0 32, 2048000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Vector.replicate 36 0, Vector.replicate 36 0⟩
 
 /-- A compounding validator storing 100 ETH, at effective balance 1800 ETH. -/
 def fallen : Validator :=
   ⟨⟨Vector.replicate 48 2⟩, storing 100 0, 1800000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Vector.replicate 36 0, Vector.replicate 36 0⟩
 
 /-- A sync committee with one repeated key. -/
 def committee : SyncCommittee Preset.minimal :=
   ⟨Vector.replicate _ ⟨Vector.replicate 48 3⟩, ⟨Vector.replicate 48 3⟩⟩
 
-/-- A registration with empty PQ data. -/
-def register (index : ValidatorIndex) : ValidatorPQRegistration :=
-  ⟨index, Vector.replicate 64 0⟩
+/-- PQ data of 72 equal bytes. -/
+def pqData (byte : UInt8) : Vector UInt8 72 := Vector.replicate 72 byte
+
+/-- A registration at slot 0 with the PQ data of one byte. -/
+def register (index : ValidatorIndex) (byte : UInt8) : ValidatorPQRegistration :=
+  ⟨index, pqData byte, 0⟩
+
+/-- Validator 0 after the upgrade, with the keys of its PQ data. -/
+def raisedPq : Validator := upgradePqKeys (some (pqData 0)) raised
+
+/-- Validator 1 after the upgrade, with the keys of its PQ data. -/
+def fallenPq : Validator := upgradePqKeys (some (pqData 1)) fallen
 
 /-- The Heze state before the upgrade, with `balance` at position `changed`. -/
 def preWith (changed : Nat) (balance : Gwei) : BeaconState Preset.minimal .hegota where
@@ -128,32 +140,29 @@ def preWith (changed : Nat) (balance : Gwei) : BeaconState Preset.minimal .hegot
   latestExecutionPayloadBid := fun _ => hezeBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], by decide⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[register 0, register 1]⟩
+  validatorPqRegistrations := fun _ => ⟨#[register 0 0, register 1 1]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
-  attesterRecords := fun h => absurd h (by decide)
+  builderPreregistrations := fun h => absurd h (by decide)
+  attestingSets := fun h => absurd h (by decide)
+  coreEntryBalance := fun h => absurd h (by decide)
 
 /-- The Heze state before the upgrade. -/
 def pre : BeaconState Preset.minimal .hegota := preWith 0 2100000000000
 
-/-- The upgrade keeps both validators as they are. -/
-theorem computeValidators_pre : computeValidators (2 ^ 14) pre = .ok #[raised, fallen] := by
+/-- A registered validator keeps its epochs at the upgrade and takes the keys of its PQ data.
+
+`computeValidators` looks the data up in a tree map, which the kernel does not reduce.
+
+So the check takes the lookup's result, the data that `register` writes. -/
+theorem upgrade_keeps :
+    (upgradePqKeys (some (pqData 0)) <$> upgradePqValidator 10 (2 ^ 14) true raised) =
+        .ok raisedPq ∧
+      (upgradePqKeys (some (pqData 1)) <$> upgradePqValidator 10 (2 ^ 14) true fallen) =
+        .ok fallenPq := by
   decide +kernel
 
-#print axioms computeValidators_pre
-
-/-- The records of the upgrade: both validators. -/
-def records : Array AttesterRecord :=
-  #[⟨0, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩, ⟨1, GENESIS_EPOCH, FAR_FUTURE_EPOCH⟩]
-
-/-- With two places, both validators get a record. -/
-theorem computeAttesterRecords_pre : computeAttesterRecords 2 pre = .ok records := by
-  -- The kernel does not reduce `mergeSort`; the candidates are already in order.
-  simp only [computeAttesterRecords, pqSignerIndices]
-  rw [List.mergeSort_of_pairwise]
-  all_goals decide +kernel
-
-#print axioms computeAttesterRecords_pre
+#print axioms upgrade_keeps
 
 /-- The bands of `Hysteresis` hold on `pre` at every position. -/
 theorem pre_bands : Hysteresis pre := by
@@ -167,9 +176,8 @@ theorem pre_bands : Hysteresis pre := by
 
 #print axioms pre_bands
 
-/-- A closed PQ state at slot 80, epoch 10, with the registry, balances and records given. -/
-def postWith (validators : Array Validator) (balances : Array Gwei)
-    (records : Array AttesterRecord) (paid : balances.size = 2) :
+/-- A closed PQ state at slot 80, epoch 10, with the registry and balances given. -/
+def postWith (validators : Array Validator) (balances : Array Gwei) (paid : balances.size = 2) :
     BeaconState Preset.minimal .pq where
   genesisTime := 0
   genesisValidatorsRoot := Vector.replicate 32 0
@@ -221,19 +229,21 @@ def postWith (validators : Array Validator) (balances : Array Gwei)
   latestExecutionPayloadBid := fun _ => pqBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], by decide⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[register 0, register 1]⟩
+  validatorPqRegistrations := fun _ => ⟨#[register 0 0, register 1 1]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
-  attesterRecords := fun _ => ⟨records⟩
+  builderPreregistrations := fun _ => ⟨#[]⟩
+  attestingSets := fun _ => Vector.replicate _ default
+  coreEntryBalance := fun _ => 0
 
 /-- The PQ state after the upgrade. -/
 def post : BeaconState Preset.minimal .pq :=
-  postWith #[raised, fallen] pre.balances.data records rfl
+  postWith #[raisedPq, fallenPq] pre.balances.data rfl
 
-/-- From PQ the caps read the stored bytes: 8192 ETH for 0 and 100 ETH for 1. -/
+/-- From PQ the caps read the stored bytes: 8192 ETH for 0, and 2048 ETH for 1's 100 ETH. -/
 theorem caps_at_pq :
-    withdrawalMaxEffectiveBalance Preset.minimal .pq raised = 8192000000000 ∧
-      withdrawalMaxEffectiveBalance Preset.minimal .pq fallen = 100000000000 ∧
+    withdrawalMaxEffectiveBalance Preset.minimal .pq raisedPq = 8192000000000 ∧
+      withdrawalMaxEffectiveBalance Preset.minimal .pq fallenPq = 2048000000000 ∧
       withdrawalMaxEffectiveBalance Preset.minimal .hegota raised = 2048000000000 := by
   decide +kernel
 
@@ -242,7 +252,7 @@ theorem caps_at_pq :
 /-- At 0 the band at the update cap fails after the upgrade. -/
 theorem raised_band_fails : ¬ UpdateHysteresisAt post 0 := by
   intro holds
-  have := (holds raised 2100000000000 rfl rfl).1
+  have := (holds raisedPq 2100000000000 rfl rfl).1
   revert this
   decide +kernel
 
@@ -251,7 +261,7 @@ theorem raised_band_fails : ¬ UpdateHysteresisAt post 0 := by
 /-- At 0 the up arm of `Hysteresis` fails after the upgrade. -/
 theorem raised_hysteresis_fails : ¬ Hysteresis post := by
   intro holds
-  have := holds.up 0 raised 2100000000000 rfl rfl (by decide +kernel)
+  have := holds.up 0 raisedPq 2100000000000 rfl rfl (by decide +kernel)
   revert this
   decide
 

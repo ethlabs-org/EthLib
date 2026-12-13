@@ -131,10 +131,7 @@ end ExecutionPayloadEnvelope
 
 /-- An envelope with the signature of its builder.
 
-From PQ the signature is leanXMSS, as PQ `SignedExecutionPayloadEnvelope` at spec [71f90794f]
-specifies.
-
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#signedexecutionpayloadenvelope
+From PQ the signature is leanXMSS, as PQ `SignedExecutionPayloadEnvelope` at spec 71f90794f says.
 -/
 structure SignedExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
   /-- The envelope. -/

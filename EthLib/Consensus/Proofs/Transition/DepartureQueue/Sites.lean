@@ -14,7 +14,6 @@ import all EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Batteries.Data.UInt
-import EthLib.Consensus.Proofs.Models.Stake
 import EthLib.Consensus.Proofs.Transition.FfgStake
 
 /-!
@@ -2602,9 +2601,13 @@ theorem consolidationSite_epoch_total {x y : ForkedBeaconState preset}
               (Nat.lt_trans middleEarly (by decide))
             exact second.trans first
 
-/-- A request step keeps what the total active balance reads besides the registry entries: the fork
-epoch and the attesting sets, and it appends no validator. It covers every prefix of a block up to a
-consolidation site, not the steps after it. -/
+/-- A request step keeps what the total active balance reads besides the registry entries.
+
+That is the fork epoch and the attesting sets.
+
+It appends no validator.
+
+It covers every prefix of a block up to a consolidation site, not the steps after it. -/
 private abbrev SiteFrame {fork : Fork} (s u : BeaconState preset fork) : Prop :=
   SetsKept s u ∧ u.validators.data.size = s.validators.data.size
 
@@ -2633,8 +2636,9 @@ private theorem setsKept_updateRegistryEntryElectra {fork : Fork} {s t : BeaconS
   · cases ok
     exact SetsKept.refl _
 
-/-- `registry_fold_exit_sites`, with the frame of the fold's input at each site: the registry pass
-keeps the attesting sets and writes registry entries in place. -/
+/-- `registry_fold_exit_sites`, with the frame of the fold's input at each site.
+
+The registry pass keeps the attesting sets and writes registry entries in place. -/
 private theorem registry_fold_exit_sites_framed {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) {activation : Epoch}
     {indices : List Nat}
@@ -2704,14 +2708,22 @@ private theorem consolidationRequestsSites_frame {fork : Fork}
         ⟨(setsSame_processConsolidationRequest stepped).setsKept,
           (sameSizes_processConsolidationRequest stepped).1⟩ kept⟩
 
-/-- From Gloas every prefix of a block up to a consolidation site keeps the frame of the block's
-input.
+/-- Take a prefix of a block up to a consolidation site.
 
-That prefix is the parent payment, the deposit requests, the withdrawal requests and the
-consolidation requests before the site. Each keeps the attesting sets, and none appends a validator:
-a deposit request only queues a pending deposit. The builder requests and the Heze and PQ requests
-of the parent payload come after the consolidation requests (`applyParentExecutionPayload`), so no
-site reads them. -/
+From Gloas every such prefix keeps the frame of the block's input.
+
+That prefix holds the parent payment, the deposit requests and the withdrawal requests.
+
+It also holds the consolidation requests before the site, and nothing else.
+
+Each keeps the attesting sets, and none appends a validator.
+
+A deposit request only queues a pending deposit.
+
+The builder requests and the Heze and PQ requests of the parent payload come later.
+
+They come after the consolidation requests (`applyParentExecutionPayload`), so no site reads them.
+-/
 private theorem blockConsolidationSites_frame {fork : Fork}
     {engine : ExecutionEngine preset fork} {s : BeaconState preset fork}
     {block : BeaconBlock preset fork} {sites : List (ForkedBeaconState preset)}
@@ -2747,11 +2759,15 @@ private theorem blockConsolidationSites_frame {fork : Fork}
   obtain ⟨u, same, kept⟩ := consolidationRequestsSites_frame replayed site member
   exact ⟨u, same, one.trans (two.trans (three.trans kept))⟩
 
-/-- Two states of one fork with the same checked active indices, the same registry size and the
-same effective balances have the same total active balance.
+/-- Take two states of one fork with the same checked active indices.
 
-Unlike `total_active_congr_atFork` it needs no range of the attesting sets: with one registry size,
-an index out of range fails both reads alike. -/
+Suppose they have the same registry size and the same effective balances.
+
+Then they have the same total active balance.
+
+Unlike `total_active_congr_atFork` it needs no range of the attesting sets.
+
+With one registry size, an index out of range fails both reads alike. -/
 private theorem total_active_congr_sameSize {fork : Fork} {s t : BeaconState preset fork}
     (checked : getActiveValidatorIndicesChecked t (getCurrentEpoch t) =
       getActiveValidatorIndicesChecked s (getCurrentEpoch s))
@@ -2787,8 +2803,9 @@ private theorem total_active_congr_sameSize {fork : Fork} {s t : BeaconState pre
         exact effective i.toNat (inside i (List.mem_toFinset.mp member))
       simp only [getTotalBalance, outside, outsideT, sumMarked_markIndices_eq_stake, sum]
 
-/-- A prefix that keeps the attesting sets and the registry size keeps the total active balance,
-at every fork. -/
+/-- Take a prefix that keeps the attesting sets and the registry size.
+
+At every fork, it keeps the total active balance. -/
 private theorem total_of_sitePrefix {fork : Fork} {s u : BeaconState preset fork}
     (kept : SitePrefix s u) (frame : SiteFrame s u) :
     getTotalActiveBalance u = getTotalActiveBalance s := by
@@ -2807,11 +2824,17 @@ private theorem total_of_sitePrefix {fork : Fork} {s u : BeaconState preset fork
   exact total_active_congr_sameSize (by rw [epoch] at checked ⊢; exact checked) frame.2
     kept.effective
 
-/-- From Electra, at every fork, an epoch calls the exit queue only in its registry pass, each call
-at the exit churn of the epoch's input, and it keeps the consolidation queue.
+/-- From Electra, at every fork, an epoch calls the exit queue only in its registry pass.
 
-From PQ the two extra stages, the attesting set update and the preregistration expiry, write no
-queue and no exit, and the stages before the registry pass keep the attesting sets. -/
+From Electra, at every fork, each such call is at the exit churn of the epoch's input.
+
+From Electra, at every fork, the epoch keeps the consolidation queue.
+
+From PQ there are two extra stages, the attesting set update and the preregistration expiry.
+
+From PQ they write no queue and no exit.
+
+From PQ the stages before the registry pass keep the attesting sets. -/
 private theorem epoch_departures {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
     (ok : processEpoch config checks s = .ok t) :
@@ -2906,8 +2929,9 @@ It holds at every fork.
 
 From Gloas the churn still reads only the total active balance.
 
-From PQ the active indices read the attesting set of the epoch. Every prefix of the block up to a
-site keeps it, and from Gloas appends no validator. -/
+From PQ the active indices read the attesting set of the epoch.
+
+Every prefix of the block up to a site keeps it, and from Gloas appends no validator. -/
 theorem consolidationSite_rate_beforePq {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (site : ForkedBeaconState preset) (member : site ∈ tail.consolidationSites) :

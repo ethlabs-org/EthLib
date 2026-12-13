@@ -72,11 +72,9 @@ def topicDesc (preset : Preset) (config : Config) (fork : Fork) (topic : GossipT
 
 /-- The size limit that the networking specification sets on the message of a topic at a fork.
 
-Only data column sidecars have one, from Gloas, as spec [43baf66f3] keeps.
+Only data column sidecars have one, from Gloas, as spec 43baf66f3 keeps.
 
 The limit follows from the largest blob limit of the configuration.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/p2p-interface.md#new-compute_max_data_column_sidecar_size
 -/
 def GossipTopic.sizeLimit (preset : Preset) (config : Config) (fork : Fork) :
     GossipTopic → Option UInt64

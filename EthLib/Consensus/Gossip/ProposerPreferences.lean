@@ -54,10 +54,9 @@ def proposerPreferencesSigningRoot (config : Config) (state : BeaconState preset
 
 Before PQ a validator index outside the registry is an error.
 
-From PQ the leanXMSS signature verifies under the XMSS key of the validator, as the PQ
-`proposer_preferences` gossip check at spec [71f90794f] specifies.
+From PQ the leanXMSS signature verifies under the XMSS key of the validator.
 
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/p2p-interface.md#modified-proposer_preferences
+The PQ `proposer_preferences` gossip check at spec 71f90794f specifies it.
 -/
 def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedProposerPreferences fork) :
@@ -69,8 +68,9 @@ def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChe
       getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) signed.message.validatorIndex
     return checks.xmssVerify pubkey (pqSigningMessage root) (signed.xmssSignature pq)
   else
-    -- The signature verifies under the key of the validator, on the signing root of the
-    -- preferences.
+    -- The signature verifies under the key of the validator.
+    --
+    -- It verifies on the signing root of the preferences.
     let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
     return checks.verify validator.pubkey (packBytes root) (signed.signature (Nat.lt_of_not_le pq))

@@ -1,18 +1,17 @@
-"""Write the PQ ring known answers of tests/consensus/pq from the executable specification.
+"""Write the PQ ring known answers of tests/consensus/pq from the executable specification."""
 
-The attesting set cases pin the core entry of `update_core` at pq-fast/gloas-min-ring 41b45ffff: a
-freed core seat is charged to the entry budget, which gains the effective balance that left, and a
-leak banks at most `MAX_EFFECTIVE_BALANCE_PQ` of it.
-
-Each holds the PQ state before and after `process_attesting_set_update`, in plain SSZ, and the
-configuration values the case overrides, in `config.yaml`.
-
-The withdrawal cases pin `process_withdrawals` for an exited builder with a long queue: each holds
-the PQ state before and after one call.
-
-Each test asserts the claim of the spec test it follows, so a run that writes a case has also
-checked it.
-"""
+# The attesting set cases pin the core entry of `update_core` at pq-fast/gloas-min-ring 41b45ffff.
+# A freed core seat is charged to the entry budget, which gains the effective balance that left.
+# A leak banks at most `MAX_EFFECTIVE_BALANCE_PQ` of it.
+#
+# Each holds the PQ state before and after `process_attesting_set_update`, in plain SSZ.
+# It also holds the configuration values the case overrides, in `config.yaml`.
+#
+# The withdrawal cases pin `process_withdrawals` for an exited builder with a long queue.
+# Each holds the PQ state before and after one call.
+#
+# Each test asserts the claim of the spec test it follows.
+# So a run that writes a case has also checked it.
 
 import os
 from pathlib import Path
@@ -29,8 +28,8 @@ from eth_consensus_specs.test.helpers.epoch_processing import (
     run_process_slots_up_to_epoch_boundary,
 )
 from eth_consensus_specs.test.helpers.pq.attesting_set import (
-    get_core,
     NO_ORBIT,
+    get_core,
     remove_from_attesting_sets,
 )
 from eth_consensus_specs.test.helpers.state import next_epoch
@@ -54,8 +53,7 @@ def _write_case(name, pre, post):
 
 
 def _update(spec, state, name):
-    """Run the next epoch transition as `process_slots` does, and write the update within it as the
-    case `name`."""
+    """Run the next epoch transition as `process_slots` does, and write its update as `name`."""
     run_process_slots_up_to_epoch_boundary(spec, state)
     spec.process_slot(state)
     run_epoch_processing_to(
@@ -69,9 +67,12 @@ def _update(spec, state, name):
 
 
 def _outside_core(spec, state):
-    """Make the core of every held attesting set the first `CAP` validators, and leave the others
-    out of every held attesting set, as `outside_core` of the spec test does: the
-    test genesis puts every validator in the core, more than `CAP`."""
+    """
+    Make the core of every held attesting set the first `CAP` validators, and leave out the others.
+
+    It does what `outside_core` of the spec test does.
+    The test genesis puts every validator in the core, more than `CAP`.
+    """
     outside = list(range(CAP, len(state.validators)))
     core = [index for index in range(len(state.validators)) if index not in outside]
     for attesting_set in state.attesting_sets:
@@ -91,8 +92,11 @@ def _set_effective_balance(state, index, eth):
 
 
 def _set_max_balance(spec, state, index):
-    """Give the validator compounding credentials that cap its effective balance at
-    `MAX_EFFECTIVE_BALANCE_PQ`, and that balance, as `set_max_balance` of the spec test does."""
+    """
+    Give the validator `MAX_EFFECTIVE_BALANCE_PQ`, with compounding credentials that cap it there.
+
+    It does what `set_max_balance` of the spec test does.
+    """
     max_eth = spec.MAX_EFFECTIVE_BALANCE_PQ // ETH
     validator = state.validators[index]
     validator.withdrawal_credentials = (
@@ -137,8 +141,11 @@ def test_seat_freed_during_leak_refills_after_it(spec, state):
 @with_phases([PQ])
 @spec_configured_state_test(CONFIG)
 def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
-    """test_seat_freed_by_exit_refills_with_equal_balance: with no churn, the seat of a 32 ETH
-    leaver is filled by a candidate of 32 ETH, funded by what left."""
+    """
+    test_seat_freed_by_exit_refills_with_equal_balance, with no churn.
+
+    The seat of a 32 ETH leaver is filled by a candidate of 32 ETH, funded by what left.
+    """
     next_epoch(spec, state)
     outside = _outside_core(spec, state)
     leaver = 0
@@ -160,9 +167,12 @@ def test_seat_freed_by_exit_refills_with_equal_balance(spec, state):
 @with_phases([PQ])
 @spec_configured_state_test(CONFIG)
 def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
-    """test_larger_entrant_waits_for_excess_over_freed_seat: a candidate of
-    `MAX_EFFECTIVE_BALANCE_PQ` waits for the excess over a freed 32 ETH seat, the seat stays empty,
-    and the budget keeps what left."""
+    """
+    test_larger_entrant_waits_for_excess_over_freed_seat.
+
+    A candidate of `MAX_EFFECTIVE_BALANCE_PQ` waits for the excess over a freed 32 ETH seat.
+    The seat stays empty, and the budget keeps what left.
+    """
     next_epoch(spec, state)
     outside = _outside_core(spec, state)
     big = outside[0]
@@ -184,8 +194,8 @@ def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
 def test_leak_banks_at_most_max_effective_balance(spec, state):
     """test_leak_banks_at_most_max_effective_balance (spec 56c37e91b), as three cases.
 
-    `..._leak`: two core validators of `MAX_EFFECTIVE_BALANCE_PQ` leave during a leak, and the
-    budget banks one `MAX_EFFECTIVE_BALANCE_PQ`.
+    `..._leak`: two core validators of `MAX_EFFECTIVE_BALANCE_PQ` leave during a leak.
+    The budget banks one `MAX_EFFECTIVE_BALANCE_PQ`.
     `..._after_leak`: once finality resumes, the banked balance refills one seat.
     `..._later`: a later departure funds the other.
     """
@@ -237,11 +247,12 @@ WITHDRAWALS = OUT / "minimal/pq/operations/withdrawals"
 @with_phases([PQ])
 @spec_state_test
 def test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid(spec, state):
-    """test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid (spec
-    41b45ffff), one case per `process_withdrawals` call, named `..._step_<k>`.
+    """
+    test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid (spec 41b45ffff).
 
-    A builder withdrawable at once has more pending withdrawals than one payload carries, and is
-    paid exactly its balance.
+    It writes one case per `process_withdrawals` call, named `..._step_<k>`.
+    A builder withdrawable at once has more pending withdrawals than one payload carries.
+    It is paid exactly its balance.
     """
     builder_index = 0
     builder = state.builders[builder_index]

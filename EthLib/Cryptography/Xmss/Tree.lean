@@ -66,7 +66,7 @@ def build (publicParam : PublicParam) (prf : SeedPrf m) (layer : Layer) (level j
 /-- The path of key `e`: the sibling of every node on the way up, level 0 first. -/
 def path (publicParam : PublicParam) (prf : SeedPrf m) (layer : Layer) (e : Nat) :
     m (Vector Digest LAYER_HEIGHT) :=
-  -- `pi_lambda = X_{lambda, floor(e / 2^lambda) xor 1}`, where `xor 1` flips the low bit.
+  -- At level `l` the path holds `X_{l, floor(e / 2^l) xor 1}`, where `xor 1` flips the low bit.
   --
   -- For example, at height 2 the path of leaf 2 is leaf 3, then `X_{1,0}`.
   Merkle.path (nodeHash H publicParam layer) (leaves H publicParam prf layer) LAYER_HEIGHT e

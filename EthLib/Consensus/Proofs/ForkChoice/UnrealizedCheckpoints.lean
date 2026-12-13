@@ -430,7 +430,8 @@ theorem Store.computePulledUpTip_unrealizedJustification {checks : SignatureChec
   rw [(processSlots_checkpoints_eq_of_justification window (Base.mapError_ok_iff.mp weighed)
     start advanced).1]
   split at pulled
-  · obtain ⟨_, rfl⟩ := updateCheckpointsPq_eq pulled
+  · simp only [pure, Except.pure, Except.ok.injEq] at pulled
+    subst pulled
     simp [updateCheckpoints_eq]
   · simp only [pure, Except.pure, Except.ok.injEq] at pulled
     subst pulled

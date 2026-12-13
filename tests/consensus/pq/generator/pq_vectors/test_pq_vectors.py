@@ -1,8 +1,7 @@
-"""Write the PQ known answers of tests/consensus/pq from the executable specification.
+"""Write the PQ known answers of tests/consensus/pq from the executable specification."""
 
-Each test writes its cases under the directory that `PQ_VECTORS_OUT` names, and asserts the claim
-the case pins, so a run that writes a case has also checked it.
-"""
+# Each test writes its cases under the directory that `PQ_VECTORS_OUT` names.
+# It asserts the claim the case pins, so a run that writes a case has also checked it.
 
 import os
 from pathlib import Path
@@ -45,8 +44,8 @@ def _write_verify_case(name, pubkey, message, signature, output):
 def test_xmss_verify_any_leaf(spec, state):
     """Check that `xmss_verify` accepts a valid signature at any leaf, and rejects a wrong message.
 
-    The leaf is not read: the signature at the first leaf of the test key, at leaf 32,767 and at
-    leaf 32,768 all verify.
+    The leaf is not read.
+    The signatures at the first leaf of the test key, at leaf 32,767 and at leaf 32,768 all verify.
     """
     message = spec.Bytes36(b"\x42" * 36)
     other = spec.Bytes36(b"\x43" + b"\x42" * 35)
@@ -77,8 +76,8 @@ def _write_signed_case(kind, name, state, signed, output):
 def test_execution_payload_envelope_signature(spec, state):
     """`verify_execution_payload_envelope_signature` on leanXMSS signatures.
 
-    A self-build is signed with the XMSS key of the proposer of the latest block, and an
-    external build with that of its builder.
+    A self-build is signed with the XMSS key of the proposer of the latest block.
+    An external build is signed with that of its builder.
     A signature at leaf 32,767 verifies, and one by another key fails.
     """
     proposer = state.latest_block_header.proposer_index
@@ -116,8 +115,8 @@ def test_execution_payload_envelope_signature(spec, state):
 def test_payload_attestation_message_signature(spec, state):
     """The leanXMSS signature check of a PTC message, as `on_payload_attestation_message` runs it.
 
-    It verifies over the data under `DOMAIN_PTC_ATTESTER` at the epoch of its slot, under the
-    XMSS key of the validator.
+    It verifies over the data under `DOMAIN_PTC_ATTESTER` at the epoch of its slot.
+    It uses the XMSS key of the validator.
     A signature at leaf 32,767 verifies, and one by another key fails.
     """
     index = spec.ValidatorIndex(0)
@@ -156,8 +155,8 @@ def test_payload_attestation_message_signature(spec, state):
 def test_proposer_preferences_signature(spec, state):
     """The leanXMSS signature check of the `proposer_preferences` gossip topic.
 
-    It verifies over the preferences under `DOMAIN_PROPOSER_PREFERENCES` at the fork version of the
-    proposal epoch, under the XMSS key of the validator.
+    It verifies over the preferences under `DOMAIN_PROPOSER_PREFERENCES`.
+    The domain takes the fork version of the proposal epoch, and the key is the validator's.
     A signature at leaf 32,767 verifies, and one by another key fails.
     """
     index = spec.ValidatorIndex(0)

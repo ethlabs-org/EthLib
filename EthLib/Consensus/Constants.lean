@@ -131,10 +131,10 @@ def WEIGHT_DENOMINATOR : UInt64 := 64
 def PARTICIPATION_FLAG_WEIGHTS : List UInt64 :=
   [TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT]
 
-/-- PQ gives the former sync weight to the source and target flags (`cf229747e`). -/
+/-- PQ gives the former sync weight to the source and head flags, one unit each (`2bd5af717`). -/
 def participationFlagWeight (fork : Base.Fork)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) : UInt64 :=
-  if .pq ≤ fork then ([15, 27, 14] : List UInt64)[flag] else PARTICIPATION_FLAG_WEIGHTS[flag]
+  if .pq ≤ fork then ([15, 26, 15] : List UInt64)[flag] else PARTICIPATION_FLAG_WEIGHTS[flag]
 
 /-- From Altair: the domain type of a sync committee signature. -/
 def DOMAIN_SYNC_COMMITTEE : DomainType := #v[0x07, 0x00, 0x00, 0x00]
@@ -228,7 +228,7 @@ def DOMAIN_BUILDER_DEPOSIT : DomainType := #v[0x0E, 0x00, 0x00, 0x00]
 
 /-- From PQ: the domain type of the seed that draws the orbit of an attesting set.
 
-WIP mirror of pq-fast/gloas-min-ring 0272625d3 (pq/beacon-chain.md, Domain types). -/
+WIP mirror of pq-orbit 21ca930a0 (pq/beacon-chain.md, Domains). -/
 def DOMAIN_ORBIT : DomainType := #v[0x12, 0x00, 0x00, 0x00]
 
 /-- From Gloas: the builder index of a payload that the proposer built itself, `2^64 - 1`.

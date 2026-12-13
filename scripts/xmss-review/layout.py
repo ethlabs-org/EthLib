@@ -1,5 +1,8 @@
+"""Write states with 0, 1 and 65 preregistrations, or check the states Lean wrote back."""
+
 import sys
 from pathlib import Path
+
 from eth_consensus_specs.pq import minimal as p
 
 out = Path(sys.argv[1])

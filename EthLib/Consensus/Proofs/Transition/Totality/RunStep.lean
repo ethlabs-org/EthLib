@@ -144,8 +144,11 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   pqDelayRoom : lastEpoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
   /-- The cap of a compounding validator fits in 63 bits. -/
   electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
-  /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
-  at the least balance to activate fit in 64 bits. -/
+  /-- These fit in 64 bits together:
+
+  - the exit ceiling at the last epoch;
+  - one more step;
+  - the bookings of `2^63` Gwei at the least balance to activate. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
     2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
   /-- The core and the orbit fit in an attesting set. -/
@@ -358,9 +361,10 @@ end Facts
   The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`, r1042).
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
-- The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
-  the sets, the core size and the core entry budget, and its draws give the payload committees
-  after the update (`PqRunInputs.epochInputs`). -/
+- The PQ inputs of the epoch that the run does not give.
+  The run gives the window, the fit of the sets and the core entry budget.
+  Its draws give the payload committees after the update.
+  See `PqRunInputs.epochInputs`. -/
 structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunStart)
     (budget epochs elapsed : Nat) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (scale count bound : Nat) : Prop where
@@ -381,7 +385,7 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
     OrbitHeadFit config scored pq count bound ∧ OrbitScaleFit scored pq scale ∧
       BaseRewardRoom scored
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
@@ -389,8 +393,12 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
       preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
         effectiveBalanceSum moved < 2 ^ 64
 
-/-- The PQ inputs of the epoch, from those of the run, the run conditions, the run bounds and the
-draws. -/
+/-- The PQ inputs of the epoch, from:
+
+- those of the run;
+- the run conditions;
+- the run bounds;
+- the draws. -/
 theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
     {state : BeaconState preset fork} {pq : .pq ≤ fork} {scale count bound : Nat}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
@@ -618,7 +626,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         (by have := holds.summaries capella; omega) (fun _ => conditions.slots)
         conditions.caps (loadLe.trans load.2.2)
         (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ loadLe) loadRoom.1)
-        ptcFits (draws.keys altair) (fun before => draws.sync ⟨altair, before⟩) draws.proposers
+        ptcFits (draws.keys ⟨altair, beforePq⟩) (fun before => draws.sync ⟨altair, before⟩)
+        draws.proposers
         (fun gloas => draws.ptc ⟨gloas, beforePq⟩)
     · -- Before Electra, the cap of the draw is the cap of every validator.
       have before : fork < .pectra := Nat.lt_of_not_le electra
@@ -634,7 +643,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         drawCapped summedLe tripled funded (holds.scores altair) scoreRoom invariant.ordered
         invariant.settled (ceiling := start.ceilingAt preset budget elapsed) first holds.exits
         (by omega) slashedFits slashedProduct halfway product (fun _ => by omega)
-        (fun capella => by have := holds.summaries capella; omega) (draws.keys altair)
+        (fun capella => by have := holds.summaries capella; omega) (draws.keys ⟨altair, early⟩)
         (fun _ => sizeLe.trans load.2.2)
         (fun _ => Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ sizeLe) loadRoom.1)
         (draws.sync ⟨altair, Nat.lt_trans before (by decide)⟩)
@@ -661,8 +670,9 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
       start.ceilingAt preset budget elapsed)
     -- Only the supply step before PQ reads the signers.
     (signers : fork < .pq → SignersWithinActive state)
-    -- From PQ, the epoch raises the supply by at most the issuance plus `extra`
-    -- (`RunBounded.of_processEpoch`).
+    -- From PQ, the epoch raises the supply by at most the issuance plus `extra`.
+    --
+    -- See `RunBounded.of_processEpoch`.
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra)
@@ -892,23 +902,30 @@ On the merged state each nonzero pending payment names a builder.
 
 The payment quorum is computed.
 
-The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry. -/
-def PqUpgradeObligations (pre : BeaconState preset .hegota) : Prop :=
-  (∀ m, mergeConsolidationRegistrations pre = .ok m →
+The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
+
+The payload timeliness committees of those epochs are drawable after the proposers (196f71028).
+
+The merge reads the state without its unfinalized registrations. -/
+def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
     (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-    ∀ delay out, computeValidators delay m = .ok out →
+    (∀ delay out, computeValidators delay m = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64))
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+    ∀ post, upgradeToPqMergedLookahead config m = .ok post →
+      ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+        PtcDrawable post (getCurrentEpoch pre + offset.toUInt64)
 
-/-- `PqUpgradeTotal` is a sufficient discharge: its last part is the obligation. -/
+/-- `PqUpgradeTotal` is a sufficient discharge: its next to last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
-    (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre :=
-  total.2.2.2.2.2.2.2.2.2.2
+    (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
+  total.2.2.2.2.2.2.2.2.2.2.1
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
 theorem storedPq_mainnet :
@@ -922,10 +939,21 @@ theorem storedPq_minimal :
 
 /-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
 
-The run gives the rest: the positive slots and increment, the matched balances, the registry size,
-the balance sum below `2^63`, the room of the epochs, the payload committee bound and the ring
-window. Each registration names a validator of the registry. The stored cap and `AttestingSetFits`
-are facts of the preset, proved for mainnet and minimal. -/
+The run gives the rest:
+
+- the positive slots and increment;
+- the matched balances;
+- the registry size;
+- the balance sum below `2^63`;
+- the room of the epochs;
+- the payload committee bound;
+- the ring window.
+
+Each registration names a validator of the registry.
+
+The stored cap is a fact of the preset, and `AttestingSetFits` one of the preset and configuration.
+
+Both are proved for mainnet and minimal. -/
 theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
@@ -933,7 +961,9 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (registered : RegisteredValidatorsEligible pre (by decide))
     (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
-    (obligations : PqUpgradeObligations pre) :
+    (obligations : PqUpgradeObligations config pre)
+    -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
+    (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
   have sizeLe := holds.size_le
   have load := conditions.load
@@ -959,7 +989,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
       obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
-    (by rw [conditions.ring.2]; decide) obligations
+    (by rw [conditions.ring.2]; decide) obligations finalized
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=
@@ -982,7 +1012,16 @@ def RunStart.mainnet (startEpoch : Nat) : RunStart :=
     -- The carried exit and consolidation churns and the slashed balances are each bounded.
     --
     -- Each is at most 36 million ETH.
-    exitChurn := 36 * 10 ^ 15, consolidationChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15 }
+    exitChurn := 36 * 10 ^ 15, consolidationChurn := 36 * 10 ^ 15, slashed := 36 * 10 ^ 15,
+    -- Four lists each start with at most `2^40` entries, far above any run from genesis.
+    --
+    -- They are the builder pending withdrawals, the builders and the two lists of preregistrations.
+    --
+    -- Any `UInt64` start keeps every count of the state below `2^256`.
+    --
+    -- So the value need not be tight.
+    builderWithdrawals := 2 ^ 40, builders := 2 ^ 40, validatorPreregistrations := 2 ^ 40,
+    builderPreregistrations := 2 ^ 40 }
 
 /-- On mainnet, a run from the mainnet start carries at most `2^57` Gwei of consolidation churn. -/
 theorem RunBounded.consolidationChurn_le_mainnet {startEpoch elapsed : Nat}

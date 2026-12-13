@@ -185,7 +185,7 @@ A product or a sum of 2^64 or more is an error, as in 64-bit arithmetic.
 def computeSubnetForAttestation (preset : Preset) (config : Config)
     (committeesPerSlot : UInt64) (slot : Slot) (committeeIndex : CommitteeIndex) :
     Except (SubnetError ShuffleError) SubnetID := do
-  -- Ring PQ `compute_subnet_for_attestation` at `bc90a2e25` has one subnet.
+  -- At ring PQ `bc90a2e25` attestations have one subnet.
   let count := if .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot) then 1
     else config.ATTESTATION_SUBNET_COUNT
   -- A zero count of attestation subnets is an error.
@@ -230,7 +230,7 @@ The swap-or-not shuffle of the preset permutes the prefix of the node ID.
 def computeSubscribedSubnets (preset : Preset) (config : Config)
     (nodeId : Networking.Gossip.NodeID) (epoch : Epoch) :
     Except (SubnetError ShuffleError) (List SubnetID) :=
-  -- Ring PQ `compute_subscribed_subnet` at `bc90a2e25` maps each subscription index to zero.
+  -- At ring PQ `bc90a2e25` each subscription index maps to subnet zero.
   --
   -- PQ spec `2536cc1d6` subscribes to `SUBNETS_PER_NODE_PQ` subnets, one index each.
   let params := config.toSubnetParameters

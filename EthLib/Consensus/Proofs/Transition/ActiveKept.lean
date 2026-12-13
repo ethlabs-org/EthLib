@@ -237,11 +237,15 @@ private theorem stepKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSP
   StepKeeps.of_step (by rw [addValidatorToRegistry_validators_eq_push computed]; simp)
     (activeStep_addValidatorToRegistry computed)
 
-/-! ## PQ seat writes
+/-! ## PQ activation epochs and exits at once
 
-From PQ a validator gets an activation epoch only from the far future, at an epoch after the fixed
-epoch, when it takes a seat. A validator that never took one may exit at once. Neither changes
-activity up to the fixed epoch. -/
+From PQ the registry pass assigns an activation epoch, and only to a validator without one.
+
+From PQ that activation epoch is after the fixed epoch.
+
+A new validator that was never activated may exit at once.
+
+Neither changes activity up to the fixed epoch. -/
 
 /-- A validator with no activation epoch is active in no epoch. -/
 private theorem isActiveValidator_of_far {v : Validator}
@@ -414,8 +418,9 @@ private theorem blockKeeps_applyPendingDeposit {deposit : PendingDeposit}
   · exact BlockKeeps.refl _
   · exact blockKeeps_increaseBalance raised
   · exact blockKeeps_addValidatorToRegistry addedOk
-  -- An exit at once starts no exit of a validator of the state before the deposit: the validator
-  -- it writes is the new one.
+  -- An exit at once starts no exit of a validator of the state before the deposit.
+  --
+  -- The validator it writes is the new one.
   · obtain ⟨pushed, -⟩ := exitAtOnce_spec addedOk position read written
     exact ⟨(stepKeeps_addValidatorToRegistry addedOk).trans
       (stepKeeps_exitAtOnce addedOk position read written), fun _ => ExitsStart.append pushed⟩
@@ -939,8 +944,9 @@ private theorem blockKeeps_updateRegistryEntryElectra {activationEpoch : Epoch} 
 
 /-- Registry updates keep the slot, activity through the fixed epoch, and exit starts.
 
-From Electra, PQ included, an activation lands after the fixed epoch, and an ejection starts the
-exit of an active validator. -/
+From Electra, PQ included, an activation lands after the fixed epoch.
+
+From Electra, PQ included, an ejection starts the exit of an active validator. -/
 private theorem blockKeeps_processRegistryUpdates
     (computed : processRegistryUpdates config state = .ok after) : BlockKeeps state after := by
   have grows := (frame_processRegistryUpdates computed).registryGrows
@@ -976,8 +982,9 @@ theorem stepKeeps_processRegistryUpdates_of_pq (_pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after) : StepKeeps state after :=
   (blockKeeps_processRegistryUpdates computed).1
 
-/-- From PQ, the attesting set update keeps the slot and activity: it writes only the core entry
-balance and the attesting sets. -/
+/-- From PQ, the attesting set update keeps the slot and activity.
+
+It writes only the core entry balance and the attesting sets. -/
 theorem stepKeeps_processAttestingSetUpdate {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) : StepKeeps state after := by
   rw [processAttestingSetUpdate_eq] at computed
@@ -1043,8 +1050,11 @@ private theorem blockKeeps_processEffectiveBalanceUpdates
     (activeStep_processEffectiveBalanceUpdates computed),
     fun _ => ExitsStart.of_same (exitsSame_processEffectiveBalanceUpdates computed)⟩
 
-/-- A pass over pending consolidations keeps the slot, activity and exit starts: it changes at
-most effective balances. -/
+/-- A pass over pending consolidations keeps the slot, activity and exit starts.
+
+It moves ordinary balances and consumes queue entries.
+
+It keeps each validator record, effective balance included. -/
 private theorem blockKeeps_processPendingConsolidations {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
     BlockKeeps state after := by
@@ -1057,8 +1067,9 @@ private theorem blockKeeps_processPendingConsolidations {electra : .pectra ≤ f
   simp only at exit
   exact exit.trans far
 
-/-- From Altair, each stage of an epoch keeps the slot, activity through the fixed epoch, and
-exit starts, at every fork. -/
+/-- From Altair, at every fork, each stage of an epoch keeps the slot and exit starts.
+
+From Altair, at every fork, it also keeps activity through the fixed epoch. -/
 private theorem blockKeeps_stage (altair : .altair ≤ fork) {k : EpochStage}
     {a b : BeaconState preset fork} (ok : EpochStage.action config checks k a = .ok b) :
     BlockKeeps a b := by
@@ -1131,8 +1142,9 @@ private theorem blockKeeps_stage (altair : .altair ≤ fork) {k : EpochStage}
       exact BlockKeeps.of_validators
     · exact edge ▸ BlockKeeps.refl _
 
-/-- From Altair, any trace of epoch stages keeps the slot, activity through the fixed epoch, and
-exit starts. -/
+/-- From Altair, any trace of epoch stages keeps the slot and exit starts.
+
+From Altair it also keeps activity through the fixed epoch. -/
 private theorem blockKeeps_epochTrace (altair : .altair ≤ fork) {stages : List EpochStage}
     (trace : EpochTrace (EpochStage.action config checks) stages state after) :
     BlockKeeps state after :=
@@ -1149,30 +1161,32 @@ theorem stepKeeps_epochTrace (altair : .altair ≤ fork) {stages : List EpochSta
 
 /-- From Altair, any trace of epoch stages keeps activity up to the fixed epoch of its first state.
 
-A prefix of the epoch up to the attesting set update is such a trace, and so is the rest of the
-epoch after it. -/
+A prefix of the epoch up to the attesting set update is such a trace.
+
+So is the rest of the epoch after it. -/
 theorem activeKept_epochTrace (altair : .altair ≤ fork) {stages : List EpochStage}
     (trace : EpochTrace (EpochStage.action config checks) stages state after) :
     ActiveKept (activityFixedEpoch state) state after :=
   (blockKeeps_epochTrace altair trace).1.2.2
 
-/-- The epoch step from Altair keeps activity through the fixed epoch and exit starts, at every
-fork. -/
+/-- At every fork, the epoch step from Altair keeps activity through the fixed epoch.
+
+At every fork, the epoch step from Altair also keeps exit starts. -/
 private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
     (computed : processEpochAltair config checks state altair = .ok after) :
     BlockKeeps state after := by
   rw [processEpochAltair_eq_run] at computed
   exact blockKeeps_epochTrace altair (EpochTrace.run_ok_iff.mp computed)
 
-/-- The epoch step from Altair keeps the slot and activity through the fixed epoch, at every
-fork. -/
+/-- At every fork, the epoch step from Altair keeps the slot and activity through the fixed epoch.
+-/
 private theorem stepKeeps_processEpochAltair {altair : .altair ≤ fork}
     (computed : processEpochAltair config checks state altair = .ok after) :
     StepKeeps state after :=
   (blockKeeps_processEpochAltair computed).1
 
-/-- The epoch step keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`, at every
-fork. -/
+/-- At every fork, the epoch step keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+-/
 theorem activeKept_processEpoch (computed : processEpoch config checks state = .ok after) :
     ActiveKept (activityFixedEpoch state) state after := by
   by_cases altair : Fork.altair ≤ fork
@@ -1258,8 +1272,11 @@ theorem activeKept_processBlock {block : BeaconBlock preset fork}
     ActiveKept (activityFixedEpoch state) state after :=
   (stepKeeps_processBlock computed).2.2
 
-/-- Two states of one fork with the same activity up to an epoch, and the same activation and
-eligibility epochs at each validator of the first, agree on the active indices up to it. -/
+/-- Take two states of one fork with the same activity up to an epoch.
+
+Suppose they have the same activation and eligibility epochs at each validator of the first.
+
+Then they agree on the active indices up to it. -/
 theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state after)
     (marks : MarksKept state after) : ForkActiveKept bound state after := by
   intro epoch le position
@@ -1283,11 +1300,13 @@ theorem forkActiveKept_of_marks {bound : Epoch} (active : ActiveKept bound state
     simpa [isActiveValidatorAtFork_eq] using same
 
 
-/-- At every fork, a block keeps membership in the active indices, in each epoch up to the current
-epoch plus `MAX_SEED_LOOKAHEAD`.
+/-- Take an epoch up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-A block keeps the activation and eligibility epochs of each validator it had, and its ordinary
-activity. -/
+At every fork, a block keeps membership in the active indices in that epoch.
+
+A block keeps the activation and eligibility epochs of each validator it had.
+
+It also keeps the state's ordinary activity. -/
 theorem forkActiveKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ForkActiveKept (activityFixedEpoch state) state after :=
@@ -1320,8 +1339,11 @@ private theorem BeforeVotes.trans {first second third : BeaconState preset fork}
     fun other apart => (two.mixes other (epoch ▸ apart)).trans (one.mixes other apart),
     one.marks.trans two.marks⟩
 
-/-- A block frame that never shrinks the registry, and keeps the mixes and the activation and
-eligibility epochs, is a step before votes. -/
+/-- Take a block frame that never shrinks the registry.
+
+Suppose it keeps the mixes and the activation and eligibility epochs.
+
+Then it is a step before votes. -/
 private theorem BeforeVotes.of_mixes (frame : BlockFrame state after)
     (step : StepKeeps state after) (mixes : after.randaoMixes = state.randaoMixes)
     (marks : MarksKept state after) : BeforeVotes state after :=
@@ -1370,8 +1392,9 @@ private theorem beforeVotes_processEth1Data {before : fork < .hegota}
 
 /-- Where a list of attestations starts, each has the attesters of an earlier state.
 
-The start must have the slot of the earlier state, and keep its active indices up to its current
-epoch.
+The start must have the slot of the earlier state.
+
+It must also keep its active indices up to its current epoch.
 
 Of the RANDAO mixes, the start may differ from it at most at the one of its current epoch.
 
@@ -1518,8 +1541,9 @@ theorem activeKept_advanceSlot (computed : advanceSlot config checks state = .ok
     ActiveKept (activityFixedEpoch state) state after :=
   (advanceSlot_kept computed).2
 
-/-- An upgrade that ends before PQ keeps activity in each epoch up to the current epoch plus
-`MAX_SEED_LOOKAHEAD`.
+/-- Take an epoch up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+
+An upgrade that ends before PQ keeps activity in that epoch.
 
 The upgrade to PQ assigns the epochs of each validator as `upgradeNext_validators_of_pq` states.
 -/
@@ -1602,16 +1626,22 @@ theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
 
 /-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
 
-At each index, `upgradePqValidator` moves the activation of a registered validator with finalized
-eligibility to the upgrade epoch at the latest, and keeps any other registered validator.
+The validators after it are `computeValidators` of the merged Heze state.
 
-It keeps an active unregistered validator with execution credentials that is not exiting, and gives
-any other unregistered validator an exit by the upgrade epoch. -/
+`upgradePqValidator` leaves a registered validator's epochs unchanged.
+
+That includes an assigned exit later than the fork.
+
+It caps the exit of every unregistered validator at the upgrade epoch.
+
+It does so whatever the validator's credentials or activity.
+
+It moves no activation to the fork. -/
 theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
     ∃ (state merged : BeaconState preset .hegota), pre = ⟨.hegota, state⟩ ∧
-      mergeConsolidationRegistrations state = .ok merged ∧
+      mergeConsolidationRegistrations (removeUnfinalizedRegistrations state) = .ok merged ∧
       computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
         .ok post.val.state.validators.data := by
   obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq
@@ -1689,8 +1719,9 @@ private theorem chainSteps_kept {first last : ForkedBeaconState preset}
       (active (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest) beforePq)).trans
         ((more.2 beforePq).mono (activityFixedEpoch_mono later))⟩
 
-/-- One step of a chain that ends before PQ keeps activity up to the current epoch plus
-`MAX_SEED_LOOKAHEAD`.
+/-- Take an epoch up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+
+One step of a chain that ends before PQ keeps activity in that epoch.
 
 At PQ the upgrade assigns new epochs, as `upgradeNext_validators_of_pq` states. -/
 theorem ChainStep.activeKept_of_beforePq {forked after : ForkedBeaconState preset}
@@ -1698,8 +1729,7 @@ theorem ChainStep.activeKept_of_beforePq {forked after : ForkedBeaconState prese
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state :=
   (chainStep_kept step).2.1 beforePq
 
-/-- A run of steps of a chain that ends before PQ keeps activity up to the fixed epoch of its
-start.
+/-- A run of steps of a chain that ends before PQ keeps activity up to the fixed epoch of its start.
 
 That is the current epoch of its start plus `MAX_SEED_LOOKAHEAD`. -/
 theorem activeKept_of_chainSteps_of_beforePq {first last : ForkedBeaconState preset}
@@ -1721,8 +1751,7 @@ theorem processUpgrades_eq_of_pq {forked after : ForkedBeaconState preset}
   rw [start] at pq
   exact absurd pq (by dsimp only; decide)
 
-/-- From PQ, one step of a chain keeps activity up to the current epoch plus
-`MAX_SEED_LOOKAHEAD`.
+/-- From PQ, one step of a chain keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
 No upgrade is due, a slot keeps activity, and so does a block. -/
 theorem ChainStep.activeKept_of_pq {forked after : ForkedBeaconState preset}
@@ -1855,8 +1884,9 @@ theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
 
 /-! ## Exits through a block at every fork -/
 
-/-- A step of a block keeps the slot and the activation epochs, and assigns exits as `ExitsOr`
-states. -/
+/-- A step of a block keeps the slot and the activation epochs.
+
+It assigns exits as `ExitsOr` states. -/
 private structure BlockExits (state after : BeaconState preset fork) : Prop where
   slot : after.slot = state.slot
   marks : MarksKept state after
@@ -1888,8 +1918,9 @@ private theorem BlockExits.foldlM {α ε : Type} {step : BeaconState preset fork
   foldlM_ok_invariant (BlockExits state) (fun _ _ _ before ok => before.trans (keeps _ _ _ ok))
     (BlockExits.refl state) computed
 
-/-- From Electra, a step that keeps activity and starts exits only of activated validators assigns
-exits as `ExitsOr` states. -/
+/-- Take a step that keeps activity and starts exits only of activated validators.
+
+From Electra it assigns exits as `ExitsOr` states. -/
 private theorem BlockExits.of_blockKeeps (electra : .pectra ≤ fork) (keeps : BlockKeeps state after)
     (marks : MarksKept state after) : BlockExits state after :=
   ⟨keeps.1.2.1, marks, fun i v w found read far assigned =>
@@ -2056,12 +2087,17 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
     · exact .inr (.inr ⟨pq, far⟩)
 
 
-/-- From Electra, a chain step assigns an exit only to a validator activated by its start epoch,
-or, once the step reaches PQ, outside the exit queue.
+/-- From Electra, a chain step assigns an exit only in one of two ways.
 
-Outside the queue, the upgrade to PQ lowers the exit to the PQ fork epoch, so the validator after
-the step is a `PqUnqueuedExit`. Or an epoch exits an unseated entrant, and the validator before the
-step was never activated. -/
+It assigns it to a validator activated by its start epoch.
+
+Or the step reaches PQ, and one of two cases holds.
+
+In the first, the validator after the step is a `PqUnqueuedExit`.
+
+The upgrade to PQ gives one when it lowers an exit to the PQ fork epoch.
+
+In the second, the validator had no assigned activation before the step. -/
 theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (step : ChainStep config checks forked after)
     {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)

@@ -673,8 +673,9 @@ theorem dutiesResponse_nil {config : Config} {state : BeaconState preset fork}
         rfl⟩
     · exact ⟨_, dutiesResponse_ptc_of_lt_gloas (Nat.lt_of_not_le gloas), rfl⟩
 
-/-- A committee assignment that finds a committee has read the checked committee count of its
-epoch, which is then the pure count. -/
+/-- Take a committee assignment that finds a committee.
+
+It has read the checked committee count of its epoch, which is then the pure count. -/
 private theorem getCommitteeCountPerSlotChecked_of_assigned {state : BeaconState preset fork}
     {epoch : Epoch} {index : ValidatorIndex} {committee : Array ValidatorIndex}
     {committeeIndex : CommitteeIndex} {slot : Slot}
@@ -787,8 +788,13 @@ It needs a fork from Altair, and an epoch in the current or the next period of t
 
 It needs each earlier index to name a validator.
 
-It needs a fork before PQ: from PQ the state holds no sync committee, so the answer is the error
-of an epoch outside the periods of the state (`dutiesResponse_sync_of_pq`). -/
+It needs a fork before PQ.
+
+From PQ the state holds no sync committee.
+
+So from PQ the answer is the error of an epoch outside the periods of the state.
+
+`dutiesResponse_sync_of_pq` gives that answer. -/
 theorem dutiesResponse_sync_unknown {config : Config} {state : BeaconState preset fork}
     {epoch : Epoch} {before after : List ValidatorIndex} {index : ValidatorIndex}
     {genesisRoot : Root} (altair : .altair ≤ fork) (early : fork < .pq)
@@ -831,8 +837,11 @@ theorem dutiesResponse_sync_outside {config : Config} {state : BeaconState prese
   simp [dutiesResponse, altair, syncDuties, syncCommitteeOf, syncCommitteeOfPeriod, other, notNext,
     bind, Except.bind]
 
-/-- From PQ the state holds no sync committee, so a sync request with at least one index gets the
-error of an epoch outside the sync committee periods of the state, code 400. -/
+/-- From PQ the state holds no sync committee.
+
+So from PQ a sync request with at least one index gets an error, code 400.
+
+It is the error of an epoch outside the sync committee periods of the state. -/
 theorem dutiesResponse_sync_of_pq {config : Config} {state : BeaconState preset fork}
     {epoch : Epoch} {index : ValidatorIndex} {rest : List ValidatorIndex} {genesisRoot : Root}
     (pq : .pq ≤ fork) :

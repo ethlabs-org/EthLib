@@ -292,8 +292,10 @@ theorem getSeed_eq_of_eq {fork' : Base.Fork}
 
 The two forks must be on the same side of PQ.
 
-From PQ the active validators are the attesting sets, so the fork epoch and the attesting sets must
-agree too.
+From PQ the active validators are the attesting sets.
+
+So from PQ the fork epoch and the attesting sets must agree too.
+
 Before PQ that premise is empty, and a fork below PQ discharges it by default. -/
 theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
@@ -317,8 +319,9 @@ theorem getActiveValidatorIndices_eq_of_eq {fork' : Base.Fork}
 
 /-! ## The draw of a sync committee ends -/
 
-/-- A balance-weighted selection that succeeds has a candidate, and has read the validator of
-every candidate. -/
+/-- A balance-weighted selection that succeeds has a candidate.
+
+It has read the validator of every candidate. -/
 theorem reads_of_computeBalanceWeightedSelection {state : BeaconState preset fork}
     {indices : Array ValidatorIndex} {seed : Bytes32} {size : UInt64} {shuffleIndices : Bool}
     {result : Vector ValidatorIndex size.toNat}

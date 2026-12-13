@@ -1,13 +1,12 @@
-"""Rebuild the dispatch PQ attestation fixture (spec 01c5c894) and signed/tampered variants.
+"""Rebuild the dispatch PQ attestation fixture (spec 01c5c894) and its signed and changed forms."""
 
-Writes into the directory given as argv[1]:
-  epoch-pre.ssz                the 13,677-byte state of the dispatch smoke
-  attest-unsigned.ssz          get_valid_attestation(slot=22, index=0, signed=False)
-  attest-unsigned.post.ssz     pyspec post with is_valid_indexed_attestation stubbed (dispatch method)
-  attest-signed.ssz            the same attestation with real XMSS signatures
-  attest-signed.post.ssz       pyspec post with the real verifier
-  attest-tampered.ssz          the signed attestation with one signature byte flipped
-"""
+# Writes into the directory given as argv[1]:
+# - epoch-pre.ssz, the 13,677-byte state of the dispatch smoke;
+# - attest-unsigned.ssz, get_valid_attestation(slot=22, index=0, signed=False);
+# - attest-unsigned.post.ssz, the pyspec post with is_valid_indexed_attestation stubbed;
+# - attest-signed.ssz, the same attestation with real XMSS signatures;
+# - attest-signed.post.ssz, the pyspec post with the real verifier;
+# - attest-tampered.ssz, the signed attestation with one signature byte flipped.
 
 import hashlib
 import sys
@@ -52,6 +51,7 @@ print("state", len(pre), hashlib.sha256(pre).hexdigest())
 
 
 def write(name, att, stub):
+    """Write an attestation and the spec's post, or say that the spec rejects it."""
     b = att.encode_bytes()
     (out / f"{name}.ssz").write_bytes(b)
     st = p.BeaconState.decode_bytes(pre)

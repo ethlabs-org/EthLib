@@ -102,8 +102,9 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   -- In an epoch, the blocks pay at most the weight of the flags over 448 for attestations.
   --
   -- That weight is at most a bound for the active validators, plus a share for each that leaves.
-  /-- The rewards step covers the bound on the weight of the flags of active validators, and the
-  orbit bound, over 448. -/
+  /-- The rewards step covers, over 448, the bound on the weight of the flags of active validators.
+
+  From PQ it covers that bound and the orbit bound together. -/
   rewards : attestationWeightBound preset fork budget +
     (if .pq ≤ fork then step.orbit else 0) ≤ 448 * step.rewards
   /-- The departure bound covers a share for each validator at the top of the registry load.
@@ -476,11 +477,70 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     Nat.le_of_add_right_le (reached_le_ceilingAt covers.ceiling effectiveLe sizeLoad costLe
       (fromLe.trans joinsCost) (partialLe.trans withdrawalsCost) _)
   have kept := processBlock_blockKept computed
+  -- From Gloas a block adds at most one builder pending withdrawal and its builder deposits.
+  --
+  -- It raises the slot of the latest block header by at least one.
+  --
+  -- It changes no field of the start that the five lists read.
+  have withdrawalsField : ∀ gloas : .glamsterdam ≤ fork,
+      (after.builderPendingWithdrawals gloas).data.size ≤
+        ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).builderWithdrawals.toNat +
+          elapsed * preset.SLOTS_PER_EPOCH.toNat + (after.latestBlockHeader.slot.toNat + 1) +
+            if .pq ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0 := fun gloas => by
+    obtain ⟨rise, slotUp⟩ := processBlock_lists gloas computed
+    have := rise.withdrawals gloas
+    have := holds.builderWithdrawals gloas
+    simp only [RunStart.spend, RunStart.afterChain, RunStart.afterBlocks] at *
+    omega
+  have buildersField : ∀ gloas : .glamsterdam ≤ fork,
+      (after.builders gloas).data.size ≤
+        ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).builders.toNat +
+          ((start.afterChain step (blocks + 1) elapsed).spend (blockSpend block.body)).load +
+          preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat *
+            (after.latestBlockHeader.slot.toNat + 1) := fun gloas => by
+    obtain ⟨rise, slotUp⟩ := processBlock_lists gloas computed
+    have := rise.builders gloas
+    have old := holds.builders gloas
+    rw [Nat.mul_add, Nat.mul_one] at old ⊢
+    have more := Nat.mul_le_mul_left preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat slotUp
+    rw [Nat.mul_add, Nat.mul_one] at more
+    have loadMono : (start.afterChain step blocks elapsed).load ≤
+        ((start.afterChain step (blocks + 1) elapsed).spend (blockSpend block.body)).load := by
+      rw [loadEq]
+      exact Nat.le_add_right _ _
+    have same : ((start.afterChain step (blocks + 1) elapsed).spend
+        (blockSpend block.body)).builders = (start.afterChain step blocks elapsed).builders := rfl
+    rw [same]
+    omega
+  have partialsField : ∀ electra : .pectra ≤ fork,
+      (after.pendingPartialWithdrawals electra).data.size ≤
+        preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat := fun electra => by
+    by_cases gloas : .glamsterdam ≤ fork
+    · exact ((processBlock_lists gloas computed).1.partials electra)
+        (holds.partialWithdrawals electra)
+    · exact (after.pendingPartialWithdrawals electra).bound (Nat.lt_of_not_le gloas)
+  have validatorPreregistrationsField : ∀ pq : .pq ≤ fork,
+      (after.validatorPreregistrations pq).data.size ≤
+        max ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).validatorPreregistrations.toNat
+          preset.PREREGISTRATIONS_LIMIT.toNat := fun pq =>
+    (processBlock_lists (Nat.le_trans (by decide) pq) computed).1.validatorPreregistrations
+      pq _ (le_max_right _ _) (holds.validatorPreregistrations pq)
+  have builderPreregistrationsField : ∀ pq : .pq ≤ fork,
+      (after.builderPreregistrations pq).data.size ≤
+        max ((start.afterChain step (blocks + 1) elapsed).spend
+            (blockSpend block.body)).builderPreregistrations.toNat
+          preset.PREREGISTRATIONS_LIMIT.toNat := fun pq =>
+    (processBlock_lists (Nat.le_trans (by decide) pq) computed).1.builderPreregistrations
+      pq _ (le_max_right _ _) (holds.builderPreregistrations pq)
   refine ⟨?_, effectiveField, loadField, ?_, fun validator member set =>
     (exitsLe validator member set).trans reachedLe,
     fun electra => ((queuesLe electra).1.trans reachedLe).trans (Nat.le_succ _),
     fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    holds.coreEntry.of_processBlock computed⟩
+    holds.coreEntry.of_processBlock computed, withdrawalsField, buildersField, partialsField,
+    validatorPreregistrationsField, builderPreregistrationsField⟩
   · exact supplied effectiveAfterLe
   · -- A block keeps each inactivity score or sets it to zero.
     intro altair score member
@@ -517,12 +577,25 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     exact QueueCapped.processBlock holds.consolidationQueue withdrawable computed
   · exact slashedAfter
 
-/-- From PQ, the orbit charge of a block, at the state before it (after its slots) and at the
-state after it, is within a bound: the orbit's flag charge of each state (`orbitFlagBound`), which
-is at most the candidate count times the largest base reward (`orbitFlagBound_le_floor`).
+/-- From PQ, the orbit charge of a block is within a bound at two states.
 
-The block cap reads the state before the block, and the weight after the block reads the state
-after it. Before PQ no orbit is read. -/
+They are the state before it (after its slots) and the state after it.
+
+The charge at each state is the orbit's flag charge of that state (`orbitFlagBound`).
+
+Let `EJECTION_BALANCE` be positive.
+
+Let `c` bound each effective balance and `budget` bound the base-reward total.
+
+Then under `TotalActiveFloor` that charge is within `orbitFloorBound c budget`.
+
+See `orbitFlagBound_le_floor`.
+
+The block cap reads the state before the block.
+
+The weight after the block reads the state after it.
+
+Before PQ no orbit is read. -/
 def PqBlockCharge (config : Config) (checks : SignatureChecks) (orbit : Nat) {fork : Fork}
     (forked : ForkedBeaconState preset) (signed : SignedBeaconBlock preset fork)
     (after : BeaconState preset fork) : Prop :=
@@ -556,13 +629,19 @@ The whistleblower rewards rise by those of the block, and the slashed balances b
 
 Beyond deposits, whistleblower and sync rewards, it pays at most the rise of the weight over 448.
 
-That weight is the flags' with the orbit's, read at a base reward per increment that the block
-keeps. Before PQ the orbit's part is zero.
+That weight is the flags' with the orbit's.
+
+It is read at a base reward per increment that the block keeps.
+
+Before PQ the orbit's part is zero.
 
 The weight after the block is within its cap, so the cap stays.
 
-The cap is the rewards of one epoch plus the shares of those that leave now, times 448. From PQ
-those rewards cover the orbit's uplift, for a registry within the load at the top of the chain. -/
+The cap is the rewards of one epoch plus the shares of those that leave now, times 448.
+
+From PQ those rewards cover the orbit's uplift.
+
+That holds for a registry within the load at the top of the chain. -/
 private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
@@ -788,8 +867,11 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- At the end of each epoch before the block, the signers hold at most the active balance.
     (signers : SignersAtEnds config checks forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
-    -- Open assumption: from PQ each such epoch keeps the supply and the potential within the
-    -- issuance.
+    -- Open assumption:
+    --
+    -- from PQ each such epoch raises the supply and the potential by at most a sum.
+    --
+    -- The sum is the issuance of the budget plus the epoch orbit term `step.epochOrbit`.
     (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
     (computed :

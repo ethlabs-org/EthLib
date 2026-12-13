@@ -2792,7 +2792,7 @@ theorem voter_late (h : Setting config checks g split fin pulled anc counted V)
     have idle : ∀ e : Epoch, uF'.exitEpoch ≤ e → isActiveValidator uC e = false :=
       fun e reached => by
         have inactive := Internal.inactive_from_exit (fromFin.append tailC)
-          (toFin.registeredEligible h.genesis) foundF' assigned reached
+          (fun _ => toFin.registeredEligible h.genesis) foundF' assigned reached
         cases act : isActiveValidator uC e
         · rfl
         · exact absurd (inactive.symm.trans (isActiveAt_eq_true_iff.mpr ⟨uC, foundC, act⟩))
@@ -3136,7 +3136,7 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
         exact wide (pre.append before) toM u foundU)
     rw [ite_eq_right startSlashed] at floor1
     have floor2 := slashedTail (pre.append (pre'.snoc step)) post ok2 valN foundN slashedN
-    have capMono := Internal.cap_le_cap_of_run h.caps h.beforePq (pre'.snoc step) v.toNat
+    have capMono := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) (pre'.snoc step) v.toNat
     rw [atZ] at capMono
     rw [evEq]
     simp only [List.map_append, List.sum_append] at floor1 floor2 ⊢
@@ -3482,10 +3482,12 @@ theorem slashR_le (config : Config)
 
 /-- A key that exited by the epoch of a run's start is inactive at the end of the run.
 
-The run keeps an assigned exit epoch, and the epoch of its end is not before that of its start. -/
+The run keeps an assigned exit epoch, and the epoch of its end is not before that of its start.
+
+Only a run that reaches PQ reads the registrations of its start. -/
 theorem inactive_of_exited (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (registered : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (exited : v.exitEpoch.toNat ≤ (getCurrentEpoch x.state).toNat) :
@@ -3514,7 +3516,8 @@ theorem exited_not_proposer (h : Setting config checks g split fin pulled anc co
   intro proposer same
   obtain ⟨toFin⟩ := h.toFin
   obtain ⟨w0, foundFin, kept⟩ := Internal.exit_kept_of_le_fin h foundPulled exited
-  have inactive := Internal.inactive_of_exited h.twoSlots run (toFin.registeredEligible h.genesis)
+  have inactive := Internal.inactive_of_exited h.twoSlots run
+      (fun _ => toFin.registeredEligible h.genesis)
       foundFin (by rw [kept]; exact exited)
   have look := Run.lookaheadActive h.facts.covers h.genesis (toFin.append run)
   have active := look.proposer_active proposer

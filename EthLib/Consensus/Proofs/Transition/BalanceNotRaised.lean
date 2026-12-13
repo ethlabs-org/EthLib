@@ -316,8 +316,9 @@ private theorem kept_processAttestingSetUpdate {config : Config} {pq : .pq ≤ f
   cases computed
   exact ⟨ValidatorsKept.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- From PQ, the attesting set update keeps each validator's key, effective balance and
-credentials, the balances and the pending consolidations. -/
+/-- From PQ, the attesting set update keeps each validator's key, effective balance and credentials.
+
+From PQ it also keeps the balances and the pending consolidations. -/
 theorem processAttestingSetUpdate_kept {config : Config} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) :
     ValidatorsKept state after ∧ after.balances = state.balances ∧
@@ -325,8 +326,9 @@ theorem processAttestingSetUpdate_kept {config : Config} {pq : .pq ≤ fork}
   ⟨(kept_processAttestingSetUpdate computed).1, (kept_processAttestingSetUpdate computed).2.1,
     (kept_processAttestingSetUpdate computed).2.2.2.1⟩
 
-/-- From PQ, the attesting set update keeps the slashed balances, the flags, the scores, the
-historical roots and summaries, and the churn carried for deposits. -/
+/-- From PQ, the attesting set update keeps the slashed balances, the flags and the scores.
+
+From PQ it also keeps the historical roots and summaries, and the churn carried for deposits. -/
 theorem processAttestingSetUpdate_fields {config : Config} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) :
     after.slashings = state.slashings ∧
@@ -631,8 +633,9 @@ private theorem credited_processPendingDeposits {electra : .pectra ≤ fork}
     exact List.mem_append_left _ (run.appliedSublist.subset member)
   exact unnamed deposit (by simpa using queued)
 
-/-- At every fork from Electra, deposits keep each validator, the consolidations and the score
-at a position.
+/-- At every fork from Electra, deposits keep the consolidations.
+
+At every fork from Electra, they also keep each validator and the score at a position.
 
 Deposits to other keys than that of the validator there raise no balance at that position. -/
 private theorem credited_processPendingDepositsAtFork {electra : .pectra ≤ fork}
@@ -735,8 +738,7 @@ private theorem kept_passPendingConsolidations {nextEpoch : Epoch} {index : Nat}
       obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp loweredOk
       exact scores
 
-/-- From Electra, the consolidations keep the credentials, each untargeted validator and the
-scores.
+/-- From Electra, the consolidations keep the credentials, each untargeted validator and the scores.
 
 When they all target other positions, they raise no balance at the given position. -/
 private theorem kept_processPendingConsolidations {electra : .pectra ≤ fork}
@@ -945,8 +947,9 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
           --
           -- It also keeps its withdrawal credentials up to the same update.
           --
-          -- From PQ a consolidation raises the effective balance of its target, so the effective
-          -- balance is kept when none targets the position.
+          -- From PQ a consolidation raises the effective balance of its target.
+          --
+          -- So from PQ the effective balance is kept when none targets the position.
           settled.validators.data[index]? = some kept ∧
           ((∀ electra : .pectra ≤ fork,
               ∀ consolidation ∈ (state.pendingConsolidations electra).data,

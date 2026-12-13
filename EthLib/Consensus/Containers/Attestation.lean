@@ -46,16 +46,21 @@ def maxAttesters (preset : Preset) (fork : Fork) : Nat :=
 /-- PQ `XMSSPubkey`: a leanXMSS public key. -/
 abbrev XMSSPubkey := Vector UInt8 36
 
-/-- The SSZ limit allows one signature for each position in all committees of a slot. -/
-abbrev XMSSSignatures (preset : Preset) := SszList UInt8
-  (preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat *
-    XMSS_SIGNATURE_SIZE.toNat)
+/-- PQ `XMSSSignatures`: the XMSS signatures of the attesters of an attestation, one per element.
+
+The limit allows one signature for each position in all committees of a slot.
+
+Its bytes are the signatures concatenated.
+
+So a length that is not a whole number of signatures does not decode. -/
+abbrev XMSSSignatures (preset : Preset) := LimitedProgressiveList XMSSSignature
+  (preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
 
 /-- The signature of an attestation and of its indexed form at a fork.
 
 Before PQ it is one aggregate BLS signature.
 
-From PQ it is the XMSS signatures of the attesters, concatenated in the order of their indices. -/
+From PQ it is the list of XMSS signatures of the attesters, in the order of their indices. -/
 def AttestationSignature (preset : Preset) (fork : Fork) : Type :=
   if .pq ≤ fork then XMSSSignatures preset else BLSSignature
 
@@ -67,7 +72,7 @@ def AttestationSignature.bls {preset : Preset} {fork : Fork} (before : fork < .p
     (signature : AttestationSignature preset fork) : BLSSignature :=
   cast (ite_eq_right (Nat.not_le_of_lt before)) signature
 
-/-- From PQ: the concatenated XMSS signatures that an attestation signature is. -/
+/-- From PQ: the list of XMSS signatures that an attestation signature is. -/
 def AttestationSignature.xmss {preset : Preset} {fork : Fork} (pq : .pq ≤ fork)
     (signature : AttestationSignature preset fork) : XMSSSignatures preset :=
   cast (ite_eq_left pq) signature

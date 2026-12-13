@@ -2884,7 +2884,7 @@ private theorem bF_zero_of_active (h : Setting config checks g split fin pulled 
       intro exited
       obtain ⟨w0, foundFin, kept⟩ := Internal.exit_kept_of_le_fin h found exited
       have inactive := Internal.inactive_of_exited h.twoSlots (fromFin.append tailC)
-        (toFin.registeredEligible h.genesis) foundFin
+        (fun _ => toFin.registeredEligible h.genesis) foundFin
         (by rw [kept]; exact exited)
       simp only at inactive
       rw [inactive] at active

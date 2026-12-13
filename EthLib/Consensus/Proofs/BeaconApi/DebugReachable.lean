@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.BeaconApi.Debug
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
 import EthLib.Base.Proofs.MapM
 import EthLib.Consensus.Proofs.ForkChoice.BlockStates
+import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 import EthLib.Consensus.Proofs.ForkChoice.Ghost
 import EthLib.Consensus.Proofs.ForkChoice.OptimisticSync
 
@@ -36,7 +37,7 @@ private theorem forkChoiceResponse_exists_ok_of_nodes
     -- Each node of a held block has a weight.
     (weight : ∀ (node : ForkChoiceNode) (block : BeaconBlock preset fork),
       store.blocks[node.root]? = some block →
-        ∃ w, store.getWeight config store.justifiedTally node = .ok w)
+        ∃ w, store.getWeight config (store.justifiedTally config) node = .ok w)
     -- Each node of the tree has a validity.
     (validity : ∀ node ∈ treeNodes store, ∃ v, nodeValidity optimistic node = .ok v) :
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
@@ -72,7 +73,10 @@ theorem forkChoiceResponse_exists_ok (before : fork < .glamsterdam)
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
   refine forkChoiceResponse_exists_ok_of_nodes forward
     (fun _ _ found => Store.getWeight_exists before forward anchorSlot unknown
-      positive fits stateOk bounded found) fun node _ => ?_
+      positive fits
+      -- Before PQ the rule's lazy read of the justified state is the held one.
+      ((Store.getCheckpointState_of_lt_pq (config := config)
+        (Nat.lt_trans before (by decide))).trans stateOk) bounded found) fun node _ => ?_
   -- Before Gloas the chain ends at the block, so the validity is read.
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   simp [nodeValidity, notGloas, bind, Except.bind, pure, Except.pure]
@@ -116,6 +120,10 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- An equivocator active in a held block's state has a place in the justified state.
     (registered : ActiveEquivocatorsRegistered store state)
+    -- From PQ the anchor state is at the upgrade epoch or later.
+    --
+    -- Then the justified state reads lazily as the store holds it.
+    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
     -- The optimistic store holds the blocks of the store, as the exports build it.
     (sameBlocks : optimistic.blocks = store.blocks) :
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
@@ -126,7 +134,8 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     · exact .of_lt (Nat.lt_of_not_le pq) _ _
   refine forkChoiceResponse_exists_ok_of_nodes forward
     (fun _ _ found => Store.getWeight_exists_of_gloas gloas forward anchorSlot unknown fit fits
-      weights stateOk within held ring lookahead window anchor anchorHeld
+      weights ((forward.reachable.getCheckpointState_justified anchorUpgraded).trans stateOk)
+      within held ring lookahead window anchor anchorHeld
       (forward.reachable.forkChoiceBalances_of_checkpointState window (fun _ => anchor) stateOk)
       heads registered found) fun node mem => ?_
   obtain ⟨block, found⟩ := known_of_isTreeNode (mem_treeNodes.mp mem)

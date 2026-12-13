@@ -744,7 +744,7 @@ Full validator equality across the merge implies it.
 It fails for an activated source with a positive effective balance, which the merge sets to zero.
 -/
 def MergeKeepsAt (pre : BeaconState preset .hegota) (i : Nat) : Prop :=
-  ∀ merged, mergeConsolidationRegistrations pre = .ok merged →
+  ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged →
     ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
       ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
 

@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.HonestAggregation
 import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalReads
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
@@ -579,8 +580,12 @@ theorem Execution.honestHeadsExist_or_evidence {Δ : ℕ} (sync : e.Synchronous 
     -- The head follows from the stake ceiling and the boost's fit.
     --
     -- The stake ceiling and the fit of the proposer boost keep every weight below `2^64`.
+    --
+    -- Before PQ the rule's lazy read of the justified state is the held one.
+    have lazyRead := (Store.getCheckpointState_of_lt_pq (config := config)
+      (Nat.lt_trans preGloas (by decide))).trans stateOk
     exact Store.getHead_exists preGloas forward (UInt64.le_of_eq anchorSlot) (absent w hw k inTime)
-      parameters.slots scoreFits tree stateOk (ceiling w hw k _ state inTime stateOk)
+      parameters.slots scoreFits tree lazyRead (ceiling w hw k _ state inTime stateOk)
   · exact .inr alternative
 
 /-! ## From Gloas: active equivocators are registered or evidence holds -/
@@ -814,14 +819,25 @@ private theorem Execution.activeEquivocatorsRegistered_or_evidence {anchor : Sto
 
 /-- Honest justified states up to time `last` bound each weight of the weak-head test by `cap`.
 
-Each set of their validators that are active or known to the store to equivocate weighs at most it.
+Each set of their validators that the test can add weighs at most it.
 
-It is an assumption on the run, and a cap at least the supply of ether satisfies it.
+Before PQ it is an assumption on the run, and a cap at least the supply of ether satisfies it.
+
+From PQ `CheckpointHeadWeightCeiling.of_stakeCeiling` derives it from `CheckpointStakeCeiling`.
 -/
 def CheckpointHeadWeightCeiling (cap last : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (state : BeaconState preset fork), (e.world k).time ≤ last →
     ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state →
     ((e.world k).state w).HeadWeightAtMost cap state
+
+/-- From PQ, a cap on the active stake of honest checkpoint states caps each weak-head weight.
+
+The test counts an equivocator only if it is a voter of fork choice, and each voter is active. -/
+theorem CheckpointHeadWeightCeiling.of_stakeCeiling (pq : .pq ≤ fork) {cap last : ℕ}
+    (ceiling : CheckpointStakeCeiling (e := e) cap last) :
+    CheckpointHeadWeightCeiling (e := e) cap last :=
+  fun w hw k state time ok =>
+    Store.headWeightAtMost_of_activeStake_le _ pq (ceiling w hw k _ state time ok)
 
 /-- From Gloas, an up-to-date honest store up to `last` has a head.
 
@@ -860,7 +876,7 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     --
     -- The bound is `2 * 10^17` Gwei.
     --
-    -- Those weights are stakes of sets of its validators that are active or known to equivocate.
+    -- Those weights are stakes of sets of its validators that the test can add.
     (heads : CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) last)
     -- From PQ the seed lookahead and the ring window of the preset keep the attesting sets held.
     --
@@ -918,8 +934,13 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ} (sync : e.Syn
     stateOk
   have balancesOk := forward.reachable.forkChoiceBalances_of_checkpointState window
     (fun _ => anchor) stateOk
+  -- From PQ the anchor, reached from genesis, is at the upgrade epoch or later.
+  --
+  -- So the rule's lazy read of the justified state is the held one.
+  have lazyRead := (forward.reachable.getCheckpointState_justified
+    (pre.pqForkEpoch_le genesis)).trans stateOk
   exact Store.getHead_exists_of_gloas gloas forward (UInt64.le_of_eq anchorSlot)
-    (absent w hw k inTime) fit scoreFits weights tree stateOk (within state stateOk) held ring
+    (absent w hw k inTime) fit scoreFits weights tree lazyRead (within state stateOk) held ring
     lookahead window anchor anchorHeld balancesOk
     (heads w hw k state inTime stateOk) (registered w hw k state inTime stateOk)
 
@@ -1083,7 +1104,8 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (anchorParent : AnchorParentAbsent (e := e) time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (drift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -1106,7 +1128,7 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     (window : .pq ≤ fork → RingWindow preset)
     -- From PQ the caller's committee window of each epoch reads its active validators (open).
     (windowsRead : CallerEpochWindowsRead (e := e) time)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧

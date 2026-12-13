@@ -1,11 +1,15 @@
-from pathlib import Path
+"""Run the fixture's PQ attestations through EthLib and compare its posts with the spec's."""
+
 import sys
-from ethlib import consensus
-from ethlib.errors import TransitionError
+from pathlib import Path
+
 from eth_consensus_specs.heze import minimal as heze
 from eth_consensus_specs.pq import minimal as pq
 from eth_consensus_specs.test.helpers.attestations import get_valid_attestation
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
+
+from ethlib import consensus
+from ethlib.errors import TransitionError
 
 src = Path(sys.argv[1])
 failures = []

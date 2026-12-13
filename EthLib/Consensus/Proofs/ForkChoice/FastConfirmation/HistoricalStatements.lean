@@ -168,8 +168,9 @@ def VotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
 
 /-- The voters activated at the target of a vote two epochs after the parent are in the window.
 
-From PQ, so are the voters that joined the attesting set at the target: active at the target in the
-target state, and not active there at the epoch before it.
+From PQ, so are the voters that joined the attesting set at the target:
+
+active at the target in the target state, and not active there at the epoch before it.
 
 Every other voter below the parent lies in the window by a proof. -/
 def NewlyActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
@@ -385,8 +386,11 @@ def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     store.getCommitteesBetweenSlots config head low high = .ok participants →
     -- Each window's Byzantine stake plus half the reserve is within its threshold share.
     --
-    -- That share is of the window's counted stake: the members that the store counts in the
-    -- source, active there before PQ and voters of fork choice there from PQ (r925).
+    -- That share is of the window's counted stake:
+    --
+    -- the members that the store counts in the source.
+    --
+    -- They are active there before PQ and voters of fork choice there from PQ (r925).
     --
     -- Stakes are the source state's balances.
     100 * stake (fun v => balanceAt source v.toNat)
@@ -406,12 +410,17 @@ def SourceWindowReserve (store : Store preset fork) (head : Root)
 
 /-- A window omits at most the reserve of the source's counted stake.
 
-Before PQ each full epoch in the window omits at most the reserve of active source stake: a covered
-window weighs the total active balance.
+Before PQ each full epoch in the window omits at most the reserve of active source stake:
 
-From PQ no window takes that shortcut, and a window weighs the members it counts. Then the counted
-members of the window beyond a prefix that holds a whole epoch weigh at most the reserve. This is an
-open premise from PQ (r928), which ReceiverExits discharges. -/
+a covered window weighs the total active balance.
+
+From PQ no window takes that shortcut, and a window weighs the members it counts.
+
+Take a prefix of the window that holds a whole epoch.
+
+Then the counted members of the window beyond it weigh at most the reserve.
+
+This is an open premise from PQ (r928), which ReceiverExits discharges. -/
 def WindowExitBoundWith (store : Store preset fork) (source : BeaconState preset fork)
     (head : Root) (first last : Slot) (reserve : ℕ) : Prop :=
   (fork < .pq → ∀ epoch epochStart next epochEnd epochMembers,
@@ -711,6 +720,34 @@ def HeldTerminalStakeFloor (horizon : Epoch) (last : Nat) : Prop :=
     GENESIS_EPOCH + 1 < getCurrentEpoch state →
     3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (DirectSafety.effectiveWeight state) (DirectSafety.justificationKeys state)
+
+/-- From PQ, each epoch end reached from a held honest state has `SLOTS_PER_EPOCH` candidates.
+
+The epoch ends are those that processing slots reaches, in epochs before the horizon.
+
+The candidates are those of the epoch that the transition at that end draws.
+
+A liveness assumption on the registry. -/
+-- One candidate is enough for the proposer draw to have a list.
+--
+-- `SLOTS_PER_EPOCH` are enough for each payload timeliness draw to have one.
+--
+-- That needs the lookahead and orbit bounds of `EpochDrawsEnd.of_candidates`.
+--
+-- Neither makes the draws end; `PqDrawsEndOfCandidates` assumes the rest from PQ.
+--
+-- Without a candidate the epoch transition fails (`pqProposerCandidates_nonempty_of_processEpoch`).
+def HeldCandidatesFloor (horizon : Epoch) (last : Nat) : Prop :=
+  ∀ w ∈ J, ∀ k, (e.world k).time ≤ last → ∀ (root : Root) (state : BeaconState preset fork),
+    ((e.world k).state w).blockStates[root]? = some state →
+    ∀ reached : BeaconState preset fork,
+      (reached = state ∨ ∃ slot, processSlots config .bls state slot = .ok reached) →
+      (reached.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      (getCurrentEpoch reached).toNat < horizon.toNat →
+      ∀ (pq : .pq ≤ fork) (candidates : Array ValidatorIndex),
+        pqProposerCandidates reached pq
+            (getCurrentEpoch reached + preset.MIN_SEED_LOOKAHEAD + 1) = .ok candidates →
+          preset.SLOTS_PER_EPOCH.toNat ≤ candidates.size
 
 /-- An honest store has two runs from the anchor to held states that give direct-safety evidence.
 

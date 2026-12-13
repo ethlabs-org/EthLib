@@ -279,7 +279,7 @@ theorem le_pinReserve (h : Setting config checks g split fin pulled anc counted 
       if 0 < Internal.propN pre highC v.toNat + Internal.whistC pre highC v.toNat + Internal.syncCr
         eventsP v.toNat then
         preset.upwardBand else 0 : ℕ) : ℤ) := Int.natCast_nonneg _
-  unfold pinReserve
+  rw [pinReserve_of_lt_pq h.beforePq]
   unfold PinTerms.total stake
   simp only [Internal.countedActiveVoters, Internal.pulledActiveVoters, Internal.countedQuorum,
       Internal.countedBalance, Internal.pulledBalance] at *

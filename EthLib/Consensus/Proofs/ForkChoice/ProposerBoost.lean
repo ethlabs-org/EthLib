@@ -209,7 +209,7 @@ Each known block must sit at a later slot than its known parent.
 The validators that count, their stakes and the score come from the justified state. -/
 theorem ancestor_getHead_of_boost_of_gloas {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     {root : Root} {block : BeaconBlock preset fork} {score : Gwei} (gloas : .glamsterdam ≤ fork)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
     (boosted : store.proposerBoostRoot = root)
     -- The boost applies, which from Gloas also asks the parent of the block.
@@ -379,7 +379,7 @@ No held block may build on the boosted block.
 Each known block must sit at a later slot than its known parent. -/
 theorem getHead_root_eq_of_boost_of_gloas {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     {root : Root} {block : BeaconBlock preset fork} {score : Gwei} (gloas : .glamsterdam ≤ fork)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : ⟨root, .pending⟩ ∈ nodes)
     (boosted : store.proposerBoostRoot = root)
     (applies : store.shouldApplyProposerBoost config gloas = .ok true)

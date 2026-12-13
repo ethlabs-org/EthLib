@@ -46,13 +46,21 @@ No orbit member is assumed honest.
 
   Each core is the core of a ring epoch, read through `getAttestingSet`.
 
+  The certificates count the core only.
+
   Let every common signer's two votes be a slashable pair.
+
+  The theorem also assumes `inX`: each common signer is an index of the registry at `X`.
 
   Each such signer then has one key on both branches.
 
-  Their weight bounds the first core's weight, less the stake the two cores do not share.
+  A sum bounds the first core's weight.
+
+  It is three times their weight, plus twice the first-only stake and once the second-only stake.
 
   So a third of the core stake is slashable, less the core turnover.
+
+  The theorem does not derive FFG finality.
 
   `accountable_safety_next` reads that turnover across one `updateCore` through A2′.
 
@@ -133,10 +141,19 @@ It cannot register again under PQ: from 1747ff569 the PQ state holds no registra
 
 And no PQ step writes the key fields of an existing validator.
 
-Its stake is excluded from accountable safety for every conflict whose last shared finalized
-checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
+Its stake is excluded from accountable safety for a class of conflicts.
 
-`PqRing.HezeKeyControl.heze_keys_split` is the control: finalized 5, fork 10, keys A and B.
+They are the conflicts whose last shared finalized checkpoint is before `PQ_FORK_EPOCH`.
+
+Nothing else ends that exclusion.
+
+From pq-orbit 895561cf3 the upgrade drops each registration written after the finalized slot.
+
+So such a validator takes its derived key on that branch, which no one can sign with.
+
+Two usable keys remain when one branch's pre-upgrade finalized checkpoint is not on the other.
+
+Two finalized checkpoints that both lie in the shared prefix give no second usable key.
 
 Form (ii) applies when the last shared finalized checkpoint is at or after the fork.
 

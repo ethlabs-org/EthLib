@@ -4,15 +4,15 @@ public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Cryptography.Proofs.Xmss.SingleTreeSigner
 
 /-!
-# A model of the honest proposer's leanXMSS block signature
+# The honest proposer's leanXMSS block signature verifies
 
-From PQ the proposer signs its block with leanXMSS.
+From PQ the proposer signs its block with `get_block_signature`.
 
-The PQ validator guide states this in [`get_block_signature`][guide].
+`getBlockXmssSignature` translates it.
 
-The model uses a 32-byte seed and a 32-bit leaf index in the full key range.
+A signature that `xmssSign` makes verifies under the public key of the signer's seed and leaves.
 
-[guide]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/_features/pq/validator.md#signature
+So a block signed by its proposer verifies under the key that the state registers for it.
 -/
 
 @[expose] public section
@@ -23,24 +23,6 @@ open Base
 open Cryptography.Xmss.SingleTree
 
 variable {preset : Preset} {fork : Fork}
-
-/-- The honest-signer model of `get_block_signature` from PQ, given a seed and leaf.
-
-It signs at a leaf the block's signing root, under the proposer domain at the epoch of its slot.
-
-It gives nothing when no randomizer of the signer's search gives a codeword, or when a read fails.
--/
-def honestSignerBlockSignature (config : Config) (state : BeaconState preset fork)
-    (block : BeaconBlock preset fork) (key : SecretKey) (leafIndex : UInt32) :
-    Option XMSSSignature := do
-  -- The domain of proposers at the epoch of the slot, and the signing root of the block.
-  let domain ← (getDomain config state DOMAIN_BEACON_PROPOSER
-    (some (computeEpochAtSlot preset block.slot))).toOption
-  let signingRoot ← (computeSigningRoot block domain).toOption
-  -- The verifier reads the root with four trailing zero bytes.
-  let signature ← sign key leafIndex (pqSigningMessage signingRoot)
-  -- Every signature encodes to `XMSS_SIGNATURE_SIZE` bytes.
-  return ⟨(encodeSignature signature).data, size_encodeSignature signature⟩
 
 /-- The check of a leanXMSS signature reads no leaf: it is the check of the decoded signature.
 
@@ -54,45 +36,61 @@ theorem leanXmssVerify_eq_verify {pubkey : XMSSPubkey} {message : Vector UInt8 3
   unfold leanXmssVerify
   rw [keyOk, signatureOk]
 
-/-- A computation that gives a value as an option succeeded with it. -/
-private theorem ok_of_toOption {ε α : Type} {e : Except ε α} {a : α}
-    (given : e.toOption = some a) : e = .ok a := by
-  cases e <;> simp_all [Except.toOption]
+/-- A signature that `xmssSign` makes verifies under the public key of its seed and leaves.
 
-/-- From PQ, the honest signer's block signature verifies.
+The key must be the encoding of that public key. Any leaf of the key verifies. -/
+theorem leanXmssVerify_xmssSign {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
+    {message : Vector UInt8 36} {signature : XMSSSignature} {pubkey : XMSSPubkey}
+    (registered : packBytes pubkey = encodePublicKey (publicKey privkey leaves))
+    (signed : xmssSign leaves privkey leafIndex message = .ok signature) :
+    leanXmssVerify pubkey message signature = true := by
+  unfold xmssSign at signed
+  split at signed
+  · split at signed
+    · rename_i sig signs
+      cases signed
+      unfold leanXmssVerify
+      -- The key and the signature decode to what the signer made.
+      have bytes : packBytes ((signatureBytes sig).cast (by decide) : XMSSSignature) =
+          encodeSignature sig := by
+        rw [← packBytes_signatureBytes]
+        rfl
+      rw [registered, decodePublicKey_encodePublicKey, bytes, decodeSignature_encodeSignature]
+      exact verify_sign signs
+    · cases signed
+  · cases signed
 
-This discharges `HonestXmssBlockSignature` for a block that `honestSignerBlockSignature` signs.
+/-- From PQ, the honest proposer's block signature verifies.
+
+This discharges `HonestXmssBlockSignature` for a block that `getBlockXmssSignature` signs.
 
 The state must register the encoding of the signer's public key for the proposer.
 
-The slot of the block must be in the epoch of the state. Any leaf verifies. -/
-theorem honestXmssBlockSignature_of_honestSigner {config : Config}
-    {state : BeaconState preset fork} {block : BeaconBlock preset fork}
-    {key : SecretKey} {leaf : UInt32}
-    {signature : XMSSSignature} (pq : .pq ≤ fork)
+The slot of the block must be in the epoch of the state. Any leaf of the key verifies. -/
+theorem honestXmssBlockSignature_of_getBlockXmssSignature {config : Config}
+    {state : BeaconState preset fork} {block : BeaconBlock preset fork} {leaves : KeyLeaves}
+    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (pq : .pq ≤ fork)
     (registered : packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-      block.proposerIndex) =
-        encodePublicKey (keyGen key))
+      block.proposerIndex) = encodePublicKey (publicKey privkey leaves))
     (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)
-    (signed : honestSignerBlockSignature config state block key leaf = some signature) :
+    (signed : getBlockXmssSignature config state pq block leaves privkey leafIndex =
+      .ok signature) :
     HonestXmssBlockSignature config state pq block signature := by
-  unfold honestSignerBlockSignature at signed
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-    Option.some.injEq] at signed
-  obtain ⟨domain, domained, root, rooted, sig, signs, rfl⟩ := signed
-  replace domained := ok_of_toOption domained
-  refine ⟨domain, root, ?_, ok_of_toOption rooted, ?_⟩
-  · -- The epoch of the slot is the epoch of the state, which the check reads.
-    rw [current] at domained
-    exact domained
-  -- The key and the signature decode to what the signer made.
-  have size : (encodeSignature sig).data.size = XMSS_SIGNATURE_SIZE.toNat :=
-    size_encodeSignature sig
-  unfold leanXmssVerify
-  rw [registered, decodePublicKey_encodePublicKey,
-    Base.packBytes_mk_data (encodeSignature sig) size,
-    decodeSignature_encodeSignature]
-  dsimp only
-  exact verify_sign key leaf _ signs
+  unfold getBlockXmssSignature xmssSignAtEpoch at signed
+  rw [current] at signed
+  -- The domain of the current epoch, the signing root of the block, and its signature.
+  cases domained : getDomain config state DOMAIN_BEACON_PROPOSER (some (getCurrentEpoch state)) with
+  | error error => simp [domained, Except.mapError, bind, Except.bind] at signed
+  | ok domain =>
+    cases rooted : computeSigningRoot block domain with
+    | error error => simp [domained, rooted, Except.mapError, bind, Except.bind] at signed
+    | ok root =>
+      simp only [domained, rooted, Except.mapError, bind, Except.bind] at signed
+      cases signs : xmssSign leaves privkey leafIndex (pqSigningMessage root) with
+      | error error => simp [signs] at signed
+      | ok sig =>
+        simp only [signs, Except.ok.injEq] at signed
+        subst signed
+        exact ⟨domain, root, domained, rooted, leanXmssVerify_xmssSign registered signs⟩
 
 end EthLib.Consensus

@@ -349,14 +349,14 @@ private theorem Stop.selected_local_replay
   · intro m rest eligible v found
     exact stop.selected_prefix_exit_gt chosen rest eligible v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
-/-- The effective balance of a key reached from genesis is at most its largest. -/
+/-- The effective balance of a key reached from genesis is at most its largest, at every fork. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (early : x.fork < .pq) {i : Nat} {v : Validator}
-    (initial : x.state.validators.data[i]? = some v) :
+    {i : Nat} {v : Validator} (initial : x.state.validators.data[i]? = some v) :
     effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
-  have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps early v
-    (Array.mem_of_getElem? initial)
+  -- The bound of every run law is the cap itself, from PQ too.
+  have cap := shared.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? initial)
+  rw [capBoundAt_eq_withdrawalMaxEffectiveBalance] at cap
   simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
 
 /-- A step that crosses no epoch keeps the closed form and the bound on the effective balance. -/
@@ -894,8 +894,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
       have room : i.toNat < m.state.validators.data.size :=
         (Array.getElem?_eq_some_iff.mp middle).1
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
-        effectiveAt_le_withdrawalMax (shared.append pre) genesis caps
-          (Nat.lt_trans middleEarly (by decide)) middle
+        effectiveAt_le_withdrawalMax (shared.append pre) genesis caps middle
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
           (withdrawalMaxEffectiveBalance preset m.fork u).toNat := by
         obtain ⟨z, located', mono⟩ := pre.validatorCap_mono caps
@@ -1030,7 +1029,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
         have readN : n.state.balances.data[i.toNat]? = some n.state.balances.data[i.toNat] :=
           Array.getElem?_eq_getElem (by rw [matched]; exact insideN)
         have ebN : effectiveAt n i.toNat ≤ actualBalanceAt n i.toNat + preset.downwardBand := by
-          have := (hyst (Nat.lt_trans middleEarly (by decide))).down i.toNat w _ final readN
+          have := hyst.down i.toNat w _ final readN
           simpa [effectiveAt, actualBalanceAt, final, readN] using this
         have rate : ρd * (added.map (penaltyDebit i.toNat)).sum ≤ ρn * effectiveAt m i.toNat := by
           have p := pass pre step .nil rfl added addedOk
@@ -1439,9 +1438,8 @@ theorem FloorTrace.run
           c.balance = actualBalanceAt p i.toNat ∧ c.debt ≤ last.debt ∧
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   FloorTrace.run_of_le_cap shared tail genesis caps delay early high endEpoch i v initial unslashed
-    activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
-        (by decide)) initial)) positive
+    activated low base quotient
+    (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps initial)) positive
     guards replayed
 
 theorem unslashed_floor_run

@@ -14,9 +14,7 @@ A proposer reveals the secret of its slot with the branch of its leaf, in place 
 
 Each tree hash is 36 bytes from SHAKE256, and each index is 8 bytes, little-endian.
 
-[PQ beacon chain][pq] specifies `compute_vrf_leaf` and `is_valid_vrf_proof`.
-
-[pq]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/_features/pq/beacon-chain.md#new-compute_vrf_leaf
+The PQ beacon chain specifies `compute_vrf_leaf` and `is_valid_vrf_proof`.
 -/
 
 @[expose] public section

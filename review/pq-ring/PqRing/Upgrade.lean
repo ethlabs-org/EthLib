@@ -29,21 +29,21 @@ Nothing writes an eligibility epoch.
 So there is no stamp, and every validator the upgrade does not register exits by the upgrade epoch.
 
 The statements, on `upgradeToPqRing config rc pre = .ok r`:
-- `mergeConsolidationRegistrations_spec`: the merge keeps the registrations that are not
-  consolidation entries, in order, and keeps the finalized checkpoint, the slot, the size of the
-  registry and every eligibility epoch.
+- `mergeConsolidationRegistrations_spec`: the merge keeps some registrations, in order.
+  They are those that are not consolidation entries.
+  It keeps the finalized checkpoint, the slot, the size of the registry and every eligibility epoch.
 - U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from the Heze state.
 - U4.3 `upgradeToPqRing_eligibilityOf` (no stamp), and U4.4 `upgradeToPqRing_finalized`.
 - U4.5 `carried_keys_agree_ring`: PQ keeps agreement or disagreement of the keys of the Heze tips.
 
   Writes after their last shared finalized checkpoint can make the tips disagree.
 
-  `HezeKeyControl` shows one such case.
+  From pq-orbit 895561cf3 EthLib's upgrade drops such writes, but the ring upgrade does not.
 - The base of K0: `upgradeLegacy`, the legacy set `L₀`, and `upgradeLegacy_complete`.
 
   Then `upgradeToPqRing_exited`, `LegacyExited L₀ F r.beacon` at the upgrade epoch `F`.
-- K1 `cohortKey_kept`: on a PQ segment from `r`, a validator registered at the upgrade keeps its
-  Heze key.
+- K1 `cohortKey_kept`: take a PQ segment from `r`.
+  On it, a validator registered at the upgrade keeps its Heze key.
 - The K0 and K2 headlines from the upgrade:
   - `upgrade_legacy_not_active` and
   - `upgrade_depositKey`, a created validator keeps the key of its record.
@@ -82,8 +82,7 @@ theorem MergeKept.increaseBalance {pre a b : BeaconState preset .hegota} {index 
   obtain ⟨_, set⟩ := increaseBalance_ok ok
   exact kept.setBalance set
 
-/-- A validator write that keeps the eligibility epoch at its index keeps what `MergeKept`
-reads. -/
+/-- A validator write that keeps the eligibility epoch at its index keeps what `MergeKept` reads. -/
 theorem MergeKept.setValidator {pre a b : BeaconState preset .hegota} {index : ValidatorIndex}
     {old new : Validator} (kept : MergeKept pre a) (found : a.validators.data[index.toNat]? = some old)
     (same : new.activationEligibilityEpoch = old.activationEligibilityEpoch)
@@ -148,7 +147,10 @@ theorem mergeConsolidationRegistrations_spec {pre merged : BeaconState preset .h
 theorem upgradeToPqMerged_carries {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.finalizedCheckpoint = pre.finalizedCheckpoint ∧ post.slot = pre.slot := by
-  unfold upgradeToPqMerged at ok
+  -- The redraw writes only the window.
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
@@ -212,8 +214,13 @@ theorem computeValidators_ring_spec {config : Config} {pre : BeaconState preset 
         refine ⟨fun h => ?_, fun _ => rfl, rfl, rfl, rfl⟩
         rw [off] at h; cases h
 
-/-- The ring's upgrade sets keep the beacon state: they write only the ring, the empty set of the
-epoch before the upgrade and the sets of the upgrade epoch and the next. -/
+/-- The ring's upgrade sets keep the beacon state.
+
+They write only the ring.
+
+Past genesis, they write the empty set of the epoch before the upgrade.
+
+They also write the sets of the upgrade epoch and the next. -/
 theorem upgradeAttestingSets_beacon {rc : RingConfig} {post : BeaconState preset .pq}
     {r : RingState preset} (ok : upgradeAttestingSets rc post = .ok r) : r.beacon = post := by
   unfold upgradeAttestingSets at ok
@@ -370,7 +377,7 @@ The upgrade stamps nothing (U4.3).
 
 Writes after their last shared finalized checkpoint can make the tips disagree.
 
-`HezeKeyControl` shows one such case. -/
+From pq-orbit 895561cf3 EthLib's upgrade drops such writes, but the ring upgrade does not. -/
 theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
     {pre₁ pre₂ : BeaconState preset .hegota} {r₁ r₂ : RingState preset}
     {w₁ w₂ : BeaconState preset .pq} {i : ValidatorIndex}
@@ -512,8 +519,9 @@ theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
     rw [UInt64.toNat_min]; exact Nat.min_le_right _ _
   exact ⟨le, .inr (.inr le)⟩
 
-/-- **K1.** On a PQ segment from the upgrade, a validator registered at the upgrade keeps its
-Heze key. -/
+/-- **K1.** Take a PQ segment from the upgrade.
+
+On it, a validator registered at the upgrade keeps its Heze key. -/
 theorem cohortKey_kept {config : Config} {rc : RingConfig} {pre : BeaconState preset .hegota}
     {r : RingState preset} {s : BeaconState preset .pq} {i : ValidatorIndex}
     {L L' : ValidatorIndex → Prop} (ok : upgradeToPqRing config rc pre = .ok r)
@@ -567,9 +575,7 @@ theorem upgrade_depositKey {config : Config} {rc : RingConfig}
   rw [found]
   rfl
 
-/-- EthLib's `upgradeToPq` carries the finalized checkpoint, as the ring's does.
-
-`HezeKeyControl` reads it. -/
+/-- EthLib's `upgradeToPq` carries the finalized checkpoint, as the ring's does. -/
 theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.finalizedCheckpoint = pre.finalizedCheckpoint := by

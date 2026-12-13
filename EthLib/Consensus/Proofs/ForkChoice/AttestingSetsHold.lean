@@ -7,16 +7,29 @@ import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 /-!
 # Proofs: the block states of a reachable store have well formed attesting sets
 
-A store stays within one fork, so each block state follows the state of its parent by slots and a
-block. Before PQ no attesting set is read, so the sets are well formed trivially
-(`AttestingSetsWellFormed.of_lt`). From PQ each slot and each block keeps them, as a run does.
+A store stays within one fork.
 
-So when the anchor state's sets are well formed, every block state's are, and so is a pulled-up
-head state's. This replaces the attester records that the store invariant carried before the ring.
+So each block state follows the state of its parent by slots and a block.
 
-The anchor premise holds before PQ by `AttestingSetsWellFormed.of_lt`. At or after the upgrade it
-holds on any state that a run reaches from a state before PQ: `Run.attestingSetsWellFormed` carries
-it through `upgradeToPq_attestingSetsWellFormed` at the boundary (`of_run_of_lt`).
+Before PQ no attesting set is read.
+
+So before PQ the sets are well formed trivially (`AttestingSetsWellFormed.of_lt`).
+
+From PQ each slot and each block keeps them, as a run does.
+
+So when the anchor state's sets are well formed, every block state's are.
+
+In that case a pulled-up head state's are well formed too.
+
+This replaces the attester records that the store invariant carried before the ring.
+
+The anchor premise holds before PQ by `AttestingSetsWellFormed.of_lt`.
+
+At or after the upgrade it holds on any state that a run reaches from a state before PQ.
+
+`Run.attestingSetsWellFormed` carries it along the run (`of_run_of_lt`).
+
+It carries it through `upgradeToPq_attestingSetsWellFormed` at the boundary.
 -/
 
 @[expose] public section
@@ -54,8 +67,9 @@ theorem AttestingSetsWellFormed.of_processSlots
   obtain ⟨-, -, advanced⟩ := computed
   exact AttestingSetsWellFormed.of_advanceSlots lookahead advanced held
 
-/-- A block keeps the attesting sets well formed: it keeps every set read, the registry, the
-epoch and activity. -/
+/-- A block keeps the attesting sets well formed.
+
+It keeps every set read, the registry, the epoch and activity. -/
 theorem AttestingSetsWellFormed.of_processBlock
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {block : BeaconBlock preset fork}
@@ -75,8 +89,9 @@ theorem AttestingSetsWellFormed.of_stateTransition
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   exact (held.of_processSlots lookahead run.advancedOk).of_processBlock lookahead run.processedOk
 
-/-- A state that a run reaches from a state before PQ has well formed attesting sets. This
-discharges the anchor premise below for an anchor reached from genesis. -/
+/-- A state that a run reaches from a state before PQ has well formed attesting sets.
+
+This discharges the anchor premise below for an anchor reached from genesis. -/
 theorem AttestingSetsWellFormed.of_run_of_lt
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {first last : ForkedBeaconState preset} (run : Run config checks first last)
@@ -105,8 +120,9 @@ theorem Store.onBlock_setsHold
     exact (holds found).of_stateTransition lookahead transition
   · exact holds keptFound
 
-/-- **The block states of a reachable store have well formed attesting sets**, when the anchor
-state's are. -/
+/-- Take a reachable store whose anchor state has well formed attesting sets.
+
+**Then the block states of the store have well formed attesting sets.** -/
 theorem Store.Reachable.attestingSetsWellFormed_of_blockState
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -143,8 +159,9 @@ theorem Store.Reachable.attestingSetsWellFormed_of_blockState
     intro root state found
     exact ih (by rwa [(Store.onExecutionPayloadEnvelope_frame accepted).2.2] at found)
 
-/-- The pulled-up head state of a reachable store has well formed attesting sets, when the anchor
-state's are. -/
+/-- Take a reachable store whose anchor state has well formed attesting sets.
+
+Then the pulled-up head state of the store has well formed attesting sets. -/
 theorem Store.Reachable.attestingSetsWellFormed_of_getPulledUpHeadState
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -169,8 +186,9 @@ theorem Store.Reachable.attestingSetsWellFormed_of_getPulledUpHeadState
 
 /-! ## The range alone
 
-Readers that need only the range take it without the lookahead bound
-(`AttestingSetsInRange.of_advanceSlot`). -/
+Readers that need only the range take it without the lookahead bound.
+
+They use `AttestingSetsInRange.of_advanceSlot`. -/
 
 /-- Some count of slots keeps the members of the attesting sets in range. -/
 private theorem AttestingSetsInRange.of_advanceSlots :
@@ -211,8 +229,9 @@ def Store.SetsInRange (store : Store preset fork) : Prop :=
   ∀ {root : Root} {state : BeaconState preset fork},
     store.blockStates[root]? = some state → AttestingSetsInRange state
 
-/-- **The block states of a reachable store have their attesting-set members in range**, when the
-anchor state's are. -/
+/-- Take a reachable store whose anchor state has its attesting-set members in range.
+
+**Then the block states of the store have their attesting-set members in range.** -/
 theorem Store.Reachable.attestingSetsInRange_of_blockState
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
@@ -258,8 +277,9 @@ theorem Store.Reachable.attestingSetsInRange_of_blockState
     intro root state found
     exact ih (by rwa [(Store.onExecutionPayloadEnvelope_frame accepted).2.2] at found)
 
-/-- The pulled-up head state of a reachable store has its attesting-set members in range, when
-the anchor state's are. -/
+/-- Take a reachable store whose anchor state has its attesting-set members in range.
+
+Then the pulled-up head state of the store has its attesting-set members in range. -/
 theorem Store.Reachable.attestingSetsInRange_of_getPulledUpHeadState
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}

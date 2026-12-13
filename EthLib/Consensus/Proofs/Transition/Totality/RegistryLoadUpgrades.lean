@@ -370,7 +370,9 @@ private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
     subst midPost
     -- The merged upgrade carries the queue; the sets and the lookahead do not touch it.
-    unfold upgradeToPqMerged at upgraded
+    replace upgraded := upgradeToPqMerged_redraw upgraded
+    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+    unfold upgradeToPqMergedLookahead at upgraded
     obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded

@@ -222,7 +222,9 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
     (config.computeForkVersion (computeEpochAtSlot preset block.slot))
     state.genesisValidatorsRoot).mapError .ssz
   if pq : .pq ≤ fork then
-    -- [New in PQ] A block before the fork has a BLS signature, and the state holds no BLS key.
+    -- [New in PQ:EIP8530] A block before the fork has a BLS signature.
+    --
+    -- The state holds no BLS key.
     --
     -- So it is not checked.
     if computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH then return

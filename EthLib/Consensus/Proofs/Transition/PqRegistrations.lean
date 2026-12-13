@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.ParentPayload
+public import EthLib.Consensus.Transition.UpgradeMerge
 import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
 import EthLib.Consensus.Proofs.Mutators
@@ -244,13 +245,13 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
   -- A key entry has a key that no entry of another validator holds.
   · rename_i index _ _ _ _ _ fresh _ _ hit
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData⟩) fresh
+      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
     exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
       (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
       fun _ y member differ _ => others y member differ
   · rename_i index _ _ _ _ _ fresh _ miss
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
-      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData⟩) fresh
+      (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
     exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
       fun _ y member differ _ => others y member differ
 
@@ -341,8 +342,9 @@ theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fo
          distinct ?_
        assumption)
 
-/-- Swap-remove either keeps every entry, none of which matches, or drops one matching entry and
-reorders the rest. -/
+/-- Swap-remove does one of two things.
+
+It keeps every entry, none of which matches, or drops one matching entry and reorders the rest. -/
 private theorem swapRemoveRegistration_cases {α : Type} (entries : Array α) (p : α → Bool) :
     (swapRemoveRegistration entries p = entries ∧ ∀ x ∈ entries, p x = false) ∨
       ∃ x, p x = true ∧ ((swapRemoveRegistration entries p).toList ++ [x]).Perm entries.toList := by
@@ -492,11 +494,13 @@ def RegisteredValidatorsEligible.Eligible (state : BeaconState preset fork)
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
     v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true
 
-/-- Each registration names a validator with execution credentials and no assigned exit, and no
-two registrations name the same validator.
+/-- Each registration names a validator with execution credentials and no assigned exit.
 
-An exit removes only the first registration of its validator, so a second registration would
-survive the exit. -/
+No two registrations name the same validator.
+
+An exit removes only the first registration of its validator.
+
+So a second registration would survive the exit. -/
 def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork <
   .pq) : Prop :=
   RegisteredValidatorsEligible.Eligible state heze ∧
@@ -506,6 +510,13 @@ def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hego
 theorem RegisteredValidatorsEligible.eligible (held : RegisteredValidatorsEligible state heze) :
     RegisteredValidatorsEligible.Eligible state heze :=
   held.1
+
+/-- The filter of the upgrade to PQ keeps each registration eligible. -/
+theorem RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations
+    {pre : BeaconState preset .hegota}
+    (held : RegisteredValidatorsEligible.Eligible pre (by decide)) :
+    RegisteredValidatorsEligible.Eligible (removeUnfinalizedRegistrations pre) (by decide) :=
+  fun r member => held r (Array.mem_filter.mp member).1
 
 /-- No two registrations name the same validator. -/
 theorem RegisteredValidatorsEligible.ownersDistinct

@@ -12,11 +12,13 @@ import all EthLib.Consensus.Proofs.Transition.ValidatorStep
 /-!
 # The PQ trace of the departure queues
 
-A run's departures are each matched to a call of the queues, or to an exit outside the queue at
-most the current epoch of the run's output.
+A run's departures are each matched to a call of the queues, or to an exit outside the queue.
 
-The consolidation queue is traced from the start of the run to its end, through the PQ upgrade,
-which carries it.
+The upgrade to PQ writes that exit: the PQ fork epoch, at most the epoch of the run's output.
+
+The consolidation queue is traced from the start of the run to its end, through the PQ upgrade.
+
+The PQ upgrade carries it.
 
 A run that crosses the PQ upgrade has two exit traces.
 
@@ -56,22 +58,25 @@ def _root_.EthLib.Consensus.Run.PqUpgrade {x y : ForkedBeaconState preset}
       upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToPq config pre = .ok post ∧
       w = ⟨.pq, post⟩
 
-/-- Each validator keeps its exit, or gets one at most a bound. -/
+/-- Each validator keeps its exit, or gets the PQ fork epoch as its exit, at most a bound. -/
 private structure ExitsLowered {f h : Fork} (bound : Nat) (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
   validators : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w ∧
-      (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ bound)
+      (w.exitEpoch = v.exitEpoch ∨
+        (w.exitEpoch.toNat ≤ bound ∧ w.exitEpoch = config.PQ_FORK_EPOCH))
 
 private theorem ExitsLowered.of_data {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (bound : Nat) (same : t.validators.data = s.validators.data) :
-    ExitsLowered bound s t :=
+    ExitsLowered (config := config) bound s t :=
   ⟨Nat.le_of_eq (by rw [same]), fun _ v found => ⟨v, by rw [same]; exact found, .inl rfl⟩⟩
 
 private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset g} {u : BeaconState preset h} {bound : Nat}
-    (one : ExitsLowered bound s t) (two : ExitsLowered bound t u) : ExitsLowered bound s u :=
+    (one : ExitsLowered (config := config) bound s t)
+    (two : ExitsLowered (config := config) bound t u) :
+    ExitsLowered (config := config) bound s u :=
   ⟨Nat.le_trans one.size_le two.size_le, fun i v found => by
     obtain ⟨m, middle, first⟩ := one.validators i v found
     obtain ⟨w, last, second⟩ := two.validators i m middle
@@ -82,39 +87,56 @@ private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
       · exact .inr (by rw [same]; exact low')
     · exact .inr low⟩
 
-/-- The upgrade to PQ keeps each exit, or lowers it to its current epoch.
+/-- The upgrade to PQ, due at the PQ fork epoch, keeps each exit or lowers it to that epoch.
 
-The consolidation merge keeps an exit or sets the current epoch, and `upgradePqValidator` keeps it
-or lowers it to the current epoch. -/
+The consolidation merge keeps an exit or sets the current epoch.
+
+`upgradePqValidator` keeps it or lowers it to the current epoch. -/
 private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ExitsLowered (getCurrentEpoch pre).toNat pre post := by
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) :
+    ExitsLowered (config := config) (getCurrentEpoch pre).toNat pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  -- The filter of the upgrade keeps the slot, so the epoch.
+  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
+  rw [epochEq] at keep
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
   refine ⟨post.validators.data[i], Array.getElem?_eq_getElem inPost, ?_⟩
   obtain ⟨u, role, keys⟩ := roles i inMerged inPost
   have written := upgradePqValidator_eq role
-  rw [readEq, mergedEpoch] at written
-  have merge : m.exitEpoch = v.exitEpoch ∨ m.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat := by
+  rw [readEq, mergedEpoch, epochEq] at written
+  have merge : m.exitEpoch = v.exitEpoch ∨ m.exitEpoch = getCurrentEpoch pre := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
     · exact .inl same
-    · exact .inr (by rw [atEpoch])
+    · exact .inr atEpoch
+  have lowered : ∀ e : Epoch, (e = v.exitEpoch ∨ e = getCurrentEpoch pre) →
+      e = v.exitEpoch ∨ (e.toNat ≤ (getCurrentEpoch pre).toNat ∧ e = config.PQ_FORK_EPOCH) :=
+    fun e cases => cases.imp_right fun atEpoch => ⟨by rw [atEpoch], atEpoch.trans due⟩
   rw [keys, upgradePqKeys_exitEpoch, written]
   split
-  · exact merge
-  · exact .inr (UInt64.le_iff_toNat_le.mp Std.min_le_right)
+  · exact lowered _ merge
+  · apply lowered
+    rcases Std.MinEqOr.min_eq_or m.exitEpoch (getCurrentEpoch pre) with kept | atEpoch
+    · rw [kept]
+      exact merge
+    · exact .inr atEpoch
 
-/-- The upgrades of a slot from `s` reach `t`: they carry the consolidation queue, and keep or
-lower each exit to the epoch of `s`.
+/-- The upgrades of a slot from `s` reach `t`.
 
-Either they do not reach PQ from before it, and carry the exit queue, or their chain reaches a Heze
-state `pre` with the exit queue of `s`, and `t` is its upgrade to PQ. -/
+They carry the consolidation queue, and keep or lower each exit to the epoch of `s`.
+
+The upgrades fall into one of two cases.
+
+Either they do not reach PQ from before it, and carry the exit queue.
+
+Or their chain reaches a Heze state `pre` with the exit queue of `s`, and `t` is its upgrade to PQ.
+-/
 private def UpgradesForm (config : Config) (checks : SignatureChecks)
     (s t : ForkedBeaconState preset) (electra : .pectra ≤ s.fork) : Prop :=
   ∃ targetElectra : .pectra ≤ t.fork,
@@ -122,7 +144,7 @@ private def UpgradesForm (config : Config) (checks : SignatureChecks)
         s.state.earliestConsolidationEpoch electra ∧
       t.state.consolidationBalanceToConsume targetElectra =
         s.state.consolidationBalanceToConsume electra ∧
-      ExitsLowered (getCurrentEpoch s.state).toNat s.state t.state ∧
+      ExitsLowered (config := config) (getCurrentEpoch s.state).toNat s.state t.state ∧
       ((¬ (s.fork < .pq ∧ .pq ≤ t.fork) ∧
           t.state.earliestExitEpoch targetElectra = s.state.earliestExitEpoch electra ∧
           t.state.exitBalanceToConsume targetElectra = s.state.exitBalanceToConsume electra) ∨
@@ -145,7 +167,8 @@ private theorem UpgradesForm.cons {s t : ForkedBeaconState preset}
       s.state.earliestConsolidationEpoch electra)
     (consolidationBalance : next.val.state.consolidationBalanceToConsume nextElectra =
       s.state.consolidationBalanceToConsume electra)
-    (lowered : ExitsLowered (getCurrentEpoch s.state).toNat s.state next.val.state)
+    (lowered : ExitsLowered (config := config) (getCurrentEpoch s.state).toNat s.state
+      next.val.state)
     (epoch : getCurrentEpoch next.val.state = getCurrentEpoch s.state)
     (rest : UpgradesForm config checks next.val t nextElectra) :
     UpgradesForm config checks s t electra := by
@@ -203,7 +226,8 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
       obtain ⟨post, upgraded, rfl⟩ := nextOk
       obtain rfl := processUpgrades_eq_of_pq (show Fork.pq ≤ .pq by decide) rest
       obtain ⟨-, -, b, e⟩ := upgradeToPq_departureQueues upgraded
-      exact ⟨show Fork.pectra ≤ .pq by decide, e, b, upgradeToPq_exitsLowered upgraded,
+      exact ⟨show Fork.pectra ≤ .pq by decide, e, b,
+        upgradeToPq_exitsLowered upgraded (upgradeDue_pq_epoch due),
         .inr ⟨state, post, .refl _, due, upgraded, rfl, rfl, rfl⟩⟩
   | case2 s notDue =>
     cases ok
@@ -211,22 +235,22 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
       .inl ⟨fun crossing => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le crossing.1 crossing.2), rfl,
         rfl⟩⟩
 
-/-- Each charge is matched to its call, or its exit is at most a bound. -/
+/-- Each charge is matched to its call, or its exit is the PQ fork epoch, at most a bound. -/
 private def ChargesCovered (charges : List DepartureCharge)
     (calls : List (IndexedDepartureCall preset config)) (bound : Nat) : Prop :=
   ∀ charge ∈ charges,
     (∃ called ∈ calls, called.index = some charge.index ∧
       called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
-    charge.epoch ≤ bound
+    (charge.epoch ≤ bound ∧ charge.epoch = config.PQ_FORK_EPOCH.toNat)
 
 private theorem ChargesCovered.mono {charges : List DepartureCharge}
     {calls more : List (IndexedDepartureCall preset config)} {bound later : Nat}
     (covered : ChargesCovered charges calls bound) (sub : calls ⊆ more) (le : bound ≤ later) :
     ChargesCovered charges more later := by
   intro charge member
-  rcases covered charge member with ⟨called, present, paired⟩ | low
+  rcases covered charge member with ⟨called, present, paired⟩ | ⟨low, fork⟩
   · exact .inl ⟨called, sub present, paired⟩
-  · exact .inr (low.trans le)
+  · exact .inr ⟨low.trans le, fork⟩
 
 /-- Before PQ, a block step's calls give its PQ form, with every departure matched. -/
 private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
@@ -250,8 +274,13 @@ private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
   exact seatStep_of_covers step electra targetElectra cap exitCap
     (PqCoverage.of_coverage covered _) exitTrace consolidationTrace exitBelow consolidationBelow
 
-/-- A slot from before PQ: its exits have their calls, which trace the exit queue to the advanced
-state, and it keeps the consolidation queue. Its upgrades have their form. -/
+/-- A slot from before PQ.
+
+Its exits have their calls, which trace the exit queue to the advanced state.
+
+It keeps the consolidation queue.
+
+Its upgrades have their form. -/
 private theorem slot_lt_form {x y : ForkedBeaconState preset}
     {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
@@ -306,7 +335,7 @@ private theorem slot_lt_form {x y : ForkedBeaconState preset}
           covered i old _ found middleFound conditions.1 pending
         exact .inl ⟨called, present, index,
           by rw [callEpoch, ← same], congrArg UInt64.toNat amount⟩
-      · exact .inr (by rw [epoch]; exact low)
+      · exact .inr ⟨by rw [epoch]; exact low.1, congrArg UInt64.toNat low.2⟩
     · cases produced
 
 /-- A slot from before PQ whose upgrades stay before PQ gives its PQ form. -/
@@ -333,8 +362,11 @@ private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
       exact .nil _ _
   · exact absurd ⟨early, Nat.le_refl _⟩ across
 
-/-- A step that crosses to PQ: its exits have their calls, which trace the exit queue to the Heze
-state that it upgrades, and its upgrade to PQ carries the consolidation queue. -/
+/-- A step that crosses to PQ.
+
+Its exits have their calls, which trace the exit queue to the Heze state that it upgrades.
+
+Its upgrade to PQ carries the consolidation queue. -/
 private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork) : Prop :=
   ∃ exits : List (IndexedDepartureCall preset config),
@@ -653,11 +685,81 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
           · exact exitRates called (List.mem_append_right _ present)
           · exact stepRates called present
 
+/-- The departure calls of a run from Electra, at every fork, with each unmatched exit named.
+
+A departure is matched to its call, or the upgrade to PQ lowered its exit to the PQ fork epoch.
+
+That epoch is at most the current epoch of `y`.
+
+A created-exited deposit of PQ adds a validator, and charges no departure.
+
+If the run stays on one side of the PQ upgrade, the exit calls trace the exit queue from `x` to `y`.
+
+If the run crosses it, the run upgrades a Heze state `pre` to the PQ state `post` (`Run.PqUpgrade`).
+
+The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
+
+The calls after it trace the queue from `post` to `y`.
+
+The upgrade carries the exit queue of `pre` to `post` (spec 1747ff569).
+
+The other calls trace the consolidation queue from `x` to `y`, which the upgrade carries. -/
+theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → u.state.RegistryIndexable)
+    (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
+        getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    ∃ before after consolidations : List (IndexedDepartureCall preset config),
+      (∀ charge ∈ tail.departureCharges,
+        (∃ called ∈ before ++ after ++ consolidations, called.index = some charge.index ∧
+          called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
+        (charge.epoch ≤ (getCurrentEpoch y.state).toNat ∧
+          charge.epoch = config.PQ_FORK_EPOCH.toNat)) ∧
+      ((¬ (x.fork < .pq ∧ .pq ≤ y.fork) ∧ after = [] ∧
+          DepartureQueueTrace (x.state.earliestExitEpoch electra)
+            (x.state.exitBalanceToConsume electra) (before.map (·.call))
+            (y.state.earliestExitEpoch
+              (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
+            (y.state.exitBalanceToConsume
+              (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
+        (x.fork < .pq ∧ .pq ≤ y.fork ∧
+          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
+            tail.PqUpgrade pre post ∧
+            DepartureQueueTrace (x.state.earliestExitEpoch electra)
+              (x.state.exitBalanceToConsume electra) (before.map (·.call))
+              (pre.earliestExitEpoch (by decide)) (pre.exitBalanceToConsume (by decide)) ∧
+            post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+            post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
+            DepartureQueueTrace (post.earliestExitEpoch (by decide))
+              (post.exitBalanceToConsume (by decide)) (after.map (·.call))
+              (y.state.earliestExitEpoch
+                (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
+              (y.state.exitBalanceToConsume
+                (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps))))) ∧
+      DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
+        (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call))
+        (y.state.earliestConsolidationEpoch
+          (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
+        (y.state.consolidationBalanceToConsume
+          (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps))) ∧
+      (∀ called ∈ before ++ after, called.call.rate.toNat ≤ exitCap) ∧
+      (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) :=
+  run_seats_of_steps tail electra cap exitCap fun step contained uElectra wElectra =>
+    ⟨fun across => seatStep_of_step step uElectra wElectra cap exitCap across
+        (indexable step contained) (exitRates step contained) (rates step contained uElectra),
+      fun early crossing => crossStep_of_step step uElectra early crossing exitCap
+        (indexable step contained) (exitRates step contained)⟩
+
 /-- The departure calls of a run from Electra, at every fork.
 
 A departure is matched to its call, or its exit is at most the current epoch of `y`.
 
-From PQ the upgrade and the created-exited deposits write such exits.
+`Run.departureCallTraces_seatsLowered` names that exit: the upgrade lowered it to the PQ fork epoch.
 
 If the run stays on one side of the PQ upgrade, the exit calls trace the exit queue from `x` to `y`.
 
@@ -713,11 +815,10 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
         (y.state.consolidationBalanceToConsume
           (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps))) ∧
       (∀ called ∈ before ++ after, called.call.rate.toNat ≤ exitCap) ∧
-      (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) :=
-  run_seats_of_steps tail electra cap exitCap fun step contained uElectra wElectra =>
-    ⟨fun across => seatStep_of_step step uElectra wElectra cap exitCap across
-        (indexable step contained) (exitRates step contained) (rates step contained uElectra),
-      fun early crossing => crossStep_of_step step uElectra early crossing exitCap
-        (indexable step contained) (exitRates step contained)⟩
+      (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) := by
+  obtain ⟨before, after, consolidations, covered, rest⟩ :=
+    Run.departureCallTraces_seatsLowered tail electra cap exitCap indexable exitRates rates
+  exact ⟨before, after, consolidations,
+    fun charge member => (covered charge member).imp_right (·.1), rest⟩
 
 end EthLib.Consensus.DirectSafety

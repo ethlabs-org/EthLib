@@ -133,18 +133,18 @@ theorem isProposingOnTime_ok_iff {onTime : Bool} :
 
 /-- A parent is strong exactly when the votes for its pending node exceed the threshold.
 
-Both come from the justified state. -/
+Both come from the justified state, which the lazy read holds. -/
 theorem isParentStrong_ok_iff {root : Root} {strong : Bool} :
     store.isParentStrong config root = .ok strong ↔
       ∃ justified threshold block votes,
-        store.checkpointStates[store.justifiedCheckpoint]? = some justified ∧
+        store.getCheckpointState config store.justifiedCheckpoint = .ok justified ∧
         calculateCommitteeFraction justified config.REORG_PARENT_WEIGHT_THRESHOLD =
           .ok threshold ∧
         store.blocks[root]? = some block ∧
         store.getAttestationScore ⟨block.parentRoot, .pending⟩ justified = .ok votes ∧
         strong = decide (threshold < votes) := by
   simp only [isParentStrong, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
-    checkpointState_ok_iff, block_ok_iff]
+    block_ok_iff]
   constructor
   · rintro ⟨justified, known, threshold, computed, block, found, votes, score, rfl⟩
     exact ⟨justified, threshold, block, votes, known, computed, found, score, rfl⟩
@@ -345,7 +345,7 @@ From PQ an equivocator counts only when it is a voter of fork choice in the just
 theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
     store.isHeadWeak config root = .ok weak ↔
       ∃ justified threshold state block votes voters committees,
-        store.checkpointStates[store.justifiedCheckpoint]? = some justified ∧
+        store.getCheckpointState config store.justifiedCheckpoint = .ok justified ∧
         calculateCommitteeFraction justified config.REORG_HEAD_WEIGHT_THRESHOLD = .ok threshold ∧
         store.blockStates[root]? = some state ∧
         store.blocks[root]? = some block ∧
@@ -373,7 +373,7 @@ theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
   -- From PQ the walk also reads the voters, so the read splits on the fork.
   by_cases pq : Fork.pq ≤ fork
   all_goals simp only [isHeadWeak, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq, checkpointState_ok_iff, blockState_ok_iff, block_ok_iff]
+    Except.ok.injEq, blockState_ok_iff, block_ok_iff]
   · constructor
     · rintro ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
         score, indices, indicesOk, voters, rfl, count, counted, weight, walk, rfl⟩

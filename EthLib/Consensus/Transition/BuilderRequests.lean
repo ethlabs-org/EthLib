@@ -133,7 +133,7 @@ def useBuilderPreregistration (state : BeaconState preset fork) (request : Build
     match entries.find? (·.pubkey == key) with
     | some entry =>
       if entry.withdrawalCredentials != request.withdrawalCredentials then none
-      -- `remove_builder_preregistration` keeps the other entries in order.
+      -- Removing the builder's preregistration keeps the other entries in order.
       else some { state with builderPreregistrations := fun _ =>
         ⟨entries.filter (·.pubkey != key)⟩ }
     | none => some state

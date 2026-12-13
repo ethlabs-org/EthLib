@@ -224,8 +224,11 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   intro index validator found reached
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
-  obtain ⟨x, xFound, exits⟩ :=
-    mergeConsolidationRegistrations_exits merge registered index validator found
+  -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
+  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
+  obtain ⟨x, xFound, exits⟩ := mergeConsolidationRegistrations_exits merge
+    registered.removeUnfinalizedRegistrations index validator found
+  rw [epochEq] at exits
   -- The merge keeps the exit: a source had the far exit, so the reached epoch is the far one.
   have exitEq : x.exitEpoch = validator.exitEpoch := by
     rcases exits with ⟨exit, -⟩ | ⟨far, exit, -⟩
@@ -240,7 +243,7 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   refine ⟨post.validators.data[index], Array.getElem?_eq_getElem outside, ?_⟩
   obtain ⟨u, role, keys⟩ := each index inside outside
   rw [keys, upgradePqKeys_exitEpoch]
-  rw [mergeConsolidationRegistrations_epoch merge] at role
+  rw [mergeConsolidationRegistrations_epoch merge, epochEq] at role
   -- The upgrade keeps the exit, or lowers it to the current epoch, which it has reached.
   rcases upgradePqValidator_exit role with same | lowered
   · exact same.trans exitEq

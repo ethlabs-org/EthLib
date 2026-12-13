@@ -605,7 +605,7 @@ theorem getHead_eq_ghost_of_gloas {nodes : List ForkChoiceNode} {head : ForkChoi
     --
     -- There the payload committee and the proposer decide, which the model leaves out.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- Some node must be viable.
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     (found : store.getHead config = .ok head) :
@@ -637,7 +637,7 @@ theorem getHead_eq_ghost_withBoost_of_gloas {nodes : List ForkChoiceNode} {head 
     --
     -- The empty or full node of such a parent is then a viable payload decision of that slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- Some node must be viable.
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     (found : store.getHead config = .ok head) :
@@ -806,7 +806,7 @@ theorem getHead_eq_ghost_full_of_gloas {nodes : List ForkChoiceNode} {head : For
     (noBoost : store.shouldApplyProposerBoost config gloas = .ok false)
     -- No viable node is a payload decision of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- Some node is viable.
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     -- The full node of each viable block is viable.
@@ -841,7 +841,7 @@ theorem getHead_eq_ghost_full_withBoost_of_gloas {nodes : List ForkChoiceNode}
       block.slot < message.slot gloas → message.payloadPresent gloas = true)
     -- No viable node is a payload decision of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- Some node is viable.
     (tree : store.getFilteredNodeTree config = .ok nodes) (someViable : nodes ≠ [])
     -- The full node of each viable block is viable.
@@ -1077,7 +1077,7 @@ theorem getHead_eq_ghost_full_of_verified {nodes : List ForkChoiceNode} {head : 
     (noBoost : store.shouldApplyProposerBoost config gloas = .ok false)
     -- No viable node is a payload decision of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (found : store.getHead config = .ok head) :
     head.payloadStatus = .full ∧
@@ -1113,7 +1113,7 @@ theorem getHead_eq_ghost_full_withBoost_of_verified {nodes : List ForkChoiceNode
       store.blocks[node.root]? = some block → store.isViableLeaf config node = .ok true)
     -- No viable node is a payload decision of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (found : store.getHead config = .ok head) :
     head.payloadStatus = .full ∧
@@ -1307,7 +1307,7 @@ Below each node from that start to the target, the child toward it outweighs eve
 theorem isAncestor_getHeadFrom_of_sibling_bound (lower : store.ParentsBelow)
     (gloas : .glamsterdam ≤ fork) {nodes : List ForkChoiceNode}
     (tree : store.getFilteredNodeTree config = .ok nodes)
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     {start target : ForkChoiceNode} (targetIn : target ∈ nodes)
     (below : (nodeTree lower).Ancestor (some store.justifiedCheckpoint.root, none) start.toModel)
     (onPath : (nodeTree lower).Ancestor start.toModel target.toModel)
@@ -1336,9 +1336,11 @@ theorem isAncestor_getHeadFrom_of_sibling_bound (lower : store.ParentsBelow)
           (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
           ((nodeView lower nodes).withBoost (store.boostedNode config gloas)) c.toModel)
     {head : ForkChoiceNode}
-    (walk : store.getHeadFrom config store.justifiedTally nodes start = .ok head) :
+    (walk : store.getHeadFrom config (store.justifiedTally config) nodes start = .ok head) :
     store.isAncestor head target = .ok true := by
-  have tallied := justifiedTally_of_state stateOk
+  have tallied' : store.justifiedTally config = .ok (store.tallyVotes state) :=
+    justifiedTally_of_state stateOk
+  have tallied : store.justifiedTally config = .ok (store.tallyVotes state) := tallied'
   refine isAncestor_getHeadFrom_of_beats lower gloas tree targetIn below onPath ?_ walk
   intro p pIn c cIn d dIn fromStart cChild dChild toward other x y cOk dOk
   obtain ⟨beats, positive⟩ := sibling p pIn c cIn d dIn fromStart cChild dChild toward other
@@ -1416,7 +1418,7 @@ theorem isAncestor_getHead_of_majority_withBoost_of_gloas {nodes : List ForkChoi
     -- It holds away from the payload decisions of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
     -- A validator counts when it is active and not slashed in the justified state.
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
     (votes : store.getAttestationScore node state = .ok score)
@@ -1460,7 +1462,7 @@ theorem ancestor_getHead_of_majority_withBoost_of_gloas {nodes : List ForkChoice
     -- It holds away from the payload decisions of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
     -- A validator counts when it is active and not slashed in the justified state.
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
     (votes : store.getAttestationScore node state = .ok score)
@@ -1509,7 +1511,7 @@ theorem ancestor_getHead_of_majority_of_gloas {nodes : List ForkChoiceNode}
     -- It holds away from the payload decisions of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
     -- A validator counts when it is active and not slashed in the justified state.
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
     (votes : store.getAttestationScore node state = .ok score)
@@ -1533,7 +1535,7 @@ theorem isAncestor_getHead_of_majority_of_gloas {nodes : List ForkChoiceNode}
     -- It holds away from the payload decisions of the previous slot.
     (noDecision : ∀ n ∈ nodes, store.isPreviousSlotPayloadDecision config n = .ok false)
     -- A validator counts when it is active and not slashed in the justified state.
-    (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (justifiedState : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     (tree : store.getFilteredNodeTree config = .ok nodes) (viable : node ∈ nodes)
     -- The votes of the node are counted at that node.
     (votes : store.getAttestationScore node state = .ok score)

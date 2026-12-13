@@ -71,8 +71,9 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
 
 /-- The largest effective balance of a validator for the sweep at a fork.
 
-From PQ it is `get_max_effective_balance` again: spec 0272625d3 drops the PQ cap of the sweep
-(WIP mirror of pq-fast/gloas-min-ring 0272625d3). -/
+From PQ it is `get_max_effective_balance` again.
+
+Spec 0272625d3 drops the PQ cap of the sweep (WIP mirror of pq-fast/gloas-min-ring 0272625d3). -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   withdrawalMaxEffectiveBalance preset fork validator
 
@@ -430,9 +431,7 @@ def updatePendingPartialWithdrawals (state : BeaconState preset fork) (electra :
 
 The list type has the limit `MAX_WITHDRAWALS_PER_PAYLOAD`, so more withdrawals are an SSZ error.
 
-Upstream commit 2465d6cdb gives `Withdrawals` that `LIMIT`; [43baf66f3] carries it.
-
-[43baf66f3]: https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/gloas/beacon-chain.md#modified-withdrawals -/
+Upstream commit 2465d6cdb gives `Withdrawals` that `LIMIT`; spec 43baf66f3 carries it. -/
 def updatePayloadExpectedWithdrawals (state : BeaconState preset fork)
     (_gloas : .glamsterdam ≤ fork) (withdrawals : Array Withdrawal) :
     Except AccessorError (BeaconState preset fork) :=

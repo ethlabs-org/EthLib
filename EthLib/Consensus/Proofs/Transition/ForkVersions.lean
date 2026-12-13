@@ -189,9 +189,14 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
     subst midPost
     show mid.forkVersions = _
-    rw [← mergeConsolidationRegistrations_forkVersions mergedOk,
+    -- The filter keeps the versions and the slot.
+    rw [show state.forkVersions = (removeUnfinalizedRegistrations state).forkVersions from rfl,
+      show getCurrentEpoch state = getCurrentEpoch (removeUnfinalizedRegistrations state) from rfl,
+      ← mergeConsolidationRegistrations_forkVersions mergedOk,
       ← mergeConsolidationRegistrations_epoch mergedOk]
-    unfold upgradeToPqMerged at midOk
+    replace midOk := upgradeToPqMerged_redraw midOk
+    obtain ⟨_, _, midOk, -, rfl⟩ := midOk
+    unfold upgradeToPqMergedLookahead at midOk
     simp only [bind_ok_iff] at midOk
     obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
     split at midOk

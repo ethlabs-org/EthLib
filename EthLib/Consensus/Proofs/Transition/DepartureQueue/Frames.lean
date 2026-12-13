@@ -718,8 +718,9 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
 
 The upgrades to Fulu, Gloas and Heze carry the validators as they are.
 
-The upgrade to PQ assigns them by role, as `computeValidators_spec`, `upgradePqValidator_eq` and
-`computeValidators_kept` state. -/
+The upgrade to PQ assigns them by role.
+
+`computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept` state it. -/
 theorem processUpgrades_validators_of_electra {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
     (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) :
@@ -922,11 +923,13 @@ theorem run_same_epoch_effective {x y : ForkedBeaconState preset}
     ∀ i, i < x.state.validators.data.size → effectiveAt y i = effectiveAt x i :=
   Run.effectiveKept_of_same_epoch tail epoch
 
-/-- Upgrades from Electra that end before PQ preserve the registry, the balances and the pending
-consolidations.
+/-- Upgrades from Electra that end before PQ preserve the registry and the balances.
 
-The upgrade to PQ assigns the validators by role, as `computeValidators_spec`,
-`upgradePqValidator_eq` and `computeValidators_kept` state. -/
+They also preserve the pending consolidations.
+
+The upgrade to PQ assigns the validators by role.
+
+`computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept` state it. -/
 theorem processUpgrades_retained_data {preset : Preset} {config : Config}
     {checks : SignatureChecks} {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)

@@ -76,10 +76,9 @@ def envelopeSignerKey (state : BeaconState preset fork) (gloas : .glamsterdam â‰
 
 /-- Whether a signed envelope carries the signature of its signer, in the current epoch.
 
-From PQ it is PQ `verify_execution_payload_envelope_signature` at spec [71f90794f]: the leanXMSS
-signature verifies under the XMSS key of the proposer for a self-build, else of the builder.
+From PQ it is PQ `verify_execution_payload_envelope_signature` at spec 71f90794f.
 
-[71f90794f]: https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/beacon-chain.md#modified-verify_execution_payload_envelope_signature
+Its leanXMSS signature verifies under the proposer's XMSS key for a self-build, else the builder's.
 -/
 def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam â‰¤ fork)

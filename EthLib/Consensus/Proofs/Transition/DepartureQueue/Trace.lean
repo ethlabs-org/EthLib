@@ -255,6 +255,76 @@ private theorem DepartureQueueCall.left_le (call : DepartureQueueCall) :
     omega
   · omega
 
+/-- A call that moves the open queue epoch leaves at most its rate. -/
+private theorem DepartureQueueCall.left_le_rate_of_moved (call : DepartureQueueCall)
+    (moved : call.earliest.toNat < call.epoch.toNat) : call.left.toNat ≤ call.rate.toNat := by
+  obtain ⟨placed, spent, last⟩ := churnQueue_spend call.computed
+  rcases last with same | below
+  · -- The call opened a new epoch, which starts with the full rate.
+    have opened : call.earliest < max call.earliest call.first :=
+      UInt64.lt_iff_toNat_lt.mpr (by rw [← same]; exact moved)
+    rw [ite_eq_left opened, same, Nat.sub_self, Nat.zero_mul, Nat.add_zero] at spent
+    omega
+  · exact Nat.le_of_lt below
+
+/-- A call that keeps the open queue epoch leaves at most the capacity it found. -/
+private theorem DepartureQueueCall.left_le_of_kept (call : DepartureQueueCall)
+    (kept : call.epoch.toNat ≤ call.earliest.toNat) :
+    call.left.toNat ≤ call.available.toNat := by
+  obtain ⟨placed, spent, -⟩ := churnQueue_spend call.computed
+  have placedN := UInt64.le_iff_toNat_le.mp placed
+  rw [UInt64.toNat_max] at placedN
+  -- The epoch stays, so no new epoch opens and no epoch is added.
+  have notOpened : ¬ call.earliest < max call.earliest call.first := fun opened => by
+    have := UInt64.lt_iff_toNat_lt.mp opened
+    rw [UInt64.toNat_max] at this
+    omega
+  rw [ite_eq_right notOpened, UInt64.toNat_max] at spent
+  have none : call.epoch.toNat - max call.earliest.toNat call.first.toNat = 0 := by omega
+  rw [none, Nat.zero_mul, Nat.add_zero] at spent
+  omega
+
+/-- A trace never moves the open queue epoch backwards. -/
+theorem DepartureQueueTrace.start_le_end {earliest epoch : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls epoch left) :
+    earliest.toNat ≤ epoch.toNat := by
+  induction trace with
+  | nil => exact Nat.le_refl _
+  | cons call _ ih => exact Nat.le_trans call.epoch_mono ih
+
+/-- A trace that keeps the open queue epoch leaves at most the capacity it started with. -/
+theorem DepartureQueueTrace.left_le_of_kept {earliest epoch : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls epoch left)
+    (kept : epoch.toNat ≤ earliest.toNat) : left.toNat ≤ available.toNat := by
+  induction trace with
+  | nil => exact Nat.le_refl _
+  | cons call tail ih =>
+    -- Each call keeps the epoch too, since the epochs only grow along the trace.
+    have later := tail.start_le_end
+    have mono := call.epoch_mono
+    exact Nat.le_trans (ih (by omega)) (call.left_le_of_kept (by omega))
+
+/-- A trace with rates at most `cap` that moves the open queue epoch leaves at most `cap`.
+
+The last call that moves the epoch leaves at most its rate, and each later call keeps it. -/
+theorem DepartureQueueTrace.left_le_of_moved {earliest epoch : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls epoch left) (cap : Nat)
+    (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap)
+    (moved : earliest.toNat < epoch.toNat) : left.toNat ≤ cap := by
+  induction trace with
+  | nil => omega
+  | @cons call rest last _ tail ih =>
+    by_cases further : call.epoch.toNat < last.toNat
+    · exact ih (fun c member => rates c (List.mem_cons_of_mem _ member)) further
+    · -- The rest of the trace keeps this call's epoch, which this call moved.
+      have kept := tail.left_le_of_kept (by omega)
+      have own := call.left_le_rate_of_moved (by have := tail.start_le_end; omega)
+      have rate := rates call List.mem_cons_self
+      omega
+
 /-- A trace of calls with rates at most `cap` leaves at most the larger of its start and `cap`. -/
 theorem DepartureQueueTrace.left_le {earliest epoch : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}

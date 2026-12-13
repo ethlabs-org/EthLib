@@ -15,9 +15,7 @@ The stream hashes `VRF_SECRET`, the seed and the 8-byte little-endian batch numb
 
 The VRF root is the root of that tree, and the reveal of a slot is its secret with its branch.
 
-[PQ validator duties][pq] specifies `compute_vrf_secret` and the tree.
-
-[pq]: https://github.com/ethlabs-org/consensus-specs/blob/f90eeb4c2df145e83f3a1eba5ed2a069cece2c55/specs/_features/pq/validator.md#new-compute_vrf_secret
+The PQ validator duties specify `compute_vrf_secret` and the tree.
 -/
 
 @[expose] public section

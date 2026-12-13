@@ -11,8 +11,9 @@ import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 /-!
 # Proofs: the core entry budget stays within the largest PQ effective balance
 
-From PQ the attesting-set update writes `core_entry_balance` (pq-cl `update_core`, spec
-56c37e91b). This module proves that every step keeps it at most `MAX_EFFECTIVE_BALANCE_PQ`.
+From PQ the attesting-set update writes `core_entry_balance` (pq-cl `update_core`, spec 56c37e91b).
+
+This module proves that every step keeps it at most `MAX_EFFECTIVE_BALANCE_PQ`.
 -/
 
 @[expose] public section
@@ -48,11 +49,15 @@ theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
     simpa only [capMaxAt, pq, ↓reduceIte] using top
   · cases read
 
-/-- The update of the core keeps a budget of at most the largest PQ effective balance, when each
-effective balance it reads is.
+/-- The update of the core keeps a budget of at most the largest PQ effective balance.
 
-In a leak the budget stops at that balance. Otherwise the entry loop keeps 0, or less than the
-effective balance of the first entrant it does not admit. -/
+That holds when each effective balance it reads is at most that balance.
+
+In a leak the budget stops at that balance.
+
+Otherwise the entry loop keeps 0, or less than an effective balance.
+
+That is the effective balance of the first entrant it does not admit. -/
 theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : updateCore config state pq epoch candidates = .ok (after, core))
@@ -73,8 +78,9 @@ theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .p
     · rw [kept]
       exact Nat.le_of_lt (Nat.lt_of_lt_of_le below (bounded head balance read))
 
-/-- The attesting-set update keeps the budget within the largest PQ effective balance, when each
-effective balance of the state is within its cap. -/
+/-- The attesting-set update keeps the budget within the largest PQ effective balance.
+
+That holds when each effective balance of the state is within its cap. -/
 theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after)
@@ -91,8 +97,9 @@ theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
   obtain ⟨-, -, -, -, -, bound⟩ := computeCoreIndicesFrom_bounds coreOk
   exact bound fun _ _ read => effectiveBalanceAt_le_pq caps pq capped read
 
-/-- The two stages after the update, the PTC window and the expiry of preregistrations, keep the
-budget. -/
+/-- The two stages after the update keep the budget.
+
+They are the PTC window and the expiry of preregistrations. -/
 private theorem coreEntryBalance_of_tail {stage : EpochStage}
     (member : stage ∈ EpochStage.stagesAfter .attestingSetUpdate) {state after : BeaconState preset fork}
     (computed : EpochStage.action config checks stage state = .ok after) :
@@ -111,8 +118,9 @@ private theorem coreEntryBalance_of_tail {stage : EpochStage}
       rfl
     · rw [edge]
 
-/-- An epoch keeps the budget within the largest PQ effective balance, when each effective balance
-is within its cap.
+/-- An epoch keeps the budget within the largest PQ effective balance.
+
+That holds when each effective balance is within its cap.
 
 From PQ the update writes it from the effective balances alone, and the stages after it keep it. -/
 theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
@@ -142,8 +150,9 @@ theorem CoreEntryWithin.of_processBlock {engine : ExecutionEngine preset fork}
   rw [processBlock_coreEntryBalance computed]
   exact within pq
 
-/-- A slot keeps the budget within the largest PQ effective balance, when each effective balance
-is within its cap. -/
+/-- A slot keeps the budget within the largest PQ effective balance.
+
+That holds when each effective balance is within its cap. -/
 theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after)
@@ -172,7 +181,9 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, merged, -, upgraded⟩ := ok
   have held : CoreEntryWithin post := by
-    unfold upgradeToPqMerged at upgraded
+    replace upgraded := upgradeToPqMerged_redraw upgraded
+    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+    unfold upgradeToPqMergedLookahead at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
