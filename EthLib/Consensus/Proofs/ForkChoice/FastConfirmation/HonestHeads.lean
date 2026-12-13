@@ -1104,7 +1104,8 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (anchorParent : AnchorParentAbsent (e := e) time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (drift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -1127,7 +1128,7 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
     (window : .pq ≤ fork → RingWindow preset)
     -- From PQ the caller's committee window of each epoch reads its active validators (open).
     (windowsRead : CallerEpochWindowsRead (e := e) time)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧

@@ -1,8 +1,8 @@
 """Write the known answers of `compute_block_attestations`, the honest proposer's collector."""
 
 # The cases are calls to `compute_block_attestations` at 55b1cd6c3, unchanged since fcf6be687.
-# Seven are the calls of the specification's own unit tests, which run here unchanged
-# (`test/pq/unittests/test_block_attestations.py`), so each one asserts its own claims.
+# Seven are the calls of the specification's own unit tests, which run here unchanged.
+# They are `test/pq/unittests/test_block_attestations.py`, so each one asserts its own claims.
 # Four are calls of the scenarios below, which pin how the attester slashings are counted.
 # Each call is written with its inputs, the two limits in force, and its output or its failure.
 
@@ -29,6 +29,7 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.state import next_epoch, state_transition_and_sign_block
 from eth_consensus_specs.utils import xmss
+from ssz.exceptions import SSZValueError
 
 import snappy
 
@@ -208,8 +209,10 @@ def test_block_attestations_slashings_over_the_limit(spec, state):
     half = spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK // 2
     attester_slashing = _slashing(spec, state, singles, half + 1, half)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(SSZValueError) as info:
         spec.compute_block_attestations(state, singles, [attester_slashing])
+    # The underflow of the unsigned budget, not another error of the call.
+    assert info.value.args == ("-1 is out of range for Uint64 [0, 18446744073709551615]",)
 
 
 @scenario

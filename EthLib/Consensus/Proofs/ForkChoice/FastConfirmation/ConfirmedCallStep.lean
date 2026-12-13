@@ -902,7 +902,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     (absent : AnchorParentAbsent (e := e) limit)
-    (pinned : JustifiedPinned (e := e) anchorEpoch 0 0 limit)
+    {n : ℕ} (pinned : JustifiedPinnedAt (e := e) anchorEpoch 0 0 limit u n)
     (signedAll : JustifiedHonestlySigned (e := e) anchorEpoch 0 limit)
     (beforeAltair : fork < .altair → QuorumDriftWithin (e := e) horizon limit)
     -- From PQ the quorum drift bound is an open assumption on the run (PQ-FORK).
@@ -932,7 +932,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
       slot.toNat = firstSlot.toNat + i ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
       (e.world n).time = begin.toNat)
-    {i n : ℕ} {fcr after : FastConfirmationStore}
+    {i : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
     (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
@@ -957,7 +957,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
       admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
-      genesis, heldEarly, enough, terminal, absent, pinned, signedAll,
+      genesis, heldEarly, enough, terminal, absent, signedAll,
       included, stale, reference, caller,
       confirmationEpoch, anchorEpochBefore, upToDate, atSlots }
   suffices goal : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
@@ -1060,7 +1060,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     slots positive long window roots absent caller anchorEpochBefore atSlots calls nBound
     headOk slotOk selects checked walked
   -- Each walked member is covered from the call to the horizon, from the coverage of its parent.
-  rcases (walkMembers_cover ctx good forkWindow calls nBound headOk slotOk selects
+  rcases (walkMembers_cover ctx good forkWindow calls nBound pinned headOk slotOk selects
       checked sourceOk
       walked confirmedAll obligations startInv startCovers inputs holds onChainAll
       ).resolve_right keys with covers | bad
@@ -1166,9 +1166,12 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     (absent : AnchorParentAbsent (e := e) limit)
+    {events : List ℕ} {i : ℕ}
     -- An assumption on the run outside Electra up to Gloas: each call's justification is pinned.
+    --
+    -- Only the calls of the caller's list up to this one are read.
     (pinned : ¬ (.pectra ≤ fork ∧ fork < .glamsterdam) →
-      JustifiedPinned (e := e) anchorEpoch 0 0 limit)
+      WalkPinned (e := e) anchorEpoch 0 0 limit u events i)
     -- An assumption on the run from Electra up to Gloas: the pin, or the guard and preset facts.
     --
     -- With the guard, the preset facts and the other premises, the pin follows without evidence.
@@ -1219,7 +1222,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
         ((e.world m).state x) ∧
       ((e.world m).state x).getCurrentSlot config = .ok referenceSlot ∧
       subChecked referenceSlot 1 = .ok finish)
-    (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    (caller : u ∈ J) {firstSlot : Slot}
     -- An assumption on the run: the first slot's epoch is at least two.
     --
     -- It is also after the epoch of the anchor state.
@@ -1239,7 +1242,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (obligations : ∀ i n fcr after,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after →
       CallObligations (e := e) 0 limit u optimistic n fcr after)
-    {i n : ℕ} {fcr after : FastConfirmationStore}
+    {n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (bound : (e.world n).time ≤ limit) :
     (CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n after.confirmedRoot ∨
@@ -1266,10 +1269,10 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
   -- From Electra up to Gloas, the voters of each call pin its justification.
-  have pinnedRun : JustifiedPinned (e := e) anchorEpoch 0 0 limit := by
+  have pinnedRun : WalkPinned (e := e) anchorEpoch 0 0 limit u events i := by
     by_cases window : .pectra ≤ fork ∧ fork < .glamsterdam
     · rcases pinOrGuard window.1 window.2 with held | ⟨guarded, facts⟩
-      · exact held
+      · exact held.walk caller events i
       -- Without evidence, each honest finalized checkpoint is on each honest justified chain.
       have finality := ((e.crossStoreFinality_or_evidence anchored
           start anchorSlot anchorBoundary
@@ -1279,8 +1282,13 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       exact justifiedPinned_of_setting bls anchored start anchorSlot anchorEpochOk anchorHeader
         anchorZero parameters delay genesis pre roots absent bounded enough terminal unslashed
         (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) guarded window.2
-        window.1 forkWindow band caps exitWindow maxAligned long facts
+        window.1 forkWindow band caps exitWindow maxAligned long facts |>.walk caller events i
     · exact pinned window
+  clear pinned
+  -- The step at an earlier call reads the pins of the calls up to the last one.
+  generalize lastEq : i = last at pinnedRun
+  have within : i ≤ last := lastEq ▸ Nat.le_refl i
+  clear lastEq
   -- Two epochs of slots fit in the ring of historical roots.
   have window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat := by
     have := parameters.roots
@@ -1298,14 +1306,16 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       room weights supply ringWindow windowsRead callerWindows counts
       admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
-      scoreFits parameters genesis heldEarly enough terminal absent pinnedRun signedAll
+      scoreFits parameters genesis heldEarly enough terminal absent
+      (pinnedRun i within n calls.1) signedAll
       beforeAltair pqDrift pqFits band withdrawDelay caps activation forkWindow included stale
       reference caller
       confirmationEpoch anchorEpochBefore upToDate atSlots calls bound
       (obligations i n fcr after calls)
       -- The run's calls are ordered in time, so an earlier call is also by the limit.
       (fun i' lt n' fcr' after' prev => earlier i' lt prev
-        (Nat.le_trans (Nat.le_of_lt (call_order ctx prev.1 calls.1 lt).2) bound)) with
+        (Nat.le_trans (Nat.le_of_lt (call_order ctx prev.1 calls.1 lt).2) bound)
+        (Nat.le_trans (Nat.le_of_lt lt) within)) with
       holds | evidence
     · exact holds
     · exact absurd evidence bad
@@ -1493,7 +1503,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       room weights supply ringWindow windowsRead callerWindows counts
       admitted half long maxAligned votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
-      scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
+      scoreFits parameters genesis enough terminal absent
+      (fun window => (pinned window).walk caller _ _) pinOrGuard anchorHeader
       anchorZero delay byzantine beforeAltair pqDrift pqFits band withdrawDelay caps
       activation forkWindow included stale reference caller confirmationEpoch anchorEpochBefore
       upToDate atSlots obligations calls (timeLe _ _ calls.1) with

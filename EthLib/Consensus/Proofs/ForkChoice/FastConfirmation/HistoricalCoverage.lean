@@ -336,7 +336,8 @@ public theorem Execution.rootViableAt_of_checked [DecidablePred (· ∈ J)]
     (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
     (bounded : HonestStoreEpochsBounded (e := e) horizon time)
     (roots : HeldBlockStateRootsNonzero (e := e) time) (absent : AnchorParentAbsent (e := e) time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signedAll : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (quorumDrift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -346,7 +347,7 @@ public theorem Execution.rootViableAt_of_checked [DecidablePred (· ∈ J)]
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (included : TargetIncluded (e := e) time)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     {slot : Slot} {begin : UInt64}
@@ -471,7 +472,8 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
     (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
     (bounded : HonestStoreEpochsBounded (e := e) horizon time)
     (roots : HeldBlockStateRootsNonzero (e := e) time) (absent : AnchorParentAbsent (e := e) time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signedAll : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (quorumDrift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -489,7 +491,7 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
     -- From Gloas it also rests on the head-weight bundle and on each weak-head weight.
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     (supply : .glamsterdam ≤ fork → CheckpointHeadWeightCeiling (e := e) (2 * 10 ^ 17) time)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     {slot : Slot} {begin : UInt64}
@@ -1648,7 +1650,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     (absent : AnchorParentAbsent (e := e) time)
     {anchorEpoch : Epoch} {margin : ℕ}
     (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (anchorHeader : anchorState.latestBlockHeader.slot = anchorBlock.slot ∧
       anchorState.latestBlockHeader.proposerIndex = anchorBlock.proposerIndex ∧
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
@@ -1867,7 +1869,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     (fit : config.CommitteeWindowsFit preset)
     {anchorEpoch : Epoch} {margin : ℕ}
     (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (anchorHeader : anchorState.latestBlockHeader.slot = anchorBlock.slot ∧
       anchorState.latestBlockHeader.proposerIndex = anchorBlock.proposerIndex ∧
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
@@ -2074,7 +2076,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     (fit : config.CommitteeWindowsFit preset)
     {anchorEpoch : Epoch} {margin : ℕ}
     (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (anchorHeader : anchorState.latestBlockHeader.slot = anchorBlock.slot ∧
       anchorState.latestBlockHeader.proposerIndex = anchorBlock.proposerIndex ∧
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧

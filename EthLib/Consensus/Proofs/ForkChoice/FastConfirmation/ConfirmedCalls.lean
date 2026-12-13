@@ -1446,7 +1446,6 @@ structure StepCtx {g : ForkedBeaconState preset}
   heldEarly : HeldStatesBeforeUpgrade (e := e) limit
   enough : HeldRunStakeFloor (e := e) pre horizon limit
   terminal : HeldTerminalStakeFloor (e := e) horizon limit
-  pinned : JustifiedPinned (e := e) anchorEpoch 0 0 limit
   signedAll : JustifiedHonestlySigned (e := e) anchorEpoch 0 limit
   included : TargetIncluded (e := e) limit
   -- Before PQ only: from PQ the honest target count does not read the stale-head premise.
@@ -2272,6 +2271,8 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
+    -- The pin of this call.
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch 0 0 limit u n)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -2331,7 +2332,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
       ctx.incrementPositive ctx.anchored
       ctx.anchorSlot ctx.anchorBoundary ctx.start ctx.anchorEpochOk ctx.bounded ctx.roots
-      ctx.absent ctx.pinned ctx.signedAll good.quorum ctx.unslashed ctx.terminal
+      ctx.absent pinned ctx.signedAll good.quorum ctx.unslashed ctx.terminal
       ctx.anchorGenesis ctx.parameters ctx.genesis ctx.heldEarly ctx.enough ctx.included
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers
