@@ -981,11 +981,11 @@ Before PQ they also keep the sum of the effective balances:
 
 they move balances, and only the next update of the effective balances reads them.
 
-From PQ they raise the effective balance of a target without a seat (spec 42111688b).
+From PQ the theorem states only a weaker bound (spec 42111688b).
 
-That rise is at most the amount its consolidation moves.
+It lets that sum rise by at most the amounts that the pass moves.
 
-So from PQ that sum rises by at most the amounts that the pass moves. -/
+The pass itself changes no effective balance. -/
 theorem processPendingConsolidations_effectiveSupply_eq {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
     ((fork < .pq → effectiveBalanceSum after = effectiveBalanceSum state) ∧

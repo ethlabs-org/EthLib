@@ -327,7 +327,7 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq
 
 The cap is the one the update reads for the validator at the input of the pass:
 
-the largest effective balance of the fork. -/
+the largest effective balance of the validator. -/
 theorem processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)

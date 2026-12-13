@@ -353,7 +353,9 @@ private theorem balanceSum_putBalance {fork : Fork} {state : BeaconState preset 
 
 /-! ## The merge at the upgrade to PQ keeps each effective balance within its balance -/
 
-/-- A merge of one source keeps each effective balance within its balance.
+/-- A merge of one source keeps each effective balance within a multiple of its balance.
+
+That multiple is the hysteresis multiple.
 
 It does not raise the sum of the balances.
 
@@ -1002,7 +1004,7 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
 
 /-- The exit churn of a state is at most its ceiling:
 
-the least churn, the effective balances and one increment. -/
+the sum of the least churn, the effective balances and one increment. -/
 private theorem getExitChurnLimit_le {fork : Fork} {state : BeaconState preset fork}
     {churn : Gwei} (computed : getExitChurnLimit config state = .ok churn) :
     churn.toNat ≤ exitChurnCeiling config state := by
@@ -1058,9 +1060,9 @@ theorem upgradeNext_mergeRatio {pre : ForkedBeaconState preset}
 
 The merge raises no balance sum.
 
-With a consolidation entry, take each effective balance afterwards.
+With a consolidation entry, each effective balance afterwards is within a multiple of its balance.
 
-It is within the hysteresis multiple of its balance.
+That multiple is the hysteresis multiple.
 
 Without one the merge changes nothing.
 

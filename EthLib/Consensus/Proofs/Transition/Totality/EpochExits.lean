@@ -1067,9 +1067,9 @@ theorem bidCapAt_le_largest (fork : Base.Fork) :
   unfold bidCapAt
   split <;> simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceIte] <;> omega
 
-/-- From Electra, take the bound of a validator's effective balance.
+/-- Take the bound of a validator's effective balance.
 
-It is at most the largest bid of its fork.
+From Electra it is at most the largest bid of its fork.
 
 From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`. -/
 theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
@@ -1273,9 +1273,9 @@ theorem bookingCost_le_length_mul {bookings : List (Nat × Nat)} {charge : Nat}
     rw [Nat.succ_mul]
     omega
 
-/-- Bookings at churns above the least activation balance cost at most a sum each.
+/-- Bookings at churns above the least activation balance cost at most a sum in total.
 
-It is their amounts in such churns, plus one epoch each. -/
+It is their amounts in such churns, plus one epoch for each booking. -/
 theorem bookingCost_le_sum {bookings : List (Nat × Nat)} {least : Nat}
     (above : ∀ booking ∈ bookings, least < booking.2) :
     bookingCost bookings ≤ (bookings.map (·.1)).sum / (least + 1) + bookings.length := by

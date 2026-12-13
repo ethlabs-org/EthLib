@@ -252,15 +252,13 @@ theorem RewardsFitBase.budget_lt {preset : Preset} {config : Config} {cap budget
     (fit : RewardsFitBase preset config cap budget scoreBound) : budget < 2 ^ 64 :=
   Nat.lt_of_le_of_lt (Nat.le_add_right _ _) fit.flagRewards
 
-/-- From PQ, the bounds of the rewards when the numerator of a flag reads the square root.
+/-- Before PQ, the bounds of the rewards when the numerator of a flag reads the square root.
 
 The base reward of one increment is `INC * BRF / r`, where `r = isqrt total`.
 
 The participating increments are at most `(total + slack) / INC`.
 
-Here `slack` bounds the stake that stops being active.
-
-See `participating_le_baseTotal_add_exitingStake`.
+Here `slack` bounds the participating balance above the base reward total (`ParticipatingWithin`).
 
 Since `total < (r + 1)^2`, the total is at most `r * (r + 2)`, so their product is at most
 
@@ -1760,7 +1758,9 @@ theorem RewardsFitRoot.ceilingWeighted {preset : Preset} {config : Config}
 
 /-- From Altair, the rewards and penalties succeed under the root bound on the numerator.
 
-The participating balance of each flag must be at most the base reward total plus `slack`.
+Before PQ, the participating balance of each flag must be within the base reward total plus `slack`.
+
+From PQ, `PqFlagNumeratorFits` bounds the numerator instead.
 
 The base reward of one increment falls as the square root of that total.
 

@@ -102,9 +102,9 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   -- In an epoch, the blocks pay at most the weight of the flags over 448 for attestations.
   --
   -- That weight is at most a bound for the active validators, plus a share for each that leaves.
-  /-- The rewards step covers two bounds together, over 448:
+  /-- The rewards step covers, over 448, the bound on the weight of the flags of active validators.
 
-  the bound on the weight of the flags of active validators, and the orbit bound. -/
+  From PQ it covers that bound and the orbit bound together. -/
   rewards : attestationWeightBound preset fork budget +
     (if .pq ≤ fork then step.orbit else 0) ≤ 448 * step.rewards
   /-- The departure bound covers a share for each validator at the top of the registry load.
@@ -583,9 +583,7 @@ They are the state before it (after its slots) and the state after it.
 
 The charge at each state is the orbit's flag charge of that state (`orbitFlagBound`).
 
-That charge is at most the candidate count times the largest base reward.
-
-See `orbitFlagBound_le_floor`.
+Under `TotalActiveFloor` that charge is within `orbitFloorBound` (`orbitFlagBound_le_floor`).
 
 The block cap reads the state before the block.
 
@@ -865,7 +863,9 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
       (signed.message.slot.toNat - forked.state.slot.toNat))
     -- Open assumption:
     --
-    -- from PQ each such epoch keeps the supply and the potential within the issuance.
+    -- from PQ each such epoch keeps the supply and the potential within a sum.
+    --
+    -- The sum is the issuance of the budget plus the epoch orbit term `step.epochOrbit`.
     (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
     (computed :

@@ -358,7 +358,9 @@ private theorem div_mul_perIncrement_le {stake curve budget increment factor : N
 
 /-- The plain stake now, in increments, times the base reward of one, grows as the budget's root.
 
-The base reward reads the total of the curve, which from PQ adds the reserve. -/
+The base reward reads the total of the curve.
+
+From PQ that total is the stake of every active validator. -/
 private theorem div_mul_blockPerIncrement_le {config : Config} {state : BeaconState preset fork}
     {budget : Nat}
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
