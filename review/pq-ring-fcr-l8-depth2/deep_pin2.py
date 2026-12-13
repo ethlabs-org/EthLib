@@ -91,18 +91,21 @@ def rises_extra(depth):
 
 
 def parts_allowance(groups, churn, core_joining, depth):
-    """The deep allowance on task 324's parts: shape (a), linear falls, the rises extra."""
+    """
+    The deep allowance on task 324's parts, as `pinDeepAllowance` reads them.
+
+    It is the larger of the call's quorum reserve and `pinDeepWeightedEnds`.
+    That is shape (a) with the proved falls and the rises extra on the kept rises.
+    The steady rows hold no due key, so `12 * pinDueCaps` adds nothing.
+    """
     parts = {}
     gain, loss = PA.gain_loss(groups, churn, core_joining, pin=True, parts=parts)
     falls = parts["falls"]
     rise = parts["bands"] + parts["proposer"] + parts["whistleblower"] + parts["churn"]
     full_gain, full_loss = PA.gain_loss(groups, churn, core_joining)
     call = 2 * full_gain + 3 * full_loss
-    return (
-        PA.shape_a(gain, loss, depth, call)
-        + linear_falls(depth) * falls
-        + rises_extra(depth) * rise
-    )
+    ends = (depth - 2) * (2 * gain + 4 * loss) + (depth - 1) * (3 * gain + 2 * loss)
+    return max(call, ends + linear_falls(depth) * falls + rises_extra(depth) * rise)
 
 
 def interim_ends(depth):

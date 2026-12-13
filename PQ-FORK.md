@@ -1553,17 +1553,16 @@ On the old reserve every voter set failed its count at depth 5, so the headlines
 It is `PinBalanceDriftWithin` for `4 < d ≤ pinDeepLimit`, with run-supported credits and absence of slashing, the deep bridge `pinDeepLedgerBridge` (admit, displace and credit at `2, 1, 3` on the call's branch, `1, 2, 3` on the counted one), and `pinDeepAllowance`.
 
 **The allowance at depth 5.**
-`pinDeepAllowance` is the call's quorum reserve, at least, or `pinDeepEnds d` end reserves, plus `pinDeepBridgeBound` (8 times the envelope's exposure), `11 * pinCohort` and `pinSeparatorTerm`.
+In stage 1, `pinDeepAllowance` was the call's quorum reserve, at least, or `pinDeepEnds d` end reserves, plus `pinDeepBridgeBound` (8 times the envelope's exposure), `11 * pinCohort` and `pinSeparatorTerm`.
 The coefficients are decided over admissible memberships at depth 5 (`endsA_depth5`, `endsB_depth5`, `ends_depth5_tight`, `extras_of_ends_depth5`, `bridge_depth5`, `cohort_depth5`, `cohort_depth5_tight`), for both readings of the counted state (`coefficients_same5`: B's ends `[−5, 6]`, `[−3, 6]`, `[−2, 3]` and every uplift at most 11 in the call's epoch, inside the later reading's bounds):
 - per end, task 324's shape (a) weights plus 12 falls (`pinDeepFalls 5`) and 10 rises, the enumerated values;
-- `pinDeepEnds 5 = 14`, since `28·gain + 32·loss ≤ 14·(2·gain + 3·loss)` (`extras_depth5`);
+- in stage 1, `pinDeepEnds 5 = 14`, since `28·gain + 32·loss ≤ 14·(2·gain + 3·loss)`; [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts) replaced it;
 - one key's events in the bridge weigh at most 3 on A and 5 on B;
 - a cohort key's uplift weighs at most 11.
 
-**OPEN: the interim allowance misses pending and previous-orbit risers, and `12 · pinDueCaps`.**
-This is the interim form: each end reserve is `quorumReserve` at the call's epoch end, which counts the next epoch's risers at `orbitScaleAt`, as pq-ring's own `pinCallAllowance` does at d ≤ 4.
-It misses pending risers and previous-orbit keys outside the call's cores, which task 324's `pinEndGainLoss` counts.
-The gap closes when task 324 lands: `pinDeepAllowance` then reads `ReserveParts` through `pinCallParts`, `(d − 2)·(2G + 4L) + (d − 1)·(3G + 2L) + pinDeepFalls d · F + (4d − 10) · keptRise`, and adds `12 · pinDueCaps` (form agreed on task 324).
+**Closed: the interim allowance missed pending and previous-orbit risers, and `12 · pinDueCaps`.**
+The interim form read each end reserve as `quorumReserve` at the call's epoch end, which counts the next epoch's risers at `orbitScaleAt`. It missed pending risers and previous-orbit keys outside the call's cores, which task 324's `pinEndGainLoss` counts.
+[The parts form](#the-deep-allowance-reads-the-pins-reserve-parts) now reads them, and charges `12 · pinDueCaps`.
 
 **Pricing on mainnet, depth 5.** These are steady rows of the shared `pin_allowance.py`, with cohort, due keys, bridge and separator at 0; they are stress rows, not reached states.
 The 80% margin is `0.4 · C0`.
@@ -1648,7 +1647,7 @@ old: pinDeepGuard := 5;  pinDeepLimit preset := min pinDeepGuard (MAX_SEED_LOOKA
 new: pinDeepGuard := 40; pinDeepLimit _ := pinDeepGuard
 ```
 
-40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.56% of the margin on the interim allowance, and 98.01% with task 324's parts; depth 41 uses 100.86% and 100.54%.
+40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.56% of the margin on the interim allowance, and 98.01% with task 324's parts, the form [now in force](#the-deep-allowance-reads-the-pins-reserve-parts); depth 41 uses 100.86% and 100.54%.
 It is not derived from a uniform bound on the split's deposit carry, which no lemma caps (see the obligations above). Charged once per branch at the rise weights, a carry `C` at the split costs `9 · C` once, not per end:
 
 | Carry `C` at the split | `9 · C` | d40 interim | d40 parts |
@@ -1772,6 +1771,30 @@ pinSlashWindow preset d := max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d   -- new
 - No headline reads `pinDeepLimit` for this window; the six headlines pass the disjunct through unchanged.
 
 **The confirmation theorems.** The six `confirmedWalk_end_on_honest_heads_pq*` theorems (`FastConfirmationSafety.lean`) take `carries : PinInheritedCarries config .bls g`; the two generic ones also take `order : ExitChurnOrder config`, which the mainnet and minimal ones supply (`ExitChurnOrder.mainnet`, `ExitChurnOrder.minimal`).
+
+### The deep allowance reads the pin's reserve parts
+
+**Status: statement change (pq-orbit-swarm task 338), cross-family review pending.**
+`pinDeepAllowance` drops the interim count of whole end reserves and reads task 324's `ReserveParts` through `pinCallParts`, in the form agreed on task 324.
+
+```text
+old: pinDeepAllowance := max (quorumReserve state ancestor)
+                             (pinDeepEnds d · quorumReserve (atEpochEnd state) fin)
+                         + pinDeepBridgeBound + 11 · pinCohort + pinSeparatorTerm + pinDepartedRise
+     pinDeepEnds d := max ⌈(9d − 17) / 2⌉ ⌈(6d − 10 + pinDeepFalls d) / 3⌉
+new: pinDeepAllowance := max (quorumReserve state ancestor)
+                             (pinDeepWeightedEnds (pinCallParts config state fin) d)
+                         + pinDeepBridgeBound + 11 · pinCohort + 12 · pinDueCaps
+                         + pinSeparatorTerm + pinDepartedRise
+     pinDeepWeightedEnds parts d := (d − 2)·(2G + 4L) + (d − 1)·(3G + 2L)
+                                    + pinDeepFalls d · F + (4d − 10) · keptRise
+extras_depth5: drops `pinDeepEnds 5 = 14` and its two inequalities; keeps the falls 12 and rises 10
+```
+
+- **The ends.** A crosses `d − 2` ends at `2G + 4L` and B `d − 1` at `3G + 2L`, the shape (a) weights. The bridge adds `pinDeepFalls d` falls and `4d − 10` kept rises (`fallsExtra_eq`, `risesExtra_eq`). As in `pinWeightedEnds` at d ≤ 4, the extras sit inside the `max` with the call's own quorum reserve.
+- **The due keys.** A key with a partial due weighs at most 12 at every depth (`uplift_le`), so the deep allowance charges `12 · pinDueCaps`. Task 333's argument that the bridge pays the due keys covers only d ≤ 4.
+- **Pricing.** `review/pq-ring-fcr-l8-depth2/deep_pin2.py` now prices the parts column with the extras inside the `max`, and its output does not change. On the steady Threshold row the shape (a) ends exceed the call's reserve, and the rows hold no due key: d40 uses 98.01% of the 80% margin and d41 100.54%. The other steady rows stop at 4 (quiet, 512-compounding, 8,192 ETH orbits) and 5 (free seat).
+- With the parts form in force, the carry table's parts column applies: break-even at a carry of about 11,132 ETH at d40.
 
 ### OPEN: the PQ pin confirms nothing past depth 40
 
@@ -2557,7 +2580,7 @@ The allocation reads no landing, and does not assume that the two branches land 
 
 The rises are the ends' kept rises, which the producer pays (step (i)), so no rise is charged twice.
 
-**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged, and it carries no due term at all. Its `12 · pinDueCaps` stays OPEN for tasks 324 and 338, as "OPEN: the interim allowance misses pending and previous-orbit risers, and `12 · pinDueCaps`" records. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
+**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged, and it carries no due term at all. Its `12 · pinDueCaps` stays OPEN for tasks 324 and 338 (task 338 now charges it: [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts)), as "OPEN: the interim allowance misses pending and previous-orbit risers, and `12 · pinDueCaps`" records. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
 
 **Illustrations** (`PinDueBridge.lean`, by `decide`). They are numeral identities and read neither `pinLedgerBridge`, `pinPrice` nor a run: `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + `MAX_SEED_LOOKAHEAD`; at depth 6 it is not, on `Preset.mainnet` and `Preset.minimal`). `pinDue_lookahead_presets` checks that both presets look ahead 4 epochs. The real fail-without is the lemma's `shallow` hypothesis, `pinDepth pulled fin ≤ 4`.
 

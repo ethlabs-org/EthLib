@@ -7,6 +7,11 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The deep PQ pin reads the pin's reserve parts
+
+- **Statement change:** `pinDeepAllowance` reads task 324's `ReserveParts` through `pinCallParts`, with the deep weights `pinDeepWeightedEnds` (new), and adds `12 · pinDueCaps`; `pinDeepEnds` is removed, and `extras_depth5` keeps only its falls and rises conjuncts (pq-orbit-swarm task 338).
+  On mainnet the Threshold row's figures are unchanged, 98.01% of the 80% margin at depth 40; PQ-FORK records the change ("The deep allowance reads the pin's reserve parts").
+
 ### The deep PQ pin reaches depth 40
 
 - **Statement change:** `pinDeepGuard` is 40, and `pinDeepLimit` drops its seed bound, so the PQ pin covers depths 5 to 40 (pq-orbit-swarm task 338).

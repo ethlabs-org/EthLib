@@ -1919,17 +1919,15 @@ From depth 6 it is the per-end sum `6 * d - 15` (`PinDeepGeneric.fallsExtra_eq`)
 def pinDeepFalls (depth : ℕ) : ℕ :=
   if depth ≤ 5 then 12 else 6 * depth - 15
 
-/-- The number of the call's end reserves that pay the two branches' ends past depth 4.
+/-- The weighted end reserves of both branches past depth 4, at the maximum count of ends.
 
-Branch A crosses `d - 2` ends at `2 * gain + 4 * loss`, branch B `d - 1` at `3 * gain + 2 * loss`.
+Branch A crosses `d - 2` ends at `2 * G + 4 * L`, branch B `d - 1` at `3 * G + 2 * L`.
 
-The bridge adds `4 * d - 10` rises and `pinDeepFalls d` falls.
-
-An end reserve is `2 * gain + 3 * loss`, so this many of them pay the sum: `14` at depth 5.
-
-The rises extra is `PinDeepGeneric.risesExtra_eq` at every depth. -/
-def pinDeepEnds (depth : ℕ) : ℕ :=
-  max ((9 * depth - 17 + 1) / 2) ((6 * depth - 10 + pinDeepFalls depth + 2) / 3)
+The bridge adds `pinDeepFalls d` falls and `4 * d - 10` kept rises (`PinDeepGeneric`). -/
+def pinDeepWeightedEnds (parts : ReserveParts) (depth : ℕ) : ℕ :=
+  (depth - 2) * (2 * parts.gain + 4 * parts.loss) +
+    (depth - 1) * (3 * parts.gain + 2 * parts.loss) +
+    pinDeepFalls depth * parts.falls + (4 * depth - 10) * parts.keptRise
 
 /-- The bridge's exposure past depth 4: eight times that of the finalized-state envelope.
 
@@ -1958,9 +1956,11 @@ def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
 
 /-- From PQ past depth 4, the call's allowance for its balance drift since the split.
 
-It has the shape of `pinCallAllowance`, with `pinDeepEnds` end reserves.
+It has the shape of `pinCallAllowance`, with the deep weights `pinDeepWeightedEnds` on its parts.
 
-It adds the bridge's exposure, eleven times the cohort's caps and the separator's falls.
+It adds the bridge's exposure, the cohort's caps at 11, the due keys' caps at 12 and the separator.
+
+Those are the uplift bounds at every depth (`PinDeepGeneric.uplift_le`).
 
 It adds the rise of keys funded past the fixed epochs, `pinDepartedRise`.
 
@@ -1968,10 +1968,10 @@ The outer `max` keeps the call's own quorum reserve. -/
 def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     ℕ :=
   max (quorumReserve config state ancestor)
-      (pinDeepEnds (pinDepth state finalizedState) *
-        quorumReserve config (atEpochEnd state) finalizedState) +
+      (pinDeepWeightedEnds (pinCallParts config state finalizedState)
+        (pinDepth state finalizedState)) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
-    pinSeparatorTerm state finalizedState +
+    12 * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
     pinDepartedRise config preset (pinDepth state finalizedState)
 
 /-- The reserve of a call for a counting state that may be on another branch.
@@ -2067,8 +2067,8 @@ theorem quorumReserve_le_pinReserve (config : Config)
   · split
     · unfold pinDeepAllowance
       have := Nat.le_max_left (quorumReserve config state ancestor)
-        (pinDeepEnds (pinDepth state finalizedState) *
-          quorumReserve config (atEpochEnd state) finalizedState)
+        (pinDeepWeightedEnds (pinCallParts config state finalizedState)
+          (pinDepth state finalizedState))
       omega
     · unfold PinTerms.total pinTerms
       dsimp only
