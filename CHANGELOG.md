@@ -62,6 +62,12 @@ Not yet released.
   `EpochDrawsEndOfCandidates.of_pq` (new) gives the other arms from PQ, and `HeldHeadAdvanceInputs.advance` keeps its statement.
   PQ-FORK records each statement change ("The key premise of the draws failed at sync-period ends after the upgrade").
 
+### The PQ pin covers depth 5
+
+- **Statement change:** from PQ, past depth 4 and up to `pinDeepLimit` (`min pinDeepGuard (MAX_SEED_LOOKAHEAD + 1)`, 5 on mainnet and minimal), `pinCoreReserve` reads `pinDeepCoreCharge` and the call's turnover, and `pinReserve` reads `pinDeepAllowance` (all new in `FastConfirmation/QuorumReserve.lean`), in place of three times the call's core and `pinTerms.total`. Depth 4 and below, and past `pinDeepLimit`, nothing changes; `pinReserve_of_deep` is new.
+- **Statement change:** `justifiedPinned_of_pq_setting` and the six PQ headlines of `FastConfirmationSafety.lean` take the open premise `PinDeepBalanceDriftWithin`, and their conclusion gains the alternative `PinDeepCoreSlashed` beside `PinCoreSlashed`. A caller supplies the premise; the headlines pass the new laws `PinRunLedgerLaw` and `PinRunExitLaw`, which `pinRunLedgerLaw_of_genesis` and `pinRunExitLaw_of_run` prove. `PinCoreSlashed` and every d ≤ 4 law keep their statements.
+- New in Lean: `PinRunHeld`, `PinRunDeparted`, `PinRunCreditsClassified`, `PinRunBranchLedger`, `pinDeepLedgerBridge`, `pinMembership_deep`, `PinPq.turnover_le_ledgers_deep` and `quorum_outside_lt_of_deep_pin` (`FastConfirmation/PinJustifiedPq.lean`), and `FastConfirmation/PinDeepCoefficients.lean`, which checks by `decide` both separators of the depth 4 laws, every core pattern of one validator at depth 5 and the depth 5 coefficients. The allowance is an interim form until task 324 lands. PQ-FORK records each change ("Past depth 4, the PQ pin covers depth 5 under the open deep balance premise").
+
 ### PQ pin allowance
 
 - New in Lean: `FastConfirmation/PinJointCoefficients.lean` proves, by `decide` over core memberships, the per-key joint coefficients of the PQ pin's drift and ledger bridge by epoch end and depth (`PinJoint.ends_depth4`, `ends_depth3`), the uplift coefficients of the near-exit cohort (8, 6, 5, with the counted state in the call's epoch in `PinJoint.coefficients_same`) and of keys with a partial due at the finalized state (9, 7, 6), and `PinBridge.short_of_depth`, the timing guard of `native_credits_le_removed` (pq-orbit-swarm task 331). No statement changes; task 324's `pinCallAllowance` reads these coefficients. PQ-FORK records the extra weights, the separators and the mainnet rows.
