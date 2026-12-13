@@ -42,6 +42,14 @@ Not yet released.
   Before PQ a call without the new arguments gives the same result, and a leaf index has code 0.
   The native `consensus_get_validator_signature` takes 9 arguments in place of 7.
 
+### Apriori helpers drop their PQ premise where it holds at every fork
+
+- In Lean, no public statement changes.
+  The private Apriori helpers `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing` (`DirectSafety/Apriori/Penalties.lean`) take `sets : AttestingSetsWellFormed x.state` in place of `before : x.fork < .pq`.
+  `replayRewards_unscaled_credits_zero` (`Apriori/Ceiling.lean`) drops `before`, and `effective_update_at`, `effective_floor_update` and `effective_ceiling_update` (`FastConfirmation/PinDriftBound/Keys.lean`) drop an unused `early`.
+  The readers before Gloas pass `AttestingSetsWellFormed.of_lt`, and their statements do not change.
+  PQ-FORK's r914 entry records each helper, and the PQ premises that stay, with a counterexample or the reason.
+
 ### The held-head advance derives that its states are sized
 
 - In Lean, `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) drops the field `sized`; `HeldHeadAdvanceInputs.advance` keeps its statement and derives `StatesSized` with `ChainHolds.statesSized` (`FastConfirmation/HeldStatesSized.lean`, new).
