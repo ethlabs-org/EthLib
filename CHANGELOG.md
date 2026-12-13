@@ -4196,17 +4196,18 @@ Not yet released.
 
 - In Lean, `OptimisticStore.Interleaved` (`Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) now covers every fork, where it covered only Gloas and later ([#6242](https://github.com/ethereum/EthLib/pull/6242), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   It steps the optimistic store and the fork choice store of a node.
-  It no longer takes a Gloas guard, and neither do its steps.
-  Its `invalidated` step takes the guard instead.
+  The common history parameter is gone; `invalidated` now takes `gloas` explicitly.
   The new `invalidatedBefore` step removes, before Gloas, the first invalid block and its descendants from the fork choice store.
-  Before Gloas the guide marks a block optimistic when it imports it.
-  The history splits that into the import of the block and a later step that marks its root.
+  Before Gloas the guide tracks an optimistically imported block by its root, and a fully validated import need not be marked.
+  An import followed at once by the step that marks its root models that marking for an eligible import.
+  The history does not embed every trace of the guide: its start and its import step keep premises of their own.
   `OptimisticStore.Interleaved.premises` now holds at every fork.
   `OptimisticStore.Interleaved.onInvalidatedPayload_removeDescendants` (new, same file) shows that before Gloas, after any steps, an optimistic root stays exactly when its block stays.
   `OptimisticStore.Interleaved.removals_ok_of_lt_glamsterdam` (new, same file) shows that before Gloas, after any steps, both removals succeed for any root given as the first invalid block.
   It assumes only that the anchor block sits at or before the slot of the anchor state.
   `Store.Linked.removeDescendants` and `Store.StatesKeepBidHashes.removeDescendants` (new, `Consensus/Proofs/ForkChoice/Optimistic.lean`) show that the removal of descendants keeps a store linked and keeps the hashes of the bids.
   Migration: drop the Gloas argument of `OptimisticStore.Interleaved`, pass it to the `invalidated` step, and pass it as the first explicit argument of `OptimisticStore.Interleaved.removals_ok` and `OptimisticStore.Interleaved.onInvalidatedPayload_removeFullDescendants`.
+  An exhaustive induction or case split on `OptimisticStore.Interleaved` needs a case for `invalidatedBefore`, even for a caller at Gloas only, whose `before` contradicts `gloas`.
 
 - In Lean, `getUnslashedParticipatingIndices` (`Consensus/Participation.lean`) fails with `AccessorError.flagIndexOutOfRange` (new constructor, `Consensus/Accessors.lean`) for a flag index of 8 or more, as the source does, where it read the flag at the index modulo 8 ([#6208](https://github.com/ethereum/EthLib/pull/6208), reported in [#6137](https://github.com/ethereum/EthLib/issues/6137)).
   It fails at the first active validator, after the flags of that validator are read.
