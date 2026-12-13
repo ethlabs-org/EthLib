@@ -108,7 +108,9 @@ theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState
     (ok : upgradeToPq config pre = .ok post) : OrbitSizes config post := by
   simp only [upgradeToPq, bind_ok_iff] at ok
   obtain ⟨-, -, _, -, upgraded⟩ := ok
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded

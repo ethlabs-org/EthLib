@@ -805,7 +805,9 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
   have slashings : post.slashings = merged.slashings := by
     subst midPost
-    unfold upgradeToPqMerged at mok
+    replace mok := upgradeToPqMerged_redraw mok
+    obtain ⟨_, _, mok, -, rfl⟩ := mok
+    unfold upgradeToPqMergedLookahead at mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok

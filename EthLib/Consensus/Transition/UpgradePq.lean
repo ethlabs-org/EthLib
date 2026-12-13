@@ -320,14 +320,16 @@ So the key is read from `pre`, and every index found is in range.
 def computePendingDeposits (pre : BeaconState preset .hegota) : Array PendingDeposit :=
   computePendingDepositsWith (upgradePqDataMap pre) pre
 
-/-- Upgrade a Heze state whose consolidation entries are merged, applying the validator
-assignments in registry order.
+/-- The upgrade of a merged Heze state up to the proposer lookahead.
+
+It applies the validator assignments in registry order.
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
-From spec 0272625d3 every validator left active is registered, so each of them is registered and
-active, and the upgrade fails when no validator is active and unslashed. -/
-def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
+From spec 0272625d3 every validator left active is registered.
+
+So the upgrade fails when no validator is active and unslashed. -/
+def upgradeToPqMergedLookahead (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   -- One dictionary of registrations serves the validators and the pending deposits.
   let data := upgradePqDataMap pre
@@ -409,6 +411,38 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
+
+/-- The window of payload timeliness committees of the upgraded state (spec 196f71028, fork.md).
+
+The epoch before the upgrade keeps its committees, cut to `PTC_SIZE_PQ` members.
+
+The upgrade epoch and the next take the committees drawn from the upgraded state. -/
+def redrawUpgradePtcWindow (post : BeaconState preset .pq) :
+    Except AccessorError (PayloadTimelinessCommitteeWindow preset .pq) := do
+  -- Let `e` be the upgrade epoch and `P = SLOTS_PER_EPOCH`.
+  --
+  -- Position `q >= P` takes the committee of slot `e * P + q - P`, drawn from the upgraded state.
+  --
+  -- The first window of Gloas draws the same committees.
+  let drawn ← initializePtcWindow post
+  let kept := (post.ptcWindow (by decide)).elements
+  -- Each position `q < P`, of the epoch before the upgrade, keeps its committee.
+  return .ofVector (Vector.ofFn fun q =>
+    if q.val < preset.SLOTS_PER_EPOCH.toNat then kept[q] else drawn.elements[q])
+
+/-- Upgrade a Heze state whose consolidation entries are merged.
+
+The state is upgraded up to the proposer lookahead.
+
+Then the payload timeliness committees of the upgrade epoch and the next are drawn again on it.
+
+They are drawn after the proposers (spec 196f71028, fork.md). -/
+def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let post ← upgradeToPqMergedLookahead config pre
+  -- The committees of the upgrade epoch and the next, drawn after the proposers.
+  let window ← liftAccessor (redrawUpgradePtcWindow post)
+  return { post with ptcWindow := fun _ => window }
 
 /-- Upgrade a Heze state at the PQ boundary.
 

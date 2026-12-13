@@ -14286,6 +14286,7 @@ touched fusaka EthLib.Consensus.recoverMatrixRow
 touched glamsterdam EthLib.Consensus.recoverMatrixRow
 touched hegota EthLib.Consensus.recoverMatrixRow
 touched pq EthLib.Consensus.recoverMatrixRow
+touched pq EthLib.Consensus.redrawUpgradePtcWindow
 touched glamsterdam EthLib.Consensus.releasedPayments
 touched hegota EthLib.Consensus.releasedPayments
 touched pq EthLib.Consensus.releasedPayments
@@ -15111,6 +15112,8 @@ touched hegota EthLib.Consensus.upgradeToPq
 touched pq EthLib.Consensus.upgradeToPq
 touched hegota EthLib.Consensus.upgradeToPqMerged
 touched pq EthLib.Consensus.upgradeToPqMerged
+touched hegota EthLib.Consensus.upgradeToPqMergedLookahead
+touched pq EthLib.Consensus.upgradeToPqMergedLookahead
 touched hegota EthLib.Consensus.upgradeValidatorRegistrations
 touched pq EthLib.Consensus.useBuilderPreregistration
 touched phase0 EthLib.Consensus.validateAggregateAndProof

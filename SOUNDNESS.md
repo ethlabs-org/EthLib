@@ -94,8 +94,8 @@ The report itself also prints the number of rules at each fork.
 | pectra | 1543 | 14 |
 | fusaka | 1549 | 14 |
 | glamsterdam | 1676 | 16 |
-| hegota | 1682 | 16 |
-| pq | 1667 | 16 |
+| hegota | 1683 | 16 |
+| pq | 1669 | 16 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4898,8 +4898,9 @@ The pinned-checkpoint step pays for cross-state drift with that per-call reserve
 The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
 From PQ the reserve adds a core term, and `justifiedPinned_of_pq_setting` derives the pin within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
 Its conclusion admits slashed core stake, `PinCoreSlashed`, as an alternative.
-The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitEnvelopeLaw_of_run`, and takes only `PinBalanceDriftWithin`.
+The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitEnvelopeLaw_of_run`, and takes `PinBalanceDriftWithin`.
 That premise also pays the bridge from the ledgers' update-input prices to the pin's.
+Past depth 4, up to `pinDeepLimit` (5 on both presets), it derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashed` as a further alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
 

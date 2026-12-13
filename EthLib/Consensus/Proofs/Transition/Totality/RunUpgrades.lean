@@ -94,7 +94,9 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
       (upgradeToPqMerged_pendingAmounts mok)
     simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
   refine ⟨amounts, ?_⟩
-  unfold upgradeToPqMerged at mok
+  replace mok := upgradeToPqMerged_redraw mok
+  obtain ⟨_, _, mok, -, rfl⟩ := mok
+  unfold upgradeToPqMergedLookahead at mok
   obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
   obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
   obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
@@ -199,7 +201,9 @@ theorem upgradeToPq_lists {config : Config} {pre : BeaconState preset .hegota}
         (merged.pendingPartialWithdrawals (by decide)).data.size ∧
       (mid.validatorPreregistrations (by decide)).data.size = 0 ∧
       (mid.builderPreregistrations (by decide)).data.size = 0 := by
-    unfold upgradeToPqMerged at mok
+    replace mok := upgradeToPqMerged_redraw mok
+    obtain ⟨_, _, mok, -, rfl⟩ := mok
+    unfold upgradeToPqMergedLookahead at mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
