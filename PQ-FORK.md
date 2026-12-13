@@ -2456,8 +2456,10 @@ effectiveFall_at_crossing_of_pq                (EffectiveFall.lean; an addition)
 ### From PQ within depth 4, the run gives `PinBranchDriftWithin`, and the headlines take `BridgeFits`
 
 **Status: proved for pq-orbit-swarm task 324 (P-balance 4c); cross-family review pending.**
-`PinBranchDriftWithin` keeps the text of EthLib PR 72, and its producer takes only premises the PQ headline already has.
-So the headlines' open balance premise within depth 4 is now the bridge's fit alone.
+The producer proves `PinBranchDriftWithin` as revised on this branch (the pin-only end weights and the two uplift classes), not EthLib PR 72's text verbatim; it takes only premises the PQ headline already has.
+**`BridgeFits` is a sufficient bridge certificate with no separate branch-drift obligation.** Under the run facts it implies the old premise `PinBalanceDriftWithin`.
+It is not a proved strict weakening: the old premise reads the actual drift, `BridgeFits` pays the reserves that bound it, and nothing proves old ⇒ new.
+**The composed theorem covers depth at most 4.**
 
 #### Statement changes
 
@@ -2466,7 +2468,8 @@ Execution.confirmedWalk_end_on_honest_heads_pq (and _of_windowsRead, _mainnet, _
   _of_windowsRead forms)
 old: (balance : PinBalanceDriftWithin (e := e) g limit)
 new: (bridge : BridgeFits (e := e) g limit)
-     -- the drift follows from pinBalanceDriftWithin_of_bridgeFits_run; deepBalance is unchanged
+     -- a sufficient certificate: with the run facts, pinBalanceDriftWithin_of_bridgeFits_run gives
+     -- the old premise; old ⇒ new is not proved; depth ≤ 4; deepBalance is unchanged
 
 pinBranchDriftWithin_of_run                    (PinBranchDrift.lean; new, from PQ)
   PinBranchDriftWithin (e := e) g last
@@ -2489,9 +2492,10 @@ drift_le_of_ends                               (PinBranchDrift.lean; new)
 - **The membership cases of the GPT review of EthLib PR 72 are carried.** A key in pulled previous and next but not current weighs 4 on a branch-A fall. A key outside the voters that is only in counted previous weighs 3 on a branch-B rise, since `quorumVoters` spans two epochs.
 - **The per-key sums go back to the ends' reserves.** `branch_ends` walks each branch from the split and sums each key's rises into the ends' kept rises and its falls into their falls. `runEndPart_le_pinEndReserve` bounds the weighted parts, 2 and 4 on A and 3 and 2 on B, by `Run.pinEndReserve`. No end's bound is a total that fails to split per key, so the stop condition is not hit.
 - **The window ends at `epoch(pulled) + 1`.** Within depth 4 that is at most `epoch(fin) + 3`, so `SeedLookaheadAtLeastThree` keeps it inside each boundary state's fixed epoch.
+- **Depth 5 is not proved here.** The rise window alone needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, so depth 5 would fit the presets' lookahead of 4, but this producer reads `PinBranchDriftWithin`'s depth bound of 4 and proves nothing past it.
 - **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `five_le_pinCohortCoeff` puts `5 · Σ uplift` within `pinCohortCoeff · pinUplift`, part of `pinUpliftCharge`.
-- **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term, and `pinDueRise_le_pinDueUplift` stays unproved; that term of the allowance is unused by this producer.
-- No figure moves: the allowance and `BridgeFits` keep their statements.
+- **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term and needs no `pinDueRise_le_pinDueUplift` (accepted by the integrator). `pinDueCoeff · pinDueUplift` is slack on the right side of `PinBranchDriftWithin` and a conservative obligation on the left side of `BridgeFits`, so it stays in the allowance; dropping it, or the call-side `pinDueCaps`, is pq-orbit-swarm task 333's.
+- No figure moves in this final producer step: it changes no allowance or `BridgeFits` statement. Earlier steps of the same branch do move figures, such as the `creditMax` change's threshold-row delta [above](#a-pin-risers-rise-at-a-branch-end-stays-within-the-ends-kept-rise).
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -6756,7 +6760,11 @@ Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the o
 It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` and its statement.
 
 - **Unqueued exits:** A departure is matched to a call, or its exit is at most the current epoch at the end.
-  The upgrade and the created-exited deposits write such exits.
+  `Run.departureCallTraces_seatsLowered` (pq-orbit-swarm task 338) names that exit: it is the PQ fork epoch, which the upgrade writes, so it is the fork-epoch case of `PqUnqueuedExit`.
+  The private step forms (`PqCoverage`, `SeatStep`, `CrossStep` and the run composition) carry the same disjunct, and `Run.departureCallTraces_seats` is its corollary, with its statement unchanged.
+  The proof: a PQ slot or block matches every departure (`DepartureCoverage`), and a step before PQ matches every departure that its upgrades keep.
+  The upgrade to PQ is due only at the PQ fork epoch (`upgradeDue_pq_epoch`), and its merge and `upgradePqValidator` keep an exit or set it to that epoch.
+  A created-exited deposit of PQ appends its validator, so it charges no departure.
 - **Exit queue:** since `1747ff569` the PQ upgrade carries the exit queue (`upgradeToPq_departureQueues`).
   A run that stays on one side of the upgrade has one exit trace from `x` to `y`.
   A run that crosses it names the Heze state `pre` that one of its slots upgrades to the PQ state `post` (`Run.PqUpgrade`, through the slot's `UpgradeLinks`).

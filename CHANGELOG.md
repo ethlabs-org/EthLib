@@ -15,6 +15,12 @@ Not yet released.
   The supporting `Run.consolidationsDue_subset_of_pq`, `Run.consolidationLanded_of_pq` and `effectiveRise_le_pq_credits` are new; the headline does not read them.
   PQ-FORK records the change ("From PQ the pin charges the partial-due keys at the smaller of their caps and their reach").
 
+### Each unmatched departure of a run exits at the PQ fork epoch
+
+- New in Lean: `Run.departureCallTraces_seatsLowered` (`Transition/DepartureQueue/Seats.lean`) strengthens the unmatched case of `Run.departureCallTraces_seats`: a departure without a call has the PQ fork epoch as its exit, which the upgrade to PQ writes, at most the current epoch of the run's output (pq-orbit-swarm task 338).
+  `Run.departureCallTraces_seats` is its corollary, and its statement does not change.
+  PQ-FORK describes the fact ("Departure queues across the PQ upgrade").
+
 ### A run across the upgrade to PQ
 
 - New in Lean: `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`) proves that a run of slots of a chain succeeds across the upgrade to PQ and the PQ epoch ends after it, and that each state it reaches keeps `ChainHolds` (pq-orbit-swarm task 335).

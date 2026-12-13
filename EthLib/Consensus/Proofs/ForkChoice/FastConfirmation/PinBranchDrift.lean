@@ -940,7 +940,9 @@ Each branch's keys move at its epoch ends by at most those ends' kept rises and 
 
 `key_le` weighs each key's change, and `drift_eq_sum_keys` sums the keys back to the drift.
 
-Every input is one of the PQ headline's. -/
+Every input is one of the PQ headline's.
+
+It covers depth at most 4, which `PinBranchDriftWithin` reads; it proves nothing at depth 5. -/
 theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconState preset}
     {horizon : Epoch} {last : ℕ} (pq : .pq ≤ fork) (genesis : Genesis config checks g)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
