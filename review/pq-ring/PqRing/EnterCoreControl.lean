@@ -3,24 +3,32 @@ import PqRing.Model
 /-!
 # Control: a full core swaps its smallest validator for a higher-ranked entrant
 
-Kernel-checked control for `enter_core` and the loop of `update_core` (`admitEntrants`), against
-consensus-specs 0ea9ee01d pq/beacon-chain.md (`enter_core`, `update_core`). It guards the fix in b2679e563:
-before it, the full-core branch of `enterCore` returned the shortened core without the entrant.
+Kernel-checked control for `enter_core` and the loop of `update_core` (`admitEntrants`).
 
-One constructed PQ state on the minimal preset, not a run from genesis. The configuration is
-minimal with `CORE_SIZE = 2`, so a core of two is full. Validators 0 and 1 hold the
-core with 32 and 2048 ETH; validator 2 is the entrant with 64 ETH.
+It checks them against consensus-specs 0ea9ee01d pq/beacon-chain.md (`enter_core`, `update_core`).
 
-- `enterCore_swaps`: entering 2 into the full core `[0, 1]` gives a core with 2 and without 0, of
-  size 2, and `canEnterCore` admits 2.
-- `admitEntrants_swaps`: with a budget of 100 ETH, the loop admits 2 in place of 0 and keeps
-  nothing (`none`, so `core_entry_balance` is reset to 0).
+It guards the fix in b2679e563.
+
+Before that fix, the full-core branch of `enterCore` returned the shortened core.
+
+That core lacked the entrant.
+
+One constructed PQ state on the minimal preset, not a run from genesis.
+
+The configuration is minimal with `CORE_SIZE = 2`, so a core of two is full.
+
+Validators 0 and 1 hold the core with 32 and 2048 ETH; validator 2 is the entrant with 64 ETH.
+
+- `enterCore_swaps`: entering 2 into the full core `[0, 1]` gives a core with 2 and without 0.
+  That core has size 2, and `canEnterCore` admits 2.
+- `admitEntrants_swaps`: with a budget of 100 ETH, the loop admits 2 in place of 0.
+  It keeps nothing (`none`, so `core_entry_balance` is reset to 0).
 - `admitEntrants_freeSeat`: with a core of one and a budget of 64 ETH, 2 takes the free seat.
   Nothing is kept, since a free seat is charged to the budget (b46f3d41e).
 - `admitEntrants_freeSeat_waits`: with the same free seat and a budget of 32 ETH, 2 waits.
   The core is unchanged, and the budget is kept for it (b46f3d41e).
-- `admitEntrants_waits`: with a budget of 10 ETH, 2 waits, the core is unchanged, and the budget
-  is kept for it.
+- `admitEntrants_waits`: with a budget of 10 ETH, 2 waits, and the core is unchanged.
+  The budget is kept for it.
 -/
 
 namespace EthLib.Consensus.Ring.EnterCoreControl
@@ -116,7 +124,8 @@ def ring : RingState Preset.minimal := initialRingState s0
 /-- A ring configuration with a core of two seats. -/
 def config : RingConfig := ⟨2, 2 ^ 11⟩
 
-/-- Entering 2 into the full core `[0, 1]`: 2 is in, 0 is out, the size stays 2, and
+/-- Entering 2 into the full core `[0, 1]`: 2 is in, 0 is out, and the size stays 2.
+
 `canEnterCore` admits 2. -/
 theorem enterCore_swaps :
     (do

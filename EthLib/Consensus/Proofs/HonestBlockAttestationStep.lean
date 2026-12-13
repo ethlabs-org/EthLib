@@ -87,13 +87,17 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound t)
-    -- The attesting sets name registry positions, so the attesters do: PQ validation reads XMSS
-    -- registrations, not the registry.
+    -- The attesting sets name registry positions, so the attesters do.
+    --
+    -- PQ validation reads each attester's XMSS key from the registry (`getValidatorXmssPubkey`).
     (inRange : AttestingSetsInRange t)
     (participation : ParticipationMatches t)
     (pqRoom : BaseRewardRoom t)
-    -- With the target's set `(C, K)` and `B = baseRewardCeiling`: `B * C` fits when an attester
-    -- is in the orbit, and the budget plus `64 * max B (B * C / K)` per member fits.
+    -- Write `(C, K)` for the target's set and `B` for `baseRewardCeiling`.
+    --
+    -- `B * C` fits when an attester is in the orbit.
+    --
+    -- The budget plus `64 * max B (B * C / K)` per member also fits.
     (fits : ∀ attestingSet attesters,
       getAttestingSet t (by decide) data.target.epoch = .ok attestingSet →
       getAttestingIndices t a = .ok attesters →

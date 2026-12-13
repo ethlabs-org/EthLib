@@ -176,8 +176,9 @@ def attestationRewards (config : Config) (state : BeaconState preset fork)
     -- From Altair: the deltas of the three flags, in the order the transition applies them.
     let flags ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
       (getFlagIndexDeltas config state altair)
-    -- From PQ the flag deltas of the previous epoch's orbit are scaled, as the transition scales
-    -- them; the inactivity deltas are not (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+    -- From PQ the flag deltas of the previous epoch's orbit are scaled, as the transition does.
+    --
+    -- The inactivity deltas are not (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
     let flags ← if pq : .pq ≤ fork then flags.mapM (scaleOrbitDeltas state pq) else pure flags
     -- Each part is the reward minus the penalty of its flag.
     let flag (flagIndex : UInt64) (position : Nat) :=
@@ -229,10 +230,19 @@ def attestingBalance (state : BeaconState preset fork)
 
 It is what the transition gives a validator that set it, at the participation of the epoch.
 
-From PQ it is the per-epoch expected ideal for every registered validator of that effective
-balance, the reward of a core validator, unscaled. A candidate is in the orbit with probability
-`K / C` and earns `C / K` times it there, so a realized orbit epoch pays `C / K` times it, and an
-epoch outside the attesting set pays 0 (orbit thread, #13 r620). -/
+From PQ it is the reward of a core validator, unscaled.
+
+It is the same for every registered validator of that effective balance.
+
+A realized orbit epoch pays `floor(delta * C / K)` instead, as `scaleOrbitDeltas` computes.
+
+Here `delta` is this reward, `C` the orbit's candidate count and `K` the orbit's size.
+
+The floor makes it no exact expectation: with `delta = 1`, `C = 3` and `K = 2` it pays 1, not 1.5.
+
+An epoch outside the attesting set pays 0.
+
+The design is in the orbit thread, #13 r620. -/
 def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) (index : ValidatorIndex) :
     Except TransitionError Gwei := do

@@ -194,8 +194,9 @@ structure Preset where
   MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
   /-- From PQ: the number of members of each payload timeliness committee. -/
   PTC_SIZE_PQ : UInt64
-  /-- From PQ: the number of epochs whose attesting sets the state holds: the previous, the
-  current and the next. -/
+  /-- From PQ: the number of epochs whose attesting sets the state holds.
+
+  They are the previous, the current and the next. -/
   ATTESTING_SET_EPOCHS : UInt64
   /-- From PQ: the most validators that the core or the orbit of an attesting set lists. -/
   ATTESTING_SET_LIMIT : UInt64

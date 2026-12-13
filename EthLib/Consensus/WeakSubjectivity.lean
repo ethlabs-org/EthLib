@@ -176,8 +176,9 @@ def computeWeakSubjectivityPeriodElectra (config : Config) (state : BeaconState 
 
 /-- From Gloas: the churn that the period counts, a weighted sum of the three churns.
 
-[EIP-8061] gives the weights. From PQ the exit churn weighs 1, and the core entry churn adds a
-fourth term, at weight 1.
+[EIP-8061] gives the weights.
+
+From PQ the exit churn weighs 1, and the core entry churn adds a fourth term, at weight 1.
 
 [EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
 -/
