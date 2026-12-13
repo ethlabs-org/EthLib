@@ -46,7 +46,7 @@ Execution.callInvariant_of_run (premise):
 ### The deep slashing alternative names the call
 
 ```text
-PinDeepCoreSlashedAt g last u n                                     -- new: PR 95's body, with the call fixed to u's call n
+PinDeepCoreSlashedAt g last u n                                     -- new: PR 95's body, with the call fixed to u's call n; no u ∈ J (the headlines supply it)
 old: PinDeepCoreSlashed g last := ∃ pq split state v, runs ∧
        (∃ u ∈ J, ∃ n node pulled anc fin target, (the call's reads, runs, depth and window)) ∧ …
 new: PinDeepCoreSlashed g last u events index :=
@@ -68,7 +68,9 @@ six PQ headlines (conclusion):
   A headline reaches 39 epochs only through a call of its own walk at depth 40.
   A call of another honest validator, or a later call of `u`, no longer widens it.
   A shallow headline still reaches a deeper earlier call's window: the root at call `n` rests on every earlier call of the walk, and an earlier call at depth 30 can supply the only failing pin.
-- **Fail-without:** `PinDeepCoreSlashed.not_nil` proves that the alternative is false for an empty list of calls. The PR 95 form did not depend on `u`'s calls, and held for any honest call at the split.
+- **Kernel checks:** `PinDeepCoreSlashed.call` projects a witness: `j ≤ i`, `events[j]? = some n` and `PinDeepCoreSlashedAt g limit u n`, with the caller fixed to `u`, so a reading with another caller or a later index does not satisfy it.
+  Two readings fail by name: `PinDeepCoreSlashed.not_second` rejects a reading with no index bound (at index 0 the second call of `[a, b]` does not witness it), and `PinDeepCoreSlashed.caller_head` gives a call `events[j]`, `j ≤ i`, that reads `u`'s own head, which a reading with another honest caller at `u`'s indices does not.
+  `PinDeepCoreSlashed.not_nil` proves that the alternative is false for an empty list of calls. The PR 95 form did not depend on `u`'s calls, and held for any honest call at the split.
 - `PinCoreSlashed`, the alternative within depth 4, is unchanged: its witness is a state that an honest store reads, not a call.
 
 ## A run across the upgrade to PQ carries the candidate floor of the later epochs (pq-orbit-swarm task 335)

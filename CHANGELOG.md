@@ -11,7 +11,8 @@ Not yet released.
 
 - **Statement change:** `PinDeepCoreSlashed` takes the caller, its list of calls and an index: `PinDeepCoreSlashed g last u events index` holds when `PinDeepCoreSlashedAt g last u n` (new, the former body with the call fixed) holds for a call `events[j]`, `j ≤ index` (pq-orbit-swarm task 340).
   The six `confirmedWalk_end_on_honest_heads_pq*` headlines conclude `PinDeepCoreSlashed g limit u events i` for their own caller, list and call index. A headline's slashing alternative reaches 39 epochs only through a deeper call of its own walk, and no longer through another validator's call.
-  `PinDeepCoreSlashed.not_nil` (new) shows it is false for an empty list of calls.
+  `PinDeepCoreSlashed.call` (new) projects the witness call, with the caller fixed to `u`. `PinDeepCoreSlashed.not_second` (new) rejects a reading without the index bound, `PinDeepCoreSlashed.caller_head` (new) one with another caller, and `PinDeepCoreSlashed.not_nil` (new) shows the alternative is false for an empty list of calls.
+  `PinDeepCoreSlashedAt` does not carry `u ∈ J`; a reader of it alone must supply the caller's honesty.
 - **Statement change:** `justifiedPinned_of_pq_setting` is replaced by `justifiedPinnedAt_of_pq_setting`, for one call of an honest caller, and `walkPinned_of_pq_setting`, for a caller's calls up to an index.
   `JustifiedPinnedAt` and `WalkPinned` (new, `CheckpointConsistency.lean`) are the pin of one call and of a walk; `JustifiedPinned` keeps its meaning, and `JustifiedPinned.walk` gives `WalkPinned`.
 - **Statement change, premises weakened:** `Execution.callInvariant_of_run` takes `WalkPinned … u events i` outside Electra up to Gloas, in place of `JustifiedPinned`.

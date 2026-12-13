@@ -1343,7 +1343,10 @@ Its depth sets the window.
 
 The slashed validator is in a core that a state on the run from the split to the state holds.
 
-The slashing is accountable: the slashed validator signed two conflicting messages. -/
+The slashing is accountable: the slashed validator signed two conflicting messages.
+
+It does not state `u ∈ J`: a reader of it alone gets no honesty of `u`; the headlines supply it.
+-/
 def PinDeepCoreSlashedAt (g : ForkedBeaconState preset) (last : ℕ) (u : ValidatorIndex) (n : ℕ) :
     Prop :=
   ∃ (pq : .pq ≤ fork) (split state : BeaconState preset fork) (v : ValidatorIndex),
@@ -1380,6 +1383,32 @@ A walk of calls up to that call reads the pins of only these calls (pq-orbit-swa
 def PinDeepCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) (u : ValidatorIndex)
     (events : List ℕ) (index : ℕ) : Prop :=
   ∃ j ≤ index, ∃ n, events[j]? = some n ∧ PinDeepCoreSlashedAt (e := e) g last u n
+
+/-- The deep slashing alternative holds at a call of `u`'s list, at an index up to `index`.
+
+The caller is `u` itself, so a witness with another caller or a later index does not satisfy it. -/
+theorem PinDeepCoreSlashed.call {g : ForkedBeaconState preset} {last : ℕ} {u : ValidatorIndex}
+    {events : List ℕ} {index : ℕ} (slashed : PinDeepCoreSlashed (e := e) g last u events index) :
+    ∃ j ≤ index, ∃ n, events[j]? = some n ∧ PinDeepCoreSlashedAt (e := e) g last u n :=
+  slashed
+
+/-- Index bound: at index 0 only the first call of the list can witness the alternative. -/
+theorem PinDeepCoreSlashed.not_second {g : ForkedBeaconState preset} {last : ℕ}
+    {u : ValidatorIndex} {a b : ℕ} (first : ¬ PinDeepCoreSlashedAt (e := e) g last u a) :
+    ¬ PinDeepCoreSlashed (e := e) g last u [a, b] 0 := by
+  rintro ⟨j, within, n, listed, slashed⟩
+  obtain rfl : j = 0 := Nat.le_zero.mp within
+  simp only [List.getElem?_cons_zero, Option.some.injEq] at listed
+  exact first (listed ▸ slashed)
+
+/-- Caller: the witness call is a call of `u` itself, whose store reads a head. -/
+theorem PinDeepCoreSlashed.caller_head {g : ForkedBeaconState preset} {last : ℕ}
+    {u : ValidatorIndex} {events : List ℕ} {index : ℕ}
+    (slashed : PinDeepCoreSlashed (e := e) g last u events index) :
+    ∃ j ≤ index, ∃ n node, events[j]? = some n ∧
+      ((e.world n).state u).getHead config = .ok node := by
+  obtain ⟨j, within, n, listed, -, -, -, -, -, -, ⟨node, -, -, -, -, -, nodeOk, -⟩, -⟩ := slashed
+  exact ⟨j, within, n, node, listed, nodeOk⟩
 
 /-- With no call in the caller's list, no deep slashing alternative holds.
 
