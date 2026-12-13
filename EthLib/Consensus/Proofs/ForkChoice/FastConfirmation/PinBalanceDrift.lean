@@ -98,49 +98,28 @@ def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     max (toPulled.peakAbove i (balanceAt split i)) (toCounted.peakAbove i (balanceAt split i))
 
-/-- The pin-only end reserve's reward rise at a slot step that ends an epoch, else `0`. -/
-def _root_.EthLib.Consensus.Step.pinEndRewardRise (config : Config)
-    (finalizedState : BeaconState preset fork) (windowEnd : Epoch) :
-    {x y : ForkedBeaconState preset} → Step config checks x y → ℕ
-  | before, after, .slot _ =>
-    if same : before.fork = fork then
-      if getCurrentEpoch before.state < getCurrentEpoch after.state then
-        (pinEndGainLoss config (cast (congrArg (BeaconState preset) same) before.state)
-          finalizedState windowEnd).rewardRise
-      else 0
-    else 0
-  | _, _, .block .. => 0
-
-/-- The reward rises of the pin-only end reserves at each epoch end that a run crosses. -/
-def _root_.EthLib.Consensus.Run.pinEndRewardRise (config : Config)
-    (finalizedState : BeaconState preset fork) (windowEnd : Epoch) :
-    {x y : ForkedBeaconState preset} → Run config checks x y → ℕ
-  | _, _, .nil => 0
-  | _, _, .snoc pre step => pre.pinEndRewardRise config finalizedState windowEnd +
-      step.pinEndRewardRise config finalizedState windowEnd
-
-/-- The branches' reach for the partial-due keys.
-
-It is `pinDueCallReach` with each branch end's own reward rise in place of the call's. -/
-def pinDueBranchReach (config : Config) (fin split pulled counted : BeaconState preset fork)
-    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
-    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
-  pinDueReachOf (pinDepositCarry fin) config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat
-    (2 * pinDepth pulled fin - 3)
-    (toPulled.pinEndRewardRise config fin (getCurrentEpoch pulled + 1) +
-      toCounted.pinEndRewardRise config fin (getCurrentEpoch pulled + 1))
-    (pinDueLanded pulled fin)
-
 /-- The uplift charge of the two classes at the call's depth.
 
-The partial-due keys count at the smaller of their uplift and their reach. -/
-def pinUpliftCharge (config : Config) (fin split pulled counted : BeaconState preset fork)
-    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
-    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
+The partial-due keys count at the smaller of their uplift and the call's reach for them. -/
+def pinUpliftCharge (config : Config) (split pulled fin : BeaconState preset fork) : ℕ :=
   pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin +
     pinDueCoeff (pinDepth pulled fin) *
-      min (pinDueUplift split pulled fin)
-        (pinDueBranchReach config fin split pulled counted toPulled toCounted)
+      min (pinDueUplift split pulled fin) (pinDueCallReach config pulled fin)
+
+/-- The partial-due keys' uplift is at most their caps: a cap less a balance is at most the cap. -/
+theorem pinDueUplift_le_pinDueCaps (split pulled fin : BeaconState preset fork) :
+    pinDueUplift split pulled fin ≤ pinDueCaps pulled fin :=
+  Finset.sum_le_sum fun _ _ => Nat.sub_le _ _
+
+/-- The due part of `BridgeFits` is never net-negative.
+
+Its branch side, the uplift at the reach, is at most its call side, the caps at the same reach. -/
+theorem pinDueCharge_le_call (config : Config) (split pulled fin : BeaconState preset fork) :
+    pinDueCoeff (pinDepth pulled fin) *
+        min (pinDueUplift split pulled fin) (pinDueCallReach config pulled fin) ≤
+      pinDueCoeff (pinDepth pulled fin) *
+        min (pinDueCaps pulled fin) (pinDueCallReach config pulled fin) :=
+  Nat.mul_le_mul_left _ (min_le_min_right _ (pinDueUplift_le_pinDueCaps split pulled fin))
 
 /-- An empty exposure envelope and no due partials give zero bridge and separator charges. -/
 theorem pinBridgeTerms_of_no_exposure {state finalizedState : BeaconState preset fork}
@@ -214,7 +193,7 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
         (departedA ∪ slashedA) (departedB ∪ slashedB) +
       ((pinBranchEnds config fin split pulled counted toPulled toCounted +
-        pinUpliftCharge config fin split pulled counted toPulled toCounted : ℕ) : ℤ) ≤
+        pinUpliftCharge config split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
 /-- The branches' drift from PQ; within depth 4 `pinBranchDriftWithin_of_run` proves it.
@@ -267,7 +246,7 @@ def PinBranchDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         3 * stake (pinPrice split pulled fin) voters +
         pinTurnover pulled pq +
         (pinBranchEnds config fin split pulled counted toPulled toCounted +
-          pinUpliftCharge config fin split pulled counted toPulled toCounted)
+          pinUpliftCharge config split pulled fin)
 
 /-- From PQ, the branches' drift and the fit of the bridge give the balance drift of the pin.
 

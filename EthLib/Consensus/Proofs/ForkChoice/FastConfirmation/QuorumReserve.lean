@@ -1789,7 +1789,11 @@ They are the entries of the finalized state's queue whose target is a due key.
 
 Their source is unslashed there and can withdraw by the epoch after the call's.
 
-Each counts at its source's cap at the finalized state. -/
+Each counts at its source's cap at the finalized state.
+
+A consolidation that lands within the window was queued at the finalized state.
+
+`Run.consolidationsDue_subset_of_pq` and `Run.consolidationLanded_of_pq` prove it. -/
 def pinDueLanded (state finalizedState : BeaconState preset fork) : ℕ :=
   if electra : .pectra ≤ fork then
     (((finalizedState.pendingConsolidations electra).data.toList.filter fun c =>
@@ -1819,6 +1823,23 @@ def pinDueCallReach (config : Config) (state finalizedState : BeaconState preset
     config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat ends
     (ends * (pinCallParts config state finalizedState).rewardRise)
     (pinDueLanded state finalizedState)
+
+/-- At depth 4 the call's reach charges five ends, at the config's churn cap and its reward rise.
+-/
+theorem pinDueCallReach_of_depth_four {config : Config}
+    {state finalizedState : BeaconState preset fork} (four : pinDepth state finalizedState = 4) :
+    pinDueCallReach config state finalizedState =
+      pinDueReachOf (pinDepositCarry finalizedState)
+        config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat 5
+        (5 * (pinCallParts config state finalizedState).rewardRise)
+        (pinDueLanded state finalizedState) := by
+  simp only [pinDueCallReach, four]
+
+/-- The churn cap that the reach reads is 256 ETH on mainnet and 128 ETH on minimal. -/
+theorem pinDueReach_churn_caps :
+    Config.mainnet.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat = 256 * 10 ^ 9 ∧
+      Config.minimal.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat = 128 * 10 ^ 9 := by
+  decide
 
 /-! ### The partial-due term on the 8-key trace, in the kernel
 

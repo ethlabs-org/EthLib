@@ -1164,7 +1164,7 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
   have turnB : pinTurnover pulled pq' =
       3 * stake bP (Pp \ Pc) + 2 * stake bP (Pc \ Pn) + stake bP (Pn \ Pc) := rfl
   have uplift : pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin ≤
-      pinUpliftCharge config fin split pulled counted toPulled toCounted := Nat.le_add_right _ _
+      pinUpliftCharge config split pulled fin := Nat.le_add_right _ _
   have ends : runEndPart config fin (getCurrentEpoch pulled + 1) (·.keptRise) toPulled * 2 +
       runEndPart config fin (getCurrentEpoch pulled + 1) (·.falls) toPulled * 4 +
       (runEndPart config fin (getCurrentEpoch pulled + 1) (·.keptRise) toCounted * 3 +
@@ -1190,7 +1190,7 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
       coreTurnoverAt p pulled pq' ≤
     2 * stake bQ Cc + stake bP Pc + 3 * stake p O + 3 * stake p voters + pinTurnover pulled pq' +
       (pinBranchEnds config fin split pulled counted toPulled toCounted +
-        pinUpliftCharge config fin split pulled counted toPulled toCounted)
+        pinUpliftCharge config split pulled fin)
   rw [turnP, turnB]
   omega
 

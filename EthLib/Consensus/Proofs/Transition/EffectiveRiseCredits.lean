@@ -16,6 +16,8 @@ A sibling of `effectiveRise_le_pq`.
 It charges the pending deposits that the epoch processes, in place of the churn available.
 
 It charges the consolidations that land on each key, in place of the due stake.
+
+The headline does not read it today; pq-orbit-swarm task 333 is its intended consumer.
 -/
 
 @[expose] public section

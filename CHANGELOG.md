@@ -9,8 +9,9 @@ Not yet released.
 
 ### The pin charges its partial-due keys by reach
 
-- In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueBranchReach`, `pinDueLanded`, `pinDepositCarry` and `Run.pinEndRewardRise` (pq-orbit-swarm task 332).
-  `pinUpliftCharge` now takes `config`, `fin`, `counted` and both branch runs; a caller passes the runs it already holds for `BridgeFits`.
+- In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, both at the call's reach, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueLanded` and `pinDepositCarry` (pq-orbit-swarm task 332).
+  `pinUpliftCharge` now takes `config` first; a caller passes it.
+  `pinDueCharge_le_call` (new) shows that the due part of `BridgeFits` is never net-negative.
   `ReserveParts` gains the field `rewardRise`; a caller that builds a `ReserveParts` adds it.
   The supporting `Run.consolidationsDue_subset_of_pq`, `Run.consolidationLanded_of_pq` and `effectiveRise_le_pq_credits` are new; the headline does not read them.
   PQ-FORK records the change ("From PQ the pin charges the partial-due keys at the smaller of their caps and their reach").

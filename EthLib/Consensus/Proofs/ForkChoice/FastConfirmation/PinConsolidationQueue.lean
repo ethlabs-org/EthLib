@@ -11,6 +11,10 @@ import EthLib.Consensus.Proofs.Transition.StateTransition
 # Consolidations that land within the withdrawal delay
 
 From PQ, a consolidation queued after a state lands no earlier than the withdrawal delay after it.
+
+The headline does not read these results today.
+
+They justify `pinDueLanded`, and pq-orbit-swarm task 333 is their intended consumer.
 -/
 
 @[expose] public section
