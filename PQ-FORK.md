@@ -1489,6 +1489,24 @@ The 80% margin is `0.4 · C0`.
 The old reserve at depth 5 is three times the call's core: 37,748,736 ETH on the threshold row, 750% of its margin.
 **The free seat stops confirming from depth 6:** priced with task 324's parts and the stage-2 charge, its slack at 80% is −13,149 ETH at d = 6.
 
+### The deep pin's coefficients hold at every depth
+
+**Status: new lemmas, no statement change (pq-orbit-swarm task 338); cross-family review pending.**
+`FastConfirmation/PinDeepGeneric.lean` proves the coefficients that a guard past depth 5 reads, at every depth `d ≥ 5`.
+No definition changes: `pinDeepGuard`, `pinDeepFalls`, `pinDeepEnds` and `pinDeepAllowance` keep their stage-1 forms, and nothing reads the post-split queue law.
+- **The per-key falls lemma** (`keyBridge_le`): the deep bridge prices each set once at the split's price, so one key's bridge on a branch is at most its admission and displacement weights times its fall, plus its credit weight times its rise (`setTerm_le`, `creditTerm_le`).
+  The bound does not grow with the number of updates, unlike the per-event allocation of stage 1, whose falls extra grows quadratically (12, 22, 35, 51 at depths 5 to 8).
+- **The per-end coefficients** (`riseA_le`, `riseB_le`, `fallA_le`, `fallB_le`, decided on membership bits; `bounds_tight` gives a witness for each):
+  - a rise costs at most A's drift weight 2, plus 1 when a credit at an update before A's last follows the end, and at most B's 3, plus 3 when a credit follows;
+  - a fall costs at most A's 4 plus `2 + 1`, and B's 2 plus `1 + 2`.
+- **The extras at depth `d`**: rises `4 * d - 10` (`risesExtra_eq`) and falls `6 * d - 9` (`fallsExtra_eq`), for every `d ≥ 5`.
+  The rises extra agrees with stage 1's enumerated 10 at depth 5; the falls extra is 21 there, above the enumerated 12, and below the enumerated form from depth 8.
+- **The uplift** (`uplift_le`, `uplift_tight`): a key with a partial due weighs at most 12, and a cohort key, outside A's next core, at most 11, at every depth.
+
+These bounds are statements about prices and membership bits; tying them to reached runs is the producer's work for `PinDeepBalanceDriftWithin`.
+The guard stays at `pinDeepLimit`, 5 on both presets.
+The D = 40 pricing on task 338 stays a projection until the queue-law PR (`PinInheritedCarries` and the exclusion of created-exited validators) lands and the charge is repriced with these coefficients.
+
 ### OPEN: the PQ pin confirms nothing past depth 5
 
 Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
