@@ -105,9 +105,11 @@ def validatorAt (state : BeaconState preset fork) (index : ValidatorIndex) :
 
 Before PQ it is read from the registry, and counts when it is active.
 
-From PQ it counts when it is in the attesting set of the epoch, as PQ `is_attesting_validator` says.
+From PQ it counts when it is in the attesting set of the epoch.
 
-That is the function at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+The former `is_attesting_validator` did the same.
+
+At spec 0272625d3 this is membership in `get_active_validator_indices`.
 
 From PQ the registry is not read.
 
