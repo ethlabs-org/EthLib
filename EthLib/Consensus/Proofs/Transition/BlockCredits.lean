@@ -191,8 +191,9 @@ Its weight must bound the attester reward that it reads there.
 
 From PQ that reward scales the base reward of an orbit member.
 
-From PQ the signers come from the attesting sets, whose members must be in the registry and
-active at their epochs. -/
+From PQ the signers come from the attesting sets.
+
+From PQ the members of those sets must be in the registry and active at their epochs. -/
 private theorem attestation_credit {attestation : Attestation preset fork}
     {parent : Slot} (altair : .altair ≤ fork)
     (computed : processAttestation config checks s parent attestation = .ok t)
@@ -278,8 +279,9 @@ section Kept
 
 variable {fork : Fork} {s u t : BeaconState preset fork}
 
-/-- A step that keeps the inputs of the proposer draw, activity, effective balances and the
-attesting sets. -/
+/-- A step that keeps the inputs of the proposer draw, activity and effective balances.
+
+It also keeps the attesting sets. -/
 structure Kept (s t : BeaconState preset fork) : Prop where
   frame : Frame s t
   inputs : PayloadInputs s t
@@ -357,8 +359,9 @@ def Reads (s : BeaconState preset fork) (base : ℕ → ℕ) : Prop :=
     (∃ config : Config, getBaseRewardTotal config s = .ok total) →
     attesterRewardAt s total index target = .ok reward → reward.toNat ≤ base index.toNat
 
-/-- Two states with the same attesting sets read the same attester reward where they read the same
-base reward. -/
+/-- Take two states with the same attesting sets.
+
+Where they read the same base reward, they read the same attester reward. -/
 theorem attesterRewardAt_congr (sets : SetsKept s t) {total : Gwei} {index : ValidatorIndex}
     {target : Epoch} (same : getBaseReward t total index = getBaseReward s total index) :
     attesterRewardAt t total index target = attesterRewardAt s total index target := by
@@ -392,8 +395,9 @@ private theorem Steady.baseRewardTotal {config : Config} (kept : Steady s t) :
   getBaseRewardTotal_congr_of_kept kept.epoch
     (kept.keeps.2.2.mono (getCurrentEpoch_le_activityFixedEpoch s)) kept.effective kept.keeps.1
 
-/-- A steady step that keeps the attesting sets keeps the weights of the attester rewards read at
-the active validators. -/
+/-- Take a steady step that keeps the attesting sets.
+
+It keeps the weights of the attester rewards read at the active validators. -/
 private theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
     {base : ℕ → ℕ} (reads : Reads s base) : Reads t base := by
   intro index total reward target recent isActive totalOk rewardOk
@@ -1183,8 +1187,9 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     simp only [Pi.zero_apply, noSlash] at down
     omega
 
-/-- From Electra and before PQ, the operations keep an unslashed balance at least the smaller of
-its balance and its effective balance before them. -/
+/-- From Electra and before PQ, the operations keep an unslashed balance at least a floor.
+
+The floor is the smaller of its balance and its effective balance before them. -/
 theorem _root_.EthLib.Consensus.processOperations_floor_of_lt {fork : Fork}
     {s t : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} {parentSlot : Slot}

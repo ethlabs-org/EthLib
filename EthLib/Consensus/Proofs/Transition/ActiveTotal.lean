@@ -14,17 +14,31 @@ import EthLib.Consensus.Proofs.Transition.EpochUpdates
 /-!
 # Proofs: from PQ, the stages before the effective-balance updates keep the total active balance
 
-From PQ the total active balance sums the effective balances of the attesting set of the current
-epoch, read with `getAttestingSet`.
+From PQ the total active balance sums the effective balances of the attesting set.
 
-No stage before the effective-balance updates writes an attesting set: the attesting set update
-comes later (`setsKept_epochStage`). Each such stage keeps the slot and the effective balance of
-every validator already in the registry, and the registry only grows: the pending deposits append
-validators, and the pending consolidations move balances only (ring mirror, spec 0272625d3).
+That set is the current epoch's, read with `getAttestingSet`.
 
-So the total is kept. Before the pending deposits the registry keeps its size, so both totals fail
-or succeed alike. A trace that reaches the deposits passed the slashings, whose checked read of the
-total succeeded, so every member of the current set is in the registry before any deposit.
+No stage before the effective-balance updates writes an attesting set.
+
+The attesting set update comes later (`setsKept_epochStage`).
+
+Each such stage keeps the slot and the effective balance of every validator already in the registry.
+
+Across these stages the registry only grows.
+
+The pending deposits may append validators.
+
+The pending consolidations move ordinary balances and consume queue entries.
+
+They keep effective balances (ring mirror, spec 0272625d3).
+
+So the total is kept.
+
+Before the pending deposits the registry keeps its size, so both totals fail or succeed alike.
+
+A trace that reaches the deposits passed the slashings, whose checked read of the total succeeded.
+
+So every member of the current set is in the registry before any deposit.
 -/
 
 @[expose] public section
@@ -35,8 +49,9 @@ open Base Models
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
-/-- The total balance of a list of indices, in the registry of the first state, is the same in a
-second state that keeps the registry and each of their effective balances. -/
+/-- Take the total balance of a list of indices, in the registry of the first state.
+
+It is the same in a second state that keeps the registry and each of their effective balances. -/
 private theorem getTotalBalance_eq_of_kept {s t : BeaconState preset fork}
     {indices : List ValidatorIndex}
     (inRange : ∀ i ∈ indices, i.toNat < s.validators.data.size)
@@ -61,9 +76,13 @@ private theorem getTotalBalance_eq_of_kept {s t : BeaconState preset fork}
     Finset.sum_congr rfl fun i member => effective i (List.mem_toFinset.mp member)
   simp only [getTotalBalance, noneT, noneS, sumMarked_markIndices_eq_stake, sum]
 
-/-- From PQ, two states at the same slot with the same read of the current attesting set have the
-same total, when each member is in the registry of the first state, the registry grows, and each
-member keeps its effective balance. -/
+/-- Take two states at the same slot with the same read of the current attesting set.
+
+Suppose each member is in the registry of the first state, and the registry grows.
+
+Suppose also that each member keeps its effective balance.
+
+Then, from PQ, the two states have the same total. -/
 theorem getTotalActiveBalance_eq_of_attesting (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (slot : t.slot = s.slot)
     (sets : getAttestingSet t pq (getCurrentEpoch s) = getAttestingSet s pq (getCurrentEpoch s))
@@ -114,8 +133,8 @@ private theorem EffectiveKept.grows {s t : BeaconState preset fork} (kept : Effe
   rw [Array.getElem?_eq_none (Nat.le_refl _)] at read
   cases read
 
-/-- A state that keeps each validator keeps the effective balance at each position in its
-registry. -/
+/-- A state that keeps each validator keeps the effective balance at each position in its registry.
+-/
 private theorem EffectiveKept.balanceAt_eq {s t : BeaconState preset fork}
     (kept : EffectiveKept s t) {p : Nat} (inside : p < s.validators.data.size) :
     balanceAt t p = balanceAt s p := by
@@ -123,8 +142,11 @@ private theorem EffectiveKept.balanceAt_eq {s t : BeaconState preset fork}
   simp only [balanceAt, read, Array.getElem?_eq_getElem inside, Option.map_some,
     Option.getD_some, same]
 
-/-- What a stage before the effective-balance updates keeps: the slot, the attesting sets, each
-validator with its effective balance, and who is active at the current epoch. -/
+/-- What a stage before the effective-balance updates keeps.
+
+It keeps the slot, the attesting sets, and each validator with its effective balance.
+
+It also keeps who is active at the current epoch. -/
 private def Kept (s t : BeaconState preset fork) : Prop :=
   t.slot = s.slot ∧ SetsKept s t ∧ EffectiveKept s t ∧
     ∀ p, isActiveAt t (getCurrentEpoch s) p = isActiveAt s (getCurrentEpoch s) p
@@ -165,8 +187,9 @@ private theorem pendingConsolidations_validators {electra : .pectra ≤ fork}
   repeat' (split at edge <;> try cases edge)
   exact pass ‹_›
 
-/-- From PQ, every epoch stage before the effective-balance updates but the pending deposits keeps
-the size of the registry. -/
+/-- Take any epoch stage before the effective-balance updates but the pending deposits.
+
+From PQ every such stage keeps the size of the registry. -/
 private theorem edge_size (pq : .pq ≤ fork) {stage : EpochStage} {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t)
     (member : stage ∈ EpochStage.stagesBefore .effectiveBalances)
@@ -186,8 +209,9 @@ private theorem edge_size (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
     rw [pendingConsolidations_validators edge]
   rw [edge.validators_eq ⟨registry, deposits, notUpdates, fun _ => consolidations⟩]
 
-/-- The total balance of any indices is the same in two states with registries of one size and the
-same effective balance at each position. -/
+/-- Take two states with registries of one size and the same effective balance at each position.
+
+The total balance of any indices is the same in both. -/
 theorem getTotalBalance_eq_of_size {s t : BeaconState preset fork}
     {indices : List ValidatorIndex}
     (size : t.validators.data.size = s.validators.data.size)
@@ -259,8 +283,9 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
   exact .of_validators slot sets
     (edge.validators_eq ⟨registry, deposits, notUpdates, fun _ => consolidations⟩)
 
-/-- From PQ, the stages before the effective-balance updates keep the slot, who attests at the
-current epoch, and who is active at it. -/
+/-- From PQ, the stages before the effective-balance updates keep the slot.
+
+From PQ they also keep who attests at the current epoch, and who is active at it. -/
 theorem EpochTrace.attesting_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochStage}
     {s t : BeaconState preset fork}
     (before : stages <+: EpochStage.stagesBefore .effectiveBalances)
@@ -274,8 +299,9 @@ theorem EpochTrace.attesting_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochSt
       edge_kept pq (EpochStage.action_cases.mp computed) (before.subset member)
   exact ⟨slot, fun i => isAttestingValidator_eq_of_setsKept pq sets i _, active⟩
 
-/-- A state that keeps each validator, with a registry of the same size, keeps the effective
-balance at every position. -/
+/-- Take a state that keeps each validator, with a registry of the same size.
+
+It keeps the effective balance at every position. -/
 private theorem EffectiveKept.balanceAt_eq_of_size {s t : BeaconState preset fork}
     (kept : EffectiveKept s t) (size : t.validators.data.size = s.validators.data.size) (p : Nat) :
     balanceAt t p = balanceAt s p := by
@@ -306,8 +332,9 @@ private theorem held_of_getTotalActiveBalance (pq : .pq ≤ fork) {s : BeaconSta
 
 /-- A successful epoch holds the attesting set of its current epoch.
 
-The slashings read the total active balance, which reads that set, and the stages before them keep
-the slot and the sets. -/
+The slashings read the total active balance, which reads that set.
+
+The stages before them keep the slot and the sets. -/
 theorem AttestingSetHeld.of_processEpoch {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after) :
     AttestingSetHeld state (getCurrentEpoch state) := by
@@ -326,8 +353,11 @@ theorem AttestingSetHeld.of_processEpoch {state after : BeaconState preset fork}
 
 /-- From PQ, the epoch stages before the effective-balance updates keep the total active balance.
 
-Without the pending deposits the registry keeps its size. With them, the trace passed the
-slashings, whose read of the total puts every member of the current set in the registry. -/
+Without the pending deposits the registry keeps its size.
+
+With them, the trace passed the slashings.
+
+Their read of the total puts every member of the current set in the registry. -/
 theorem EpochTrace.totalActive_eq_of_pq {pq : .pq ≤ fork} {stages : List EpochStage}
     {s t : BeaconState preset fork}
     (before : stages <+: EpochStage.stagesBefore .effectiveBalances)

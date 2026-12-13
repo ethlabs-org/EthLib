@@ -85,8 +85,9 @@ private theorem getActiveValidatorIndicesChecked_eq_of_eq {fork' : Fork}
 
 The two forks must be on the same side of PQ.
 
-From PQ the fork epochs and attesting sets must agree too. A fork below PQ discharges that by
-default. -/
+From PQ the fork epochs and attesting sets must agree too.
+
+A fork below PQ discharges that by default. -/
 theorem slotCommitteeMembers_eq_of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
@@ -287,8 +288,9 @@ private theorem slot_share_le (n k p e : Nat) (below : k < e) :
     omega
   omega
 
-/-- The beacon committees of a slot hold at most the ceiling of the active count over the slots of
-an epoch.
+/-- The beacon committees of a slot hold at most a ceiling.
+
+It is the ceiling of the active count over the slots of an epoch.
 
 The committees of a slot cut a share of the active validators.
 
@@ -312,8 +314,9 @@ theorem size_slotCommitteeMembers_le_ceil {state : BeaconState preset fork} {slo
   · simp [zero]
   · exact slot_share_le _ _ _ _ (Nat.mod_lt _ positive)
 
-/-- From PQ, the beacon committees of a slot hold at most the ceiling of the size of the attesting
-set over the slots of an epoch.
+/-- From PQ, the beacon committees of a slot hold at most a ceiling.
+
+It is the ceiling of the size of the attesting set over the slots of an epoch.
 
 The core and the orbit are shuffled together and cut by position.
 

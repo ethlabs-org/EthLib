@@ -18,8 +18,9 @@ From PQ a block calls the exit queue for slashings, voluntary exits and requests
 
 It calls the consolidation queue only in the consolidation requests of its parent payload.
 
-A block keeps the attesting sets and appends no validator, so each of these calls reads the churn
-of the block's input.
+A block keeps the attesting sets and appends no validator.
+
+So each of these calls reads the churn of the block's input.
 -/
 
 @[expose] public section
@@ -30,8 +31,9 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- A prefix that keeps the attesting sets and the registry size keeps the total active balance,
-at every fork. -/
+/-- Take a prefix that keeps the attesting sets and the registry size.
+
+At every fork, it keeps the total active balance. -/
 private theorem total_of_prefix {fork : Fork} {s u : BeaconState preset fork}
     (kept : SitePrefix s u) (frame : SiteFrame s u) :
     getTotalActiveBalance u = getTotalActiveBalance s := by

@@ -15,8 +15,9 @@ The registry keeps its indices, credentials, effective balances and slashing fla
 
 Each validator takes the XMSS key and VRF root that `compute_validators` assigns.
 
-At spec ff6b25d3e a registered validator is unchanged and an unregistered one exits; the builders,
-their payments and withdrawals follow `computeBuilders` and its two companions.
+At spec ff6b25d3e a registered validator is unchanged and an unregistered one exits.
+
+There the builders, their payments and withdrawals follow `computeBuilders` and its two companions.
 -/
 
 @[expose] public section
@@ -196,9 +197,17 @@ theorem upgradePqKeys_withdrawableEpoch (data : Option (Vector UInt8 72)) (v : V
     (upgradePqKeys data v).pubkey = requestPubkey (upgradePqKeys data v).xmssPubkey := by
   rfl
 
-/-- Only exit and withdrawable epochs can change, as `compute_validators` at spec ff6b25d3e assigns
-them: a registered validator is unchanged, and an unregistered one exits at the upgrade epoch at
-the latest, withdrawable `delay` later unless it is slashed. Nothing activates. -/
+/-- Only exit and withdrawable epochs can change.
+
+`compute_validators` at spec ff6b25d3e assigns them.
+
+A registered validator is unchanged.
+
+An unregistered one exits at the upgrade epoch at the latest.
+
+It is withdrawable `delay` epochs after the upgrade epoch at the latest, unless it is slashed.
+
+Nothing activates. -/
 theorem upgradePqValidator_eq {v w : Validator} {epoch delay : Epoch} {registered : Bool}
     (ok : upgradePqValidator epoch delay registered v = .ok w) :
     w = if registered then v
@@ -429,8 +438,9 @@ theorem upgradeToPqMerged_consolidationQueue {config : Config} {pre : BeaconStat
       post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) :=
   (upgradeToPqMerged_queues ok).2.2
 
-/-- A successful upgrade of a merged Heze state assigns the validators that `computeValidators`
-gives. -/
+/-- Take a successful upgrade of a merged Heze state.
+
+It assigns the validators that `computeValidators` gives. -/
 theorem upgradeToPqMerged_validators {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
@@ -443,9 +453,15 @@ theorem upgradeToPqMerged_balances {config : Config} {pre : BeaconState preset .
     post.balances.data = pre.balances.data :=
   (upgradeToPqMerged_steps ok).choose_spec.choose_spec.2.2.2.1
 
-/-- A successful upgrade of a merged Heze state keeps the slot and header, gives the builders of
-`computeBuilders` with the pending payments and withdrawals of spec ff6b25d3e, and keeps the
-latest bid but for its blob commitments, whose list it carries to the PQ type. -/
+/-- Take a successful upgrade of a merged Heze state.
+
+It keeps the slot and header.
+
+It gives the builders of `computeBuilders`.
+
+Their pending payments and withdrawals are those of spec ff6b25d3e.
+
+It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPqMerged_builderFields {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
@@ -567,8 +583,9 @@ theorem initializeProposerLookahead_queues {fork : Base.Fork} (s : BeaconState p
       earliestConsolidationEpoch := earliestConsolidation } = initializeProposerLookahead s :=
   rfl
 
-/-- Two Heze states that agree on the slot, the block header, the builders and their payments
-and withdrawals, and the latest bid. -/
+/-- Two Heze states that agree on the slot, the block header and the latest bid.
+
+They also agree on the builders and their payments and withdrawals. -/
 def MergeFrame (a b : BeaconState preset .hegota) : Prop :=
   a.slot = b.slot ∧ a.latestBlockHeader = b.latestBlockHeader ∧ a.builders = b.builders ∧
     a.builderPendingPayments = b.builderPendingPayments ∧
@@ -784,8 +801,9 @@ theorem getConsolidationTargets_compounding {pre : BeaconState preset .hegota}
   · exact held p old
   · exact ⟨tv, getValidator_eq_ok_iff.mp targetOk, by simpa using compounding⟩
 
-/-- The merge of consolidation entries keeps the slot, the block header, the builders and their
-payments and withdrawals, and the latest bid. -/
+/-- The merge of consolidation entries keeps the slot, the block header and the latest bid.
+
+It also keeps the builders and their payments and withdrawals. -/
 theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeFrame merged pre := by
   obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
@@ -817,8 +835,9 @@ theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .
     getCurrentEpoch merged = getCurrentEpoch pre := by
   simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame ok).1]
 
-/-- A successful upgrade to PQ assigns the validators that `computeValidators` gives on the
-merged state. -/
+/-- Take a successful upgrade to PQ.
+
+It assigns the validators that `computeValidators` gives on the merged state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
@@ -841,9 +860,15 @@ theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset 
   subst midPost
   exact upgradeToPqMerged_balances (post := mid) upgraded
 
-/-- A successful upgrade to PQ keeps the slot and header, gives the builders of `computeBuilders`
-on the merged state with the pending payments and withdrawals of spec ff6b25d3e, and keeps the
-latest bid but for its blob commitments, whose list it carries to the PQ type. -/
+/-- Take a successful upgrade to PQ.
+
+It keeps the slot and header.
+
+It gives the builders of `computeBuilders` on the merged state.
+
+Their pending payments and withdrawals are those of spec ff6b25d3e.
+
+It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
@@ -873,8 +898,11 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
   rw [initializeProposerLookahead_queues]
   exact upgradeToPqMerged_proposerLookahead (post := mid) upgraded
 
-/-- At the upgrade to PQ, each validator after it comes from the one at its index in the merged
-state, as `upgradePqValidator_bounds` relates them. -/
+/-- Take the upgrade to PQ, and a validator after it.
+
+It comes from the one at its index in the merged state.
+
+`upgradePqValidator_bounds` relates the two. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)

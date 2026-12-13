@@ -1,7 +1,8 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
--- `departure_charge_exit_assigned` keeps a charged exit assigned at every fork, and
+-- `departure_charge_exit_assigned` keeps a charged exit assigned at every fork.
+--
 -- `departure_charge_exit_of_beforePq` keeps its epoch before PQ.
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 import EthLib.Consensus.Proofs.Transition.BlockStep
@@ -75,12 +76,23 @@ def activeCount {fork : Fork} (s : BeaconState preset fork) : Nat :=
 
 /-- At most every validator of the registry is active.
 
-From PQ the active indices are the members of the attesting set of the epoch, so `fits` asks that
-they fit the registry. It is sufficient, not necessary: a reader that needs only `activeCount s` at
-most some bound should use `validatorChurnLimit_le_of_active` with that bound directly. A PQ caller
-discharges `fits` from `length_getActiveValidatorIndices_le` with `AttestingSetsNodup` and
-`AttestingSetsInRange`. Without `Nodup` it can fail: a set holding index 0 twice over a registry of
-one validator counts two active validators. -/
+From PQ the active indices are the members of the attesting set of the epoch.
+
+So from PQ `fits` asks that they fit the registry.
+
+It is sufficient, not necessary.
+
+Take a reader that needs only `activeCount s` at most some bound.
+
+It should use `validatorChurnLimit_le_of_active` with that bound directly.
+
+A PQ caller discharges `fits` from `length_getActiveValidatorIndices_le`.
+
+It uses `AttestingSetsNodup` and `AttestingSetsInRange` for that.
+
+Without `Nodup` it can fail.
+
+A set holding index 0 twice over a registry of one validator counts two active validators. -/
 theorem activeCount_le_size {fork : Fork} (s : BeaconState preset fork)
     (fits : ∀ _ : .pq ≤ fork, activeCount s ≤ s.validators.data.size) :
     activeCount s ≤ s.validators.data.size := by
@@ -953,13 +965,17 @@ private theorem CountCohortStep.genesis {g : ForkedBeaconState preset} (bound : 
   intro epoch _
   simp [emptyGenesisState]
 
-/-- From genesis to the first Electra state, each finite exit epoch holds at most the larger of
-one and the count churn of `bound` validators.
+/-- From genesis to the first Electra state, each finite exit epoch holds a bounded count.
+
+That count is at most the larger of one and the count churn of `bound` validators.
 
 Each step starts before Electra with at most `bound` active validators.
 
-The run ends before PQ, so its last step may chain the upgrades through Heze, which keep the
-registry from Electra on. The PQ upgrade lowers exits, so it is excluded. -/
+The run ends before PQ, so its last step may chain the upgrades through Heze.
+
+Those upgrades keep the registry from Electra on.
+
+The PQ upgrade lowers exits, so it is excluded. -/
 theorem Run.exitCohorts_le_beforeElectra {g y : ForkedBeaconState preset}
     (run : Run config checks g y) (genesis : Genesis (config := config) (checks := checks) g)
     (bound : Nat) (early : y.fork < .pq)
