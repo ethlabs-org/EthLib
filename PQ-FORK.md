@@ -7,6 +7,147 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The upgrade redraws the PTC of the upgrade epoch and the next (pq-orbit 196f71028)
+
+**Status: same-family (Claude) reading done at `185f75fdd`, its two should-fix items taken; cross-family review pending.**
+At `pq-orbit` [196f71028](https://github.com/ethlabs-org/consensus-specs/commit/196f71028467b7ca50673f33ed70dee65070a78a), `upgrade_to_pq` ends by drawing the payload timeliness committees of the upgrade epoch `F` and of `F + 1` again, from the upgraded state, after the proposer lookahead (`fork.md`).
+The committees of `F - 1` stay Heze's, cut to `PTC_SIZE_PQ` members.
+Heze's draw gave seats to merge sources and to validators without a registered key, which exit at the upgrade and cannot sign.
+The stated precondition of the upgrade becomes `SLOTS_PER_EPOCH` active, unslashed validators with finalized registrations, in `F` and in `F + 1`, in place of one registered validator.
+
+### What the library mirrors
+
+- `upgradeToPqMergedLookahead` (`Transition/UpgradePq.lean`, new) is the former body of `upgradeToPqMerged`: the upgrade of the merged state up to the proposer lookahead.
+- `redrawUpgradePtcWindow` (new) keeps positions `q < P` of the window, for `P = SLOTS_PER_EPOCH`, and takes every later position from `initializePtcWindow` of the state.
+  Position `q >= P` of that window is the committee that `computePtc` draws for slot `F · P + q - P` (`initializePtcWindow_eq`), the slot of the specification's loop.
+  The draws of an epoch share its seeds, shuffle and count of committees, as at the Gloas upgrade.
+- `upgradeToPqMerged` runs `upgradeToPqMergedLookahead`, then writes the window of `redrawUpgradePtcWindow` on its result.
+
+`upgradeToPqMerged_redraw` (`Proofs/UpgradeAttestingSets.lean`, new) splits a successful upgrade into these two steps.
+Every proof that unfolded `upgradeToPqMerged` now unfolds `upgradeToPqMergedLookahead` after it, and the window that the redraw writes is read by none of them.
+
+### Statements that change
+
+The precondition and the totality obligations change, and each change is proved; the build checks it.
+
+```text
+PqUpgradeReady (Proofs/Transition/Totality/UpgradeNext.lean), a definition:
+  old: ∀ offset ≤ MIN_SEED_LOOKAHEAD, ∃ i v, registered, unslashed and active at F + offset
+  new: ∀ offset ≤ MIN_SEED_LOOKAHEAD, PqUpgradeLiveAt pre (F + offset)
+PqUpgradeLiveAt (new): ∃ indices, indices.Nodup ∧ SLOTS_PER_EPOCH ≤ indices.length ∧
+  each index is registered, unslashed and active at the epoch, as the upgrade leaves it
+
+upgradeToPqMerged_exists_ok (Totality/UpgradeNext.lean):
+  new premises: (slots : SLOTS_PER_EPOCH ≠ 0)
+    (ptcDrawable : ∀ post, upgradeToPqMergedLookahead config pre = .ok post →
+      ∀ offset ≤ MIN_SEED_LOOKAHEAD, PtcDrawable post (F + offset))
+
+upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead (Totality/UpgradeNext.lean),
+PqUpgradeTotal (Totality/UpgradeNext.lean), PqUpgradeObligations (Totality/RunStep.lean):
+  old: (merged : ∀ m, merge = .ok m → named ∧ quorum ∧ proposers drawable)
+  new: (merged : ∀ m, merge = .ok m → named ∧ quorum ∧ proposers drawable ∧
+         ∀ post, upgradeToPqMergedLookahead config m = .ok post →
+           ∀ offset ≤ MIN_SEED_LOOKAHEAD, PtcDrawable post (F + offset))
+  PqUpgradeObligations also takes `config`, and so do the readers
+  PqUpgradeTotal.obligations and upgradeToPq_exists_ok_of_run.
+
+PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition, now with `config`:
+  old: PqUpgradeReady m ∧ (one registered witness at F + offset → caps → size →
+         ProposersDrawEnd post (F + offset))
+  new: PqUpgradeReady m ∧ (PqUpgradeLiveAt m (F + offset) → caps → size →
+         ProposersDrawEnd post (F + offset)) ∧
+       ∀ offset ≤ MIN_SEED_LOOKAHEAD,
+         ∀ post, upgradeToPqMergedLookahead config m = .ok post → caps → size →
+           PtcDrawsEndOfMembers post (F + offset)
+  readers with `PqUpgradeDrawsEnd config pre`: mergedDraws, PqUpgradeObligations.of_run,
+  upgradeToPq_exists_ok_of_run_draws, upgradeToPq_exists_ok_of_context, PqUpgradesDrawEnd.
+
+PqUpgradePreset (Totality/UpgradePqRun.lean), a structure:
+  new field: orbit : SLOTS_PER_EPOCH ≤ ORBIT_SIZE (proved for mainnet and minimal)
+PqUpgradeObligations.of_run, upgradeToPq_exists_ok_of_run_draws (Totality/UpgradePqRun.lean):
+  new premise: (orbit : SLOTS_PER_EPOCH ≤ ORBIT_SIZE)
+
+UpgradeDrawsEnd, the case of Heze (Totality/RunHypotheses.lean), a definition:
+  old: PqUpgradeReady pre (one witness per epoch) ∧
+       (one registered witness at F + offset → caps → size → ProposersDrawEnd)
+  new: PqUpgradeReady pre (SLOTS_PER_EPOCH witnesses per epoch) ∧
+       (PqUpgradeLiveAt pre (F + offset) → caps → size → ProposersDrawEnd)
+
+UpgradeDraws, the case of Heze (Totality/RunHypotheses.lean), a definition:
+  old: PqUpgradeReady pre (one witness per epoch) ∧ … → ProposersDrawEnd
+  new: PqUpgradeReady pre (SLOTS_PER_EPOCH witnesses per epoch) ∧ … → ProposersDrawEnd
+  It changes only through PqUpgradeReady, and it is stronger.
+
+PqUpgradeReady.of_keyOnly (Totality/UpgradePqRun.lean):
+  old: (witness : ∀ offset ≤ MIN_SEED_LOOKAHEAD, ∃ i v, key-only, unslashed, active)
+  new: (witness : ∀ offset ≤ MIN_SEED_LOOKAHEAD, ∃ indices, indices.Nodup ∧
+         SLOTS_PER_EPOCH ≤ indices.length ∧ ∀ i ∈ indices, ∃ v, key-only, unslashed, active)
+```
+
+The case of Heze of `UpgradeReady` and `UpgradeDrawsEnd` states no PTC draw: `upgradeNext_exists_ok` reads the success of the upgrade to PQ from `PqUpgradeTotal`, and the run from `PqUpgradeDrawsEnd`, which carry it.
+
+### New statements about the window and the precondition
+
+```text
+upgradeToPqMerged_ptcWindow (Proofs/Transition/UpgradePq.lean): on a successful merged upgrade,
+  for each position q of the window,
+  q < P → (post window)[q].toList = (pre window)[q].toList.take PTC_SIZE_PQ
+  P ≤ q → ∃ slot, ptcWindowSlot F (q - P) = .ok slot ∧
+            computePtc post slot = .ok (post window)[q]
+redrawUpgradePtcWindow_getElem: the same, for the redraw on any state
+upgradeToPqMergedLookahead_ptcWindow: the state before the redraw holds the cut Heze window
+
+computePtc_ne_ok_of_lt_slots (Totality/PtcWindow.lean): at the first slot of an epoch with
+  fewer attesting validators than slots, computePtc fails
+slots_le_active_of_upgradeToPqMerged (Totality/UpgradeNext.lean): a successful merged upgrade
+  has at least SLOTS_PER_EPOCH attesting validators at F + offset, for offset ≤ MIN_SEED_LOOKAHEAD
+mergedPtcDrawable (Totality/UpgradePqRun.lean): on a run, PtcDrawable at F and F + 1 on the
+  state after the proposers, from PqUpgradeDrawsEnd and SLOTS_PER_EPOCH ≤ ORBIT_SIZE
+
+slots_le_active_of_upgradeToPqMergedLookahead (Totality/UpgradePqRun.lean): with
+  ATTESTING_SET_EPOCHS = 3 and SLOTS_PER_EPOCH ≤ ORBIT_SIZE, PqUpgradeLiveAt m (F + offset)
+  for offset ≤ 1 gives SLOTS_PER_EPOCH ≤ (getActiveValidatorIndices post (F + offset)).length
+size_slotCommitteeMembers_pos (Totality/PtcWindow.lean): with SLOTS_PER_EPOCH ≤ attesters of the
+  epoch, every slot's beacon committees have a member
+computeAttestingSet_members_length, getAttestingSet_upgradeAttestingSets,
+mem_toNat_getAttestingCandidates (Totality/UpgradePqRun.lean): their steps
+```
+
+### Sufficiency of the precondition
+
+`PtcDrawable` holds five facts besides the end of the draws.
+`mergedPtcDrawable` proves them from the run: the sets are well formed (`upgradeToPqMergedLookahead_attestingSetsWellFormed`), the ring holds the sets of `F` and `F + 1` (`RingHolds.of_upgradeToPqMergedLookahead`, with `RingWindow`), and the registry fits its bounds.
+The end of the draws is carried as `PtcDrawsEndOfMembers`, the form of the run's own PTC premise (`CandidateDraws.lean`): the draw of a slot ends once that slot's beacon committees have a member.
+That is an assumption about the hash only, and it excludes no case with an empty committee.
+
+The precondition proves that every slot has a member, so the empty case of `compute_balance_weighted_selection` is excluded by a proof, not by the premise.
+The `SLOTS_PER_EPOCH` live validators of `PqUpgradeLiveAt` are distinct candidates of the upgraded state, active and unslashed at `F + offset`.
+Each upgrade set is the core and an orbit of `min(ORBIT_SIZE, |pool|)` members, where the pool holds the candidates outside the core, so the set has at least `min(ORBIT_SIZE, |candidates|)` members (`computeAttestingSet_members_length`).
+With `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` that is at least `SLOTS_PER_EPOCH` (`slots_le_active_of_upgradeToPqMergedLookahead`).
+With `n ≥ P` attesters, slot `k` of the epoch has `floor(n (k + 1) / P) - floor(n k / P) ≥ floor(n / P) ≥ 1` members (`size_slotCommitteeMembers_pos`).
+`slots_le_active_of_upgradeToPqMerged` is the converse: a successful upgrade has `SLOTS_PER_EPOCH` attesters in each epoch it draws for.
+
+**The orbit bound is needed, and the specification's sentence omits it.**
+The core is the top `CORE_SIZE` of the candidates of `F` whose exit epoch is `FAR_FUTURE_EPOCH`, so it can be short of `CORE_SIZE` while the epoch has many candidates.
+Take `ORBIT_SIZE = 0`, a configuration value that the vendored attesting-set cases use, and eight registered validators of minimal whose exits are already scheduled past `F + 1`.
+They meet the precondition as `fork.md` states it, but the core is empty and so is the orbit, so `compute_ptc` raises at the first slot of `F`.
+On mainnet and minimal `ORBIT_SIZE = 2048`, so the precondition suffices there (`PqUpgradePreset.orbit`).
+This is a wording gap of the precondition under a non-default configuration, not a new way to stop the upgrade: the same owners can already stop it by not registering.
+
+### Fail-without checks
+
+- With the pre-redraw library (pq-ring `70b61e065`), `lake exe known-answers` reports all 17 fork cases regenerated at 196f71028 as disagreeing, and 0 with the window of this change.
+  The fourteen earlier cases differ from their previous `post.ssz_snappy` only in `ptc_window`, at positions 8 to 23 on minimal.
+- The Heze-cut reading of `fork_ptc_redrawn_without_merged_sources` gives 65 of the 128 seats of `F` and `F + 1` to merge sources; the redraw gives them none (pyspec at 196f71028).
+- The old precondition: with one registered validator the upgrade at 196f71028 raises in `compute_ptc`, at the assertion of `compute_balance_weighted_selection`, and with seven of the eight slots of minimal it raises too; with eight it succeeds (pyspec, a scratch test).
+  In Lean, `slots_le_active_of_upgradeToPqMerged` excludes success with fewer than `SLOTS_PER_EPOCH` attesting validators, which one registered validator gives.
+- The orbit bound (pyspec at 196f71028, a scratch test on minimal): with the last eight validators registered and their exits set to `F + 5`, the upgrade raises in `compute_ptc` with `ORBIT_SIZE = 0` and succeeds with 2048.
+  With the same eight not exiting, it succeeds with `ORBIT_SIZE = 0`, since they fill the core.
+
+### Mirror gap
+
+The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) carries the window of `upgradeToPqMerged`, which now draws `F` and `F + 1` from EthLib's attesting sets, not from the sets that the model writes afterwards.
+
 ## EthLib signs with leanXMSS from PQ (pq-orbit-swarm task 336)
 
 **Status: Claude Opus 5.5 author; cross-family (non-Claude) review pending.**

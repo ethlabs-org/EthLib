@@ -897,6 +897,12 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   -- which both EthLib bases export (the b002504af main line and the ring mirror); the ring's
   -- own fields are written over them. So this also fails where `upgradeToPqMerged` fails:
   -- see the note above.
+  --
+  -- The window of payload timeliness committees comes from it too, drawn on EthLib's sets.
+  --
+  -- PQ-FORK records that mirror gap.
+  --
+  -- It is in the entry "The upgrade redraws the PTC of the upgrade epoch and the next".
   let base ← transition (upgradeToPqMerged config pre)
   let post : BeaconState preset .pq := { base with
     validators := .ofData validators fun before => absurd before (by decide)

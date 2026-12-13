@@ -509,11 +509,27 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
       (current ▸ inside nextEpoch member), current⟩
   exact held.1
 
-/-- The upgrade of a merged Heze state gives well formed attesting sets. -/
-theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
+/-- A successful upgrade of a merged Heze state splits into its two steps.
+
+The first is the upgrade up to the proposer lookahead.
+
+The second writes the window that `redrawUpgradePtcWindow` draws on its result. -/
+theorem upgradeToPqMerged_redraw {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
-    AttestingSetsWellFormed post := by
+    ∃ mid window, upgradeToPqMergedLookahead config pre = .ok mid ∧
+      redrawUpgradePtcWindow mid = .ok window ∧
+      post = { mid with ptcWindow := fun _ => window } := by
   unfold upgradeToPqMerged at ok
+  obtain ⟨mid, midOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨window, windowOk, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  exact ⟨mid, window, midOk, mapError_ok_iff.mp windowOk, ok.symm⟩
+
+/-- The merged upgrade up to the proposer lookahead gives well formed attesting sets. -/
+theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post) :
+    AttestingSetsWellFormed post := by
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
@@ -531,6 +547,16 @@ theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .heg
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead writes no read of a set.
   have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl)
+  exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
+
+/-- The upgrade of a merged Heze state gives well formed attesting sets. -/
+theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+    AttestingSetsWellFormed post := by
+  -- The redraw writes only the window, which no set read sees.
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  have held := upgradeToPqMergedLookahead_attestingSetsWellFormed ok
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
 /-- The upgrade to PQ gives well formed attesting sets.

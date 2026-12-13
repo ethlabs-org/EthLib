@@ -202,7 +202,9 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
   obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
   subst midPost
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
-  unfold upgradeToPqMerged at midOk
+  replace midOk := upgradeToPqMerged_redraw midOk
+  obtain ⟨_, _, midOk, -, rfl⟩ := midOk
+  unfold upgradeToPqMergedLookahead at midOk
   simp only [bind_ok_iff] at midOk
   obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
   split at midOk
