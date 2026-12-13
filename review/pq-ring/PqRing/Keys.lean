@@ -237,7 +237,9 @@ theorem KChain.append {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : Validat
   | .refl _ _, bc => bc
   | .step ab single rest, bc => .step ab single (rest.append bc)
 
-/-- **RegistrationsKept at PQ.** A registration at the start of a segment is unchanged at its end.
+/-- **RegistrationsKept at PQ.** Take an index of the registry at the start of a segment.
+
+Its XMSS key and VRF root are unchanged at the end of the segment.
 
 That includes exit initiation. -/
 theorem KChain.registrationsKept {x s : BeaconState preset .pq} {L L' : ValidatorIndex → Prop}
@@ -416,7 +418,9 @@ theorem UpdatesFrame.put {s₀ s : RingState preset} (frame : UpdatesFrame s₀ 
 
 /-- The ring's `initiateValidatorExit` keeps the frame.
 
-It moves only an exit epoch that was `FAR_FUTURE_EPOCH`. -/
+It changes the exit epoch only if it was `FAR_FUTURE_EPOCH`.
+
+That fresh exit also writes the withdrawable epoch and both exit-churn fields. -/
 theorem UpdatesFrame.initiateValidatorExit {config : Config} {s₀ s t : RingState preset}
     {index : ValidatorIndex} (frame : UpdatesFrame s₀ s)
     (ok : Ring.initiateValidatorExit config s index = .ok t) : UpdatesFrame s₀ t := by

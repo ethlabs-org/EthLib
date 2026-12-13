@@ -46,13 +46,21 @@ No orbit member is assumed honest.
 
   Each core is the core of a ring epoch, read through `getAttestingSet`.
 
+  The certificates count the core only.
+
   Let every common signer's two votes be a slashable pair.
+
+  The theorem also assumes `inX`: each common signer is an index of the registry at `X`.
 
   Each such signer then has one key on both branches.
 
-  Their weight bounds the first core's weight, less the stake the two cores do not share.
+  A sum bounds the first core's weight.
+
+  It is three times their weight, plus twice the first-only stake and once the second-only stake.
 
   So a third of the core stake is slashable, less the core turnover.
+
+  The theorem does not derive FFG finality.
 
   `accountable_safety_next` reads that turnover across one `updateCore` through A2′.
 

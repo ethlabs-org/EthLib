@@ -25,9 +25,7 @@ Ring lane R2 (#13, the Heze-run lift). A Heze-side fact that the ring's upgrade 
 
   Lifting it over a Heze run is open: the exits and consolidations, and every other step.
 
-A request names `i` when its BLS key is that of validator `i` in the state.
-
-Validator `i` is read as the `findValidatorByPubkey` position.
+A request names `i` when `findValidatorByPubkey` returns position `i` for its BLS key.
 
 The requests of a payload do not move that position.
 -/

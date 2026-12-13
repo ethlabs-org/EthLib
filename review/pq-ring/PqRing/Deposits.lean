@@ -45,7 +45,7 @@ A candidate is any validator active at the epoch and not slashed, in index order
 
   There the new index is no candidate at any queried epoch.
 
-  Its activation epoch is `FAR_FUTURE_EPOCH` in every arm.
+  If appended, its activation epoch is `FAR_FUTURE_EPOCH`.
 
 - **Registry pass.** `processRegistryUpdates_validator` covers four outcomes (`RegistryOutcome`).
 
@@ -99,11 +99,15 @@ A candidate is any validator active at the epoch and not slashed, in index order
 
 - **Key ownership (documented property, upstream EIP-8530 behaviour).**
 
-  The first depositor to an XMSS-derived key holds it.
+  The key belongs to the first accepted deposit that creates the validator.
 
   That holds unless a preregistration binding exists (EIP-8205).
 
-  Without such a binding, a deposit to a name that exists is credited whatever its credentials.
+  The deposit that creates the validator fixes its withdrawal credentials.
+
+  A deposit to a new key with BLS withdrawal credentials changes nothing.
+
+  Without a binding, a deposit to a name that exists is credited whatever its credentials.
 
   Since spec 0ea9ee01d that costs one minimum deposit.
 
