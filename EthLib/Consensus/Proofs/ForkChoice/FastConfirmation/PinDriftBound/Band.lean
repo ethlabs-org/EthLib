@@ -778,10 +778,9 @@ theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
   first_floor_of_unit electra guard
     (ceiling_unit_of_guard shared genesis aligned electra before guard) facts
 
-/-- `first_floor_of_guard` at every fork, when the seed lookahead keeps the attesting sets well
-formed.
+/-- `first_floor_of_guard` at every fork.
 
-PQ form, pending review (#14/7576764870). -/
+The seed lookahead must keep the attesting sets well formed. -/
 theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high : ℕ}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
