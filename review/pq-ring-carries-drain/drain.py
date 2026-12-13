@@ -9,6 +9,8 @@ https://github.com/skylenet/EthLib/releases/download/task322-provenance-15856211
 It reads the pending consolidations of the finalized state at slot 15,857,088 to tell consolidation
 sources from exits.
 Integer Gwei throughout. A measured, provider-served state, not a PQ run.
+The tails are inferred from exit epochs, not read from the queue epoch fields, and the churns are
+rates at the measured total: neither measures an inherited carry.
 """
 
 import gzip
@@ -95,8 +97,8 @@ def main():
         queued = sum(book.values())
         print(f"\n{name} queue: last assigned epoch {last:,}, {len(book)} epochs,")
         print(f"  {eth(queued)} ETH queued")
-        print(f"  drain horizon past this epoch: {max(0, last - EPOCH):,} epochs;")
-        print(f"  splits from epoch {max(EPOCH, last - LOOKAHEAD):,} on book past it")
+        print(f"  observed assignment tail past this epoch: {max(0, last - EPOCH):,} epochs;")
+        print(f"  opens > tail first holds {max(0, last - LOOKAHEAD - EPOCH):,} epochs ahead")
         print(f"  churn at the measured total (Gloas rule): {eth(churn(total))} ETH;")
         print(f"  at pinCoreTotal: {eth(churn(PIN_CORE_TOTAL))} ETH")
     ae, c = electra_churns(total)
