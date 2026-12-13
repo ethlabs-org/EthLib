@@ -583,7 +583,11 @@ They are the state before it (after its slots) and the state after it.
 
 The charge at each state is the orbit's flag charge of that state (`orbitFlagBound`).
 
-Under `TotalActiveFloor` that charge is within `orbitFloorBound` (`orbitFlagBound_le_floor`).
+Let `c` bound each effective balance and `budget` bound the base-reward total.
+
+Then under `TotalActiveFloor` that charge is within `orbitFloorBound c budget`.
+
+See `orbitFlagBound_le_floor`.
 
 The block cap reads the state before the block.
 

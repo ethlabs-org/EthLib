@@ -252,7 +252,7 @@ theorem RewardsFitBase.budget_lt {preset : Preset} {config : Config} {cap budget
     (fit : RewardsFitBase preset config cap budget scoreBound) : budget < 2 ^ 64 :=
   Nat.lt_of_le_of_lt (Nat.le_add_right _ _) fit.flagRewards
 
-/-- Before PQ, the bounds of the rewards when the numerator of a flag reads the square root.
+/-- The bounds of the rewards when, before PQ, the numerator of a flag reads the square root.
 
 The base reward of one increment is `INC * BRF / r`, where `r = isqrt total`.
 
