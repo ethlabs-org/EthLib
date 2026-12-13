@@ -315,7 +315,7 @@ theorem slashing_credits_le_limits (events : List (BalanceEvent preset))
 
 It reads the balance of the index, which it keeps. -/
 private theorem effective_update_at {f : Fork} {s t : BeaconState preset f}
-    (_early : f < .pq) (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ}
+    (ok : processEffectiveBalanceUpdates s = .ok t) {i : ℕ}
     (inside : i < s.validators.data.size) :
     ∃ (v : Validator) (balance new : Gwei), s.validators.data[i]? = some v ∧
       s.balances.data[i]? = some balance ∧
@@ -338,7 +338,7 @@ Suppose also that the cap is at least `capLow`, and `low` is at most `capLow`.
 
 The new value is the old one, or the balance rounded down to an increment, at most the cap. -/
 private theorem effective_floor_update {f : Fork} {s t : BeaconState preset f}
-    (early : f < .pq) (ok : processEffectiveBalanceUpdates s = .ok t) (i capLow low : ℕ)
+    (ok : processEffectiveBalanceUpdates s = .ok t) (i capLow low : ℕ)
     (inside : i < s.validators.data.size) (lowCap : low ≤ capLow)
     (reach : (actualBalanceAt ⟨f, s⟩ i + preset.downwardBand < effectiveAt ⟨f, s⟩ i ∨
         effectiveAt ⟨f, s⟩ i + preset.upwardBand < actualBalanceAt ⟨f, s⟩ i) →
@@ -348,7 +348,7 @@ private theorem effective_floor_update {f : Fork} {s t : BeaconState preset f}
     (cap : ∀ v, t.validators.data[i]? = some v →
       capLow ≤ (withdrawalMaxEffectiveBalance preset f v).toNat) :
     low ≤ effectiveAt ⟨f, t⟩ i := by
-  obtain ⟨v, balance, new, found, owned, read, updated⟩ := effective_update_at early ok inside
+  obtain ⟨v, balance, new, found, owned, read, updated⟩ := effective_update_at ok inside
   have capped := cap _ read
   change capLow ≤ (withdrawalMaxEffectiveBalance preset f v).toNat at capped
   simp only [actualBalanceAt, owned, Option.map_some, Option.getD_some] at reach
@@ -389,7 +389,7 @@ private theorem effective_floor_slot {f : Fork} {s t : BeaconState preset f}
     have prior : low ≤ effectiveAt ⟨f, before⟩ i := by
       rw [kept i inside]
       exact previous
-    have bound := effective_floor_update early updated i capLow low insideBefore lowCap
+    have bound := effective_floor_update updated i capLow low insideBefore lowCap
       (by
         rw [kept i inside]
         have reach' := reach
@@ -402,7 +402,7 @@ private theorem effective_floor_slot {f : Fork} {s t : BeaconState preset f}
 
 /-- The update of the effective balances keeps an upper bound on the effective balance of a key. -/
 private theorem effective_ceiling_update {f : Fork} {s t : BeaconState preset f}
-    (early : f < .pq) (ok : processEffectiveBalanceUpdates s = .ok t) (i ceil capHigh : ℕ)
+    (ok : processEffectiveBalanceUpdates s = .ok t) (i ceil capHigh : ℕ)
     (inside : i < s.validators.data.size)
     -- The cap bound is a whole number of increments, and the old effective balance is at most it.
     (alignedHigh : capHigh % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
@@ -417,7 +417,7 @@ private theorem effective_ceiling_update {f : Fork} {s t : BeaconState preset f}
     -- It is also at most the old one, or the balance rounded down to an increment, at most the cap.
     effectiveAt ⟨f, t⟩ i ≤ max (effectiveAt ⟨f, s⟩ i)
       (min (ceil - ceil % preset.EFFECTIVE_BALANCE_INCREMENT.toNat) capHigh) := by
-  obtain ⟨v, balance, new, found, owned, read, updated⟩ := effective_update_at early ok inside
+  obtain ⟨v, balance, new, found, owned, read, updated⟩ := effective_update_at ok inside
   have capped := cap _ read
   change (withdrawalMaxEffectiveBalance preset f v).toNat ≤ capHigh at capped
   simp only [actualBalanceAt, owned, Option.map_some, Option.getD_some] at funded
@@ -480,7 +480,7 @@ private theorem effective_ceiling_slot {f : Fork} {s t : BeaconState preset f}
       rw [← (sameSizes_processEffectiveBalanceUpdates updated).1]
       rw [validators] at insideTail
       exact insideTail
-    have bound := effective_ceiling_update early updated i ceil capHigh insideBefore alignedHigh
+    have bound := effective_ceiling_update updated i ceil capHigh insideBefore alignedHigh
       (by rw [kept i inside]; exact old)
       (by simpa only [actualBalanceAt, balances] using funded)
       (fun v read => cap v (by rw [validators]; exact read))

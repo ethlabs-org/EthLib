@@ -7,6 +7,86 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## A run across the upgrade to PQ carries the candidate floor of the later epochs (pq-orbit-swarm task 335)
+
+**Status: OPEN for review: same-family reader and cross-family review pending.**
+`ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`, new) proves that a run of slots of a chain succeeds across the upgrade to PQ and every epoch end after it, up to its last slot.
+Each state it reaches keeps `ChainHolds`, so a later proof can start from any state of `F` or `F + 1`, or later.
+`ChainHolds.processSlotsAcross_upgradeToPq` (new) states it for a run from a Heze state on the schedule (`OnSchedule`, `ForkEpochsOrdered`), before the first slot of `F`.
+For each slot from the first of `F` to the first of `F + 3`, the run succeeds, its state is at PQ and keeps `ChainHolds`.
+On a configuration that does not schedule PQ (`PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`) the corollary says nothing, like every PQ run statement.
+So the upgrade and the epoch ends of `F`, `F + 1` and `F + 2` succeed, with the inputs read up to the first slot of `F + 3`.
+The corollary takes no candidate floor: it proves it (see below).
+Old → new: no existing statement changes. The next two lines compare the retained `ChainHolds.processSlotsAcross_exists_ok` with the new theorems, which derive two of its inputs.
+The success of each due upgrade, `PqUpgradesOk`, comes from `PqUpgradesOk.of_draws`: `PqUpgradePreset`, the builder debt invariant at the start, and `PqUpgradesDrawEnd`, which holds `PqUpgradeReady` on the merged state.
+The end of the draws, `DrawsEnd`, comes from `DrawsEnd.of_candidates`: the candidate floor `CandidatesFillAtEnds`, the draws of non-empty lists `DrawsEndOfCandidates`, and the bounds on the lookahead and the orbit.
+
+### Without blocks the floor follows up to `F + 4`; after that, and with blocks, it is a named liveness assumption
+
+`CandidatesFillAtEnds` asks, at each epoch end of the run, `SLOTS_PER_EPOCH` candidates in the epoch that the transition at that end draws for, `e + MIN_SEED_LOOKAHEAD + 1`.
+It is the existing run law that `HeldCandidatesFloor` states for the held-head advance, read on the states of the run; before PQ it says nothing.
+No new premise is defined: the run theorem took the end of the draws before, and now takes the floor and the end of the draws of non-empty lists.
+
+The floor at `F + 2` and `F + 3` does not follow from task 334's precondition, `PqUpgradeLiveAt` in `F` and `F + 1` with `PqUpgradePreset.orbit`, on a run with blocks.
+Slashings after the upgrade, and from `F + 5` exits, can empty those epochs.
+Exits booked before the fork cannot: Heze removes the registration of a validator whose exit or consolidation starts, and ignores a registration request from a validator that is exiting, so every registered validator has exit epoch `FAR_FUTURE_EPOCH` at the fork (`ChainHolds.registrations`, `RegisteredValidatorsEligible`).
+
+The separator is a pyspec trace at 196f71028 on minimal, with `F = 2`: register only the last `SLOTS_PER_EPOCH = 8` validators, upgrade, then call `slash_validator` on some of the eight during `F`.
+The upgrade succeeds, since its sets of `F` and `F + 1` hold the eight through the orbit.
+
+| Slashed during `F` | End of `F` | End of `F + 1` |
+|---|---|---|
+| one of the eight | raises in `process_ptc_window`, `compute_ptc`, at the assertion of `compute_balance_weighted_selection` | not reached |
+| all eight | raises in `compute_proposer_indices`, at the same assertion | not reached |
+| none | succeeds | succeeds |
+
+With one slashed, the seven left cannot give each of the eight slots of `F + 2` a committee member.
+With none slashed, the same run also gets through the end of `F + 2`, and in that trace the eight are active and unslashed in `F + 4`, with exit `FAR_FUTURE_EPOCH`.
+`CandidatesFillAtEnds.of_upgradeToPq` below proves less for every run without blocks: enough active, unslashed candidates through `F + 4`, not that no exit is booked by then.
+In the same trace, booking the eight exits with `initiate_validator_exit` before the fork leaves no registration, and `upgrade_to_pq` raises: the precondition fails, as Heze's rules require.
+In Lean, `pqProposerCandidates_nonempty_of_processEpoch` shows that a PQ epoch end with no candidate in the epoch it draws for fails.
+The case of fewer candidates than slots, such as seven of eight, rests on the pyspec trace.
+
+The runs of the two theorems of this entry have no blocks, so they apply no slashing, and on them the floor at `F + 2` to `F + 4` follows.
+`CandidatesFillAtEnds.of_upgradeToPq` (new) proves it for a run of slots from a Heze state before the first slot of `F` to the first slot of `F + 3`, whose epoch ends `F`, `F + 1` and `F + 2` draw for `F + 2`, `F + 3` and `F + 4`.
+It reads `PqUpgradeLiveAt` in `F` from `PqUpgradesDrawEnd`, and `RegisteredValidatorsEligible` at the start from `ChainHolds.registrations`:
+
+- Each of the `SLOTS_PER_EPOCH` validators of `PqUpgradeLiveAt` holds a registration, so it has no exit at the fork, and the merge does not give it one, since it is active in `F`.
+- The upgrade changes only its keys (`computeValidators_registered`), so after it the validator is active from `F` on, with exit `FAR_FUTURE_EPOCH`, and not slashed.
+- Each later slot keeps activity up to its epoch plus `MAX_SEED_LOOKAHEAD` (`activeKept_of_chainSteps_of_pq`) and keeps each slashed flag (`slashedFlagAt_advanceSlotAcross`).
+
+From the first slot of `F`, activity is kept up to `F + MAX_SEED_LOOKAHEAD`, and the draws read `F + MIN_SEED_LOOKAHEAD + 3` at most.
+So the theorem takes `MIN_SEED_LOOKAHEAD + 3 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal (1 + 3 ≤ 4; `seedLookaheadExits_mainnet`, `seedLookaheadExits_minimal`).
+This proof uses the bound: an exit that the end of `F` books can take effect as early as `F + 1 + MAX_SEED_LOOKAHEAD`, and with `MAX_SEED_LOOKAHEAD = MIN_SEED_LOOKAHEAD + 2` that is the epoch `F + 4` that the end of `F + 2` draws for.
+The bound is not proved necessary.
+`ChainHolds.processSlotsAcross_upgradeToPq` takes this bound in place of the floor.
+
+From `F + 5` an exit that a slot of `F` books can empty the epochs drawn, and from blocks a slashing can (the trace above), so `ChainHolds.processSlotsAcross_exists_ok_of_candidates` keeps the floor as its named premise.
+A state after blocks in `F` or `F + 1` enters through `ChainHolds.of_chainReaches`, then `ChainHolds.processSlotsAcross_exists_ok_of_candidates`, and there the slashing trace applies.
+Both theorems advance slots only: a successful prefix of blocks gives the general theorem a new start with `ChainHolds`, and it takes the floor on each such segment of slots, but neither proves that block execution is total.
+The trace is pyspec evidence, not a Lean witness.
+
+Rated against the baseline: slashing is each slashed validator's own cost, and the same owners can already stop the upgrade by not registering, so it is no new way to halt the chain.
+The requirement is the one of every epoch, before PQ as well: the active set keeps at least `SLOTS_PER_EPOCH` live members.
+`fork.md` does not change.
+
+The trace of an earlier revision of this entry wrote exit epochs into the state directly, outside Heze's rules and outside `ChainHolds`; it is withdrawn as a separator.
+
+### Inputs that stay open
+
+The theorem takes no premise beyond the precondition and the floor, other than the inputs that every run theorem already names:
+
+- `DrawsEndOfCandidates`: the draws of non-empty lists end, an assumption about the hash.
+- `ForkedBuilderDebtCovered` at the start: the builder debt invariant, which `PqUpgradesOk.of_draws` reads.
+- `PqEpochsOpen`: the open inputs of each PQ epoch end, as `ChainHolds.processSlotsAcross_exists_ok` names them.
+- `StatesSized`, `SignersAtEnds` and `EpochLimitBeforeAltair`: as there; the last two say nothing from PQ.
+
+### The invariants across the boundary
+
+`ChainHolds` holds at each state of the run, before, at and after the upgrade.
+Its fields are the invariants that the library proves on runs: `Invariant` (the ordered checkpoints among them), `Shaped`, the pending attestations' `PendingWellFormed`, `PendingResolved`, `JustifiedEarly` and `PendingVoted`, the block count, `RunBounded` (registry, balance, supply and queue bounds), the slashing charges, `SlashedExitAssigned`, `PendingConsolidationsSound`, `FlagsActive`, the registrations' eligibility from Heze before PQ, and from PQ `AttestingSetsWellFormed`, `OrbitSizes` and `RingHolds`.
+`ChainHolds.of_advanceSlotAcross` already proves each of them through the upgrade, so no invariant breaks across the boundary.
+
 ## The upgrade redraws the PTC of the upgrade epoch and the next (pq-orbit 196f71028)
 
 **Status: same-family (Claude) reading done at `185f75fdd`, its two should-fix items taken; cross-family review pending.**
@@ -133,6 +213,10 @@ Take `ORBIT_SIZE = 0`, a configuration value that the vendored attesting-set cas
 They meet the precondition as `fork.md` states it, but the core is empty and so is the orbit, so `compute_ptc` raises at the first slot of `F`.
 On mainnet and minimal `ORBIT_SIZE = 2048`, so the precondition suffices there (`PqUpgradePreset.orbit`).
 This is a wording gap of the precondition under a non-default configuration, not a new way to stop the upgrade: the same owners can already stop it by not registering.
+
+**Later epochs need enough live validators, as any epoch does.**
+The precondition covers only `F` and `F + 1`, the epochs that the upgrade draws for.
+The epoch ends of `F` and `F + 1` draw for `F + 2` and `F + 3`; slashings after the upgrade, and from `F + 5` exits, can empty those epochs ([the run across the upgrade](#a-run-across-the-upgrade-to-pq-carries-the-candidate-floor-of-the-later-epochs-pq-orbit-swarm-task-335)).
 
 ### Fail-without checks
 
@@ -1489,6 +1573,36 @@ The 80% margin is `0.4 · C0`.
 The old reserve at depth 5 is three times the call's core: 37,748,736 ETH on the threshold row, 750% of its margin.
 **The free seat stops confirming from depth 6:** priced with task 324's parts and the stage-2 charge, its slack at 80% is −13,149 ETH at d = 6.
 
+### The deep pin's coefficients hold at every depth
+
+**Status: new lemmas, no statement change (pq-orbit-swarm task 338); cross-family review pending.**
+`FastConfirmation/PinDeepGeneric.lean` proves the coefficients that a guard past depth 5 reads, at every depth `d ≥ 5`.
+No definition changes: `pinDeepGuard`, `pinDeepFalls`, `pinDeepEnds` and `pinDeepAllowance` keep their stage-1 forms, and nothing reads the post-split queue law.
+- **The per-key falls lemma** (`keyBridge_le`): the deep bridge prices each set once at the split's price, so one key's bridge on a branch is at most its admission and displacement weights times its fall, plus its credit weight times its rise (`setTerm_le`, `creditTerm_le`).
+  The bound does not grow with the number of updates, unlike the per-event allocation of stage 1, whose falls extra grows quadratically (12, 22, 35, 51 at depths 5 to 8).
+- **The per-end coefficients** (`riseA_le` and `riseB_le` decided on membership bits; `fallA_le` and `fallB_le` the drift ranges plus the bridge's weights; `bounds_tight` gives a witness for each, numeric for the falls):
+  - a rise costs at most A's drift weight 2, plus 1 when a credit at an update before A's last follows the end, and at most B's 3, plus 3 when a credit follows;
+  - a fall costs at most A's 4, plus `2 + 1` when an admission or displacement follows the end, and B's 2, plus `1 + 2` when one follows.
+- **The coefficient of end `c + e` at depth `d`** (`riseA_at`, `riseB_at`, `fallA_at`, `fallB_at`): the same bounds, with the extra written as `riseExtraA d e`, `riseExtraB d e`, `fallExtraA d e` and `fallExtraB d e`, from where the updates sit among the ends.
+  No event follows a branch's last end, so its fall extra is 0.
+- **The extras at depth `d`** sum those per-end extras over A's `d - 2` and B's `d - 1` ends: rises `4 * d - 10` (`risesExtra_eq`) and falls `6 * d - 15` (`fallsExtra_eq`), for every `d ≥ 5`.
+  Composing the per-end bounds over a key's price path is owed with the guard raise.
+  `keyBridge_le`'s fall runs from the split to an event's input, and no admission or displacement follows a branch's last end, so neither last end's fall is in it.
+
+  ```text
+  old (ruled on task 338): falls extra 6 * d - 9, 3 at each of A's d - 2 and B's d - 1 ends
+  new:                     falls extra 6 * d - 15, 0 at A's end c + d - 3 and B's end c + d - 2
+  ```
+
+  The integrator ruled the charge at each depth to be the smaller proved bound: stage 1's enumerated 12 at depth 5, and `6 * d - 15` from depth 6.
+  This PR changes no definition; the guard-raising PR sets `pinDeepFalls` accordingly.
+  The rises extra agrees with stage 1's enumerated 10 at depth 5; the falls extra is 15 there, above the enumerated 12, and below the enumerated form from depth 6 (21 against 22).
+- **The uplift** (`uplift_le`, `uplift_tight`): a key with a partial due weighs at most 12, and a cohort key, outside A's next core, at most 11, at every depth.
+
+These bounds are statements about prices and membership bits; tying them to reached runs is the producer's work for `PinDeepBalanceDriftWithin`.
+The guard stays at `pinDeepLimit`, 5 on both presets.
+The D = 40 pricing on task 338 stays a projection until the queue-law PR (`PinInheritedCarries` and the exclusion of created-exited validators) lands and the charge is repriced with these coefficients.
+
 ### OPEN: the PQ pin confirms nothing past depth 5
 
 Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
@@ -1500,7 +1614,7 @@ Healthy finality is depth 4, and depth 5 is covered under `PinDeepBalanceDriftWi
 - **The departed-key rise.** Task 324's `pinEndRise_le_keptRise` needs `windowEnd ≤ activityFixedEpoch start`, that is `MAX_SEED_LOOKAHEAD ≥ d − 1`.
   That holds, with no slack, only at d = 5 on both presets; past it the rise of a departed key after the fixed epoch must be proved another way.
 
-The falls extra past depth 5 is the enumerated value, which grows quadratically (22, 35, 51 at depths 6 to 8); the linear `6d − 9` needs its own per-key lemma.
+The enumerated falls extra grows quadratically (22, 35, 51 at depths 6 to 8); the linear `6d − 15` of [the deep pin's coefficients](#the-deep-pins-coefficients-hold-at-every-depth) is below it from depth 6.
 With task 324's parts, the threshold row's term stays below its 80% margin through depth 41 (98.89%) and passes it at 42 (101.37%), before those arguments; the figure is repriced at that head before the guard is raised.
 
 ### The core chain from a split state bounds admissions and displacements at every depth
@@ -4000,17 +4114,23 @@ Included target votes at PQ (owner R4): from Gloas a block keeps each target fla
   They are arithmetic instances of `passPenalties_le_pq` and `replayRewards_credits_le_pq`, not machine-checked full states.
   The other Apriori callers (Ceiling, Penalties, Producers, Band, Keys) read branches that end before Gloas and keep the `before` forms. Issuance elaborates on pq-ring 4d876cf00 (r947). Its readers Ceiling, Penalties, Producers and Band are unbuilt there, behind `DirectSafety.IntervalBounds` :2114/:2165; Penalties, Producers and Band also sit behind `Apriori.Contracts.Ledger`. Cross-family review pending (r890).
 
-**OPEN PQ coverage gap (r914, owner lane D), Apriori readers and Reserved.** Each statement below takes a pre-PQ premise on the apriori-reserved head. Every reader is on the pre-Gloas Apriori branch and discharges the premise from `_ < .glamsterdam`, so no result is lost today; each is a gap, not an accepted cut. Cross-family review pending (r890). **Elaborated** (r940, r973): every Apriori module below elaborates under an unstubbed `lake build --wfail` at lane D's c1105df56.
-  - False as stated at PQ:
-    - `Contracts.FirstDrop.effectiveAt_le_withdrawalMax` (`early : x.fork < .pq`): from PQ a stored compounding cap can sit below the effective balance; only `capBoundAt` bounds it. Route: read `capBoundAt`.
-    - `Contracts.FirstDrop.step_decrease_of_regime` (`early : n.fork < .pq`): the merge at the PQ upgrade moves effective balances, so `effectiveAt_upgradeToPq_of_ok` was false and is removed.
-    - `Assembly.upgradeBalanceReplay_electra_nil` (`ok`, `beforePq : v.fork < .pq`): the Hegota upgrade records the merge crossing.
-  - Undecided at PQ, each with a route:
-    - `Branch.activeEffective_le_funded` and `previousStake_le_start` (`before : x.fork < .pq`); `Contracts.Producers.ceiling_unit_of_guard`, `floor_le_ceiling` and the private `reference_le_ceiling_initial`; PinDriftBound `first_floor_of_guard`; Penalties' private `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing`; IntervalBounds' private `intervalLoss_reference_indices` and `intervalLoss_sum_bound` (owner L6). From PQ the current indices are attesting-set members, which count as active only under `AttestingSetsActive`. Route: take the seed-lookahead fit and `Run.attestingSetsWellFormed` in place of `before`, as `activeCount_le_refCount_of_lookahead` does; lane D's `_of_lookahead` forms (c6a442a13, pending review) do this for Producers and Band.
-    - `Contracts.Producers.epoch_penalty_envelope` (`before : fork < .pq`): it reads `passPenalties_le` and `replayRewards_penalty_scalar_cases` (r904, owner R4c), so it follows their PQ forms.
-    - PinDriftBound `processPendingDeposits_exited_balance`: **holds at every fork on lane D's apriori-readers head, pending review**. It reads `processPendingDeposits_postponed`; a deposit to the key is postponed, and the PQ arms of `applyPendingDeposit` leave existing balances alone.
-    - `Reserved.deposit_prefix_facts` (`early : fork < .pq`, owner Caspar side): the six-stage prefix keeps exit delays only through `Edge.exit_withdrawable_delay`, and from PQ an unqueued exit at once has no delay. Route: a per-stage PQ form of the delay fact that allows the immediate exit.
-  - Proof-only, private helpers whose public readers are listed above: FirstDrop's `effectiveAt_upgradeNext_of_electra`, `effectiveAt_processUpgrades_of_electra` and `capped_epoch_replay_middle`; Ceiling's `replayRewards_unscaled_credits_zero` (r904); PinDriftBound/Keys' `effective_update_at`, `withdrawalMax_le`, `ExitFarFrom.of_apply` and `ExitFarFrom.of_deposits`.
+**OPEN PQ coverage gap (r914, owner lane D), Apriori readers and Reserved.** Each statement below took a pre-PQ premise on the apriori-reserved head; the sub-lists give the status of each. Every reader is on the pre-Gloas Apriori branch and discharges the premise from `_ < .glamsterdam`, so no result is lost today. The items kept or open below are gaps, not accepted cuts. Cross-family review pending (r890). **Elaborated** (r940, r973): every Apriori module below elaborates under an unstubbed `lake build --wfail` at lane D's c1105df56.
+  - Recorded false at PQ: corrected, or cut (lead's scoping on pq-orbit-swarm task 122):
+    - `Contracts.FirstDrop.effectiveAt_le_withdrawalMax` **holds at every fork** (pq-orbit-swarm task 337). Old → new: "false as stated at PQ: from PQ a stored compounding cap can sit below the effective balance; only `capBoundAt` bounds it" → "true at every fork, by `capBoundAt_eq_withdrawalMaxEffectiveBalance`". This record conflated it with the private `withdrawalMax_le` below, which compares the caps of two records and stays false at PQ with its 8,192 / 2,048 ETH separator. A key's own cap does bound its effective balance: from PQ a stored compounding cap outside its range reads back as `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the cap is never below Electra's and `capBoundAt` equals it. Its readers keep reading the cap; no reroute to `capBoundAt` is needed. The rows are in the task 337 entry below.
+    - `Contracts.FirstDrop.step_decrease_of_regime` (`early : n.fork < .pq`): **cut.** The merge at the PQ upgrade moves effective balances, so `effectiveAt_upgradeToPq_of_ok` was false and is removed.
+    - `Assembly.upgradeBalanceReplay_electra_nil` (`ok`, `beforePq : v.fork < .pq`): **cut.** The Hegota upgrade records the merge crossing.
+  - Dropped, or proved in a PQ form (task 122). The statements of the public readers do not change:
+    - Penalties' private `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing`: `before : x.fork < .pq` → `sets : AttestingSetsWellFormed x.state`. The proofs read the current indices through `sets.inRange` and `sets.nodup`, and a current member is active by `sets.active` (`isActiveValidator_of_isAttestingAtFork`). The readers, all before Gloas, pass `AttestingSetsWellFormed.of_lt`; on runs `Run.attestingSetsWellFormed` gives `sets` under the seed-lookahead fit.
+    - Ceiling's private `replayRewards_unscaled_credits_zero`: `before : fork < .pq` is dropped. It reads `replayRewards_credit_sum_orbit` in place of `replayRewards_credit_sum`. From PQ each flag credit is `orbitScaleAt` of the raw entry, and `orbitScaleAt_zero` keeps a zero entry zero. From Altair the base reward is the same at every fork, so an overflowing reward factor still leaves every raw entry zero.
+    - PinDriftBound/Keys' private `effective_update_at`: the unused `_early : f < .pq` is dropped, since the update applies `withdrawalMaxEffectiveBalance preset f` at every fork. Its private readers `effective_floor_update` and `effective_ceiling_update` drop the `early` that only fed it.
+    - `Contracts.Producers.ceiling_unit_of_guard`, `floor_le_ceiling` and PinDriftBound `first_floor_of_guard` keep `before`. Their PQ forms `ceiling_unit_of_guard_of_lookahead`, `floor_le_ceiling_of_lookahead` and `first_floor_of_guard_of_lookahead` take the seed-lookahead fit and `keys : NoLegacyKeyCollision shared` in place of `before`, and the private `reference_le_ceiling_initial` takes `sets` at every fork.
+    - PinDriftBound `processPendingDeposits_exited_balance` holds at every fork. It reads `processPendingDeposits_postponed`: a deposit to the key is postponed, and the PQ arms of `applyPendingDeposit` leave existing balances alone.
+  - Kept, false or undecided at PQ (task 122):
+    - PinDriftBound/Keys' private `withdrawalMax_le` (`ef : f < .pq`, `eg : g < .pq`) is false at PQ. Kernel check (`decide`, outside the tree, mainnet, where `CapOrder.mainnet` holds): two compounding keys whose credentials store 8,192 ETH and 2,048 ETH have the caps 8,192 ETH and 2,048 ETH at `.pq`, so with `f = g = .pq` the first cap exceeds the second, although `frozen` holds. At `.hegota` both caps are 2,048 ETH. The public reader that inherits the premise is `Run.consolidation_credits_le_X_targets` (PinDriftBound/Keys, through the private `old_entry_bound`). `capBoundAt` alone does not repair it: on the 2,048 ETH key it is still 2,048 ETH. The reader needs the later cap at most the earlier one, and `Run.validatorCap_mono` proves the other direction. Route: a no-increase result for the assigned source at the same index, such as preserved cap bytes (bytes 1 and 2 of the credentials) for two PQ compounding records, with a separate case for the upgrade crossing; or an earlier budget that covers a raised cap.
+    - PinDriftBound/Keys' private `ExitFarFrom.of_apply` and `ExitFarFrom.of_deposits` (`before : f < .pq`) are false at PQ. From PQ a deposit to a new key whose key field is legacy, with withdrawal credentials other than BLS (0x00), such as execution (0x01) or compounding (0x02) ones, appends a validator without a signature check and then exits it at the current epoch, with the withdrawable epoch at the exit plus the withdrawal delay (`applyPendingDeposit`). One ready deposit within the churn takes that branch of the pending deposits; with `n` the input registry size, the appended position has an assigned exit. From Heze a new key with BLS (0x00) credentials leaves the state unchanged. Kernel check (`decide`, outside the tree): a key field whose first byte is `0x80` is legacy, and the all-zero one is not; the exit itself is traced through the definitions. The public readers that inherit the premise are `ExitFarFrom.of_epoch` and `ExitFarFrom.of_chainStep` (PinDriftBound/Keys). `Run.exitReserveWithin_le_tight` (ExitReserveBound) already covers PQ: it reads `of_chainStep` only before PQ and proves its private `AppendedExits` from PQ. Route: for readers that need only an exit bound, reuse that disjunction, an exit far in the future or at most the bound epoch.
+    - `Reserved.deposit_prefix_facts` (`early : fork < .pq`): its per-stage induction fails at PQ under its own premise, without the pins of a run. Validator-level separator, not a checked six-stage `EpochTrace`: take an unslashed validator with activation `FAR_FUTURE_EPOCH`, eligibility epoch 5, exit 10 (not `PQ_FORK_EPOCH`) and withdrawable epoch 10, at current epoch 15 with the finalized epoch at least 5. It meets the premise as a `PqUnqueuedExit`. Traced through `updateRegistryEntryElectra` and `isEligibleForActivation`: it skips the queue entry and the ejection, and the registry stage writes activation 20 without reading its exit. Kernel check (`decide`, outside the tree, mainnet config) on the record with activation 20: it is neither delayed nor a `PqUnqueuedExit`. The separator shows that the premise is too weak, not a PQ behaviour: a legacy deposit sets the withdrawable epoch to the exit plus the withdrawal delay, so no run reaches it that way. On runs the private pins `Activated` and `ExitGap` of ActivationExitOrder rule it out. The public readers that inherit the premise are `reservedReplay_epochPrefixDeposits_facts` and `reservedReplay_epochNext` (Reserved/Epoch). Route: a per-stage PQ form that keeps the fork-epoch exception and reads the reached-state `Pin` on exits before activation, with `UpgradeDelayFits` as a run delay reader takes; a bare delay bound on every validator with no activation is stronger than the stated exception. It is proved in ActivationExitOrder, outside the files of task 122.
+    - `Contracts.Producers.epoch_penalty_envelope` (`before : fork < .pq`) is undecided at PQ; no PQ counterexample to the full envelope is known. Its PQ bound `passPenalties_le_pq` differs in two ways: the source and target flags weigh 15 + 26 = 41 from PQ, not the 40 of the envelope's 40 + 72 split, and it adds the orbit uplift `(C - K) * (...) / K`, which `epochPenalty` does not charge. It also needs well-formed sets, a successful read of the previous attesting set and the base-reward total; comparing that total with the active total uses active-set soundness. The public readers that inherit the premise are Penalties' `pre_run_penalties_upto`, `floor_all_runs_electra` and `issuance_electra`. Route: an envelope with the 41-weight term and the uplift, or an explicit scale-adjusted allowance, naming where the read and the well-formed sets come from (`OrbitScaleFitAt` bounds the multiplier on a successful read, but supplies neither the read nor the extra debits); or a proof that the old budget has slack for the actual PQ debits.
+    - Open, outside the files of task 122: IntervalBounds' private `intervalLoss_reference_indices` and `intervalLoss_sum_bound` (owner L6). FirstDrop's private `effectiveAt_upgradeNext_of_electra`, `effectiveAt_processUpgrades_of_electra` and `capped_epoch_replay_middle` follow their public readers above. `Branch.activeEffective_le_funded` and `previousStake_le_start` take `sets` since pq-orbit-swarm task 337 (entry below).
   - Not cuts:
     - `Run.exitsFall`, `Stop.selected_prefix_exit_gt`, `prefix_exit_gt_of_endpoint` and `retained_local_replay` take `eligible : ∀ heze, x.fork < .pq → RegisteredValidatorsEligible`. This is the Heze-window eligibility, vacuous from PQ and discharged on runs by `Run.registeredEligible` (form 7575622767).
     - `Contracts.Ledger.initial_active_exit_cutoff` and `Stop.inactive_charge_cutoff` take the same Heze-window premise, as `registered : ∀ heze : .hegota ≤ x.fork, x.fork < .pq → RegisteredValidatorsEligible x.state heze` (r950), for `Run.registryLifecycleTo`. Without it the merge at the PQ upgrade would raise an already-exited source's exit to the upgrade epoch (r942). Runs discharge it with `Run.registeredEligible genesis`. Ledger's `initial_active_sum_le`, `initial_active_slack_le` and `initial_unslashed_debit_le` take `AttestingSetsInRange`, which is vacuous before PQ and holds on runs. Ledger elaborates at c1105df56 (r940).
@@ -4018,8 +4138,21 @@ Included target votes at PQ (owner R4): from Gloas a block keeps each target fla
     - `slashing_step_count_le` takes `caps : CapOrder` in place of `compounding`; this does not depend on the fork.
     - `Contracts.Cohorts.NewCohortCuts.exists` takes the same Heze-window `registered` for Ledger's `initial_active_exit_cutoff`; its callers discharge it with `Run.registeredEligible genesis`. `NewCohortCuts.slack_penalty_bounds` takes `inRange : AttestingSetsInRange x.state`, vacuous before PQ and discharged from genesis.
   - `Reserved.pendingRaise_kept` is removed: the ring's `passPendingConsolidations` no longer raises a frozen effective balance, so the lemma has no subject and no reader.
-  - PQ forms coded on lane D's apriori-readers head, pending review: `ceiling_unit_of_guard_of_lookahead`, `floor_le_ceiling_of_lookahead` and `first_floor_of_guard_of_lookahead` take the seed-lookahead fit in place of `before`.
   - Listed elsewhere: Issuance (r904, owner R4c), `CachedAbsenceProducer` (below) and the five (α) switch lemmas (r909).
+
+**The cap of a key bounds its effective balance at every fork (pq-orbit-swarm task 337).** The r914 entry recorded `effectiveAt_le_withdrawalMax` as false at PQ and routed its readers to `capBoundAt`. From PQ a stored compounding cap outside `[MAX_EFFECTIVE_BALANCE_ELECTRA, MAX_EFFECTIVE_BALANCE_PQ]` reads back as `MAX_EFFECTIVE_BALANCE_ELECTRA`, so `capBoundAt`, the larger of the cap and Electra's, is the cap itself at every fork. The run law `Run.effectiveBalance_le_capBoundAt` then gives the cap bound with no fork premise. Each row is a generalization: the new premises are implied by the old ones.
+
+| Statement | Old → new | Kind |
+|---|---|---|
+| `capBoundAt_eq_withdrawalMaxEffectiveBalance` (Totality/Bound, new) | — → `capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v`, at every fork | new law; replaces QuorumDriftBound's private `capBoundAt_eq_of_pq` |
+| `Contracts.FirstDrop.effectiveAt_le_withdrawalMax` | `(early : x.fork < .pq)` → removed | generalization to every fork |
+| PinDriftBound `effective_le_cap_at` | `(early : z.fork < .pq)` → removed | generalization to every fork |
+| `Branch.activeEffective_le_funded` | `(before : x.fork < .pq)` → `(sets : AttestingSetsWellFormed x.state)` | generalization, with no separate arm before PQ: `AttestingSetsWellFormed.of_lt before x.state` gives `sets` from `before` for every state, so every caller before PQ supplies it, and Ceiling's and Branch's callers do so. From PQ, `Run.attestingSetsWellFormed` gives it on runs under the seed-lookahead fit |
+| `Branch.previousStake_le_start` | `(before : x.fork < .pq)` → `(sets : AttestingSetsWellFormed x.state)` | generalization, as above |
+
+The other readers keep their statements: `FloorTrace.run`, `LeakFloor.referenceDrop_le_floor`, PinDriftBound's `existing_low_explicit` and `lowEB_slashed` take premises before Gloas for other reasons, and only drop the argument they passed. Their callers in Ceiling, Branch, ActiveRise and HeaderSupplies pass `.of_lt` or drop the argument.
+
+Mainnet: a compounding key whose credentials store 8,192 ETH has the cap 8,192 ETH at `.pq` and 2,048 ETH at `.hegota`. So a reading that ignores the stored PQ cap would bound an 8,192 ETH effective balance by 2,048 ETH and fail. Known answers (`decide`, mainnet), as theorems in `tests/kernel/KernelVectors/CapBound.lean`: that key fails the cap read at Heze and meets it at PQ, and `capBoundAt = withdrawalMaxEffectiveBalance` at `.pq` for stored counts of 8,192 ETH, 2,048 ETH, zero and 0xff00 increments. They pin the cap definitions and kill two definition mutants; they are not fail-without checks of the dropped premise, which a proof removes. Follow-up, out of scope: `Run.effectiveBalance_capped_of_lt_pq` (ValidatorCaps) could drop its `early` the same way.
 
 **OPEN PQ coverage gap (r904), Apriori Common.** `Contracts.Producers.CachedAbsenceProducer` takes `a.fork < .pq` and `b.fork < .pq`, so that its only reader, `composition_conditional_of_call_ledger`, keeps building; each is discharged from the headline's `_ < .glamsterdam`. This is a gap, not an accepted cut. From PQ the clash reads each recent key as active at the call, and the active indices are attesting-set members, which are active only under `AttestingSetsActive`. **PQ form coded, pending review:** `cachedAbsence_of_lookahead` states the absence at every fork under the seed-lookahead fit, which `Run.attestingSetsWellFormed` turns into `AttestingSetsActive`, as `ceiling_unit_of_guard_of_lookahead` does. Common and Producers elaborate at c1105df56 (r940). Cross-family review pending (r890).
 

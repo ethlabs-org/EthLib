@@ -7,6 +7,23 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A run across the upgrade to PQ
+
+- New in Lean: `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`) proves that a run of slots of a chain succeeds across the upgrade to PQ and the PQ epoch ends after it, and that each state it reaches keeps `ChainHolds` (pq-orbit-swarm task 335).
+  It takes the precondition of the upgrade through `PqUpgradesDrawEnd` and `PqUpgradePreset`, the builder debt invariant `ForkedBuilderDebtCovered`, the existing candidate floor `CandidatesFillAtEnds` and the draws of non-empty lists `DrawsEndOfCandidates`, in place of `PqUpgradesOk` and `DrawsEnd`.
+  `CandidatesFillAtEnds.of_upgradeToPq` (new) proves that floor for a run of slots from a Heze state before `F` to the first slot of `F + 3`, from `PqUpgradeLiveAt` in `F`, the registrations' eligibility, and `MIN_SEED_LOOKAHEAD + 3 ≤ MAX_SEED_LOOKAHEAD` (both presets).
+  `ChainHolds.processSlotsAcross_upgradeToPq` states the run from a Heze state on the schedule: each slot from the first of `F` to the first of `F + 3` is reached at PQ, with `ChainHolds`, and it takes no floor.
+  No existing statement changes; PQ-FORK records why the floor stays a liveness assumption from `F + 5` and on runs with blocks ("A run across the upgrade to PQ carries the candidate floor of the later epochs").
+
+### The cap of a key bounds its effective balance at every fork
+
+- In Lean, `capBoundAt_eq_withdrawalMaxEffectiveBalance` (`Transition/Totality/Bound.lean`, new) states that a validator's bound is its own cap at every fork.
+  `effectiveAt_le_withdrawalMax` (`DirectSafety/Apriori/Contracts/FirstDrop.lean`) and `effective_le_cap_at` (`FastConfirmation/PinDriftBound/BalanceBounds.lean`) drop `early : _ < .pq`.
+  `activeEffective_le_funded` and `previousStake_le_start` (`DirectSafety/Apriori/Branch.lean`) take `sets : AttestingSetsWellFormed x.state` in place of `before : x.fork < .pq`.
+  A caller drops the `early` argument, and passes `AttestingSetsWellFormed.of_lt before _` in place of `before`.
+  `tests/kernel/KernelVectors/CapBound.lean` (new) checks the mainnet caps of a compounding key across the upgrade in the kernel.
+  PQ-FORK records each statement change ("The cap of a key bounds its effective balance at every fork").
+
 ### The upgrade to PQ draws the PTC of its epoch and the next again
 
 - In Lean, `upgradeToPqMerged` (`Consensus/Transition/UpgradePq.lean`) draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, after the proposer lookahead, as pq-orbit 196f71028 does; the committees of the epoch before stay Heze's, cut to `PTC_SIZE_PQ` members.
@@ -34,6 +51,14 @@ Not yet released.
   Before PQ a call without the new arguments gives the same result, and a leaf index has code 0.
   The native `consensus_get_validator_signature` takes 9 arguments in place of 7.
 
+### Apriori helpers drop their PQ premise where it holds at every fork
+
+- In Lean, no public statement changes.
+  The private Apriori helpers `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing` (`DirectSafety/Apriori/Penalties.lean`) take `sets : AttestingSetsWellFormed x.state` in place of `before : x.fork < .pq`.
+  `replayRewards_unscaled_credits_zero` (`Apriori/Ceiling.lean`) drops `before`, and `effective_update_at`, `effective_floor_update` and `effective_ceiling_update` (`FastConfirmation/PinDriftBound/Keys.lean`) drop an unused `early`.
+  The readers before Gloas pass `AttestingSetsWellFormed.of_lt`, and their statements do not change.
+  PQ-FORK's r914 entry records each helper, and the PQ premises that stay, with a counterexample or the reason.
+
 ### The held-head advance derives that its states are sized
 
 - In Lean, `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) drops the field `sized`; `HeldHeadAdvanceInputs.advance` keeps its statement and derives `StatesSized` with `ChainHolds.statesSized` (`FastConfirmation/HeldStatesSized.lean`, new).
@@ -56,6 +81,7 @@ Not yet released.
 
 ### The PQ pin covers depth 5
 
+- New in Lean: `FastConfirmation/PinDeepGeneric.lean` proves the deep pin's coefficients at every depth `d ≥ 5`: the per-key falls lemma `keyBridge_le`, the per-end bounds `riseA_le`, `riseB_le`, `fallA_le` and `fallB_le` and their forms at end `c + e` of depth `d` (`riseA_at`, `riseB_at`, `fallA_at`, `fallB_at`), the rises extra `4 * d - 10` (`risesExtra_eq`) and the falls extra `6 * d - 15` (`fallsExtra_eq`) as sums of those per-end extras, and the uplift bounds 12 and 11 (`uplift_le`) (pq-orbit-swarm task 338). No statement changes; PQ-FORK records them ("The deep pin's coefficients hold at every depth").
 - **Statement change:** from PQ, past depth 4 and up to `pinDeepLimit` (`min pinDeepGuard (MAX_SEED_LOOKAHEAD + 1)`, 5 on mainnet and minimal), `pinCoreReserve` reads `pinDeepCoreCharge` and the call's turnover, and `pinReserve` reads `pinDeepAllowance` (all new in `FastConfirmation/QuorumReserve.lean`), in place of three times the call's core and `pinTerms.total`. Depth 4 and below, and past `pinDeepLimit`, nothing changes; `pinReserve_of_deep` is new.
 - **Statement change:** `justifiedPinned_of_pq_setting` and the six PQ headlines of `FastConfirmationSafety.lean` take the open premise `PinDeepBalanceDriftWithin`, and their conclusion gains the alternative `PinDeepCoreSlashed` beside `PinCoreSlashed`. A caller supplies the premise; the headlines pass the new laws `PinRunLedgerLaw` and `PinRunExitLaw`, which `pinRunLedgerLaw_of_genesis` and `pinRunExitLaw_of_run` prove. `PinCoreSlashed` and every d ≤ 4 law keep their statements.
 - New in Lean: `PinRunHeld`, `PinRunDeparted`, `PinRunCreditsClassified`, `PinRunBranchLedger`, `pinDeepLedgerBridge`, `pinMembership_deep`, `PinPq.turnover_le_ledgers_deep` and `quorum_outside_lt_of_deep_pin` (`FastConfirmation/PinJustifiedPq.lean`), and `FastConfirmation/PinDeepCoefficients.lean`, which checks by `decide` both separators of the depth 4 laws, every core pattern of one validator at depth 5 and the depth 5 coefficients. The allowance is an interim form until task 324 lands. PQ-FORK records each change ("Past depth 4, the PQ pin covers depth 5 under the open deep balance premise").
