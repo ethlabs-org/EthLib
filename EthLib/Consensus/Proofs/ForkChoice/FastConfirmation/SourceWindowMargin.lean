@@ -443,7 +443,7 @@ Those are the members its weight counts.
 
 That theorem reads the active members instead.
 
-It needs `ForkChoiceVotersAttest` and `ForkChoiceVotersCover` on the whole source. -/
+That theorem also needs `ForkChoiceVotersAttest` and `ForkChoiceVotersCover` on the whole source. -/
 private theorem le_honest_parentVotersOf_of_counted {J : Set ValidatorIndex}
     [DecidablePred (· ∈ J)] {store : Store preset fork} {head root : Root}
     {balanceSource : BeaconState preset fork}

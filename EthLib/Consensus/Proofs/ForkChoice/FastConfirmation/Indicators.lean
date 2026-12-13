@@ -529,7 +529,9 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
 
 A member weighs its effective balance in the source of balances.
 
-It counts when that source holds it and counts in its active stake in the epoch of that source:
+It counts when that source holds it and it counts in the active stake there.
+
+That is the active stake in the epoch of that source:
 
 before PQ it is active, from PQ it attests.
 

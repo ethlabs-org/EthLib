@@ -63,7 +63,7 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
 
 /-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance.
 
-It holds from Gloas, for a source at `fork`.
+It applies from Gloas, for a source at `fork`.
 
 It holds the churn of the window and one overshoot per queue.
 

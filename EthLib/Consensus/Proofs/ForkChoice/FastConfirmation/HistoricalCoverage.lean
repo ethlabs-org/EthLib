@@ -628,7 +628,7 @@ public theorem callerEpochWindowsRead_of_lt {time : ℕ} (before : fork < .pq) :
 
 Take each up-to-date receiver whose head descends from the parent and whose reads succeed.
 
-Take it at times from the call to `time`, with the guards of `NearWindowCounts`.
+Each such receiver is taken at times from the call to `time`, with the guards of `NearWindowCounts`.
 
 The bound is on SourceWindowMargin's `voterLossIn` on that receiver's window.
 

@@ -667,9 +667,9 @@ open Models.ForkChoice in
 
 Two siblings and a set supporting neither weigh at most a window, plus one boost.
 
-This is `Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild`.
+It is `Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild` for another voter set.
 
-Here the voter set is other than `Store.voters`. -/
+That voter set is other than `Store.voters`. -/
 private theorem weight_add_weight_add_stake_le_of_isChild_any {β : Type} {T : BlockTree β}
     (G : View ℕ β T) {state : BeaconState preset fork} {voterSet : Finset ℕ}
     (within : state.RegistryWithinLimit)
@@ -2835,7 +2835,7 @@ public theorem Execution.latest_eq_of_rank_eq (slots : 0 < config.SLOT_DURATION_
 
 /-- Take each honest store's justified state up to `time`.
 
-From PQ its voters of fork choice and their total read in that store.
+From PQ that store reads its voters of fork choice and their total.
 
 `Execution.checkpointVoterTotalsRead` derives it from the run and the stake ceiling. -/
 @[expose] public def CheckpointVoterTotalsRead (time : ℕ) : Prop :=

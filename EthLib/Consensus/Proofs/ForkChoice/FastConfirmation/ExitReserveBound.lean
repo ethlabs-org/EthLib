@@ -1095,9 +1095,9 @@ The attesting set update pays core entry from `coreEntryBalance` and writes no v
 
 So a validator that leaves the core takes no exit.
 
-PQ writes some exits without the queue, by the upgrade and to a new validator that may not enter.
+PQ writes exits without the queue by the upgrade and to a new validator that may not enter.
 
-Those exits are at most the current epoch, so they are never in the window.
+Every such exit is at most the current epoch, so it is never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ.
 

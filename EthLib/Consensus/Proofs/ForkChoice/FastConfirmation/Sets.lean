@@ -82,7 +82,7 @@ def countedMembers (balanceSource : BeaconState preset fork)
 
 /-- A member is counted exactly when the source holds it and two more conditions hold.
 
-Before PQ it is active there, and from PQ it is a voter of fork choice there. -/
+The two conditions: before PQ it is active there, and from PQ it is a voter of fork choice there. -/
 theorem mem_countedMembers
     {balanceSource : BeaconState preset fork} {participants : Std.TreeSet ValidatorIndex}
     {v : ValidatorIndex} :
