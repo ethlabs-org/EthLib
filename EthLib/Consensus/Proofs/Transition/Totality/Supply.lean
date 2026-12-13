@@ -700,8 +700,9 @@ private theorem measure_le_of_head_pq {config : Config} {checks : SignatureCheck
   have result := pqFlagRise_le pq pos part (fun i => bound * (participationFlagWeight fork i).toNat / 64) share priced (sum_orbit_flag_le pq bound) rise
   exact result.trans (Nat.add_le_add_left (Nat.mul_le_mul_right _ (fitS.counted set read)) _)
 
-/-- From PQ, a bound on the orbit's scaled flag rewards of one epoch that reads the square root
-of the total (r955).
+/-- From PQ, a bound on the orbit's scaled flag rewards of one epoch.
+
+It reads the square root of the total (r955).
 
 Let `r = isqrt total`, with the total at most the budget or one increment.
 The raw orbit sum is at most the whole registry sum because the indices are distinct.
@@ -717,8 +718,9 @@ theorem orbitIssuanceRoot_mainnet (scale : Nat) :
   have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
   rw [orbitIssuanceRoot, Preset.pqEpochIssuance, root, factor]
 
-/-- On mainnet, with `C / K` at most 65704, 6500 epochs of the root bound fit with the budget below
-2^63.
+/-- On mainnet, take `C / K` at most 65704.
+
+Then 6500 epochs of the root bound fit with the budget below 2^63.
 
 Today's ratio is about 516 (r924), which gives about `1.10 * 10^13` Gwei per epoch. -/
 theorem orbitIssuanceRoot_mainnet_epochs {scale : Nat} (small : scale ≤ 65704) :
@@ -726,8 +728,9 @@ theorem orbitIssuanceRoot_mainnet_epochs {scale : Nat} (small : scale ≤ 65704)
   rw [orbitIssuanceRoot_mainnet]
   omega
 
-/-- From PQ, what the root form of the orbit's issuance bound needs on the state that the rewards
-read (r955).
+/-- From PQ, what the root form of the orbit's issuance bound needs (r955).
+
+These needs are on the state that the rewards read.
 
 `scaleFit` bounds the orbit candidate count by `scale` times its seat count.
 
@@ -742,8 +745,9 @@ structure OrbitHeadFitRoot (s : BeaconState preset fork) (pq : .pq ≤ fork) (sc
   /-- The effective balances sum to at most the budget. -/
   summed : effectiveBalanceSum s ≤ budget
 
-/-- From PQ, the head of the epoch raises a measure by at most the issuance and the root form of
-the orbit's bound (r955). -/
+/-- From PQ, the head of the epoch raises a measure by at most a sum (r955).
+
+The sum is of the issuance and the root form of the orbit's bound. -/
 private theorem measure_le_of_head_pq_root {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
     (reads : ReadsSupply measure) (altair : .altair ≤ fork) (pq : .pq ≤ fork)
@@ -973,10 +977,15 @@ theorem processPendingDeposits_effectiveSupply_le {config : Config} {checks : Si
 
 /-- From Electra, the pending consolidations keep the sum of the pending deposits.
 
-Before PQ they also keep the sum of the effective balances: they move balances, and only the next
-update of the effective balances reads them. From PQ they raise the effective balance of a target
-without a seat (spec 42111688b) by at most the amount its consolidation moves, so that sum rises
-by at most the amounts that the pass moves. -/
+Before PQ they also keep the sum of the effective balances:
+
+they move balances, and only the next update of the effective balances reads them.
+
+From PQ the theorem states only a weaker bound (spec 42111688b).
+
+It lets that sum rise by at most the amounts that the pass moves.
+
+The pass itself changes no effective balance. -/
 theorem processPendingConsolidations_effectiveSupply_eq {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
     ((fork < .pq → effectiveBalanceSum after = effectiveBalanceSum state) ∧

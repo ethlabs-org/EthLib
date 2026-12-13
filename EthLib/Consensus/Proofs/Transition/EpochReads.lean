@@ -84,8 +84,9 @@ private theorem flagRewardBalance_toNat {fork : Fork} {state : BeaconState prese
   · simp only [flagRewardBalance, flagBalanceTotal, pq, ↓reduceIte] at computed ⊢
     exact getTotalActiveBalance_toNat computed
 
-/-- Before PQ, a successful active-balance read sums the effective balances at the positions
-active in the current epoch. -/
+/-- Before PQ, a successful active-balance read sums the effective balances at some positions.
+
+They are the positions active in the current epoch. -/
 theorem getTotalActiveBalance_toNat_of_lt_pq {fork : Fork} {state : BeaconState preset fork}
     (before : fork < .pq) {total : Gwei} (computed : getTotalActiveBalance state = .ok total) :
     total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
@@ -264,8 +265,11 @@ private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState
     · rename_i listed
       obtain ⟨index, member, named⟩ := List.any_eq_true.mp listed
       rw [beq_iff_eq] at named
-      -- The position is in the registry, so it names a validator; it is active in the
-      -- previous epoch, from the previous set from PQ and from its activity before.
+      -- The position is in the registry, so it names a validator.
+      --
+      -- It is active in the previous epoch.
+      --
+      -- From PQ that follows from the previous set, and before PQ from its activity.
       obtain ⟨validator, found⟩ : ∃ v, state.validators.data[index.toNat]? = some v :=
         ⟨_, by rw [named]; exact Array.getElem?_eq_getElem inside⟩
       have plain : isActiveValidator validator (getPreviousEpoch state) = true := by
@@ -304,8 +308,13 @@ private theorem getTotalBalance_increments_le {fork : Fork} {state : BeaconState
 
 /-- The orbit scaling of a flag delta at `j` is at most the delta times `s`.
 
-From PQ `s` is `max 1 scale`. A previous orbit that names `j` names it once, with `C ≤ s · K`, so
-it scales the delta once by at most `s`. Before PQ `s` is one. -/
+From PQ `s` is `max 1 scale`.
+
+From PQ a previous orbit that names `j` must name it once, with `C ≤ s · K`.
+
+So it scales the delta once by at most `s`.
+
+Before PQ `s` is one. -/
 private theorem orbitScaleAt_le_mul {fork : Fork} {state : BeaconState preset fork}
     {scale j : ℕ}
     (fit : ∀ pq : .pq ≤ fork, ∀ set,
@@ -342,8 +351,9 @@ private theorem orbitScaleAt_le_mul {fork : Fork} {state : BeaconState preset fo
 
 The base reward is any bound on each successful read of it at the validator.
 
-From PQ the flag deltas of the orbit are scaled by `C / K`, and `max 1 scale` bounds that ratio
-at the validator.
+From PQ the flag deltas of the orbit are scaled by `C / K`.
+
+From PQ `max 1 scale` must bound that ratio at the validator.
 
 That needs a registry within its limit and, from PQ, a previous set of active validators. -/
 private theorem processRewardsAndPenalties_balance_le_of_altair
@@ -616,10 +626,15 @@ It moves one balance within the same envelope, read before that update.
 
 The base reward is any bound on each successful read of it at the validator, before the update.
 
-From PQ the orbit scales the flag deltas by `C / K`. A previous orbit that names `j` names it once,
-with `C ≤ max 1 scale · K`, and the previous set's validators are active in the previous epoch.
-Before PQ the flag terms are unscaled, as `_of_lt_pq` states; `_of_orbitScaleFit` reads the
-premises from well-formed attesting sets. -/
+From PQ the orbit scales the flag deltas by `C / K`.
+
+From PQ a previous orbit that names `j` must name it once, with `C ≤ max 1 scale · K`.
+
+From PQ the previous set's validators must be active in the previous epoch.
+
+Before PQ the flag terms are unscaled, as `_of_lt_pq` states.
+
+`_of_orbitScaleFit` reads the premises from well-formed attesting sets and `OrbitScaleFit`. -/
 theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     {fork : Fork}
     {state scored after : BeaconState preset fork} (altair : .altair ≤ fork)
@@ -728,8 +743,9 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
   exact ⟨up, down.trans (Nat.add_le_add_left (Nat.div_le_div_right
     (Nat.mul_le_mul_left _ raised)) _)⟩
 
-/-- Before PQ, the rewards pass after the score update moves one balance within the unscaled
-envelope, read before that update.
+/-- Before PQ, the rewards pass after the score update moves one balance within an envelope.
+
+That envelope is the unscaled one, read before that update.
 
 No attesting set is read before PQ, so the orbit scales nothing. -/
 theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates_of_lt_pq
@@ -764,8 +780,11 @@ theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates_of_lt_pq
   have weights : (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum = 54 := by decide
   simpa only [flagBalanceTotal, notPq, ↓reduceIte, Nat.mul_one, weights] using bound
 
-/-- From Altair, the rewards pass after the score update moves one balance within the envelope
-scaled by `max 1 scale` from PQ, for well-formed attesting sets and `OrbitScaleFit`.
+/-- From Altair, the rewards pass after the score update moves one balance within an envelope.
+
+From PQ the envelope is scaled by `max 1 scale`.
+
+That needs well-formed attesting sets and `OrbitScaleFit`.
 
 Well-formed sets give an orbit without repeats and active members; the fit gives `C ≤ scale · K`.
 -/

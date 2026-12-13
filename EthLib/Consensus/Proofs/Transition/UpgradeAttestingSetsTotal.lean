@@ -9,12 +9,15 @@ import EthLib.Consensus.Proofs.ShufflePermutation
 /-!
 # Proofs: the attesting sets of the PQ upgrade are computed
 
-`upgradeAttestingSets` writes the attesting sets of the upgrade epoch and the next. Each set is
-computed when four conditions hold:
+`upgradeAttestingSets` writes the attesting sets of the upgrade epoch and the next.
 
-* the seeds of both epochs exist, which needs room for the epoch after the upgrade plus the
-  history of mixes;
+Each set is computed when six conditions hold:
+
+* the seeds of both epochs exist.
+  That needs room for the epoch after the upgrade plus the history of mixes;
+* `MIN_SEED_LOOKAHEAD` is less than `EPOCHS_PER_HISTORICAL_VECTOR`;
 * the registry has at most `2^40` validators, the bound of the shuffle;
+* every effective balance is at most `MAX_EFFECTIVE_BALANCE_PQ`;
 * a full core and a full orbit fit `ATTESTING_SET_LIMIT` (`AttestingSetFits`);
 * the ring of attesting sets has a positive length.
 
@@ -90,8 +93,9 @@ private theorem exists_ok_bind' {α β ε : Type} {x : Except ε α} {g : α →
   obtain ⟨a, rfl⟩ := first
   exact rest a
 
-/-- The attesting set of a core is computed when the core and a full orbit fit, the candidates fit
-the shuffle, and the seed exists. -/
+/-- Let a core and a full orbit fit, the candidates fit the shuffle, and the seed exist.
+
+Then the attesting set of the core is computed. -/
 theorem computeAttestingSet_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
     {core candidates : List ValidatorIndex}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
@@ -236,8 +240,11 @@ theorem computeUpgradeCore_exists_ok {post : BeaconState preset .pq}
   rw [candidatesOk, ok_bind, eligibleOk, ok_bind, sortedOk]
   rfl
 
-/-- The upgrade's attesting set of an epoch is computed when the seed exists, the registry fits the
-shuffle and a full core and orbit fit their lists. -/
+/-- Let the seed exist, the registry fit the shuffle, and a full core and orbit fit their lists.
+
+Let every effective balance be at most `MAX_EFFECTIVE_BALANCE_PQ` too.
+
+Then the upgrade's attesting set of an epoch is computed. -/
 theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
@@ -265,8 +272,9 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
   simp only [coreOk, candidatesOk, bind, Except.bind]
   exact setOk
 
-/-- The upgrade writes the attesting set of an epoch when it is computed and the ring has a
-positive length. -/
+/-- Let the attesting set of an epoch be computed, and the ring have a positive length.
+
+Then the upgrade writes that set. -/
 theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
@@ -281,8 +289,11 @@ theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoc
   simp only [setOk, writeCircular, ring, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
 
-/-- The upgrade's write of the empty set of the epoch before it (spec 48c8fb1c7) succeeds, and
-keeps the slot and the registry. -/
+/-- After genesis the upgrade writes the empty set of the epoch before it (spec 48c8fb1c7).
+
+At genesis it returns the state unchanged.
+
+On a nonempty ring the step succeeds in both cases, and keeps the slot and the registry. -/
 theorem writeUpgradePreviousSet_exists_ok {post : BeaconState preset .pq}
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
     ∃ mid, writeUpgradePreviousSet post = .ok mid ∧ mid.slot = post.slot ∧

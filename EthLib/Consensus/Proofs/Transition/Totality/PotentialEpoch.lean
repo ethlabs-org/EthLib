@@ -10,8 +10,11 @@ import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 
 The epoch transition raises the supply potential only through the rewards.
 
-Before PQ the rewards are at most the issuance, which bounds the rise of the supply too. From PQ
-that bound is an open assumption, since the orbit rewards can add to the issuance.
+Before PQ the rewards are at most the issuance, which bounds the rise of the supply too.
+
+From PQ a bound of the issuance plus `extra` is an open assumption.
+
+`extra` is there because the orbit rewards can add to the issuance.
 
 The bound holds for any state that meets its premises, not only for states reached from genesis.
 
@@ -37,14 +40,17 @@ open Base EpochStage
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
-/-- An epoch raises the supply potential without the slashed balances by at most the issuance.
+/-- An epoch raises the supply potential without the slashed balances by at most a sum.
 
-The bound is the issuance before Altair of the budget, which is the larger one.
+The sum is the issuance before Altair of the budget, which is the larger one, plus `extra`.
 
 Before PQ it assumes the signers of the previous epoch hold at most the total active balance.
 
-From PQ the rise of the rewards is an open assumption, `pqRewards`: the orbit rewards can add to the
-issuance, and r659's bound closes it only with an orbit-aware budget.
+From PQ the rise of the rewards is an open assumption, `pqRewards`:
+
+the orbit rewards can add to the issuance.
+
+r659's bound closes it only with an orbit-aware budget.
 
 The potential after it is read at the next epoch. -/
 theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChecks}
@@ -69,8 +75,13 @@ theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChe
     (sized : ParticipationMatches state) (resolved : PendingResolved state)
     -- Before PQ the signers of the previous epoch hold at most the total active balance.
     (signers : fork < .pq → SignersWithinActive state)
-    -- Open assumption: from PQ the rewards raise the potential by at most the issuance of the
-    -- budget plus `extra`, which covers the orbit rewards.
+    -- Open assumption: from PQ the rewards raise the potential by at most a sum.
+    --
+    -- The sum is the issuance of the budget plus `extra`.
+    --
+    -- Together, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
+    --
+    -- That sum is the slack issuance plus the smaller orbit bound.
     (pqRewards : .pq ≤ fork → ∀ rewarded,
       EpochTrace (action config checks) [.justification, .inactivity, .rewards] state rewarded →
         sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤
@@ -83,7 +94,9 @@ theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChe
   obtain ⟨scored, rewarded, before, rewardedOk, tail⟩ := processEpoch_cut .rewards computed
   have head : EpochTrace (action config checks) [.justification, .inactivity, .rewards] state
       rewarded := EpochTrace.append_iff.mpr ⟨scored, before, .cons rewardedOk .nil⟩
-  -- The rewards raise the potential without the slashed balances by at most the issuance.
+  -- The rewards raise the potential without the slashed balances by at most a sum.
+  --
+  -- The sum is the issuance plus `extra`.
   have raised : sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤
       sharedPotential state ((getCurrentEpoch state).toNat + 1) +
         preset.epochIssuanceBeforeAltair budget + extra := by
