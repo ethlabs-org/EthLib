@@ -7387,7 +7387,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH.
   9762 confirmed it on mainline (r489), and F2's kernel control checks it on a constructed Heze state, on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116 (retired from pq-ring after `a5d76dc9b`).
   That evidence was kernel-checked at 1bd753116 against an older library; a re-check against the current library is pending (pq-orbit-swarm task 346).
-  From PQ the same consolidation can raise a target with a stored 8192 ETH cap to 8192 ETH; this is reasoned, not kernel-checked on the current ring.
+  With a transfer of 8,160 ETH instead of 2,016 ETH, the same mechanism could raise a 32 ETH target with a stored 8,192 ETH cap to 8,192 ETH at PQ; pq-orbit-swarm task 346 will check this on the current ring.
   The only 8192 ETH control was the seat handover `handover_raised_to_8192` (`review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de`, retired), which checked the historical seat model, not this case.
   Rewards also accrue over the exit-queue delay, which no constant bounds.
 
