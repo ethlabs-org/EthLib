@@ -2567,8 +2567,10 @@ The ledger bridge `pinLedgerBridge` charges a partial-due key at most its positi
 pinCallAllowance (call side of BridgeFits, d ≤ 4)
 old: … + pinCohortCoeff d · pinCohort + pinDueCoeff d · min (pinDueCaps) (pinDueCallReach config state fin) + pinSeparatorTerm
 new: … + pinCohortCoeff d · pinCohort + pinSeparatorTerm
-pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged; it carries no due term; 12 · pinDueCaps stays OPEN (tasks 324, 338)
+pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged by task 333; since EthLib PR 96 it charges 12 · pinDueCaps
 ```
+
+Since EthLib PR 96 (pq-orbit-swarm task 338) the deep allowance charges `12 · pinDueCaps`, in [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts).
 
 **Where a due key enters the bridge.** `pinLedgerBridge` prices each set at `pinPrice split pulled fin`.
 A key enters as an admission or a displacement at its price less its input balance, and as a removal at its departure credit less its price.
