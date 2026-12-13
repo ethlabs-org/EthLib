@@ -104,8 +104,9 @@ theorem processRegistryUpdates_queues (pq : .pq ≤ fork)
 
 The validator is activated but has no eligibility epoch, so the stage queues it.
 
-The active test reads no eligibility epoch, so the validator is still active at the next epoch,
-which is at most the fixed epoch. -/
+The active test reads no eligibility epoch.
+
+So the validator is still active at the next epoch, which is at most the fixed epoch. -/
 theorem processRegistryUpdates_queued_stays_active (pq : .pq ≤ fork)
     {state after : BeaconState preset fork} {position : Nat} {v : Validator}
     (computed : processRegistryUpdates config state = .ok after)

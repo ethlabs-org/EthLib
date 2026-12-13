@@ -231,8 +231,9 @@ private theorem scaleOrbit_one {values out : Array Gwei} {index : ValidatorIndex
     · simp [Array.getD_eq_getD_getElem?, same]
   · cases ok
 
-/-- `scaleOrbitDeltas` applies `y ↦ y * C / K` to each position once for each of its occurrences
-in the orbit, to the rewards and to the penalties. -/
+/-- `scaleOrbitDeltas` applies `y ↦ y * C / K` to the rewards and to the penalties.
+
+It applies it to each position once for each of its occurrences in the orbit. -/
 theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei × Array Gwei}
     (ok : scaleOrbitDeltas state pq deltas = .ok scaled) (j : Nat) :
     (scaled.1.getD j 0).toNat = orbitScaleAt state j (deltas.1.getD j 0).toNat ∧
@@ -387,8 +388,9 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
           --
           -- Each quotient rounds down, and the balance stops at zero.
           --
-          -- From PQ the orbit of the previous epoch scales the two flag weights
-          -- (`orbitScaleAt`), and not the inactivity penalty.
+          -- From PQ the orbit of the previous epoch scales the two flag weights (`orbitScaleAt`).
+          --
+          -- From PQ it does not scale the inactivity penalty.
           balance'.toNat = balance.toNat -
             (orbitScaleAt state j (if j.toUInt64 ∈ source then 0
                 else base.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat /

@@ -204,8 +204,11 @@ theorem initializeBeaconStateFromEth1_invariant {eth1BlockHash : Hash32} {eth1Ti
 
 It must also have enough validators active at the genesis epoch.
 
-The registry must stay within its limit, and from PQ the attesting set of the genesis epoch must
-be held, so that the check reads the active validators without an error. -/
+Two conditions let the check read the active validators without an error.
+
+The registry must stay within its limit.
+
+From PQ the attesting set of the genesis epoch must be held. -/
 theorem isValidGenesisState_iff (within : state.RegistryWithinLimit)
     (held : AttestingSetHeld state GENESIS_EPOCH) :
     isValidGenesisState config state = .ok true ↔
