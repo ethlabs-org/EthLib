@@ -1496,11 +1496,14 @@ The old reserve at depth 5 is three times the call's core: 37,748,736 ETH on the
 No definition changes: `pinDeepGuard`, `pinDeepFalls`, `pinDeepEnds` and `pinDeepAllowance` keep their stage-1 forms, and nothing reads the post-split queue law.
 - **The per-key falls lemma** (`keyBridge_le`): the deep bridge prices each set once at the split's price, so one key's bridge on a branch is at most its admission and displacement weights times its fall, plus its credit weight times its rise (`setTerm_le`, `creditTerm_le`).
   The bound does not grow with the number of updates, unlike the per-event allocation of stage 1, whose falls extra grows quadratically (12, 22, 35, 51 at depths 5 to 8).
-- **The per-end coefficients** (`riseA_le`, `riseB_le`, `fallA_le`, `fallB_le`, decided on membership bits; `bounds_tight` gives a witness for each):
+- **The per-end coefficients** (`riseA_le` and `riseB_le` decided on membership bits; `fallA_le` and `fallB_le` the drift ranges plus the bridge's weights; `bounds_tight` gives a witness for each, numeric for the falls):
   - a rise costs at most A's drift weight 2, plus 1 when a credit at an update before A's last follows the end, and at most B's 3, plus 3 when a credit follows;
-  - a fall costs at most A's 4 plus `2 + 1`, and B's 2 plus `1 + 2`.
-- **The extras at depth `d`**: rises `4 * d - 10` (`risesExtra_eq`) and falls `6 * d - 9` (`fallsExtra_eq`), for every `d ≥ 5`.
-  The rises extra agrees with stage 1's enumerated 10 at depth 5; the falls extra is 21 there, above the enumerated 12, and below the enumerated form from depth 8.
+  - a fall costs at most A's 4, plus `2 + 1` when an admission or displacement follows the end, and B's 2, plus `1 + 2` when one follows.
+- **The coefficient of end `c + e` at depth `d`** (`riseA_at`, `riseB_at`, `fallA_at`, `fallB_at`): the same bounds, with the extra written as `riseExtraA d e`, `riseExtraB d e`, `fallExtraA d e` and `fallExtraB d e`, from where the updates sit among the ends.
+  No event follows a branch's last end, so its fall extra is 0.
+- **The extras at depth `d`** sum those per-end extras over A's `d - 2` and B's `d - 1` ends: rises `4 * d - 10` (`risesExtra_eq`) and falls `6 * d - 15` (`fallsExtra_eq`), for every `d ≥ 5`.
+  Composing the per-end bounds over a key's price path is owed with the guard raise.
+  The rises extra agrees with stage 1's enumerated 10 at depth 5; the falls extra is 15 there, above the enumerated 12, and below the enumerated form from depth 6 (21 against 22).
 - **The uplift** (`uplift_le`, `uplift_tight`): a key with a partial due weighs at most 12, and a cohort key, outside A's next core, at most 11, at every depth.
 
 These bounds are statements about prices and membership bits; tying them to reached runs is the producer's work for `PinDeepBalanceDriftWithin`.
@@ -1518,7 +1521,7 @@ Healthy finality is depth 4, and depth 5 is covered under `PinDeepBalanceDriftWi
 - **The departed-key rise.** Task 324's `pinEndRise_le_keptRise` needs `windowEnd ≤ activityFixedEpoch start`, that is `MAX_SEED_LOOKAHEAD ≥ d − 1`.
   That holds, with no slack, only at d = 5 on both presets; past it the rise of a departed key after the fixed epoch must be proved another way.
 
-The falls extra past depth 5 is the enumerated value, which grows quadratically (22, 35, 51 at depths 6 to 8); the linear `6d − 9` needs its own per-key lemma.
+The enumerated falls extra grows quadratically (22, 35, 51 at depths 6 to 8); the linear `6d − 15` of [the deep pin's coefficients](#the-deep-pins-coefficients-hold-at-every-depth) is below it from depth 6.
 With task 324's parts, the threshold row's term stays below its 80% margin through depth 41 (98.89%) and passes it at 42 (101.37%), before those arguments; the figure is repriced at that head before the guard is raised.
 
 ### The core chain from a split state bounds admissions and displacements at every depth

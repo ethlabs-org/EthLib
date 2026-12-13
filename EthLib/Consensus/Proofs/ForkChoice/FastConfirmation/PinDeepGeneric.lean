@@ -11,7 +11,7 @@ Its events price a key at each update's input, so a key's events together cost a
 
 This file bounds the bridge per key, and the drift and bridge per epoch end, at every depth.
 
-From these, at depth `d` the rises extra is `4 * d - 10` and the falls extra `6 * d - 9`.
+Summed over the ends at depth `d`, the per-end extras are `4 * d - 10` on rises and `6 * d - 15` on falls.
 
 The near-exit cohort's uplift weighs at most 11, and a due key's at most 12, at every depth.
 
@@ -106,6 +106,8 @@ On a rise the bridge adds only its credit weight, 3 on either branch, if a credi
 
 On a fall it adds at most its admission and displacement weights: `2 + 1` on A and `1 + 2` on B.
 
+It adds them only if such an event follows the end, since `keyBridge_le`'s fall ends at an event.
+
 The drift weights are `PinJoint.weightA` and `PinJoint.weightB` at the branches' ends. -/
 
 /-- A's coefficient on a rise at an end: its drift weight, and 3 if a credit follows.
@@ -124,38 +126,40 @@ theorem riseA_le : ∀ prev cur next voter credited late : Bool,
 
 /-- B's coefficient on a rise at an end: its drift weight, and 3 if a credit follows.
 
-A credited key left the candidates, so it is not in the counted current core. -/
+B's drift weight is at most 3 for every membership, so it needs no fact about the credit. -/
 theorem riseB_le : ∀ other counted credited : Bool,
-    (!credited || !counted) = true →
     weightB other counted + 3 * bit credited ≤ 3 + (if credited then 3 else 0) := by
   decide
 
-/-- A's coefficient on a fall at an end: at most its drift weight's magnitude and `2 + 1`. -/
-theorem fallA_le : ∀ prev cur next voter : Bool, (!voter || cur) = true →
-    -weightA prev cur next voter + (2 + 1) ≤ 4 + 3 := by
+/-- A's coefficient on a fall at an end: its drift weight's magnitude, at most 4, and `2 + 1`
+when an admission or displacement follows. -/
+theorem fallA_le : ∀ prev cur next voter follows : Bool, (!voter || cur) = true →
+    -weightA prev cur next voter + (2 + 1) * bit follows ≤ 4 + (if follows then 3 else 0) := by
   decide
 
-/-- B's coefficient on a fall at an end: at most its drift weight's magnitude and `1 + 2`. -/
-theorem fallB_le : ∀ other counted : Bool,
-    -weightB other counted + (1 + 2) ≤ 2 + 3 := by
+/-- B's coefficient on a fall at an end: its drift weight's magnitude, at most 2, and `1 + 2`
+when an admission or displacement follows. -/
+theorem fallB_le : ∀ other counted follows : Bool,
+    -weightB other counted + (1 + 2) * bit follows ≤ 2 + (if follows then 3 else 0) := by
   decide
 
 /-- Each per-end bound and each bridge bound is reached.
 
 The rises: A credited before its last update, B credited while a counted quorum voter.
 
-The falls: A in the previous and next cores only, B in its counted core.
+The falls are numeric witnesses: A in the previous and next cores only, B in its counted core,
+each with a following event.
 
 Then one admission, and one credit. -/
 theorem bounds_tight :
     weightA false false false false + 3 * bit true = 2 + 1 ∧
     weightB true false + 3 * bit true = 3 + 3 ∧
-    -weightA true false true false + (2 + 1) = 4 + 3 ∧
-    -weightB false true + (1 + 2) = 2 + 3 ∧
+    -weightA true false true false + (2 + 1) * bit true = 4 + 3 ∧
+    -weightB false true + (1 + 2) * bit true = 2 + 3 ∧
     setTerm 2 10 [7] = 2 * 3 ∧ creditTerm 3 10 [12] true = 3 * 2 := by
   decide
 
-/-! ## The extras at depth `d`
+/-! ## The coefficient of end `c + e` at depth `d`
 
 A crosses the ends `c` to `c + d - 3` and B the ends `c` to `c + d - 2`.
 
@@ -163,13 +167,80 @@ A's ledgered updates are at the ends `c` to `c + d - 4`; the last writes the cal
 
 So a credit at an update other than A's last can follow only the ends `c` to `c + d - 5`.
 
-B's updates are at the ends `c` to `c + d - 3`, so a credit can follow any end but its last. -/
+An admission or displacement on A can follow only the ends `c` to `c + d - 4`.
+
+B's updates are at the ends `c` to `c + d - 3`, so an event can follow any end but its last. -/
 
 /-- A's rise extra at its end `c + e`: 1 when a credit at an earlier-than-last update can follow. -/
 def riseExtraA (d e : ℕ) : ℕ := if e + 5 ≤ d then 1 else 0
 
 /-- B's rise extra at its end `c + e`: 3 when a credit can follow. -/
 def riseExtraB (d e : ℕ) : ℕ := if e + 3 ≤ d then 3 else 0
+
+/-- A's fall extra at its end `c + e`: `2 + 1` when an admission or displacement can follow. -/
+def fallExtraA (d e : ℕ) : ℕ := if e + 4 ≤ d then 3 else 0
+
+/-- B's fall extra at its end `c + e`: `1 + 2` when an admission or displacement can follow. -/
+def fallExtraB (d e : ℕ) : ℕ := if e + 3 ≤ d then 3 else 0
+
+/-- A's rise coefficient at end `c + e` is at most its drift weight 2 and `riseExtraA d e`. -/
+theorem riseA_at (d e : ℕ) (prev cur next voter credited late : Bool)
+    (inCur : (!voter || cur) = true) (gone : (!credited || (!cur && !next)) = true)
+    (early : (!(credited && !late) || !prev) = true) (last : (!(credited && late) || prev) = true)
+    (placed : (credited && !late) = true → e + 5 ≤ d) :
+    weightA prev cur next voter + 3 * bit credited ≤ 2 + riseExtraA d e := by
+  have bound := riseA_le prev cur next voter credited late inCur gone early last
+  unfold riseExtraA
+  cases h : (credited && !late)
+  · simp only [h, Bool.false_eq_true, ↓reduceIte, add_zero] at bound
+    split <;> push_cast <;> omega
+  · simp only [h, ↓reduceIte] at bound
+    simp only [placed h, ↓reduceIte, Nat.cast_one]
+    exact bound
+
+/-- B's rise coefficient at end `c + e` is at most its drift weight 3 and `riseExtraB d e`. -/
+theorem riseB_at (d e : ℕ) (other counted credited : Bool)
+    (placed : credited = true → e + 3 ≤ d) :
+    weightB other counted + 3 * bit credited ≤ 3 + riseExtraB d e := by
+  have bound := riseB_le other counted credited
+  unfold riseExtraB
+  cases credited
+  · simp only [Bool.false_eq_true, ↓reduceIte] at bound
+    split <;> push_cast <;> omega
+  · simp only [↓reduceIte] at bound
+    simp only [placed rfl, ↓reduceIte, Nat.cast_ofNat]
+    exact bound
+
+/-- A's fall coefficient at end `c + e` is at most its drift weight 4 and `fallExtraA d e`. -/
+theorem fallA_at (d e : ℕ) (prev cur next voter follows : Bool)
+    (inCur : (!voter || cur) = true) (placed : follows = true → e + 4 ≤ d) :
+    -weightA prev cur next voter + (2 + 1) * bit follows ≤ 4 + fallExtraA d e := by
+  have bound := fallA_le prev cur next voter follows inCur
+  unfold fallExtraA
+  cases follows
+  · simp only [Bool.false_eq_true, ↓reduceIte] at bound
+    split <;> push_cast <;> omega
+  · simp only [↓reduceIte] at bound
+    simp only [placed rfl, ↓reduceIte, Nat.cast_ofNat]
+    exact bound
+
+/-- B's fall coefficient at end `c + e` is at most its drift weight 2 and `fallExtraB d e`. -/
+theorem fallB_at (d e : ℕ) (other counted follows : Bool)
+    (placed : follows = true → e + 3 ≤ d) :
+    -weightB other counted + (1 + 2) * bit follows ≤ 2 + fallExtraB d e := by
+  have bound := fallB_le other counted follows
+  unfold fallExtraB
+  cases follows
+  · simp only [Bool.false_eq_true, ↓reduceIte] at bound
+    split <;> push_cast <;> omega
+  · simp only [↓reduceIte] at bound
+    simp only [placed rfl, ↓reduceIte, Nat.cast_ofNat]
+    exact bound
+
+/-! ## The extras at depth `d`
+
+They are the sums of the per-end extras that `riseA_at`, `riseB_at`, `fallA_at` and `fallB_at`
+charge, over A's `d - 2` ends and B's `d - 1` ends. -/
 
 /-- The count of ends below a bound, as a sum of indicators. -/
 private theorem sum_lt (n k : ℕ) (le : k ≤ n) :
@@ -193,30 +264,43 @@ private theorem sum_lt (n k : ℕ) (le : k ≤ n) :
       rw [all]
       simp
 
+/-- `m` times the count of ends below a bound. -/
+private theorem sum_lt_mul (n k m : ℕ) (le : k ≤ n) :
+    ∑ e ∈ Finset.range n, m * (if e < k then 1 else 0) = m * k := by
+  rw [← Finset.mul_sum, sum_lt n k le]
+
 /-- **The rises extra at depth `d`, for every `d ≥ 5`: `4 * d - 10`.**
 
-It is A's extras over its `d - 2` ends and B's over its `d - 1` ends. -/
+It sums `riseExtraA` over A's `d - 2` ends and `riseExtraB` over B's `d - 1` ends. -/
 theorem risesExtra_eq (d : ℕ) (deep : 5 ≤ d) :
     ∑ e ∈ Finset.range (d - 2), riseExtraA d e + ∑ e ∈ Finset.range (d - 1), riseExtraB d e =
       4 * d - 10 := by
-  have a : ∑ e ∈ Finset.range (d - 2), riseExtraA d e = d - 4 := by
-    unfold riseExtraA
-    rw [Finset.sum_congr rfl (g := fun e => if e < d - 4 then 1 else 0)
-      (fun e _ => by split_ifs <;> omega)]
-    exact sum_lt _ _ (by omega)
+  have a : ∑ e ∈ Finset.range (d - 2), riseExtraA d e = 1 * (d - 4) := by
+    rw [Finset.sum_congr rfl (g := fun e => 1 * (if e < d - 4 then 1 else 0))
+      (fun e _ => by unfold riseExtraA; split_ifs <;> omega)]
+    exact sum_lt_mul _ _ _ (by omega)
   have b : ∑ e ∈ Finset.range (d - 1), riseExtraB d e = 3 * (d - 2) := by
-    unfold riseExtraB
     rw [Finset.sum_congr rfl (g := fun e => 3 * (if e < d - 2 then 1 else 0))
-      (fun e _ => by split_ifs <;> omega)]
-    rw [← Finset.mul_sum, sum_lt _ _ (by omega)]
+      (fun e _ => by unfold riseExtraB; split_ifs <;> omega)]
+    exact sum_lt_mul _ _ _ (by omega)
   omega
 
-/-- **The falls extra at depth `d`, for every `d ≥ 5`: `6 * d - 9`.**
+/-- **The falls extra at depth `d`, for every `d ≥ 5`: `6 * d - 15`.**
 
-By the per-key falls lemma each end adds at most 3 on either branch, over `2 * d - 3` ends. -/
+It sums `fallExtraA` over A's `d - 2` ends and `fallExtraB` over B's `d - 1` ends.
+
+Each branch's last end adds nothing: no admission or displacement follows it. -/
 theorem fallsExtra_eq (d : ℕ) (deep : 5 ≤ d) :
-    ∑ _e ∈ Finset.range (d - 2), (2 + 1) + ∑ _e ∈ Finset.range (d - 1), (1 + 2) = 6 * d - 9 := by
-  simp only [Finset.sum_const, Finset.card_range, smul_eq_mul]
+    ∑ e ∈ Finset.range (d - 2), fallExtraA d e + ∑ e ∈ Finset.range (d - 1), fallExtraB d e =
+      6 * d - 15 := by
+  have a : ∑ e ∈ Finset.range (d - 2), fallExtraA d e = 3 * (d - 3) := by
+    rw [Finset.sum_congr rfl (g := fun e => 3 * (if e < d - 3 then 1 else 0))
+      (fun e _ => by unfold fallExtraA; split_ifs <;> omega)]
+    exact sum_lt_mul _ _ _ (by omega)
+  have b : ∑ e ∈ Finset.range (d - 1), fallExtraB d e = 3 * (d - 2) := by
+    rw [Finset.sum_congr rfl (g := fun e => 3 * (if e < d - 2 then 1 else 0))
+      (fun e _ => by unfold fallExtraB; split_ifs <;> omega)]
+    exact sum_lt_mul _ _ _ (by omega)
   omega
 
 /-! ## The uplift of one key at every depth
