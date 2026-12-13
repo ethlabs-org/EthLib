@@ -9,7 +9,8 @@
 # Every row here takes carry = 0 and landed = 0.
 # The trace queues no deposit and no consolidation, so that is its reach.
 # The consolidation queue of slot 15,856,211 was not retained.
-# A carry or a landing only adds to the reach, so the queue's min-form share is a lower bound.
+# A carry or a landing only adds to the reach.
+# So, with carry and landing unknown, the queue's min-form share is a lower bound.
 # The min form never charges more than the cap form, whose share is the upper bound.
 # At this state both bounds are 15.686%, so the share does not depend on carry or landed.
 #

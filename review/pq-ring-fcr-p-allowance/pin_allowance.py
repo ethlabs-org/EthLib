@@ -260,7 +260,7 @@ def free_seat_layout(balance, orbits):
 
     It is as repriced in pq-orbit-swarm task 324, comment 7656720504.
     It is the 6,143 × 160 ETH core and its 8,192 ETH entrant.
-    The current orbit holds them with 2,047 keys at `balance`.
+    Beside them, the current orbit holds 2,047 keys at `balance`.
     With one orbit those are previous-orbit keys; with two orbits they are other keys.
     `⌈C / K⌉ = 2` in both.
     """
@@ -515,10 +515,10 @@ def reach_joining(joining, depth, in_next_core=0):
 
     From PQ the quorum counts the core alone (`justificationVoters`, `get_fork_choice_indices`).
     At depth 2 the finalized epoch is E, so core(E) and core(E + 1) are fixed before the split.
-    The call holds them: a joiner counts only if it is in core(E + 1) there.
+    At depth 2 the call holds them: a joiner counts only if it is in core(E + 1) there.
     From depth 3 a branch writes core(E + 1) after the split.
-    Any unslashed joiner that is not exiting is a candidate.
-    So only the branch's entry budget bounds the joiners it can count.
+    From depth 3 any unslashed joiner that is not exiting is a candidate.
+    So from depth 3 only the branch's entry budget bounds the joiners it can count.
     """
     if depth <= 2:
         return min(joining, in_next_core)

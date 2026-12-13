@@ -2120,7 +2120,8 @@ def get_validator_signature(
     A pruned key derives a different public key.
 
     With ``key_leaves=None`` each call derives the specification's key over all ``2**32`` leaves.
-    It hashes every one-time key, which is impractical: it takes far longer than any duty allows.
+    Such a call hashes every one-time key, which is impractical.
+    It takes far longer than any duty allows.
     Pass a pruned range such as ``(32256, 33279)``, the range of the consensus test keys.
     Then a call hashes only the keys of that range.
 
@@ -2130,7 +2131,7 @@ def get_validator_signature(
     Leaf management is the caller's responsibility:
 
     - reserve each leaf atomically and durably before releasing a signature;
-    - the reservation holds across all duties, concurrent calls, restarts and migrations;
+    - make that reservation hold across all duties, concurrent calls, restarts and migrations;
     - leaf 0 is used for a registered key's proof of possession;
     - rotate the key once its leaves are exhausted;
     - never share a key between a validator and a builder.

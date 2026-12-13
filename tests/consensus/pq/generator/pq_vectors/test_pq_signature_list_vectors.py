@@ -7,7 +7,7 @@
 # Each case holds the value in plain SSZ as `serialized.ssz` and its root in `roots.yaml`.
 # The signatures are real: the attestation is signed by the spec's test keys.
 # Each test asserts that the bytes are those of the signatures concatenated.
-# It also asserts that the root differs from the root of the same bytes as the previous `ByteList`.
+# It also asserts that this root differs from the previous spec's `ByteList` root of the same bytes.
 
 import os
 from pathlib import Path
