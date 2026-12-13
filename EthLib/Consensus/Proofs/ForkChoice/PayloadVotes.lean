@@ -148,9 +148,7 @@ theorem payloadDataAvailability_not_both {gloas : .glamsterdam ≤ fork} {root :
 
 The timeliness list holds 5 votes and the data availability list holds 8.
 
-So the two thresholds differ from each other and from `ptcThreshold`.
-
-That holds whatever the committee size of the preset.
+The two list thresholds are 2 and 4, whatever the committee size of the preset.
 
 A side wins a list only with more than half of that list's own length.
 

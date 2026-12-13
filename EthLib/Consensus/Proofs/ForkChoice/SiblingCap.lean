@@ -16,7 +16,7 @@ Both blocks weigh at most that count plus the score of the boost.
 
 From PQ the rule has no shortcut for a range with a whole epoch.
 
-So the bound asks for a range without one.
+So from PQ the bound asks for a range without one.
 
 Only then is a vote on the sibling's branch drawn from a shuffle the head's branch shares.
 
