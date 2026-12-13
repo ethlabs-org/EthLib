@@ -17,3 +17,4 @@ bindings/python/tests/parity/legacy.py run_blockchain: the fixture name maps to 
 bindings/python/tests/parity/runners.py _state_test: the message holds state values, such as balances and gas, that the fixture does not give
 bindings/python/tests/parity/runners.py check_blockchain_test: the message holds state values, such as balances and gas, that the fixture does not give
 bindings/python/tests/ssz/test_ssz_specs.py _refused: the fixture names the reason, not the message
+tests/consensus/pq/generator/pq_vectors/test_pq_block_attestation_vectors.py test_block_attestations_slashings_over_the_limit: the generator runs inside consensus-specs, which cannot import raising.py, and the spec raises a bare ValueError on the subtraction
