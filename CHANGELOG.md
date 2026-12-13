@@ -20,9 +20,15 @@ Not yet released.
   A caller with `JustifiedPinned` passes `pinned u caller n`, or `pinned.walk caller events i`.
   PQ-FORK records each change ("The deep slashing witness is a call of the caller's own walk").
 
+### The deep PQ pin reads the pin's reserve parts
+
+- **Statement change:** `pinDeepAllowance` reads task 324's `ReserveParts` through `pinCallParts`, with the deep weights `pinDeepWeightedEnds` (new), and adds `12 · pinDueCaps`; `pinDeepEnds` is removed, and `extras_depth5` keeps only its falls and rises conjuncts (pq-orbit-swarm task 338).
+  On mainnet the Threshold row's figures are unchanged, 98.01% of the 80% margin at depth 40 under the steady zero-carry model; PQ-FORK records the change ("The deep allowance reads the pin's reserve parts").
+- BREAKING CHANGE: `pinDeepEnds` is removed and `pinDeepAllowance` changes form. A caller that unfolded `pinDeepAllowance` reads `pinDeepWeightedEnds (pinCallParts config state fin) d` and the new `12 · pinDueCaps` term; a caller of `extras_depth5` drops the `pinDeepEnds 5 = 14` conjunct and its two inequalities.
+
 ### The deep pin's deposit carry, measured on mainnet
 
-- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured by the pq-cl lead (pq-orbit-swarm task 338): 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.91% interim and 98.36% on parts at the maximum. No statement changes.
+- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured by the pq-cl lead (pq-orbit-swarm task 338): 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.36% on the parts allowance at the maximum (98.91% on the former interim form). No statement changes.
 
 ### The deep PQ pin reaches depth 40
 

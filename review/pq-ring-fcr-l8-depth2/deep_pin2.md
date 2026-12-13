@@ -1,8 +1,8 @@
-# The PQ pin past depth 5 on the Threshold row
+# The PQ pin past depth 5 on the Threshold row, on the parts allowance in force
 
 Output of `deep_pin2.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% of C0 (5,033,164.800000000 ETH).
 
-| Depth | Post-split envelope | Rise past the fixed epoch | Booking repricing | Parts form | Margin used | Interim form | Margin used |
+| Depth | Post-split envelope | Rise past the fixed epoch | Booking repricing | Parts form (in force) | Margin used | Former interim form | Margin used |
 |---:|---:|---:|---:|---:|---:|---:|---:|
 | 5 | 0 | 0 | 0.000000000 | 396,072.462794752 | 7.87% | 397,286.252511232 | 7.89% |
 | 6 | 97,280 | 2,304 | 0.000000000 | 605,277.823438848 | 12.03% | 618,790.199836672 | 12.29% |
@@ -22,11 +22,11 @@ The deepest depth below the margin:
 | Form | With the rise charged | Without it |
 |---|---:|---:|
 | Parts | 40 | 41 |
-| Interim | 40 | 41 |
+| Former interim | 40 | 41 |
 
 The booking repricing is `5 * F * (d - 1)` on rows whose falls per end `F` are not 0. The deepest depth below each row's 80% margin, with every charge:
 
-| Row | Parts form | Interim form |
+| Row | Parts form (in force) | Former interim form |
 |---|---:|---:|
 | Threshold | 40 | 40 |
 | Quiet | 4 | 4 |
