@@ -1190,15 +1190,66 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
   5 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
     7 * (pinExitEnvelope config preset depth + cohort)
 
+/-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 198).
+
+Stage 2 raises it, drops the seed bound, bounds `post` by the queue law and decides each depth.
+-/
+def pinDeepGuard : ℕ := 5
+
+/-- The deepest pin that the deep charge covers on a preset.
+
+It is `pinDeepGuard`, at most the seed lookahead plus one.
+
+An exit booked in the split's epoch or later lands `MAX_SEED_LOOKAHEAD + 1` epochs on.
+
+So up to this depth none lands by the end of either branch, and the cohort pays every departure.
+
+It is `5` on mainnet and minimal. -/
+def pinDeepLimit (preset : Preset) : ℕ :=
+  min pinDeepGuard (preset.MAX_SEED_LOOKAHEAD.toNat + 1)
+
+/-- What the counted branch's exits booked after the split land by its state, at depth `d`.
+
+A booking in the split's epoch or later lands five epochs on, after the counted state at depth 5.
+
+Past depth 5 it is the exit envelope of the epochs from the split's epoch plus five. -/
+def pinPostEnvelope (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
+  if depth ≤ 5 then 0 else pinExitEnvelope config preset (depth - 5)
+
+/-- The charge for both branches' core updates past depth 4.
+
+From depth 5 the call's previous core is one that its branch wrote.
+
+So the call's branch also pays its removals, once, besides its admissions, twice.
+
+The counted branch pays its admissions once and its removals twice.
+
+Each branch admits at most `b`, and displaces at most `b`, plus its credits.
+
+The call's departures are in its cohort, and so are the counted ones with an exit set at the split.
+
+The others are the counted branch's bookings after the split, `pinPostEnvelope`.
+
+That is `6 * b + 4 * U_call + 5 * U_counted`, at most `6 * b + 9 * cohort + 5 * post`. -/
+def pinDeepCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
+  6 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) + 9 * cohort +
+    5 * pinPostEnvelope config preset depth
+
 /-- The core term of the pin reserve: `0` before PQ.
 
 Within depth 4 it charges both branches' core updates since their split, and the call's turnover.
 
-Past depth 4 it is three times the call's core, so no voter set meets the reserved count. -/
+Past depth 4 and up to `pinDeepLimit` it charges them with `pinDeepCoreCharge`.
+
+Past that it is three times the call's core, so no voter set meets the reserved count. -/
 def pinCoreReserve (config : Config) (state finalizedState : BeaconState preset fork) : ℕ :=
   if pq : .pq ≤ fork then
     if pinDepth state finalizedState ≤ 4 then
       pinCoreCharge config preset (pinDepth state finalizedState)
+          (pinCohort state finalizedState) +
+        pinTurnover state pq
+    else if pinDepth state finalizedState ≤ pinDeepLimit preset then
+      pinDeepCoreCharge config preset (pinDepth state finalizedState)
           (pinCohort state finalizedState) +
         pinTurnover state pq
     else 3 * stake (fun v => balanceAt state v.toNat) (coreSetAt state pq (getCurrentEpoch state))
@@ -1280,6 +1331,47 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
     pinBridgeBound state finalizedState + 6 * pinCohort state finalizedState +
     pinSeparatorTerm state finalizedState
 
+/-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.
+
+It is the enumerated value over core memberships, `12` at depth 5 (`PinDeepCoefficients.lean`).
+
+It is read only up to `pinDeepLimit`; past depth 5 its values are unproved. -/
+def pinDeepFalls (depth : ℕ) : ℕ :=
+  5 + 7 * (depth - 4) + 3 * ((depth - 4) * (depth - 5) / 2)
+
+/-- The number of the call's end reserves that pay the two branches' ends past depth 4.
+
+Branch A crosses `d - 2` ends at `2 * gain + 4 * loss`, branch B `d - 1` at `3 * gain + 2 * loss`.
+
+The bridge adds `4 * d - 10` rises and `pinDeepFalls d` falls.
+
+An end reserve is `2 * gain + 3 * loss`, so this many of them pay the sum: `14` at depth 5.
+
+It is read only up to `pinDeepLimit`; past depth 5 its values are unproved. -/
+def pinDeepEnds (depth : ℕ) : ℕ :=
+  max ((9 * depth - 17 + 1) / 2) ((6 * depth - 10 + pinDeepFalls depth + 2) / 3)
+
+/-- The bridge's exposure past depth 4: eight times that of the finalized-state envelope.
+
+At depth 5 one key's events weigh at most `5` on the counted branch and `3` on the call's. -/
+def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
+  8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
+
+/-- From PQ past depth 4, the call's allowance for its balance drift since the split.
+
+It has the shape of `pinCallAllowance`, with `pinDeepEnds` end reserves.
+
+It adds the bridge's exposure, eleven times the cohort's caps and the separator's falls.
+
+The outer `max` keeps the call's own quorum reserve. -/
+def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
+    ℕ :=
+  max (quorumReserve config state ancestor)
+      (pinDeepEnds (pinDepth state finalizedState) *
+        quorumReserve config (atEpochEnd state) finalizedState) +
+    pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
+    pinSeparatorTerm state finalizedState
+
 /-- The reserve of a call for a counting state that may be on another branch.
 
 It bounds drift in the quorum inequality at the target's epoch or the next.
@@ -1288,7 +1380,9 @@ The proof covers `pectra ≤ fork < glamsterdam` under the pin's drift assumptio
 
 From PQ the core term is added, and the proof takes the core and balance laws as assumptions.
 
-From PQ within depth 4 the named terms give way to the call's allowance, `pinCallAllowance`. -/
+From PQ within depth 4 the named terms give way to the call's allowance, `pinCallAllowance`.
+
+Past depth 4 and up to `pinDeepLimit` they give way to `pinDeepAllowance`. -/
 def pinReserve (config : Config) (state ancestor finalizedState : BeaconState preset fork) : ℕ :=
   -- The branches can differ in both active stake and validator balances.
   --
@@ -1305,8 +1399,12 @@ def pinReserve (config : Config) (state ancestor finalizedState : BeaconState pr
   -- From PQ the core term charges the core updates of both branches.
   --
   -- From PQ within depth 4 the call's allowance replaces the named terms, which are pre-PQ.
+  --
+  -- Past depth 4 and up to `pinDeepLimit` the deep allowance replaces them.
   (if .pq ≤ fork ∧ pinDepth state finalizedState ≤ 4 then
       pinCallAllowance config state ancestor finalizedState
+    else if .pq ≤ fork ∧ pinDepth state finalizedState ≤ pinDeepLimit preset then
+      pinDeepAllowance config state ancestor finalizedState
     else (pinTerms config state ancestor finalizedState).total) +
     pinCoreReserve config state finalizedState
 
@@ -1317,7 +1415,10 @@ theorem pinReserve_of_lt_pq (early : fork < .pq) (config : Config)
       (pinTerms config state ancestor finalizedState).total := by
   have notPq : ¬ (.pq ≤ fork ∧ pinDepth state finalizedState ≤ 4) :=
     fun both => Nat.not_le_of_lt early both.1
-  rw [pinReserve, ite_eq_right notPq, pinCoreReserve_of_lt_pq early, Nat.add_zero]
+  have notDeep : ¬ (.pq ≤ fork ∧ pinDepth state finalizedState ≤ pinDeepLimit preset) :=
+    fun both => Nat.not_le_of_lt early both.1
+  rw [pinReserve, ite_eq_right notPq, ite_eq_right notDeep, pinCoreReserve_of_lt_pq early,
+    Nat.add_zero]
 
 /-- From PQ within depth 4 the pin reserve is the call's allowance plus the core term. -/
 theorem pinReserve_of_pq (pq : .pq ≤ fork) (config : Config)
@@ -1327,6 +1428,21 @@ theorem pinReserve_of_pq (pq : .pq ≤ fork) (config : Config)
       pinCallAllowance config state ancestor finalizedState +
         pinCoreReserve config state finalizedState := by
   rw [pinReserve, ite_eq_left ⟨pq, shallow⟩]
+
+/-- From PQ past depth 4 and up to `pinDeepLimit`, the pin reserve is the deep allowance and charge.
+-/
+theorem pinReserve_of_deep (pq : .pq ≤ fork) (config : Config)
+    {state finalizedState : BeaconState preset fork} (deep : 4 < pinDepth state finalizedState)
+    (guarded : pinDepth state finalizedState ≤ pinDeepLimit preset)
+    (ancestor : BeaconState preset fork) :
+    pinReserve config state ancestor finalizedState =
+      pinDeepAllowance config state ancestor finalizedState +
+        (pinDeepCoreCharge config preset (pinDepth state finalizedState)
+            (pinCohort state finalizedState) + pinTurnover state pq) := by
+  have shallow : ¬ (.pq ≤ fork ∧ pinDepth state finalizedState ≤ 4) :=
+    fun both => Nat.not_le_of_lt deep both.2
+  rw [pinReserve, ite_eq_right shallow, ite_eq_left ⟨pq, guarded⟩]
+  simp only [pinCoreReserve, pq, Nat.not_le_of_lt deep, guarded, ↓reduceDIte, ↓reduceIte]
 
 /-- Before PQ, the pin reserve contains the sum of its named terms. -/
 theorem pinTerms_total_le_pinReserve_of_lt_pq (early : fork < .pq) (config : Config)
@@ -1347,9 +1463,15 @@ theorem quorumReserve_le_pinReserve (config : Config)
       (max 1 (2 * pinDepth state finalizedState - 3) *
         quorumReserve config (atEpochEnd state) finalizedState)
     omega
-  · unfold PinTerms.total pinTerms
-    dsimp only
-    exact Nat.le_add_right _ _
+  · split
+    · unfold pinDeepAllowance
+      have := Nat.le_max_left (quorumReserve config state ancestor)
+        (pinDeepEnds (pinDepth state finalizedState) *
+          quorumReserve config (atEpochEnd state) finalizedState)
+      omega
+    · unfold PinTerms.total pinTerms
+      dsimp only
+      exact Nat.le_add_right _ _
 
 variable {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
   genesisTimeMs) J}
