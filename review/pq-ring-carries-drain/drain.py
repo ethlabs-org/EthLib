@@ -1,17 +1,18 @@
-"""
-Price pq-orbit-swarm task 339's drain horizon from task 322's measured mainnet state.
+"""Price pq-orbit-swarm task 339's drain horizon from task 322's measured mainnet state."""
 
-`python3 drain.py validators.json.gz fin-pending_consolidations.json > drain.md` writes the output.
-
-It reads the validator registry at mainnet slot 15,856,211 (epoch 495,506): the task 322 asset
-https://github.com/skylenet/EthLib/releases/download/task322-provenance-15856211/validators.json.gz
-(decompressed SHA-256 f969023a...ce4b).
-It reads the pending consolidations of the finalized state at slot 15,857,088 to tell consolidation
-sources from exits.
-Integer Gwei throughout. A measured, provider-served state, not a PQ run.
-The tails are inferred from exit epochs, not read from the queue epoch fields, and the churns are
-rates at the measured total: neither measures an inherited carry.
-"""
+# Run `python3 drain.py validators.json.gz fin-pending_consolidations.json > drain.md`.
+# That writes the committed output.
+# It reads the validator registry at mainnet slot 15,856,211 (epoch 495,506).
+# That registry is the task 322 asset
+# https://github.com/skylenet/EthLib/releases/download/task322-provenance-15856211/validators.json.gz
+# (decompressed SHA-256 f969023a...ce4b).
+# It reads the pending consolidations of the finalized state at slot 15,857,088.
+# They tell consolidation sources from exits.
+# Every amount is an integer in Gwei.
+# The state is a measured, provider-served state, not a PQ run.
+# The tails are inferred from exit epochs, not read from the queue epoch fields.
+# The churns are rates at the measured total.
+# Neither measures an inherited carry.
 
 import gzip
 import json
