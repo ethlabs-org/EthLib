@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the proofs about the settlement of the gas of a transaction share its successful steps ([#6244](https://github.com/ethereum/EthLib/pull/6244), part of [#3635](https://github.com/ethereum/EthLib/issues/3635)).
+  `creditEther_eq_ok`, `payBeneficiary_eq_ok_iff` and `settleGas_eq_ok_iff` (new, `Execution/Proofs/Transactions/Settlement.lean`) state when a credit of ether, the payment of the beneficiary and the settlement of gas succeed, and with what state.
+  `payBeneficiary_of_paris` (same file) is now public: from Paris, the payment of the beneficiary is a credit of the fee.
+  The proofs in twelve files of `Execution/Proofs/Transactions` and `Execution/Proofs/Blocks` read them in place of unfolding the three definitions.
+  No existing statement changes.
+
 - In Lean, if `eth_call` succeeds, the fork chosen for the resolved block supports every supplied field that can set the transaction kind ([#6233](https://github.com/ethereum/EthLib/pull/6233)).
   A zero fee or an empty list counts as a supplied field.
   `fields_active_of_prepareCallIn_eq_ok` (new, `Execution/Proofs/Rpc/Call.lean`) gives the fork bounds after preparation.
