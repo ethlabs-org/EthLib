@@ -15,7 +15,17 @@ CASES = Path(__file__).resolve().parents[4] / "tests/consensus/pq/minimal/pq/sig
 # The tests that wrote the cases put every fork at epoch 0.
 SCHEDULE = {
     f"{fork}_FORK_EPOCH": "0"
-    for fork in ("ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE", "PQ")
+    for fork in (
+        "ALTAIR",
+        "BELLATRIX",
+        "CAPELLA",
+        "DENEB",
+        "ELECTRA",
+        "FULU",
+        "GLOAS",
+        "HEZE",
+        "PQ",
+    )
 }
 # The duties of the export that sign with leanXMSS; the builder's duties have no export.
 DUTIES = ("block", "attestation", "payload_attestation_message", "proposer_preferences")
