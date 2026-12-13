@@ -1933,23 +1933,28 @@ def pinDeepEnds (depth : ℕ) : ℕ :=
 
 /-- The bridge's exposure past depth 4: eight times that of the finalized-state envelope.
 
-At depth 5 one key's events weigh at most `5` on the counted branch and `3` on the call's. -/
+At depth 5 one key's events weigh at most `5` on the counted branch and `3` on the call's.
+
+At every depth `keyBridge_le` bounds one key's events by `3` per branch (`PinDeepGeneric.lean`). -/
 def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
   8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
 
 /-- The rise of keys that the branches fund past their fixed epochs, at depth `d`.
 
-Past depth 5 each branch crosses `d - 5` ends whose fixed epoch the window passes.
+Each branch crosses `d - (MAX_SEED_LOOKAHEAD + 1)` ends whose fixed epoch the window passes.
 
 A key funded at such an end is no riser there, so its rise is a processed deposit.
 
-Those are at most `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end.
+Those are at most `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end, besides the split's carry.
 
 They are charged at the largest rise coefficients, 3 on the call's branch and 6 on the counted one.
 
-It is `0` up to depth 5, until a joint form with `keptRise`'s deposit term lands (task 324). -/
-def pinDepartedRise (config : Config) (depth : ℕ) : ℕ :=
-  (3 + 6) * config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat * (depth - 5)
+The deposit carry at the split is not charged; the producer of `PinDeepBalanceDriftWithin` owes it.
+
+It stays separate until a joint form with `keptRise`'s deposit term lands (task 324). -/
+def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
+  (3 + 6) * config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat *
+    (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1))
 
 /-- From PQ past depth 4, the call's allowance for its balance drift since the split.
 
@@ -1966,7 +1971,8 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
       (pinDeepEnds (pinDepth state finalizedState) *
         quorumReserve config (atEpochEnd state) finalizedState) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
-    pinSeparatorTerm state finalizedState + pinDepartedRise config (pinDepth state finalizedState)
+    pinSeparatorTerm state finalizedState +
+    pinDepartedRise config preset (pinDepth state finalizedState)
 
 /-- The reserve of a call for a counting state that may be on another branch.
 

@@ -1313,9 +1313,23 @@ def PinCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     v ∈ heldCoreSets split pq ∪ heldCoreSets state pq ∧
     (slashedFlagAt state v.toNat).getD false = true
 
+/-- The window of `PinDeepCoreSlashed` for a call at depth `d`: `5` up to depth 5, then `d`.
+
+Up to depth 5 it is the window before the guard rose to 40 (pq-orbit-swarm task 338). -/
+def pinSlashWindow (depth : ℕ) : ℕ :=
+  max 5 depth
+
+/-- At depth 4 the window is the one before task 338, not `pinDeepLimit`; at depth 40 it is 40. -/
+theorem pinSlashWindow_values :
+    pinSlashWindow 4 = 5 ∧ pinSlashWindow 4 ≠ pinDeepLimit Preset.mainnet ∧
+      pinSlashWindow 40 = 40 := by
+  decide
+
 /-- From PQ past depth 4, core stake was slashed near a state that an honest store reads.
 
-It is `PinCoreSlashed` with support along the run and a window of `pinDeepLimit - 1` epochs.
+It is `PinCoreSlashed` with support along the run and the window of a call's depth.
+
+The call is an honest store's pulled-up head with its finalized state; its depth sets the window.
 
 The slashed validator is in a core that a state on the run from the split to the state holds.
 
@@ -1324,7 +1338,20 @@ def PinDeepCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∃ (pq : .pq ≤ fork) (split state : BeaconState preset fork) (v : ValidatorIndex),
     Nonempty (Run config checks g ⟨fork, split⟩) ∧
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, state⟩) ∧
-    (getCurrentEpoch state).toNat + 1 ≤ (getCurrentEpoch split).toNat + pinDeepLimit preset ∧
+    -- An honest call, by the limit: its pulled-up head state and the finalized state it reads.
+    (∃ u ∈ J, ∃ (n : ℕ) (node : ForkChoiceNode) (pulled anc fin : BeaconState preset fork)
+      (target : Checkpoint),
+      (e.world n).time ≤ last ∧
+      ((e.world n).state u).getHead config = .ok node ∧
+      ((e.world n).state u).getPulledUpHeadState config node.root = .ok pulled ∧
+      ((e.world n).state u).getCurrentTarget config node.root = .ok target ∧
+      ((e.world n).state u).blockStates[target.root]? = some anc ∧
+      (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
+        ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) ∧
+      (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) ∧
+      -- The state is within the call's window of the split.
+      (getCurrentEpoch state).toNat + 1 ≤
+        (getCurrentEpoch split).toNat + pinSlashWindow (pinDepth pulled fin)) ∧
     (∃ w ∈ J, ∃ k, (e.world k).time ≤ last ∧
       ((∃ head, ((e.world k).state w).getPulledUpHeadState config head = .ok state) ∨
         ∃ (root : Root) (base : BeaconState preset fork),
@@ -1502,31 +1529,41 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
         unslashed w receiver k state high counts v (votersOk v member).1⟩
     by_cases shallow : pinDepth pulled fin ≤ 4
     swap
-    · -- Past depth 4, up to `pinDeepLimit`: both states are within `pinDeepLimit - 1` epochs.
+    · -- Past depth 4, up to `pinDeepLimit`: both states are within the call's window.
       have deep : 4 < pinDepth pulled fin := Nat.lt_of_not_le shallow
       have guarded : pinDepth pulled fin ≤ pinDeepLimit preset := covered.resolve_left shallow
+      have widest : pinDepth pulled fin ≤ pinSlashWindow (pinDepth pulled fin) :=
+        le_max_right _ _
       have recentP : (getCurrentEpoch pulled).toNat + 1 ≤
-          (getCurrentEpoch split).toNat + pinDeepLimit preset := by
-        have bound := guarded
-        unfold pinDepth at bound
+          (getCurrentEpoch split).toNat + pinSlashWindow (pinDepth pulled fin) := by
+        have bound : (getCurrentEpoch pulled).toNat + 1 ≤
+            (getCurrentEpoch split).toNat + pinDepth pulled fin := by
+          unfold pinDepth
+          omega
         omega
       have recentC : (getCurrentEpoch state).toNat + 1 ≤
-          (getCurrentEpoch split).toNat + pinDeepLimit preset := by
-        have bound := guarded
-        unfold pinDepth at bound
+          (getCurrentEpoch split).toNat + pinSlashWindow (pinDepth pulled fin) := by
+        have bound : (getCurrentEpoch state).toNat + 1 ≤
+            (getCurrentEpoch split).toNat + pinDepth pulled fin := by
+          unfold pinDepth
+          omega
         omega
       -- Without slashed core stake on either run, no core member a state there holds is slashed.
       have cleanA : ∀ v, PinRunHeld config .bls pq split pulled v →
           (slashedFlagAt pulled v.toNat).getD false = false := by
         intro v member
         by_contra flagged
-        exact deepSlashed ⟨pq, split, pulled, v, ⟨toFin.append fromFin⟩, ⟨toPulled⟩, recentP,
+        exact deepSlashed ⟨pq, split, pulled, v, ⟨toFin.append fromFin⟩, ⟨toPulled⟩,
+          ⟨u, caller, n, node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
+            ancOk, finHeld, finAnchor, recentP⟩,
           ⟨u, caller, n, callTime, .inl ⟨node.root, pulledOk⟩⟩, member, by simpa using flagged⟩
       have cleanB : ∀ v, PinRunHeld config .bls pq split state v →
           (slashedFlagAt state v.toNat).getD false = false := by
         intro v member
         by_contra flagged
-        exact deepSlashed ⟨pq, split, state, v, ⟨toFin.append fromFin⟩, ⟨toCounted⟩, recentC,
+        exact deepSlashed ⟨pq, split, state, v, ⟨toFin.append fromFin⟩, ⟨toCounted⟩,
+          ⟨u, caller, n, node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
+            ancOk, finHeld, finAnchor, recentC⟩,
           ⟨w, receiver, k, high, .inr ⟨root, base, held, reach⟩⟩, member, by simpa using flagged⟩
       have drift := deepBalance pq u caller n node pulled anc fin target callTime nodeOk pulledOk
         targetOk ancOk finHeld finAnchor w receiver k root base state split high held reach

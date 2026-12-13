@@ -226,16 +226,20 @@ At each of B's ends the falls terms pay `2 + fallExtraB d e` per unit of the key
 
 A key admitted to B's core after that fall spends `1` of it on the admission (`keyBridge_le`).
 
-The rest is below the `5` at which `pinDeepCoreCharge` weighs B's departures.
+A key displaced and not admitted spends `2` on the displacement.
+
+Either rest is below the `5` at which `pinDeepCoreCharge` weighs B's departures.
 
 So `PinDeepBalanceDriftWithin` states the repricing on its own. -/
 theorem bookingRepricing_exceeds_falls (d e : ℕ) :
     (2 + PinDeepGeneric.fallExtraB d e : ℤ) - -PinJoint.weightB false false -
-      1 * PinJoint.bit true < 5 := by
+        1 * PinJoint.bit true < 5 ∧
+      (2 + PinDeepGeneric.fallExtraB d e : ℤ) - -PinJoint.weightB false false -
+        2 * PinJoint.bit true < 5 := by
   have drift : -PinJoint.weightB false false = 0 := by decide
-  have admitted : PinJoint.bit true = 1 := by decide
-  rw [drift, admitted]
+  have event : PinJoint.bit true = 1 := by decide
+  rw [drift, event]
   unfold PinDeepGeneric.fallExtraB
-  split <;> push_cast
+  split <;> norm_num
 
 end EthLib.Consensus.Models.Network
