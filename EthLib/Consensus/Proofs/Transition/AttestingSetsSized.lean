@@ -9,8 +9,9 @@ import EthLib.Base.Proofs.Except
 /-!
 # Proofs: a run keeps its attesting sets within `CORE_SIZE` and `ORBIT_SIZE`
 
-Every attesting set that a state reads has a core of at most `CORE_SIZE` validators and an orbit of
-at most `ORBIT_SIZE`.
+Every attesting set that a state reads has a core of at most `CORE_SIZE` validators.
+
+It has an orbit of at most `ORBIT_SIZE`.
 
 The upgrade writes sets of that size.
 
@@ -37,8 +38,9 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
-/-- Each attesting set that a state reads has a core of at most `CORE_SIZE` validators and an orbit
-of at most `ORBIT_SIZE`. -/
+/-- Each attesting set that a state reads has a core of at most `CORE_SIZE` validators.
+
+It has an orbit of at most `ORBIT_SIZE`. -/
 def AttestingSetsSized (config : Config) (state : BeaconState preset fork) : Prop :=
   ∀ (pq : .pq ≤ fork) (epoch : Epoch) (attestingSet : AttestingSet preset),
     getAttestingSet state pq epoch = .ok attestingSet →
@@ -105,8 +107,9 @@ theorem admitEntrants_length_le {state : BeaconState preset fork} {epoch : Epoch
     have last := admitEntrants_length_le computed
     omega
 
-/-- The core that `updateCore` returns has at most `CORE_SIZE` validators, or as many as the core of
-the set before it.
+/-- The core that `updateCore` returns is bounded in one of two ways.
+
+It has at most `CORE_SIZE` validators, or as many as the core of the set before it.
 
 It reads that set, at the epoch before. -/
 theorem updateCore_length_le {state after : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -147,8 +150,9 @@ theorem updateCore_length_le {state after : BeaconState preset fork} {pq : .pq �
 
 /-! ## The sets that are written -/
 
-/-- An attesting set that `computeAttestingSet` returns has the core that it was given, and an orbit
-of at most `ORBIT_SIZE`. -/
+/-- An attesting set that `computeAttestingSet` returns has the core that it was given.
+
+It has an orbit of at most `ORBIT_SIZE`. -/
 theorem computeAttestingSet_sizes {state : BeaconState preset fork} {epoch : Epoch}
     {core candidates : List ValidatorIndex} {attestingSet : AttestingSet preset}
     (computed : computeAttestingSet config state epoch core candidates = .ok attestingSet) :
@@ -397,8 +401,9 @@ theorem AttestingSetsSized.of_advanceSlots :
     · exact AttestingSetsSized.of_advanceSlots rest (sized.of_advanceSlot pq nextOk)
     · exact .of_lt (Nat.lt_of_not_le pq) _
 
-/-- Processing slots keeps the sets within the sizes, as for the shuffling sources of a store's
-slot committees. -/
+/-- Processing slots keeps the sets within the sizes.
+
+It does so as for the shuffling sources of a store's slot committees. -/
 theorem AttestingSetsSized.of_processSlots {state after : BeaconState preset fork} {slot : Slot}
     (computed : processSlots config checks state slot = .ok after)
     (sized : AttestingSetsSized config state) : AttestingSetsSized config after := by
@@ -574,8 +579,9 @@ theorem Run.attestingSetsNodup_of_lt {first last : ForkedBeaconState preset}
 
 /-! ## The members of a slot's committees on mainnet -/
 
-/-- On mainnet, from PQ, the committees of a slot hold at most 256 members, for a state whose sets
-are within the sizes. -/
+/-- Take a state whose sets are within the sizes.
+
+On mainnet, from PQ, the committees of a slot hold at most 256 members. -/
 theorem size_slotCommitteeMembers_le_of_sized {fork : Fork}
     {state : BeaconState Preset.mainnet fork} {slot : Slot} {members : Array ValidatorIndex}
     (pq : .pq ≤ fork) (sized : AttestingSetsSized Config.mainnet state)

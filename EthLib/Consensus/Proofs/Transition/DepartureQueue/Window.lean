@@ -258,8 +258,7 @@ The exit churn limit at the input of each step of the run is at most `exitCap`.
 
 The exit queue then adds at most `exitCap` for each epoch of the window.
 
-It holds at every fork from Electra before PQ when each step starts with 64-bit registry
-positions.
+It holds at every fork from Electra before PQ when each step starts with 64-bit registry positions.
 
 From PQ the upgrade and the reserve exits assign exits outside the queue. -/
 theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
@@ -589,9 +588,13 @@ private theorem crossing_upgrades_queueCarry {s t : ForkedBeaconState preset}
 
 /-- The step that opens Electra leaves each queue within its share of the churn of its target.
 
-The exit carry is at most the activation and exit churn, and the consolidation carry at most the
-rest of the balance churn. Later upgrades before PQ in the same slot keep both, with the registry
-and so the total active balance. -/
+The exit carry is at most the activation and exit churn.
+
+The consolidation carry is at most the rest of the balance churn.
+
+Later upgrades before PQ in the same slot keep both.
+
+They also keep the registry and so the total active balance. -/
 theorem crossing_queueCarry {s t : ForkedBeaconState preset} (step : Step config checks s t)
     (before : s.fork < .pectra) (electra : .pectra ≤ t.fork) (early : t.fork < .pq) :
     ∃ balance exit : Gwei, getBalanceChurnLimit config t.state = .ok balance ∧
@@ -771,8 +774,7 @@ theorem reachable_electra_epoch {g y : ForkedBeaconState preset}
       have slot := (frame_processBlock blockRun.processedOk).slot
       simpa only [getCurrentEpoch, slot] using previous
 
-/-- The queues carry bounded capacity at the end `y` of a run from Electra, at every fork before
-PQ.
+/-- At every fork before PQ, the queues carry bounded capacity at the end `y` of a run from Electra.
 
 The exit capacity at `y` is at most the larger of its capacity at `x` and `exitCap`.
 

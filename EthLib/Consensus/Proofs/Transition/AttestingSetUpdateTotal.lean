@@ -14,9 +14,13 @@ import EthLib.Base.Proofs.Except
 /-!
 # Proofs: the attesting-set update of a PQ epoch succeeds
 
-From PQ the epoch writes the attesting set of `w = c + MIN_SEED_LOOKAHEAD + 1`, where `c` is the
-current epoch (`processAttestingSetUpdate`). It reads the core of `w - 1`, keeps the members that
-are still candidates, admits entrants within the entry budget, and draws the orbit.
+From PQ the epoch writes the attesting set of `w = c + MIN_SEED_LOOKAHEAD + 1`.
+
+Here `c` is the current epoch (`processAttestingSetUpdate`).
+
+It reads the core of `w - 1` and keeps the members that are still candidates.
+
+It admits entrants within the entry budget, and draws the orbit.
 
 `processAttestingSetUpdate_exists_ok` shows that each read succeeds and no sum overflows:
 
@@ -24,8 +28,8 @@ are still candidates, admits entrants within the entry budget, and draws the orb
 * that set's members are registered and distinct (`AttestingSetsInRange`, `AttestingSetsNodup`).
   So each read of an effective balance succeeds, and the departed balance is at most their sum.
 * the finalized epoch is at most the previous one, so the leak test succeeds;
-* the entry budget, the old `coreEntryBalance` plus the core entry churn plus the departed
-  balance, fits 64 bits (`coreRoom`);
+* the entry budget fits 64 bits (`coreRoom`).
+  It is the old `coreEntryBalance` plus the core entry churn plus the departed balance;
 * a full core and a full orbit fit the bound of their lists (`AttestingSetFits`).
   The earlier entry loop `updateCore` also needs `CORE_SIZE ≠ 0`.
 * the seed of `w` exists and the registry fits the shuffle, as at the upgrade.
@@ -125,11 +129,13 @@ theorem getLowestBalanceCoreValidator_mem {fork : Fork} {state : BeaconState pre
     subst computed
     exact named _ (lowest_fold_mem rest first)
 
-/-- The entry loop succeeds when the core and the entrants are in the registry, and a full core
-has a validator.
+/-- Suppose the core and the entrants are in the registry, and a full core has a validator.
 
-The core it returns stays in the registry, and has at most `CORE_SIZE` validators or as many as
-it started with. -/
+Then the entry loop succeeds.
+
+The core it returns stays in the registry.
+
+It has at most `CORE_SIZE` validators or as many as it started with. -/
 theorem admitEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
     {epoch : Epoch} {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
     (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
@@ -209,8 +215,9 @@ theorem effectiveBalanceAt_eq {fork : Fork} {state : BeaconState preset fork}
   unfold effectiveBalanceAt effectiveBalanceOf
   simp [getValidator, Array.getElem?_eq_getElem inside, bind, Except.bind, pure, Except.pure]
 
-/-- The checked sum of the effective balances at indices of the registry succeeds when the start
-plus their sum fits 64 bits, and it is that sum. -/
+/-- Take the checked sum of the effective balances at indices of the registry.
+
+It succeeds when the start plus their sum fits 64 bits, and it is that sum. -/
 theorem foldlM_effectiveBalance_exists_ok {fork : Fork} {state : BeaconState preset fork} :
     ∀ {indices : List ValidatorIndex} {start : Gwei},
       (∀ index ∈ indices, index.toNat < state.validators.data.size) →
@@ -253,8 +260,13 @@ private theorem length_le_of_nodup_subset {l l' : List ValidatorIndex} (distinct
     (sub : ∀ x ∈ l, x ∈ l') : l.length ≤ l'.length :=
   (distinct.subperm sub).length_le
 
-/-- `updateCore` succeeds when it reads the stored set of the epoch before, all its members and
-candidates are in the registry, the leak test reads, and the entry budget fits 64 bits.
+/-- Suppose `updateCore` reads the stored set of the epoch before.
+
+Suppose all its members and candidates are in the registry.
+
+Suppose the leak test reads, and the entry budget fits 64 bits.
+
+Then `updateCore` succeeds.
 
 The core it returns has at most `CORE_SIZE` validators or as many as the core before. -/
 theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ Fork.pq)
@@ -498,8 +510,10 @@ theorem computeCoreIndicesFrom_exists_ok {state : BeaconState preset .pq} (pq : 
 /-- From PQ, the attesting-set update of an epoch succeeds.
 
 It writes the set of `w = c + 2`, where `c` is the current epoch, and reads the core of `c + 1`.
-The ring window holds that set, and its members are in the registry. The seed of `w` exists, the
-registry fits the shuffle, and the entry budget fits 64 bits. -/
+
+The ring window holds that set, and its members are in the registry.
+
+The seed of `w` exists, the registry fits the shuffle, and the entry budget fits 64 bits. -/
 theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState preset fork}
     (pq : .pq ≤ fork) (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
     (inRange : AttestingSetsInRange state) (nodup : AttestingSetsNodup state)

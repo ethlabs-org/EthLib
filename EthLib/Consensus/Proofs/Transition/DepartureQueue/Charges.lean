@@ -137,8 +137,11 @@ private theorem FieldsKept.trans {u v w : Validator} (one : FieldsKept u v)
 
 /-- A step at one fork keeps each assigned exit.
 
-On the ring no PQ step moves an existing assigned exit: an exit outside the queue is written only
-for a new validator, which a deposit appends, or by the upgrade. -/
+On the ring no PQ step moves an existing assigned exit.
+
+On the ring an exit outside the queue is written only in two ways.
+
+It is written for a new validator, which a deposit appends, or by the upgrade. -/
 private structure PqKeep (config : Config) {f : Fork} (s t : BeaconState preset f) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
   validators : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -345,8 +348,13 @@ private theorem farWrites_addValidatorToRegistry {f : Fork} {s t : BeaconState p
   have lt := (Array.getElem?_eq_some_iff.mp found).1
   rw [pushed, Array.getElem?_push_lt lt, ← found, Array.getElem?_eq_getElem lt]
 
-/-- A pending deposit credits a balance, adds a validator, adds one and records its key, or from PQ
-adds one that exits at once. That exit is the new validator's, which had none. -/
+/-- A pending deposit does one of four things.
+
+It credits a balance, adds a validator, or adds one and records its key.
+
+Or, from PQ, it adds one that exits at once.
+
+That exit is the new validator's, which had none. -/
 private theorem pqKeep_applyPendingDeposit {f : Fork} {s t : BeaconState preset f}
     {d : PendingDeposit} (run : applyPendingDeposit config checks s d = .ok t) :
     PqKeep config s t :=
@@ -558,8 +566,9 @@ private theorem pqKeep_processBlock {f : Fork} {s t : BeaconState preset f}
 
 /-- A later state of a run keeps each assigned exit assigned.
 
-The exit stays, or from PQ the upgrade, through its merge, keeps the assigned exit or sets it to
-the PQ fork epoch. -/
+Either the exit stays, or the upgrade acts on it.
+
+From PQ the upgrade, through its merge, keeps the assigned exit or sets it to the PQ fork epoch. -/
 private structure ExitsKept (config : Config) {f h : Fork} (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
@@ -610,8 +619,12 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
-  -- The consolidation merge (UpgradeMerge.lean:51) rewrites a source's exit and withdrawable
-  -- epoch, but only to the upgrade epoch (`MergeCap`, second arm), which is the PQ fork epoch.
+  -- Take a source's exit and withdrawable epoch.
+  --
+  -- The consolidation merge (UpgradeMerge.lean:51) rewrites them only to the upgrade epoch.
+  --
+  -- That is the second arm of `MergeCap`, and the upgrade epoch is the PQ fork epoch.
+  --
   -- Then `upgradePqValidator` keeps the exit or lowers it to that same epoch.
   obtain ⟨m, mRead, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp mRead
@@ -797,8 +810,9 @@ theorem departure_charge_of_assigned_lowered
 
 /-- An existing validator whose exit becomes assigned has a charge at that exit epoch.
 
-From PQ the exit may since have moved outside the queue, as `PqUnqueuedExit` describes: the
-upgrade to PQ, through its merge, keeps the assigned exit or sets it to the PQ fork epoch. -/
+From PQ the exit may since have moved outside the queue, as `PqUnqueuedExit` describes.
+
+The upgrade to PQ, through its merge, keeps the assigned exit or sets it to the PQ fork epoch. -/
 theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (i : Nat) (old current : Validator)
@@ -933,8 +947,9 @@ private theorem _root_.EthLib.Consensus.Run.departure_origin
 
 /-- The baseline lookup either selects this exit's charge or falls back to an inherited exit.
 
-The validator must be present at the start of the run. From PQ the exit may instead lie outside
-the queue. -/
+The validator must be present at the start of the run.
+
+From PQ the exit may instead lie outside the queue. -/
 theorem _root_.EthLib.Consensus.Run.departure_baseline
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (i : Nat) (inside : i < x.state.validators.data.size) (v : Validator)
