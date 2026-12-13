@@ -237,8 +237,9 @@ theorem KChain.append {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : Validat
   | .refl _ _, bc => bc
   | .step ab single rest, bc => .step ab single (rest.append bc)
 
-/-- **RegistrationsKept at PQ.** A registration at the start of a segment is unchanged at its
-end, exit initiation included. -/
+/-- **RegistrationsKept at PQ.** A registration at the start of a segment is unchanged at its end.
+
+That includes exit initiation. -/
 theorem KChain.registrationsKept {x s : BeaconState preset .pq} {L L' : ValidatorIndex → Prop}
     {i : ValidatorIndex} (segment : KChain x s L L') (registered : (keyOf x i).isSome) :
     keyOf s i = keyOf x i :=
@@ -381,8 +382,9 @@ theorem KStep.of_frame {before after : BeaconState preset .pq} {L : ValidatorInd
 
 /-! ## The ring's `process_registry_updates` -/
 
-/-- What the fold of `processRegistryUpdates` keeps between the state it starts from and each
-state it reaches. -/
+/-- What the fold of `processRegistryUpdates` keeps between two states.
+
+They are the state it starts from and each state it reaches. -/
 def UpdatesFrame (s₀ s : RingState preset) : Prop :=
   regsOf s.beacon = regsOf s₀.beacon ∧ s.beacon.validators.data.size = s₀.beacon.validators.data.size ∧
     s.beacon.slot = s₀.beacon.slot ∧ s.beacon.finalizedCheckpoint = s₀.beacon.finalizedCheckpoint ∧
@@ -412,8 +414,9 @@ theorem UpdatesFrame.put {s₀ s : RingState preset} (frame : UpdatesFrame s₀ 
     exact ⟨v, foundStart, first.trans move⟩
   · exact moved j w read
 
-/-- The ring's `initiateValidatorExit` keeps the frame: it moves only an exit epoch that was
-`FAR_FUTURE_EPOCH`. -/
+/-- The ring's `initiateValidatorExit` keeps the frame.
+
+It moves only an exit epoch that was `FAR_FUTURE_EPOCH`. -/
 theorem UpdatesFrame.initiateValidatorExit {config : Config} {s₀ s t : RingState preset}
     {index : ValidatorIndex} (frame : UpdatesFrame s₀ s)
     (ok : Ring.initiateValidatorExit config s index = .ok t) : UpdatesFrame s₀ t := by
@@ -468,9 +471,13 @@ theorem foldlM_invariant {α β ε : Type} {f : β → α → Except ε β} {P :
       simp only [first, bind, Except.bind] at ok
       exact foldlM_invariant step (step init a b holds first) ok
 
-/-- The ring's `processRegistryUpdates` keeps the frame: it queues, ejects through
-`initiateValidatorExit`, and activates a validator whose activation epoch was
-`FAR_FUTURE_EPOCH` at `compute_activation_exit_epoch` of the current epoch, which is later. -/
+/-- The ring's `processRegistryUpdates` keeps the frame.
+
+It queues, and ejects through `initiateValidatorExit`.
+
+It activates a validator whose activation epoch was `FAR_FUTURE_EPOCH`.
+
+It activates it at `compute_activation_exit_epoch` of the current epoch, which is later. -/
 theorem processRegistryUpdates_frame {config : Config} {s t : RingState preset}
     (ok : processRegistryUpdates config s = .ok t) : UpdatesFrame s t := by
   unfold processRegistryUpdates at ok

@@ -23,8 +23,9 @@ No deposit writes a registration.
 
 The function is EthLib's `applyPendingDeposit`.
 
-Activations follow Electra's `process_registry_updates` (`PqRing.Model.processRegistryUpdates`),
-and a candidate is any validator active at the epoch and not slashed, in index order.
+Activations follow Electra's `process_registry_updates` (`PqRing.Model.processRegistryUpdates`).
+
+A candidate is any validator active at the epoch and not slashed, in index order.
 
 ## Results
 
@@ -45,41 +46,88 @@ and a candidate is any validator active at the epoch and not slashed, in index o
   There the new index is no candidate at any queried epoch.
 
   Its activation epoch is `FAR_FUTURE_EPOCH` in every arm.
-- **Registry pass.** `processRegistryUpdates_validator`: each validator ends the pass in one of
-  four outcomes (`RegistryOutcome`): queued, with eligibility `current + 1`; ejected (the pass
-  calls `initiateValidatorExit`), with its eligibility and activation epochs kept; activated at
-  `computeActivationExitEpoch current` by the activation test; or unchanged. The finalized
-  checkpoint, the registrations, the attesting sets and the entry balance stay.
-  `processRegistryUpdates_queue` (D4) and `processRegistryUpdates_activation` (D5) read off the
-  queue and activation outcomes.
-- **Q.** `processRegistryUpdates_activation_eligible` (D6): an activation has an eligibility
-  epoch at or below the finalized epoch, so, if the finalized epoch is below `FAR_FUTURE_EPOCH`,
-  one other than `FAR_FUTURE_EPOCH`. `Q_fails_at_far_finality` checks in the kernel that the
-  premise is needed.
-- **Candidacy.** `mem_getAttestingCandidates_iff` (D7): for an indexable registry, `i` is a
-  candidate at `e` exactly when its validator is active at `e` and not slashed. Registration and
-  finalized eligibility are no longer read. `not_candidate_of_exit_le_activation`: a validator
-  whose exit epoch is at or before its activation epoch is a candidate at no epoch of that
-  state. For later states of a validator exited at deposit, this lemma applies once exit ≤
-  activation still holds there: the registry pass keeps a finite exit epoch and activates only at
-  `current + 1 + MAX_SEED_LOOKAHEAD` (D5, `processRegistryUpdates_activation`), and the clock only
-  moves forward, so an activation set later lands after the exit. That run argument is not a
-  theorem here.
-- **Key ownership (documented property, upstream EIP-8530 behaviour).** The first depositor to
-  an XMSS-derived key holds it, unless a preregistration binding exists (EIP-8205): a deposit to a
-  name that exists is credited whatever its credentials. Since spec 0ea9ee01d that costs one
-  minimum deposit. `processDepositRequest_drops_unbound` proves the binding case: with a binding
-  for the key in state, a request with other credentials or another VRF root is dropped. The
-  binding protects only a key whose binding is stored before any deposit names it; see pq-cl
-  investigations/reviews/deposit-path-recheck.md for the front-running and griefing cases.
+
+- **Registry pass.** `processRegistryUpdates_validator` covers four outcomes (`RegistryOutcome`).
+
+  Each validator ends the pass in one of them.
+
+  It is queued, with eligibility `current + 1`.
+
+  Or it is ejected, with its eligibility and activation epochs kept.
+
+  The ejection calls `initiateValidatorExit`.
+
+  Or it is activated at `computeActivationExitEpoch current` by the activation test.
+
+  Or it is unchanged.
+
+  The finalized checkpoint, the registrations, the attesting sets and the entry balance stay.
+
+  `processRegistryUpdates_queue` (D4) reads off the queue outcome.
+
+  `processRegistryUpdates_activation` (D5) reads off the activation outcome.
+
+- **Q.** `processRegistryUpdates_activation_eligible` (D6) covers an activation.
+
+  Its eligibility epoch is at or below the finalized epoch.
+
+  So, if the finalized epoch is below `FAR_FUTURE_EPOCH`, it is other than `FAR_FUTURE_EPOCH`.
+
+  `Q_fails_at_far_finality` checks in the kernel that the premise is needed.
+
+- **Candidacy.** `mem_getAttestingCandidates_iff` (D7) covers an indexable registry.
+
+  There `i` is a candidate at `e` exactly when its validator is active at `e` and not slashed.
+
+  Registration and finalized eligibility are no longer read.
+
+  Take a validator whose exit epoch is at or before its activation epoch.
+
+  By `not_candidate_of_exit_le_activation` it is a candidate at no epoch of that state.
+
+  Take later states of a validator exited at deposit.
+
+  This lemma applies to them once exit ≤ activation still holds there.
+
+  The registry pass keeps a finite exit epoch.
+
+  It activates only at `current + 1 + MAX_SEED_LOOKAHEAD` (D5, `processRegistryUpdates_activation`).
+
+  The clock only moves forward, so an activation set later lands after the exit.
+
+  That run argument is not a theorem here.
+
+- **Key ownership (documented property, upstream EIP-8530 behaviour).**
+
+  The first depositor to an XMSS-derived key holds it.
+
+  That holds unless a preregistration binding exists (EIP-8205).
+
+  A deposit to a name that exists is credited whatever its credentials.
+
+  Since spec 0ea9ee01d that costs one minimum deposit.
+
+  `processDepositRequest_drops_unbound` proves the binding case.
+
+  Take a binding for the key in state.
+
+  Then a request with other credentials or another VRF root is dropped.
+
+  The binding protects only a key whose binding is stored before any deposit names it.
+
+  See pq-cl investigations/reviews/deposit-path-recheck.md for the front-running and griefing cases.
 
 ## Premises, named
 
-- `finalized < FAR_FUTURE_EPOCH` for Q, as in r483. On a run it is `checkpoints_ne_far` of the
-  run invariant, as `Run.activatedEligible` uses it.
-- `fits` (registry size ≤ `2^64`) for candidacy: a position of `2^64` or more wraps onto another
-  index, where the spec fails. On a run it holds because `getIndexForNewValidator` refuses a
-  registry of `2^64`.
+- `finalized < FAR_FUTURE_EPOCH` for Q, as in r483.
+
+  On a run it is `checkpoints_ne_far` of the run invariant, as `Run.activatedEligible` uses it.
+
+- `fits` (registry size ≤ `2^64`) for candidacy.
+
+  A position of `2^64` or more wraps onto another index, where the spec fails.
+
+  On a run it holds because `getIndexForNewValidator` refuses a registry of `2^64`.
 
 ## Timeline
 
@@ -91,17 +139,31 @@ The queue guard needs `activation_eligibility_epoch = FAR_FUTURE_EPOCH`.
 
 It also needs `MIN_ACTIVATION_BALANCE` ≤ effective balance at a successful registry pass.
 
-- Registry updates run before pending deposits, so the first pass that can queue it is at the
-  transition out of `E₀ + 1`, which sets eligibility `E₀ + 2` (D4) if the guard holds then. An
-  underfunded registered validator waits at eligibility `FAR_FUTURE_EPOCH` until a top-up.
-- If a later pass, at the transition out of some `E'`, activates it, the activation epoch is
-  `A = E' + 1 + MAX_SEED_LOOKAHEAD` (D5).
-- With `MIN_SEED_LOOKAHEAD = 1`, the attesting-set update at the transition out of `A − 2` is the
-  first that considers it, for epoch `A`, provided it is then active at `A` and unslashed.
-- Being a candidate does not mean being selected: core admission and the orbit draw can both miss
-  it (`compute_attesting_set`).
-- A scheduled exit alone does not end candidacy before the exit epoch: candidacy reads activity
-  at the epoch, not whether an exit is assigned.
+- Registry updates run before pending deposits.
+
+  So the first pass that can queue it is at the transition out of `E₀ + 1`.
+
+  That pass sets eligibility `E₀ + 2` (D4) if the guard holds then.
+
+  An underfunded registered validator waits at eligibility `FAR_FUTURE_EPOCH` until a top-up.
+
+- Suppose a later pass, at the transition out of some `E'`, activates it.
+
+  Then the activation epoch is `A = E' + 1 + MAX_SEED_LOOKAHEAD` (D5).
+
+- Take `MIN_SEED_LOOKAHEAD = 1`, and suppose it is then active at `A` and unslashed.
+
+  Then the attesting-set update at the transition out of `A − 2` is the first that considers it.
+
+  That update considers it for epoch `A`.
+
+- Being a candidate does not mean being selected.
+
+  Core admission and the orbit draw can both miss it (`compute_attesting_set`).
+
+- A scheduled exit alone does not end candidacy before the exit epoch.
+
+  Candidacy reads activity at the epoch, not whether an exit is assigned.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -194,8 +256,9 @@ theorem applyPendingDeposit_knownKey {checks : SignatureChecks} {b b' : BeaconSt
 
 /-! ## Candidacy -/
 
-/-- D7. For an indexable registry, `i` is a candidate at `e` exactly when its validator is
-active at `e` and not slashed. -/
+/-- D7. Take an indexable registry.
+
+Then `i` is a candidate at `e` exactly when its validator is active at `e` and not slashed. -/
 theorem mem_getAttestingCandidates_iff {s : RingState preset} {i : ValidatorIndex} {e : Epoch}
     (fits : s.beacon.validators.data.size ≤ 2 ^ 64) :
     i ∈ getAttestingCandidates s e ↔
@@ -218,8 +281,11 @@ theorem mem_getAttestingCandidates_iff {s : RingState preset} {i : ValidatorInde
       ?_⟩
     simp [active, clean]
 
-/-- A validator whose exit epoch is at or before its activation epoch is active at no epoch, so
-it is never a candidate. A validator with activation epoch `FAR_FUTURE_EPOCH` is a case. -/
+/-- A validator whose exit epoch is at or before its activation epoch is active at no epoch.
+
+So it is never a candidate.
+
+A validator with activation epoch `FAR_FUTURE_EPOCH` is a case. -/
 theorem not_candidate_of_exit_le_activation {s : RingState preset} {i : ValidatorIndex}
     {v : Validator} (fits : s.beacon.validators.data.size ≤ 2 ^ 64)
     (at_i : s.beacon.validators.data[i.toNat]? = some v)
@@ -232,10 +298,13 @@ theorem not_candidate_of_exit_le_activation {s : RingState preset} {i : Validato
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
   exact absurd (UInt64.lt_of_le_of_lt (UInt64.le_trans never active.1) active.2) (UInt64.lt_irrefl _)
 
-/-- D3. In the state right after a deposit to a new key, the new index (the old registry size)
-is no candidate at any queried epoch: no validator was added, or the added one has activation
-epoch `FAR_FUTURE_EPOCH`. This is a statement about that one state, not about later states of a
-run. -/
+/-- D3. Take the state right after a deposit to a new key.
+
+There the new index (the old registry size) is no candidate at any queried epoch.
+
+Either no validator was added, or the added one has activation epoch `FAR_FUTURE_EPOCH`.
+
+This is a statement about that one state, not about later states of a run. -/
 theorem applyPendingDeposit_newKey_not_candidate {checks : SignatureChecks} {s : RingState preset}
     {b' : BeaconState preset .pq} {d : PendingDeposit}
     (new : depositTargetPosition s.beacon d.pubkey = none)
@@ -266,8 +335,11 @@ theorem applyPendingDeposit_newKey_not_candidate {checks : SignatureChecks} {s :
 
 /-! ## The registry pass -/
 
-/-- What a registry step leaves of the ring: the attesting sets, the entry balance, the finalized
-checkpoint, the registrations and the registry size. -/
+/-- What a registry step leaves of the ring.
+
+It leaves the attesting sets, the entry balance and the finalized checkpoint.
+
+It also leaves the registrations and the registry size. -/
 structure RegistryFrame (u u' : RingState preset) : Prop where
   sets : u'.attestingSets = u.attestingSets
   balance : u'.coreEntryBalance = u.coreEntryBalance
@@ -292,8 +364,9 @@ private theorem setValidatorAt_frame {u : RingState preset} {position : Nat} {v 
   · simp [BeaconState.putValidator, inside]
   · simp [BeaconState.putValidator, Ne.symm ne]
 
-/-- `initiateValidatorExit` keeps the frame, every other position, and the eligibility and
-activation epochs of the validator it exits. -/
+/-- `initiateValidatorExit` keeps the frame and every other position.
+
+It also keeps the eligibility and activation epochs of the validator it exits. -/
 theorem initiateValidatorExit_frame {u u' : RingState preset} {index : ValidatorIndex}
     {v : Validator} (at_i : u.beacon.validators.data[index.toNat]? = some v)
     (h : initiateValidatorExit config u index = .ok u') :
@@ -336,12 +409,18 @@ theorem initiateValidatorExit_frame {u u' : RingState preset} {index : Validator
     _, here, rfl, rfl⟩
   rw [others q ne, validators]
 
-/-- The four outcomes of the pass for a validator `v` that ends as `w`, at current epoch
-`current`, activation epoch `activation` and finalized epoch `finalized`.
+/-- The four outcomes of the pass for a validator `v` that ends as `w`.
+
+The current epoch is `current` and the activation epoch is `activation`.
+
+The finalized epoch is `finalized`.
 
 - queue: `v` joins the activation queue, with eligibility `current + 1`;
-- eject: `v` is active at or below `EJECTION_BALANCE`, so the pass calls `initiateValidatorExit`
-  (which leaves an exit already assigned as it is), its eligibility and activation epochs kept;
+- eject: `v` is active at or below `EJECTION_BALANCE`, so the pass calls `initiateValidatorExit`.
+
+  That call leaves an exit already assigned as it is.
+
+  The eligibility and activation epochs of `v` are kept;
 - activate: `v` passes the activation test, so it is activated at `activation`;
 - keep: none of these. -/
 def RegistryOutcome (config : Config) (current activation finalized : Epoch) (v w : Validator) :
@@ -360,8 +439,11 @@ def RegistryOutcome (config : Config) (current activation finalized : Epoch) (v 
     (isActiveValidator v current && v.effectiveBalance ≤ config.EJECTION_BALANCE) = false ∧
     ¬(v.activationEligibilityEpoch ≤ finalized ∧ v.activationEpoch = FAR_FUTURE_EPOCH) ∧ w = v)
 
-/-- A fold of per-position steps, each of which keeps the frame and the other positions and sends
-the validator at its position to `P`, sends every validator at a position of the list to `P`. -/
+/-- Take a fold of per-position steps.
+
+Each step keeps the frame and the other positions, and sends the validator at its position to `P`.
+
+Then the fold sends every validator at a position of the list to `P`. -/
 private theorem foldlM_registry {f : RingState preset → Nat → Except RingError (RingState preset)}
     {P : Validator → Validator → Prop} {fin : Checkpoint}
     (step : ∀ u p u', u.beacon.finalizedCheckpoint = fin → f u p = .ok u' →
@@ -394,9 +476,13 @@ private theorem foldlM_registry {f : RingState preset → Nat → Except RingErr
       · have ne : q ≠ p := fun e => fresh (e ▸ mem)
         exact inside q mem v' (by rw [others q ne, at_q])
 
-/-- D4–D5 core. After a successful pass, every validator `v` at a position ends as some `w` in
-one of the four outcomes of `RegistryOutcome`, with the activation epoch
-`computeActivationExitEpoch current`. The pass keeps the frame. -/
+/-- D4–D5 core. After a successful pass, every validator `v` at a position ends as some `w`.
+
+That `w` is in one of the four outcomes of `RegistryOutcome`.
+
+The outcomes use the activation epoch `computeActivationExitEpoch current`.
+
+The pass keeps the frame. -/
 theorem processRegistryUpdates_validator {s t : RingState preset}
     (h : processRegistryUpdates config s = .ok t) :
     RegistryFrame s t ∧ ∃ activation : Epoch,
@@ -463,8 +549,9 @@ theorem processRegistryUpdates_validator {s t : RingState preset}
   refine ⟨frame, activation, hact', fun q v at_q => inside q ?_ v at_q⟩
   exact List.mem_range.mpr (Array.getElem?_eq_some_iff.mp at_q).1
 
-/-- D4. A validator that may join the activation queue gets eligibility `current + 1`, and
-nothing else of it changes. -/
+/-- D4. A validator that may join the activation queue gets eligibility `current + 1`.
+
+Nothing else of it changes. -/
 theorem processRegistryUpdates_queue {s t : RingState preset}
     (h : processRegistryUpdates config s = .ok t) {q : Nat} {v : Validator}
     (at_q : s.beacon.validators.data[q]? = some v)
@@ -477,9 +564,11 @@ theorem processRegistryUpdates_queue {s t : RingState preset}
   · exact ⟨e, he, at_q'⟩
   all_goals simp [queue] at no
 
-/-- D5. A validator that the pass moves off activation epoch `FAR_FUTURE_EPOCH` is activated at
-`current + 1 + MAX_SEED_LOOKAHEAD`, its eligibility epoch kept and at or below the finalized
-epoch, which the pass keeps. -/
+/-- D5. Take a validator that the pass moves off activation epoch `FAR_FUTURE_EPOCH`.
+
+It is activated at `current + 1 + MAX_SEED_LOOKAHEAD`.
+
+Its eligibility epoch is kept, and is at or below the finalized epoch, which the pass keeps. -/
 theorem processRegistryUpdates_activation {s t : RingState preset}
     (h : processRegistryUpdates config s = .ok t) {q : Nat} {v w : Validator}
     (at_q : s.beacon.validators.data[q]? = some v)
@@ -506,9 +595,13 @@ theorem processRegistryUpdates_activation {s t : RingState preset}
     omega
   · exact absurd unactivated activated
 
-/-- D6 (Q by the Electra rule). An activation has an eligibility epoch other than
-`FAR_FUTURE_EPOCH`, given that the finalized epoch is below `FAR_FUTURE_EPOCH`. On a run that
-premise is `checkpoints_ne_far` of the run invariant, the route `Run.activatedEligible` takes. -/
+/-- D6 (Q by the Electra rule). Suppose the finalized epoch is below `FAR_FUTURE_EPOCH`.
+
+Then an activation has an eligibility epoch other than `FAR_FUTURE_EPOCH`.
+
+On a run that premise is `checkpoints_ne_far` of the run invariant.
+
+That is the route `Run.activatedEligible` takes. -/
 theorem processRegistryUpdates_activation_eligible {s t : RingState preset}
     (h : processRegistryUpdates config s = .ok t) {q : Nat} {v w : Validator}
     (at_q : s.beacon.validators.data[q]? = some v)
@@ -554,15 +647,17 @@ namespace QControl
 
 open EnterCoreControl (s0)
 
-/-- A validator with eligibility and activation epochs `FAR_FUTURE_EPOCH` and 16 ETH, below
-`MIN_ACTIVATION_BALANCE`, so it may not join the activation queue. -/
+/-- A validator with eligibility and activation epochs `FAR_FUTURE_EPOCH` and 16 ETH.
+
+That is below `MIN_ACTIVATION_BALANCE`, so it may not join the activation queue. -/
 def low : Validator :=
   ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 16000000000, false, FAR_FUTURE_EPOCH,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH,
     Validator.zeroKey, Validator.zeroKey⟩
 
-/-- The constructed state of `EnterCoreControl` with `low` alone and the finalized epoch at
-`FAR_FUTURE_EPOCH`. -/
+/-- The constructed state of `EnterCoreControl` with `low` alone.
+
+Its finalized epoch is at `FAR_FUTURE_EPOCH`. -/
 def farFinal : RingState Preset.minimal :=
   ⟨{ s0 with
       validators := .ofData #[low] (fun h => absurd h (by decide))
@@ -570,8 +665,9 @@ def farFinal : RingState Preset.minimal :=
       finalizedCheckpoint := ⟨FAR_FUTURE_EPOCH, Vector.replicate 32 0⟩ },
     Vector.replicate ATTESTING_SET_EPOCHS (.empty 0), 0⟩
 
-/-- At finalized epoch `FAR_FUTURE_EPOCH` the pass activates `low`, whose eligibility epoch stays
-`FAR_FUTURE_EPOCH`: the activation test `FAR ≤ FAR` passes. -/
+/-- At finalized epoch `FAR_FUTURE_EPOCH` the pass activates `low`.
+
+The eligibility epoch of `low` stays `FAR_FUTURE_EPOCH`: the activation test `FAR ≤ FAR` passes. -/
 theorem Q_fails_at_far_finality :
     (match processRegistryUpdates Config.minimal farFinal with
       | .ok t => (t.beacon.validators.data[0]?.map fun w =>

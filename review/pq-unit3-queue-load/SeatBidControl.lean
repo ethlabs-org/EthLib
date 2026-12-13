@@ -3,22 +3,45 @@ import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 /-!
 # From PQ a top-up seat bid can overrun the consolidation epochs
 
-Arbitrary-state control for the form of `applyPendingDepositPq_total_of_bids` before its
-`capped` premise. One constructed PQ state `q0` at epoch 10, on the minimal preset
-and config. It is not a run from genesis. The file has no `module` header, so the kernel
-reads the bodies of the definitions it evaluates. The sorts of the active indices are rewritten
-to insertion sorts, which the kernel reduces.
+Arbitrary-state control for a form of `applyPendingDepositPq_total_of_bids`.
 
-Validator 0 is a registered reserve validator with compounding credentials, an effective balance
-of `2^62` and a balance of 32 ETH: above its maximum of 2048 ETH, so `q0` is not capped, but below
-`2^63`. Validators 1 and 2 hold seats, with 32 and 2048 ETH, so the churn is 65 ETH, above the
-activation balance. The earliest consolidation epoch is `2^64 - 100`.
+It is the form before its `capped` premise.
 
-`seat_bid_overflows` shows that `q0` and a 1 ETH top-up of validator 0 meet every premise of that
-form with `cap = 2048 ETH`, `k = 64` and `n = 0`, and that the deposit fails. The seat bid is the
-effective balance of `2^62`, it replaces validator 1, and booking it on a churn of 65 ETH moves the
-consolidation epoch by about `7 * 10^7` epochs, which overflows. `seat_bid_room` runs the same
-deposit with validator 0 at its maximum of 2048 ETH, and it does not fail.
+One constructed PQ state `q0` at epoch 10, on the minimal preset and config.
+
+It is not a run from genesis.
+
+The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
+
+The sorts of the active indices are rewritten to insertion sorts, which the kernel reduces.
+
+Validator 0 is a registered reserve validator with compounding credentials.
+
+It has an effective balance of `2^62` and a balance of 32 ETH.
+
+Its effective balance is above its maximum of 2048 ETH, so `q0` is not capped, but below `2^63`.
+
+Validators 1 and 2 hold seats, with 32 and 2048 ETH.
+
+So the churn is 65 ETH, above the activation balance.
+
+The earliest consolidation epoch is `2^64 - 100`.
+
+`seat_bid_overflows` takes `q0` and a 1 ETH top-up of validator 0.
+
+It shows that they meet every premise of that form, with `cap = 2048 ETH`, `k = 64` and `n = 0`.
+
+It also shows that the deposit fails.
+
+The seat bid is the effective balance of `2^62`, and it replaces validator 1.
+
+Booking it on a churn of 65 ETH moves the consolidation epoch by about `7 * 10^7` epochs.
+
+That overflows.
+
+`seat_bid_room` runs the same deposit with validator 0 at its maximum of 2048 ETH.
+
+That deposit does not fail.
 -/
 
 namespace EthLib.Consensus.SeatBidControl

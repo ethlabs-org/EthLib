@@ -9,30 +9,38 @@ The Heze state `pre` is at slot 80, epoch 10, with epoch 10 finalized, on the mi
 
 It is not a run from genesis.
 
-Its registry covers the registry changes relevant to the two update caps, and the cut of
-`computeAttesterRecords`.
+Its registry covers the registry changes relevant to the two update caps.
+
+It also covers the cut of `computeAttesterRecords`.
 - 0: registered, active, compounding; it gets the only record, so it holds a seat.
 - 1: registered, eligible at epoch 5 and not yet active; the upgrade activates it at epoch 10.
-  It gets no attester record because it was not active before the upgrade, so its cap is
-  frozen. It is registered and active, so it can still be drawn as a proposer.
+  It gets no attester record because it was not active before the upgrade, so its cap is frozen.
+
+  It is registered and active, so it can still be drawn as a proposer.
 - 2: unregistered, active, compounding and not exiting; it stays active, in the reserve.
 - 3: unregistered with BLS credentials; the upgrade exits it at epoch 10, the current epoch.
 - 4: registered, active, compounding; the cap of one record leaves it without a seat.
 
 `computeValidators_pre` and `computeAttesterRecords_pre` evaluate the two computations.
 `post` is a PQ state with their results, the balances of `pre` and its slot.
-These are the only fields that `UpdateHysteresisAt` reads; the proposer lookahead, which
-`upgradeToPq` draws last, is not evaluated.
+
+These are the only fields that `UpdateHysteresisAt` reads.
+
+The proposer lookahead, which `upgradeToPq` draws last, is not evaluated.
 
 - `pre_bands` checks the bands of `Hysteresis` on `pre` at every position.
-- `post_frozen`: after the upgrade the caps of 1, 2 and 4 are frozen, and the cap of 0 is
-  2048 ETH.
+- `post_frozen`: after the upgrade the caps of 1, 2 and 4 are frozen, and the cap of 0 is 2048 ETH.
 - `post_exit_now`: position 3 exits at the current epoch, which the PQ slot lemmas leave out.
 - `post_band` shows the band at the update cap at every position of `post`.
-- `frozen_slack` shows the frozen cap makes the upward arm vacuous: with 132 ETH at position 1
-  the band at the update cap still holds after the upgrade.
-- `unbanded_fails` shows that the bands before the upgrade are needed: with 40 ETH at the exited
-  position 3, outside the upward band of Heze, the band after the upgrade fails.
+- `frozen_slack` shows the frozen cap makes the upward arm vacuous.
+
+  With 132 ETH at position 1 the band at the update cap still holds after the upgrade.
+
+- `unbanded_fails` shows that the bands before the upgrade are needed.
+
+  Put 40 ETH at the exited position 3, outside the upward band of Heze.
+
+  Then the band after the upgrade fails.
 -/
 
 namespace EthLib.Consensus.UpgradeBandControl
@@ -279,8 +287,9 @@ theorem post_band : ∀ i, UpdateHysteresisAt post i := by
 
 #print axioms post_band
 
-/-- With 132 ETH at the entrant, outside the Heze band, the band after the upgrade still holds
-there, since its cap is frozen. -/
+/-- Put 132 ETH at the entrant, outside the Heze band.
+
+Then the band after the upgrade still holds there, since its cap is frozen. -/
 theorem frozen_slack :
     UpdateHysteresisAt (postWith upgraded (preWith 1 132000000000).balances.data records rfl)
       1 := by
@@ -291,8 +300,11 @@ theorem frozen_slack :
 
 #print axioms frozen_slack
 
-/-- With 40 ETH at the exited BLS validator, outside the Heze band, the band after the upgrade
-fails there: its cap is the largest, 32 ETH, so the Heze band is needed. -/
+/-- Put 40 ETH at the exited BLS validator, outside the Heze band.
+
+Then the band after the upgrade fails there.
+
+Its cap is the largest, 32 ETH, so the Heze band is needed. -/
 theorem unbanded_fails :
     ¬ UpdateHysteresisAt (postWith upgraded (preWith 3 40000000000).balances.data records rfl)
       3 := by

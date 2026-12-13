@@ -133,8 +133,11 @@ It cannot register again under PQ: from 1747ff569 the PQ state holds no registra
 
 And no PQ step writes the key fields of an existing validator.
 
-Its stake is excluded from accountable safety for every conflict whose last shared finalized
-checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
+Its stake is excluded from accountable safety for a class of conflicts.
+
+They are the conflicts whose last shared finalized checkpoint is before `PQ_FORK_EPOCH`.
+
+Nothing else ends that exclusion.
 
 From pq-orbit 895561cf3 the upgrade drops each registration written after the finalized slot.
 

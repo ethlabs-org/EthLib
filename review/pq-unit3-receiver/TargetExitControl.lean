@@ -4,26 +4,40 @@ import EthLib.Consensus.Transition.Requests
 /-!
 # A consolidation target that books its exit at 32 ETH is active at 2048 ETH before it leaves
 
-Arbitrary-state control for the open law R of the receiver row. R says that the effective balance
-of a validator that has booked its exit stays at most the charge it booked.
+Arbitrary-state control for the open law R of the receiver row.
 
-One constructed Heze state `h0` at slot 80, epoch 10, on the minimal preset. It is not a run from
-genesis.
+R says that a validator that has booked its exit keeps a bound on its effective balance.
 
-- Validator 0, the target V: compounding, active, not exiting, 32 ETH balance and effective
-  balance.
-- Validator 1, the source S: 2016 ETH balance and effective balance, exit epoch 5 and
-  withdrawable epoch 9.
+Its effective balance stays at most the charge it booked.
+
+One constructed Heze state `h0` at slot 80, epoch 10, on the minimal preset.
+
+It is not a run from genesis.
+
+- Validator 0, the target V: compounding, active, not exiting, 32 ETH balance and effective balance.
+
+- Validator 1, the source S: 2016 ETH balance and effective balance.
+
+  S has exit epoch 5 and withdrawable epoch 9.
 - One pending consolidation moves S to V. The earliest exit epoch is 20.
 
 The rules that the control runs are those of Electra, which Heze keeps:
-- `initiateValidatorExit` books the exit of V at its effective balance, 32 ETH, and gives exit
-  epoch 21 (`target_books_32`).
-- `processPendingConsolidations` reads only the source. It moves the consolidation when S's
-  withdrawable epoch is at most the next epoch. Here S's withdrawable epoch ≤ the settling epoch
-  < V's exit epoch, as 9 ≤ 11 < 21 (`source_settles_before_exit`).
-- `processEffectiveBalanceUpdates` then raises V to 2048 ETH, and V is active at epoch 11
-  (`target_active_at_2048`).
+
+- `initiateValidatorExit` books the exit of V at its effective balance, 32 ETH.
+
+  It gives exit epoch 21 (`target_books_32`).
+
+- `processPendingConsolidations` reads only the source.
+
+  It moves the consolidation when S's withdrawable epoch is at most the next epoch.
+
+  Here S's withdrawable epoch ≤ the settling epoch < V's exit epoch.
+
+  That is 9 ≤ 11 < 21 (`source_settles_before_exit`).
+
+- `processEffectiveBalanceUpdates` then raises V to 2048 ETH.
+
+  V is active at epoch 11 (`target_active_at_2048`).
 
 So V is active at 2048 ETH effective balance while its booked charge is 32 ETH.
 -/
@@ -117,8 +131,9 @@ def h0 : BeaconState Preset.minimal .hegota where
   validatorPreregistrations := fun h => absurd h (by decide)
   attesterRecords := fun h => absurd h (by decide)
 
-/-- The state after V books its exit, or `h0` if the booking fails; `booked_ok` shows it does
-not fail. -/
+/-- The state after V books its exit, or `h0` if the booking fails.
+
+`booked_ok` shows it does not fail. -/
 def booked : BeaconState Preset.minimal .hegota :=
   match initiateValidatorExit Config.minimal h0 0 with
   | .ok state => state
@@ -155,16 +170,22 @@ theorem source_settles_before_exit :
 
 #print axioms source_settles_before_exit
 
-/-- What the control reads of V after the epoch steps: its balance, effective balance, exit epoch,
-and whether it is active at the settling epoch 11. -/
+/-- What the control reads of V after the epoch steps.
+
+It reads its balance, effective balance and exit epoch.
+
+It also reads whether V is active at the settling epoch 11. -/
 def readTarget (state : BeaconState Preset.minimal .hegota) :
     Option (Gwei × Gwei × Epoch × Bool) := do
   let validator ← state.validators.data[0]?
   return (← state.balances.data[0]?, validator.effectiveBalance, validator.exitEpoch,
     isActiveValidator validator 11)
 
-/-- After the booking, the consolidation moves 2016 ETH to V, and the update raises V to 2048 ETH
-effective balance. V still has exit epoch 21, and it is active at the settling epoch 11. -/
+/-- After the booking, the consolidation moves 2016 ETH to V.
+
+The update raises V to 2048 ETH effective balance.
+
+V still has exit epoch 21, and it is active at the settling epoch 11. -/
 theorem target_active_at_2048 :
     (processPendingConsolidations booked (by decide) >>= processEffectiveBalanceUpdates).map
         readTarget = .ok (some (2048000000000, 2048000000000, 21, true)) := by
