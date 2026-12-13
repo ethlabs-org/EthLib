@@ -766,8 +766,9 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
       (setsKept_epochStage (stage := .slashings) nofun lA).trans
         (setsKept_epochStage (stage := .eth1Reset) nofun eA)
 
-/-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ: the
-read after the upgrades, less the read after the slot's own transition (r829 (ii)).
+/-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ.
+
+It is the read after the upgrades, less the read after the slot's own transition (r829 (ii)).
 
 The PQ upgrade merges consolidation registrations, so a target can rise by a source's balance.
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/

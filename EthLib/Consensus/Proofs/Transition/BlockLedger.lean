@@ -52,8 +52,8 @@ namespace BlockLedger
 - A balance rises by at most its participant sync amount and its other credits.
 - Off the paid and converted validators, a balance falls by at most the sum of two amounts.
 - A converted validator falls only to the activation balance, and then rises by its credits.
-- Off the converted validators, whether the credentials compound stays, and so does the largest
-  effective balance.
+- Off the converted validators, whether the credentials compound stays.
+  So does the largest effective balance.
 - A converted validator did not compound before, and compounds after.
 
 The two amounts of a fall are the participant sync amount and the slashing penalty. -/
@@ -73,8 +73,9 @@ structure Ledger {fork : Fork} (s t : BeaconState preset fork)
   -- A converted validator falls only to the activation balance.
   lowered : ∀ v ∈ conv, v ∉ paid → min (actualBalanceAt ⟨fork, s⟩ v.toNat)
       preset.MIN_ACTIVATION_BALANCE.toNat ≤ actualBalanceAt ⟨fork, t⟩ v.toNat + sync v + slash v
-  -- Off the converted validators, whether the credentials compound stays, and so does the largest
-  -- effective balance.
+  -- Off the converted validators, whether the credentials compound stays.
+  --
+  -- Off them the largest effective balance stays too.
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv → s.validators.data[v.toNat]? = some validator →
     ∃ later, t.validators.data[v.toNat]? = some later ∧
       hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
@@ -143,8 +144,9 @@ theorem Ledger.trans {fork : Fork} {s u t : BeaconState preset fork}
         exact ⟨later, laterFound, same.trans compounds⟩
     · exact two.switched v second
 
-/-- A step that keeps every balance, and whether each existing validator compounds and its largest
-effective balance. -/
+/-- A step that keeps every balance.
+
+It also keeps whether each existing validator compounds, and its largest effective balance. -/
 private theorem Ledger.of_kept {fork : Fork} {s t : BeaconState preset fork}
     (balances : t.balances.data = s.balances.data)
     (kept : ∀ (v : ValidatorIndex) validator, s.validators.data[v.toNat]? = some validator →
@@ -252,8 +254,9 @@ theorem activeBalanceTotal_eq {fork : Fork} {a s : BeaconState preset fork}
   · exact kept j inside
   · rfl
 
-/-- Before PQ, two states agree on the total when they agree on the active indices and the
-effective balances. -/
+/-- Take two states that agree on the active indices and the effective balances.
+
+Before PQ they agree on the total. -/
 theorem activeBalanceTotal_eq_of_lt {fork : Fork} {a s : BeaconState preset fork}
     (before : fork < .pq) (epoch : getCurrentEpoch s = getCurrentEpoch a)
     (indices : getActiveValidatorIndices s (getCurrentEpoch a) =
@@ -652,13 +655,15 @@ theorem lives_processExecutionRequests {body : BeaconBlockBody preset fork}
   obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := computed
   exact lives_requests depositsOk withdrawalsOk consolidationsOk
 
-/-- From Gloas, an old validator read at both ends of the parent payload is later, and the
-registry keeps its lifecycle.
+/-- From Gloas, an old validator read at both ends of the parent payload is later.
+
+From Gloas the registry also keeps its lifecycle.
 
 A new validator is not activated.
 
-From PQ the exit requests of the payload start ordinary exits, which set an exit only from
-`FAR_FUTURE_EPOCH`. -/
+From PQ the exit requests of the payload start ordinary exits.
+
+Those exits set an exit only from `FAR_FUTURE_EPOCH`. -/
 theorem livesLifecycle_processParentExecutionPayload
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :

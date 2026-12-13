@@ -16,8 +16,9 @@ A run's departures are each matched to a call of the queues, or to an exit outsi
 
 The upgrade to PQ writes that exit: the PQ fork epoch, at most the epoch of the run's output.
 
-The consolidation queue is traced from the start of the run to its end, through the PQ upgrade,
-which carries it.
+The consolidation queue is traced from the start of the run to its end, through the PQ upgrade.
+
+The PQ upgrade carries it.
 
 A run that crosses the PQ upgrade has two exit traces.
 
@@ -88,8 +89,9 @@ private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
 
 /-- The upgrade to PQ, due at the PQ fork epoch, keeps each exit or lowers it to that epoch.
 
-The consolidation merge keeps an exit or sets the current epoch, and `upgradePqValidator` keeps it
-or lowers it to the current epoch. -/
+The consolidation merge keeps an exit or sets the current epoch.
+
+`upgradePqValidator` keeps it or lowers it to the current epoch. -/
 private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) :
@@ -125,11 +127,16 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
       exact merge
     · exact .inr atEpoch
 
-/-- The upgrades of a slot from `s` reach `t`: they carry the consolidation queue, and keep or
-lower each exit to the epoch of `s`.
+/-- The upgrades of a slot from `s` reach `t`.
 
-Either they do not reach PQ from before it, and carry the exit queue, or their chain reaches a Heze
-state `pre` with the exit queue of `s`, and `t` is its upgrade to PQ. -/
+They carry the consolidation queue, and keep or lower each exit to the epoch of `s`.
+
+The upgrades fall into one of two cases.
+
+Either they do not reach PQ from before it, and carry the exit queue.
+
+Or their chain reaches a Heze state `pre` with the exit queue of `s`, and `t` is its upgrade to PQ.
+-/
 private def UpgradesForm (config : Config) (checks : SignatureChecks)
     (s t : ForkedBeaconState preset) (electra : .pectra ≤ s.fork) : Prop :=
   ∃ targetElectra : .pectra ≤ t.fork,
@@ -267,8 +274,13 @@ private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
   exact seatStep_of_covers step electra targetElectra cap exitCap
     (PqCoverage.of_coverage covered _) exitTrace consolidationTrace exitBelow consolidationBelow
 
-/-- A slot from before PQ: its exits have their calls, which trace the exit queue to the advanced
-state, and it keeps the consolidation queue. Its upgrades have their form. -/
+/-- A slot from before PQ.
+
+Its exits have their calls, which trace the exit queue to the advanced state.
+
+It keeps the consolidation queue.
+
+Its upgrades have their form. -/
 private theorem slot_lt_form {x y : ForkedBeaconState preset}
     {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
@@ -350,8 +362,11 @@ private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
       exact .nil _ _
   · exact absurd ⟨early, Nat.le_refl _⟩ across
 
-/-- A step that crosses to PQ: its exits have their calls, which trace the exit queue to the Heze
-state that it upgrades, and its upgrade to PQ carries the consolidation queue. -/
+/-- A step that crosses to PQ.
+
+Its exits have their calls, which trace the exit queue to the Heze state that it upgrades.
+
+Its upgrade to PQ carries the consolidation queue. -/
 private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork) : Prop :=
   ∃ exits : List (IndexedDepartureCall preset config),

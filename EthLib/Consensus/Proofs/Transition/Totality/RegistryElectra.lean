@@ -733,8 +733,9 @@ The churn left over stays at most the larger of its old value and one churn boun
 
 The step keeps the slot, the balances and every effective balance.
 
-The theorem holds before PQ, where no attesting set is read; from PQ see
-`foldlM_updateRegistryEntryElectra_total`. -/
+The theorem holds before PQ, where no attesting set is read.
+
+From PQ see `foldlM_updateRegistryEntryElectra_total`. -/
 theorem processRegistryUpdates_total_of_electra {config : Config}
     (state : BeaconState preset fork) (electra : .pectra ≤ fork) (beforePq : fork < .pq)
     -- The churn quotient of exits is not 0.
@@ -818,8 +819,11 @@ theorem processRegistryUpdates_total_of_electra {config : Config}
 
 /-- From Electra, a successful pass of the registry updates keeps the bounds on the exits.
 
-The queue end and each exit epoch, plus the cost still owed, stay within the ceiling plus the old
-cost. The churn left over stays within its bound. -/
+Add the cost still owed to the queue end and to each exit epoch.
+
+Each sum stays within the ceiling plus the old cost.
+
+The churn left over stays within its bound. -/
 theorem foldlM_updateRegistryEntryElectra_exits {config : Config}
     {state after : BeaconState preset fork} (electra : .pectra ≤ fork) {activationEpoch : Epoch}
     -- The churn quotient of exits is not 0.
@@ -922,8 +926,11 @@ theorem initiateValidatorExit_total_of_electra {config : Config}
 
 The bounds are those of `processRegistryUpdates_total_of_electra`, at every fork from Electra.
 
-From PQ the registry updates are this pass, and the exit churn reads the attesting set of the
-current epoch, which must be held with members in the registry. -/
+From PQ the registry updates are this pass.
+
+From PQ the exit churn reads the attesting set of the current epoch.
+
+That set must be held with members in the registry. -/
 theorem foldlM_updateRegistryEntryElectra_total {config : Config}
     (state : BeaconState preset fork) (electra : .pectra ≤ fork) (activationEpoch : Epoch)
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS

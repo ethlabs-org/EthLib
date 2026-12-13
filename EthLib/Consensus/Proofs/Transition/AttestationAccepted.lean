@@ -1160,8 +1160,9 @@ theorem processAttestation_exists_ok_of_lt {budget scoreBound : Nat}
 
 /-! ## From PQ: the reward ceiling of an orbit attester -/
 
-/-- From PQ, an attestation with an attester has read the attesting set of its slot's epoch: the
-attesting indices are cut from the shuffle of that epoch's attesting set. -/
+/-- From PQ, an attestation with an attester has read the attesting set of its slot's epoch.
+
+From PQ the attesting indices are cut from the shuffle of that epoch's attesting set. -/
 theorem getAttestingSet_of_getAttestingIndices (pq : .pq ≤ fork)
     {attestation : Attestation preset fork} {attesters : List ValidatorIndex}
     (attestersOk : getAttestingIndices state attestation = .ok attesters)
@@ -1180,10 +1181,15 @@ theorem getAttestingSet_of_getAttestingIndices (pq : .pq ≤ fork)
     · cases checked
     · exact ⟨_, ‹_›⟩
 
-/-- From PQ, the flag reward of an attester at a held target set is at most `max B (B * C / K)`,
-for a base reward at most `B`, `C` the orbit's candidate count and `K` its size (Nat division, so
-`K = 0` gives `0`). The product `B * C` must fit only when the attester is in the orbit, where
-`get_attester_base_reward` multiplies before it divides. -/
+/-- From PQ, the flag reward of an attester at a held target set is at most `max B (B * C / K)`.
+
+Here `B` bounds the base reward, `C` is the orbit's candidate count and `K` its size.
+
+The division is Nat division, so `K = 0` gives `0`.
+
+The product `B * C` must fit only when the attester is in the orbit.
+
+There `get_attester_base_reward` multiplies before it divides. -/
 theorem attesterRewardAt_le (pq : .pq ≤ fork) {total : Gwei} {index : ValidatorIndex}
     {target : Epoch} {attestingSet : AttestingSet preset} {base : Gwei} {B : Nat}
     (held : getAttestingSet state pq target = .ok attestingSet)
@@ -1244,8 +1250,11 @@ theorem processAttestation_exists_ok_of_pq_inside {budget scoreBound : Nat}
       ∀ attester ∈ attesters, attester.toNat < state.validators.data.size)
     -- The reserve plus the floored active balance must fit the reward denominator.
     (pqRoom : BaseRewardRoom state)
-    -- With the target's set `(C, K)` and `B = baseRewardCeiling`: if an attester is in the orbit,
-    -- `B * C` fits, as `get_attester_base_reward` multiplies before it divides.
+    -- Take the target's set `(C, K)` and `B = baseRewardCeiling`.
+    --
+    -- If an attester is in the orbit, `B * C` fits.
+    --
+    -- That is needed as `get_attester_base_reward` multiplies before it divides.
     (fits : ∀ attestingSet attesters,
       getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
       getAttestingIndices state attestation = .ok attesters →
@@ -1368,8 +1377,11 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
     (inRange : AttestingSetsInRange state)
     -- The reserve plus the floored active balance must fit the reward denominator.
     (pqRoom : BaseRewardRoom state)
-    -- With the target's set `(C, K)` and `B = baseRewardCeiling`: if an attester is in the orbit,
-    -- `B * C` fits, as `get_attester_base_reward` multiplies before it divides.
+    -- Take the target's set `(C, K)` and `B = baseRewardCeiling`.
+    --
+    -- If an attester is in the orbit, `B * C` fits.
+    --
+    -- That is needed as `get_attester_base_reward` multiplies before it divides.
     (fits : ∀ attestingSet attesters,
       getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
       getAttestingIndices state attestation = .ok attesters →
