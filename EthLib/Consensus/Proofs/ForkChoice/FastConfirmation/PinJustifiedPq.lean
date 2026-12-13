@@ -1337,18 +1337,20 @@ theorem pinSlashWindow_values :
 
 It is `PinCoreSlashed` with support along the run and the window of a call's depth.
 
-The call is an honest store's pulled-up head with its finalized state; its depth sets the window.
+The call is call `n` of the caller `u`: its pulled-up head with its finalized state.
+
+Its depth sets the window.
 
 The slashed validator is in a core that a state on the run from the split to the state holds.
 
 The slashing is accountable: the slashed validator signed two conflicting messages. -/
-def PinDeepCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
+def PinDeepCoreSlashedAt (g : ForkedBeaconState preset) (last : ℕ) (u : ValidatorIndex) (n : ℕ) :
+    Prop :=
   ∃ (pq : .pq ≤ fork) (split state : BeaconState preset fork) (v : ValidatorIndex),
     Nonempty (Run config checks g ⟨fork, split⟩) ∧
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, state⟩) ∧
-    -- An honest call, by the limit: its pulled-up head state and the finalized state it reads.
-    (∃ u ∈ J, ∃ (n : ℕ) (node : ForkChoiceNode) (pulled anc fin : BeaconState preset fork)
-      (target : Checkpoint),
+    -- The call, by the limit: its pulled-up head state and the finalized state it reads.
+    (∃ (node : ForkChoiceNode) (pulled anc fin : BeaconState preset fork) (target : Checkpoint),
       (e.world n).time ≤ last ∧
       ((e.world n).state u).getHead config = .ok node ∧
       ((e.world n).state u).getPulledUpHeadState config node.root = .ok pulled ∧
@@ -1372,13 +1374,30 @@ def PinDeepCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     PinRunHeld config checks pq split state v ∧
     (slashedFlagAt state v.toNat).getD false = true
 
-/-- From PQ, the voters of a call pin the justified checkpoints of the call's epoch.
+/-- `PinDeepCoreSlashedAt` at a call of `u`'s list of calls, up to the one at `index`.
+
+A walk of calls up to that call reads the pins of only these calls (pq-orbit-swarm task 340). -/
+def PinDeepCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) (u : ValidatorIndex)
+    (events : List ℕ) (index : ℕ) : Prop :=
+  ∃ j ≤ index, ∃ n, events[j]? = some n ∧ PinDeepCoreSlashedAt (e := e) g last u n
+
+/-- With no call in the caller's list, no deep slashing alternative holds.
+
+Before pq-orbit-swarm task 340 any honest call at the split could witness it. -/
+theorem PinDeepCoreSlashed.not_nil {g : ForkedBeaconState preset} {last : ℕ} {u : ValidatorIndex}
+    {index : ℕ} : ¬ PinDeepCoreSlashed (e := e) g last u [] index := by
+  rintro ⟨j, -, n, listed, -⟩
+  simp at listed
+
+/-- From PQ, the voters of call `n` of an honest caller `u` pin the call's justified checkpoints.
 
 Otherwise core stake was slashed near a state that an honest store reads.
 
 Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
 
-Otherwise core stake on a run past depth 4 was slashed near such a state, `PinDeepCoreSlashed`.
+Otherwise core stake on a run past depth 4 was slashed near such a state, `PinDeepCoreSlashedAt`.
+
+The window of that slashing is the depth of this call.
 
 Within depth 4 it assumes the core laws `PinCoreLedgerLaw` and `PinExitEnvelopeLaw`.
 
@@ -1390,7 +1409,7 @@ There it also assumes the open balance drift `PinDeepBalanceDriftWithin`.
 
 Past `pinDeepLimit` the reserve holds three times the call's core, so no voter set meets the count.
 -/
-theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store preset fork}
+theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store preset fork}
     {g : ForkedBeaconState preset} {horizon anchorEpoch : Epoch} {margin first last : ℕ}
     (bls : checks = .bls) (pq : .pq ≤ fork) (window : RingWindow preset)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -1425,9 +1444,10 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
     -- Past depth 4: the run-supported core laws, and the open deep balance drift.
     (deepLedger : PinRunLedgerLaw (fork := fork) config checks g)
     (deepExits : PinRunExitLaw (fork := fork) config checks g)
-    (deepBalance : PinDeepBalanceDriftWithin (e := e) g last) :
-    (JustifiedPinned (e := e) anchorEpoch margin first last ∨ PinCoreSlashed (e := e) g last ∨
-        PinDeepCoreSlashed (e := e) g last) ∨
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g last)
+    {u : ValidatorIndex} (caller : u ∈ J) (n : ℕ) :
+    (JustifiedPinnedAt (e := e) anchorEpoch margin first last u n ∨
+        PinCoreSlashed (e := e) g last ∨ PinDeepCoreSlashedAt (e := e) g last u n) ∨
       LegacyKeyCollision pre.legacyKeys := by
   subst bls
   by_cases collision : LegacyKeyCollision pre.legacyKeys
@@ -1435,7 +1455,7 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
   refine .inl ?_
   by_cases slashedCore : PinCoreSlashed (e := e) g last
   · exact .inr (.inl slashedCore)
-  by_cases deepSlashed : PinDeepCoreSlashed (e := e) g last
+  by_cases deepSlashed : PinDeepCoreSlashedAt (e := e) g last u n
   · exact .inr (.inr deepSlashed)
   refine .inl ?_
   obtain ⟨sound, -, -⟩ := DirectSafety.run_justified_separated pre genesis
@@ -1444,7 +1464,7 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
     have := UInt64.lt_iff_toNat_lt.mp long
     simp only [UInt64.toNat_one] at this
     omega
-  intro u caller n head pulled total epoch voters callTime headRead pulledOk totalOk epochOk
+  intro head pulled total epoch voters callTime headRead pulledOk totalOk epochOk
     target anc fin targetOk ancOk finHeld finAnchor votersOk quorum w receiver k slot _ high
     _ slotOk justifiedEpoch afterAnchorEpoch
   -- From PQ the pin counts the call's core and its total.
@@ -1566,7 +1586,7 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
         intro v member
         by_contra flagged
         exact deepSlashed ⟨pq, split, pulled, v, ⟨toFin.append fromFin⟩, ⟨toPulled⟩,
-          ⟨u, caller, n, node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
+          ⟨node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
             ancOk, finHeld, finAnchor, ⟨fromFin⟩, ⟨toPulled⟩, deep, guarded, recentP⟩,
           ⟨u, caller, n, callTime, .inl ⟨node.root, pulledOk⟩⟩, member, by simpa using flagged⟩
       have cleanB : ∀ v, PinRunHeld config .bls pq split state v →
@@ -1574,7 +1594,7 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
         intro v member
         by_contra flagged
         exact deepSlashed ⟨pq, split, state, v, ⟨toFin.append fromFin⟩, ⟨toCounted⟩,
-          ⟨u, caller, n, node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
+          ⟨node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
             ancOk, finHeld, finAnchor, ⟨fromFin⟩, ⟨toPulled⟩, deep, guarded, recentC⟩,
           ⟨w, receiver, k, high, .inr ⟨root, base, held, reach⟩⟩, member, by simpa using flagged⟩
       have drift := deepBalance pq u caller n node pulled anc fin target callTime nodeOk pulledOk
@@ -1614,6 +1634,75 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
   obtain ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩ := signed
   exact ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩
 
+
+/-- From PQ, the voters of each call of an honest caller's walk pin its justified checkpoints.
+
+The walk is `u`'s list of calls up to the one at `index`.
+
+Otherwise core stake was slashed near a state that an honest store reads.
+
+Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
+
+Otherwise core stake on a run past depth 4 was slashed, within the window of a call of the walk.
+
+The assumptions are those of `justifiedPinnedAt_of_pq_setting`. -/
+theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store preset fork}
+    {g : ForkedBeaconState preset} {horizon anchorEpoch : Epoch} {margin first last : ℕ}
+    (bls : checks = .bls) (pq : .pq ≤ fork) (window : RingWindow preset)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
+    (anchorHeader : anchorState.latestBlockHeader.slot = anchorBlock.slot ∧
+      anchorState.latestBlockHeader.proposerIndex = anchorBlock.proposerIndex ∧
+      anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
+      Serialization.Ssz.SszType.hashTreeRoot anchorBlock.body =
+        .ok anchorState.latestBlockHeader.bodyRoot)
+    (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
+    (parameters : DirectSafety.Parameters preset) (delay : preset.InclusionDelayPositive)
+    (long : 1 < preset.SLOTS_PER_EPOCH)
+    (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
+    (bounded : HonestStoreEpochsBounded (e := e) horizon last)
+    (enough : HeldRunStakeFloor (e := e) pre horizon last)
+    (terminal : HeldTerminalStakeFloor (e := e) horizon last)
+    (unslashed : HonestCountedStatesUnslashed (e := e) last)
+    -- The receiver's justified chain agrees with the caller's finalized checkpoint at its epoch.
+    (finality : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last → (e.world j).time ≤ last →
+      ((e.world i).state a).finalizedCheckpoint.epoch ≤
+        ((e.world j).state b).justifiedCheckpoint.epoch →
+      ((e.world j).state b).getCheckpointBlock ((e.world j).state b).justifiedCheckpoint.root
+        ((e.world i).state a).finalizedCheckpoint.epoch =
+          .ok ((e.world i).state a).finalizedCheckpoint.root)
+    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    -- The core laws of the two branches, and their balance drift.
+    (ledger : PinCoreLedgerLaw (fork := fork) config checks g)
+    (exits : PinExitEnvelopeLaw (fork := fork) config checks g)
+    (balance : PinBalanceDriftWithin (e := e) g last)
+    -- Past depth 4: the run-supported core laws, and the open deep balance drift.
+    (deepLedger : PinRunLedgerLaw (fork := fork) config checks g)
+    (deepExits : PinRunExitLaw (fork := fork) config checks g)
+    (deepBalance : PinDeepBalanceDriftWithin (e := e) g last)
+    {u : ValidatorIndex} (caller : u ∈ J) (events : List ℕ) (index : ℕ) :
+    (WalkPinned (e := e) anchorEpoch margin first last u events index ∨
+        PinCoreSlashed (e := e) g last ∨ PinDeepCoreSlashed (e := e) g last u events index) ∨
+      LegacyKeyCollision pre.legacyKeys := by
+  by_cases collision : LegacyKeyCollision pre.legacyKeys
+  · exact .inr collision
+  refine .inl ?_
+  by_cases slashedCore : PinCoreSlashed (e := e) g last
+  · exact .inr (.inl slashedCore)
+  by_cases deepSlashed : PinDeepCoreSlashed (e := e) g last u events index
+  · exact .inr (.inr deepSlashed)
+  refine .inl fun j within n listed => ?_
+  -- Each call of the walk is pinned, since neither slashing alternative holds for it.
+  rcases justifiedPinnedAt_of_pq_setting bls pq window anchored start anchorSlot anchorEpochOk
+      anchorHeader anchorZero parameters delay long genesis pre roots absent bounded enough terminal
+      unslashed finality forkWindow ledger exits balance deepLedger deepExits deepBalance caller n
+    with (pinned | core | deep) | legacy
+  · exact pinned
+  · exact absurd core slashedCore
+  · exact absurd ⟨j, within, n, listed, deep⟩ deepSlashed
+  · exact absurd legacy collision
 end Execution
 
 /-! ## The core charge on mainnet

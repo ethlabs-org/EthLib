@@ -7,6 +7,70 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The deep slashing witness is a call of the caller's own walk (pq-orbit-swarm task 340)
+
+**Status: OPEN for review: same-family reader and cross-family review pending.**
+Each PQ headline's deep slashing alternative, `PinDeepCoreSlashed`, now names a call of the caller `u`'s own list of calls, up to the headline's call.
+Before, any honest call at the same split within the depth guard could witness it.
+The window per call depth is unchanged (`pinSlashWindow`, at most 39 epochs past the split at depth 40). It reaches 39 epochs only through a deeper call of `u`'s walk.
+
+### The walk reads only its own calls' pins
+
+The pin of one call is now its own definition, `JustifiedPinnedAt … u n` (`CheckpointConsistency.lean`, new).
+`JustifiedPinned` is that pin for every honest call by the limit, with the same meaning as before.
+`WalkPinned … u events index` (new) is the pin of each call of `u`'s list up to `index`.
+`JustifiedPinned.walk` (new) gives it from `JustifiedPinned`.
+
+Each reader applies the pin only at its own caller and call.
+That is checked at `Execution.target_eq_or_unseen_signer`, its two callers and `RootViability.lean`'s receiver step.
+The walk proves the call invariant by strong induction on the call's index (`Execution.callInvariant_of_run`).
+So each reader now takes the pin of its own call, and the walk takes the pins of `u`'s calls up to the last one.
+No premise is new; each changed premise is weaker than before.
+
+```text
+readers (premise): (pinned : JustifiedPinned … 0 time)
+                 → (pinned : JustifiedPinnedAt … 0 time u n)        -- u, n the reader's own caller and call
+  Execution.justified_comparable_of_checked, Execution.justified_eq_currentTarget_of_noConflictingCheckpoint,
+  Execution.rootInFilteredTree_of_checked, Execution.rootInFilteredTree_of_checked_or_evidence,
+  Execution.rootViableAt_of_checked, Execution.rootViableAt_of_checked_or_evidence,
+  Execution.honestHeadsCover_of_checked_call, Execution.rootViable_of_checked_call
+walkMembers_cover:  ctx.pinned → (pinned : JustifiedPinnedAt … 0 0 limit u n), after nBound; StepCtx loses its field `pinned`
+Execution.callInvariant_of_run (premise):
+  old: (pinned : ¬ (.pectra ≤ fork ∧ fork < .glamsterdam) → JustifiedPinned … 0 0 limit)
+  new: (pinned : ¬ (.pectra ≤ fork ∧ fork < .glamsterdam) → WalkPinned … 0 0 limit u events i)
+       -- {events} {i} are bound before it; `pinOrGuard` is unchanged
+```
+
+`justified_eq_currentTarget_of_noConflictingCheckpoint_of_setting`, `confirmedRoot_covers` and `confirmedRoot_covers_of_lt_pq` keep their statements: they read the global pin at their caller's calls.
+
+### The deep slashing alternative names the call
+
+```text
+PinDeepCoreSlashedAt g last u n                                     -- new: PR 95's body, with the call fixed to u's call n
+old: PinDeepCoreSlashed g last := ∃ pq split state v, runs ∧
+       (∃ u ∈ J, ∃ n node pulled anc fin target, (the call's reads, runs, depth and window)) ∧ …
+new: PinDeepCoreSlashed g last u events index :=
+       ∃ j ≤ index, ∃ n, events[j]? = some n ∧ PinDeepCoreSlashedAt g last u n
+justifiedPinned_of_pq_setting                                       -- replaced by the two below
+  justifiedPinnedAt_of_pq_setting … (caller : u ∈ J) (n : ℕ) :
+    (JustifiedPinnedAt … u n ∨ PinCoreSlashed g last ∨ PinDeepCoreSlashedAt g last u n) ∨ LegacyKeyCollision …
+  walkPinned_of_pq_setting … (caller : u ∈ J) (events : List ℕ) (index : ℕ) :
+    (WalkPinned … u events index ∨ PinCoreSlashed g last ∨ PinDeepCoreSlashed g last u events index) ∨ LegacyKeyCollision …
+six PQ headlines (conclusion):
+  old: … ∨ PinCoreSlashed g limit ∨ PinDeepCoreSlashed g limit ∨ LegacyKeyCollision …
+  new: … ∨ PinCoreSlashed g limit ∨ PinDeepCoreSlashed g limit u events i ∨ LegacyKeyCollision …
+```
+
+- **The six headlines:** `confirmedWalk_end_on_honest_heads_pq`, `…_pq_of_windowsRead`, `…_pq_mainnet`, `…_pq_mainnet_of_windowsRead`, `…_pq_minimal` and `…_pq_minimal_of_windowsRead` (`FastConfirmationSafety.lean`).
+  `u`, `events` and `i` are the headline's caller, its list of calls and the index of its call `n` (`CallAt … i n`).
+- **The window per headline.** A witness is a call `events[j]` with `j ≤ i`, at depth `4 < d ≤ 40`.
+  Its window is `pinSlashWindow preset d`, so the slashed state is at most `d − 1` epochs past the split on mainnet and minimal.
+  A headline reaches 39 epochs only through a call of its own walk at depth 40.
+  A call of another honest validator, or a later call of `u`, no longer widens it.
+  A shallow headline still reaches a deeper earlier call's window: the root at call `n` rests on every earlier call of the walk, and an earlier call at depth 30 can supply the only failing pin.
+- **Fail-without:** `PinDeepCoreSlashed.not_nil` proves that the alternative is false for an empty list of calls. The PR 95 form did not depend on `u`'s calls, and held for any honest call at the split.
+- `PinCoreSlashed`, the alternative within depth 4, is unchanged: its witness is a state that an honest store reads, not a call.
+
 ## A run across the upgrade to PQ carries the candidate floor of the later epochs (pq-orbit-swarm task 335)
 
 **Status: OPEN for review: same-family reader and cross-family review pending.**
@@ -1765,10 +1829,9 @@ pinSlashWindow preset d := max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d   -- new
 - **The window per depth, for `4 < d ≤ 40`.** Only a call deeper than 4 witnesses the disjunct, so a call at depth 4 or less never widens it, on any preset. A witness at depth `d` gives `epoch(state) + 1 ≤ epoch(split) + max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d`: on mainnet and minimal `epoch(split) + d`, which is the pre-PR window at `d = 5` and up to 39 epochs at `d = 40`. No call past the guard widens it.
   `pinSlashWindow_values` (`decide`) pins `pinSlashWindow preset 4 = 5`, rejects `pinDeepLimit preset` (40) there, and gives 40 at depth 40, on mainnet and on minimal.
 - **Only a deep call produces it.** The deep path bounds the pulled and counted states by `epoch(split) + pinDepth pulled fin` (`recentP`, `recentC`), since `fin` is at or before the split and the counted state is at most one epoch after the pulled one.
-- **Property change: a shallow headline's slashing alternative can now reach 39 epochs, through a deeper honest call at the same split.** The integrator accepted this exception for all six headlines (`confirmedWalk_end_on_honest_heads_pq`, `…_pq_of_windowsRead`, `…_pq_mainnet`, `…_pq_mainnet_of_windowsRead`, `…_pq_minimal` and `…_pq_minimal_of_windowsRead`, in `FastConfirmationSafety.lean`).
-  - *Why:* `JustifiedPinned` (`CheckpointConsistency.lean`) quantifies over every honest caller `u ∈ J` and every call `n` with `time ≤ last`. `justifiedPinned_of_pq_setting` derives it by a split on whether any such call's deep pin fails. A deeper earlier call can supply the only failing pin while the headline's call is shallow, so a window from the headline's own depth does not follow from the current `JustifiedPinned` argument; whether a narrower theorem holds is pq-orbit-swarm task 340.
-  - *The form kept:* an existential witness, an honest call at the same split within the guard (runs `fin → split → pulled`, `4 < pinDepth pulled fin ≤ pinDeepLimit preset`), with window `pinSlashWindow preset d`, at most 39 epochs at depth 40. A call at depth 4 or less never witnesses it, so it keeps its pre-PR window on every preset.
-  - A narrower form, restricting the witness to the calls that `u`'s walk reads, is pq-orbit-swarm task 340.
+- **Property change: a shallow headline's slashing alternative can now reach 39 epochs, through a deeper call at the same split.** Since [task 340](#the-deep-slashing-witness-is-a-call-of-the-callers-own-walk-pq-orbit-swarm-task-340) that call is one of the caller's own calls up to the headline's call. The integrator accepted this exception for all six headlines (`confirmedWalk_end_on_honest_heads_pq`, `…_pq_of_windowsRead`, `…_pq_mainnet`, `…_pq_mainnet_of_windowsRead`, `…_pq_minimal` and `…_pq_minimal_of_windowsRead`, in `FastConfirmationSafety.lean`).
+  - *Why:* the walk reads the pin of each of the caller's calls up to the headline's call, and each pin's derivation splits on whether that call's deep pin fails (`justifiedPinnedAt_of_pq_setting`, `walkPinned_of_pq_setting`). A deeper earlier call can supply the only failing pin while the headline's call is shallow, so a window from the headline's own depth does not follow. At PR 95 the pin covered every honest call; task 340 restricts it, and the witness, to the calls of the caller's walk.
+  - *The form kept:* an existential witness, a call at the same split within the guard (runs `fin → split → pulled`, `4 < pinDepth pulled fin ≤ pinDeepLimit preset`), with window `pinSlashWindow preset d`, at most 39 epochs at depth 40. A call at depth 4 or less never witnesses it, so it keeps its pre-PR window on every preset.
 - No headline reads `pinDeepLimit` for this window; the six headlines pass the disjunct through unchanged.
 
 **The confirmation theorems.** The six `confirmedWalk_end_on_honest_heads_pq*` theorems (`FastConfirmationSafety.lean`) take `carries : PinInheritedCarries config .bls g`; the two generic ones also take `order : ExitChurnOrder config`, which the mainnet and minimal ones supply (`ExitChurnOrder.mainnet`, `ExitChurnOrder.minimal`).
