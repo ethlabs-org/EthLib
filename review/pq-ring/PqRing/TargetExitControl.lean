@@ -39,6 +39,17 @@ The near exit reserve that `exitReserveBoundWithin` bounds then holds V at 2048 
 `target_in_exit_reserve` checks it.
 
 V's exit was charged 32 ETH, so a bound on that reserve needs a rise of at least 2016 ETH for V.
+
+From PQ the same consolidation reaches 8192 ETH, on a second constructed state `p0` at the PQ rules.
+
+There V's credentials store a cap of 8192 ETH, and its exit is already booked at epoch 21.
+
+The source S has 8160 ETH, withdrawable at epoch 9, so it moves before V's exit.
+
+- `pqTarget_cap_8192`: from PQ the stored credentials give V a cap of 8192 ETH.
+- `pq_source_settles_before_exit`: 9 ≤ 11 < 21, as at Heze.
+- `pq_target_active_at_8192`: the consolidation and the update raise V to 8192 ETH.
+  V is still active at epoch 11.
 -/
 
 namespace EthLib.Consensus.TargetExitControl
@@ -261,5 +272,142 @@ theorem target_in_exit_reserve :
     (fun _ _ => Nat.zero_le _) (Finset.mem_filter.mpr ⟨member, by rw [epoch]; exact near⟩)
 
 #print axioms target_in_exit_reserve
+
+/-! ## The same consolidation from PQ, into a target with a stored 8192 ETH cap -/
+
+/-- Compounding credentials that store a cap of 8192 increments, 8192 ETH on the minimal preset.
+
+Byte 0 is the prefix `0x02`, and bytes 1 and 2 hold the count, little-endian: `0x00`, `0x20`. -/
+def storedCap : Bytes32 :=
+  Vector.ofFn fun i : Fin 32 => if i.val = 1 then 0 else if i.val = 2 then 32 else 2
+
+/-- The target V from PQ: active, with 32 ETH, its exit already booked at epoch 21.
+
+Its credentials store the 8192 ETH cap. -/
+def pqTarget : Validator :=
+  ⟨⟨Vector.replicate 48 1⟩, storedCap, 32000000000, false, 0, 0, 21, 21 + 256,
+    Validator.zeroKey, Validator.zeroKey⟩
+
+/-- The source S from PQ: 8160 ETH under the same stored cap, exit epoch 5, withdrawable epoch 9. -/
+def pqSource : Validator :=
+  ⟨⟨Vector.replicate 48 2⟩, storedCap, 8160000000000, false, 0, 0, 5, 9,
+    Validator.zeroKey, Validator.zeroKey⟩
+
+/-- A bid with no value, at PQ. -/
+def pqBid : ExecutionPayloadBid Preset.minimal .pq where
+  parentBlockHash := Vector.replicate 32 9
+  parentBlockRoot := Vector.replicate 32 4
+  blockHash := Vector.replicate 32 1
+  prevRandao := Vector.replicate 32 5
+  feeRecipient := Vector.replicate 20 0
+  gasLimit := 0
+  builderIndex := BUILDER_INDEX_SELF_BUILD
+  slot := 79
+  value := 0
+  executionPayment := 0
+  blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+  executionRequestsRoot := Vector.replicate 32 0
+
+/-- The PQ state at slot 80, epoch 10, with V, S and the consolidation of S into V. -/
+def p0 : BeaconState Preset.minimal .pq where
+  genesisTime := 0
+  genesisValidatorsRoot := Vector.replicate 32 0
+  slot := 80
+  forkVersions := ⟨Vector.replicate 4 0, Vector.replicate 4 1, 0⟩
+  latestBlockHeader := ⟨70, 1, Vector.replicate 32 6, Vector.replicate 32 0,
+    Vector.replicate 32 8⟩
+  blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 4))
+  stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
+  historicalRoots := ⟨#[], Nat.zero_le _⟩
+  eth1Data := fun h => absurd h (by decide)
+  eth1DataVotes := fun h => absurd h (by decide)
+  eth1DepositIndex := fun h => absurd h (by decide)
+  validators := .ofData #[pqTarget, pqSource] (fun h => absurd h (by decide))
+  balances := ⟨#[32000000000, 8160000000000], fun h => absurd h (by decide)⟩
+  randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
+  slashings := .ofVector (Vector.replicate _ 0)
+  previousEpochAttestations := fun h => absurd h (by decide)
+  currentEpochAttestations := fun h => absurd h (by decide)
+  previousEpochParticipation := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  currentEpochParticipation := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  justificationBits := ⟨Vector.replicate _ false⟩
+  previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  finalizedCheckpoint := ⟨0, Vector.replicate 32 0⟩
+  inactivityScores := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
+  currentSyncCommittee := fun h => absurd h.2 (by decide)
+  nextSyncCommittee := fun h => absurd h.2 (by decide)
+  latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
+  latestBlockHash := fun _ => Vector.replicate 32 9
+  nextWithdrawalIndex := fun _ => 0
+  nextWithdrawalValidatorIndex := fun _ => 0
+  historicalSummaries := fun _ => ⟨#[], Nat.zero_le _⟩
+  depositRequestsStartIndex := fun h => absurd h.2 (by decide)
+  depositBalanceToConsume := fun _ => 0
+  exitBalanceToConsume := fun _ => 0
+  earliestExitEpoch := fun _ => 21
+  consolidationBalanceToConsume := fun _ => 0
+  earliestConsolidationEpoch := fun _ => 0
+  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingConsolidations := fun _ => ⟨#[⟨1, 0⟩], fun h => absurd h (by decide)⟩
+  proposerLookahead := fun _ => Vector.replicate _ 0
+  builders := fun _ => ⟨#[]⟩
+  nextWithdrawalBuilderIndex := fun _ => 0
+  executionPayloadAvailability := fun _ => ⟨Vector.replicate _ false⟩
+  builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
+  builderPendingWithdrawals := fun _ => ⟨#[]⟩
+  latestExecutionPayloadBid := fun _ => pqBid
+  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+  ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
+  validatorPqRegistrations := fun h => absurd h.2 (by decide)
+  builderPqRegistrations := fun h => absurd h.2 (by decide)
+  validatorPreregistrations := fun _ => ⟨#[]⟩
+  builderPreregistrations := fun _ => ⟨#[]⟩
+  attestingSets := fun _ => Vector.replicate _ default
+  coreEntryBalance := fun _ => 0
+
+/-- From PQ, V's stored credentials give it a cap of 8192 ETH. -/
+theorem pqTarget_cap_8192 :
+    withdrawalMaxEffectiveBalance Preset.minimal .pq pqTarget = 8192000000000 := by
+  decide +kernel
+
+#print axioms pqTarget_cap_8192
+
+/-- S's withdrawable epoch ≤ the settling epoch < V's exit epoch, as 9 ≤ 11 < 21. -/
+theorem pq_source_settles_before_exit :
+    p0.validators.data[1]?.map (·.withdrawableEpoch) = some 9 ∧
+      getCurrentEpoch p0 + 1 = 11 ∧
+      p0.validators.data[0]?.map (·.exitEpoch) = some 21 := by
+  decide +kernel
+
+#print axioms pq_source_settles_before_exit
+
+/-- What the control reads of V in a PQ state, as `readTarget` does at Heze. -/
+def readTargetPq (state : BeaconState Preset.minimal .pq) :
+    Option (Gwei × Gwei × Epoch × Bool) := do
+  let validator ← state.validators.data[0]?
+  return (← state.balances.data[0]?, validator.effectiveBalance, validator.exitEpoch,
+    isActiveValidator validator 11)
+
+/-- From PQ the consolidation moves 8160 ETH to V.
+
+The update then raises V to 8192 ETH effective balance, its stored cap.
+
+V still has exit epoch 21, and it is active at the settling epoch 11. -/
+theorem pq_target_active_at_8192 :
+    (processPendingConsolidations p0 (by decide) >>= processEffectiveBalanceUpdates).map
+        readTargetPq = .ok (some (8192000000000, 8192000000000, 21, true)) := by
+  -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
+  have h : (match (processPendingConsolidations p0 (by decide) >>=
+        processEffectiveBalanceUpdates).map readTargetPq with
+      | .ok x => decide (x = some (8192000000000, 8192000000000, 21, true))
+      | .error _ => false) = true := by
+    decide +kernel
+  revert h
+  cases (processPendingConsolidations p0 (by decide) >>= processEffectiveBalanceUpdates).map
+    readTargetPq <;> simp
+
+#print axioms pq_target_active_at_8192
 
 end EthLib.Consensus.TargetExitControl
