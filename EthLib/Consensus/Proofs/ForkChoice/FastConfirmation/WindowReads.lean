@@ -6,18 +6,27 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 /-!
 # Proofs: from PQ the fast confirmation rule reads its committee windows
 
-From PQ the rule reads the committees of a slot in its shuffling source: the state of the head's
-ancestor at the slot, processed to the start of the slot's epoch when it is behind that epoch
-(`SlotShufflingSource`).
+From PQ the rule reads the committees of a slot in its shuffling source:
 
-The read succeeds when that source holds the attesting set of the slot's epoch, its sets are well
-formed, and its registry fits (`getSlotCommittee_exists_of_source`).
+the state of the head's ancestor at the slot (`SlotShufflingSource`).
 
-In a reachable store each block state holds the ring window of its epoch and well formed sets
-(RingStore, AttestingSetsHold), and processing to an epoch start keeps both.
+That state is processed to the start of the slot's epoch when it is behind that epoch.
 
-So every window of a known head reads, once each behind source advances
-(`ShufflingSourcesAdvance`), the one premise left. Its route is the run-level epoch totality.
+The read succeeds when that source meets three conditions (`getSlotCommittee_exists_of_source`).
+
+It holds the attesting set of the slot's epoch, its sets are well formed, and its registry fits.
+
+In a reachable store each block state holds the ring window of its epoch and well formed sets.
+
+RingStore and AttestingSetsHold give these.
+
+Processing to an epoch start keeps both.
+
+So every window of a known head reads, once each behind source advances.
+
+That is `ShufflingSourcesAdvance`, the one premise left.
+
+Its route is the run-level epoch totality.
 -/
 
 @[expose] public section
@@ -51,8 +60,9 @@ theorem getSlotCommittee_eq_of_source {head : Root} {slot : Slot}
 
 /-- **From PQ a slot's committees read in a shuffling source that holds the slot epoch's set.**
 
-The source's sets must be well formed, its registry within the limit, and the seed of the epoch
-must fit. -/
+The source's sets must be well formed, and its registry within the limit.
+
+The seed of the epoch must fit. -/
 theorem getSlotCommittee_exists_of_source (pq : .pq ≤ fork)
     (fit : config.CommitteeWindowsFit preset) {head : Root} {slot : Slot}
     {shuffled : BeaconState preset fork}
@@ -82,12 +92,19 @@ theorem getSlotCommittee_exists_of_source (pq : .pq ≤ fork)
       by simp only [committeeOk, ok_bind, pure, Except.pure], trivial⟩
   · trivial
 
-/-- From PQ, for each slot of a window whose shuffling ancestor's state is behind the slot's epoch,
-processing that state to the epoch's start succeeds, and its registry stays within the limit.
+/-- Take each slot of a window whose shuffling ancestor's state is behind the slot's epoch.
 
-This is the one premise left for reading a window. Its route is the run-level epoch totality
-(`processEpoch_exists_ok_of_run`) through `processSlots_exists_ok`, which needs every held block
-state to be a bounded run state. -/
+From PQ, processing that state to the epoch's start succeeds.
+
+From PQ its registry also stays within the limit.
+
+This is the one premise left for reading a window.
+
+Its route is the run-level epoch totality (`processEpoch_exists_ok_of_run`).
+
+The route goes through `processSlots_exists_ok`.
+
+That needs every held block state to be a bounded run state. -/
 def ShufflingSourcesAdvance (store : Store preset fork) (config : Config) (head : Root)
     (first last : Slot) : Prop :=
   ∀ slot, first ≤ slot → slot ≤ last → ∀ (ancestor : ForkChoiceNode) source start,
@@ -99,8 +116,11 @@ def ShufflingSourcesAdvance (store : Store preset fork) (config : Config) (head 
 
 /-- **From PQ a reachable store reads the committees of a slot at or after the anchor's.**
 
-The head must be known, and a behind source must advance. The anchor block is at its state's slot,
-and the anchor state holds the ring window of its epoch and well formed sets. -/
+The head must be known, and a behind source must advance.
+
+The anchor block is at its state's slot.
+
+The anchor state holds the ring window of its epoch and well formed sets. -/
 theorem Reachable.getSlotCommittee_exists_of_pq (pq : .pq ≤ fork) (window : RingWindow preset)
     (fit : config.CommitteeWindowsFit preset)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
@@ -168,8 +188,9 @@ theorem Reachable.getSlotCommittee_exists_of_pq (pq : .pq ≤ fork) (window : Ri
       ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨behind, rfl⟩⟩
       (same ▸ ring.held_current) sets (registries _ _ sourceFound) seedRoom
 
-/-- **From PQ a reachable store reads every window of a known head that ends before a current
-slot**, from the anchor's slot on, once each behind source advances.
+/-- **From PQ a reachable store reads each window of a known head ending before a current slot**.
+
+It reads them from the anchor's slot on, once each behind source advances.
 
 The current slot may be another store's: it only bounds the epochs of the window. -/
 theorem Reachable.getCommitteesBetweenSlots_exists_of_pq (pq : .pq ≤ fork)
