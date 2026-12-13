@@ -144,8 +144,11 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   pqDelayRoom : lastEpoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
   /-- The cap of a compounding validator fits in 63 bits. -/
   electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
-  /-- From PQ, the exit ceiling at the last epoch, one more step, and the bookings of `2^63` Gwei
-  at the least balance to activate fit in 64 bits. -/
+  /-- From PQ, these fit in 64 bits together:
+
+  - the exit ceiling at the last epoch;
+  - one more step;
+  - the bookings of `2^63` Gwei at the least balance to activate. -/
   headroomRoom : start.ceilingAt preset budget epochs + start.exitStep preset budget +
     2 ^ 63 / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1 < 2 ^ 64
   /-- The core and the orbit fit in an attesting set. -/
@@ -358,9 +361,10 @@ end Facts
   The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`, r1042).
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
-- The PQ inputs of the epoch that the run does not give. The run gives the window, the fit of
-  the sets, the core size and the core entry budget, and its draws give the payload committees
-  after the update (`PqRunInputs.epochInputs`). -/
+- The PQ inputs of the epoch that the run does not give.
+  The run gives the window, the fit of the sets, the core size and the core entry budget.
+  Its draws give the payload committees after the update.
+  See `PqRunInputs.epochInputs`. -/
 structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunStart)
     (budget epochs elapsed : Nat) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (scale count bound : Nat) : Prop where
@@ -389,8 +393,12 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
       preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
         effectiveBalanceSum moved < 2 ^ 64
 
-/-- The PQ inputs of the epoch, from those of the run, the run conditions, the run bounds and the
-draws. -/
+/-- The PQ inputs of the epoch, from:
+
+- those of the run;
+- the run conditions;
+- the run bounds;
+- the draws. -/
 theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
     {state : BeaconState preset fork} {pq : .pq ≤ fork} {scale count bound : Nat}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
@@ -662,8 +670,9 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
       start.ceilingAt preset budget elapsed)
     -- Only the supply step before PQ reads the signers.
     (signers : fork < .pq → SignersWithinActive state)
-    -- From PQ, the epoch raises the supply by at most the issuance plus `extra`
-    -- (`RunBounded.of_processEpoch`).
+    -- From PQ, the epoch raises the supply by at most the issuance plus `extra`.
+    --
+    -- See `RunBounded.of_processEpoch`.
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra)
@@ -930,10 +939,19 @@ theorem storedPq_minimal :
 
 /-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
 
-The run gives the rest: the positive slots and increment, the matched balances, the registry size,
-the balance sum below `2^63`, the room of the epochs, the payload committee bound and the ring
-window. Each registration names a validator of the registry. The stored cap and `AttestingSetFits`
-are facts of the preset, proved for mainnet and minimal. -/
+The run gives the rest:
+
+- the positive slots and increment;
+- the matched balances;
+- the registry size;
+- the balance sum below `2^63`;
+- the room of the epochs;
+- the payload committee bound;
+- the ring window.
+
+Each registration names a validator of the registry.
+
+The stored cap and `AttestingSetFits` are facts of the preset, proved for mainnet and minimal. -/
 theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)

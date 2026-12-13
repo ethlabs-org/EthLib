@@ -44,14 +44,17 @@ abbrev readyStages : List EpochStage := prefixStages ++ middleStages ++ [.partic
 
 /-- From PQ, what the epoch reads beyond the bounds that hold at every fork.
 
-- The ring window holds the sets of the epochs around the current one, and their members are in
-  the registry. Every stage before the attesting-set update keeps both.
-- At the state after the scores, the orbit fits its issuance bound and its scaling, and the base
-  reward has room (`supply_le_of_head`, `processRewardsAndPenalties_total`). The one scenario
-  assumption inside is `PrevSetStakeWithin` (r589).
-- The core entry budget is at most the largest PQ effective balance, as on a run
-  (`CoreEntryWithin`). Before the attesting-set update, that balance, one consolidation churn and
-  the effective balances fit 64 bits.
+- The ring window holds the sets of the epochs around the current one.
+  Their members are in the registry.
+  Every stage before the attesting-set update keeps both.
+- At the state after the scores, the orbit fits its issuance bound and its scaling.
+  At that state the base reward has room.
+  See `supply_le_of_head` and `processRewardsAndPenalties_total`.
+  The one scenario assumption inside is `PrevSetStakeWithin` (r589).
+- The core entry budget is at most the largest PQ effective balance, as on a run.
+  That bound is `CoreEntryWithin`.
+  Before the attesting-set update, these fit 64 bits together:
+  that balance, one consolidation churn and the effective balances.
 - After that update, the draws of the payload committees of the epoch it writes end. -/
 structure PqEpochInputs (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (pq : .pq ≤ fork) (cap budget scale count bound : Nat) :
@@ -144,8 +147,11 @@ private theorem processPendingConsolidations_validators {state after : BeaconSta
   cases computed
   exact (passPendingConsolidations_validators passed :)
 
-/-- A trace of stages other than the attesting-set update keeps the members of the sets in the
-registry, the sets without repeats, and the window of a ring. -/
+/-- A trace of stages other than the attesting-set update keeps:
+
+- the members of the sets in the registry;
+- the sets without repeats;
+- the window of a ring. -/
 private theorem sets_of_trace {config : Config} {checks : SignatureChecks}
     {stages : List EpochStage} {s t : BeaconState preset fork} {c : Nat} (altair : .altair ≤ fork)
     (absent : ∀ k ∈ stages, k ≠ .attestingSetUpdate)
@@ -159,8 +165,9 @@ private theorem sets_of_trace {config : Config} {checks : SignatureChecks}
   rw [sets.getAttestingSet_eq] at ok
   exact nodup pq e set ok
 
-/-- Every stage after justification keeps the slot and the finalized checkpoint (a copy of the
-private `frame_epochStage` of `Transition.PendingTail`). -/
+/-- Every stage after justification keeps the slot and the finalized checkpoint.
+
+It is a copy of the private `frame_epochStage` of `Transition.PendingTail`. -/
 private theorem slot_finalized_of_action {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {source after : BeaconState preset fork}
     (run : action config checks stage source = .ok after) (other : stage ≠ .justification) :
@@ -193,15 +200,18 @@ private theorem slot_finalized_of_action {config : Config} {checks : SignatureCh
     ⟨other, payments, participation, deposits⟩ run
   exact ⟨frame.slot, frame.finalized⟩
 
-/-- A window of a ring at the epoch of another state with the same epoch is the window of its own
-epoch. -/
+/-- Take a window of a ring at the epoch of another state with the same epoch.
+
+It is the window of its own epoch. -/
 private theorem ring_at {s t : BeaconState preset fork}
     (hold : RingHolds t (getCurrentEpoch s).toNat) (same : getCurrentEpoch t = getCurrentEpoch s) :
     RingHolds t (getCurrentEpoch t).toNat :=
   RingHolds.window_eq (by rw [same]) hold
 
-/-- A stage other than the attesting-set update keeps the members of the sets in the registry,
-and the window of a ring. -/
+/-- A stage other than the attesting-set update keeps:
+
+- the members of the sets in the registry;
+- the window of a ring. -/
 private theorem sets_of_action {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {s t : BeaconState preset fork} {c : Nat} (altair : .altair ≤ fork)
     (other : stage ≠ .attestingSetUpdate) (ok : action config checks stage s = .ok t)
@@ -1131,8 +1141,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   have fewMoved : moved.validators.data.size ≤ 2 ^ 40 := by
     rw [validatorsMovedU]
     omega
-  -- From PQ the update writes the set of the epoch after the next, and succeeds. Before PQ it keeps
-  -- the state.
+  -- From PQ the update writes the set of the epoch after the next, and succeeds.
+  --
+  -- Before PQ it keeps the state.
   obtain ⟨upd, setOk, validatorsUpd, slotUpd, pqUpd⟩ : ∃ upd,
       action config checks .attestingSetUpdate moved = .ok upd ∧
         upd.validators = moved.validators ∧ upd.slot = moved.slot ∧
@@ -1172,8 +1183,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         unfold BeaconState.RegistryWithinLimit registryLoad at *
         rw [validatorsMovedU]
         omega
-      -- No stage before the update writes the core entry budget, which a run keeps within the
-      -- largest PQ effective balance.
+      -- No stage before the update writes the core entry budget.
+      --
+      -- A run keeps that budget within the largest PQ effective balance.
       have room : (moved.coreEntryBalance pq).toNat + consolidationChurnCeiling config moved +
           effectiveBalanceSum moved < 2 ^ 64 := by
         have kept : CoreKept state moved := coreKept_epochTrace (by decide) movedTrace
@@ -1577,8 +1589,9 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (order : CapOrder preset)
     -- The validators plus the pending deposits number at most `2^40`.
     (few : registryLoad state ≤ 2 ^ 40)
-    -- From Gloas, that number times the size of a payload committee fits in 64 bits, and so does
-    -- it times the committees per slot plus one, times the slots of an epoch.
+    -- From Gloas, that number times the size of a payload committee fits in 64 bits.
+    --
+    -- From Gloas, so does it times the committees per slot plus one, times the slots of an epoch.
     (ptcRoom : .glamsterdam ≤ fork →
       (ptcSize preset fork).toNat * registryLoad state < 2 ^ 64 ∧
       registryLoad state * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *

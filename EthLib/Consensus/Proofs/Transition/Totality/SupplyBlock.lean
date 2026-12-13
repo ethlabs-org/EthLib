@@ -129,8 +129,11 @@ An orbit attester's flags read its base reward times `C / K`, rounded down.
 
 `C` is the candidate count of the set and `K` the size of its orbit (`get_attester_base_reward`).
 
-The orbit adds the uplift `base j * C / K - base j` on top of the base reward `base j`, so the
-two together are `max (base j) (base j * C / K)`. At `C ≤ K` the orbit adds nothing.
+The orbit adds the uplift `base j * C / K - base j` on top of the base reward `base j`.
+
+So the two together are `max (base j) (base j * C / K)`.
+
+At `C ≤ K` the orbit adds nothing.
 
 It adds nothing before PQ, outside the orbit, and when the set cannot be read. -/
 def orbitBase (state : BeaconState preset fork) (epoch : Epoch) (base : Nat → Nat) (j : Nat) :
@@ -169,8 +172,9 @@ def orbitFlagWeight (preset : Preset) (perIncrement : Nat) (state : BeaconState 
 
 It reads the base reward of one increment of the state.
 
-Each member of the orbit of each recent epoch counts the uplift of its base reward once per
-flag: its base reward times `C / K`, less the base reward that the flags already count.
+Each member of the orbit of each recent epoch counts the uplift of its base reward once per flag.
+
+The uplift is its base reward times `C / K`, less the base reward that the flags already count.
 
 The flags weigh 56 from PQ.
 
@@ -189,8 +193,11 @@ def orbitFlagBound (preset : Preset) (config : Config) (state : BeaconState pres
     ofEpoch (getPreviousEpoch state) + ofEpoch (getCurrentEpoch state)
   else 0
 
-/-- From PQ, the gross bound on the orbit's flags: each member counts its whole scaled base
-reward once per flag, as if the flags did not already count its base reward.
+/-- From PQ, the gross bound on the orbit's flags.
+
+Each member counts its whole scaled base reward once per flag.
+
+It does so as if the flags did not already count its base reward.
 
 It is at least `orbitFlagBound` (`orbitFlagBound_le_gross`). -/
 def orbitFlagBoundGross (preset : Preset) (config : Config) (state : BeaconState preset fork) :
@@ -256,8 +263,9 @@ def blockRewardCap (preset : Preset) (config : Config) (state : BeaconState pres
   --
   -- The proposer share divides their sum by 448.
   --
-  -- From PQ an orbit attester reads its base reward times `C / K`; `orbitFlagBound` adds the
-  -- part above the base reward.
+  -- From PQ an orbit attester reads its base reward times `C / K`.
+  --
+  -- `orbitFlagBound` adds the part above the base reward.
   (2 * (effectiveBalanceSum state / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
       blockPerIncrement preset config state * flagWeightTotal fork +
         orbitFlagBound preset config state) / 448 +
@@ -2879,8 +2887,9 @@ theorem processBlock_supply_le {engine : ExecutionEngine preset fork}
   unfold supply quotient at bound
   omega
 
-/-- A block does not lower the weight of the flags with the orbit's, at the base reward of the
-state before it. -/
+/-- A block does not lower the weight of the flags with the orbit's.
+
+The weight is read at the base reward of the state before it. -/
 theorem processBlock_weights_le {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
@@ -3034,9 +3043,11 @@ theorem processBlock_flagRewardWeight_le {engine : ExecutionEngine preset fork}
 
 It keeps the slot, the activity in the current epoch and the earlier effective balances.
 
-From PQ the active indices are the members of the attesting set, which the block keeps, and the
-block keeps the size of the registry (`processBlock_validators_size`), so each member reads the
-same effective balance, or lies outside both registries. -/
+From PQ the active indices are the members of the attesting set, which the block keeps.
+
+The block also keeps the size of the registry (`processBlock_validators_size`).
+
+So from PQ each member reads the same effective balance, or lies outside both registries. -/
 theorem processBlock_getTotalActiveBalance {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
@@ -3525,8 +3536,9 @@ private theorem effectiveAt_le_sum (state : BeaconState preset fork) (i : Nat) :
   · exact List.le_sum_of_mem (List.mem_map.mpr ⟨i, List.mem_range.mpr inside, rfl⟩)
   · simp [effectiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
-/-- From PQ, the uplift bound on the orbit's flags is within `orbitWeightBound`, for any `c`
-that bounds each effective balance. -/
+/-- From PQ, the uplift bound on the orbit's flags is within `orbitWeightBound`.
+
+This holds for any `c` that bounds each effective balance. -/
 private theorem orbitFlagBound_le_weight {state : BeaconState preset fork} {c size : Nat}
     (ceiling : ∀ i, effectiveAt ⟨fork, state⟩ i ≤ c) (counted : AttestingSetsCounted state)
     (sized : state.validators.data.size ≤ size) :
@@ -3576,8 +3588,11 @@ theorem blockRewardCap_le {state : BeaconState preset fork} {budget size : Nat}
   exact Nat.add_le_add (Nat.div_le_div_right (Nat.add_le_add flags orbit))
     (syncRewardCap_le budgeted)
 
-/-- The run-facing form of `blockRewardCap_le`: the orbit's bound reads, for each index, the
-smaller of the whole budget and an individual cap on its effective balance.
+/-- The run-facing form of `blockRewardCap_le`.
+
+For each index, the orbit's bound reads the smaller of the whole budget and an individual cap.
+
+That cap is on the index's effective balance.
 
 On a run `capMaxAt` bounds each effective balance more tightly than the whole budget. -/
 theorem blockRewardCap_le_of_cap {state : BeaconState preset fork} {budget size cap : Nat}
@@ -3623,8 +3638,9 @@ theorem orbitFlagWeight_le_bound (state : BeaconState preset fork) :
 
 It reads the base reward of one increment of the state.
 
-`c` bounds each effective balance, the counts of the sets are within the registry, and the
-registry has at most `size` validators. -/
+`c` bounds each effective balance, and the counts of the sets are within the registry.
+
+The registry has at most `size` validators. -/
 theorem orbitFlagWeight_le_weight {state : BeaconState preset fork} {c size : Nat}
     (ceiling : ∀ i, effectiveAt ⟨fork, state⟩ i ≤ c) (counted : AttestingSetsCounted state)
     (sized : state.validators.data.size ≤ size) :
@@ -3633,14 +3649,23 @@ theorem orbitFlagWeight_le_weight {state : BeaconState preset fork} {c size : Na
   exact (orbitFlagWeight_le_bound state).trans
     (orbitFlagBound_le_weight (config := config) ceiling counted sized)
 
-/-- From PQ, the orbit candidates of the sets of the previous and the current epoch stand on at
-least the ejection balance each, against the base-reward total: `C · EJECTION_BALANCE ≤ total`.
+/-- From PQ, take the orbit candidates of the sets of the previous and the current epoch.
+
+They stand on at least the ejection balance each, against the base-reward total:
+
+`C · EJECTION_BALANCE ≤ total`.
 
 These are the two reads of the orbit's flag charge (`orbitFlagBound`).
 
-This is a scenario assumption, not a run fact: nothing in the transition keeps the candidates'
-effective balances, on average, at or above the ejection balance, and an ejected validator stays an
-active, unslashed candidate until its exit epoch (PQ-FORK, r980, r981, r987). -/
+This is a scenario assumption, not a run fact.
+
+Nothing in the transition keeps the candidates' effective balances high enough, on average.
+
+High enough means at or above the ejection balance.
+
+An ejected validator stays an active, unslashed candidate until its exit epoch.
+
+See PQ-FORK, r980, r981, r987. -/
 def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop :=
   ∀ (pq : .pq ≤ fork) (epoch : Epoch), epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state →
     ∀ (attestingSet : AttestingSet preset) (total : Gwei),
@@ -3648,9 +3673,11 @@ def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop 
       getBaseRewardTotal config state = .ok total →
         attestingSet.orbitCandidateCount.toNat * config.EJECTION_BALANCE.toNat ≤ total.toNat
 
-/-- From PQ, a bound on the weight of the orbit's flags under the floor: each epoch's orbit adds at
-most its candidate count times the largest base reward, and the floor bounds that product by the
-square root of the total.
+/-- From PQ, a bound on the weight of the orbit's flags under the floor.
+
+Each epoch's orbit adds at most its candidate count times the largest base reward.
+
+The floor bounds that product by the square root of the total.
 
 `c` bounds each effective balance, and the total is at most the budget. -/
 def orbitFloorBound (preset : Preset) (config : Config) (c budget : Nat) : Nat :=
@@ -3659,8 +3686,9 @@ def orbitFloorBound (preset : Preset) (config : Config) (c budget : Nat) : Nat :
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat) /
       config.EJECTION_BALANCE.toNat)
 
-/-- A count times the base reward of one increment is at most `(√T + 3) · INC · F / E`, when the
-count times `E` is at most the total `T` that the base reward reads. -/
+/-- Let the count times `E` be at most the total `T` that the base reward reads.
+
+Then the count times the base reward of one increment is at most `(√T + 3) · INC · F / E`. -/
 theorem count_mul_perIncrement_le {count total ejection key : Nat} (positive : 0 < ejection)
     (floor : count * ejection ≤ total) :
     count * (key / total.sqrt) ≤ (total.sqrt + 3) * key / ejection := by

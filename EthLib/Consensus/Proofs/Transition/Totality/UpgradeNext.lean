@@ -71,8 +71,9 @@ theorem computeBuilderPendingPayments_exists_ok {pre : BeaconState preset .hegot
       Except.pure]
     split <;> exact ⟨_, rfl⟩
 
-/-- The pending withdrawals of the upgrade are computed when each nonzero payment names a builder
-and the payment quorum of the Heze state is computed. -/
+/-- The pending withdrawals of the upgrade are computed when:
+
+each nonzero payment names a builder, and the payment quorum of the Heze state is computed. -/
 theorem computeBuilderPendingWithdrawals_exists_ok {pre : BeaconState preset .hegota}
     (named : ∀ payment ∈ (pre.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
@@ -95,13 +96,18 @@ The forced exits add the unregistered delay to the current epoch.
 
 The PQ payload committee is at most the one before.
 
-Each nonzero pending payment names a builder, and the payment quorum of the Heze state is
-computed, so the builder payments and withdrawals of the upgrade are computed.
+Each nonzero pending payment names a builder, and the payment quorum of the Heze state is computed.
 
-The attesting sets of the upgrade epoch and the next are computed on the upgraded state: their
-seeds exist, the registry fits the shuffle (the proposer draw at the upgrade epoch needs that too),
-a full core and orbit fit their lists, and the ring of sets has a positive length
-(`upgradeAttestingSets_exists_ok`).
+So the builder payments and withdrawals of the upgrade are computed.
+
+The attesting sets of the upgrade epoch and the next are computed on the upgraded state:
+
+- their seeds exist;
+- the registry fits the shuffle (the proposer draw at the upgrade epoch needs that too);
+- a full core and orbit fit their lists;
+- the ring of sets has a positive length.
+
+`upgradeAttestingSets_exists_ok` gives them.
 
 The proposers of the upgrade epoch and of the lookahead are drawable on the upgraded registry.
 
@@ -220,11 +226,19 @@ theorem PqFinalizedNotAhead.finalizedSlot_lt {pre : BeaconState preset .hegota}
 
 /-- The upgrade to PQ succeeds where the specification does.
 
-The merge succeeds (`mergeConsolidationRegistrations_exists_ok`). The merged upgrade succeeds as
-`upgradeToPqMerged_exists_ok` says, with its registry premises read on the merged state; the merge
-keeps the slot, so the epoch premises read on `pre`. The restart of the departure queues is
-assumed to succeed; on mainnet it cannot fail (PQ-FORK, "The upgrade merges consolidation entries
-first and restarts the departure queues"). -/
+The merge succeeds (`mergeConsolidationRegistrations_exists_ok`).
+
+The merged upgrade succeeds as `upgradeToPqMerged_exists_ok` says.
+
+Its registry premises are read on the merged state.
+
+The merge keeps the slot, so the epoch premises read on `pre`.
+
+The restart of the departure queues is assumed to succeed.
+
+On mainnet it cannot fail, as PQ-FORK records:
+
+"The upgrade merges consolidation entries first and restarts the departure queues". -/
 theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
@@ -279,8 +293,9 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     Uint64.mulChecked_of_lt finalized.finalizedSlot_lt, mergeOk, liftAccessor, Except.mapError,
     bind, Except.bind, upgraded]
 
-/-- With a seed lookahead of one epoch or more, the seed room of the upgrade's lookahead gives the
-seed room of the epoch after the upgrade. -/
+/-- Take a seed lookahead of one epoch or more.
+
+Then the seed room of the upgrade's lookahead gives the seed room of the epoch after the upgrade. -/
 theorem nextSeedRoom_of_lookahead {epoch : Epoch} (oneAhead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (seedRoom : epoch.toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64) :
@@ -292,8 +307,9 @@ theorem minSeedLookahead_pos_mainnet : 1 ≤ Preset.mainnet.MIN_SEED_LOOKAHEAD.t
 
 theorem minSeedLookahead_pos_minimal : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.toNat := by decide
 
-/-- `upgradeToPq_exists_ok` without the seed room of the epoch after the upgrade, for a seed
-lookahead of one epoch or more, as on mainnet and minimal. -/
+/-- `upgradeToPq_exists_ok` without the seed room of the epoch after the upgrade.
+
+It holds for a seed lookahead of one epoch or more, as on mainnet and minimal. -/
 theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
     (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (oneAhead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -336,8 +352,13 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
 
 /-- The conditions of `upgradeToPq_exists_ok` on a Heze state that `UpgradeReady` does not give.
 
-`UpgradeReady` gives the registrations inside the registry, the payload committee bound and the
-three epoch bounds; `upgradeNext_exists_ok` takes the room for the unregistered delay on its own. -/
+`UpgradeReady` gives:
+
+- the registrations inside the registry;
+- the payload committee bound;
+- the three epoch bounds.
+
+`upgradeNext_exists_ok` takes the room for the unregistered delay on its own. -/
 def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :=
   (∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) ∧
   preset.SLOTS_PER_EPOCH ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
@@ -374,9 +395,13 @@ theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
   · simp at empty
   · exact ⟨r, (Array.mem_filter.mp (Array.mem_toList_iff.mp listed)).1, rfl⟩
 
-/-- The registered branch of PQ `compute_validators`, at spec 0272625d3 (WIP mirror of
-pq-fast/gloas-min-ring 0272625d3): a registered validator is unchanged by the upgrade. Its
-activation follows Heze's rule, as before the upgrade.
+/-- The registered branch of PQ `compute_validators`, at spec 0272625d3.
+
+That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
+
+A registered validator is unchanged by the upgrade.
+
+Its activation follows Heze's rule, as before the upgrade.
 
 The lookahead of the upgrade draws from these validators.
 
@@ -524,8 +549,9 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     -- The upgrade to PQ adds the unregistered delay to the current epoch.
     (delayRoom : forked.fork = .hegota → (getCurrentEpoch forked.state).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
-    -- The upgrade to PQ merges consolidation entries, computes the builder payments and the
-    -- attesting sets, and restarts the departure queues.
+    -- The upgrade to PQ merges consolidation entries, and computes the builder payments.
+    --
+    -- It also computes the attesting sets, and restarts the departure queues.
     (pqTotal : ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
       PqUpgradeTotal config pre)
     (ready : UpgradeReady forked) : ∃ next, upgradeNext config checks forked = .ok next := by
