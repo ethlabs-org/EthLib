@@ -6,39 +6,20 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
 /-!
 # From PQ the pending consolidations can fail on the frozen raise
 
-Arbitrary-state control for `processPendingConsolidations_total`.
+Arbitrary-state control for `processPendingConsolidations_total`. One constructed PQ state `q0`
+at epoch 10, on the minimal preset. It is not a run from genesis.
 
-One constructed PQ state `q0` at epoch 10, on the minimal preset.
+Validator 0 is a source that may withdraw at epoch 9, with a balance of 1 ETH. Validator 1 is an
+active target without a seat whose effective balance is `2^64 - 1`. One consolidation moves
+validator 0 to validator 1.
 
-It is not a run from genesis.
-
-Validator 0 is a source that may withdraw at epoch 9, with a balance of 1 ETH.
-
-Validator 1 is an active target without a seat whose effective balance is `2^64 - 1`.
-
-One consolidation moves validator 0 to validator 1.
-
-`frozen_raise_overflows` takes the premises of `processPendingConsolidations_total`.
-
-It shows that `q0` meets every one of them.
-
-The premises are one balance per validator and a balance sum below `2^64`.
-
-They also require both indices inside the registry, and a next epoch that fits.
-
-It also shows that the step fails.
-
-The frozen raise of spec 42111688b adds the moved amount to the target's effective balance.
-
-It adds it with a checked sum, which overflows.
-
-`frozen_raise_room` runs the same step with the target's effective balance at 32 ETH.
-
-That step succeeds.
-
-`frozen_raise_changes_registry` shows that this step raises the target's effective balance.
-
-It raises it from 32 to 33 ETH, so the pass does not keep the registry from PQ.
+`frozen_raise_overflows` shows that `q0` meets every premise of
+`processPendingConsolidations_total` (one balance per validator, a balance sum below `2^64`,
+both indices inside the registry, and a next epoch that fits), and that the step fails. The
+frozen raise of spec 42111688b adds the moved amount to the target's effective balance with a
+checked sum, which overflows. `frozen_raise_room` runs the same step with the target's effective
+balance at 32 ETH, and it succeeds. `frozen_raise_changes_registry` shows that this step raises
+the target's effective balance from 32 to 33 ETH, so the pass does not keep the registry from PQ.
 -/
 
 namespace EthLib.Consensus.FrozenRaiseControl
@@ -160,9 +141,8 @@ theorem frozen_raise_room :
 
 /-- From PQ the pass changes the registry: the unseated target of `q1` rises from 32 to 33 ETH.
 
-That refutes the registry equality of `processPendingConsolidations_fields` from PQ.
-
-From PQ it also refutes that of `processPendingConsolidations_kept` before its restatement. -/
+That refutes the registry equality of `processPendingConsolidations_fields` (and of
+`processPendingConsolidations_kept` before its restatement) from PQ. -/
 theorem frozen_raise_changes_registry :
     ∃ after, processPendingConsolidations q1 (by decide) = .ok after ∧
       q1.validators.data[1]?.map (·.effectiveBalance) = some 32000000000 ∧
