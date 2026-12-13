@@ -1647,18 +1647,18 @@ old: pinDeepGuard := 5;  pinDeepLimit preset := min pinDeepGuard (MAX_SEED_LOOKA
 new: pinDeepGuard := 40; pinDeepLimit _ := pinDeepGuard
 ```
 
-40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.56% of the margin on the interim allowance, and 98.01% with task 324's parts, the form [now in force](#the-deep-allowance-reads-the-pins-reserve-parts); depth 41 uses 100.86% and 100.54%.
+40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.01% of the margin on [the parts allowance](#the-deep-allowance-reads-the-pins-reserve-parts), and 98.56% on the former interim form; depth 41 uses 100.54% on parts and 100.86% on the former interim form.
 It is not derived from a uniform bound on the split's deposit carry, which no lemma caps (see the obligations above). Charged once per branch at the rise weights, a carry `C` at the split costs `9 · C` once, not per end:
 
-| Carry `C` at the split | `9 · C` | d40 interim | d40 parts |
+| Carry `C` at the split | `9 · C` | d40 parts | d40, former interim form |
 |---:|---:|---:|---:|
-| 0 (the priced row) | 0 | 98.56% | 98.01% |
-| 256 ETH (one mainnet churn) | 2,304 ETH | 98.60% | 98.06% |
-| about 8,067 ETH (interim break-even) | 72,603.412 ETH | 100.00% | 99.45% |
-| 8,192 ETH | 73,728 ETH | 100.02% | 99.47% |
-| about 11,132 ETH (parts break-even) | 100,184.715 ETH | 100.55% | 100.00% |
+| 0 (the priced row) | 0 | 98.01% | 98.56% |
+| 256 ETH (one mainnet churn) | 2,304 ETH | 98.06% | 98.60% |
+| about 8,067 ETH (former interim break-even) | 72,603.412 ETH | 99.45% | 100.00% |
+| 8,192 ETH | 73,728 ETH | 99.47% | 100.02% |
+| about 11,132 ETH (parts break-even) | 100,184.715 ETH | 100.00% | 100.55% |
 
-Each break-even carry uses up that form's zero-carry headroom: 72,603.412 ETH interim, a carry of 8,067.046 ETH; 100,184.715 ETH on parts, a carry of 11,131.635 ETH.
+Each break-even carry uses up that form's zero-carry headroom: 100,184.715 ETH on parts, a carry of 11,131.635 ETH; 72,603.412 ETH on the former interim form, a carry of 8,067.046 ETH.
 **d40 is not shown to confirm for a carry above break-even.**
 These are sensitivities, not a reached-state witness.
 Mainnet's `deposit_balance_to_consume` at slot 15,856,211 is not measured. The provenance of [that measurement](review/pq-ring-fcr-pin-allowance-tighten/mainnet-15856211/README.md) does not record it. The providers it used no longer serve that state on the debug endpoint: on 2026-12-13 publicnode answered 501 (method restricted), and chainsafe answered 403 on the debug state and 500 on `pending_deposits`. `funding_deposit_run_rate` (`IntervalFunding.lean`) bounds a branch's ending carry and charged deposit credits by its opening carry and the sum of its epoch rates, under its own replay and rate hypotheses; it does not cap the opening carry.
@@ -1726,7 +1726,7 @@ new: … PinRunCreditsClassified … counted updatesB departedB slashedB →
   At each of B's ends before such a booking, the falls terms pay `2 + fallExtraB d e = 5` per unit of fall. The departed key is outside B's counted core, so its drift weight is 0. Its admission spends B's admission weight 1 (`keyBridge_le`), and a displacement spends 2. The per-end bounds are attained (`fallB_le`, `bounds_tight`).
   `bookingRepricing_exceeds_falls` (`PinPostBookings.lean`, `decide` and `omega`) checks both cases at every end. It compares per-unit budgets at each end; it is not a reached-state run.
 - **Open obligation.** The task 324 family must cover `5 * (stake pinPrice postB − stake bookedB postB)` when it produces `PinDeepBalanceDriftWithin`.
-- **Pricing.** On the Threshold row the falls per end are 0, so the term is 0, and the row is unchanged: 98.56% interim and 98.01% with parts at depth 40. The script prices it as `5 * F * (d − 1)` on every row.
+- **Pricing.** On the Threshold row the falls per end are 0, so the term is 0, and the row is unchanged: 98.01% on parts at depth 40 (98.56% on the former interim form). The script prices it as `5 * F * (d − 1)` on every row.
 
 **The deep allowance** (`QuorumReserve.lean`).
 
@@ -2580,7 +2580,7 @@ The allocation reads no landing, and does not assume that the two branches land 
 
 The rises are the ends' kept rises, which the producer pays (step (i)), so no rise is charged twice.
 
-**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged, and it carries no due term at all. Its `12 · pinDueCaps` stays OPEN for tasks 324 and 338 (task 338 now charges it: [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts)), as "OPEN: the interim allowance misses pending and previous-orbit risers, and `12 · pinDueCaps`" records. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
+**Scope: d ≤ 4 only.** `pinDeepAllowance` now charges `12 · pinDueCaps` ([the parts form](#the-deep-allowance-reads-the-pins-reserve-parts), pq-orbit-swarm task 338), and this d ≤ 4 argument still does not extend to deep windows. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
 
 **Illustrations** (`PinDueBridge.lean`, by `decide`). They are numeral identities and read neither `pinLedgerBridge`, `pinPrice` nor a run: `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + `MAX_SEED_LOOKAHEAD`; at depth 6 it is not, on `Preset.mainnet` and `Preset.minimal`). `pinDue_lookahead_presets` checks that both presets look ahead 4 epochs. The real fail-without is the lemma's `shallow` hypothesis, `pinDepth pulled fin ≤ 4`.
 
