@@ -328,11 +328,9 @@ The sets below are instead those that the steps justifying a checkpoint read. -/
 
 /-- A step of a run that may justify a checkpoint, read at its previous or current epoch.
 
-It is a step of `justifyingBalances`.
+It is a step of `justifyingBalances` at which the state records the checkpoint's root for the epoch.
 
-That is a slot that ends an epoch, on a run from the first state to the last one.
-
-At such a step, the root that the state records for the epoch is that of the checkpoint. -/
+Such a step is a slot that ends an epoch, on a run from the first state to the last one. -/
 def JustifyingAt (config : Config) (checks : SignatureChecks) (block : Root → β)
     (first last : ForkedBeaconState preset) (c : Models.Ffg.Checkpoint β)
     (forked : ForkedBeaconState preset) (current : Bool) : Prop :=

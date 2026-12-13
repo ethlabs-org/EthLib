@@ -520,9 +520,9 @@ For example (a5f9), a set of 160 ETH followed by one of 32 ETH defeats 2×.
 
 About 1.0001 is an estimate for a large set, not a bound.
 
-In such a set the orbit is about 0.2% of counted stake.
+The estimate takes an orbit of about 0.2% of counted stake.
 
-Its departures are about 1.8k ETH per epoch against 33.7M.
+It takes departures of about 1.8k ETH per epoch against 33.7M.
 
 R4's departure bound, with the orbit size, is to discharge it where it holds. -/
 def PrevSetStakeWithin (state : BeaconState preset fork) (pq : .pq ≤ fork) : Prop :=

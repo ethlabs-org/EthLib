@@ -375,7 +375,7 @@ theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset 
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at away
       exact (EpochStage.action_cases.mp computed).records away
 
-/-- An epoch stage keeps the validators, except in two cases.
+/-- An epoch stage keeps the validators, with two kinds of exception.
 
 The exceptions are three stages, and from PQ the pending consolidations.
 
@@ -1444,7 +1444,7 @@ theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
 
 /-! ## Runs from PQ
 
-The upgrade to PQ moves activations and exits to its epoch.
+The upgrade to PQ lowers an assigned exit after its epoch to that epoch, and keeps every activation.
 
 A run that starts at PQ never meets it, and each of its steps keeps the lifecycle. -/
 

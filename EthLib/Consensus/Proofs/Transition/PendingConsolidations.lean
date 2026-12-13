@@ -2386,7 +2386,9 @@ So the merge leaves each source alone, and the upgrade treats it as unregistered
 
 Its exit moves to the upgrade epoch at the latest.
 
-That keeps the order of exits and stays below the carried earliest consolidation epoch (r808).
+The move keeps the order of exits.
+
+The exit stays below the carried earliest consolidation epoch (r808).
 
 An unslashed source withdraws by the unregistered delay after the upgrade epoch, or earlier.
 
