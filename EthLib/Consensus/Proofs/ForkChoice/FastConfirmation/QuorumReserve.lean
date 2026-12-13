@@ -1808,7 +1808,11 @@ def pinDueLanded (state finalizedState : BeaconState preset fork) : ℕ :=
 
 The carry counts twice, once per branch, and each end adds the deposit churn cap.
 
-The landings count once, since both branches land the same entries. -/
+The landings count once: each eligible entry of the initial queue counts once.
+
+Both branches land entries from that queue, but not necessarily the same entries.
+
+One branch can slash a source that the other lands. -/
 def pinDueReachOf (carry churn ends rewards landed : ℕ) : ℕ :=
   2 * carry + ends * churn + rewards + landed
 
@@ -1877,7 +1881,9 @@ theorem pinDueReachOf_carry_twice :
     pinDueReachOf (100 * 10 ^ 9) 0 0 0 0 = 200 * 10 ^ 9 ∧
       pinDueReachOf (100 * 10 ^ 9) 0 0 0 0 ≠ 100 * 10 ^ 9 := by decide
 
-/-- Both branches land the same entries, so the landings count once. -/
+/-- Each eligible entry of the initial queue counts once in the reach.
+
+The branches need not land the same entries, since one branch can slash a source. -/
 theorem pinDueReachOf_landed_once :
     pinDueReachOf 0 0 0 0 (2048 * 10 ^ 9) = 2048 * 10 ^ 9 := by decide
 
