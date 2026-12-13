@@ -2269,9 +2269,13 @@ So the change below adds no proof obligation; it changes only the premise `Bridg
 **The due part of `BridgeFits` stays nonnegative.**
 Both sides of `BridgeFits` take the due part at the same reach, the call's, read at the call's state.
 `pinDueUplift_le_pinDueCaps` proves `U ≤ Caps`, so `pinDueCharge_le_call` gives `min (U, R) ≤ min (Caps, R)`: the branch side's due part never exceeds the call side's.
-The min form does not narrow `BridgeFits`: its due part's slack goes from `k · (Caps − U)` to `k · (min (Caps, R) − min (U, R))`, which can be smaller but is never negative.
-A branch side that read each branch end's own reward rise could go net-negative, which is why both sides read the call's.
-The same-family reader's conditional example, on the 8-key trace at d4 with k = 9: U = 49,152, a call reach of 6,521.554 and a branch reach of 6,600 ETH give 9 · (6,521.554 − 6,600) = −706 ETH, against +9 · (65,536 − 49,152) = +147,456 ETH under the cap form.
+The due component cannot create a deficit; it can leave less surplus for the other components: its slack goes from `k · (Caps − U)` to `k · (min (Caps, R) − min (U, R))`, which can be smaller, down to zero, but is never negative.
+**The lemma gives nonnegative due slack; it does not give old `BridgeFits` ⇒ new `BridgeFits`.**
+A run whose other branch charges exceed the other call allowance by 1 ETH passes the old inequality and fails the new one; this compares the two predicates and is not a reached-state witness.
+The 8-key trace at d4 with k = 9, U = 49,152 ETH, Caps = 65,536 ETH and a call reach of 6,521.554 ETH shows the three forms:
+- the old cap form leaves `9 · (65,536 − 49,152)` = **+147,456 ETH** of due slack;
+- separate reaches, with a branch reach of 6,600 ETH, leave `9 · (6,521.554 − 6,600)` = **−706.012 ETH**, a deficit, which is why both sides read the call's reach;
+- the common reach, as implemented, leaves `9 · (min (65,536, 6,521.554) − min (49,152, 6,521.554))` = **0 ETH**.
 
 ```text
 due summand of pinUpliftCharge (branch side of BridgeFits and PinBranchDriftWithin)
@@ -2315,7 +2319,7 @@ With minimal's 128 ETH churn cap the same layout gives +67,732.962, +170,700.257
 - `pinDueCallReach_of_depth_four` unfolds `pinDueCallReach` at depth 4 into `pinDueReachOf` with five ends, the config's churn cap and five reward rises;
 - `pinDueReach_churn_caps`: that cap is 256 ETH in `Config.mainnet` and 128 ETH in `Config.minimal`;
 - `pinDueTerm_trace_mainnet` (58,693.988 ETH) and `pinDueTerm_trace_minimal` (52,933.988 ETH) evaluate the term at those caps;
-- three wrong readings give other values: one branch's ends only (`pinDueTerm_trace_one_branch`), the cap form (`pinDueTerm_trace_cap_form`), and the carry counted once (`pinDueReachOf_carry_twice`); `pinDueReachOf_landed_once` counts the landings once.
+- three wrong readings give other values: one branch's ends only (`pinDueTerm_trace_one_branch`), the cap form (`pinDueTerm_trace_cap_form`), and the carry counted once (`pinDueReachOf_carry_twice`); `pinDueReachOf_landed_once` checks that the formula counts each eligible entry once; both branches land entries from the same initial queue, but not necessarily the same entries, because one branch can slash a source.
 
 **The measured queue at mainnet slot 15,856,211** (task 322's five-epoch windows, zero whistleblower reward, with `pinSeparatorTerm`, `reach.py`): 949 of 6,050 windows (15.686%) fail under both forms.
 The run takes carry = 0 and landed = 0, since the consolidation queue of that slot was not retained; a carry or a landing only adds to the reach, so 15.686% is a lower bound for the min form, and the cap form's 15.686% is an upper bound, so the share is 15.686%.
