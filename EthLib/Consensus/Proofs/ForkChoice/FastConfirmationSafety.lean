@@ -360,7 +360,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call, `pinSlashWindow`: 5 epochs up to depth 5.
+    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
     PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
@@ -596,7 +596,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call, `pinSlashWindow`: 5 epochs up to depth 5.
+    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
     PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
@@ -757,7 +757,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call, `pinSlashWindow`: 5 epochs up to depth 5.
+    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
     PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
@@ -895,7 +895,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call, `pinSlashWindow`: 5 epochs up to depth 5.
+    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
     PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
@@ -1054,7 +1054,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call, `pinSlashWindow`: 5 epochs up to depth 5.
+    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
     PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
@@ -1192,7 +1192,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call, `pinSlashWindow`: 5 epochs up to depth 5.
+    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
     PinDeepCoreSlashed (e := e) g limit ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=

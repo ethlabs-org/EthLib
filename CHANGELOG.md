@@ -18,8 +18,8 @@ Not yet released.
   `bookingRepricing_exceeds_falls` (new) checks that the proved falls extras do not pay it.
 - **Statement change:** the six `confirmedWalk_end_on_honest_heads_pq*` theorems take `carries : PinInheritedCarries config .bls g` (OPEN, new), and the two generic ones `order : ExitChurnOrder config`.
   A caller of the mainnet or minimal forms passes `carries`; a caller of the generic forms also passes `order`.
-- **Statement change:** `PinDeepCoreSlashed`, a disjunct of every PQ headline's conclusion, names the honest call whose depth sets its window: it adds `∃ u ∈ J, ∃ n node pulled anc fin target` with the call's reads, and bounds the window by `pinSlashWindow (pinDepth pulled fin)` (new, `max 5 d`) in place of `pinDeepLimit`.
-  A call at depth 5 or less keeps the window it had, `epoch(split) + 5`; deeper calls widen to `epoch(split) + d`, up to 39 epochs at depth 40 (`pinSlashWindow_values`).
+- **Statement change:** `PinDeepCoreSlashed`, a disjunct of every PQ headline's conclusion, names the honest call whose depth sets its window: it adds `∃ u ∈ J, ∃ n node pulled anc fin target` with the call's reads, runs from `fin` to the split and from the split to `pulled`, and `pinDepth pulled fin ≤ pinDeepLimit preset`, and bounds the window by `pinSlashWindow preset (pinDepth pulled fin)` (new, `max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d`) in place of `pinDeepLimit`.
+  A call up to the stage-1 limit keeps the window it had, `epoch(split) + min 5 (MAX_SEED_LOOKAHEAD + 1)`; deeper calls up to the guard widen to `epoch(split) + d`, up to 39 epochs at depth 40 (`pinSlashWindow_values`, mainnet and minimal).
   A consumer that destructures the disjunct reads the call's facts after the runs.
   PQ-FORK records each change ("The deep pin reaches depth 40 under the queue law").
 
