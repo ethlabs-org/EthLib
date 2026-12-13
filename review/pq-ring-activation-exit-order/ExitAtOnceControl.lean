@@ -7,13 +7,11 @@ Arbitrary-state control for ActivationExitOrder on the ring (lane E).
 
 It runs on the minimal preset and config, and it is not a run from genesis.
 
-On the ring, take a new validator whose deposit appends no registration.
+From PQ, a pending deposit that names a legacy key adds a validator that exits at once.
 
-`applyPendingDeposit` gives it `exitEpoch := e` at once (Operations.lean, the `mayEnter` branch).
+The control does not run that deposit: it starts with such a validator, already exited.
 
-It also gives it `withdrawableEpoch := e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY` at once.
-
-It leaves its eligibility and activation epochs at `FAR_FUTURE_EPOCH`.
+It has exit 10, withdrawable 266, and eligibility and activation epochs at `FAR_FUTURE_EPOCH`.
 
 The registry pass, Electra's at PQ on the ring, never reads the exit epoch to queue or activate:
 

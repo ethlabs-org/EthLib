@@ -230,17 +230,19 @@ def attestingBalance (state : BeaconState preset fork)
 
 It is what the transition gives a validator that set it, at the participation of the epoch.
 
-From PQ it is the per-epoch expected ideal.
+From PQ it is the reward of a core validator, unscaled.
 
 It is the same for every registered validator of that effective balance.
 
-It is the reward of a core validator, unscaled.
+A realized orbit epoch pays `floor(delta * C / K)` instead, as `scaleOrbitDeltas` computes.
 
-A candidate is in the orbit with probability `K / C` and earns `C / K` times it there.
+Here `delta` is this reward, `C` the orbit's candidate count and `K` the orbit's size.
 
-So a realized orbit epoch pays `C / K` times it, and an epoch outside the attesting set pays 0.
+The floor makes it no exact expectation: with `delta = 1`, `C = 3` and `K = 2` it pays 1, not 1.5.
 
-The source is the orbit thread, #13 r620. -/
+An epoch outside the attesting set pays 0.
+
+The design is in the orbit thread, #13 r620. -/
 def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) (index : ValidatorIndex) :
     Except TransitionError Gwei := do

@@ -9,7 +9,13 @@ import Std.Data.TreeSet
 /-!
 # The validator registry at the PQ fork
 
-The fork specification keeps BLS identifiers and reads signing keys from Heze's registrations.
+At the fork `upgradePqKeys` rewrites the keys of each validator.
+
+A registered validator takes the XMSS key and the VRF root of its PQ data.
+
+Any other validator takes the key and the root derived from its BLS key.
+
+The 48-byte key field becomes `requestPubkey` of the new XMSS key.
 
 It also forms the attesting sets of the upgrade epoch and the next.
 

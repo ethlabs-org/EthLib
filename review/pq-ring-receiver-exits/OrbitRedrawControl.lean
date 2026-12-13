@@ -19,7 +19,7 @@ It has three active validators of 32 ETH each, none with an exit.
 
 Its ring has `ATTESTING_SET_EPOCHS = 3` slots.
 
-They hold the sets of epochs 10, 11 and the stale tag 12 in the slot of 9:
+They hold the sets of epochs 10 and 11, and slot 0 holds the set of epoch 12, with no members:
 
 - epoch 10: core `[0]`, orbit `[1]`;
 - epoch 11: core `[0]`, orbit `[2]`, as a fresh orbit draw gives.
@@ -29,7 +29,7 @@ They hold the sets of epochs 10, 11 and the stale tag 12 in the slot of 9:
   So the window epoch 11 omits 32 ETH of source stake while no exit is due.
   Then "omitted stake ≤ exits due" fails (obstruction 2).
 - `source_cannot_read_ahead`: the source reads epoch 12, two after its own, as `[]`.
-  The reason is that the ring slot of 12 holds another epoch (obstruction 1).
+  The set of epoch 12 in slot 0 has an empty core and orbit (obstruction 1).
 
 - `draws`: the library's own `computeOrbitIndices` draws `[2]` for epoch 12 and `[1]` for 13.
   It has `ORBIT_SIZE = 1` and the candidates `[1, 2]` on `source`.

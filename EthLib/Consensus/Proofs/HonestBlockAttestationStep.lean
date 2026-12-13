@@ -89,7 +89,7 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (holds : WithinBudget budget scoreBound t)
     -- The attesting sets name registry positions, so the attesters do.
     --
-    -- PQ validation reads XMSS registrations, not the registry.
+    -- PQ validation reads each attester's XMSS key from the registry (`getValidatorXmssPubkey`).
     (inRange : AttestingSetsInRange t)
     (participation : ParticipationMatches t)
     (pqRoom : BaseRewardRoom t)
