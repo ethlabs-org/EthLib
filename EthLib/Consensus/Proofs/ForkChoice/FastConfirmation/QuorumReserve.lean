@@ -1267,7 +1267,9 @@ theorem reservePenalty_mono (config : Config) (state : BeaconState preset fork)
 
 `falls` is the sum of the active validators' falls, a part of `loss`.
 
-`keptRise` is the gain without the joining stakes: the rises of validators already active. -/
+`keptRise` is the gain without the joining stakes: the rises of validators already active.
+
+It keeps the deposit credit, which pays a pending key's top-up at a weighted end. -/
 structure ReserveParts where
   gain : ℕ
   loss : ℕ
@@ -1278,9 +1280,11 @@ structure ReserveParts where
 
 `quorumReserve` is `2 * gain + 3 * loss` at `orbitScaleAt` and the validators active next epoch.
 
-The risers are the validators whose headroom and band crossings the gain counts. -/
+The risers are the validators whose headroom and band crossings the gain counts.
+
+The fallers are the validators whose falls the loss counts. -/
 def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
-    (scale : ℕ → ℕ) (riser : ℕ → Bool) : ReserveParts :=
+    (scale : ℕ → ℕ) (riser faller : ℕ → Bool) : ReserveParts :=
   --
   -- Every term reads the state, except the queue of partial withdrawals, which the ancestor holds.
   let epoch := getCurrentEpoch state
@@ -1394,20 +1398,23 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   -- The loss counts each active validator's penalties and due partial withdrawals.
   --
   -- It rounds them to bands.
-  let falls := ∑ i ∈ positions with current i, fall i
+  let falls := ∑ i ∈ positions with faller i, fall i
   let loss := falls + creditedP * (inc + 2 * preset.downwardBand + syncPMax) + maskBudget
   ⟨gain, loss, falls, keptRise⟩
 
 /-- The quorum reserve is twice the gain and three times the loss of `reserveGainLoss`.
 
-Its factors are `orbitScaleAt`, and its risers are the validators active in the next epoch. -/
+Its factors are `orbitScaleAt`, its risers the validators active next epoch, its fallers those now.
+-/
 theorem quorumReserve_eq_reserveGainLoss (config : Config)
     (state ancestor : BeaconState preset fork) :
     quorumReserve config state ancestor =
       2 * (reserveGainLoss config state ancestor (orbitScaleAt state)
-          (isActiveAt state (getCurrentEpoch state + 1))).gain +
+          (isActiveAt state (getCurrentEpoch state + 1))
+          (isActiveAt state (getCurrentEpoch state))).gain +
         3 * (reserveGainLoss config state ancestor (orbitScaleAt state)
-          (isActiveAt state (getCurrentEpoch state + 1))).loss := by
+          (isActiveAt state (getCurrentEpoch state + 1))
+          (isActiveAt state (getCurrentEpoch state))).loss := by
   unfold quorumReserve reserveGainLoss
   rfl
 
@@ -1428,14 +1435,15 @@ theorem reserveFall_mono {effective balance band inc p q : ℕ} (le : p ≤ q) :
       omega
   split <;> split <;> omega
 
-/-- `reserveGainLoss` grows with the orbit factors and the set of risers, in both parts. -/
+/-- `reserveGainLoss` grows with the orbit factors and the sets of risers and fallers. -/
 theorem reserveGainLoss_mono (config : Config) (state ancestor : BeaconState preset fork)
-    {scale scale' : ℕ → ℕ} {riser riser' : ℕ → Bool} (scales : ∀ i, scale i ≤ scale' i)
-    (risers : ∀ i, riser i = true → riser' i = true) :
-    (reserveGainLoss config state ancestor scale riser).gain ≤
-        (reserveGainLoss config state ancestor scale' riser').gain ∧
-      (reserveGainLoss config state ancestor scale riser).loss ≤
-        (reserveGainLoss config state ancestor scale' riser').loss := by
+    {scale scale' : ℕ → ℕ} {riser riser' faller faller' : ℕ → Bool}
+    (scales : ∀ i, scale i ≤ scale' i) (risers : ∀ i, riser i = true → riser' i = true)
+    (fallers : ∀ i, faller i = true → faller' i = true) :
+    (reserveGainLoss config state ancestor scale riser faller).gain ≤
+        (reserveGainLoss config state ancestor scale' riser' faller').gain ∧
+      (reserveGainLoss config state ancestor scale riser faller).loss ≤
+        (reserveGainLoss config state ancestor scale' riser' faller').loss := by
   have credit := fun i => reserveCredit_mono config state (scale' := scale') i (scales i)
   have penalty := fun i => reservePenalty_mono config state (scale' := scale') i (scales i)
   -- Every riser of the first set is a riser of the second.
@@ -1458,8 +1466,14 @@ theorem reserveGainLoss_mono (config : Config) (state ancestor : BeaconState pre
         exact credit i
       · simp only [rises, Bool.false_eq_true, ↓reduceIte]
         exact Nat.zero_le _
-  · gcongr ?_ + _ + _
-    exact Finset.sum_le_sum fun i _ => reserveFall_mono (Nat.add_le_add_left (penalty i) _)
+  · have subF : (Finset.range state.validators.data.size).filter (fun i => faller i = true) ⊆
+        (Finset.range state.validators.data.size).filter (fun i => faller' i = true) :=
+      fun i member => by
+        simp only [Finset.mem_filter] at member ⊢
+        exact ⟨member.1, fallers i member.2⟩
+    gcongr ?_ + _ + _
+    exact (Finset.sum_le_sum fun i _ => reserveFall_mono (Nat.add_le_add_left (penalty i) _)).trans
+      (Finset.sum_le_sum_of_subset subF)
 
 /-- The gain and the loss of the pin's end reserve at a state, from PQ.
 
@@ -1467,10 +1481,11 @@ They are those of `quorumReserve`, with two changes.
 
 Every member of the previous orbit is scaled, `pinOrbitScaleAt`.
 
-The headroom and the crossings count each validator active at some epoch up to `windowEnd`. -/
+Its headroom, crossings and falls count each validator active at some epoch up to `windowEnd`. -/
 def pinEndGainLoss (config : Config) (state ancestor : BeaconState preset fork)
     (windowEnd : Epoch) : ReserveParts :=
   reserveGainLoss config state ancestor (pinOrbitScaleAt state) (pinUpcomingAt state windowEnd)
+    (pinUpcomingAt state windowEnd)
 
 /-- The pin's orbit factor is at least the quorum reserve's, validator by validator. -/
 theorem orbitScaleAt_le_pinOrbitScaleAt (state : BeaconState preset fork) (i : ℕ) :
@@ -1497,6 +1512,25 @@ theorem pinUpcomingAt_of_isActiveAt {state : BeaconState preset fork} {windowEnd
   rw [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
   omega
 
+/-- A validator active now is a riser of the pin, when the window reaches the next epoch. -/
+theorem pinUpcomingAt_of_isActiveAt_current {state : BeaconState preset fork} {windowEnd : Epoch}
+    {i : ℕ} (active : isActiveAt state (getCurrentEpoch state) i = true)
+    (reach : getCurrentEpoch state + 1 ≤ windowEnd) : pinUpcomingAt state windowEnd i = true := by
+  obtain ⟨v, found, live⟩ := isActiveAt_eq_true_iff.mp active
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
+  -- The epoch is below the exit, so its successor does not wrap.
+  have below := UInt64.lt_iff_toNat_lt.mp live.2
+  have small := v.exitEpoch.toNat_lt
+  have nextNat : (getCurrentEpoch state + 1).toNat = (getCurrentEpoch state).toNat + 1 := by
+    rw [UInt64.toNat_add]
+    simp only [UInt64.toNat_one]
+    omega
+  rw [UInt64.le_iff_toNat_le, nextNat] at reach
+  unfold pinUpcomingAt
+  refine Bool.or_eq_true_iff.mpr (.inl ?_)
+  simp only [active, Bool.and_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
+  omega
+
 /-- The pin's end reserve is at least the quorum reserve at the same state.
 
 It holds when the window reaches the state's next epoch. -/
@@ -1508,8 +1542,10 @@ theorem quorumReserve_le_pinEndReserve (config : Config) (state ancestor : Beaco
   rw [quorumReserve_eq_reserveGainLoss]
   obtain ⟨gain, loss⟩ := reserveGainLoss_mono config state ancestor
     (riser := isActiveAt state (getCurrentEpoch state + 1))
-    (riser' := pinUpcomingAt state windowEnd) (orbitScaleAt_le_pinOrbitScaleAt state)
-    fun _ active => pinUpcomingAt_of_isActiveAt active reach
+    (riser' := pinUpcomingAt state windowEnd) (faller := isActiveAt state (getCurrentEpoch state))
+    (faller' := pinUpcomingAt state windowEnd) (orbitScaleAt_le_pinOrbitScaleAt state)
+    (fun _ active => pinUpcomingAt_of_isActiveAt active reach)
+    fun _ active => pinUpcomingAt_of_isActiveAt_current active reach
   unfold pinEndGainLoss
   omega
 

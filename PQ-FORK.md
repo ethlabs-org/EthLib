@@ -2021,6 +2021,20 @@ effectiveRise_le_pq_risers                     (EffectiveRise.lean; an addition)
 reserveGainLoss creditMax                      (QuorumReserve.lean)
 old: sup over the keys active at epoch + 1 of credit i
 new: sup over the risers of credit i          -- quorumReserve unchanged: its risers are those keys
+
+reserveGainLoss config state anc scale riser faller
+old: falls := Σ i active at epoch, fall i
+new: falls := Σ i with faller i, fall i       -- quorumReserve passes the keys active at epoch;
+                                              -- pinEndGainLoss passes its risers
+
+pinUpcomingAt state windowEnd i
+old: active at some epoch in [epoch + 1, windowEnd]
+new: active at epoch (with epoch ≤ windowEnd), or at some epoch in [epoch + 1, windowEnd]
+
+pinEndFall_le_loss                             (PinBranchDrift.lean; from PQ)
+  Σ v ∈ keys, (balanceAt z v − effectiveAt y v) ≤ (pinEndGainLoss config z fin windowEnd).loss
+  for unslashed risers of z; the partials due at the epoch's start are within fin's
+  (Run.pinPartialPaid_net_of_pq), and effectiveFall_le_of_scales_risers bounds each fall
 ```
 
 - **The riser set covers a departed key.** A key that leaves a core it enters later in the window is pending at an earlier end, so it is not active in the next epoch, but `pinUpcomingAt` holds it. `pinUpcomingAt_active` gives the epoch: the later of the next epoch and its activation.
@@ -2030,8 +2044,14 @@ new: sup over the risers of credit i          -- quorumReserve unchanged: its ri
   - 0 on both free-seat rows (light orbit, and 34.8M ETH active) for every joiner priced. Each already holds an active 8,192 ETH key at orbit scale 1, and a pending key is in no previous orbit, so its credit is no larger.
   - The threshold row with one 8,192 ETH key at E+1 moves: G goes from 19,994.036 to 19,995.801 ETH per end. The margin goes from +4,449,753.698 to +4,449,720.162 ETH at d4 / 80%, which is −33.536 ETH, and by −5.295 ETH at d2.
   - No row changes status. Pending risers contribute only through the credit maximum here, at orbit scale 1.
-- **Still open:** that no branch event charges a key that is not yet active, which is needed to drop `depositCredit` from R. Until then R keeps it, as ruled.
-  The zero-credit route would let `creditMax` read only the active keys again. It is optional and comes later, together with dropping `depositCredit`.
+- **The riser set now holds the keys active in the state's own epoch (accepted by the integrator).** A key active now that exits at the next epoch still rises at this end from deposits, and it is a voter or a counted quorum voter only through its earlier activity. It costs 0 on every priced row, which hold no such key, and `effectiveRise_le_pq` keeps its statement: `effectiveRise_le_pq_risers` takes risers from the current epoch on.
+- **The loss's falls read the same risers.** A key of a later core of the call can be pending at an earlier end, and `key_le` charges its fall at weight 4 there. The fall bound `effectiveFall_le_of_scales_risers` holds for such a key, and `effectiveFall_le_of_scales` keeps its statement as its instance. A pending key earns no penalty that crosses the downward band at the rows' balances, so this costs 0 on every priced row.
+- **R keeps `depositCredit` for good (the integrator's ruling, which settles r1600).** Dropping it needs "no branch event charges a key that is not yet active", and that fails. Separator, in EthLib PR 80's depth-4 bits:
+  - a key with `activationEpoch = S + 1` is pending at the end of S, a candidate for S + 1 and S + 2, and in core(S + 1) and B's core(S + 2);
+  - it is slashed in S + 1, so it leaves the candidates at B's second update and is outside the counted core;
+  - `admissible4` holds, and `endB4First` is `0 + 3 = 3`, so its change at the end of S weighs `+3`, the `3 · R` extra;
+  - pending at that end, it earns no reward, and its only rise is an applied top-up, which only `depositCredit` pays.
+- The zero-credit route would let `creditMax` read only the active keys again. It is optional, and no longer tied to `depositCredit`.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 

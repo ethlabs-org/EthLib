@@ -342,7 +342,9 @@ private theorem partials_eq_dueAmount (entries : List PendingPartialWithdrawal) 
   unfold PinPartialQueue.dueAmount
   congr 2
 
-/-- From PQ, the unslashed keys active at an end fall over it by at most the end's loss.
+/-- From PQ, the unslashed risers of an end fall over it by at most the end's loss.
+
+A riser may be pending, so a key of a later core of the call is covered.
 
 The partials read at `fin` cover those read at the epoch's start, within the withdrawal delay. -/
 theorem pinEndFall_le_loss {g y : ForkedBeaconState preset}
@@ -362,7 +364,8 @@ theorem pinEndFall_le_loss {g y : ForkedBeaconState preset}
     (short : (getCurrentEpoch start).toNat < (getCurrentEpoch fin).toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {keys : Finset ValidatorIndex}
-    (active : ∀ v ∈ keys, isActiveAt z (getCurrentEpoch z) v.toNat = true)
+    (fixed : windowEnd ≤ activityFixedEpoch start)
+    (active : ∀ v ∈ keys, pinUpcomingAt z windowEnd v.toNat = true)
     (clean : ∀ v ∈ keys, ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) :
     ∑ v ∈ keys, (balanceAt z v.toNat - effectiveAt y v.toNat) ≤
       (pinEndGainLoss config z fin windowEnd).loss := by
@@ -394,13 +397,17 @@ theorem pinEndFall_le_loss {g y : ForkedBeaconState preset}
       simp only [read, UInt64.ofNat_toNat, Array.contains_iff_mem.mpr member, ↓reduceIte]
       exact Nat.le_max_right _ _
     exact (le_ceil_mul positive).trans (Nat.mul_le_mul_right _ factor)
-  obtain ⟨below, owed, belowOff, belowSum, falls⟩ := effectiveFall_le_of_scales (scale := sc)
-    (m := toZ.blockCount)
+  obtain ⟨below, owed, belowOff, belowSum, falls⟩ := effectiveFall_le_of_scales_risers
+    (scale := sc) (m := toZ.blockCount)
     (n := z.slot.toNat - (getCurrentEpoch z).toNat * preset.SLOTS_PER_EPOCH.toNat + 1)
     genesis history Run.nil toZ toY caps bands withdrawDelay (fun _ => delays)
     (fun _ => window.seedRoom) scFit hysteresis within rfl zEpoch next (Nat.zero_le _)
     (by simpa only [Run.blockCount, Nat.zero_add] using counted)
-    (fun v => pc v + deposit v)
+    (fun v => pc v + deposit v) (pinUpcomingAt z windowEnd)
+    (fun i riser => by
+      obtain ⟨ep, low, high, act⟩ := pinUpcomingAt_active
+        (by have := (getCurrentEpoch y.state).toNat_lt; rw [zEpoch]; omega) riser
+      exact ⟨ep, low, UInt64.le_trans high fixed, act⟩)
     (fun v => (lossSide v).trans (by
       -- From PQ no validator has a sync seat.
       simp only [altair, notEarly, and_false, ↓reduceIte, ↓reduceDIte, syncSeats, Nat.mul_zero,
@@ -412,10 +419,11 @@ theorem pinEndFall_le_loss {g y : ForkedBeaconState preset}
   have notAbove : ∀ v ∈ keys, ¬ ((start.validators.data[v.toNat]?).map fun w =>
       (withdrawalMaxEffectiveBalance preset fork w).toNat).getD 0 < balanceAt z v.toNat := by
     intro v key
-    have activeZ := active v key
-    rw [zEpoch] at activeZ
-    have activeS := (activeKept_of_chainSteps_of_pq toZ.chainSteps pq) _
-      (getCurrentEpoch_le_activityFixedEpoch start) v.toNat
+    -- A riser is active at its epoch, which `start` fixes, so it is a position of `start`.
+    obtain ⟨ep, -, high, activeZ⟩ := pinUpcomingAt_active
+      (by have := (getCurrentEpoch y.state).toNat_lt; rw [zEpoch]; omega) (active v key)
+    have activeS := (activeKept_of_chainSteps_of_pq toZ.chainSteps pq) ep
+      (UInt64.le_trans high fixed) v.toNat
     rw [activeS] at activeZ
     obtain ⟨w, found, -⟩ := isActiveAt_eq_true_iff.mp activeZ
     have inside := (Array.getElem?_eq_some_iff.mp found).1
@@ -442,7 +450,7 @@ theorem pinEndFall_le_loss {g y : ForkedBeaconState preset}
     nP debited transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining
     crossing headroom keptRise gain partials fall syncPMax whistleblowerP maskBudget falls' loss
   show _ ≤ loss
-  have lossEq : loss = ∑ i ∈ positions with current i = true, fall i +
+  have lossEq : loss = ∑ i ∈ positions with pinUpcomingAt z windowEnd i = true, fall i +
       creditedP * (inc + 2 * preset.downwardBand + syncPMax) + maskBudget := rfl
   have syncZero : ∀ i, syncP i = 0 := by
     intro i
@@ -452,8 +460,7 @@ theorem pinEndFall_le_loss {g y : ForkedBeaconState preset}
       ((if v ∈ creditedKeys then inc + 2 * preset.downwardBand + syncPMax else 0) +
         min (pc v + deposit v) (below v)) := by
     intro v key
-    have activeV : current v.toNat = true := active v key
-    have bound := falls v activeV (clean v key)
+    have bound := falls v (active v key) (clean v key)
     have above := notAbove v key
     simp only [toY.mergeLoss_eq_zero_of_pq pq, Nat.add_zero, pq, true_and] at bound
     simp only [above, ↓reduceIte, Nat.add_zero] at bound
@@ -478,25 +485,22 @@ theorem pinEndFall_le_loss {g y : ForkedBeaconState preset}
       have member : v ∈ creditedKeys := by
         by_contra outside
         exact credited (by rw [(zeroOff v outside).1, (zeroOff v outside).2])
-      have position : v.toNat ∈ positions := by
-        obtain ⟨_, found, -⟩ := isActiveAt_eq_true_iff.mp activeV
-        exact Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1
-      have largest := Finset.le_sup (f := fun i => if current i = true then syncP i else 0)
-        position
-      simp only [activeV, ↓reduceIte] at largest
-      have most : syncP v.toNat ≤ syncPMax := largest
+      -- From PQ no key has a sync amount.
+      have most : syncP v.toNat ≤ syncPMax := by rw [syncZero]; exact Nat.zero_le _
       simp only [member, ↓reduceIte]
       omega
   simp only [notEarly, notHeze, and_false, ↓reduceIte, ↓reduceDIte, Nat.add_zero, true_and]
     at creditedCard budget
   have keySum := Finset.sum_le_sum each
   rw [Finset.sum_add_distrib, Finset.sum_add_distrib] at keySum
-  have fallSum := voters_sum_le fall (positions := positions.filter fun i => current i = true)
+  have fallSum := voters_sum_le fall
+    (positions := positions.filter fun i => pinUpcomingAt z windowEnd i = true)
     fun v key => by
-      have activeV : current v.toNat = true := active v key
-      obtain ⟨_, found, -⟩ := isActiveAt_eq_true_iff.mp activeV
+      obtain ⟨_, -, -, activeZ⟩ := pinUpcomingAt_active
+        (by have := (getCurrentEpoch y.state).toNat_lt; rw [zEpoch]; omega) (active v key)
+      obtain ⟨_, found, -⟩ := isActiveAt_eq_true_iff.mp activeZ
       exact Finset.mem_filter.mpr
-        ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1, activeV⟩
+        ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1, active v key⟩
   -- The credited keys number at most the credited validators of the branch.
   have creditedLe : creditedKeys.card ≤ creditedP := by
     refine creditedCard.trans ?_
