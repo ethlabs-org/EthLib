@@ -183,7 +183,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       maxAligned votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent
-      (fun window => pinned (Nat.lt_of_not_le fun electra => window ⟨electra, before⟩))
+      (fun window =>
+        (pinned (Nat.lt_of_not_le fun electra => window ⟨electra, before⟩)).walk caller _ _)
       (fun electra _ => pinOrGuard electra)
       anchorHeader anchorZero delay byzantine drift
       (fun pq => absurd (Nat.le_trans (by decide) pq) early)
@@ -360,8 +361,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
-    PinDeepCoreSlashed (e := e) g limit ∨
+    -- The window is the depth of a call of the caller's list up to this one, at most 40.
+    --
+    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   -- From PQ the run gives the quorum drift bound, since the anchor is past the PQ fork epoch.
@@ -389,7 +392,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   swap
   · exact .inl (.inr (.inr (.inr (.inl evidence))))
   -- The pin follows from the core laws and the balance drift, unless core stake was slashed.
-  rcases justifiedPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
+  rcases walkPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
       initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre roots absent
       bounded enough terminal unslashed
       (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow
@@ -406,7 +409,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         simp only [UInt64.toNat_one] at this
         omega) genesis)
       (pinRunExitLaw_of_run genesis caps order stakeFits ringWindow.seedRoom
-        (by exact UInt64.lt_iff_toNat_lt.mp long) carries) deepBalance with
+        (by exact UInt64.lt_iff_toNat_lt.mp long) carries) deepBalance caller events i with
     (pinned | slashedCore | deepSlashed) | collision
   rotate_left
   · exact .inr (.inl slashedCore)
@@ -596,8 +599,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
-    PinDeepCoreSlashed (e := e) g limit ∨
+    -- The window is the depth of a call of the caller's list up to this one, at most 40.
+    --
+    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre genesis
@@ -757,8 +762,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
-    PinDeepCoreSlashed (e := e) g limit ∨
+    -- The window is the depth of a call of the caller's list up to this one, at most 40.
+    --
+    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
@@ -895,8 +902,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
-    PinDeepCoreSlashed (e := e) g limit ∨
+    -- The window is the depth of a call of the caller's list up to this one, at most 40.
+    --
+    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead pq upgraded pre genesis
@@ -1054,8 +1063,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
-    PinDeepCoreSlashed (e := e) g limit ∨
+    -- The window is the depth of a call of the caller's list up to this one, at most 40.
+    --
+    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
@@ -1192,8 +1203,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of an honest call at the split, at most `pinDeepLimit`.
-    PinDeepCoreSlashed (e := e) g limit ∨
+    -- The window is the depth of a call of the caller's list up to this one, at most 40.
+    --
+    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead pq upgraded pre genesis

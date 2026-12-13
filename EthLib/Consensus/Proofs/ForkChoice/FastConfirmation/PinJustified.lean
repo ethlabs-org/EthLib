@@ -475,7 +475,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
     anchorBoundary slots fits windows params roots absent genesis pre storeBound enough terminal
     caller receiver headOk check targetOk reserved afterAnchor callOk callBeginOk atCall
     originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch
-    early pins
+    early (pins u caller n)
     ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 end
 

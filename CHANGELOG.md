@@ -7,6 +7,20 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The deep slashing witness is a call of the caller's walk
+
+- **Statement change:** `PinDeepCoreSlashed` takes the caller, its list of calls and an index: `PinDeepCoreSlashed g last u events index` holds when `PinDeepCoreSlashedAt g last u n` (new, the former body with the call fixed) holds for a call `events[j]`, `j ≤ index` (pq-orbit-swarm task 340).
+  The six `confirmedWalk_end_on_honest_heads_pq*` headlines conclude `PinDeepCoreSlashed g limit u events i` for their own caller, list and call index. A headline's slashing alternative reaches 39 epochs only through a deeper call of its own walk, and no longer through another validator's call.
+  `PinDeepCoreSlashed.call` (new) projects the witness call, with the caller fixed to `u`. `PinDeepCoreSlashed.not_second` (new) rejects a reading without the index bound, `PinDeepCoreSlashed.caller_head` (new) one with another caller, and `PinDeepCoreSlashed.not_nil` (new) shows the alternative is false for an empty list of calls.
+  `PinDeepCoreSlashedAt` does not carry `u ∈ J`; a reader of it alone must supply the caller's honesty.
+- **Statement change:** `justifiedPinned_of_pq_setting` is replaced by `justifiedPinnedAt_of_pq_setting`, for one call of an honest caller, and `walkPinned_of_pq_setting`, for a caller's calls up to an index.
+  `JustifiedPinnedAt` and `WalkPinned` (new, `CheckpointConsistency.lean`) are the pin of one call and of a walk; `JustifiedPinned` keeps its meaning, and `JustifiedPinned.walk` gives `WalkPinned`.
+- **Statement change, premises weakened:** `Execution.callInvariant_of_run` takes `WalkPinned … u events i` outside Electra up to Gloas, in place of `JustifiedPinned`.
+  The readers `justified_comparable_of_checked`, `justified_eq_currentTarget_of_noConflictingCheckpoint`, `rootInFilteredTree_of_checked`, `rootInFilteredTree_of_checked_or_evidence`, `rootViableAt_of_checked`, `rootViableAt_of_checked_or_evidence`, `honestHeadsCover_of_checked_call` and `rootViable_of_checked_call` take `JustifiedPinnedAt … u n` for their own call.
+  `walkMembers_cover` takes that pin after `nBound`, and `StepCtx` drops its field `pinned`.
+  A caller with `JustifiedPinned` passes `pinned u caller n`, or `pinned.walk caller events i`.
+  PQ-FORK records each change ("The deep slashing witness is a call of the caller's own walk").
+
 ### The deep PQ pin reads the pin's reserve parts
 
 - **Statement change:** `pinDeepAllowance` reads task 324's `ReserveParts` through `pinCallParts`, with the deep weights `pinDeepWeightedEnds` (new), and adds `12 · pinDueCaps`; `pinDeepEnds` is removed, and `extras_depth5` keeps only its falls and rises conjuncts (pq-orbit-swarm task 338).
@@ -30,7 +44,7 @@ Not yet released.
   A caller of the mainnet or minimal forms passes `carries`; a caller of the generic forms also passes `order`.
 - **Statement change:** `PinDeepCoreSlashed`, a disjunct of every PQ headline's conclusion, names the honest call whose depth sets its window: it adds `∃ u ∈ J, ∃ n node pulled anc fin target` with the call's reads, runs from `fin` to the split and from the split to `pulled`, and `4 < pinDepth pulled fin ≤ pinDeepLimit preset`, and bounds the window by `pinSlashWindow preset (pinDepth pulled fin)` (new, `max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d`) in place of `pinDeepLimit`.
   A call up to the stage-1 limit keeps the window it had, `epoch(split) + min 5 (MAX_SEED_LOOKAHEAD + 1)`; deeper calls up to the guard widen to `epoch(split) + d`, up to 39 epochs at depth 40 (`pinSlashWindow_values`, mainnet and minimal).
-  **Property change:** a shallow headline's slashing alternative can now reach 39 epochs, through a deeper honest call at the same split, in all six `confirmedWalk_end_on_honest_heads_pq*` headlines. `JustifiedPinned` quantifies over every honest call by the limit, so a deeper call can supply the only failing pin. Restricting the witness to the calls that the caller's walk reads is pq-orbit-swarm task 340.
+  **Property change:** a shallow headline's slashing alternative can now reach 39 epochs, through a deeper call at the same split, in all six `confirmedWalk_end_on_honest_heads_pq*` headlines. The pin is derived for each call the walk reads, so a deeper call can supply the only failing pin. Since pq-orbit-swarm task 340 that call is one of the caller's own calls up to the headline's call.
   A consumer that destructures the disjunct reads the call's facts after the runs.
   PQ-FORK records each change ("The deep pin reaches depth 40 under the queue law").
 
