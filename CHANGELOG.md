@@ -4194,6 +4194,13 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, `receiveReceiptsPart_held_of_servesReceipts` (`Execution/Proofs/Network/Receipts.lean`) takes a request `hash :: rest`, where it took `[hash]` ([#6247](https://github.com/ethereum/EthLib/pull/6247), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
+  So a node that asks for several blocks keeps its held receipts and a part that an honest eth/70 server cuts short, when the answer has only that cut list.
+  `servesReceipts_cons_cut_iff` (new, same file) shows that such an answer, with the flag set, is the stored list of the first requested block from the first index less a non-empty tail, whatever blocks follow it.
+  `receiveReceiptsPart_held_of_servesReceipts_last` now reads that lemma; its statement does not change.
+  Migration: a call that lets Lean infer the implicit arguments needs no change, with `rest` inferred as `[]`.
+  A call through `@…` adds `rest` after `hash`.
+
 - In Lean, `getUnslashedParticipatingIndices` (`Consensus/Participation.lean`) fails with `AccessorError.flagIndexOutOfRange` (new constructor, `Consensus/Accessors.lean`) for a flag index of 8 or more, as the source does, where it read the flag at the index modulo 8 ([#6208](https://github.com/ethereum/EthLib/pull/6208), reported in [#6137](https://github.com/ethereum/EthLib/issues/6137)).
   It fails at the first active validator, after the flags of that validator are read.
   For a recent epoch with no active validators it returns the empty list, even at index 8 or above.
