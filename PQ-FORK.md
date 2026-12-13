@@ -1587,6 +1587,15 @@ No definition changes: `pinDeepGuard`, `pinDeepFalls`, `pinDeepEnds` and `pinDee
   No event follows a branch's last end, so its fall extra is 0.
 - **The extras at depth `d`** sum those per-end extras over A's `d - 2` and B's `d - 1` ends: rises `4 * d - 10` (`risesExtra_eq`) and falls `6 * d - 15` (`fallsExtra_eq`), for every `d ≥ 5`.
   Composing the per-end bounds over a key's price path is owed with the guard raise.
+  `keyBridge_le`'s fall runs from the split to an event's input, and no admission or displacement follows a branch's last end, so neither last end's fall is in it.
+
+```text
+old (ruled on task 338): falls extra 6 * d - 9, 3 at each of A's d - 2 and B's d - 1 ends
+new:                     falls extra 6 * d - 15, 0 at A's end c + d - 3 and B's end c + d - 2
+```
+
+  The integrator ruled the charge at each depth to be the smaller proved bound: stage 1's enumerated 12 at depth 5, and `6 * d - 15` from depth 6.
+  This PR changes no definition; the guard-raising PR sets `pinDeepFalls` accordingly.
   The rises extra agrees with stage 1's enumerated 10 at depth 5; the falls extra is 15 there, above the enumerated 12, and below the enumerated form from depth 6 (21 against 22).
 - **The uplift** (`uplift_le`, `uplift_tight`): a key with a partial due weighs at most 12, and a cohort key, outside A's next core, at most 11, at every depth.
 

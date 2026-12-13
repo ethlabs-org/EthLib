@@ -11,7 +11,9 @@ Its events price a key at each update's input, so a key's events together cost a
 
 This file bounds the bridge per key, and the drift and bridge per epoch end, at every depth.
 
-Summed over the ends at depth `d`, the per-end extras are `4 * d - 10` on rises and `6 * d - 15` on falls.
+Summed over the ends at depth `d`, the per-end extras are `4 * d - 10` on rises.
+
+On falls they are `6 * d - 15`.
 
 The near-exit cohort's uplift weighs at most 11, and a due key's at most 12, at every depth.
 
@@ -131,14 +133,16 @@ theorem riseB_le : ∀ other counted credited : Bool,
     weightB other counted + 3 * bit credited ≤ 3 + (if credited then 3 else 0) := by
   decide
 
-/-- A's coefficient on a fall at an end: its drift weight's magnitude, at most 4, and `2 + 1`
-when an admission or displacement follows. -/
+/-- A's coefficient on a fall at an end: its drift weight's magnitude, at most 4.
+
+It adds `2 + 1` when an admission or displacement follows. -/
 theorem fallA_le : ∀ prev cur next voter follows : Bool, (!voter || cur) = true →
     -weightA prev cur next voter + (2 + 1) * bit follows ≤ 4 + (if follows then 3 else 0) := by
   decide
 
-/-- B's coefficient on a fall at an end: its drift weight's magnitude, at most 2, and `1 + 2`
-when an admission or displacement follows. -/
+/-- B's coefficient on a fall at an end: its drift weight's magnitude, at most 2.
+
+It adds `1 + 2` when an admission or displacement follows. -/
 theorem fallB_le : ∀ other counted follows : Bool,
     -weightB other counted + (1 + 2) * bit follows ≤ 2 + (if follows then 3 else 0) := by
   decide
@@ -147,8 +151,9 @@ theorem fallB_le : ∀ other counted follows : Bool,
 
 The rises: A credited before its last update, B credited while a counted quorum voter.
 
-The falls are numeric witnesses: A in the previous and next cores only, B in its counted core,
-each with a following event.
+The falls are numeric witnesses: A in the previous and next cores only, B in its counted core.
+
+Each fall has a following event.
 
 Then one admission, and one credit. -/
 theorem bounds_tight :
@@ -177,10 +182,14 @@ def riseExtraA (d e : ℕ) : ℕ := if e + 5 ≤ d then 1 else 0
 /-- B's rise extra at its end `c + e`: 3 when a credit can follow. -/
 def riseExtraB (d e : ℕ) : ℕ := if e + 3 ≤ d then 3 else 0
 
-/-- A's fall extra at its end `c + e`: `2 + 1` when an admission or displacement can follow. -/
+/-- A's fall extra at its end `c + e`: `2 + 1` when an admission or displacement can follow.
+
+A's last ledgered update is at the end `c + d - 4`, so the extra is 0 at `c + d - 3`. -/
 def fallExtraA (d e : ℕ) : ℕ := if e + 4 ≤ d then 3 else 0
 
-/-- B's fall extra at its end `c + e`: `1 + 2` when an admission or displacement can follow. -/
+/-- B's fall extra at its end `c + e`: `1 + 2` when an admission or displacement can follow.
+
+B's last update is at the end `c + d - 3`, so the extra is 0 at `c + d - 2`. -/
 def fallExtraB (d e : ℕ) : ℕ := if e + 3 ≤ d then 3 else 0
 
 /-- A's rise coefficient at end `c + e` is at most its drift weight 2 and `riseExtraA d e`. -/
@@ -239,8 +248,9 @@ theorem fallB_at (d e : ℕ) (other counted follows : Bool)
 
 /-! ## The extras at depth `d`
 
-They are the sums of the per-end extras that `riseA_at`, `riseB_at`, `fallA_at` and `fallB_at`
-charge, over A's `d - 2` ends and B's `d - 1` ends. -/
+They sum the per-end extras of `riseA_at`, `riseB_at`, `fallA_at` and `fallB_at`.
+
+The sums run over A's `d - 2` ends and B's `d - 1` ends. -/
 
 /-- The count of ends below a bound, as a sum of indicators. -/
 private theorem sum_lt (n k : ℕ) (le : k ≤ n) :
@@ -289,7 +299,11 @@ theorem risesExtra_eq (d : ℕ) (deep : 5 ≤ d) :
 
 It sums `fallExtraA` over A's `d - 2` ends and `fallExtraB` over B's `d - 1` ends.
 
-Each branch's last end adds nothing: no admission or displacement follows it. -/
+`keyBridge_le`'s fall runs from the split to an event's input, so it holds only earlier falls.
+
+No admission or displacement follows A's last end `c + d - 3` or B's last end `c + d - 2`.
+
+So neither end's fall is in that fall, and each adds 0. -/
 theorem fallsExtra_eq (d : ℕ) (deep : 5 ≤ d) :
     ∑ e ∈ Finset.range (d - 2), fallExtraA d e + ∑ e ∈ Finset.range (d - 1), fallExtraB d e =
       6 * d - 15 := by
