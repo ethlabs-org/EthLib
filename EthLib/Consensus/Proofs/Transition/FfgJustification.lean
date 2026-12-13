@@ -107,15 +107,21 @@ theorem mem_signers_of_linkVote {block : Root → β} {votes : Set (Vote Validat
   refine ⟨active, contains ⟨(validator, data), cast, ?_⟩⟩
   simp [AttestationData.toFfgVote, source, target]
 
-/-- A validator active in the previous epoch and not in the current one exits at the current one,
-or the fork is PQ.
+/-- Take a validator active in the previous epoch and not in the current one.
 
-From PQ the active indices are the attesting set, which a validator can leave without exiting:
-an orbit is drawn anew each epoch, so an orbit validator of the previous epoch that is not drawn
-again is outside the current set with its exit epoch unchanged.
+It exits at the current one, or the fork is PQ.
 
-The registry must stay below 2^64 validators, so that an index names one validator, and from PQ
-every member of a held attesting set must name a validator (`AttestingSetsInRange`). -/
+From PQ the active indices are the attesting set, which a validator can leave without exiting.
+
+From PQ an orbit is drawn anew each epoch.
+
+So an orbit validator of the previous epoch that is not drawn again is outside the current set.
+
+Its exit epoch stays unchanged.
+
+The registry must stay below 2^64 validators, so that an index names one validator.
+
+From PQ every member of a held attesting set must name a validator (`AttestingSetsInRange`). -/
 theorem exists_exitEpoch_eq_of_mem_sdiff_active (within : state.RegistryWithinLimit)
     (inRange : AttestingSetsInRange state) {index : ValidatorIndex}
     (member : index ∈ (getActiveValidatorIndices state (getPreviousEpoch state)).toFinset \
@@ -147,8 +153,9 @@ theorem exists_exitEpoch_eq_of_mem_sdiff_active (within : state.RegistryWithinLi
   have := inactive (by omega)
   omega
 
-/-- Before PQ, a validator active in the previous epoch and not in the current one exits at the
-current one.
+/-- Take a validator active in the previous epoch and not in the current one.
+
+Before PQ it exits at the current one.
 
 The registry must stay below 2^64 validators, so that an index names one validator. -/
 theorem exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq (within : state.RegistryWithinLimit)

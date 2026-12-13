@@ -119,8 +119,9 @@ private theorem kept_of_run {e : ForkedBeaconState preset} (pq : .pq ≤ e.fork)
 
 The bound is the upward band of its effective balance, plus what the blocks since then raised it by.
 
-The band holds at the first state, below the cap that the update applied there: the largest
-effective balance of the validator. -/
+The band holds at the first state, below the cap that the update applied there.
+
+That cap is the largest effective balance of the validator. -/
 theorem Run.balance_le_band_of_epochStart {e s : ForkedBeaconState preset} (pq : .pq ≤ e.fork)
     (run : Run config checks e s) (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)

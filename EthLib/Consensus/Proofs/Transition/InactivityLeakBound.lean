@@ -193,8 +193,9 @@ That product is divided by the divisor, and the balance stops at zero.
 
 In every epoch of the traces the balance does not rise, so the validator never votes again.
 
-Each update caps at the fixed largest effective balance, or at the effective balance it starts
-from.
+Each update caps at one of two values.
+
+It caps at the fixed largest effective balance, or at the effective balance it starts from.
 
 If the leak takes enough over at least one epoch, the effective balance is at most the threshold.
 
@@ -465,8 +466,9 @@ It is at most the threshold in any epoch of the leak from that number on.
 
 That number depends on the start balance, the threshold, the score bias, the divisor and the preset.
 
-The hypotheses are those of the bound above, with each update capped at the largest or at
-its own starting effective balance.
+The hypotheses are those of the bound above, with one change.
+
+In them each update is capped at the largest or at its own starting effective balance.
 
 The bias and the divisor must be positive.
 

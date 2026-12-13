@@ -9,9 +9,11 @@ import Std.Data.TreeSet.Lemmas
 
 Registration does not require activation. Only active validators enter the ranking.
 
-The top-N selection of attester records, `pqSignerIndices`, is gone with the ring (spec
-ff6b25d3e); its theorems here were retired with it (PQ-FORK, "Retired"). The upgrade's sets are
-`computeUpgradeAttestingSet`'s.
+The top-N selection of attester records, `pqSignerIndices`, is gone with the ring (spec ff6b25d3e).
+
+Its theorems here were retired with it (PQ-FORK, "Retired").
+
+The upgrade's sets are `computeUpgradeAttestingSet`'s.
 -/
 
 @[expose] public section
