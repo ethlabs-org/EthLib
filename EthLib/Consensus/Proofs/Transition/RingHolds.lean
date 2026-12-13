@@ -270,7 +270,9 @@ theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, merged, -, upgraded⟩ := ok
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded

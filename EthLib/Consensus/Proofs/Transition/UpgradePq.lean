@@ -3,6 +3,7 @@ module
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Mutators
+public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 import Std.Data.TreeSet.Lemmas
 import Std.Data.TreeMap.Lemmas
@@ -321,12 +322,15 @@ theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .
       rfl
   rw [foldlM_writeUpgradeAttestingSet_frame folded, first]
 
-/-- A successful upgrade of a merged Heze state: the validators of `computeValidators`, the
-balances, the slot and header, the builders of `computeBuilders` with the payments and
-withdrawals of spec ff6b25d3e, the latest bid carried to the PQ type, and a lookahead drawn on the
-upgraded state. -/
-theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+/-- The steps of the upgrade of a merged Heze state up to the proposer lookahead.
+
+It gives the validators of `computeValidators`, and keeps the balances, the slot and the header.
+
+It gives the builders of `computeBuilders`, with the payments and withdrawals of spec ff6b25d3e.
+
+It carries the latest bid to the PQ type, and draws the lookahead on the upgraded state. -/
+theorem upgradeToPqMergedLookahead_steps {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post) :
     ∃ payments withdrawals,
       computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
         .ok post.validators.data ∧
@@ -342,7 +346,7 @@ theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .heg
           blobKzgCommitments :=
             (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments.cast .pq } ∧
       initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
-  unfold upgradeToPqMerged at ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
@@ -363,6 +367,32 @@ theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .heg
   refine ⟨payments, withdrawals, ?_, paymentsOk, withdrawalsOk, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     drawn⟩ <;> rw [frame] <;> first | exact computed | rfl
 
+/-- A successful upgrade of a merged Heze state has the steps of its upgrade up to the lookahead.
+
+They are those of `upgradeToPqMergedLookahead_steps`. -/
+theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+    ∃ payments withdrawals,
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
+        .ok post.validators.data ∧
+      computeBuilderPendingPayments pre = .ok payments ∧
+      computeBuilderPendingWithdrawals pre = .ok withdrawals ∧
+      post.balances.data = pre.balances.data ∧
+      post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
+      post.builders (by decide) = computeBuilders pre ∧
+      post.builderPendingPayments (by decide) = payments ∧
+      post.builderPendingWithdrawals (by decide) = withdrawals ∧
+      post.latestExecutionPayloadBid (by decide) =
+        { pre.latestExecutionPayloadBid (by decide) with
+          blobKzgCommitments :=
+            (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments.cast .pq } ∧
+      initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
+  -- The redraw of the window keeps every field that these read.
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  have steps := upgradeToPqMergedLookahead_steps ok
+  exact steps
+
 /-- The upgrade of a merged Heze state carries its exit and consolidation queues. -/
 theorem upgradeToPqMerged_queues {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
@@ -371,7 +401,9 @@ theorem upgradeToPqMerged_queues {config : Config} {pre : BeaconState preset .he
       post.consolidationBalanceToConsume (by decide) =
         pre.consolidationBalanceToConsume (by decide) ∧
       post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
-  unfold upgradeToPqMerged at ok
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
@@ -899,7 +931,9 @@ theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota
     (getCurrentEpoch pre).toNat + 1 < 2 ^ 64 := by
   obtain ⟨merged, mid, merge, upgraded, -⟩ := upgradeToPq_merged ok
   have slot := (mergeConsolidationRegistrations_frame merge).1
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -921,7 +955,9 @@ It reads the keys of the validators after the upgrade from `pre`. -/
 theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     (post.pendingDeposits (by decide)).data = computePendingDeposits pre := by
-  unfold upgradeToPqMerged at ok
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
@@ -980,5 +1016,106 @@ theorem upgradeToPqMerged_pendingKey {config : Config} {pre : BeaconState preset
   rw [eq, upgradePqValidator_eq computed]
   -- The epochs change, and the keys read only the BLS key.
   split <;> rfl
+
+
+/-! ## The window of payload timeliness committees -/
+
+/-- The upgrade up to the proposer lookahead cuts each committee of the Heze window.
+
+Each keeps its first `PTC_SIZE_PQ` members. -/
+theorem upgradeToPqMergedLookahead_ptcWindow {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post)
+    {position : Nat}
+    (inside : position < (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat) :
+    (post.ptcWindow (by decide)).elements[position].toList =
+      (pre.ptcWindow (by decide)).elements[position].toList.take preset.PTC_SIZE_PQ.toNat := by
+  unfold upgradeToPqMergedLookahead at ok
+  obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
+  dsimp only at ok
+  split at ok
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  simp only [pure, Except.pure, bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i sets setsOk
+  split at ok
+  · cases ok
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  -- The sets and the lookahead write no committee of the window.
+  rw [upgradeAttestingSets_frame setsOk]
+  simp only [Serialization.Ssz.RootedVector.elements_ofVector, Vector.getElem_map]
+  -- Cutting a committee to `n` members keeps the first `n` of its list.
+  have cut : ∀ {m k : Nat} (v : Vector ValidatorIndex m) (n : Nat) (h : min n m = k),
+      (Vector.cast h (v.take n)).toList = v.toList.take n := fun v n h => by
+    rw [Vector.toList_cast, Vector.toList_take]
+  exact cut _ _ _
+
+/-- The window that `redrawUpgradePtcWindow` returns (spec 196f71028, fork.md).
+
+Each position `q < P` keeps its committee, for `P = SLOTS_PER_EPOCH`.
+
+Each later position holds the committee that `computePtc` draws on the state for its slot.
+
+That slot is `e * P + q - P`, for the current epoch `e`. -/
+theorem redrawUpgradePtcWindow_getElem {post : BeaconState preset .pq}
+    {window : PayloadTimelinessCommitteeWindow preset .pq}
+    (ok : redrawUpgradePtcWindow post = .ok window) {position : Nat}
+    (inside : position < (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat) :
+    (position < preset.SLOTS_PER_EPOCH.toNat →
+      window.elements[position] = (post.ptcWindow (by decide)).elements[position]) ∧
+    (preset.SLOTS_PER_EPOCH.toNat ≤ position → ∃ slot,
+      ptcWindowSlot preset (getCurrentEpoch post) (position - preset.SLOTS_PER_EPOCH.toNat) =
+        .ok slot ∧ computePtc post slot = .ok window.elements[position]) := by
+  unfold redrawUpgradePtcWindow at ok
+  obtain ⟨drawn, drawnOk, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  rw [initializePtcWindow_eq] at drawnOk
+  obtain ⟨committees, mapped, rfl⟩ := map_ok_iff.mp drawnOk
+  have entry := vector_mapM_ok_getElem mapped position inside
+  simp only [Vector.getElem_range] at entry
+  refine ⟨fun before => ?_, fun after => ?_⟩
+  · simp [Serialization.Ssz.RootedVector.elements_ofVector, before]
+  · have notBefore : ¬ position < preset.SLOTS_PER_EPOCH.toNat := Nat.not_lt.mpr after
+    simp only [notBefore, ↓reduceIte, bind_ok_iff] at entry
+    obtain ⟨slot, slotOk, computed⟩ := entry
+    refine ⟨slot, slotOk, ?_⟩
+    simp [Serialization.Ssz.RootedVector.elements_ofVector, notBefore, computed]
+
+/-- The window after a successful upgrade of a merged Heze state (spec 196f71028, fork.md).
+
+Let `P = SLOTS_PER_EPOCH`, and `e` be the upgrade epoch.
+
+Each position `q < P`, of the epoch before, holds the first `PTC_SIZE_PQ` members of its committee.
+
+Each later position holds the committee that `computePtc` draws on the upgraded state for its slot.
+
+That slot is `e * P + q - P`. -/
+theorem upgradeToPqMerged_ptcWindow {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post)
+    {position : Nat}
+    (inside : position < (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat) :
+    (position < preset.SLOTS_PER_EPOCH.toNat →
+      (post.ptcWindow (by decide)).elements[position].toList =
+        (pre.ptcWindow (by decide)).elements[position].toList.take preset.PTC_SIZE_PQ.toNat) ∧
+    (preset.SLOTS_PER_EPOCH.toNat ≤ position → ∃ slot,
+      ptcWindowSlot preset (getCurrentEpoch pre) (position - preset.SLOTS_PER_EPOCH.toNat) =
+        .ok slot ∧ computePtc post slot = .ok (post.ptcWindow (by decide)).elements[position]) := by
+  obtain ⟨mid, window, midOk, windowOk, rfl⟩ := upgradeToPqMerged_redraw ok
+  obtain ⟨kept, drawn⟩ := redrawUpgradePtcWindow_getElem windowOk inside
+  have slot := (upgradeToPqMergedLookahead_steps midOk).choose_spec.choose_spec.2.2.2.2.1
+  have epoch : getCurrentEpoch mid = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, slot]
+  refine ⟨fun before => ?_, fun after => ?_⟩
+  · show window.elements[position].toList = _
+    rw [kept before]
+    exact upgradeToPqMergedLookahead_ptcWindow midOk inside
+  · obtain ⟨s, sOk, computed⟩ := drawn after
+    -- The draw reads no committee of the window, so it is the same on the upgraded state.
+    exact ⟨s, epoch ▸ sOk, computed⟩
 
 end EthLib.Consensus
