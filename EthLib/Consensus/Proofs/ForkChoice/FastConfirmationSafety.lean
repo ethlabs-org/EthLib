@@ -3,6 +3,8 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
@@ -214,7 +216,9 @@ The pin of each call's justification follows within depth 4 from one more assump
 
 It is that the bridge from each branch's core ledger to the pin's prices fits.
 
-Past depth 4, up to `pinDeepLimit` (5 on both presets), the pin reads the deep balance drift.
+Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
+
+There the counted branch's bookings after the split read the queues' carries at the split.
 
 The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
@@ -296,6 +300,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
+    (order : ExitChurnOrder config)
+    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    --
+    -- That churn is at `pinCoreTotal`.
+    --
+    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
+    (carries : PinInheritedCarries (fork := fork) config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -392,8 +403,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
         omega) genesis)
-      (pinRunExitLaw_of_run genesis caps ringWindow.seedRoom exitWindow
-        (by exact UInt64.lt_iff_toNat_lt.mp long)) deepBalance with
+      (pinRunExitLaw_of_run genesis caps order stakeFits ringWindow.seedRoom
+        (by exact UInt64.lt_iff_toNat_lt.mp long) carries) deepBalance with
     (pinned | slashedCore | deepSlashed) | collision
   rotate_left
   Â· exact .inr (.inl slashedCore)
@@ -445,7 +456,9 @@ The pin of each call's justification follows within depth 4 from one more assump
 
 It is that the bridge from each branch's core ledger to the pin's prices fits.
 
-Past depth 4, up to `pinDeepLimit` (5 on both presets), the pin reads the deep balance drift.
+Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
+
+There the counted branch's bookings after the split read the queues' carries at the split.
 
 The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
@@ -528,6 +541,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
+    (order : ExitChurnOrder config)
+    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    --
+    -- That churn is at `pinCoreTotal`.
+    --
+    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
+    (carries : PinInheritedCarries (fork := fork) config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -581,7 +601,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room bounded roots
-    absent unslashed stakeFits scoreFits enough terminal bridge deepBalance byzantine included
+    absent unslashed stakeFits scoreFits enough terminal bridge deepBalance order carries byzantine
+    included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
     reference caller
@@ -672,6 +693,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    --
+    -- That churn is at `pinCoreTotal`.
+    --
+    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
+    (carries : PinInheritedCarries (fork := fork) Config.mainnet .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -735,7 +762,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     band delay withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
     checkpointStakeFits_mainnet
-    scoreFits enough terminal bridge deepBalance byzantine included windowsRead
+    scoreFits enough terminal bridge deepBalance ExitChurnOrder.mainnet carries byzantine
+    included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 
@@ -808,6 +836,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    --
+    -- That churn is at `pinCoreTotal`.
+    --
+    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
+    (carries : PinInheritedCarries (fork := fork) Config.mainnet .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -861,7 +895,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal bridge deepBalance byzantine included
+    unslashed scoreFits enough terminal bridge deepBalance carries byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller
@@ -952,6 +986,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    --
+    -- That churn is at `pinCoreTotal`.
+    --
+    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
+    (carries : PinInheritedCarries (fork := fork) Config.minimal .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -1015,7 +1055,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     band delay withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
     checkpointStakeFits_minimal
-    scoreFits enough terminal bridge deepBalance byzantine included windowsRead
+    scoreFits enough terminal bridge deepBalance ExitChurnOrder.minimal carries byzantine
+    included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
 
@@ -1088,6 +1129,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
+    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    --
+    -- That churn is at `pinCoreTotal`.
+    --
+    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
+    (carries : PinInheritedCarries (fork := fork) Config.minimal .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -1141,7 +1188,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal bridge deepBalance byzantine included
+    unslashed scoreFits enough terminal bridge deepBalance carries byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller

@@ -49,10 +49,11 @@ theorem pinExitEnvelope_eq_churns (config : Config) (preset : Preset) (epochs : 
 
 Take a split state from PQ that a run from genesis reaches.
 
-If a queue opens after the epoch that a booking at the split would land in, its carry fits one
-churn at `pinCoreTotal`.
+A queue may open no earlier than the epoch that a booking at the split would land in.
 
-The carry matters only then: a queue that opens by that epoch restarts at a booking's own churn.
+Then its carry fits one churn at `pinCoreTotal`.
+
+The carry matters only then: a queue that opens before that epoch restarts at a booking's churn.
 
 It is open: a backlog booked before PQ carries a rate that nothing from PQ caps. -/
 def PinInheritedCarries (config : Config) (checks : SignatureChecks)
@@ -61,9 +62,9 @@ def PinInheritedCarries (config : Config) (checks : SignatureChecks)
     Nonempty (Run config checks g ⟨fork, split⟩) →
     let electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
     let opens := (getCurrentEpoch split).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat
-    (opens < (split.earliestExitEpoch electra).toNat →
+    (opens ≤ (split.earliestExitEpoch electra).toNat →
       (split.exitBalanceToConsume electra).toNat ≤ pinExitChurn config preset) ∧
-    (opens < (split.earliestConsolidationEpoch electra).toNat →
+    (opens ≤ (split.earliestConsolidationEpoch electra).toNat →
       (split.consolidationBalanceToConsume electra).toNat ≤ pinConsolidationChurn config preset)
 
 /-- On mainnet one epoch's exit churn at `pinCoreTotal` is 2,048 ETH. -/

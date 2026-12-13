@@ -1028,7 +1028,9 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
 | `bridge : BridgeFits (e := e) g limit` | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | open; [new](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4a (tasks 319, 322) |
-| `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (5 on both presets), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge` and the deep allowance `pinDeepAllowance` | open; owned by the task 324 family ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise)) | L8(v) (task 198) |
+| `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (40), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge`, the deep allowance `pinDeepAllowance` and five times the repricing of the counted branch's bookings after the split | open; owned by the task 324 family, which must also cover the repricing term ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise), [repricing](#the-deep-pin-reaches-depth-40-under-the-queue-law)) | L8(v) (tasks 198, 338) |
+| `order : ExitChurnOrder config` | the churn quotients and floors are ordered as the exit reserve bound reads them | generic headlines only; `ExitChurnOrder.mainnet` and `.minimal` discharge it | L8(v) (task 338) |
+| `carries : PinInheritedCarries config .bls g` | at a PQ split each departure queue that a booking at the split would read carries at most one churn at `pinCoreTotal` | open, new ([entry](#open-pininheritedcarries-the-departure-queues-carries-at-the-split)); task 339's drain law would derive it | L8(v) (task 338) |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
 | `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` | held honest states advance through the epochs up to the horizon; in the `heldAdvance` headlines it replaces `windowsRead`, which [follows from it](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance), and `counts`, which also [follows from it](#the-callers-near-window-counts-are-proved-from-the-held-head-advance); the `_of_windowsRead` forms keep `windowsRead` and `counts` | [open fields](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor) | L3, L4, L12, L13 |
 | ~~`voterTotals : CheckpointVoterTotalsRead (e := e) limit`~~ | each honest store reads the fork-choice voters of its justified state, and their total | no longer a premise, in the `heldAdvance` headlines and the `_of_windowsRead` forms: [proved](#checkpointvotertotalsread-is-proved-from-the-run) by `Execution.checkpointVoterTotalsRead` | L5 |
@@ -1361,8 +1363,8 @@ else:                  3 * stake(P's current core)
   It is a read of the state with no bound on the number of members: an ejection books at 16 ETH and a consolidation source at any weight.
   It covers every validator exiting in that window, not only core members of the split, because `P` cannot read the other branch's cores.
 - `pinTurnover` is `3 * |previous \ current| + 2 * |current \ next| + |next \ current|` of `P`'s cores, at `P`'s effective balances.
-- Past depth 4 and up to `pinDeepLimit` (5 on mainnet and minimal), the [deep charge](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise) applies.
-  Past that the reserve is three times the call's core, which holds every voter set, so no call meets its count ([coverage gap](#open-the-pq-pin-confirms-nothing-past-depth-5)).
+- Past depth 4 and up to `pinDeepLimit` (40), the [deep charge](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise) applies.
+  Past that the reserve is three times the call's core, which holds every voter set, so no call meets its count ([coverage gap](#open-the-pq-pin-confirms-nothing-past-depth-40)).
 
 #### Two deviations from the ruled term
 
@@ -1499,7 +1501,7 @@ Honest validators are not slashed in counted states (`HonestCountedStatesUnslash
 The d ≤ 4 path keeps every statement: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `PinCoreSlashed`, `pinCallAllowance` and `pinCoreCharge`.
 From depth 5 up to `pinDeepLimit` the pin has its own laws, charge and allowance.
 `pinDeepLimit` is `min pinDeepGuard (MAX_SEED_LOOKAHEAD + 1)`; `pinDeepGuard` is 5, and the limit is 5 on mainnet and minimal.
-Raising the depth is more than one line: stage 2 also drops the seed bound of `pinDeepLimit`, replaces the zero-envelope step in the assembly (`pinPostEnvelope d = 0`, false from depth 6, where the envelope is one epoch and two overshoots, 19,456 ETH on mainnet) with the post-split queue bound, and decides the coefficients at each new depth.
+[Stage 2](#the-deep-pin-reaches-depth-40-under-the-queue-law) raised the guard to 40. Raising the depth was more than one line: stage 2 also drops the seed bound of `pinDeepLimit`, replaces the zero-envelope step in the assembly (`pinPostEnvelope d = 0`, false from depth 6, where the envelope is one epoch and two overshoots, 19,456 ETH on mainnet) with the post-split queue bound, and decides the coefficients at each new depth.
 
 **Two finite separators show why the d ≤ 4 laws stop at 4.**
 Both are kernel-checked by `decide` in `FastConfirmation/PinDeepCoefficients.lean`; they separate the set laws, and neither is a run from genesis.
@@ -1601,38 +1603,129 @@ No definition changes: `pinDeepGuard`, `pinDeepFalls`, `pinDeepEnds` and `pinDee
 - **The uplift** (`uplift_le`, `uplift_tight`): a key with a partial due weighs at most 12, and a cohort key, outside A's next core, at most 11, at every depth.
 
 These bounds are statements about prices and membership bits; tying them to reached runs is the producer's work for `PinDeepBalanceDriftWithin`.
-The guard stays at `pinDeepLimit`, 5 on both presets.
-The D = 40 pricing on task 338 stays a projection until the queue-law PR (`PinInheritedCarries` and the exclusion of created-exited validators) lands and the charge is repriced with these coefficients.
+[The deep pin reaches depth 40](#the-deep-pin-reaches-depth-40-under-the-queue-law) sets `pinDeepFalls` to the ruled charge.
 
 ### OPEN: `PinInheritedCarries`, the departure queues' carries at the split
 
-**Status: new named OPEN premise (pq-orbit-swarm task 338, ruled as option (a)); not yet read by any theorem; cross-family review pending.**
-`PinInheritedCarries` (`FastConfirmation/PinInheritedCarries.lean`) says: at a split state from PQ that a run from genesis reaches, each departure queue that opens after `epoch(S) + 1 + MAX_SEED_LOOKAHEAD` carries at most one epoch's churn at `pinCoreTotal`.
+**Status: OPEN premise (pq-orbit-swarm task 338, ruled as option (a)); read by `pinRunExitLaw_of_run` and the confirmation theorems; cross-family review pending.**
+`PinInheritedCarries` (`FastConfirmation/PinInheritedCarries.lean`) says: at a split state from PQ that a run from genesis reaches, each departure queue whose next epoch is at least `epoch(S) + 1 + MAX_SEED_LOOKAHEAD` carries at most one epoch's churn at `pinCoreTotal`.
 On mainnet that is 2,048 ETH for the exit queue (`pinExitChurn_mainnet`) and 1,024 ETH for the consolidation queue (`pinConsolidationChurn_mainnet`); `pinExitEnvelope_eq_churns` writes the envelope in these two churns.
 
 ```text
 old: (absent)
-new: PinInheritedCarries config checks g  -- OPEN; read by the post-split queue law past depth 5
+new: PinInheritedCarries config checks g  -- OPEN; premise of pinRunExitLaw_of_run and of the six
+                                           -- confirmedWalk_end_on_honest_heads_pq* theorems
 ```
 
 - **Why it is not derived today.** From PQ every churn reads the attesting-set total, at most `pinCoreTotal`, so a carry that a PQ booking set fits.
   A backlog booked before PQ carries a rate from before PQ, and nothing from PQ caps that rate.
-- **Its scope.** It binds only a queue that opens after a booking at the split would land: a queue that opens by then restarts at the booking's own churn, so the window bound reads no carry.
-  No horizon past the upgrade is proved after which every carry is a PQ carry; that needs the drain law of pq-orbit-swarm task 339, which then discharges the premise.
+- **Its scope.** It binds only a queue whose next epoch is at least the epoch that a booking at the split lands in: a queue that opens before that epoch restarts at the booking's own churn, so the window bound (`trace_window_selected_le`) reads no carry.
+  At equality the booking does not restart the queue, so the premise covers that case too.
+- No horizon past the upgrade is proved after which every carry is a PQ carry; that needs the drain law of pq-orbit-swarm task 339, which then discharges the premise.
 
-### OPEN: the PQ pin confirms nothing past depth 5
+### The deep pin reaches depth 40 under the queue law
+
+**Status: statement changes, pq-orbit-swarm task 338; cross-family review pending.**
+Past `MAX_SEED_LOOKAHEAD + 1`, exits that the counted branch books at or after the split land by its state.
+The queue law charges them at their booked prices, and the guard rises from 5 to 40.
+
+**Open obligations that the deep premises carry.** None of these is discharged; a reader must not take the deep pin as proved from the run alone.
+- `PinDeepBalanceDriftWithin`, the balance side past depth 4, now with the booking repricing term below; its producer belongs to the task 324 family.
+- `PinInheritedCarries`, the queues' carries at the split, until task 339's drain law derives it.
+- Task 339's drain law itself, for backlogs booked before PQ.
+
+**`pinDeepGuard` and `pinDeepLimit`** (`QuorumReserve.lean`).
+
+```text
+old: pinDeepGuard := 5;  pinDeepLimit preset := min pinDeepGuard (MAX_SEED_LOOKAHEAD + 1)
+new: pinDeepGuard := 40; pinDeepLimit _ := pinDeepGuard
+```
+
+40 is the last depth at which the Threshold row confirms at 80% with every proved charge (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.56% of the margin on the interim allowance, and 98.01% with task 324's parts; depth 41 uses 100.86% and 100.54%.
+The other rows stop earlier on both forms: the quiet, 512-compounding and 8,192 ETH-orbit rows at 4, and the free seat at 5.
+
+**`pinPostEnvelope`** reads the preset's lookahead, so a preset with a shorter lookahead pays its earlier landings.
+
+```text
+old: if d ≤ 5 then 0 else pinExitEnvelope (d − 5)
+new: if d ≤ MAX_SEED_LOOKAHEAD + 1 then 0 else pinExitEnvelope (d − (MAX_SEED_LOOKAHEAD + 1))
+```
+
+It is unchanged on mainnet and minimal, where `MAX_SEED_LOOKAHEAD = 4`.
+
+**`PinRunExitLaw`** (`PinJustifiedPq.lean`) splits the departures.
+
+```text
+old: stake (pinPrice split pulled fin) departed ≤ pinPostEnvelope d + pinCohort pulled fin
+new: ∃ post ⊆ departed, ∃ booked,
+       PinPostBooked config checks split last post booked ∧ (last = pulled → post = ∅) ∧
+       stake booked post ≤ pinPostEnvelope d ∧
+       stake (pinPrice split pulled fin) (departed \ post) ≤ pinCohort pulled fin
+```
+
+`PinPostBooked` (new) says that each key of `post` has a departure charge on a run from the split to `last`, with amount `booked v`: its effective balance before the booking step.
+`pinRunExitLaw_of_run` (`CoreExitEnvelope.lean`) proves it at every depth.
+- A key with an exit at the split keeps it on both branches, so the pulled cohort holds it, at a price at most its pulled cap.
+- A key absent at the split is priced at 0.
+- A key with no exit at the split whose exit lands by `last` gets it on the run. The split fixes activity only through `epoch(S) + MAX_SEED_LOOKAHEAD`, so the exit lands after that: a booking after the split.
+- Those bookings fit two PQ caps and a churn per epoch past the lookahead (`Run.pinPostBookings_le`, new in `PinPostBookings.lean`). It reads `Run.departureCallTraces_seatsLowered` (EthLib PR 90): an unmatched charge is at the PQ fork epoch, at or before the split's (`Run.pqForkEpoch_le`), so every booking has its queue call.
+- On the call's branch every departure exits by the pulled state, so the pulled cohort holds it and `post` is empty.
+
+```text
+old: pinRunExitLaw_of_run genesis caps lookahead (seed : 3 ≤ MAX_SEED_LOOKAHEAD) slots
+new: pinRunExitLaw_of_run genesis caps (order : ExitChurnOrder config)
+       (fits : (CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ ≤ 2 * 10^17) lookahead slots
+       (carries : PinInheritedCarries config checks g)
+```
+
+**`pinCoreTotal`** reads at least one increment, as `get_total_active_balance` does, so every PQ total is at most it (`pinCoreTotal_bounds`, new).
+
+```text
+old: UInt64.ofNat ((CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ)
+new: UInt64.ofNat (max EFFECTIVE_BALANCE_INCREMENT ((CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ))
+```
+
+Its value is unchanged on mainnet and minimal.
+
+**`PinDeepBalanceDriftWithin` states the booking repricing** (route 2 of the integrator's ruling on task 338).
+
+```text
+old: … PinRunCreditsClassified … counted updatesB departedB slashedB →
+       (LHS : ℕ) + pinDeepLedgerBridge … ≤ RHS
+new: … PinRunCreditsClassified … counted updatesB departedB slashedB →
+       ∀ postB bookedB, postB ⊆ departedB → PinPostBooked config checks split counted postB bookedB →
+       (LHS + 5 * (stake (pinPrice split pulled fin) postB - stake bookedB postB) : ℕ)
+         + pinDeepLedgerBridge … ≤ RHS
+```
+
+- **Why.** The queue law bounds the bookings at their booked prices, but `pinDeepCoreCharge` weighs B's departures at `pinPrice`, 5 times. Between the split and the booking the key's effective balance can fall, so the law needs the difference at weight 5.
+- **Why the proved falls do not pay it.** A key admitted to B's core after its fall, then booked and departed, leaves 4 per unit of fall against the repricing's 5. A key that is displaced and not admitted leaves 3.
+  At each of B's ends before such a booking, the falls terms pay `2 + fallExtraB d e = 5` per unit of fall. The departed key is outside B's counted core, so its drift weight is 0. Its admission spends B's admission weight 1 (`keyBridge_le`), and a displacement spends 2. The per-end bounds are attained (`fallB_le`, `bounds_tight`).
+  `bookingRepricing_exceeds_falls` (`PinPostBookings.lean`, `decide` and `omega`) checks the admitted case at every end. It compares per-unit budgets at each end; it is not a reached-state run.
+- **Open obligation.** The task 324 family must cover `5 * (stake pinPrice postB − stake bookedB postB)` when it produces `PinDeepBalanceDriftWithin`.
+- **Pricing.** On the Threshold row the falls per end are 0, so the term is 0, and the row is unchanged: 98.56% interim and 98.01% with parts at depth 40. The script prices it as `5 * F * (d − 1)` on every row.
+
+**The deep allowance** (`QuorumReserve.lean`).
+
+```text
+old: pinDeepFalls d := 5 + 7 (d − 4) + 3 ((d − 4)(d − 5) / 2)
+new: pinDeepFalls d := if d ≤ 5 then 12 else 6 d − 15
+old: pinDeepAllowance := max … + pinDeepBridgeBound + 11 · pinCohort + pinSeparatorTerm
+new: pinDeepAllowance := … + pinDepartedRise config (pinDepth state finalizedState)
+     pinDepartedRise config d := (3 + 6) · MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS · (d − 5)   -- new
+```
+
+- `pinDeepFalls` is the ruled charge: the enumerated 12 at depth 5 (`PinDeepCoefficients.lean`), and `6d − 15` from depth 6 (`fallsExtra_eq`). The quadratic needed 793 end reserves at depth 40; the ruled charge needs 172.
+- `pinDepartedRise` charges the rise of keys funded at an end past its fixed epoch, which `pinEndRise_le_keptRise` does not cover. It is 2,304 ETH at depth 6 and 80,640 ETH at depth 40 on mainnet, until task 324 agrees a joint form with `keptRise`'s deposit term.
+- The queue law costs `5 · pinPostEnvelope d`: 97,280 ETH at depth 6 and 619,520 ETH at depth 40 on mainnet.
+
+**The confirmation theorems.** The six `confirmedWalk_end_on_honest_heads_pq*` theorems (`FastConfirmationSafety.lean`) take `carries : PinInheritedCarries config .bls g`; the two generic ones also take `order : ExitChurnOrder config`, which the mainnet and minimal ones supply (`ExitChurnOrder.mainnet`, `ExitChurnOrder.minimal`).
+
+### OPEN: the PQ pin confirms nothing past depth 40
 
 Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
-Healthy finality is depth 4, and depth 5 is covered under `PinDeepBalanceDriftWithin`.
-
-**Stage 2 of pq-orbit-swarm task 198 raises `pinDeepGuard`; it needs two arguments that stage 1 does not have.**
-- **Bookings after the split.** Past `MAX_SEED_LOOKAHEAD + 1`, exits booked at or after the split land by the counted state.
-  `PinRunExitLaw` then needs the post-split queue law, `pinPostEnvelope d = pinExitEnvelope (d − 5)` at booked prices, with the repricing to the split in the deep bridge; `pinDeepLimit` drops its seed bound with it.
-- **The departed-key rise.** Task 324's `pinEndRise_le_keptRise` needs `windowEnd ≤ activityFixedEpoch start`, that is `MAX_SEED_LOOKAHEAD ≥ d − 1`.
-  That holds, with no slack, only at d = 5 on both presets; past it the rise of a departed key after the fixed epoch must be proved another way.
-
-The enumerated falls extra grows quadratically (22, 35, 51 at depths 6 to 8); the linear `6d − 15` of [the deep pin's coefficients](#the-deep-pins-coefficients-hold-at-every-depth) is below it from depth 6.
-With task 324's parts, the threshold row's term stays below its 80% margin through depth 41 (98.89%) and passes it at 42 (101.37%), before those arguments; the figure is repriced at that head before the guard is raised.
+Healthy finality is depth 4; depths 5 to 40 are covered under `PinDeepBalanceDriftWithin` and `PinInheritedCarries`.
+On mainnet the Threshold row stops confirming at 41 at 80% participation (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`), so a higher guard confirms nothing more there.
 
 ### The core chain from a split state bounds admissions and displacements at every depth
 

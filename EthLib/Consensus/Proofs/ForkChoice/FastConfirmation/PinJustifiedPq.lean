@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverExits
+public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalSigners
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
 
@@ -307,11 +308,24 @@ def PinRunLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeac
       PinRunBranchLedger config checks pq split last updates
         (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + pinDepth pulled fin * pinCoreChurn config preset)
 
+/-- Keys whose exits a branch booked after the split, each at the price it booked.
+
+Each has a departure charge on a run from the split to the branch's end.
+
+Its booked price is the charge's amount: the effective balance before the booking step. -/
+def PinPostBooked (config : Config) (checks : SignatureChecks)
+    (split last : BeaconState preset fork) (post : Finset ValidatorIndex)
+    (booked : ValidatorIndex → ℕ) : Prop :=
+  ∀ v ∈ post, ∃ run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩,
+    ∃ charge ∈ run.departureCharges, charge.index = v.toNat ∧ charge.amount = booked v
+
 /-- What leaves the core unslashed on a branch past depth 4, up to `pinDeepLimit`.
 
-The departures are supported along the run, priced at `pinPrice`.
+The departures are supported along the run.
 
-They take the cohort charge and the bookings after the split, `pinPostEnvelope`.
+The cohort charge pays all but the bookings after the split, at `pinPrice`.
+
+Those bookings, `post`, fit `pinPostEnvelope` at their booked prices; the call's branch has none.
 
 `pinRunExitLaw_of_run` (`CoreExitEnvelope.lean`) proves it. -/
 def PinRunExitLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeaconState preset) :
@@ -325,8 +339,10 @@ def PinRunExitLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeacon
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∀ departed : Finset ValidatorIndex,
       (∀ v ∈ departed, PinRunDeparted config checks pq split last v) →
-      stake (pinPrice split pulled fin) departed ≤
-        pinPostEnvelope config preset (pinDepth pulled fin) + pinCohort pulled fin
+      ∃ post ⊆ departed, ∃ booked : ValidatorIndex → ℕ,
+        PinPostBooked config checks split last post booked ∧ (last = pulled → post = ∅) ∧
+        stake booked post ≤ pinPostEnvelope config preset (pinDepth pulled fin) ∧
+        stake (pinPrice split pulled fin) (departed \ post) ≤ pinCohort pulled fin
 
 /-- The ledger bridge past depth 4, from the event prices of the two ledgers to the pin's prices.
 
@@ -973,11 +989,16 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
       PinBranchUpdates config checks pq split counted updatesB →
       PinRunCreditsClassified config checks pq split pulled updatesA departedA slashedA →
       PinRunCreditsClassified config checks pq split counted updatesB departedB slashedB →
+      -- The counted branch's bookings after the split, at the prices they booked.
+      ∀ (postB : Finset ValidatorIndex) (bookedB : ValidatorIndex → ℕ), postB ⊆ departedB →
+      PinPostBooked config checks split counted postB bookedB →
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
           3 * stake (fun v => balanceAt pulled v.toNat) voters +
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
-          coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
+          coreTurnoverAt (pinPrice split pulled fin) pulled pq +
+          -- Repricing those bookings to the split's prices.
+          5 * (stake (pinPrice split pulled fin) postB - stake bookedB postB) : ℕ) : ℤ) +
         pinDeepLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
           (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
       ((2 * stake (fun v => balanceAt counted v.toNat)
@@ -999,20 +1020,28 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
     ledger pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩ (by omega)
   obtain ⟨updatesB, tieB, depB, slB, coverB, keptB, stepB, creditsB, admLeB, dispLeB⟩ :=
     ledger pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ near
-  have bridged := drift updatesA updatesB depA slA depB slB tieA tieB creditsA creditsB
-  obtain ⟨-, departedA, slashedA⟩ := creditsA
-  obtain ⟨-, departedB, slashedB⟩ := creditsB
-  have depLeA := exits pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩
-    guarded (by omega) depA departedA
-  have depLeB := exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩
-    guarded near depB departedB
-  -- Up to depth 5 no exit booked after the split lands by either branch's end.
-  have post : pinPostEnvelope config preset (pinDepth pulled fin) = 0 := by
-    have bound := guarded
-    unfold pinDeepLimit pinDeepGuard at bound
-    unfold pinPostEnvelope
-    split <;> omega
-  rw [post, Nat.zero_add] at depLeA depLeB
+  have departedA := creditsA.2.1
+  have departedB := creditsB.2.1
+  -- The call's branch books nothing after the split that its cohort does not pay.
+  obtain ⟨postA, -, -, -, emptyA, -, depLeA⟩ :=
+    exits pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩ guarded (by omega)
+      depA departedA
+  rw [emptyA rfl, Finset.sdiff_empty] at depLeA
+  -- The counted branch's bookings after the split fit the envelope at their booked prices.
+  obtain ⟨postB, postSub, bookedB, bookedOk, -, postLe, cohortLeB⟩ :=
+    exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ guarded near
+      depB departedB
+  have bridged := drift updatesA updatesB depA slA depB slB tieA tieB creditsA creditsB postB
+    bookedB postSub bookedOk
+  obtain ⟨-, -, slashedA⟩ := creditsA
+  obtain ⟨-, -, slashedB⟩ := creditsB
+  -- Repriced to the split, they cost their booked prices and the repricing term.
+  have depLeB : stake (pinPrice split pulled fin) depB ≤ pinCohort pulled fin +
+      pinPostEnvelope config preset (pinDepth pulled fin) +
+      (stake (pinPrice split pulled fin) postB - stake bookedB postB) := by
+    have parts := stake_union_le (w := pinPrice split pulled fin) (depB \ postB) postB
+    rw [Finset.sdiff_union_of_subset postSub] at parts
+    omega
   set price := pinPrice split pulled fin
   set budget :=
     preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + pinDepth pulled fin * pinCoreChurn config preset
@@ -1105,7 +1134,6 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
       6 * budget + 9 * pinCohort pulled fin +
         5 * pinPostEnvelope config preset (pinDepth pulled fin) :=
     rfl
-  rw [post] at chargeEq
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
@@ -1196,13 +1224,15 @@ def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
 
 /-- An assumption on the run, the balance side of the PQ pin past depth 4, up to `pinDeepLimit`.
 
-It is `PinBalanceDriftWithin` for those depths, with three changes.
+It is `PinBalanceDriftWithin` for those depths, with four changes.
 
 The credits are supported along the run, and so is the absence of slashing.
 
 The bridge is the deep one, `pinDeepLedgerBridge`.
 
 The named terms are the deep allowance, `pinDeepAllowance`.
+
+The left side adds five times the repricing of the counted branch's bookings after the split.
 
 It is open; no theorem derives it, and its producer belongs to the task 324 family. -/
 def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
@@ -1242,11 +1272,16 @@ def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop
     PinBranchUpdates config checks pq split counted updatesB →
     PinRunCreditsClassified config checks pq split pulled updatesA departedA slashedA →
     PinRunCreditsClassified config checks pq split counted updatesB departedB slashedB →
+    -- The counted branch's bookings after the split, at the prices they booked.
+    ∀ (postB : Finset ValidatorIndex) (bookedB : ValidatorIndex → ℕ), postB ⊆ departedB →
+    PinPostBooked config checks split counted postB bookedB →
     ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
         3 * stake (fun v => balanceAt pulled v.toNat) voters +
         2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
         stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
-        coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
+        coreTurnoverAt (pinPrice split pulled fin) pulled pq +
+        -- Repricing those bookings to the split's prices, at the counted branch's weight `5`.
+        5 * (stake (pinPrice split pulled fin) postB - stake bookedB postB) : ℕ) : ℤ) +
       pinDeepLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
         (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
     ((2 * stake (fun v => balanceAt counted v.toNat)

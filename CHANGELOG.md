@@ -7,6 +7,19 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The deep PQ pin reaches depth 40
+
+- **Statement change:** `pinDeepGuard` is 40, and `pinDeepLimit` drops its seed bound, so the PQ pin covers depths 5 to 40 (pq-orbit-swarm task 338).
+  `pinPostEnvelope` reads the preset's `MAX_SEED_LOOKAHEAD`, `pinCoreTotal` reads at least one increment, `pinDeepFalls` is 12 at depth 5 and `6d − 15` from depth 6, and `pinDeepAllowance` adds `pinDepartedRise` (new).
+  The values of `pinPostEnvelope` and `pinCoreTotal` are unchanged on mainnet and minimal.
+- **Statement change:** `PinRunExitLaw` returns the counted branch's bookings after the split, `post`, with their booked prices (`PinPostBooked`, new): they fit `pinPostEnvelope`, and the pulled cohort pays the other departures.
+  `pinRunExitLaw_of_run` takes `order : ExitChurnOrder config`, `fits` (the `stakeFits` bound) and `carries : PinInheritedCarries config checks g` in place of `seed`; `Run.pinPostBookings_le` and `pinCoreTotal_bounds` (new, `PinPostBookings.lean`) prove the bookings' bound.
+- **Statement change:** the OPEN premise `PinDeepBalanceDriftWithin` adds `5 * (stake pinPrice postB − stake bookedB postB)` to its left side, for each `postB ⊆ departedB` with `PinPostBooked`; its producer must cover it.
+  `bookingRepricing_exceeds_falls` (new) checks that the proved falls extras do not pay it.
+- **Statement change:** the six `confirmedWalk_end_on_honest_heads_pq*` theorems take `carries : PinInheritedCarries config .bls g` (OPEN, new), and the two generic ones `order : ExitChurnOrder config`.
+  A caller of the mainnet or minimal forms passes `carries`; a caller of the generic forms also passes `order`.
+  PQ-FORK records each change ("The deep pin reaches depth 40 under the queue law").
+
 ### The pin charges its partial-due keys by reach
 
 - In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, both at the call's reach, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueLanded` and `pinDepositCarry` (pq-orbit-swarm task 332).

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.BlockCredits
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
@@ -277,31 +278,76 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
   obtain ⟨i, h, rfl⟩ := Finset.mem_image.mp member
   exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (point i h).1, (point i h).2.1⟩
 
-/-- Up to `pinDeepLimit`, the pulled registry's cohort pays all run-supported departures.
+/-- A key of the split state that the pulled cohort holds is priced at most its pulled cap.
 
-A core that a state on the run holds supplies an epoch of activity before the exit.
+Its effective balance at the split is at most its cap, which the pulled branch keeps or raises. -/
+private theorem pinPrice_le_capAt {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (caps : CapOrder preset) (pq : .pq ≤ fork) {fin split pulled : BeaconState preset fork}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) {i : ValidatorIndex}
+    (cohort : pinCohortMember pulled fin i.toNat = true) :
+    pinPrice split pulled fin i ≤ PinTerms.capAt ⟨fork, pulled⟩ i.toNat := by
+  cases read : split.validators.data[i.toNat]? with
+  | none => simp [pinPrice, cohort, balanceAt, read]
+  | some v =>
+    obtain ⟨b, readB, up⟩ := toPulled.validatorCap_mono caps _ _ read
+    have bal := pre.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? read)
+    have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := by
+      unfold capBoundAt
+      split
+      next h =>
+        apply UInt64.toNat_inj.mp
+        rw [UInt64.toNat_max]
+        apply Nat.max_eq_left
+        simp only [withdrawalMaxEffectiveBalance, pq, h.2, decide_true, Bool.true_and, ↓reduceIte]
+        split
+        next valid =>
+          rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt
+            (valid.2.trans_lt preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt)]
+          exact valid.1
+        next => exact Nat.le_refl _
+      next => rfl
+    rw [floor] at up
+    simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using
+      UInt64.le_iff_toNat_le.mp (UInt64.le_trans bal up)
 
-That activity holds at the branch's end, since the state fixes it.
+/-- Up to `pinDeepLimit`, the pulled cohort pays each run-supported departure but the bookings.
 
-Up to `pinDeepLimit` the exit is within the seed lookahead of the split, which fixes it too.
+The bookings after the split fit `pinPostEnvelope` at their booked prices.
 
-The assigned exit then persists on the pulled branch, and no booking after the split lands.
--/
+A key with an exit at the split keeps it on both branches, so the pulled cohort holds it.
+
+A key with none, whose exit lands by the branch's end, gets it on the run.
+
+Its activity before the exit is fixed at the split only up to the seed lookahead.
+
+So the exit lands after the split's epoch plus the lookahead: a booking after the split.
+
+Those bookings fit the window's churns (`Run.pinPostBookings_le`).
+
+On the call's branch the pulled cohort holds every departure. -/
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
-      preset.MAX_SEED_LOOKAHEAD.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
+    (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- An assumption on the run: the departure queues' carries at the split.
+    (carries : PinInheritedCarries (fork := fork) config checks g) :
     PinRunExitLaw (fork := fork) config checks g := by
-  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ depth lastLe D departed
+  classical
+  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ _ lastLe D departed
   have pre := toFin.append toSplit
   have finLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toSplit.chainSteps)
   change (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat at finLe
-  unfold pinDepth pinDeepLimit pinDeepGuard at depth
   have beforeP : g.fork < .pq := by rw [genesis.phase0]; decide
-  have point (i : ValidatorIndex) (mem : i ∈ D) : i.toNat < pulled.validators.data.size ∧
-      pinCohortMember pulled fin i.toNat = true ∧
-      pinPrice split pulled fin i ≤ PinTerms.capAt ⟨fork, pulled⟩ i.toNat := by
-    obtain ⟨held, w, readW, _, lo, hi⟩ := departed i mem
+  -- A departure whose exit the split fixes had that exit at the split.
+  have early (i : ValidatorIndex) (mem : i ∈ D) {w : Validator}
+      (readW : last.validators.data[i.toNat]? = some w)
+      (fixed : w.exitEpoch ≤ activityFixedEpoch split) :
+      ∃ v, split.validators.data[i.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+    obtain ⟨held, w', readW', _, lo, hi⟩ := departed i mem
+    obtain rfl := Option.some.inj (readW.symm.trans readW')
     have far : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
       have h := Nat.div_le_div_left slots (by decide : 0 < 2) (a := last.slot.toNat)
       rw [getCurrentEpoch_toNat] at hi
@@ -309,10 +355,6 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
       intro eq
       rw [eq] at hi
       change 2^64-1 ≤ _ at hi
-      omega
-    have fixed : w.exitEpoch ≤ activityFixedEpoch split := by
-      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
-      have := w.exitEpoch.toNat_lt
       omega
     have kept := activeKept_of_chainSteps_of_pq toLast.chainSteps pq
     have someActive : ∃ e, e < w.exitEpoch ∧ isActiveAt split e i.toNat = true := by
@@ -339,48 +381,125 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
       simp [isActiveAt, read, isActiveValidator] at act
       have started := UInt64.le_trans act.1 (UInt64.le_of_lt before)
       simp [isActiveAt, readW, read, isActiveValidator, started] at inactive
-      have set : v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-        intro eq
-        rw [eq] at inactive
-        apply far (UInt64.le_antisymm _ inactive)
-        rw [UInt64.le_iff_toNat_le]
-        change _ ≤ 2^64-1
+      refine ⟨v, rfl, fun eq => ?_⟩
+      rw [eq] at inactive
+      apply far (UInt64.le_antisymm _ inactive)
+      rw [UInt64.le_iff_toNat_le]
+      change _ ≤ 2^64-1
+      have := w.exitEpoch.toNat_lt
+      omega
+  -- A key with an exit at the split keeps it on the pulled branch, in the pulled cohort.
+  have keptCohort (i : ValidatorIndex) (mem : i ∈ D) {v : Validator}
+      (read : split.validators.data[i.toNat]? = some v) (set : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+      pinCohortMember pulled fin i.toNat = true := by
+    obtain ⟨-, w, readW, _, lo, hi⟩ := departed i mem
+    obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq pq).validators _ _ read
+    obtain rfl := Option.some.inj (readW.symm.trans readA)
+    obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq pq).validators _ _ read
+    have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
+    simp [pinCohortMember, readB, exitEq]; omega
+  -- The bookings after the split: keys of the split outside the pulled cohort.
+  let post := D.filter fun i => pinCohortMember pulled fin i.toNat = false ∧
+    (split.validators.data[i.toNat]?).isSome
+  have fresh : ∀ i ∈ post, ∃ old w, split.validators.data[i.toNat]? = some old ∧
+      old.exitEpoch = FAR_FUTURE_EPOCH ∧ last.validators.data[i.toNat]? = some w ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ (getCurrentEpoch last).toNat := by
+    intro i member
+    obtain ⟨mem, outside, present⟩ := Finset.mem_filter.mp member
+    obtain ⟨old, read⟩ := Option.isSome_iff_exists.mp present
+    obtain ⟨-, w, readW, _, lo, hi⟩ := departed i mem
+    have unset : old.exitEpoch = FAR_FUTURE_EPOCH := by
+      by_contra set
+      rw [keptCohort i mem read set] at outside
+      exact absurd outside (by simp)
+    have late : (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat <
+        w.exitEpoch.toNat := by
+      by_contra notLate
+      have fixed : w.exitEpoch ≤ activityFixedEpoch split := by
+        rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
         have := w.exitEpoch.toNat_lt
         omega
-      obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq pq).validators _ _ read
-      obtain rfl := Option.some.inj (readW.symm.trans readA)
-      obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq pq).validators _ _ read
-      have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
-      have cohort : pinCohortMember pulled fin i.toNat = true := by
-        simp [pinCohortMember, readB, exitEq]; omega
-      obtain ⟨b', readB', up⟩ := toPulled.validatorCap_mono caps _ _ read
-      obtain rfl := Option.some.inj (readB.symm.trans readB')
-      have bal := pre.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? read)
-      have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := by
-        unfold capBoundAt
-        split
-        next h =>
-          apply UInt64.toNat_inj.mp
-          rw [UInt64.toNat_max]
-          apply Nat.max_eq_left
-          simp only [withdrawalMaxEffectiveBalance, pq, h.2, decide_true, Bool.true_and, ↓reduceIte]
-          split
-          next valid =>
-            rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt
-              (valid.2.trans_lt preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt)]
-            exact valid.1
-          next => exact Nat.le_refl _
-        next => rfl
-      rw [floor] at up
-      refine ⟨(Array.getElem?_eq_some_iff.mp readB).1, cohort, ?_⟩
-      simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using
-        UInt64.le_iff_toNat_le.mp (UInt64.le_trans bal up)
-  apply Nat.le_trans _ (Nat.le_add_left _ _)
-  unfold stake pinCohort
-  refine Finset.sum_le_sum_of_injOn UInt64.toNat (fun _ _ _ _ eq => UInt64.toNat_inj.mp eq)
-    ?_ (fun i h => (point i h).2.2) (fun _ _ _ => Nat.zero_le _)
-  intro n member
-  obtain ⟨i, h, rfl⟩ := Finset.mem_image.mp member
-  exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (point i h).1, (point i h).2.1⟩
+      obtain ⟨v, read', set⟩ := early i mem readW fixed
+      obtain rfl := Option.some.inj (read.symm.trans read')
+      exact set unset
+    refine ⟨old, w, read, unset, readW, fun far => ?_, late, hi⟩
+    rw [far] at late
+    have := (getCurrentEpoch split).toNat_lt
+    change _ < 2 ^ 64 - 1 at late
+    have h := Nat.div_le_div_left slots (by decide : 0 < 2) (a := last.slot.toNat)
+    rw [getCurrentEpoch_toNat] at hi
+    have := last.slot.toNat_lt
+    rw [far] at hi
+    change 2^64-1 ≤ _ at hi
+    omega
+  obtain ⟨booked, bookedOk, bookedLe⟩ :=
+    Run.pinPostBookings_le genesis caps order fits carries pq pre toLast post fresh
+  refine ⟨post, Finset.filter_subset _ _, booked, bookedOk, ?_, ?_, ?_⟩
+  · -- On the call's branch every departure exits by the pulled state, in its cohort.
+    rintro rfl
+    refine Finset.filter_eq_empty_iff.mpr fun i mem both => ?_
+    have outside := both.1
+    obtain ⟨-, w, readW, _, lo, hi⟩ := departed i mem
+    have cohort : pinCohortMember last fin i.toNat = true := by
+      simp [pinCohortMember, readW]; omega
+    rw [cohort] at outside
+    exact absurd outside (by simp)
+  · -- The bookings land after the lookahead past the split, by the counted state.
+    unfold pinPostEnvelope
+    by_cases small : pinDepth pulled fin ≤ preset.MAX_SEED_LOOKAHEAD.toNat + 1
+    · -- Up to the lookahead none lands.
+      rw [ite_eq_left_iff.mpr fun no => absurd small no]
+      have pulledLe := Nat.sub_le_iff_le_add.mp small
+      have none : post = ∅ := Finset.eq_empty_of_forall_notMem fun i member => by
+        obtain ⟨_, w, _, _, _, _, late, due⟩ := fresh i member
+        have := lastLe
+        omega
+      simp [none, stake]
+    · rw [ite_eq_right_iff.mpr fun yes => absurd yes small, pinExitEnvelope_eq_churns]
+      refine bookedLe.trans ?_
+      have window : (getCurrentEpoch last).toNat -
+          ((getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat) ≤
+          pinDepth pulled fin - (preset.MAX_SEED_LOOKAHEAD.toNat + 1) := by
+        unfold pinDepth
+        omega
+      have := Nat.mul_le_mul_right
+        (pinExitChurn config preset + pinConsolidationChurn config preset) window
+      omega
+  · -- The rest are in the pulled cohort, or absent at the split and priced at nothing.
+    have rest : D \ post ⊆ D.filter fun i => pinCohortMember pulled fin i.toNat = true ∨
+        split.validators.data[i.toNat]? = none := by
+      intro i member
+      obtain ⟨mem, notPost⟩ := Finset.mem_sdiff.mp member
+      refine Finset.mem_filter.mpr ⟨mem, ?_⟩
+      by_contra neither
+      push Not at neither
+      exact notPost (Finset.mem_filter.mpr ⟨mem, by simpa using neither.1,
+        Option.isSome_iff_ne_none.mpr neither.2⟩)
+    have priced : ∀ i ∈ D \ post, pinPrice split pulled fin i ≤
+        if pinCohortMember pulled fin i.toNat = true then
+          PinTerms.capAt ⟨fork, pulled⟩ i.toNat else 0 := by
+      intro i member
+      rcases (Finset.mem_filter.mp (rest member)).2 with cohort | absent
+      · simp only [cohort, ↓reduceIte]
+        exact pinPrice_le_capAt genesis caps pq pre toPulled cohort
+      · by_cases cohort : pinCohortMember pulled fin i.toNat = true
+        · simp only [cohort, ↓reduceIte]
+          exact pinPrice_le_capAt genesis caps pq pre toPulled cohort
+        · simp [cohort, pinPrice, balanceAt, absent]
+    refine (Finset.sum_le_sum priced).trans ?_
+    rw [← Finset.sum_filter]
+    unfold pinCohort
+    refine Finset.sum_le_sum_of_injOn UInt64.toNat (fun _ _ _ _ eq => UInt64.toNat_inj.mp eq)
+      ?_ (fun _ _ => Nat.le_refl _) (fun _ _ _ => Nat.zero_le _)
+    intro n member
+    obtain ⟨i, h, rfl⟩ := Finset.mem_image.mp member
+    obtain ⟨-, cohort⟩ := Finset.mem_filter.mp h
+    refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr ?_, cohort⟩
+    unfold pinCohortMember at cohort
+    cases read : pulled.validators.data[i.toNat]? with
+    | none => simp [read] at cohort
+    | some b => exact (Array.getElem?_eq_some_iff.mp read).1
 
 end EthLib.Consensus.Models.Network

@@ -66,8 +66,23 @@ def unfixed_rise(depth):
 
 
 def linear_falls(depth):
-    """The linear falls extra `6 * depth - 9`, with its per-key lemma."""
-    return 6 * depth - 9
+    """The proved falls extra: the enumerated 12 at depth 5, `6 * depth - 15` from depth 6."""
+    return 12 if depth <= 5 else 6 * depth - 15
+
+
+def booking_repricing(groups, churn, core_joining, depth):
+    """
+    The repricing of B's bookings after the split, `5 * (pinPrice - booked)`, in Gwei.
+
+    A booked key's effective balance can fall between the split and its booking, at most the
+    row's falls per end over B's `depth - 1` ends. It is 0 up to depth 5, where nothing booked
+    after the split lands.
+    """
+    if depth <= 5:
+        return 0
+    parts = {}
+    PA.gain_loss(groups, churn, core_joining, pin=True, parts=parts)
+    return 5 * parts["falls"] * (depth - 1)
 
 
 def rises_extra(depth):
@@ -103,23 +118,29 @@ def interim_allowance(groups, churn, core_joining, depth):
     return max(reserve, interim_ends(depth) * reserve)
 
 
-def total(depth, allowance, surcharge):
-    """The pin reserve at a depth on the Threshold row, in Gwei."""
-    _, groups, churn, core_joining, _, turnover = PA.ROWS[0]
+def total(depth, allowance, surcharge, row=0):
+    """The pin reserve at a depth on a row, the Threshold row by default, in Gwei."""
+    _, groups, churn, core_joining, _, turnover = PA.ROWS[row]
     extra = unfixed_rise(depth) if surcharge else 0
     return (
         allowance(groups, churn, core_joining, depth)
+        + booking_repricing(groups, churn, core_joining, depth)
         + (core_charge(depth) + turnover + extra) * GWEI
     )
 
 
-def last_depth(allowance, surcharge, margin):
-    """The deepest depth at which the Threshold row's reserve is below the margin."""
+def last_depth(allowance, surcharge, margin, row=0):
+    """The deepest depth at which a row's reserve is below the margin."""
     last = 4
     for depth in range(5, 257):
-        if total(depth, allowance, surcharge) < margin:
+        if total(depth, allowance, surcharge, row) < margin:
             last = depth
     return last
+
+
+def row_margin(row):
+    """The 80% vote margin of a row, `(3 * 0.8 - 2) * C0`, in Gwei."""
+    return (3 * Fraction(8, 10) - 2) * PA.ROWS[row][4] * GWEI
 
 
 def main():
@@ -132,15 +153,17 @@ def main():
         "Output of `deep_pin2.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% of C0"
         f" ({PA.eth(int(margin))} ETH).",
         "",
-        "| Depth | Post-split envelope | Rise past the fixed epoch | Parts form | Margin used |"
-        " Interim form | Margin used |",
-        "|---:|---:|---:|---:|---:|---:|---:|",
+        "| Depth | Post-split envelope | Rise past the fixed epoch | Booking repricing |"
+        " Parts form | Margin used | Interim form | Margin used |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
+    _, groups, churn, core_joining, _, _ = PA.ROWS[0]
     for depth in (5, 6, 7, 8, 12, 16, 24, 32, 36, 40, 41, 42):
         parts = total(depth, parts_allowance, True)
         interim = total(depth, interim_allowance, True)
         out.append(
             f"| {depth} | {5 * post_envelope(depth):,} | {unfixed_rise(depth):,} |"
+            f" {PA.eth(booking_repricing(groups, churn, core_joining, depth))} |"
             f" {PA.eth(parts)} | {float(parts / margin) * 100:.2f}% |"
             f" {PA.eth(interim)} | {float(interim / margin) * 100:.2f}% |"
         )
@@ -154,7 +177,19 @@ def main():
         f" {last_depth(parts_allowance, False, margin)} |",
         f"| Interim | {last_depth(interim_allowance, True, margin)} |"
         f" {last_depth(interim_allowance, False, margin)} |",
+        "",
+        "The booking repricing is `5 * F * (d - 1)` on rows whose falls per end `F` are not 0."
+        " The deepest depth below each row's 80% margin, with every charge:",
+        "",
+        "| Row | Parts form | Interim form |",
+        "|---|---:|---:|",
     ]
+    for row, entry in enumerate(PA.ROWS):
+        out.append(
+            f"| {entry[0]} | {last_depth(parts_allowance, True, row_margin(row), row)} |"
+            f" {last_depth(interim_allowance, True, row_margin(row), row)} |"
+        )
+    out += []
     print("\n".join(out))
 
 
