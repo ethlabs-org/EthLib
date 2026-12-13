@@ -2110,7 +2110,8 @@ def get_validator_signature(
     leaf_index: int | None = None,
     key_leaves: tuple[int, int] | None = None,
 ) -> bytes:
-    """The signature of the SSZ bytes of the object of a duty, by a secret key.
+    """
+    The signature of the SSZ bytes of the object of a duty, by a secret key.
 
     Before PQ it is the 96-byte BLS signature by a BLS secret key, with no leaf index.
     From PQ it is the 1,894-byte leanXMSS signature by the key of a 32-byte seed at
