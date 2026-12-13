@@ -2674,8 +2674,11 @@ From PQ an unqueued exit of the upgrade may sit closer to its withdrawable epoch
 
 Its schedule is the six stages of the epoch prefix.
 
-It holds before PQ: from PQ one stage alone does not keep the exit delays, and only the pins of a
-run bound them (`EpochStage.Edge.exit_withdrawable_delay`). -/
+It holds before PQ:
+
+from PQ one stage alone does not keep the exit delays.
+
+From PQ only the pins of a run bound them (`EpochStage.Edge.exit_withdrawable_delay`). -/
 theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (early : fork < .pq)
     (trace : EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
