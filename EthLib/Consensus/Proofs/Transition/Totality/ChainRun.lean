@@ -46,9 +46,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 Each block stays within the limits, and the transition accepts it from the state before it.
 
-At the end of each epoch before PQ and before each block, the signers hold at most the active
-balance. From PQ each such epoch meets `PqEpochSupplyOpen` at the epoch orbit term `epochOrbit`:
-the open inputs of the supply bound, and the open bound on the potential.
+At each pre-PQ epoch end crossed on the way to a block, the signers hold at most the active balance.
+
+At each PQ epoch end on that advance, the cached state meets `PqEpochSupplyOpenAt` at `epochOrbit`.
 
 From PQ each block's orbit charge is within `orbit` (`PqBlockCharge`). -/
 inductive ChainReaches (config : Config) (checks : SignatureChecks) (limits : BlockLimits)
@@ -98,8 +98,9 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
     (reaches : ChainReaches config checks limits budget orbit epochOrbit forked count spent reached)
     (spentLe : spent ≤ step.allowance)
     (within : reached.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
-    -- The orbit bound of the chain's blocks is within that of the step, and so is the epoch orbit
-    -- term of its epoch ends.
+    -- The orbit bound of the chain's blocks is within that of the step.
+    --
+    -- So is the epoch orbit term of its epoch ends.
     (orbitLe : orbit ≤ step.orbit) (epochOrbitLe : epochOrbit ≤ step.epochOrbit) :
     ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
       (blocks + count) reached.state := by
@@ -215,8 +216,9 @@ theorem ChainHolds.processSlotsAcross_exists_ok
     (draws : DrawsEnd config checks forked (slot.toNat - forked.state.slot.toNat))
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run: `PqUpgradesTotal.toOk` or
-    -- `PqUpgradesOk.of_draws` gives it.
+    -- Each due upgrade to PQ succeeds in the context of the run:
+    --
+    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives it.
     (pqOk : PqUpgradesOk config checks forked (slot.toNat - forked.state.slot.toNat))
     -- From PQ, each epoch end meets its open inputs and the open PQ run supply bound.
     (pqEpochs : PqEpochsOpen config checks start step budget epochs forked
@@ -273,15 +275,18 @@ theorem processSlotsAcross_exists_ok_of_chain
     -- The states of the advance are sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run: `PqUpgradesTotal.toOk` or
-    -- `PqUpgradesOk.of_draws` gives it.
+    -- Each due upgrade to PQ succeeds in the context of the run:
+    --
+    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives it.
     (pqOk : PqUpgradesOk config checks reached (slot.toNat - reached.state.slot.toNat))
-    -- From PQ, each epoch end meets its open inputs and the open PQ run supply bound, at the start
-    -- and the step after the chain's spend.
+    -- From PQ, each epoch end meets its open inputs and the open PQ run supply bound.
+    --
+    -- From PQ that holds at the start and the step after the chain's spend.
     (pqEpochs : PqEpochsOpen config checks (start.spend spent) (step.spend spent) budget epochs
       reached (slot.toNat - reached.state.slot.toNat))
-    -- The orbit bound of the chain's blocks is within that of the step, and so is the epoch orbit
-    -- term of its epoch ends.
+    -- The orbit bound of the chain's blocks is within that of the step.
+    --
+    -- So is the epoch orbit term of its epoch ends.
     (orbitLe : orbit ≤ step.orbit) (epochOrbitLe : epochOrbit ≤ step.epochOrbit) :
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
@@ -391,8 +396,11 @@ def BlockStep.mainnet : BlockStep :=
     rewards := 6 * 10 ^ 9, departures := 42 * 10 ^ 15, cap := 70315 * 10 ^ 9,
     -- No epoch of this chain pays the orbit, as no epoch end of it is at PQ.
     epochOrbit := 0,
-    -- Its blocks pay no orbit: the chain's orbit bound is 0 (`ChainReaches … 0`), so a PQ block
-    -- of this chain has no orbit charge. `BlockStep.pqMainnet` covers PQ chains.
+    -- Its blocks pay no orbit: the chain's orbit bound is 0 (`ChainReaches … 0`).
+    --
+    -- So a PQ block of this chain has no orbit charge.
+    --
+    -- `BlockStep.pqMainnet` covers PQ chains.
     orbit := 0,
     -- The top of the potential over 6500 epochs is about 368 million ETH.
     --
@@ -829,8 +837,9 @@ theorem epochOrbitFits_of_floor_pqMainnet {fork : Fork} {state : BeaconState Pre
   rw [orbitIssuance, scaled, ← Nat.mul_assoc]
   omega
 
-/-- The orbit charge of a block is within `orbitFloorBound` under `TotalActiveFloor`, at the states
-before and after the block (a scenario assumption, PQ-FORK r981).
+/-- The orbit charge of a block is within `orbitFloorBound` under `TotalActiveFloor`.
+
+The floor is assumed at the states before and after the block (a scenario assumption, PQ-FORK r981).
 
 Each effective balance there is at most `c`, and each base-reward total at most the budget. -/
 theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
@@ -1209,8 +1218,9 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
 
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 1894 epochs.
 
-The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap, which
-`PqBlockCharge.of_floor` gives under the scenario assumption `TotalActiveFloor` (PQ-FORK r981).
+The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap.
+
+`PqBlockCharge.of_floor` gives that under the scenario assumption `TotalActiveFloor` (PQ-FORK r981).
 
 At a PQ epoch end the cached floor and the previous flag allowance supply `PqEpochsOpen`. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count : Nat}
