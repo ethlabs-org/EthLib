@@ -169,8 +169,9 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- PQ copies the carry of the Heze state into its first state: the merge, the attesting sets and
-  -- the restart of the departure queues leave it alone.
+  -- PQ copies the carry of the Heze state into its first state.
+  --
+  -- The merge, the attesting sets and the restart of the departure queues leave it alone.
   · obtain ⟨_, upgraded, rfl⟩ := ok
     replace upgraded := upgradeToPq_merged upgraded
     obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgraded

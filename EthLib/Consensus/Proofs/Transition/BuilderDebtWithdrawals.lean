@@ -257,8 +257,9 @@ private theorem getBuildersSweepWithdrawals_withdrawnFrom_le {gloas : .glamsterd
 
 /-! ## What the expected withdrawals take from a builder -/
 
-/-- The loop of the queued builder withdrawals stops before the end of the queue only at the
-limit of the payload. -/
+/-- The loop of the queued builder withdrawals can stop before the end of the queue.
+
+It stops there only at the limit of the payload. -/
 private theorem getBuilderWithdrawals_loop_short {prior : Array Withdrawal} {limit : UInt64} :
     ∀ (queue : List BuilderPendingWithdrawal) (withdrawals : Array Withdrawal)
       (next : WithdrawalIndex) (processed : Nat)

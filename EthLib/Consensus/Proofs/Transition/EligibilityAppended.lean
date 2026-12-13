@@ -125,8 +125,9 @@ private theorem activatedEligible_of_data {post : Base.Fork} {s : BeaconState pr
 
 /-- A pending deposit meets Q at every appended index, with no premise.
 
-It appends at most the new validator, and neither a registration nor a top-up writes an
-activation epoch. -/
+It appends at most the new validator.
+
+Neither a registration nor a top-up writes an activation epoch. -/
 theorem appendedEligible_applyPendingDeposit {s t : BeaconState preset fork} {d : PendingDeposit}
     (run : applyPendingDeposit config checks s d = .ok t) : AppendedEligible s t :=
   (applyPendingDeposit_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
@@ -173,8 +174,9 @@ A validator activated after `cur`, with eligibility epoch `cur + 1`, meets Q.
 
 `cur + 1 = FAR_FUTURE_EPOCH` forces its activation epoch to `FAR_FUTURE_EPOCH`. -/
 
-/-- At the boundary, an eligibility epoch `cur + 1` of `FAR_FUTURE_EPOCH` leaves no room for an
-activation epoch after `cur` other than `FAR_FUTURE_EPOCH`. -/
+/-- At the boundary, take an eligibility epoch `cur + 1` of `FAR_FUTURE_EPOCH`.
+
+It leaves no room for an activation epoch after `cur` other than `FAR_FUTURE_EPOCH`. -/
 theorem activation_far_of_next_far {cur next activation : Epoch} (later : cur < activation)
     (added : addChecked cur 1 = .ok next) (far : next = FAR_FUTURE_EPOCH) :
     activation = FAR_FUTURE_EPOCH := by
@@ -289,8 +291,9 @@ private theorem eligibleAppended_stage (pq : .pq ≤ fork) {k : EpochStage}
   case participation => subst t; exact Nat.le_refl _
   all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
 
-/-- From PQ, an epoch keeps Q at old indices and meets it at appended ones, given old checkpoints
-below `FAR_FUTURE_EPOCH`. -/
+/-- From PQ, an epoch keeps Q at old indices and meets it at appended ones.
+
+That needs old checkpoints below `FAR_FUTURE_EPOCH`. -/
 theorem eligibleAppended_processEpoch (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -312,8 +315,9 @@ theorem activatedEligible_processEpoch_pq (pq : .pq ≤ fork) {s t : BeaconState
   held.of_kept (eligibleAppended_processEpoch pq checkpoints computed).1
     (eligibleAppended_processEpoch pq checkpoints computed).2
 
-/-- From PQ, a slot keeps Q at old indices and meets it at appended ones, given old checkpoints
-below `FAR_FUTURE_EPOCH`. -/
+/-- From PQ, a slot keeps Q at old indices and meets it at appended ones.
+
+That needs old checkpoints below `FAR_FUTURE_EPOCH`. -/
 theorem eligibleAppended_advanceSlot (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -445,8 +449,11 @@ theorem bookedEligible_advanceSlot (pq : .pq ≤ fork)
 
 -- `live` and `booked` stay so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
-/-- From PQ, a slot keeps Q, given a PQ fork epoch and, after the slot, an end of the
-consolidation queue below `FAR_FUTURE_EPOCH`.
+/-- From PQ, a slot keeps Q, given two premises.
+
+One is a PQ fork epoch below `FAR_FUTURE_EPOCH`.
+
+The other is, after the slot, an end of the consolidation queue below `FAR_FUTURE_EPOCH`.
 
 Kept for compatibility: `activatedEligible_advanceSlot_pq` needs only the checkpoints. -/
 theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
@@ -463,8 +470,9 @@ theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
 
 /-- From PQ, a block keeps the size of the registry.
 
-Heze removes deposits from blocks, and PQ runs no exit, credential change or payload
-attestation in the block body. -/
+Heze removes deposits from blocks.
+
+PQ runs no exit, credential change or payload attestation in the block body. -/
 theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :

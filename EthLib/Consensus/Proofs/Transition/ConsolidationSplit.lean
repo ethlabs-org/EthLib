@@ -17,8 +17,9 @@ Before PQ, Q holds with no premise (`Run.activatedEligible_firstPq`).
 
 The slot that crosses into PQ starts the bound on the end of the consolidation queue.
 
-From the last state before PQ, the run then charges at most `blockCharge` per block and the epoch
-charge per elapsed epoch.
+From the last state before PQ, the run then charges at most `blockCharge` per block.
+
+From that state it also charges the epoch charge per elapsed epoch.
 -/
 
 @[expose] public section
@@ -143,8 +144,9 @@ private theorem upgradeNext_queueEnd {pre : ForkedBeaconState preset}
     cases computed
 
 
-/-- The upgrades of a slot keep the epoch, keep the queue end or move it on, and move it at most
-to the later of its value and the first epoch. -/
+/-- The upgrades of a slot keep the epoch, and keep the queue end or move it on.
+
+They move it at most to the later of its value and the first epoch. -/
 private theorem processUpgrades_queueEnd {a z : ForkedBeaconState preset}
     (computed : processUpgrades config checks a = .ok z) :
     epochOf z = epochOf a ∧ queueEnd a ≤ queueEnd z ∧
@@ -216,8 +218,11 @@ theorem runCharged_advanceSlotAcross_into {epochCharge : Nat}
 
 /-- A run from genesis to its last state before PQ, the step into PQ, then a PQ run.
 
-The first PQ state has Q with no premise. From the last state before PQ, the run charges the end
-of the queue at most `blockCharge` per PQ block and the epoch charge per elapsed epoch. -/
+The first PQ state has Q with no premise.
+
+From the last state before PQ, the run charges the end of the queue at most a sum.
+
+The sum is `blockCharge` per PQ block and the epoch charge per elapsed epoch. -/
 theorem Run.split_firstPq {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) {g x p y : ForkedBeaconState preset}
     (pre : Run config checks g x) (genesis : Genesis config checks g) (before : x.fork < .pq)
@@ -234,8 +239,11 @@ theorem Run.split_firstPq {epochCharge : Nat}
   have holds := Run.invariant genesis.invariant (pre.snoc step)
   simpa using crossing.trans (Run.runCharged law pqp holds suffix)
 
-/-- With a ceiling strictly below FAR, read from the last state before PQ, the last state of the
-PQ run has a queue end below FAR, and the first PQ state has Q. -/
+/-- Take a ceiling strictly below FAR, read from the last state before PQ.
+
+Then the last state of the PQ run has a queue end below FAR.
+
+The first PQ state has Q. -/
 theorem Run.split_ne_far {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) {g x p : ForkedBeaconState preset}
     {fork : Base.Fork} {b : BeaconState preset fork}

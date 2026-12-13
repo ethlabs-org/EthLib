@@ -165,8 +165,9 @@ private theorem getValidatorsSweepWithdrawals_loop_floor {state : BeaconState pr
       rintro rfl
       simp only [liftAccessor_ok, getValidator, found] at visitedOk
       exact (Except.ok.inj visitedOk).symm
-    -- The cap that the sweep reads at the tracked index, its largest effective balance, is at least
-    -- the floor.
+    -- The cap that the sweep reads at the tracked index is its largest effective balance.
+    --
+    -- That cap is at least the floor.
     have capLe : target = index → floor ≤ (sweepMaxEffectiveBalance preset fork visited).toNat :=
       fun named => by rw [same named]; exact capped
     generalize sweepMaxEffectiveBalance preset fork visited = cap at capLe computed

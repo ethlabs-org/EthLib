@@ -221,8 +221,9 @@ theorem updatedEffectiveBalance_band {largest balance effectiveBalance result : 
 
 /-- An update capped at the effective balance keeps it, when the balance is at least that much.
 
-From PQ the cap of an unscheduled reserve validator is its effective balance, and so is the cap of a
-replaced validator that is not exiting.
+From PQ the cap of an unscheduled reserve validator is its effective balance.
+
+From PQ so is the cap of a replaced validator that is not exiting.
 
 The effective balance need not be a whole number of increments. -/
 theorem updatedEffectiveBalance_frozen (bands : preset.IncrementWithinUpwardBand)
