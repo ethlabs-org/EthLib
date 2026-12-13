@@ -6222,7 +6222,7 @@ On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBound
 A consolidation target that has booked its exit at 32 ETH can receive 2016 ETH before its exit epoch.
 `process_pending_consolidations` reads only the source, so the move happens when the source's withdrawable epoch ≤ the settling epoch < the target's exit epoch.
 The effective balance update then raises the target to 2048 ETH while it is still active.
-The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` at `a5d76dc9b` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules; it was retired because the attester-record model and the validator record it was written against are gone.
+The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` at `a5d76dc9b` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules; it was retired because the attester-record model and the validator record it was written against are gone (re-check pending, pq-orbit-swarm task 346).
 From PQ `increaseFrozenEffectiveBalance` also raises a reserve consolidation target without a seat, up to its maximum.
 `review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de` (`holder_reserve_seatless`, `handover_raised_to_8192`; retired because the seat, reserve and frozen-cap models are gone) raises a handed-over holder from 32 ETH to 8192 ETH in one pass.
 That holder's first record ended at the current epoch, so it is not in the window, and the record guard of `risesHandover` leaves it out.
