@@ -1,11 +1,10 @@
-"""
-Price the PQ pin past depth 5 (pq-orbit-swarm task 338) on the mainnet Threshold row.
+"""Price the PQ pin past depth 5 (pq-orbit-swarm task 338) on the mainnet rows."""
 
-`python3 deep_pin2.py > deep_pin2.md` writes the committed output.
-It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
-Every amount is an exact integer in Gwei, printed in ETH.
-The row is a stress row, not a reached state; cohort, due keys, bridge and separator are 0.
-"""
+# `python3 deep_pin2.py > deep_pin2.md` writes the committed output.
+# It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
+# Every amount is an exact integer in Gwei, printed in ETH.
+# The rows are stress rows, not reached states.
+# On the Threshold row cohort, due keys, bridge and separator are 0.
 
 import importlib.util
 from fractions import Fraction
@@ -59,8 +58,9 @@ def unfixed_rise(depth):
     The departed-key rise past the fixed epoch, in ETH, charged on its own.
 
     A key funded at such an end activates after the end's fixed epoch, so it is no riser there.
-    Its rise is a processed deposit, at most `DEPOSIT_CHURN` per end; it takes the end's largest
-    rise coefficient, 3 on A and 6 on B. The deposit carry at the split is 0 on the steady row.
+    Its rise is a processed deposit, at most `DEPOSIT_CHURN` per end.
+    It takes the end's largest rise coefficient, 3 on A and 6 on B.
+    The deposit carry at the split is 0 on the steady row.
     """
     return (RISE_A + RISE_B) * DEPOSIT_CHURN * unfixed_ends(depth)
 
@@ -74,9 +74,9 @@ def booking_repricing(groups, churn, core_joining, depth):
     """
     The repricing of B's bookings after the split, `5 * (pinPrice - booked)`, in Gwei.
 
-    A booked key's effective balance can fall between the split and its booking, at most the
-    row's falls per end over B's `depth - 1` ends. It is 0 up to depth 5, where nothing booked
-    after the split lands.
+    A booked key's effective balance can fall between the split and its booking.
+    That fall is at most the row's falls per end over B's `depth - 1` ends.
+    It is 0 up to depth 5, where nothing booked after the split lands.
     """
     if depth <= 5:
         return 0
