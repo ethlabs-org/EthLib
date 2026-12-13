@@ -15,6 +15,8 @@ None builds a run from genesis, so none is reached-run.
 `upgradePqValidator` takes the upgrade epoch, the finalized epoch, the delay and registration.
 
 The finalized epoch 0 does not matter for an unregistered validator.
+
+The controls were written against an older signature and are in no build target.
 -/
 
 namespace EthLib.Consensus.PqDepartureControls

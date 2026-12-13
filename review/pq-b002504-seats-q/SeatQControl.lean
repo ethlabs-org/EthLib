@@ -18,7 +18,7 @@ Validator 0 is registered and funded (32 ETH).
 
 It has neither an eligibility nor an activation epoch.
 
-So does a validator that a deposit of the epoch creates and registers.
+Neither does a validator that a deposit of the epoch creates and registers.
 
 Validators 1 and 2 hold seats, with 32 and 2048 ETH, so the churn is 65 ETH.
 

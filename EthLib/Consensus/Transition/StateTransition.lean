@@ -146,7 +146,7 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- From Fulu, the lookahead of proposers moves on, as EIP-7917 specifies.
   let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state)
-  -- From PQ, the attesting set of the epoch after next is fixed.
+  -- From PQ, the attesting set of epoch `current + MIN_SEED_LOOKAHEAD + 1` is fixed.
   --
   -- It is fixed before the window of payload committees reads it.
   --
