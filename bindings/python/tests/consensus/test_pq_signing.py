@@ -1,8 +1,8 @@
-"""The leanXMSS signatures of the validator duties from PQ, through the signature export.
+"""The leanXMSS signatures of the validator duties from PQ, through the signature export."""
 
-The cases are those of `tests/consensus/pq/minimal/pq/signing`, which the PQ specification wrote at
-pq-orbit `196f71028`; `tests/consensus/pq/README.md` describes them.
-"""
+# The cases are those of `tests/consensus/pq/minimal/pq/signing`.
+# The PQ specification wrote them at pq-orbit `196f71028`.
+# `tests/consensus/pq/README.md` describes them.
 
 from pathlib import Path
 
