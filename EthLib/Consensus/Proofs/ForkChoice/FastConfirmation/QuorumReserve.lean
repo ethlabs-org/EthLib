@@ -1108,10 +1108,12 @@ It is the depth that `pinTerms` reads as `depthFin`. -/
 def pinDepth (state finalizedState : BeaconState preset fork) : ℕ :=
   (getCurrentEpoch state).toNat + 2 - (getCurrentEpoch finalizedState).toNat
 
-/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_PQ`.
+
+As `get_total_active_balance` does, it reads at least one increment. -/
 def pinCoreTotal (config : Config) (preset : Preset) : Gwei :=
-  UInt64.ofNat ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-    preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
+  UInt64.ofNat (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat))
 
 /-- The largest core entry churn of one PQ epoch, at the largest PQ total.
 
@@ -1595,31 +1597,31 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
   5 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
     7 * (pinExitEnvelope config preset depth + cohort)
 
-/-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 198).
+/-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 338).
 
-Stage 2 raises it, drops the seed bound, bounds `post` by the queue law and decides each depth.
--/
-def pinDeepGuard : ℕ := 5
+On mainnet it is the last depth whose Threshold row confirms at 80% with the proved charge.
 
-/-- The deepest pin that the deep charge covers on a preset.
+`review/pq-ring-fcr-l8-depth2/deep_pin2.md` prices it. -/
+def pinDeepGuard : ℕ := 40
 
-It is `pinDeepGuard`, at most the seed lookahead plus one.
+/-- The deepest pin that the deep charge covers on a preset: `pinDeepGuard`.
 
-An exit booked in the split's epoch or later lands `MAX_SEED_LOOKAHEAD + 1` epochs on.
+Past `MAX_SEED_LOOKAHEAD + 1` the counted branch's bookings after the split land by its state.
 
-So up to this depth none lands by the end of either branch, and the cohort pays every departure.
-
-It is `5` on mainnet and minimal. -/
-def pinDeepLimit (preset : Preset) : ℕ :=
-  min pinDeepGuard (preset.MAX_SEED_LOOKAHEAD.toNat + 1)
+`pinPostEnvelope` charges them, so the guard needs no seed bound. -/
+def pinDeepLimit (_preset : Preset) : ℕ :=
+  pinDeepGuard
 
 /-- What the counted branch's exits booked after the split land by its state, at depth `d`.
 
-A booking in the split's epoch or later lands five epochs on, after the counted state at depth 5.
+A booking in the split's epoch or later lands `MAX_SEED_LOOKAHEAD + 1` epochs on.
 
-Past depth 5 it is the exit envelope of the epochs from the split's epoch plus five. -/
+Up to that depth none lands by the counted state, at most `d - 1` epochs after the split.
+
+Past it the charge is the exit envelope of the epochs after the split's epoch plus the lookahead. -/
 def pinPostEnvelope (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
-  if depth ≤ 5 then 0 else pinExitEnvelope config preset (depth - 5)
+  if depth ≤ preset.MAX_SEED_LOOKAHEAD.toNat + 1 then 0
+  else pinExitEnvelope config preset (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1))
 
 /-- The charge for both branches' core updates past depth 4.
 
@@ -1911,11 +1913,11 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
 
 /-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.
 
-It is the enumerated value over core memberships, `12` at depth 5 (`PinDeepCoefficients.lean`).
+At depth 5 it is the enumerated value over core memberships, `12` (`PinDeepCoefficients.lean`).
 
-It is read only up to `pinDeepLimit`; past depth 5 its values are unproved. -/
+From depth 6 it is the per-end sum `6 * d - 15` (`PinDeepGeneric.fallsExtra_eq`). -/
 def pinDeepFalls (depth : ℕ) : ℕ :=
-  5 + 7 * (depth - 4) + 3 * ((depth - 4) * (depth - 5) / 2)
+  if depth ≤ 5 then 12 else 6 * depth - 15
 
 /-- The number of the call's end reserves that pay the two branches' ends past depth 4.
 
@@ -1925,21 +1927,42 @@ The bridge adds `4 * d - 10` rises and `pinDeepFalls d` falls.
 
 An end reserve is `2 * gain + 3 * loss`, so this many of them pay the sum: `14` at depth 5.
 
-It is read only up to `pinDeepLimit`; past depth 5 its values are unproved. -/
+The rises extra is `PinDeepGeneric.risesExtra_eq` at every depth. -/
 def pinDeepEnds (depth : ℕ) : ℕ :=
   max ((9 * depth - 17 + 1) / 2) ((6 * depth - 10 + pinDeepFalls depth + 2) / 3)
 
 /-- The bridge's exposure past depth 4: eight times that of the finalized-state envelope.
 
-At depth 5 one key's events weigh at most `5` on the counted branch and `3` on the call's. -/
+At depth 5 one key's events weigh at most `5` on the counted branch and `3` on the call's.
+
+At every depth `keyBridge_le` bounds one key's events by `3` per branch (`PinDeepGeneric.lean`). -/
 def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
   8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
+
+/-- The rise of keys that the branches fund past their fixed epochs, at depth `d`.
+
+Each branch crosses `d - (MAX_SEED_LOOKAHEAD + 1)` ends whose fixed epoch the window passes.
+
+A key funded at such an end is no riser there, so its rise is a processed deposit.
+
+Those are at most `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end, besides the split's carry.
+
+They are charged at the largest rise coefficients, 3 on the call's branch and 6 on the counted one.
+
+The deposit carry at the split is not charged; the producer of `PinDeepBalanceDriftWithin` owes it.
+
+It stays separate until a joint form with `keptRise`'s deposit term lands (task 324). -/
+def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
+  (3 + 6) * config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat *
+    (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1))
 
 /-- From PQ past depth 4, the call's allowance for its balance drift since the split.
 
 It has the shape of `pinCallAllowance`, with `pinDeepEnds` end reserves.
 
 It adds the bridge's exposure, eleven times the cohort's caps and the separator's falls.
+
+It adds the rise of keys funded past the fixed epochs, `pinDepartedRise`.
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
@@ -1948,7 +1971,8 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
       (pinDeepEnds (pinDepth state finalizedState) *
         quorumReserve config (atEpochEnd state) finalizedState) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
-    pinSeparatorTerm state finalizedState
+    pinSeparatorTerm state finalizedState +
+    pinDepartedRise config preset (pinDepth state finalizedState)
 
 /-- The reserve of a call for a counting state that may be on another branch.
 
