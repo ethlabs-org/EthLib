@@ -13,14 +13,15 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`, new) proves that a run of slots of a chain succeeds across the upgrade to PQ and every epoch end after it, up to its last slot.
 Each state it reaches keeps `ChainHolds`, so a later proof can start from any state of `F` or `F + 1`, or later.
 `ChainHolds.processSlotsAcross_upgradeToPq` (new) states it for a run from a Heze state on the schedule (`OnSchedule`, `ForkEpochsOrdered`), before the first slot of `F`.
-For each slot from the first of `F` to the first of `F + 2`, the run succeeds, its state is at PQ and keeps `ChainHolds`.
+For each slot from the first of `F` to the first of `F + 3`, the run succeeds, its state is at PQ and keeps `ChainHolds`.
 On a configuration that does not schedule PQ (`PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`) the corollary says nothing, like every PQ run statement.
-So the upgrade and the epoch ends of `F` and `F + 1` succeed, with the inputs read up to the first slot of `F + 2`.
+So the upgrade and the epoch ends of `F`, `F + 1` and `F + 2` succeed, with the inputs read up to the first slot of `F + 3`.
+The corollary takes no candidate floor: it proves it (see below).
 It is `ChainHolds.processSlotsAcross_exists_ok` with two of its inputs derived.
 The success of each due upgrade, `PqUpgradesOk`, comes from `PqUpgradesOk.of_draws`: `PqUpgradePreset`, the builder debt invariant at the start, and `PqUpgradesDrawEnd`, which holds `PqUpgradeReady` on the merged state.
 The end of the draws, `DrawsEnd`, comes from `DrawsEnd.of_candidates`: the candidate floor `CandidatesFillAtEnds`, the draws of non-empty lists `DrawsEndOfCandidates`, and the bounds on the lookahead and the orbit.
 
-### The candidate floor is a named liveness assumption
+### Without blocks the floor follows up to `F + 4`; after that, and with blocks, it is a named liveness assumption
 
 `CandidatesFillAtEnds` asks, at each epoch end of the run, `SLOTS_PER_EPOCH` candidates in the epoch that the transition at that end draws for, `e + MIN_SEED_LOOKAHEAD + 1`.
 It is the existing run law that `HeldCandidatesFloor` states for the held-head advance, read on the states of the run; before PQ it says nothing.
@@ -40,12 +41,26 @@ The upgrade succeeds, since its sets of `F` and `F + 1` hold the eight through t
 | none | succeeds | succeeds |
 
 With one slashed, the seven left cannot give each of the eight slots of `F + 2` a committee member.
+With none slashed, the same run also gets through the end of `F + 2`, and the eight are active and unslashed in `F + 4`, with exit `FAR_FUTURE_EPOCH`, as `CandidatesFillAtEnds.of_upgradeToPq` below proves for every run without blocks.
 In the same trace, booking the eight exits with `initiate_validator_exit` before the fork leaves no registration, and `upgrade_to_pq` raises: the precondition fails, as Heze's rules require.
 In Lean, `pqProposerCandidates_nonempty_of_processEpoch` shows that a PQ epoch end without a candidate in the epoch it draws for fails, so the floor cannot be dropped.
 
-The block-free runs of the two theorems of this entry apply no slashing, and an exit booked in `F` or later is at `F + 5` or later.
-On those runs the slashing trace does not separate the floor at `F + 2` and `F + 3`; whether it follows there from `PqUpgradeLiveAt` and the exit delay is not proved, and the floor stays carried as the ruling asks.
+The runs of the two theorems of this entry have no blocks, so they apply no slashing, and on them the floor at `F + 2` to `F + 4` follows.
+`CandidatesFillAtEnds.of_upgradeToPq` (new) proves it for a run of slots from a Heze state before the first slot of `F` to the first slot of `F + 3`, whose epoch ends `F`, `F + 1` and `F + 2` draw for `F + 2`, `F + 3` and `F + 4`.
+It reads `PqUpgradeLiveAt` in `F` from `PqUpgradesDrawEnd`, and `RegisteredValidatorsEligible` at the start from `ChainHolds.registrations`:
+
+- Each of the `SLOTS_PER_EPOCH` validators of `PqUpgradeLiveAt` holds a registration, so it has no exit at the fork, and the merge does not give it one, since it is active in `F`.
+- The upgrade changes only its keys (`computeValidators_registered`), so after it the validator is active from `F` on, with exit `FAR_FUTURE_EPOCH`, and not slashed.
+- Each later slot keeps activity up to its epoch plus `MAX_SEED_LOOKAHEAD` (`activeKept_of_chainSteps_of_pq`) and keeps each slashed flag (`slashedFlagAt_advanceSlotAcross`).
+
+From the first slot of `F`, activity is kept up to `F + MAX_SEED_LOOKAHEAD`, and the draws read `F + MIN_SEED_LOOKAHEAD + 3` at most.
+So the theorem takes `MIN_SEED_LOOKAHEAD + 3 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal (1 + 3 ≤ 4; `seedLookaheadExits_mainnet`, `seedLookaheadExits_minimal`).
+The bound is needed: an exit that the end of `F` books lands at `F + 1 + MAX_SEED_LOOKAHEAD`, which with `MAX_SEED_LOOKAHEAD = MIN_SEED_LOOKAHEAD + 2` is the epoch `F + 4` that the end of `F + 2` draws for.
+`ChainHolds.processSlotsAcross_upgradeToPq` takes this bound in place of the floor.
+
+From `F + 5` an exit that a slot of `F` books can empty the epochs drawn, and from blocks a slashing can (the trace above), so `ChainHolds.processSlotsAcross_exists_ok_of_candidates` keeps the floor as its named premise.
 A state after blocks in `F` or `F + 1` enters through `ChainHolds.of_chainReaches`, then `ChainHolds.processSlotsAcross_exists_ok_of_candidates`, and there the slashing trace applies.
+The trace is pyspec evidence, not a Lean witness.
 
 Rated against the baseline: slashing is each slashed validator's own cost, and the same owners can already stop the upgrade by not registering, so it is no new way to halt the chain.
 The requirement is the one of every epoch, before PQ as well: the active set keeps at least `SLOTS_PER_EPOCH` live members.
