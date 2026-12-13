@@ -5273,7 +5273,7 @@ Each change below only weakens a premise or removes an unreachable disjunct, so 
 ## An exit before entry is a named PQ exception
 
 - **Declarations:** `PqUnqueuedExit` and the new `ExitBeforeEntry` (`Proofs/Transition/PqUnqueuedExit`); `EpochStage.Edge.activationExitOrder` and `EpochStage.Edge.exit_withdrawable_delay` (`Proofs/Transition/ActivationExitOrder`).
-- **Why:** from PQ a new validator that may not enter exits at once on deposit (spec e181c0d1e), and the registry pass may still queue and activate it after that exit. Control: `review/pq-ring-activation-exit-order/ExitAtOnceControl.lean` (queued at epoch 10, activated at 25; it predates cut 3c, cites the removed `mayEnter` branch, and is not built). Ruling r779 option 1, accepted in r784. Option 1 adds a third case to `PqUnqueuedExit`, `ExitBeforeEntry`.
+- **Why:** from PQ a new validator that may not enter exits at once on deposit (spec e181c0d1e), and the registry pass may still queue and activate it after that exit. Control: `review/pq-ring-activation-exit-order/ExitAtOnceControl.lean` at `7f11f8fa1` (queued at epoch 10, activated at 25; it predates cut 3c and was never built). It was retired because the validator record and state model it was written against are gone. Ruling r779 option 1, accepted in r784. Option 1 adds a third case to `PqUnqueuedExit`, `ExitBeforeEntry`.
 In it the exit comes before the activation and the eligibility, and the withdrawable epoch is the deposit's delay after the exit (at least that if slashed). A spec fix that lets such a validator skip the queue (option 3) removes the case.
 - **Change:** `PqUnqueuedExit` gains a third disjunct, `ExitBeforeEntry`: the exit comes before the activation and the eligibility; unless slashed the withdrawable epoch is exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after the exit, and at least that if slashed. The `Run.*` order, gap, delay and reached laws keep their text; their exception is wider by this case.
 - **Proof:** a private pin joins the run invariant: from PQ an assigned exit before the activation is at most the current epoch, and is the PQ fork epoch or an exit before entry. The deposit's exit-at-once arm sets it, the queue and the PQ activation keep it, slashing only raises the withdrawable epoch, and the upgrade pins a lowered exit at the fork epoch and keeps an earlier one through the pre-PQ order.
@@ -5517,7 +5517,7 @@ These revisions are not a single passing build.
   It accepts `0x01`, `0x02` and any other non-BLS prefix at that check.
   Our counterparts to `processValidatorPqRegistrationRequest_cases`, `ValidatorPqRegistrationFrom`, `ValidatorPqRefreshReady`, `_handoff` and `_registrations_ok` follow the `0x01`-accepting rule.
 - `upgradeNext_validators_of_electra`: full validator-array equality after every successful upgrade starting at Electra or later is valid only outside Heze to PQ.
-  For example, the upgrade at epoch 10 lowers the assigned exit 14 of an unregistered validator to 10 (control `upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`).
+  For example, the upgrade at epoch 10 lowers the assigned exit 14 of an unregistered validator to 10 (control `upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:49` at `c9e272483`, retired with the old upgrade signature it checked; `upgradePqValidator_eq` (`EthLib/Consensus/Proofs/Transition/UpgradePq.lean:211`) gives the same lowering at the current signature: an unregistered validator's exit becomes `min v.exitEpoch epoch`).
   The checked PQ replacements are `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept`: length and indices survive, the four roles determine the epochs, and pubkey, credentials, effective balance and slashing flag are unchanged.
   The proposed equality premise is `post.val.fork < .pq`, on the **output** of the upgrade; it is not present at `77aec851`.
   Readers include `ActiveKept`, `LookaheadActive`, `RegistryKept`, `RegistryLifecycle` and `PinDriftBound.Keys`; the replacement proofs alone do not repair those readers.
@@ -6192,9 +6192,9 @@ On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBound
 A consolidation target that has booked its exit at 32 ETH can receive 2016 ETH before its exit epoch.
 `process_pending_consolidations` reads only the source, so the move happens when the source's withdrawable epoch ≤ the settling epoch < the target's exit epoch.
 The effective balance update then raises the target to 2048 ETH while it is still active.
-The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules.
+The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` at `a5d76dc9b` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules; it was retired because the attester-record model and the validator record it was written against are gone.
 From PQ `increaseFrozenEffectiveBalance` also raises a reserve consolidation target without a seat, up to its maximum.
-`review/pq-unit3-receiver/HandoverRaiseControl.lean` (`holder_reserve_seatless`, `handover_raised_to_8192`) raises a handed-over holder from 32 ETH to 8192 ETH in one pass.
+`review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de` (`holder_reserve_seatless`, `handover_raised_to_8192`; retired because the seat, reserve and frozen-cap models are gone) raises a handed-over holder from 32 ETH to 8192 ETH in one pass.
 That holder's first record ended at the current epoch, so it is not in the window, and the record guard of `risesHandover` leaves it out.
 Without the guard the premise would need `R ≥ 8160 ETH` for it.
 The activity guard is needed too: `withdrawn_holder_rises` in the same file has a handed-over holder that exited and is withdrawn before its record ends.
@@ -6771,7 +6771,7 @@ The legacy applicator preserves `ExitFarFrom`; the PQ dispatcher need not.
 A fresh losing applicant exits at the current epoch.
 `Run.charge_of_exit` takes `y.fork < .pq`, for two writes from PQ.
 Before b002504af the losing admission created a validator already exited, which no departure charge records; from b002504af the upgrade lowering alone breaks it.
-The upgrade lowering rewrites an existing finite exit to a different finite epoch, and records no new charge at the new epoch (`upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:35`); this needs a run that begins before the first assignment, as `unset` asks.
+The upgrade lowering rewrites an existing finite exit to a different finite epoch, and records no new charge at the new epoch (`upgrade_lowers_assigned_exit`, `review/pq-departure-queue/Controls.lean:49` at `c9e272483`, retired with the old upgrade signature it checked; `upgradePqValidator_eq` (`EthLib/Consensus/Proofs/Transition/UpgradePq.lean:211`) gives the same lowering at the current signature: an unregistered validator's exit becomes `min v.exitEpoch epoch`); this needs a run that begins before the first assignment, as `unset` asks.
 The unseated entrants do not break it: their move from `FAR` to a finite exit on an existing validator is a departure charge, even without queue churn; its readers end before Gloas.
 For generic invariant transport, prove preservation for the selected applicator on successful calls.
 The PQ case must cover insertion and identity registration; it cannot assume arbitrary writes preserve the relation.
@@ -6931,7 +6931,7 @@ Cross-family review pending (a5f9).
 ### Q across the seat pass needs a finalized epoch below FAR
 
 - **Spec:** the D order (b002504af, beacon-chain.md:1776–1781) runs the seat pass after the pending deposits and consolidations, no longer right after the registry pass.
-- **Why a premise appears:** before, the registry pass had just given every funded validator an eligibility epoch, so a seat candidate always had one. Now a deposit or a consolidation can fund a validator whose eligibility epoch is still `FAR_FUTURE_EPOCH` before `.seats` runs. A newcomer is a candidate only through `is_refill_candidate` or `is_eligible_for_activation`, and both need its eligibility epoch at most the finalized epoch. With the finalized epoch `FAR_FUTURE_EPOCH`, the seat updates give it an activation epoch, and Q (an activated validator has an eligibility epoch) fails. The kernel control is `review/pq-b002504-seats-q/SeatQControl.lean` (`seats_breaks_q`, `seats_keeps_q_of_finalized`).
+- **Why a premise appears:** before, the registry pass had just given every funded validator an eligibility epoch, so a seat candidate always had one. Now a deposit or a consolidation can fund a validator whose eligibility epoch is still `FAR_FUTURE_EPOCH` before `.seats` runs. A newcomer is a candidate only through `is_refill_candidate` or `is_eligible_for_activation`, and both need its eligibility epoch at most the finalized epoch. With the finalized epoch `FAR_FUTURE_EPOCH`, the seat updates give it an activation epoch, and Q (an activated validator has an eligibility epoch) fails. The kernel control is `review/pq-b002504-seats-q/SeatQControl.lean` at `c9e272483` (`seats_breaks_q`, `seats_keeps_q_of_finalized`), retired because the seat model it checked is gone.
 - **Statements (r483):**
   - `eligibleKept_seatPass` takes `s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH`.
   - The epoch and slot primaries take the three old checkpoints below FAR: `bookedKept_processEpoch(_of_pq)`, `bookedKept_advanceSlot(_of_pq)`, `eligibleAppended_processEpoch`/`_advanceSlot`, `activatedEligible_processEpoch_pq`/`_advanceSlot_pq`, the `bookedEligible_*` and `activatedEligible_advanceSlot(_one_below)` wrappers, and `nearExitKept_processEpoch`/`_advanceSlot`/`_processSlots`/`_stateTransition(_pq)`.
@@ -7353,7 +7353,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - the model has no floor on the curve total;
   - the exit queue bounds the effective balance booked per exit epoch, but not the effective balance at the exit.
 - F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH, and to 8192 ETH at PQ.
-  9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116.
+  9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116 (retired from pq-ring after `a5d76dc9b`).
   Rewards also accrue over the exit-queue delay, which no constant bounds.
 
 **Root form of the fit (r944; cross-family review pending).** `processRewardsAndPenalties_total_of_root` (`Totality/Rewards`) replaces `RewardsFit` by `RewardsFitRoot … slack`, whose numerator reads the square root of the total instead of the budget increments.
@@ -7796,7 +7796,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
 - **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
-  This cut is broader than forced and is being widened (r410 item 1; aea8 REJECT as forced): `upgrade_lowers_assigned_exit` breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity.
+  This cut is broader than forced and is being widened (r410 item 1; aea8 REJECT as forced): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity.
   Only a run that crosses the upgrade may stay cut, with a real counterexample or a crossing proof.
   `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
   `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
@@ -8287,13 +8287,13 @@ The review column links the verdict for each row.
 | `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | aea8 ACCEPT |
 | `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT |
 | `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT |
-| `reservedReplay_upgrades` | cut broader than forced, being widened (r410 item 1): `upgrade_lowers_assigned_exit` breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | aea8 REJECT as forced |
+| `reservedReplay_upgrades` | cut broader than forced, being widened (r410 item 1): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | aea8 REJECT as forced |
 | `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | aea8 ACCEPT |
 | `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | aea8 ACCEPT |
 | `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | aea8 ACCEPT |
 | `xmssHeaderCalls_before` | by design: no XMSS call before PQ | `2fe5b7e35` | aea8 ACCEPT |
 | `charge_activated` | broken: `exitUnseatedEntrants` gives an existing validator a finite exit while its activation is `FAR` (`EpochUpdates.lean:173–182`), and an unregistered pending validator can likewise get one at the upgrade; a validator created already exited has no input lookup for `site`; no kernel control yet | `33b496ab5` | aea8 ACCEPT-WITH-CHANGE |
-| `Run.charge_of_exit` | broken: the losing admission creates a validator already exited with no charge (`EpochPending.lean:63–69`), and the upgrade rewrites a finite exit with no new charge at the new epoch (control `upgrade_lowers_assigned_exit`) | `88c373f90` | aea8 ACCEPT-WITH-CHANGE |
+| `Run.charge_of_exit` | broken: the losing admission creates a validator already exited with no charge (`EpochPending.lean:63–69`), and the upgrade rewrites a finite exit with no new charge at the new epoch (control `upgrade_lowers_assigned_exit`, at `c9e272483`, since retired) | `88c373f90` | aea8 ACCEPT-WITH-CHANGE |
 | `onPayloadAttestationMessage_from_block` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `909674fcb` | aea8 ACCEPT |
 | `notifyPtcMessages_of_zero` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `5d37b687b` | aea8 ACCEPT |
 | `syncCommitteeAtSlot_of_period` | removed: no sync committees (beacon-chain.md:220) | `646cf9943` | aea8 ACCEPT |
@@ -8320,7 +8320,7 @@ The review column links the verdict for each row.
 | `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
 | `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
 | `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `20f04ebfc` | 9762 ACCEPT |
-| `upgradeNext_validators_of_electra` | broken: the upgrade lowers the assigned exit 14 to 10 (control `upgrade_lowers_assigned_exit`) | `5039fb50a` | 9762 ACCEPT-WITH-CHANGE |
+| `upgradeNext_validators_of_electra` | broken: the upgrade lowers the assigned exit 14 to 10 (control `upgrade_lowers_assigned_exit`, at `c9e272483`, since retired) | `5039fb50a` | 9762 ACCEPT-WITH-CHANGE |
 | `isValidIndexedAttestation_lt_size` | broken, not removed: the PQ check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049; `Transition/Block.lean:181–206`, `Xmss.lean:20–25`), so success does not bound the indices by the registry; no kernel control yet | `343763a6a` | 9762 ACCEPT-WITH-CHANGE |
 | `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | 9762 ACCEPT |
 | `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | 9762 ACCEPT |

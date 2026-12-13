@@ -2767,7 +2767,7 @@ Not yet released.
   - `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` (`Window.lean`) take `y.fork < .pq`, since from PQ exits and admissions move the queues outside the counted calls.
   - Migration: a caller before PQ passes the bound, which it has from `… < .glamsterdam`.
     A caller that reads one of the three charge equalities cases on the new disjunct, whose PQ arm is absurd before PQ.
-  - The controls in `review/pq-departure-queue/Controls.lean` and `blockControl_not_registryLifecycle` show each change is needed; they evaluate constructed states, not reached runs.
+  - The controls in `review/pq-departure-queue/Controls.lean` (at `c9e272483`, since retired with the old upgrade signature) and `blockControl_not_registryLifecycle` show each change is needed; they evaluate constructed states, not reached runs.
 - In Lean and Python, Heze gains EIP-8483, the registration of post-quantum (PQ) data.
   - A validator PQ registration request registers 64 bytes of PQ data for a validator that has not started to exit, has compounding credentials and sends it from its withdrawal address, unless the first 32 bytes are already registered.
     A builder PQ registration request registers 32 bytes for a builder that has not started to exit and sends it from its execution address, unless the data is already registered.
