@@ -11,8 +11,9 @@ import Std.Data.TreeSet
 
 The fork specification keeps BLS identifiers and reads signing keys from Heze's registrations.
 
-It also forms the attesting sets of the upgrade epoch and the next, as `upgrade_to_pq` at the WIP
-mirror of pq-fast/gloas-min-ring 0272625d3 does.
+It also forms the attesting sets of the upgrade epoch and the next.
+
+So does `upgrade_to_pq` at the WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 -/
 
 @[expose] public section
@@ -88,8 +89,11 @@ PQ `compute_validators` at spec 0272625d3 assigns them (WIP mirror of pq-fast/gl
 
 A registered validator is unchanged: nothing activates at the upgrade.
 
-An unregistered validator exits at the upgrade epoch at the latest, and unless it is slashed becomes
-withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later at the latest.
+An unregistered validator exits at the upgrade epoch at the latest.
+
+Let `D` be `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
+
+Unless it is slashed, it becomes withdrawable `D` epochs after the upgrade epoch at the latest.
 -/
 def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     (v : Validator) : Except TransitionError Validator := do
@@ -150,8 +154,9 @@ def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
         withdrawableEpoch := min builder.withdrawableEpoch epoch }
   (⟨upgraded⟩ : Serialization.Ssz.ProgressiveList Builder)
 
-/-- The builder that a pending payment pays from, `pre.builders[payment.withdrawal.builder_index]`,
-or an error outside the registry of builders, where the spec fails. -/
+/-- The builder that a pending payment pays from, `pre.builders[payment.withdrawal.builder_index]`.
+
+Outside the registry of builders it is an error, where the spec fails. -/
 def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) :
     Except TransitionError Builder := do
   let index := payment.withdrawal.builderIndex
@@ -159,8 +164,9 @@ def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingP
     | throw (.accessor (.builderIndexOutOfRange index))
   return builder
 
-/-- PQ `compute_builder_pending_payments`, at spec 0272625d3: the pending payments, with each
-nonzero payment of an unregistered builder cleared, since it can no longer settle. -/
+/-- PQ `compute_builder_pending_payments`, at spec 0272625d3: the pending payments.
+
+Each nonzero payment of an unregistered builder is cleared, since it can no longer settle. -/
 def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
     Except TransitionError (BuilderPendingPayments preset) := do
   let payments ← (pre.builderPendingPayments (by decide)).elements.mapM fun payment => do
@@ -169,9 +175,15 @@ def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
     return BuilderPendingPayment.empty
   return .ofVector payments
 
-/-- PQ `compute_builder_pending_withdrawals`, at spec 0272625d3: the pending withdrawals, then, in
-payment order, the withdrawal of each nonzero payment of an unregistered builder that reached the
-quorum of the Heze state. -/
+/-- PQ `compute_builder_pending_withdrawals`, at spec 0272625d3.
+
+It returns the pending withdrawals, then the withdrawal of each qualifying payment.
+
+Those withdrawals follow in payment order.
+
+A payment qualifies when it is nonzero, its builder is unregistered, and it reached the quorum.
+
+The quorum is that of the Heze state. -/
 def computeBuilderPendingWithdrawals (pre : BeaconState preset .hegota) :
     Except TransitionError BuilderPendingWithdrawals := do
   let quorum ← liftAccessor (getBuilderPaymentQuorumThreshold pre)
@@ -335,8 +347,11 @@ def upgradeToPqMergedLookahead (config : Config) (pre : BeaconState preset .hego
   let data := upgradePqDataMap pre
   let validators ←
     computeValidatorsWith data config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
-  -- The builders that did not register exit, and their pending payments are settled or cleared
-  -- (spec 0272625d3, WIP mirror of pq-fast/gloas-min-ring 0272625d3).
+  -- The builders that did not register exit.
+  --
+  -- Their pending payments are settled or cleared (spec 0272625d3).
+  --
+  -- WIP mirror of pq-fast/gloas-min-ring 0272625d3.
   let builders := computeBuilders pre
   let payments ← computeBuilderPendingPayments pre
   let builderWithdrawals ← computeBuilderPendingWithdrawals pre

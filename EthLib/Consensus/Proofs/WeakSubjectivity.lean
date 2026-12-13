@@ -127,8 +127,11 @@ theorem computeWeakSubjectivityPeriodElectra_eq_ok_iff {config : Config}
   simp only [bind_ok_iff, mapError_ok_iff]
   exact ⟨fun ⟨a, ha, b, hb, hc⟩ => ⟨a, b, ha, hb, hc⟩, fun ⟨a, b, ha, hb, hc⟩ => ⟨a, ha, b, hb, hc⟩⟩
 
-/-- From PQ, the core entry churn that the weighted churn adds: half the consolidation churn, as
-`get_core_entry_churn_limit` at spec 0ea9ee01d says; 0 before PQ. -/
+/-- From PQ, the core entry churn that the weighted churn adds: half the consolidation churn.
+
+That is `get_core_entry_churn_limit` at spec 0ea9ee01d.
+
+Before PQ it is 0. -/
 def coreEntryTerm (fork : Base.Fork) (consolidation : Gwei) : Nat :=
   if .pq ≤ fork then consolidation.toNat / 2 else 0
 
@@ -153,16 +156,22 @@ private theorem coreEntryTail_eq_ok_iff {config : Config} {state : BeaconState p
     exact ⟨fun same => ⟨same ▸ sum.toNat_lt, by rw [same]⟩,
       fun ⟨_, same⟩ => (UInt64.toNat_inj.mp same).symm⟩
 
-/-- The exit churn that the weighted churn counts: two thirds of it before PQ, as EIP-8061 says, and
-all of it from PQ, as `compute_weak_subjectivity_period` at spec 7d9ddc33e says. -/
+/-- The exit churn that the weighted churn counts.
+
+Before PQ it counts two thirds of it, as EIP-8061 says.
+
+From PQ it counts all of it, as `compute_weak_subjectivity_period` at spec 7d9ddc33e says. -/
 def exitTerm (fork : Base.Fork) (exit : Gwei) : Nat :=
   if .pq ≤ fork then exit.toNat else (2 * exit.toNat) / 3
 
 /-- From Gloas: the weighted churn succeeds when its churns do and nothing overflows.
 
-It equals the exit term (`exitTerm`: two thirds of the exit churn before PQ, all of it from PQ), one
-third of the activation churn, plus consolidations; from PQ it adds the core entry churn, half the
-consolidation churn (`coreEntryTerm`). -/
+It equals the sum of these terms:
+
+- the exit term (`exitTerm`): two thirds of the exit churn before PQ, all of it from PQ;
+- one third of the activation churn;
+- the consolidation churn;
+- from PQ, the core entry churn, half the consolidation churn (`coreEntryTerm`). -/
 theorem gloasWeightedChurn_eq_ok_iff {config : Config} {state : BeaconState preset fork}
     {churn : Gwei} :
     gloasWeightedChurn config state = .ok churn ↔
@@ -390,8 +399,9 @@ theorem phase0PeriodEpochs_le {N t T delta Delta epochs : UInt64}
 
 /-- Phase 0: the steps of a period that succeeds.
 
-The count `N` of active validators comes from the checked read, and is the length of the active
-indices, which fits 64 bits. -/
+The count `N` of active validators comes from the checked read.
+
+It is the length of the active indices, which fits 64 bits. -/
 theorem computeWeakSubjectivityPeriodPhase0_steps {config : Config}
     {state : BeaconState preset fork} {period : Epoch}
     (h : computeWeakSubjectivityPeriodPhase0 config state = .ok period) :

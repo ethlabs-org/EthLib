@@ -3,19 +3,29 @@ import EthLib.Consensus.Transition.StateTransition
 /-!
 # From spec 0272625d3, the PQ registry pass can activate a validator with no eligibility epoch
 
-Arbitrary-state control for the registry stage of the ring (spec 0272625d3, which runs the
-Electra pass at PQ), on the minimal preset and config. One constructed PQ state `s0` at epoch
-10. It is not a run from genesis: on a run the finalized epoch stays below `FAR_FUTURE_EPOCH`.
+Arbitrary-state control for the registry stage of the ring, on the minimal preset and config.
 
-Validator 0 has 16 ETH, below `MIN_ACTIVATION_BALANCE`, so it never joins the queue, and it has
-neither an eligibility nor an activation epoch. Validator 1 is active with 32 ETH. The finalized
-epoch is `FAR_FUTURE_EPOCH`, so `isEligibleForActivation` holds for validator 0.
+The ring here is spec 0272625d3, which runs the Electra pass at PQ.
 
-- `entry_breaks_q`: Q holds at `s0`; after the visit of validator 0 with the activation epoch 0,
-  validator 0 has activation epoch 0 and eligibility epoch FAR, so Q fails. This refutes
-  `eligibleKept_updateRegistryEntryElectra` (PQ, no premise) at `s0`.
-- `registry_breaks_q`: the whole registry stage also breaks Q at `s0`, which refutes
-  `eligibleKept_processRegistryUpdates` and `activatedEligible_processRegistryUpdates_pq`.
+It uses one constructed PQ state `s0` at epoch 10.
+
+It is not a run from genesis: on a run the finalized epoch stays below `FAR_FUTURE_EPOCH`.
+
+Validator 0 has 16 ETH, below `MIN_ACTIVATION_BALANCE`, so it never joins the queue.
+
+It has neither an eligibility nor an activation epoch.
+
+Validator 1 is active with 32 ETH.
+
+The finalized epoch is `FAR_FUTURE_EPOCH`, so `isEligibleForActivation` holds for validator 0.
+
+- `entry_breaks_q`: Q holds at `s0`.
+  Visit validator 0 with the activation epoch 0.
+  After the visit validator 0 has activation epoch 0 and eligibility epoch FAR, so Q fails.
+  This refutes `eligibleKept_updateRegistryEntryElectra` (PQ, no premise) at `s0`.
+- `registry_breaks_q`: the whole registry stage also breaks Q at `s0`.
+  This refutes `eligibleKept_processRegistryUpdates`.
+  It also refutes `activatedEligible_processRegistryUpdates_pq`.
 - `registry_keeps_q_of_finalized`: with the finalized epoch 8, the same stage keeps Q.
 -/
 
