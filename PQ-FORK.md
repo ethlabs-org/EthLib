@@ -1589,10 +1589,10 @@ No definition changes: `pinDeepGuard`, `pinDeepFalls`, `pinDeepEnds` and `pinDee
   Composing the per-end bounds over a key's price path is owed with the guard raise.
   `keyBridge_le`'s fall runs from the split to an event's input, and no admission or displacement follows a branch's last end, so neither last end's fall is in it.
 
-```text
-old (ruled on task 338): falls extra 6 * d - 9, 3 at each of A's d - 2 and B's d - 1 ends
-new:                     falls extra 6 * d - 15, 0 at A's end c + d - 3 and B's end c + d - 2
-```
+  ```text
+  old (ruled on task 338): falls extra 6 * d - 9, 3 at each of A's d - 2 and B's d - 1 ends
+  new:                     falls extra 6 * d - 15, 0 at A's end c + d - 3 and B's end c + d - 2
+  ```
 
   The integrator ruled the charge at each depth to be the smaller proved bound: stage 1's enumerated 12 at depth 5, and `6 * d - 15` from depth 6.
   This PR changes no definition; the guard-raising PR sets `pinDeepFalls` accordingly.
