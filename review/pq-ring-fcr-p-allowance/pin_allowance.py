@@ -260,7 +260,7 @@ def free_seat_layout(balance, orbits):
 
     It is as repriced in pq-orbit-swarm task 324, comment 7656720504.
     It is the 6,143 × 160 ETH core and its 8,192 ETH entrant.
-    Beside them, the current orbit holds 2,047 keys at `balance`.
+    The current orbit holds the entrant and 2,047 keys at `balance`.
     With one orbit those are previous-orbit keys; with two orbits they are other keys.
     `⌈C / K⌉ = 2` in both.
     """
