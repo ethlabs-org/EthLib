@@ -35,6 +35,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrif
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBridgeBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepCoefficients
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointCoefficients
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified

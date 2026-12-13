@@ -1603,6 +1603,22 @@ These bounds are statements about prices and membership bits; tying them to reac
 The guard stays at `pinDeepLimit`, 5 on both presets.
 The D = 40 pricing on task 338 stays a projection until the queue-law PR (`PinInheritedCarries` and the exclusion of created-exited validators) lands and the charge is repriced with these coefficients.
 
+### OPEN: `PinInheritedCarries`, the departure queues' carries at the split
+
+**Status: new named OPEN premise (pq-orbit-swarm task 338, ruled as option (a)); not yet read by any theorem; cross-family review pending.**
+`PinInheritedCarries` (`FastConfirmation/PinInheritedCarries.lean`) says: at a split state from PQ that a run from genesis reaches, each departure queue that opens after `epoch(S) + 1 + MAX_SEED_LOOKAHEAD` carries at most one epoch's churn at `pinCoreTotal`.
+On mainnet that is 2,048 ETH for the exit queue (`pinExitChurn_mainnet`) and 1,024 ETH for the consolidation queue (`pinConsolidationChurn_mainnet`); `pinExitEnvelope_eq_churns` writes the envelope in these two churns.
+
+```text
+old: (absent)
+new: PinInheritedCarries config checks g  -- OPEN; read by the post-split queue law past depth 5
+```
+
+- **Why it is not derived today.** From PQ every churn reads the attesting-set total, at most `pinCoreTotal`, so a carry that a PQ booking set fits.
+  A backlog booked before PQ carries a rate from before PQ, and nothing from PQ caps that rate.
+- **Its scope.** It binds only a queue that opens after a booking at the split would land: a queue that opens by then restarts at the booking's own churn, so the window bound reads no carry.
+  No horizon past the upgrade is proved after which every carry is a PQ carry; that needs the drain law of pq-orbit-swarm task 339, which then discharges the premise.
+
 ### OPEN: the PQ pin confirms nothing past depth 5
 
 Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
