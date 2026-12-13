@@ -635,8 +635,8 @@ def topup_bound(depth):
 
     Pending deposits apply only in epoch transitions.
     There are d − 2 of them between `fin` (epoch E + 2 − d) and the end of E.
-    Each is within `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` = 256 ETH.
-    There is no carry in these rows.
+    With no carry in these rows, the top-ups that each such transition applies are bounded.
+    The bound is `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` = 256 ETH.
     """
     return max(0, depth - 2) * 256 * GWEI
 

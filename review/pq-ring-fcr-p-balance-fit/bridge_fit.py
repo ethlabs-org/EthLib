@@ -7,9 +7,10 @@
 # Each of those reserves is read against `fin`.
 # The allowance is the form that the integrator ruled on task 319, as EthLib PR 77 codes it.
 # PR 77 landed at 6e3917bd3, and its pin Lean equals that of 57bf85636.
-# The allowance is `(2·d − 3)` quorum reserves of the call's state at a full epoch.
+# The allowance's first term is `(2·d − 3)` quorum reserves of the call's state at a full epoch.
 # Those reserves are read against `fin`.
-# It adds `pinBridgeBound` and `pinSeparatorTerm` read at `fin`, plus `6 · pinCohort`.
+# The allowance also includes `pinBridgeBound` and `pinSeparatorTerm` read at `fin`.
+# It also includes `6 · pinCohort`.
 # In a steady row with the call at its epoch's last slot it equals PR 72's coded allowance.
 # `python3 bridge_fit.py > bridge_fit.md` writes the committed output.
 # Every amount is an exact integer in Gwei, printed in ETH.
