@@ -1204,7 +1204,7 @@ The bridge is the deep one, `pinDeepLedgerBridge`.
 
 The named terms are the deep allowance, `pinDeepAllowance`.
 
-It is open; no theorem derives it (pq-orbit-swarm task 198). -/
+It is open; no theorem derives it, and its producer belongs to the task 324 family. -/
 def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
@@ -1280,7 +1280,7 @@ def PinCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
 
 /-- From PQ past depth 4, core stake was slashed near a state that an honest store reads.
 
-It is `PinCoreSlashed` with support along the run and a window of `pinDeepGuard - 1` epochs.
+It is `PinCoreSlashed` with support along the run and a window of `pinDeepLimit - 1` epochs.
 
 The slashed validator is in a core that a state on the run from the split to the state holds.
 
@@ -1289,7 +1289,7 @@ def PinDeepCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∃ (pq : .pq ≤ fork) (split state : BeaconState preset fork) (v : ValidatorIndex),
     Nonempty (Run config checks g ⟨fork, split⟩) ∧
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, state⟩) ∧
-    (getCurrentEpoch state).toNat + 1 ≤ (getCurrentEpoch split).toNat + pinDeepGuard ∧
+    (getCurrentEpoch state).toNat + 1 ≤ (getCurrentEpoch split).toNat + pinDeepLimit preset ∧
     (∃ w ∈ J, ∃ k, (e.world k).time ≤ last ∧
       ((∃ head, ((e.world k).state w).getPulledUpHeadState config head = .ok state) ∨
         ∃ (root : Root) (base : BeaconState preset fork),
@@ -1467,18 +1467,18 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
         unslashed w receiver k state high counts v (votersOk v member).1⟩
     by_cases shallow : pinDepth pulled fin ≤ 4
     swap
-    · -- Past depth 4, up to `pinDeepLimit`: both states are within `pinDeepGuard - 1` epochs.
+    · -- Past depth 4, up to `pinDeepLimit`: both states are within `pinDeepLimit - 1` epochs.
       have deep : 4 < pinDepth pulled fin := Nat.lt_of_not_le shallow
       have guarded : pinDepth pulled fin ≤ pinDeepLimit preset := covered.resolve_left shallow
       have recentP : (getCurrentEpoch pulled).toNat + 1 ≤
-          (getCurrentEpoch split).toNat + pinDeepGuard := by
+          (getCurrentEpoch split).toNat + pinDeepLimit preset := by
         have bound := guarded
-        unfold pinDepth pinDeepLimit at bound
+        unfold pinDepth at bound
         omega
       have recentC : (getCurrentEpoch state).toNat + 1 ≤
-          (getCurrentEpoch split).toNat + pinDeepGuard := by
+          (getCurrentEpoch split).toNat + pinDeepLimit preset := by
         have bound := guarded
-        unfold pinDepth pinDeepLimit at bound
+        unfold pinDepth at bound
         omega
       -- Without slashed core stake on either run, no core member a state there holds is slashed.
       have cleanA : ∀ v, PinRunHeld config .bls pq split pulled v →

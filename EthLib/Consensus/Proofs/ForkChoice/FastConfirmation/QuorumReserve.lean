@@ -1192,7 +1192,8 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
 
 /-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 198).
 
-Raising it is stage 2 of that task, once the post-split queue law is proved. -/
+Stage 2 raises it, drops the seed bound of `pinDeepLimit`, reproves `post` and decides the depths.
+-/
 def pinDeepGuard : ℕ := 5
 
 /-- The deepest pin that the deep charge covers on a preset.
@@ -1332,7 +1333,9 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
 
 /-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.
 
-It is the enumerated value over core memberships, `12` at depth 5 (`PinDeepCoefficients.lean`). -/
+It is the enumerated value over core memberships, `12` at depth 5 (`PinDeepCoefficients.lean`).
+
+It is read only up to `pinDeepLimit`; past depth 5 its values are unproved. -/
 def pinDeepFalls (depth : ℕ) : ℕ :=
   5 + 7 * (depth - 4) + 3 * ((depth - 4) * (depth - 5) / 2)
 
@@ -1342,7 +1345,9 @@ Branch A crosses `d - 2` ends at `2 * gain + 4 * loss`, branch B `d - 1` at `3 *
 
 The bridge adds `4 * d - 10` rises and `pinDeepFalls d` falls.
 
-An end reserve is `2 * gain + 3 * loss`, so this many of them pay the sum: `14` at depth 5. -/
+An end reserve is `2 * gain + 3 * loss`, so this many of them pay the sum: `14` at depth 5.
+
+It is read only up to `pinDeepLimit`; past depth 5 its values are unproved. -/
 def pinDeepEnds (depth : ℕ) : ℕ :=
   max ((9 * depth - 17 + 1) / 2) ((6 * depth - 10 + pinDeepFalls depth + 2) / 3)
 

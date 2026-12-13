@@ -4899,6 +4899,7 @@ The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptio
 From PQ the reserve adds a core term, and `justifiedPinned_of_pq_setting` derives the pin within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
 Its conclusion admits slashed core stake, `PinCoreSlashed`, as an alternative.
 The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitEnvelopeLaw_of_run`, and takes only `PinBalanceDriftWithin`.
+Past depth 4, up to `pinDeepLimit` (5 on both presets), it derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, with `PinDeepCoreSlashed` as a further alternative.
 That premise also pays the bridge from the ledgers' update-input prices to the pin's.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.

@@ -103,14 +103,20 @@ def sepCredited : Finset ℕ := {3}
 /-- The validators slashed at the counted state. -/
 def sepSlashed : Finset ℕ := {3}
 
-/-- Support at the branch's two ends classifies no set that holds the credit. -/
+/-- Support at the branch's two ends classifies the credit neither as departed nor as slashed.
+
+A departure is unslashed at the last state; a slashed removal is held at one of the two ends. -/
 theorem separator2_landed_fails :
-    ¬ ∃ slashedOut : Finset ℕ, (∀ v ∈ sepCredited, v ∈ slashedOut) ∧
+    ¬ ∃ departed slashedOut : Finset ℕ,
+      (∀ v ∈ sepCredited, v ∈ departed ∨ v ∈ slashedOut) ∧
+      (∀ v ∈ departed, v ∈ sepSplitHeld ∪ sepLastHeld ∧ v ∉ sepSlashed) ∧
       ∀ v ∈ slashedOut, v ∈ sepSplitHeld ∪ sepLastHeld ∧ v ∈ sepSlashed := by
-  rintro ⟨out, cover, support⟩
-  have held := (support 3 (cover 3 (by decide))).1
-  revert held
-  decide
+  rintro ⟨dep, out, cover, depOk, support⟩
+  rcases cover 3 (by decide) with h | h
+  · exact (depOk 3 h).2 (by decide)
+  · have held := (support 3 h).1
+    revert held
+    decide
 
 /-- Support along the run classifies the credit as a slashed removal. -/
 theorem separator2_deep_holds :
@@ -143,6 +149,22 @@ theorem member5_all : ∀ k a2 a3 a4 b2 b3 b4 : Bool, member5 k a2 a3 a4 b2 b3 b
 
 /-- The landed conclusion fails on separator 1's pattern. -/
 theorem landed5_fails : landed5 true false false false true true true = false := by
+  decide
+
+/-- The deep membership conclusions at depth 5 with the counted state in the call's epoch.
+
+The counted state is then in `c + 3`, so B's current core is `b3` and its previous core `b2`. -/
+def memberSame5 (k a2 a3 a4 b2 b3 : Bool) : Bool :=
+  let admA := (a2 && !k) || (a3 && !a2)
+  let remA := (k && !a2) || (a2 && !a3)
+  let admB := (b2 && !k) || (b3 && !b2)
+  let remB := (k && !b2) || (b2 && !b3)
+  (!(b3 && !a3) || admB || remA || (a4 && !a3) || (a2 && !a3)) &&
+  (!(a3 && !b3) || admA || remB || (a3 && !a4)) &&
+  (!(b2 && !b3 && !a3) || (admB && remB) || (remA && remB) || (a2 && !a3))
+
+/-- The deep conclusions hold on every core pattern with the counted state in the call's epoch. -/
+theorem memberSame5_all : ∀ k a2 a3 a4 b2 b3 : Bool, memberSame5 k a2 a3 a4 b2 b3 = true := by
   decide
 
 /-! ## The charge per validator -/
@@ -232,19 +254,49 @@ theorem extras_depth5 :
       (5 - 2) * 4 + (5 - 1) * 2 + pinDeepFalls 5 ≤ 14 * 3 := by
   decide
 
-/-- The deepest end of each branch, and B's rise with a credit, are reached. -/
+/-- A's coefficients at its ends of `c`, `c + 1` and `c + 2`. -/
+def endsA5 (k a2 a3 a4 voter lA1 lA2 : Bool) : List ℤ :=
+  let w := weightA a2 a3 a4 voter
+  [w + eventA k a2 lA1 + eventA a2 a3 lA2, w + eventA a2 a3 lA2, w]
+
+/-- B's coefficients at its ends of `c` to `c + 3`. -/
+def endsB5 (k b2 b3 b4 other lB1 lB2 lB3 : Bool) : List ℤ :=
+  let w := weightB other b4
+  [w + eventB k b2 lB1 + eventB b2 b3 lB2 + eventB b3 b4 lB3,
+    w + eventB b2 b3 lB2 + eventB b3 b4 lB3, w + eventB b3 b4 lB3, w]
+
+/-- Every bound of `endsA_depth5` and `endsB_depth5` beyond shape (a)'s weights is reached. -/
 theorem ends_depth5_tight :
-    -- Admitted by A's first update and displaced by its second, back in A's next core.
+    -- A's first end falls by `4 + 3`: admitted by its first update, displaced by its second.
     admissibleA5 false true false true false false false = true ∧
-    weightA true false true false + eventA false true false + eventA true false false =
-      -(4 + 3) ∧
-    -- Admitted, displaced and admitted again by B's three updates.
+    (endsA5 false true false true false false false)[0]! = -(4 + 3) ∧
+    -- A's first end rises by `2 + 1`: credited at its first update.
+    admissibleA5 true false false false false true false = true ∧
+    (endsA5 true false false false false true false)[0]! = 2 + 1 ∧
+    -- A's second end falls by `4 + 1`: admitted by its second update, outside its next core.
+    admissibleA5 false false true false false false false = true ∧
+    (endsA5 false false true false false false false)[1]! = -(4 + 1) ∧
+    -- B's first three ends fall by `2 + 4`, `2 + 3` and `2 + 1`.
     admissibleB5 false true false true false false false false = true ∧
-    weightB false true + eventB false true false + eventB true false false +
-      eventB false true false = -(2 + 4) ∧
-    -- Credited at B's last update while a counted quorum voter.
+    (endsB5 false true false true false false false false)[0]! = -(2 + 4) ∧
+    (endsB5 false true false true false false false false)[1]! = -(2 + 3) ∧
+    admissibleB5 false false false true false false false false = true ∧
+    (endsB5 false false false true false false false false)[2]! = -(2 + 1) ∧
+    -- B's first three ends rise by `3 + 3`: credited while a counted quorum voter.
+    admissibleB5 true true true false true false false true = true ∧
+    (endsB5 true true true false true false false true)[0]! = 3 + 3 ∧
     admissibleB5 false true true false true false false true = true ∧
-    weightB true false + eventB true true false + eventB true false true = 3 + 3 := by
+    (endsB5 false true true false true false false true)[1]! = 3 + 3 ∧
+    admissibleB5 false false true false true false false true = true ∧
+    (endsB5 false false true false true false false true)[2]! = 3 + 3 := by
+  decide
+
+/-- The extras are the per-end excess of these bounds over shape (a)'s `[−4, 2]` and `[−2, 3]`.
+
+Falls: `3 + 1 + 0` on A and `4 + 3 + 1 + 0` on B; rises: `1 + 0 + 0` on A, `3 + 3 + 3 + 0` on B. -/
+theorem extras_of_ends_depth5 :
+    pinDeepFalls 5 = ((7 - 4) + (5 - 4) + (4 - 4)) + ((6 - 2) + (5 - 2) + (3 - 2) + (2 - 2)) ∧
+      4 * 5 - 10 = ((3 - 2) + (2 - 2) + (2 - 2)) + ((6 - 3) + (6 - 3) + (6 - 3) + (3 - 3)) := by
   decide
 
 /-- The bridge's events of one key at depth 5: at most `3` on A and `5` on B, `8` in all.
@@ -284,6 +336,44 @@ theorem cohort_depth5_tight :
     admissibleB5 false true false true false false false false = true ∧
     uplift5 false true false false false false false true false true false false false false =
       11 := by
+  decide
+
+/-! ## The counted state in the call's epoch at depth 5
+
+B is then in `c + 3`, and crosses the ends of `c` to `c + 2`.
+
+Its two updates write `c + 2` and `c + 3`, and its counted core is `b3`. -/
+
+/-- The admissible memberships on branch B with the counted state in the call's epoch. -/
+def admissibleSame5 (k b2 b3 other lB1 lB2 : Bool) : Bool :=
+  (!other || (b3 || b2)) && (!lB1 || (k && !b2 && !b3)) && (!lB2 || (b2 && !b3))
+
+/-- The uplift coefficient at depth 5 with the counted state in the call's epoch. -/
+def upliftSame5 (k a2 a3 a4 voter lA1 lA2 b2 b3 other lB1 lB2 : Bool) : ℤ :=
+  -weightA a2 a3 a4 voter - weightB other b3 +
+    2 * bit ((a2 && !k) || (a3 && !a2)) +
+    bit ((k && !a2 && !lA1) || (a2 && !a3 && !lA2)) -
+    3 * bit ((k && !a2 && lA1) || (a2 && !a3 && lA2)) +
+    bit ((b2 && !k) || (b3 && !b2)) +
+    2 * bit ((k && !b2 && !lB1) || (b2 && !b3 && !lB2)) -
+    3 * bit ((k && !b2 && lB1) || (b2 && !b3 && lB2))
+
+/-- With the counted state in the call's epoch, B's ends are inside the later reading's bounds.
+
+They are `[−(2+3), 3+3]`, `[−(2+1), 3+3]` and `[−2, 3]`.
+
+The uplift of a cohort key and of any other key is at most 11, inside the later reading's. -/
+theorem coefficients_same5 :
+    (∀ k b2 b3 other lB1 lB2 : Bool, admissibleSame5 k b2 b3 other lB1 lB2 = true →
+      let w := weightB other b3
+      let e1 := eventB k b2 lB1
+      let e2 := eventB b2 b3 lB2
+      (-(2 + 3) ≤ w + e1 + e2 ∧ w + e1 + e2 ≤ 3 + 3) ∧
+        (-(2 + 1) ≤ w + e2 ∧ w + e2 ≤ 3 + 3) ∧ (-2 ≤ w ∧ w ≤ 3)) ∧
+    (∀ k a2 a3 a4 voter lA1 lA2 b2 b3 other lB1 lB2 : Bool,
+      admissibleA5 k a2 a3 a4 voter lA1 lA2 = true →
+      admissibleSame5 k b2 b3 other lB1 lB2 = true → (!other || !voter) = true →
+      upliftSame5 k a2 a3 a4 voter lA1 lA2 b2 b3 other lB1 lB2 ≤ 11) := by
   decide
 
 end EthLib.Consensus.Models.Network.PinDeep

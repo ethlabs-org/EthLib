@@ -277,8 +277,7 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
   obtain ⟨i, h, rfl⟩ := Finset.mem_image.mp member
   exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (point i h).1, (point i h).2.1⟩
 
-
-/-- Up to `pinDeepGuard`, the pulled registry's cohort pays all run-supported departures.
+/-- Up to `pinDeepLimit`, the pulled registry's cohort pays all run-supported departures.
 
 A core that a state on the run holds supplies an epoch of activity before the exit.
 
