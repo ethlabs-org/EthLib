@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The cap of a key bounds its effective balance at every fork
+
+- In Lean, `capBoundAt_eq_withdrawalMaxEffectiveBalance` (`Transition/Totality/Bound.lean`, new) states that a validator's bound is its own cap at every fork.
+  `effectiveAt_le_withdrawalMax` (`DirectSafety/Apriori/Contracts/FirstDrop.lean`) and `effective_le_cap_at` (`FastConfirmation/PinDriftBound/BalanceBounds.lean`) drop `early : _ < .pq`.
+  `activeEffective_le_funded` and `previousStake_le_start` (`DirectSafety/Apriori/Branch.lean`) take `sets : AttestingSetsWellFormed x.state` in place of `before : x.fork < .pq`.
+  A caller drops the `early` argument, and passes `AttestingSetsWellFormed.of_lt before _` in place of `before`.
+  `tests/kernel/KernelVectors/CapBound.lean` (new) checks the mainnet caps of a compounding key across the upgrade in the kernel.
+  PQ-FORK records each statement change ("The cap of a key bounds its effective balance at every fork").
+
 ### The upgrade to PQ draws the PTC of its epoch and the next again
 
 - In Lean, `upgradeToPqMerged` (`Consensus/Transition/UpgradePq.lean`) draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, after the proposer lookahead, as pq-orbit 196f71028 does; the committees of the epoch before stay Heze's, cut to `PTC_SIZE_PQ` members.

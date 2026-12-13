@@ -335,6 +335,28 @@ theorem capBoundAt_mono {preset : Preset} {fork : Base.Fork} {v w : Validator}
   · simp only [pq, false_and, ↓reduceIte]
     exact rises
 
+/-- At every fork a validator's bound is its own cap.
+
+From PQ a stored compounding cap outside its range reads back as Electra's, so it is never below it.
+-/
+theorem capBoundAt_eq_withdrawalMaxEffectiveBalance {preset : Preset} {fork : Base.Fork}
+    (v : Validator) :
+    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v := by
+  unfold capBoundAt
+  split
+  · rename_i both
+    refine Std.LawfulOrderLeftLeaningMax.max_eq_left _ _ ?_
+    rw [UInt64.le_iff_toNat_le]
+    unfold withdrawalMaxEffectiveBalance
+    simp only [both.2, decide_eq_true both.1, Bool.and_self, ↓reduceIte]
+    split
+    · rename_i range
+      have fits := Nat.lt_of_le_of_lt range.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
+      exact range.1
+    · exact Nat.le_refl _
+  · rfl
+
 /-- Two validators with one cap and the same compounding test have one bound. -/
 theorem capBoundAt_congr {preset : Preset} {fork : Base.Fork} {v w : Validator}
     (cap : withdrawalMaxEffectiveBalance preset fork w =
