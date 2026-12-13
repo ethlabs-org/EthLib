@@ -587,7 +587,6 @@ def test_duty_must_be_text():
     assert info.value.code == 0
 
 
-
 def test_leaf_index_signs_only_from_pq():
     with raises(
         consensus.ValidatorDutyError, "a leaf index and key leaves sign only from PQ, not at phase0"
@@ -596,6 +595,7 @@ def test_leaf_index_signs_only_from_pq():
             "mainnet", "phase0", phase0_state(64), "randao", b"", SECRET_KEY, leaf_index=0
         )
     assert info.value.code == 0
+
 
 def test_configuration_must_be_a_dict():
     with raises(consensus.ValidatorDutyError, "configuration: expected a dict") as info:

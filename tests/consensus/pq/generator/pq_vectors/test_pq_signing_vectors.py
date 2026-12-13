@@ -92,14 +92,19 @@ def test_xmss_sign(spec, state):
         ("leaf_index_2_pow_32", privkeys[0], 2**32),
     ]
     for name, privkey, leaf in cases:
-        signature = _raises(lambda: spec.xmss_sign(_seed(privkey), spec.Uint64(leaf), message))
+        signature = _raises(
+            lambda privkey=privkey, leaf=leaf: spec.xmss_sign(
+                _seed(privkey), spec.Uint64(leaf), message
+            )
+        )
         inside = KEY_FIRST_LEAF <= leaf <= KEY_LAST_LEAF
         assert (signature is not None) == inside
         if signature is not None:
             assert spec.xmss_verify(xmss.SkToPk(privkey), message, signature)
         extra = (f"message: '0x{bytes(message).hex()}'",)
-        _write(OUT / "general/pq/xmss/sign" / name, "data.yaml",
-               _data(privkey, leaf, signature, extra))
+        _write(
+            OUT / "general/pq/xmss/sign" / name, "data.yaml", _data(privkey, leaf, signature, extra)
+        )
 
 
 @with_phases([PQ])
@@ -108,8 +113,9 @@ def test_block_signature(spec, state):
     """`get_block_signature` by the proposer of the next slot, and at a leaf outside its key."""
     block = build_empty_block_for_next_slot(spec, state)
     privkey = privkeys[block.proposer_index]
-    domain = spec.get_domain(state, spec.DOMAIN_BEACON_PROPOSER,
-                             spec.compute_epoch_at_slot(block.slot))
+    domain = spec.get_domain(
+        state, spec.DOMAIN_BEACON_PROPOSER, spec.compute_epoch_at_slot(block.slot)
+    )
     signing_root = spec.compute_signing_root(block, domain)
     pubkey = state.validators[block.proposer_index].pubkey
     for leaf in LEAVES:
@@ -152,16 +158,18 @@ def test_payload_attestation_message_signature(spec, state):
         ),
     )
     privkey = privkeys[index]
-    domain = spec.get_domain(state, spec.DOMAIN_PTC_ATTESTER,
-                             spec.compute_epoch_at_slot(message.data.slot))
+    domain = spec.get_domain(
+        state, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(message.data.slot)
+    )
     signing_root = spec.compute_signing_root(message.data, domain)
     for leaf in LEAVES:
         signature = spec.get_payload_attestation_message_signature(
             state, message, _seed(privkey), leaf
         )
         assert spec.xmss_verify(state.validators[index].pubkey, signing_root, signature)
-        _write_duty_case("payload_attestation_message", f"leaf_{leaf}", state, message, privkey,
-                         leaf, signature)
+        _write_duty_case(
+            "payload_attestation_message", f"leaf_{leaf}", state, message, privkey, leaf, signature
+        )
 
 
 @with_phases([PQ])
@@ -177,8 +185,15 @@ def test_proposer_preferences_signature(spec, state):
     privkey = privkeys[index]
     for leaf in LEAVES:
         signed = spec.get_signed_proposer_preferences(
-            store, state, head_root, state.slot + 1, index,
-            spec.ExecutionAddress(b"\x44" * 20), spec.Uint64(30_000_000), _seed(privkey), leaf,
+            store,
+            state,
+            head_root,
+            state.slot + 1,
+            index,
+            spec.ExecutionAddress(b"\x44" * 20),
+            spec.Uint64(30_000_000),
+            _seed(privkey),
+            leaf,
         )
         domain = spec.compute_domain(
             spec.DOMAIN_PROPOSER_PREFERENCES,
@@ -187,8 +202,15 @@ def test_proposer_preferences_signature(spec, state):
         )
         signing_root = spec.compute_signing_root(signed.message, domain)
         assert spec.xmss_verify(state.validators[index].pubkey, signing_root, signed.signature)
-        _write_duty_case("proposer_preferences", f"leaf_{leaf}", state, signed.message, privkey,
-                         leaf, signed.signature)
+        _write_duty_case(
+            "proposer_preferences",
+            f"leaf_{leaf}",
+            state,
+            signed.message,
+            privkey,
+            leaf,
+            signed.signature,
+        )
 
 
 @with_phases([PQ])
@@ -208,8 +230,9 @@ def test_execution_payload_bid_signature(spec, state):
     for leaf in LEAVES:
         signature = spec.get_execution_payload_bid_signature(state, bid, _seed(privkey), leaf)
         assert spec.xmss_verify(state.builders[0].pubkey, signing_root, signature)
-        _write_duty_case("execution_payload_bid", f"leaf_{leaf}", state, bid, privkey, leaf,
-                         signature)
+        _write_duty_case(
+            "execution_payload_bid", f"leaf_{leaf}", state, bid, privkey, leaf, signature
+        )
 
 
 @with_phases([PQ])
@@ -224,13 +247,15 @@ def test_execution_payload_envelope_signature(spec, state):
         parent_beacon_block_root=state.latest_block_header.parent_root,
     )
     privkey = privkeys[proposer]
-    domain = spec.get_domain(state, spec.DOMAIN_BEACON_BUILDER,
-                             spec.compute_epoch_at_slot(state.slot))
+    domain = spec.get_domain(
+        state, spec.DOMAIN_BEACON_BUILDER, spec.compute_epoch_at_slot(state.slot)
+    )
     signing_root = spec.compute_signing_root(envelope, domain)
     for leaf in LEAVES:
         signature = spec.get_execution_payload_envelope_signature(
             state, envelope, _seed(privkey), leaf
         )
         assert spec.xmss_verify(state.validators[proposer].pubkey, signing_root, signature)
-        _write_duty_case("execution_payload_envelope", f"leaf_{leaf}", state, envelope, privkey,
-                         leaf, signature)
+        _write_duty_case(
+            "execution_payload_envelope", f"leaf_{leaf}", state, envelope, privkey, leaf, signature
+        )
