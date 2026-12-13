@@ -1192,7 +1192,7 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
 
 /-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 198).
 
-Stage 2 raises it, drops the seed bound of `pinDeepLimit`, reproves `post` and decides the depths.
+Stage 2 raises it, drops the seed bound, bounds `post` by the queue law and decides each depth.
 -/
 def pinDeepGuard : ℕ := 5
 

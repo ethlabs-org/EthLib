@@ -75,13 +75,12 @@ theorem separator1_landed_fails :
     ¬ ∀ v ∈ sepB3, v ∉ sepA3 → v ∈ sepAdmB ∨ v ∈ sepA4 \ sepA3 ∨ v ∈ sepA2 \ sepA3 := by
   decide
 
-/-- With A's removals, the three deep membership conclusions hold. -/
+/-- With A's removals, the three conclusions of `pinMembership_deep` hold. -/
 theorem separator1_deep_holds :
-    (∀ v ∈ sepB3, v ∉ sepA3 →
-      v ∈ sepAdmB ∨ v ∈ sepRemA ∨ v ∈ sepA4 \ sepA3 ∨ v ∈ sepA2 \ sepA3) ∧
-    (∀ v ∈ sepA3, v ∉ sepB3 → v ∈ sepAdmA ∨ v ∈ sepRemB ∨ v ∈ sepA3 \ sepA4) ∧
+    (∀ v ∈ sepB3, v ∉ sepA3 → v ∈ sepAdmB ∨ v ∈ sepRemA) ∧
+    (∀ v ∈ sepA3, v ∉ sepB3 → v ∈ sepAdmA ∨ v ∈ sepRemB) ∧
     (∀ v ∈ sepB2, v ∉ sepB3 ∧ v ∉ sepA3 →
-      (v ∈ sepAdmB ∧ v ∈ sepRemB) ∨ (v ∈ sepRemA ∧ v ∈ sepRemB) ∨ v ∈ sepA2 \ sepA3) :=
+      (v ∈ sepAdmB ∧ v ∈ sepRemB) ∨ (v ∈ sepRemA ∧ v ∈ sepRemB)) :=
   ⟨by decide, by decide, by decide⟩
 
 /-! ## Separator 2: a slashed credit read only in an intermediate core
@@ -128,15 +127,14 @@ theorem separator2_deep_holds :
 
 `k` is the split's next core; `aT` and `bT` are A's and B's cores of `c + T`. -/
 
-/-- The three deep membership conclusions for one validator, at depth 5. -/
-def member5 (k a2 a3 a4 b2 b3 b4 : Bool) : Bool :=
+/-- The three conclusions of `pinMembership_deep` for one validator, at depth 5. -/
+def member5 (k a2 a3 b2 b3 b4 : Bool) : Bool :=
   let admA := (a2 && !k) || (a3 && !a2)
   let remA := (k && !a2) || (a2 && !a3)
   let admB := (b2 && !k) || (b3 && !b2) || (b4 && !b3)
   let remB := (k && !b2) || (b2 && !b3) || (b3 && !b4)
-  (!(b4 && !a3) || admB || remA || (a4 && !a3) || (a2 && !a3)) &&
-  (!(a3 && !b4) || admA || remB || (a3 && !a4)) &&
-  (!(b3 && !b4 && !a3) || (admB && remB) || (remA && remB) || (a2 && !a3))
+  (!(b4 && !a3) || admB || remA) && (!(a3 && !b4) || admA || remB) &&
+  (!(b3 && !b4 && !a3) || (admB && remB) || (remA && remB))
 
 /-- The landed first membership conclusion for one validator, at depth 5. -/
 def landed5 (k a2 a3 a4 b2 b3 b4 : Bool) : Bool :=
@@ -144,27 +142,26 @@ def landed5 (k a2 a3 a4 b2 b3 b4 : Bool) : Bool :=
   !(b4 && !a3) || admB || (a4 && !a3) || (a2 && !a3)
 
 /-- The deep conclusions hold on every core pattern of one validator at depth 5. -/
-theorem member5_all : ∀ k a2 a3 a4 b2 b3 b4 : Bool, member5 k a2 a3 a4 b2 b3 b4 = true := by
+theorem member5_all : ∀ k a2 a3 b2 b3 b4 : Bool, member5 k a2 a3 b2 b3 b4 = true := by
   decide
 
 /-- The landed conclusion fails on separator 1's pattern. -/
 theorem landed5_fails : landed5 true false false false true true true = false := by
   decide
 
-/-- The deep membership conclusions at depth 5 with the counted state in the call's epoch.
+/-- The conclusions of `pinMembership_deep` at depth 5 with the counted state in the call's epoch.
 
 The counted state is then in `c + 3`, so B's current core is `b3` and its previous core `b2`. -/
-def memberSame5 (k a2 a3 a4 b2 b3 : Bool) : Bool :=
+def memberSame5 (k a2 a3 b2 b3 : Bool) : Bool :=
   let admA := (a2 && !k) || (a3 && !a2)
   let remA := (k && !a2) || (a2 && !a3)
   let admB := (b2 && !k) || (b3 && !b2)
   let remB := (k && !b2) || (b2 && !b3)
-  (!(b3 && !a3) || admB || remA || (a4 && !a3) || (a2 && !a3)) &&
-  (!(a3 && !b3) || admA || remB || (a3 && !a4)) &&
-  (!(b2 && !b3 && !a3) || (admB && remB) || (remA && remB) || (a2 && !a3))
+  (!(b3 && !a3) || admB || remA) && (!(a3 && !b3) || admA || remB) &&
+  (!(b2 && !b3 && !a3) || (admB && remB) || (remA && remB))
 
 /-- The deep conclusions hold on every core pattern with the counted state in the call's epoch. -/
-theorem memberSame5_all : ∀ k a2 a3 a4 b2 b3 : Bool, memberSame5 k a2 a3 a4 b2 b3 = true := by
+theorem memberSame5_all : ∀ k a2 a3 b2 b3 : Bool, memberSame5 k a2 a3 b2 b3 = true := by
   decide
 
 /-! ## The charge per validator -/

@@ -1263,9 +1263,10 @@ new: public, same statement
 The depth is `d = epoch(P) + 2 - epoch(fin)`, the depth that `pinTerms` already reads.
 
 ```text
-d ≤ 4:  pinCoreCharge(d, cohort) + pinTurnover(P)
-        pinCoreCharge(d, cohort) = 5 * (o + d * c) + 7 * (envelope(d) + cohort)
-d > 4:  3 * stake(P's current core)
+d ≤ 4:                 pinCoreCharge(d, cohort) + pinTurnover(P)
+                       pinCoreCharge(d, cohort) = 5 * (o + d * c) + 7 * (envelope(d) + cohort)
+4 < d ≤ pinDeepLimit:  pinDeepCoreCharge(d, cohort) + pinTurnover(P)
+else:                  3 * stake(P's current core)
 ```
 
 - `o` is `MAX_EFFECTIVE_BALANCE_PQ`, the cap on the opening bank (`runCoreOpeningWithin_of_run`).
@@ -1413,7 +1414,7 @@ Honest validators are not slashed in counted states (`HonestCountedStatesUnslash
 The d ≤ 4 path keeps every statement: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw`, `PinBalanceDriftWithin`, `PinCoreSlashed`, `pinCallAllowance` and `pinCoreCharge`.
 From depth 5 up to `pinDeepLimit` the pin has its own laws, charge and allowance.
 `pinDeepLimit` is `min pinDeepGuard (MAX_SEED_LOOKAHEAD + 1)`; `pinDeepGuard` is 5, and the limit is 5 on mainnet and minimal.
-Raising the depth is more than one line: stage 2 also drops the seed bound of `pinDeepLimit`, reproves `pinPostEnvelope d = 0` in the assembly from the post-split queue law, and decides the coefficients at each new depth.
+Raising the depth is more than one line: stage 2 also drops the seed bound of `pinDeepLimit`, replaces the zero-envelope step in the assembly (`pinPostEnvelope d = 0`, false from depth 6, where the envelope is one epoch and two overshoots, 19,456 ETH on mainnet) with the post-split queue bound, and decides the coefficients at each new depth.
 
 **Two finite separators show why the d ≤ 4 laws stop at 4.**
 Both are kernel-checked by `decide` in `FastConfirmation/PinDeepCoefficients.lean`; they separate the set laws, and neither is a run from genesis.
@@ -1427,7 +1428,7 @@ Both are kernel-checked by `decide` in `FastConfirmation/PinDeepCoefficients.lea
 
 **The deep laws handle both.**
 - The call's branch also pays its removals once: `pinMembership_deep` (call three or more epochs after the split) and `PinPq.turnover_le_ledgers_deep`.
-  The charge per validator is `admB + 2·admA + 2·remB + remA` and the call's turnover; `PinDeep.regions_deep` checks it on every membership, and `member5_all` and `memberSame5_all` check the deep conclusions on every core pattern of one validator at depth 5, with the counted state one epoch after the call or in its epoch.
+  The charge per validator is `admB + 2·admA + 2·remB + remA` and the call's turnover; `PinDeep.regions_deep` checks it on every membership, and `member5_all` and `memberSame5_all` check exactly the three conclusions of `pinMembership_deep` on every core pattern of one validator at depth 5, with the counted state one epoch after the call or in its epoch.
 - Credits take their support from the states of the run: `PinRunHeld`, `PinRunDeparted`, `PinRunCreditsClassified` and `PinRunBranchLedger` (new).
   Each update's read core is the next core of the run's state at that update.
 - `PinRunLedgerLaw` (new) holds at every depth with no depth premise: `pinRunLedgerLaw_of_genesis` (`PinCoreLedger.lean`).
