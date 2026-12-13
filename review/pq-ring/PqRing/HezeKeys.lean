@@ -25,8 +25,9 @@ Ring lane R2 (#13, the Heze-run lift). A Heze-side fact that the ring's upgrade 
 
   Lifting it over a Heze run is open: the exits and consolidations, and every other step.
 
-A request names `i` when its BLS key is that of validator `i` in the state, read as the
-`findValidatorByPubkey` position, which the requests of a payload do not move.
+A request names `i` when `findValidatorByPubkey` returns position `i` for its BLS key.
+
+The requests of a payload do not move that position.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -61,8 +62,9 @@ theorem filter_set_of_false {α : Type} (p : α → Bool) :
     rw [filter_set_of_false p l k x (fun h => old (by simpa using h)) new]
 
 set_option linter.unusedTactic false in
-/-- **#5852, one request.** A Heze registration request that does not name validator `i`
-leaves the validators and the registrations of `i` as they are. -/
+/-- **#5852, one request.** Take a Heze registration request that does not name validator `i`.
+
+It leaves the validators and the registrations of `i` as they are. -/
 theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ fork ∧ fork < .pq}
     {state next : BeaconState preset fork} {request : ValidatorPQRegistrationRequest}
     {i : ValidatorIndex} (ok : processValidatorPqRegistrationRequest state heze request = .ok next)
@@ -141,8 +143,11 @@ theorem NamesValidator.congr {a b : BeaconState preset fork}
   unfold NamesValidator findValidatorByPubkey
   rw [same]
 
-/-- **#5852, one payload.** If no validator registration request of a payload names validator
-`i`, the payload leaves the registrations of `i` as they are. -/
+/-- **#5852, one payload.** Take a payload.
+
+Suppose none of its validator registration requests names validator `i`.
+
+Then the payload leaves the registrations of `i` as they are. -/
 theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork ∧ fork < .pq}
     {state after : BeaconState preset fork} {requests : ExecutionRequests preset fork}
     {i : ValidatorIndex} (ok : processParentPqRegistrations state requests = .ok after)

@@ -48,8 +48,9 @@ theorem trace_of_update (ok : Consensus.updateCore c s pq epoch candidates = .ok
   exact ⟨⟨entered, rate, left⟩, prev, set, hp, hs, names, balances,
     .inr ⟨normal.1, budget, es, reached, rem, hr, hb, he, pre, fin, steps, stop⟩⟩
 
-/-- The sum uses gross admissions, including admissions into vacancies. The waiting stop
-keeps its exact remainder; exhaustion and a blocked entrant can discard credit. -/
+/-- The sum uses gross admissions, including admissions into vacancies.
+
+The waiting stop keeps its exact remainder; exhaustion and a blocked entrant can discard credit. -/
 theorem update_credit {f : Flows} (trace : Trace c s out pq epoch candidates final f) :
     coreBalanceSum f.entered + (out.coreEntryBalance pq).toNat ≤
       (s.coreEntryBalance pq).toNat + f.fresh.toNat + coreBalanceSum f.departed := by
@@ -80,8 +81,11 @@ theorem healthy_closing_lt (ok : Consensus.updateCore c s pq epoch candidates = 
   · rw [kept]; exact Nat.lt_of_lt_of_le lt (UInt64.le_iff_toNat_le.mp (cap head
       (mem_of_getCoreEntrants he head (List.mem_of_getElem? pos)) b bal))
 
-/-- Consecutive successful core updates with matching carry. Other beacon-state fields may
-change between updates. The indices count epochs, closing credit, admissions, churn and departures. -/
+/-- Consecutive successful core updates with matching carry.
+
+Other beacon-state fields may change between updates.
+
+The indices count epochs, closing credit, admissions, churn and departures. -/
 inductive Window {preset : Preset} (c : Config) (pq : .pq ≤ fork) (first : Epoch) (opening : Gwei) :
     Nat → Gwei → Nat → Nat → Nat → Prop where
   | nil : Window c pq first opening 0 opening 0 0 0
@@ -94,8 +98,11 @@ inductive Window {preset : Preset} (c : Config) (pq : .pq ≤ fork) (first : Epo
       Window c pq first opening (n+1) (out.coreEntryBalance pq)
         (e + coreBalanceSum f.entered) (r + f.fresh.toNat) (d + coreBalanceSum f.departed)
 
-/-- Across any span, incoming credit and the two sources of funding cover gross entry and
-the credit left over. There is no bound on opening credit and no restriction on leaks. -/
+/-- Across any span, incoming credit and the two sources of funding cover a sum.
+
+The sum is gross entry plus the credit left over.
+
+There is no bound on opening credit and no restriction on leaks. -/
 theorem window_credit {first opening closing : UInt64} {n entered fresh departed : Nat}
     (w : Window (preset := preset) c pq first opening n closing entered fresh departed) :
     entered + closing.toNat ≤ opening.toNat + fresh + departed := by
@@ -103,8 +110,11 @@ theorem window_credit {first opening closing : UInt64} {n entered fresh departed
   | nil => simp
   | snoc _ _ _ trace ih => have := update_credit trace; omega
 
-/-- A protocol window starts at the upgrade (zero credit) or after a successful update
-whose candidate balances obey the protocol maximum. No restriction on leak status. -/
+/-- A protocol window starts at the upgrade (zero credit).
+
+Or it starts after a successful update whose candidate balances obey the protocol maximum.
+
+No restriction on leak status. -/
 inductive Opening (c : Config) (preset : Preset) (fork : Base.Fork) : Gwei → Prop where
   | upgrade : Opening c preset fork 0
   | afterUpdate {s out : BeaconState preset fork} {pq : .pq ≤ fork} {epoch candidates final}
