@@ -569,6 +569,46 @@ theorem processPtcWindow_ok (gloas : .glamsterdam ≤ fork) {state : BeaconState
   rw [freshOk]
   exact ⟨_, rfl, rfl⟩
 
+/-- The beacon committees of a slot have a member when the epoch has as many attesters as slots. -/
+theorem size_slotCommitteeMembers_pos {state : BeaconState preset fork} {slot : Slot}
+    {members : Array ValidatorIndex} (perEpoch : preset.SLOTS_PER_EPOCH ≠ 0)
+    (enough : preset.SLOTS_PER_EPOCH.toNat ≤
+      (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length)
+    (found : slotCommitteeMembers state slot = .ok members) : 0 < members.size := by
+  have perSlotPos := UInt64.le_iff_toNat_le.mp
+    (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
+  have epochPos : 0 < preset.SLOTS_PER_EPOCH.toNat := by
+    refine Nat.pos_of_ne_zero fun zero => perEpoch ?_
+    exact UInt64.toNat_inj.mp zero
+  have one : (1 : UInt64).toNat = 1 := rfl
+  unfold slotCommitteeMembers at found
+  simp only [bind_ok_iff] at found
+  obtain ⟨⟨active, shuffled⟩, shuffleOk, folded⟩ := found
+  obtain ⟨_, _, _, rfl⟩ := attesterShuffle_ok shuffleOk
+  obtain ⟨perSlot, perSlotOk, folded⟩ := folded
+  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
+  unfold slotCommitteeMembersOf at folded
+  have total := size_foldlM_committees _ (Nat.le_refl _) folded
+  simp only [List.size_toArray] at total
+  rw [UInt64.toNat_mod] at total
+  -- With `n >= P` attesters and `p` committees a slot, slot `k` has `n (k + 1) / P - n k / P > 0`.
+  generalize (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat = p at *
+  generalize (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length = n at *
+  generalize UInt64.toNat slot % UInt64.toNat preset.SLOTS_PER_EPOCH = k at *
+  generalize UInt64.toNat preset.SLOTS_PER_EPOCH = e at *
+  have pPos : 0 < p := by omega
+  have first : n * (k * p + p) = p * (n * (k + 1)) := by grind
+  have second : n * (k * p) = p * (n * k) := by grind
+  rw [first, second, Nat.mul_div_mul_left _ _ pPos, Nat.mul_div_mul_left _ _ pPos] at total
+  have split : n * k / e + n / e ≤ n * (k + 1) / e := by
+    refine (Nat.le_div_iff_mul_le epochPos).mpr ?_
+    have h1 := Nat.div_mul_le_self (n * k) e
+    have h2 := Nat.div_mul_le_self n e
+    rw [Nat.add_mul, Nat.mul_add, Nat.mul_one]
+    omega
+  have atLeast : 0 < n / e := Nat.div_pos enough epochPos
+  omega
+
 /-- Each slot of an epoch has a member at the cap when every active validator is at the cap.
 
 The epoch needs at least as many active validators as slots, so that each slot has a member.
@@ -588,16 +628,11 @@ theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoc
         validator.effectiveBalance.toNat = drawCap preset fork := by
   intro slot epochEq members found
   subst epochEq
-  have perSlotPos := UInt64.le_iff_toNat_le.mp
-    (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
-  have epochPos : 0 < preset.SLOTS_PER_EPOCH.toNat := by
-    refine Nat.pos_of_ne_zero fun zero => perEpoch ?_
-    exact UInt64.toNat_inj.mp zero
-  have one : (1 : UInt64).toNat = 1 := rfl
+  have positive := size_slotCommitteeMembers_pos perEpoch enough found
   have foundCopy := found
   unfold slotCommitteeMembers at foundCopy
   simp only [bind_ok_iff] at foundCopy
-  obtain ⟨⟨active, shuffled⟩, shuffleOk, folded⟩ := foundCopy
+  obtain ⟨⟨active, shuffled⟩, shuffleOk, -⟩ := foundCopy
   have shuffleCopy := shuffleOk
   obtain ⟨_, _, _, rfl⟩ := attesterShuffle_ok shuffleOk
   have checked : getActiveValidatorIndicesChecked state (computeEpochAtSlot preset slot) =
@@ -606,29 +641,6 @@ theorem PtcDrawable.full_of_active_atCap {state : BeaconState preset fork} {epoc
     obtain ⟨_, _, indices, indicesOk, _⟩ := shuffleCopy
     rw [← getActiveValidatorIndicesChecked_ok indicesOk]
     exact indicesOk
-  obtain ⟨perSlot, perSlotOk, folded⟩ := folded
-  obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
-  unfold slotCommitteeMembersOf at folded
-  have total := size_foldlM_committees _ (Nat.le_refl _) folded
-  simp only [List.size_toArray] at total
-  rw [UInt64.toNat_mod] at total
-  have positive : 0 < members.size := by
-    generalize (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat = p at *
-    generalize (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length = n at *
-    generalize UInt64.toNat slot % UInt64.toNat preset.SLOTS_PER_EPOCH = k at *
-    generalize UInt64.toNat preset.SLOTS_PER_EPOCH = e at *
-    have pPos : 0 < p := by omega
-    have first : n * (k * p + p) = p * (n * (k + 1)) := by grind
-    have second : n * (k * p) = p * (n * k) := by grind
-    rw [first, second, Nat.mul_div_mul_left _ _ pPos, Nat.mul_div_mul_left _ _ pPos] at total
-    have split : n * k / e + n / e ≤ n * (k + 1) / e := by
-      refine (Nat.le_div_iff_mul_le epochPos).mpr ?_
-      have h1 := Nat.div_mul_le_self (n * k) e
-      have h2 := Nat.div_mul_le_self n e
-      rw [Nat.add_mul, Nat.mul_add, Nat.mul_one]
-      omega
-    have atLeast : 0 < n / e := Nat.div_pos enough epochPos
-    omega
   have memberMem : members[0] ∈ members := Array.getElem_mem positive
   obtain ⟨_, _, committee, got, mem⟩ := (mem_slotCommitteeMembers found).mp memberMem
   obtain ⟨validator, read, active⟩ :=

@@ -304,7 +304,7 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
   --
   -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
-  -- Given one, the draws on the upgraded registry end.
+  -- Given them, the draws on the upgraded registry end.
   | ⟨.hegota, pre⟩ =>
     PqUpgradeReady pre ∧
       ∀ delay out, computeValidators delay pre = .ok out →
