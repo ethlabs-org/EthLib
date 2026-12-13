@@ -2,7 +2,8 @@
 #
 # One function per line: its file, its name, a colon, then the reason.
 # Such a call names only the class, never a pattern.
-# An entry fits only a runner of external vectors whose cases do not give the message.
+# An entry fits only a runner of external vectors whose cases do not give the message, or a vector
+# generator that runs inside consensus-specs and cannot import raising.py.
 # A line whose function holds no bare pytest.raises call fails the check.
 
 bindings/python/tests/ssz/test_ssz_generic.py test_invalid: the fixture names no error
@@ -17,3 +18,4 @@ bindings/python/tests/parity/legacy.py run_blockchain: the fixture name maps to 
 bindings/python/tests/parity/runners.py _state_test: the message holds state values, such as balances and gas, that the fixture does not give
 bindings/python/tests/parity/runners.py check_blockchain_test: the message holds state values, such as balances and gas, that the fixture does not give
 bindings/python/tests/ssz/test_ssz_specs.py _refused: the fixture names the reason, not the message
+tests/consensus/pq/generator/pq_vectors/test_pq_block_attestation_vectors.py test_block_attestations_slashings_over_the_limit: the generator runs inside consensus-specs, which cannot import raising.py, so it checks the message of the underflow locally

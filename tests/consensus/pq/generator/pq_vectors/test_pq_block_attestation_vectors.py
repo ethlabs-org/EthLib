@@ -29,6 +29,7 @@ from eth_consensus_specs.test.helpers.block import build_empty_block_for_next_sl
 from eth_consensus_specs.test.helpers.constants import MINIMAL, PQ
 from eth_consensus_specs.test.helpers.state import next_epoch, state_transition_and_sign_block
 from eth_consensus_specs.utils import xmss
+from ssz.exceptions import SSZValueError
 
 import snappy
 
@@ -208,8 +209,10 @@ def test_block_attestations_slashings_over_the_limit(spec, state):
     half = spec.MAX_ATTESTATION_SIGNATURES_PER_BLOCK // 2
     attester_slashing = _slashing(spec, state, singles, half + 1, half)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(SSZValueError) as info:
         spec.compute_block_attestations(state, singles, [attester_slashing])
+    # The underflow of the unsigned budget, not another error of the call.
+    assert info.value.args == ("-1 is out of range for Uint64 [0, 18446744073709551615]",)
 
 
 @scenario
