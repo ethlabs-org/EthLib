@@ -307,8 +307,9 @@ theorem toNat_toUInt64_of_lt {state : BeaconState preset fork}
     i.toUInt64.toNat = i :=
   toNat_toUInt64_of_indexable within.indexable lt
 
-/-- An index is selected if its validator counts in the active stake: before PQ when it is active,
-from PQ when it attests. -/
+/-- An index is selected if its validator counts in the active stake:
+
+before PQ when it is active, from PQ when it attests. -/
 theorem mem_getActiveValidatorIndices_of_attesting {state : BeaconState preset fork}
     {epoch : Epoch} {index : ValidatorIndex} {validator : Validator}
     (found : state.validators.data[index.toNat]? = some validator)
@@ -330,8 +331,9 @@ theorem mem_getActiveValidatorIndices_of_isActiveAt {state : BeaconState preset 
   exact mem_getActiveValidatorIndices_of_attesting found
     (by rw [isAttestingAtFork_of_lt early]; exact passes)
 
-/-- Before PQ, the active positions of a registry, converted without a check, are the active
-indices. -/
+/-- Convert the active positions of a registry without a check.
+
+Before PQ they are then the active indices. -/
 private theorem map_activePositions (before : ¬Fork.pq ≤ fork) (state : BeaconState preset fork)
     (epoch : Epoch) :
     (state.validators.data.toList.zipIdx.filterMap fun (validator, position) =>
@@ -491,8 +493,11 @@ theorem getActiveValidatorIndicesChecked_of_within {state : BeaconState preset f
   getActiveValidatorIndicesChecked_of_size_le
     (Nat.le_trans within (Nat.le_of_lt preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt)) held
 
-/-- A successful checked read lists exactly the indices that name a validator counting in the
-active stake: before PQ an active one, from PQ one that attests.
+/-- A successful checked read lists exactly some indices.
+
+They are those that name a validator counting in the active stake:
+
+before PQ an active one, from PQ one that attests.
 
 From PQ each member of an attesting set must be a position of the registry. -/
 theorem mem_iff_of_getActiveValidatorIndicesChecked_ok {state : BeaconState preset fork}
@@ -1383,8 +1388,9 @@ theorem getCommitteeCountPerSlotChecked_ok {state : BeaconState preset fork} {ep
   obtain ⟨-, value⟩ := ofNatChecked_ok_iff.mp convertedOk
   rw [getCommitteeCountPerSlot, ← value, Nat.toUInt64_eq, UInt64.ofNat_toNat]
 
-/-- A beacon committee that has a value read the checked count of the epoch of its slot, which
-agrees with the pure count. -/
+/-- A beacon committee that has a value read the checked count of the epoch of its slot.
+
+That count agrees with the pure count. -/
 theorem getCommitteeCountPerSlotChecked_of_getBeaconCommittee {state : BeaconState preset fork}
     {slot : Slot} {index : CommitteeIndex} {committee : Array ValidatorIndex}
     (computed : getBeaconCommittee state slot index = .ok committee) :

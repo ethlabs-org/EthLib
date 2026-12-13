@@ -40,8 +40,11 @@ abbrev DATA_AVAILABILITY_THRESHOLD_DENOMINATOR : Nat := 2
 
 /-- The number of votes that a side must exceed to win: half of the payload committee before PQ.
 
-The live rules `payloadTimeliness` and `payloadDataAvailability` do not read it: they take half of
-the length of the stored vote list, which is the committee size of the fork of the block. -/
+The live rules `payloadTimeliness` and `payloadDataAvailability` do not read it:
+
+they take half of the length of the stored vote list.
+
+That length is the committee size of the fork of the block. -/
 def ptcThreshold (preset : Preset) : Nat :=
   -- `floor(PTC_SIZE / PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR)`, as the timeliness rule reads it.
   preset.PTC_SIZE.toNat / PAYLOAD_TIMELY_THRESHOLD_DENOMINATOR

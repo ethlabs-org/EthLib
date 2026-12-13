@@ -64,8 +64,9 @@ Before PQ that test is activity.
 
 From PQ it reads the attester records, so it leaves out an active validator that does not attest.
 
-Each position of the registry must fit 64 bits, and from PQ each member of an attesting set must
-be a position of the registry. -/
+Each position of the registry must fit 64 bits.
+
+From PQ each member of an attesting set must be a position of the registry. -/
 theorem mem_keysAt_epoch_of_indexable {fork : Fork} {state : BeaconState preset fork}
     (indexable : state.RegistryIndexable) (inRange : AttestingSetsInRange state) (epoch : Epoch)
     (key : Cryptography.Bls.BLSPubkey) :
