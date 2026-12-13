@@ -102,7 +102,7 @@ def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
 
 The partial-due keys add nothing here: the end weights pay their rises in the branches' drift.
 
-The call side no longer charges them either: the ledger bridge charges them only their falls.
+The call side no longer charges them either: the bridge charges them at most their positive falls.
 
 `PinDueBridge.lean` proves that allocation within depth 4. -/
 def pinUpliftCharge (split pulled fin : BeaconState preset fork) : ℕ :=

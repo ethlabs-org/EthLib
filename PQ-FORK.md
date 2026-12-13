@@ -2360,9 +2360,9 @@ Dropping the call side's `D_c` too, which is what moves the queue, makes `Bridge
 ### From PQ within depth 4 the call's allowance no longer charges the partial-due keys
 
 **Status: pq-orbit-swarm task 333, step (ii), on the route the integrator accepted on task 333; GPT 9762 review pending.
-It is an allocation inside `BridgeFits`, not a derivation of it: `BridgeFits` stays an assumption, and it gets stronger. The old `BridgeFits` does not imply the new one.**
+It is an allocation inside `BridgeFits`, not a derivation of it: `BridgeFits` stays an assumption, and it gets stronger. This PR does not prove that the old `BridgeFits` implies the new one.**
 
-The ledger bridge `pinLedgerBridge` charges a partial-due key only its falls, so the call-side due term pays nothing on the left side of `BridgeFits`.
+The ledger bridge `pinLedgerBridge` charges a partial-due key at most its positive fall, so the call-side due term pays no rise on the left side of `BridgeFits`.
 `pinCallAllowance` drops it.
 
 ```text
@@ -2391,7 +2391,7 @@ The allocation reads no landing, and does not assume that the two branches land 
 
 **What pays the falls.** `pinDue_bridge_allocation` only bounds a due key's signed entry by its positive fall below the split balance; it does not bound that fall.
 - Task 322's `fin` envelope `pinBridgeBound` (`pinBridgeExposure`), already in `pinCallAllowance`, pays only the partial-payment exposure at c = 5, with its per-event price bounds as inputs.
-- A non-partial fall after the split, such as an epoch penalty, is one of task 331's F extras, which are conditional on the pending per-key fall lemma. Dropping the call-side due term moves these falls onto F: the same OPEN reliance that the other charged keys already have (see "OPEN: non-partial repricing remains inside `BridgeFits`").
+- A non-partial fall after the split, such as an epoch penalty, is one of task 331's F extras, conditional on the pending application of the per-key fall bound to bridge events. EthLib PR 88 proves the local fall bound for an unslashed pin riser at an epoch crossing; applying it along each bridge event's price path with the F weights is still open. Dropping the call-side due term moves these falls onto F: the same OPEN reliance that the other charged keys already have (see "OPEN: non-partial repricing remains inside `BridgeFits`").
 - Anything else must fit under `BridgeFits`, which stays an assumption. This entry does not claim that the new `BridgeFits` holds wherever the old one did.
 
 The rises are the ends' kept rises, which the producer pays (step (i)), so no rise is charged twice.

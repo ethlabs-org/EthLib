@@ -196,7 +196,7 @@ theorem pinBridge_entry_le_fall (price input : ℕ) :
     (price : ℤ) - input ≤ ((price - input : ℕ) : ℤ) := by
   omega
 
-/-- **From PQ within depth 4, the bridge charges a partial-due key only its falls.**
+/-- **From PQ within depth 4, the bridge charges a partial-due key at most its positive fall.**
 
 It is an allocation inside `BridgeFits`, under the hypotheses that `BridgeFits` takes.
 
