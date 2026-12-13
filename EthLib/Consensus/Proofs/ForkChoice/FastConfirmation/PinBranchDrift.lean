@@ -388,7 +388,8 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
         Option.getD_some]
       exact le_refl _)
     have lowLe : min (actual v.toNat - syncP v.toNat) (effective v.toNat) -
-        (partials v.toNat + penalty v.toNat) ≤ actualBalanceAt ⟨fork, z⟩ v.toNat - penalty v.toNat := by
+        (partials v.toNat + penalty v.toNat) ≤
+          actualBalanceAt ⟨fork, z⟩ v.toNat - penalty v.toNat := by
       have : actual v.toNat = actualBalanceAt ⟨fork, z⟩ v.toNat := rfl
       omega
     have gap := gap_anti (E := old.effectiveBalance.toNat) (band := preset.downwardBand)
@@ -434,7 +435,8 @@ def runEndPart (config : Config) (anc : BeaconState preset fork) (windowEnd : Ep
       stepEndPart config anc windowEnd part step
 
 /-- A reserve's kept rise is within its gain, and its falls within its loss. -/
-theorem keptRise_le_gain (config : Config) (state anc : BeaconState preset fork) (windowEnd : Epoch) :
+theorem keptRise_le_gain (config : Config) (state anc : BeaconState preset fork)
+    (windowEnd : Epoch) :
     (pinEndGainLoss config state anc windowEnd).keptRise ≤
         (pinEndGainLoss config state anc windowEnd).gain ∧
       (pinEndGainLoss config state anc windowEnd).falls ≤
@@ -605,7 +607,8 @@ theorem branch_ends {g : ForkedBeaconState preset} {b split last anc : BeaconSta
       rw [slotSt, ← epochM] at blocks
       exact blocks
     -- The rise at this end.
-    have endRise := pinEndRise_le_keptRise (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _) genesis toSt
+    have endRise := pinEndRise_le_keptRise (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _)
+      genesis toSt
       fromSt (fromSt.snoc (.slot ok)) withinZ bands withdrawDelay caps window delays banded epochM
       nextNat counted fixedSt (V.image UInt64.toNat)
     have riseV : ∑ v ∈ V, (effectiveAt ⟨.pq, as⟩ v.toNat - balanceAt ms v.toNat) ≤
@@ -645,7 +648,8 @@ theorem branch_ends {g : ForkedBeaconState preset} {b split last anc : BeaconSta
     have bandedAs := hysteresis_of_run_slot genesis bands caps activation (toSt.append fromSt) ok
       first fun early => (Nat.lt_irrefl _ early).elim
     refine ⟨as, ⟨(toSt.append fromSt).snoc (.slot ok)⟩, ⟨.nil⟩, bandedAs, ?_, rfl,
-      UInt64.le_trans fixedSt (activityFixedEpoch_mono (UInt64.le_iff_toNat_le.mpr (by omega))), ?_, ?_⟩
+      UInt64.le_trans fixedSt (activityFixedEpoch_mono (UInt64.le_iff_toNat_le.mpr (by omega))),
+      ?_, ?_⟩
     · rw [getCurrentEpoch_toNat, Nat.div_mul_cancel divides]
     · have each : ∀ v ∈ V, effectiveAt ⟨.pq, as⟩ v.toNat - balanceAt split v.toNat ≤
           (effectiveAt ⟨.pq, ms⟩ v.toNat - balanceAt split v.toNat) +
@@ -696,7 +700,8 @@ theorem pinUpcomingAt_of_active_between {state : BeaconState preset fork} {windo
     rw [nextNat]
     refine ⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩
   · subst now
-    exact pinUpcomingAt_of_isActiveAt_current active (by rw [UInt64.le_iff_toNat_le, nextNat]; exact reach)
+    exact pinUpcomingAt_of_isActiveAt_current active
+      (by rw [UInt64.le_iff_toNat_le, nextNat]; exact reach)
 
 /-- From PQ, a member of a core of a state with well-formed sets is active at the core's epoch. -/
 theorem active_of_coreSetAt (pq : .pq ≤ fork) {state : BeaconState preset fork}
@@ -756,7 +761,8 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
       config.PQ_FORK_EPOCH < getCurrentEpoch x.state →
       ∃ b : BeaconState preset x.fork, b.slot % preset.SLOTS_PER_EPOCH = 0 ∧
         getCurrentEpoch b = getCurrentEpoch x.state ∧ Hysteresis b ∧
-        Nonempty (Run config checks g ⟨x.fork, b⟩) ∧ Nonempty (Run config checks ⟨x.fork, b⟩ x) := by
+        Nonempty (Run config checks g ⟨x.fork, b⟩) ∧
+          Nonempty (Run config checks ⟨x.fork, b⟩ x) := by
   intro x run
   induction run with
   | nil =>
@@ -809,8 +815,9 @@ theorem sum_bit {ν : Type} [DecidableEq ν] {U X : Finset ν} (sub : X ⊆ U) (
 
 /-- **The drift of `PinBranchDriftWithin` without its allowance is a sum of one term per key.**
 
-Each key's term is its branch-B weight times its change at the counted state, and its branch-A
-weight times its change at the call's state, both against its price `p`. -/
+Each key's term is its branch-B weight times its change at the counted state.
+
+It adds its branch-A weight times its change at the call's state, both against its price `p`. -/
 theorem drift_eq_sum_keys {ν : Type} [DecidableEq ν] {U V O Cc Pp Pc Pn : Finset ν}
     (hV : V ⊆ U) (hO : O ⊆ U) (hC : Cc ⊆ U) (hP : Pp ⊆ U) (hc : Pc ⊆ U) (hN : Pn ⊆ U)
     (p bP bQ : ν → ℕ) :
@@ -1006,7 +1013,8 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     omega
   -- Activity up to the window's end is that of the split, on both branches.
   have keep : ∀ {z : BeaconState preset .pq}, Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩ →
-      ∀ ep, ep ≤ (getCurrentEpoch pulled + 1) → ∀ i, isActiveAt z ep i = isActiveAt split ep i := fun run ep le i =>
+      ∀ ep, ep ≤ (getCurrentEpoch pulled + 1) → ∀ i, isActiveAt z ep i = isActiveAt split ep i :=
+    fun run ep le i =>
     activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_refl _) ep (UInt64.le_trans le fixedS) i
   -- Each state of a branch before the call's epoch ends has its registry within the limit.
   have within : ∀ {z : BeaconState preset .pq}, Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩ →
@@ -1028,11 +1036,13 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
   -- Branch A: the voters rise, the call's cores fall.
   have risersA : ∀ z, Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩ →
       getCurrentEpoch z < getCurrentEpoch pulled →
-        ∀ v ∈ voters ∪ heldCoreSets pulled pq', pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true := by
+        ∀ v ∈ voters ∪ heldCoreSets pulled pq',
+          pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true := by
     intro z run before v member
     have zLt := UInt64.lt_iff_toNat_lt.mp before
     have atEp : ∀ ep, ep ≤ (getCurrentEpoch pulled + 1) → (getCurrentEpoch z).toNat ≤ ep.toNat →
-        isActiveAt pulled ep v.toNat = true → pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true := by
+        isActiveAt pulled ep v.toNat = true →
+          pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true := by
       intro ep high low act
       rw [keep toPulled ep high, ← keep run ep high] at act
       exact pinUpcomingAt_of_active_between act (UInt64.le_iff_toNat_le.mpr low) high
@@ -1051,10 +1061,12 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     · exact atEp _ (UInt64.le_iff_toNat_le.mpr (by rw [WNat]; omega)) (by omega)
         (active_of_coreSetAt pq' wfP b)
     · exact atEp _ (UInt64.le_refl _) (by rw [WNat]; omega) (active_of_coreSetAt pq' wfP c)
-  obtain ⟨riseA, fallA⟩ := branch_ends (anc := fin) (windowEnd := (getCurrentEpoch pulled + 1)) (Nat.le_refl _) genesis bands
+  obtain ⟨riseA, fallA⟩ := branch_ends (anc := fin) (windowEnd := (getCurrentEpoch pulled + 1))
+    (Nat.le_refl _) genesis bands
     withdrawDelay caps activation ringWindow delays toB toSplit banded startSlot splitB fixedB
     toPulled (fun z run before => within run (UInt64.le_iff_toNat_le.mp (UInt64.le_of_lt before)))
-    voters (heldCoreSets pulled pq') risersA fun v member => cleanA v (Finset.mem_union_right _ member)
+    voters (heldCoreSets pulled pq') risersA
+    fun v member => cleanA v (Finset.mem_union_right _ member)
   -- Branch B: the counted quorum outside the voters rises, the counted core falls.
   have prevQ := getPreviousEpoch_toNat counted
   have risersB : ∀ z, Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩ →
@@ -1063,7 +1075,8 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     intro z run before v member
     have zLt := UInt64.lt_iff_toNat_lt.mp before
     have atEp : ∀ ep, ep ≤ getCurrentEpoch counted → (getCurrentEpoch z).toNat ≤ ep.toNat →
-        isActiveAt counted ep v.toNat = true → pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true := by
+        isActiveAt counted ep v.toNat = true →
+          pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true := by
       intro ep high low act
       have highW : ep ≤ (getCurrentEpoch pulled + 1) := UInt64.le_iff_toNat_le.mpr (by
         have := UInt64.le_iff_toNat_le.mp high; rw [WNat]; omega)
@@ -1080,16 +1093,17 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
       · exact atEp _ (UInt64.le_iff_toNat_le.mpr (by rw [prevQ]; omega)) (by rw [prevQ]; omega)
           (active_of_coreSetAt pq' wfC earlier)
     · exact cur core
-  obtain ⟨riseB, fallB⟩ := branch_ends (anc := fin) (windowEnd := (getCurrentEpoch pulled + 1)) (Nat.le_refl _) genesis bands
+  obtain ⟨riseB, fallB⟩ := branch_ends (anc := fin) (windowEnd := (getCurrentEpoch pulled + 1))
+    (Nat.le_refl _) genesis bands
     withdrawDelay caps activation ringWindow delays toB toSplit banded startSlot splitB fixedB
     toCounted (fun z run before => within run (by
       have := UInt64.lt_iff_toNat_lt.mp before; omega)) O Cc risersB
     fun v member => cleanB v (Finset.mem_union_right _ (by
       simp only [heldCoreSets, Finset.mem_union]; exact .inl (.inr member)))
-  have endsA := (runEndPart_le_pinEndReserve config fin (getCurrentEpoch pulled).toNat (getCurrentEpoch pulled + 1)
-    toPulled).1
-  have endsB := (runEndPart_le_pinEndReserve config fin (getCurrentEpoch counted).toNat (getCurrentEpoch pulled + 1)
-    toCounted).2
+  have endsA := (runEndPart_le_pinEndReserve config fin (getCurrentEpoch pulled).toNat
+    (getCurrentEpoch pulled + 1) toPulled).1
+  have endsB := (runEndPart_le_pinEndReserve config fin (getCurrentEpoch counted).toNat
+    (getCurrentEpoch pulled + 1) toCounted).2
   -- The keys: every set of the drift, and the cohort.
   let K := ((Finset.range pulled.validators.data.size).filter
     fun i => pinCohortMember pulled fin i = true).image UInt64.ofNat
@@ -1177,6 +1191,28 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
         pinUpliftCharge split pulled fin)
   rw [turnP, turnB]
   omega
+
+/-- **From PQ, a fitting bridge gives the pin's balance drift** (pq-orbit-swarm task 324).
+
+`pinBranchDriftWithin_of_run` gives the branches' drift, and `BridgeFits` pays the bridge. -/
+theorem pinBalanceDriftWithin_of_bridgeFits_run {anchor : Store preset fork}
+    {g : ForkedBeaconState preset} {horizon : Epoch} {last : ℕ} (pq : .pq ≤ fork)
+    (genesis : Genesis config checks g)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (initial : ∀ x ∈ J, e.start x = anchor)
+    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (room : AnchorRegistryRoom preset anchorState horizon)
+    (bounded : HonestStoreEpochsBounded (e := e) horizon last)
+    (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (fits : BridgeFits (e := e) g last) :
+    PinBalanceDriftWithin (e := e) g last :=
+  pinBalanceDriftWithin_of_bridgeFits (pinBranchDriftWithin_of_run pq genesis anchored initial
+    upgraded room bounded long exitWindow bands withdrawDelay caps activation ringWindow delays)
+    fits
 
 end Execution
 
