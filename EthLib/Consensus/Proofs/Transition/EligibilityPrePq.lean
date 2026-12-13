@@ -701,7 +701,7 @@ No upgrade is due from PQ, so a slot step is one slot.
 
 The invariant keeps the three checkpoint epochs below FAR.
 
-The registry pass of an epoch needs that. -/
+The PQ slot lemma uses those bounds to keep the finalized epoch below FAR at the registry pass. -/
 theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (holds : Invariant x.state)
     (held : ActivatedEligible x.state) : ActivatedEligible y.state := by

@@ -1150,7 +1150,9 @@ theorem EpochStage.Edge.balances_eq {f : Fork} {stage : EpochStage}
 
 Before the pending consolidations every existing effective balance stays.
 
-From them to the update, from PQ, only validators of the reserve rise.
+From them to the update, at every fork, every effective balance stays.
+
+The pending consolidations and the builder payments keep the validators.
 
 The stages after the update keep the validators and the balances.
 
@@ -1201,7 +1203,7 @@ theorem balanceDrift_epoch_cut {f : Fork} {s t : BeaconState preset f}
 
 /-- An epoch keeps every existing effective balance until the pending consolidations.
 
-From PQ the pending consolidations raise only validators of the reserve.
+At every fork the pending consolidations keep the validators, so they raise no effective balance.
 
 The builder payments after them keep the validators.
 
@@ -2557,9 +2559,9 @@ The bands reach the downward threshold below that value and the upward threshold
 
 The balance path holds every state where an update of the effective balances reads the balance.
 
-From PQ the validator may instead be in the reserve at some state of the run.
+The other case is a run that crosses into PQ through a merge that changes it (`Run.ReserveOn`).
 
-There the pending consolidations can raise it. -/
+The merge of consolidation registrations at the PQ upgrade can raise a target or lower a source. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_eq_of_balanceBand
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (holds : Invariant x.state)
@@ -2781,9 +2783,9 @@ It falls only past the downward threshold, or after a rise above the upward thre
 
 The balance path holds every state where an update of the effective balances reads the balance.
 
-From PQ the validator may instead be in the reserve at some state of the run.
+Another case is a run that crosses into PQ through a merge that changes it (`Run.ReserveOn`).
 
-There the pending consolidations can raise it, and a later update can round it below its value.
+The merge at the PQ upgrade can raise or lower it, so the floor need not hold after it.
 
 From PQ a cap on the path may also be below its value.
 
