@@ -14,6 +14,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 Each state it reaches keeps `ChainHolds`, so a later proof can start from any state of `F` or `F + 1`, or later.
 `ChainHolds.processSlotsAcross_upgradeToPq` (new) states it for a run from a Heze state on the schedule (`OnSchedule`, `ForkEpochsOrdered`), before the first slot of `F`.
 For each slot from the first of `F` to the first of `F + 2`, the run succeeds, its state is at PQ and keeps `ChainHolds`.
+On a configuration that does not schedule PQ (`PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`) the corollary says nothing, like every PQ run statement.
 So the upgrade and the epoch ends of `F` and `F + 1` succeed, with the inputs read up to the first slot of `F + 2`.
 It is `ChainHolds.processSlotsAcross_exists_ok` with two of its inputs derived.
 The success of each due upgrade, `PqUpgradesOk`, comes from `PqUpgradesOk.of_draws`: `PqUpgradePreset`, the builder debt invariant at the start, and `PqUpgradesDrawEnd`, which holds `PqUpgradeReady` on the merged state.
@@ -25,28 +26,39 @@ The end of the draws, `DrawsEnd`, comes from `DrawsEnd.of_candidates`: the candi
 It is the existing run law that `HeldCandidatesFloor` states for the held-head advance, read on the states of the run; before PQ it says nothing.
 No new premise is defined: the run theorem took the end of the draws before, and now takes the floor and the end of the draws of non-empty lists.
 
-The floor at `F + 2` and `F + 3` does not follow from task 334's precondition, `PqUpgradeLiveAt` in `F` and `F + 1` with `PqUpgradePreset.orbit`.
-The separator is a pyspec trace at 196f71028 on minimal, with `F = 2` and with `F = 0`: register only the last `SLOTS_PER_EPOCH = 8` validators, and give them the exit epoch below.
-Every upgrade succeeds, since its sets of `F` and `F + 1` hold the eight through the orbit.
+The floor at `F + 2` and `F + 3` does not follow from task 334's precondition, `PqUpgradeLiveAt` in `F` and `F + 1` with `PqUpgradePreset.orbit`, on a run with blocks.
+Slashings after the upgrade, and from `F + 5` exits, can empty those epochs.
+Exits booked before the fork cannot: Heze removes the registration of a validator whose exit or consolidation starts, and ignores a registration request from a validator that is exiting, so every registered validator has exit epoch `FAR_FUTURE_EPOCH` at the fork (`ChainHolds.registrations`, `RegisteredValidatorsEligible`).
 
-| Exit epoch of the eight | End of `F` | End of `F + 1` |
+The separator is a pyspec trace at 196f71028 on minimal, with `F = 2`: register only the last `SLOTS_PER_EPOCH = 8` validators, upgrade, then call `slash_validator` on some of the eight during `F`.
+The upgrade succeeds, since its sets of `F` and `F + 1` hold the eight through the orbit.
+
+| Slashed during `F` | End of `F` | End of `F + 1` |
 |---|---|---|
-| `F + 2` | raises in `compute_proposer_indices`, at the assertion of `compute_balance_weighted_selection` | not reached |
-| `F + 3` | succeeds | raises at the same assertion |
-| `F + 4`, or no exit | succeeds | succeeds |
+| one of the eight | raises in `process_ptc_window`, `compute_ptc`, at the assertion of `compute_balance_weighted_selection` | not reached |
+| all eight | raises in `compute_proposer_indices`, at the same assertion | not reached |
+| none | succeeds | succeeds |
 
-An exit is booked at least `MAX_SEED_LOOKAHEAD + 1` epochs ahead, so an exit at `F + 2` is a voluntary exit booked by `F - 3`, before the fork; the state is argued from the definitions, not traced from genesis.
+With one slashed, the seven left cannot give each of the eight slots of `F + 2` a committee member.
+In the same trace, booking the eight exits with `initiate_validator_exit` before the fork leaves no registration, and `upgrade_to_pq` raises: the precondition fails, as Heze's rules require.
 In Lean, `pqProposerCandidates_nonempty_of_processEpoch` shows that a PQ epoch end without a candidate in the epoch it draws for fails, so the floor cannot be dropped.
 
-The ruling on pq-orbit-swarm task 335 rates it against the baseline: the same owners can already stop the upgrade by not registering, so it is no new way to halt the chain.
-The requirement is the one of every epoch, before PQ as well: the attesting set keeps at least `SLOTS_PER_EPOCH` live members.
+The block-free runs of the two theorems of this entry apply no slashing, and an exit booked in `F` or later is at `F + 5` or later.
+On those runs the slashing trace does not separate the floor at `F + 2` and `F + 3`; whether it follows there from `PqUpgradeLiveAt` and the exit delay is not proved, and the floor stays carried as the ruling asks.
+A state after blocks in `F` or `F + 1` enters through `ChainHolds.of_chainReaches`, then `ChainHolds.processSlotsAcross_exists_ok_of_candidates`, and there the slashing trace applies.
+
+Rated against the baseline: slashing is each slashed validator's own cost, and the same owners can already stop the upgrade by not registering, so it is no new way to halt the chain.
+The requirement is the one of every epoch, before PQ as well: the active set keeps at least `SLOTS_PER_EPOCH` live members.
 `fork.md` does not change.
+
+The trace of an earlier revision of this entry wrote exit epochs into the state directly, outside Heze's rules and outside `ChainHolds`; it is withdrawn as a separator.
 
 ### Inputs that stay open
 
 The theorem takes no premise beyond the precondition and the floor, other than the inputs that every run theorem already names:
 
 - `DrawsEndOfCandidates`: the draws of non-empty lists end, an assumption about the hash.
+- `ForkedBuilderDebtCovered` at the start: the builder debt invariant, which `PqUpgradesOk.of_draws` reads.
 - `PqEpochsOpen`: the open inputs of each PQ epoch end, as `ChainHolds.processSlotsAcross_exists_ok` names them.
 - `StatesSized`, `SignersAtEnds` and `EpochLimitBeforeAltair`: as there; the last two say nothing from PQ.
 
@@ -183,9 +195,9 @@ They meet the precondition as `fork.md` states it, but the core is empty and so 
 On mainnet and minimal `ORBIT_SIZE = 2048`, so the precondition suffices there (`PqUpgradePreset.orbit`).
 This is a wording gap of the precondition under a non-default configuration, not a new way to stop the upgrade: the same owners can already stop it by not registering.
 
-**Exits booked before the fork still apply after it.**
+**Later epochs need enough live validators, as any epoch does.**
 The precondition covers only `F` and `F + 1`, the epochs that the upgrade draws for.
-The epoch ends of `F` and `F + 1` draw for `F + 2` and `F + 3`, so those epochs need enough live validators as any epoch does ([the run across the upgrade](#a-run-across-the-upgrade-to-pq-carries-the-candidate-floor-of-the-later-epochs-pq-orbit-swarm-task-335)).
+The epoch ends of `F` and `F + 1` draw for `F + 2` and `F + 3`; slashings after the upgrade, and from `F + 5` exits, can empty those epochs ([the run across the upgrade](#a-run-across-the-upgrade-to-pq-carries-the-candidate-floor-of-the-later-epochs-pq-orbit-swarm-task-335)).
 
 ### Fail-without checks
 

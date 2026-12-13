@@ -27,7 +27,7 @@ Its sets give each slot of its epoch and the next a member when the orbit fills 
 
 Each later epoch end draws for an epoch that the upgrade does not cover (spec 196f71028).
 
-Exits booked before the fork still apply, so the run carries the candidate floor of those epochs.
+Slashings after the upgrade can empty those epochs, so the run carries their candidate floor.
 
 The draws with lists that are not empty end, an assumption about the hash. -/
 theorem ChainHolds.processSlotsAcross_exists_ok_of_candidates
@@ -67,7 +67,6 @@ theorem ChainHolds.processSlotsAcross_exists_ok_of_candidates
   exact holds.processSlotsAcross_exists_ok conditions fits delays later within signers
     (DrawsEnd.of_candidates lookahead positive pq.orbit floor draws) sized limit
     (PqUpgradesOk.of_draws pq debt upgrades) pqEpochs
-
 
 /-- **A run from a Heze state through the end of `F + 1`, for the first epoch `F` of PQ.**
 
