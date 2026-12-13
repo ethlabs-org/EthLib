@@ -634,7 +634,7 @@ From PQ the previous set's validators must be active in the previous epoch.
 
 Before PQ the flag terms are unscaled, as `_of_lt_pq` states.
 
-`_of_orbitScaleFit` reads the premises from well-formed attesting sets. -/
+`_of_orbitScaleFit` reads the premises from well-formed attesting sets and `OrbitScaleFit`. -/
 theorem processRewardsAndPenalties_balance_le_of_inactivityUpdates
     {fork : Fork}
     {state scored after : BeaconState preset fork} (altair : .altair ≤ fork)

@@ -570,9 +570,9 @@ private theorem checkpoints_ne_far {state : BeaconState preset fork} (holds : In
 
 /-- Under the invariant, every upgrade keeps Q, including the upgrade to PQ.
 
-The upgrade to PQ activates registered validators whose eligibility epoch is at most a bound.
+The upgrade to PQ keeps the activation epochs of registered validators.
 
-The bound is the finalized epoch, which the invariant keeps below `FAR_FUTURE_EPOCH`. -/
+Its lemma takes a finalized epoch below `FAR_FUTURE_EPOCH`, which the invariant gives. -/
 theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : Invariant pre.state)
@@ -699,7 +699,9 @@ theorem Run.activatedEligible_firstPq {g x y : ForkedBeaconState preset}
 
 No upgrade is due from PQ, so a slot step is one slot.
 
-The invariant keeps the three checkpoint epochs below FAR, which the seat pass of an epoch needs. -/
+The invariant keeps the three checkpoint epochs below FAR.
+
+The registry pass of an epoch needs that. -/
 theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (holds : Invariant x.state)
     (held : ActivatedEligible x.state) : ActivatedEligible y.state := by

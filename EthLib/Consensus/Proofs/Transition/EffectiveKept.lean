@@ -366,7 +366,9 @@ theorem total_active_congr_atFork {f h : Fork} {s : BeaconState preset f}
 
 /-- Before PQ, two states with the same activity and effective balances have the same total.
 
-From PQ the active indices also read the replacement marks, which `ActiveKept` does not keep.
+From PQ the active indices read membership in the epoch's attesting set.
+
+`ActiveKept` does not keep that membership.
 
 From PQ `total_active_congr_atFork` holds instead. -/
 theorem total_active_congr {f h : Fork} {s : BeaconState preset f}
@@ -2361,7 +2363,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_lt_pq
 
 /-- One of two cases holds for an effective-balance loss.
 
-It is at most a drop less the initial headroom, and one increment less one Gwei.
+It is at most the sum of a drop less the initial headroom and one increment less one Gwei.
 
 Or the effective balance ends at least a cap on the way.
 

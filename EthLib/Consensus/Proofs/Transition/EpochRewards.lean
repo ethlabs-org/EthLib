@@ -673,11 +673,13 @@ theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
       isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
     rfl
 
-/-- A validator eligible at its position is in one of two cases.
+/-- With `AttestingSetsActive`, a validator eligible at its position is in one of two cases.
 
 It is active in the previous epoch, or slashed and not yet withdrawable in the epoch that follows.
 
-From PQ a member of an attesting set is active at its epoch, so this holds at every fork. -/
+From PQ `AttestingSetsActive` makes each attesting-set member active at its epoch.
+
+So this holds at every fork. -/
 theorem eligibleAtPosition_active_or_slashed (activeSets : AttestingSetsActive state)
     {validator : Validator} {position : Nat}
     (found : state.validators.data[position]? = some validator)
@@ -709,7 +711,9 @@ A position is among them exactly when it holds an eligible validator.
 
 The validator is eligible when it attests in the previous epoch.
 
-Before PQ it attests when it is active, and from PQ when its record attests.
+Before PQ it attests when it is active.
+
+From PQ it attests when it is a member of the epoch's attesting set.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
 theorem mem_getEligibleValidatorIndices_iff {eligible : List ValidatorIndex}
