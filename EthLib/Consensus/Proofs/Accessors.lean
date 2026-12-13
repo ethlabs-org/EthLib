@@ -493,9 +493,9 @@ theorem getActiveValidatorIndicesChecked_of_within {state : BeaconState preset f
   getActiveValidatorIndicesChecked_of_size_le
     (Nat.le_trans within (Nat.le_of_lt preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt)) held
 
-/-- A successful checked read lists exactly some indices.
+/-- Let a checked read succeed.
 
-They are those that name a validator counting in the active stake:
+It lists exactly the indices that name a validator counting in the active stake:
 
 before PQ an active one, from PQ one that attests.
 

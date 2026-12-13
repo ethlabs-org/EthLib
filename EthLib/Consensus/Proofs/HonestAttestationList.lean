@@ -219,7 +219,6 @@ The reward of the proposer is at most `weight * 64 * (B * max 1 scale) / 448`.
 
 Here `B = baseRewardCeiling`, and `weight` is a bound on the attesters of the attestation.
 
-
 Each attester earns at most `B` before PQ.
 
 From PQ it earns at most `max B (B * C / K) ≤ B * max 1 scale`.
@@ -373,11 +372,9 @@ private theorem processAttestation_budgetStep {budget scoreBound spent weight sc
 
 /-- The attestation steps from a state that differs from the first in balances, flags, payments.
 
-Each attestation of the list passes on every such state within a budget.
+Take any such state within a budget with room for an attestation's share before the division.
 
-The budget must have room for its share before the division.
-
-On such a state it also bounds its attesters by the weight of its item.
+Each attestation of the list passes on it and bounds its attesters by the weight of its item.
 
 From Gloas each payment of that state must also have room for the validators that may weigh it.
 

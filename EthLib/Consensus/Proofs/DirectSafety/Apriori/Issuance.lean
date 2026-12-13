@@ -1348,7 +1348,9 @@ The raw bound already counts each orbit reward once.
 
 So the orbit adds only its uplift `x * C / K - x`, at most `x * (C - K) / K`.
 
-Over the `K` orbit keys of a flag, the uplift is at most `(C - K) * r` for raw rewards at most `r`.
+Let each raw reward be at most `r`.
+
+Over the `K` orbit keys of a flag, the uplifts then sum to at most `(C - K) * r`.
 
 It is zero when `C ≤ K`.
 
