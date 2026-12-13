@@ -455,7 +455,7 @@ private theorem held_of_getForkChoiceIndices {state : BeaconState preset fork} (
 
 From PQ the voters it read are those of `getForkChoiceIndices`.
 
-The read of `getForkChoiceIndices` holds the attesting set of the state's epoch. -/
+From PQ its read holds the attesting set of the state's epoch. -/
 theorem unslashedActiveBalances_ok_of_getAttestationScore {node : ForkChoiceNode}
     {state : BeaconState preset fork} {score : Gwei}
     (computed : store.getAttestationScore node state = .ok score) :
