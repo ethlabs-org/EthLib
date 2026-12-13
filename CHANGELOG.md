@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Each unmatched departure of a run exits at the PQ fork epoch
+
+- New in Lean: `Run.departureCallTraces_seatsLowered` (`Transition/DepartureQueue/Seats.lean`) strengthens the unmatched case of `Run.departureCallTraces_seats`: a departure without a call has the PQ fork epoch as its exit, which the upgrade to PQ writes, at most the current epoch of the run's output (pq-orbit-swarm task 338).
+  `Run.departureCallTraces_seats` is its corollary, and its statement does not change.
+  PQ-FORK describes the fact ("Departure queues across the PQ upgrade").
+
 ### A run across the upgrade to PQ
 
 - New in Lean: `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`) proves that a run of slots of a chain succeeds across the upgrade to PQ and the PQ epoch ends after it, and that each state it reaches keeps `ChainHolds` (pq-orbit-swarm task 335).
