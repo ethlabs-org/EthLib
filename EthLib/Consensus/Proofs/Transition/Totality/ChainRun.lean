@@ -841,7 +841,7 @@ theorem epochOrbitFits_of_floor_pqMainnet {fork : Fork} {state : BeaconState Pre
 
 /-- The orbit charge of a block is within `orbitFloorBound` under `TotalActiveFloor`.
 
-That floor holds at the states before and after the block (a scenario assumption, PQ-FORK r981).
+The floor is assumed at the states before and after the block (a scenario assumption, PQ-FORK r981).
 
 Each effective balance there is at most `c`, and each base-reward total at most the budget. -/
 theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}

@@ -3045,7 +3045,7 @@ It keeps the slot, the activity in the current epoch and the earlier effective b
 
 From PQ the active indices are the members of the attesting set, which the block keeps.
 
-The block also keeps the size of the registry (`processBlock_validators_size`).
+From PQ the block also keeps the size of the registry (`processBlock_validators_size`).
 
 So from PQ each member reads the same effective balance, or lies outside both registries. -/
 theorem processBlock_getTotalActiveBalance {engine : ExecutionEngine preset fork}
@@ -3651,7 +3651,7 @@ theorem orbitFlagWeight_le_weight {state : BeaconState preset fork} {c size : Na
 
 /-- From PQ, take the orbit candidates of the sets of the previous and the current epoch.
 
-They stand on at least the ejection balance each, against the base-reward total:
+From PQ they stand on at least the ejection balance each, against the base-reward total:
 
 `C · EJECTION_BALANCE ≤ total`.
 
