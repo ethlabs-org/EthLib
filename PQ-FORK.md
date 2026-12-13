@@ -6222,7 +6222,9 @@ On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBound
 A consolidation target that has booked its exit at 32 ETH can receive 2016 ETH before its exit epoch.
 `process_pending_consolidations` reads only the source, so the move happens when the source's withdrawable epoch ≤ the settling epoch < the target's exit epoch.
 The effective balance update then raises the target to 2048 ETH while it is still active.
-The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules.
+The kernel control is `review/pq-ring/PqRing/TargetExitControl.lean` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules.
+`lake build PqRing` builds it against the current library (pq-orbit-swarm task 346).
+In it `target_in_exit_reserve` shows that the near exit reserve then holds the target at 2048 ETH, while its exit was charged 32 ETH.
 From PQ `increaseFrozenEffectiveBalance` also raises a reserve consolidation target without a seat, up to its maximum.
 `review/pq-unit3-receiver/HandoverRaiseControl.lean` (`holder_reserve_seatless`, `handover_raised_to_8192`) raises a handed-over holder from 32 ETH to 8192 ETH in one pass.
 That holder's first record ended at the current epoch, so it is not in the window, and the record guard of `risesHandover` leaves it out.
@@ -7383,7 +7385,9 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - the model has no floor on the curve total;
   - the exit queue bounds the effective balance booked per exit epoch, but not the effective balance at the exit.
 - F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH, and to 8192 ETH at PQ.
-  9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116.
+  9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-ring/PqRing/TargetExitControl.lean`, which `lake build PqRing` builds against the current library (pq-orbit-swarm task 346).
+  F2 first checked it at 1bd753116 on `work/fradamt/pq-unit3-target-exit-control`, against an older library.
+  `target_in_exit_reserve` shows that the near exit reserve then holds the target at 2048 ETH, so a bound on that reserve needs a rise of at least 2016 ETH for it.
   Rewards also accrue over the exit-queue delay, which no constant bounds.
 
 **Root form of the fit (r944; cross-family review pending).** `processRewardsAndPenalties_total_of_root` (`Totality/Rewards`) replaces `RewardsFit` by `RewardsFitRoot … slack`, whose numerator reads the square root of the total instead of the budget increments.
