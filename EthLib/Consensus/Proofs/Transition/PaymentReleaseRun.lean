@@ -100,8 +100,9 @@ private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Op
 
 /-- With a positive quorum, the upgrade to PQ keeps the facts on the payments.
 
-It queues the nonzero payments of unregistered builders that reached the quorum, which keeps each
-queued withdrawal positive. -/
+It queues the nonzero payments of unregistered builders that reached the quorum.
+
+That keeps each queued withdrawal positive. -/
 theorem PaymentFacts.upgradeToPq (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))

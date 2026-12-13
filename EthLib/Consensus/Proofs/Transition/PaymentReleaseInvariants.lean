@@ -29,8 +29,9 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- The upgrade to PQ keeps each pending payment, or clears it.
 
-The merge of consolidation entries keeps the payments, and `computeBuilderPendingPayments` clears
-only a nonzero payment of an unregistered builder. -/
+The merge of consolidation entries keeps the payments.
+
+`computeBuilderPendingPayments` clears only a nonzero payment of an unregistered builder. -/
 private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post)
     (position : Nat) :

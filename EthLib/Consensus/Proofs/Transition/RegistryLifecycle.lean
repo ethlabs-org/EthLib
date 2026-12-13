@@ -375,8 +375,9 @@ theorem EpochTrace.records {stages : List EpochStage} {s t : BeaconState preset 
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at away
       exact (EpochStage.action_cases.mp computed).records away
 
-/-- An epoch stage keeps the validators, unless it is one of three stages, or from PQ the pending
-consolidations.
+/-- An epoch stage keeps the validators, with two kinds of exception.
+
+The exceptions are three stages, and from PQ the pending consolidations.
 
 The three are registry updates, pending deposits and effective-balance updates.
 
@@ -1280,8 +1281,11 @@ theorem EpochStage.Edge.registryLifecycle {k : EpochStage} (beforePq : fork < .p
 
 /-! ## The PQ registry updates
 
-From PQ, as from Electra, an activation is written only from the far future, and an exit only from
-the far future, so the registry pass keeps the lifecycle. -/
+From PQ, as from Electra, an activation is written only from the far future.
+
+From PQ, as from Electra, so is an exit.
+
+So from PQ the registry pass keeps the lifecycle. -/
 
 /-- From PQ, the registry updates keep the assigned epochs of every existing registry entry. -/
 theorem registryLifecycle_processRegistryUpdates_of_pq (pq : .pq ≤ fork)
@@ -1440,8 +1444,13 @@ theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
 
 /-! ## Runs from PQ
 
-The upgrade to PQ moves activations and exits to its epoch. A run that starts at PQ never meets it,
-and each of its steps keeps the lifecycle. -/
+The upgrade to PQ caps every unregistered validator's exit at its epoch.
+
+That includes an exit of `FAR_FUTURE_EPOCH`.
+
+It keeps every activation.
+
+A run that starts at PQ never meets it, and each of its steps keeps the lifecycle. -/
 
 /-- From PQ, an exit request keeps the state or starts an ordinary exit. -/
 private theorem registryLifecycle_processVoluntaryExitRequest {pq : .pq ≤ fork}
@@ -1518,10 +1527,15 @@ theorem Run.registryLifecycle_of_pq {first last : ForkedBeaconState preset}
 
 /-! ## Runs across the upgrade to PQ
 
-The upgrade to PQ lowers an assigned exit after its epoch to that epoch, as
-`upgradePqValidator_lowers_exit` shows; it keeps every activation. Every other step keeps each
-assigned epoch. So across any run each assigned epoch is kept, or lowered to the PQ
-fork epoch from after it. -/
+The upgrade to PQ lowers an unregistered validator's assigned exit after its epoch to that epoch.
+
+`upgradePqValidator_lowers_exit` shows this.
+
+The upgrade keeps every activation.
+
+Every other step keeps each assigned epoch.
+
+So across any run each assigned epoch is kept, or lowered to the PQ fork epoch from after it. -/
 
 /-- One validator, later in its life, where an assigned epoch after a bound may be lowered to it. -/
 structure ValidatorLifecycleTo (bound : Epoch) (validator later : Validator) : Prop where
@@ -1632,8 +1646,9 @@ private theorem min_lowered (a bound : Epoch) :
   · rename_i high
     exact .inr ⟨UInt64.not_le.mp high, rfl⟩
 
-/-- Control: the upgrade to PQ lowers an assigned exit after its epoch to that epoch, for an
-unregistered validator. -/
+/-- Control: the upgrade to PQ lowers an unregistered validator's assigned exit after its epoch.
+
+It lowers it to that epoch. -/
 theorem upgradePqValidator_lowers_exit {v w : Validator} {epoch delay : Epoch}
     (ok : upgradePqValidator epoch delay false v = .ok w)
     (late : epoch < v.exitEpoch) :
@@ -1713,8 +1728,9 @@ theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact processBlock_registeredEligible before blockRun.processedOk (registered late middle)
 
-/-- Every step of a chain keeps each assigned epoch, or lowers it to the PQ fork epoch from after
-it.
+/-- Take a step of a chain and an assigned epoch.
+
+The step keeps the epoch, or lowers it to the PQ fork epoch from after it.
 
 Only the upgrade to PQ lowers one, and it is due at the PQ fork epoch. -/
 theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
@@ -1752,8 +1768,9 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
 
 So an assigned epoch at or below the PQ fork epoch is kept exactly.
 
-If `config.PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, every assigned activation and exit epoch is kept
-exactly. -/
+Suppose `config.PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`.
+
+Then every assigned activation and exit epoch is kept exactly. -/
 theorem Run.registryLifecycleTo {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     -- At Heze, each registered validator has no exit, so a consolidation source had none.
