@@ -73,7 +73,16 @@ def block_whistleblower(n_p, slashed=SLASHED_PER_BLOCK):
 
 
 def gain_loss(
-    groups, churn, core_joining, n_p=SLOTS, pin=False, block=None, cap=None, joining=0, parts=None
+    groups,
+    churn,
+    core_joining,
+    n_p=SLOTS,
+    pin=False,
+    block=None,
+    cap=None,
+    joining=0,
+    parts=None,
+    pending=(),
 ):
     """
     The `gain` and `loss` of `quorumReserve` from PQ, at `nP = n_p` blocks counted.
@@ -83,6 +92,8 @@ def gain_loss(
     `cap`, if set, caps a block's whistleblower reward in Gwei, the same way.
     `joining` is `joiningStake` in Gwei: the keys active at E + 1 and not at E.
     `parts`, if a dict, receives the terms of `gain` and `loss`.
+    `pending` lists the effective balances, in Gwei, of risers not yet active. From task 324's
+    accepted change, the pin-only credit maximum also reads them, at orbit scale 1.
     """
     stake = sum(g["n"] * g["eff"] for g in groups)
     rate = per_increment(stake)
@@ -105,6 +116,10 @@ def gain_loss(
         if not g["eff"] <= low + DOWNWARD_BAND:
             falls += g["n"] * (g["eff"] - (low - low % INC))
         proposer += g["n"] * base * g["att"]
+    if pin:
+        # A pending riser is in no previous orbit, so its scale is 1.
+        for eff in pending:
+            credit_max = max(credit_max, eff // INC * rate * 56 // 64)
     whistleblower = stake // WHISTLEBLOWER_REWARD_QUOTIENT
     if block is not None:
         whistleblower = min(whistleblower, block_whistleblower(n_p, block))
@@ -240,8 +255,8 @@ def churn_gloas(attesting):
 
 def free_seat_layout(balance, orbits):
     """
-    The free seat with a full previous orbit of 2,048 keys at `balance` ETH, as pq-orbit-swarm
-    task 324 repriced it (comment 7656720504): the 6,143 × 160 ETH core and its 8,192 ETH
+    The free seat with a full previous orbit of 2,048 keys at `balance` ETH, as repriced in
+    pq-orbit-swarm task 324, comment 7656720504: the 6,143 × 160 ETH core and its 8,192 ETH
     entrant, which the current orbit holds with 2,047 keys at `balance`. With one orbit those
     are previous-orbit keys; with two orbits they are other keys. `⌈C / K⌉ = 2` in both.
     """
@@ -387,7 +402,7 @@ def main():
 
 
 # Task 324's repriced free seat at d4 / 80% under (a)+(i), in Gwei.
-# Its comments 7656720504 and 7656734273.
+# pq-orbit-swarm task 324, comments 7656720504 and 7656734273.
 TASK_324 = {
     (1, 32): 10_564_815_878_292,
     (1, 2048): -3_036_238_304_364,
@@ -674,6 +689,56 @@ def main_joining_fin():
     print("\n".join(out))
 
 
+# The pending risers of each joiner, in Gwei: the queue's 32 ETH keys, or the 8,192 ETH key.
+PENDING = {0: (), 128 * GWEI: (32 * GWEI,), 8192 * GWEI: (8192 * GWEI,)}
+
+
+def credit_max_slack(layout, depth, share, joining, pending):
+    """The vote margin less the pin reserve, with `pending` read by the credit maximum, in Gwei."""
+    _, groups, churn, core_joining, core, turnover = layout
+    gain, loss = gain_loss(groups, churn, core_joining, joining=joining)
+    pin_gain, pin_loss = gain_loss(
+        groups, churn, core_joining, pin=True, joining=joining, pending=pending
+    )
+    rise = pin_gain - joining - core_joining
+    weighted = (depth - 2) * (2 * pin_gain + 4 * pin_loss) + (depth - 1) * (
+        3 * pin_gain + 2 * pin_loss
+    )
+    allow = max(2 * gain + 3 * loss, weighted + 3 * (depth - 2) * rise)
+    return (3 * share - 2) * core * GWEI - allow - (core_charge(depth) + turnover) * GWEI
+
+
+def main_credit_max():
+    """Print the cost of the pin-only credit maximum reading the pending risers."""
+    grid = [(4, Fraction(8, 10)), (4, Fraction(9, 10)), (2, Fraction(8, 10)), (2, Fraction(9, 10))]
+    out = [
+        "# The credit maximum over the risers (pq-orbit-swarm task 324)",
+        "",
+        "Output of `pin_allowance.py credit-max`. ETH, exact to the Gwei, shape (a) with option (i)"
+        " and the 3·(d − 2)·R kept rises.",
+        "Old: the credit maximum reads the keys active at E + 1. New: also the pending risers.",
+        "",
+        "| Row | Joiner | Cell | G per end, old | G per end, new | Margin, old | Margin, new |",
+        "|---|---|---|---:|---:|---:|---:|",
+    ]
+    for layout in reach_layouts():
+        _, groups, churn, core_joining, _, _ = layout
+        for joiner, joining in JOINERS:
+            pending = PENDING[joining]
+            old_gain, _ = gain_loss(groups, churn, core_joining, pin=True, joining=joining)
+            new_gain, _ = gain_loss(
+                groups, churn, core_joining, pin=True, joining=joining, pending=pending
+            )
+            for depth, share in grid:
+                old = credit_max_slack(layout, depth, share, joining, ())
+                new = credit_max_slack(layout, depth, share, joining, pending)
+                out.append(
+                    f"| {layout[0]} | {joiner} | d{depth} / {int(share * 100)}% | "
+                    f"{eth(old_gain)} | {eth(new_gain)} | {eth(old)} | {eth(new)} |"
+                )
+    print("\n".join(out))
+
+
 if __name__ == "__main__":
     import sys
 
@@ -682,5 +747,6 @@ if __name__ == "__main__":
         "candidates": main_candidates,
         "joining-reach": main_joining_reach,
         "joining-fin": main_joining_fin,
+        "credit-max": main_credit_max,
     }
     modes.get(" ".join(sys.argv[1:]), main)()

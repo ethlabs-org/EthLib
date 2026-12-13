@@ -1026,7 +1026,8 @@ The premises that were gated on a fork are stated without the gate.
 | `delays : config.UpgradeDelayFits` | the withdrawability delays fit the upgrade to PQ | new; `Config.upgradeDelayFits_mainnet` and `…_minimal` discharge it | L11 |
 | ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
-| `balance : PinBalanceDriftWithin (e := e) g limit` | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | open; [restated from PQ](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit), and derived from `PinBranchDriftWithin` and `BridgeFits`, both open; whether the allowance suffices is task 324's | P-balance 4a (tasks 319, 324) |
+| ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
+| `bridge : BridgeFits (e := e) g limit` | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | open; [new](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4a (tasks 319, 322) |
 | `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (5 on both presets), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge` and the deep allowance `pinDeepAllowance` | open; owned by the task 324 family ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise)) | L8(v) (task 198) |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
 | `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` | held honest states advance through the epochs up to the horizon; in the `heldAdvance` headlines it replaces `windowsRead`, which [follows from it](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance), and `counts`, which also [follows from it](#the-callers-near-window-counts-are-proved-from-the-held-head-advance); the `_of_windowsRead` forms keep `windowsRead` and `counts` | [open fields](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor) | L3, L4, L12, L13 |
@@ -1844,7 +1845,7 @@ Route 1 keeps every balance fall, partial withdrawals included, in one place, th
 
 #### OPEN
 
-- `PinBalanceDriftWithin` with the bridge has no producer; from PQ it is [restated against the call's allowance](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit), and derived from the named premises `PinBranchDriftWithin` and `BridgeFits`; whether the allowance suffices is open (pq-orbit-swarm task 324).
+- `PinBalanceDriftWithin` with the bridge has a producer only given `BridgeFits`. From PQ it is [restated against the call's allowance](#from-pq-the-pins-allowance-is-one-quorum-reserve-per-epoch-end-and-bridgefits-names-the-bridges-fit), and derived from `BridgeFits` and `PinBranchDriftWithin`, which [the run gives](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) (pq-orbit-swarm task 324); whether the bridge fits is open.
   Only the partial-payment component of the bridge has a proposed bound (the read at `fin`); the cohort cap uplift, the other effective-balance changes and the repricing of the native credits have none.
 - `PinExitEnvelopeLaw` is unchanged, and `pinExitEnvelopeLaw_of_run` proves it; in the trace every `Xi` keeps exit epoch `FAR_FUTURE`, so none is `PinDeparted`.
 
@@ -2349,6 +2350,109 @@ These figures equal EthLib PR 77's landed `pin_allowance.md` in every row, depth
 **Non-confirming rows:** quiet, 512 compounding and both orbits of 8,192 ETH at every depth and share, because of the core charge (`pinCoreCharge_mainnet_stress`); and the free-seat row at 80% with the trace queued, at both depths.
 **Steady rows confirm:** the threshold row at both depths and shares, with and without the trace, and the free-seat row at both depths and shares as stated and at 90% with the trace.
 So this computation does not show that no steady row confirms.
+
+### A pin riser's rise at a branch end stays within the end's kept rise
+
+**Status: proved for pq-orbit-swarm task 324 (the departed-key rise lemma); the `creditMax` change is accepted by the integrator; cross-family review pending.**
+With it, the extra rise weights read `6 · R`, not `6 · gain`.
+
+```text
+pinEndRise_le_keptRise                         (PinBranchDrift.lean; from PQ)
+  Σ i with pinUpcomingAt z windowEnd i ∧ i ∈ keys, (effectiveAt y i − balanceAt z i)
+    ≤ (pinEndGainLoss config z anc windowEnd).keptRise
+  hypotheses: those of effectiveRise_le_pq; the blocks up to z fit the slots so far;
+              windowEnd ≤ activityFixedEpoch start
+
+effectiveRise_le_pq_risers                     (EffectiveRise.lean; an addition)
+  effectiveRise_le_pq's bound over any risers active at P at some epoch in
+  [epoch(P), activityFixedEpoch R]; effectiveRise_le_pq is its instance, statement unchanged
+
+effectiveRise_le_pq_risers_inside              (EffectiveRise.lean; an addition)
+  the same bound with the registry limit read at each state of the epoch that runs on to y;
+  effectiveRise_le_pq_risers is its instance
+
+reserveGainLoss creditMax                      (QuorumReserve.lean)
+old: sup over the keys active at epoch + 1 of credit i
+new: sup over the risers of credit i          -- quorumReserve unchanged: its risers are those keys
+
+reserveGainLoss config state anc scale riser faller
+old: falls := Σ i active at epoch, fall i
+new: falls := Σ i with faller i, fall i       -- quorumReserve passes the keys active at epoch;
+                                              -- pinEndGainLoss passes its risers
+
+pinUpcomingAt state windowEnd i
+old: active at some epoch in [epoch + 1, windowEnd]
+new: active at epoch (with epoch ≤ windowEnd), or at some epoch in [epoch + 1, windowEnd]
+
+pinEndFall_le_falls                            (PinBranchDrift.lean; from PQ)
+  Σ v ∈ keys, (balanceAt z v − effectiveAt y v) ≤ (pinEndGainLoss config z anc windowEnd).falls
+  for unslashed risers of z, the epoch's last state, for any anc; falls ≤ loss
+
+effectiveFall_at_crossing_of_pq                (EffectiveFall.lean; an addition)
+  from PQ, the slot that ends the epoch lowers an unslashed key that exits later by at most
+  the fall read at z: its balance less any penalty at least its own
+```
+
+- **The riser set covers a departed key.** A key that leaves a core it enters later in the window is pending at an earlier end, so it is not active in the next epoch, but `pinUpcomingAt` holds it. `pinUpcomingAt_active` gives the epoch: the later of the next epoch and its activation.
+- **The window hypothesis.** The fixed epoch is `epoch + MAX_SEED_LOOKAHEAD`, and the window ends at `epoch(fin) + d − 1`. So the producer needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, the ruled `1 + MAX_SEED_LOOKAHEAD ≥ 4` at depth 4. It is a lemma hypothesis, discharged by `decide` on mainnet and minimal, where the value is 4.
+- **Why `creditMax` reads the risers.** The proof charges a debited riser at its own credit. A pending riser can be debited inside the epoch, because the sweep pays balance above the maximum whatever the key's activity. So R has to take its largest credit over the same risers that its headroom and crossings already read.
+- **Cost (`review/pq-ring-fcr-p-allowance/credit_max.md`, from `pin_allowance.py credit-max`):**
+  - 0 on both free-seat rows (light orbit, and 34.8M ETH active) for every joiner priced. Each already holds an active 8,192 ETH key at orbit scale 1, and a pending key is in no previous orbit, so its credit is no larger.
+  - The threshold row with one 8,192 ETH key at E+1 moves: G goes from 19,994.036 to 19,995.801 ETH per end. The margin goes from +4,449,753.698 to +4,449,720.162 ETH at d4 / 80%, which is −33.536 ETH, and by −5.295 ETH at d2.
+  - No row changes status. Pending risers contribute only through the credit maximum here, at orbit scale 1.
+- **The riser set now holds the keys active in the state's own epoch (accepted by the integrator).** A key active now that exits at the next epoch still rises at this end from deposits, and it is a voter or a counted quorum voter only through its earlier activity. It costs 0 on every priced row, which hold no such key, and `effectiveRise_le_pq` keeps its statement: `effectiveRise_le_pq_risers` takes risers from the current epoch on.
+- **The loss's falls read the same risers.** A key of a later core of the call can be pending at an earlier end, and `key_le` charges its fall at weight 4 there. `effectiveFall_le_of_scales_risers` holds for such a key, and `effectiveFall_le_of_scales` keeps its statement as its instance.
+- **Each end's fall is read at the epoch's last state.** `pinEndFall_le_falls` applies `effectiveFall_at_crossing_of_pq` at the last state `z` of the epoch, where no block of the epoch is left to pay. The reserve's fall at `z` subtracts the partials that `anc` queues, so it only grows, and the bound holds for any `anc`. So the producer needs neither the withdrawal-delay window from `fin` nor task 322's queue lemma at the ends. A pending key earns no penalty that crosses the downward band at the rows' balances, so this costs 0 on every priced row.
+- **R keeps `depositCredit` for good (the integrator's ruling, which settles r1600).** Dropping it needs "no branch event charges a key that is not yet active", and that fails. Separator, in EthLib PR 80's depth-4 bits:
+  - a key with `activationEpoch = S + 1` is pending at the end of S, a candidate for S + 1 and S + 2, and in core(S + 1) and B's core(S + 2);
+  - it is slashed in S + 1, so it leaves the candidates at B's second update and is outside the counted core;
+  - `admissible4` holds, and `endB4First` is `0 + 3 = 3`, so its change at the end of S weighs `+3`, the `3 · R` extra;
+  - pending at that end, it earns no reward, and its only rise is an applied top-up, which only `depositCredit` pays.
+- The zero-credit route would let `creditMax` read only the active keys again. It is optional, and no longer tied to `depositCredit`.
+
+### From PQ within depth 4, the run gives `PinBranchDriftWithin`, and the headlines take `BridgeFits`
+
+**Status: proved for pq-orbit-swarm task 324 (P-balance 4c); cross-family review pending.**
+The producer proves `PinBranchDriftWithin` as revised on this branch (the pin-only end weights and the two uplift classes), not EthLib PR 72's text verbatim; it takes only premises the PQ headline already has.
+**`BridgeFits` is a sufficient bridge certificate with no separate branch-drift obligation.** Under the run facts it implies the old premise `PinBalanceDriftWithin`.
+It is not a proved strict weakening: the old premise reads the actual drift, `BridgeFits` pays the reserves that bound it, and nothing proves old ⇒ new.
+**The composed theorem covers depth at most 4.**
+
+#### Statement changes
+
+```text
+Execution.confirmedWalk_end_on_honest_heads_pq (and _of_windowsRead, _mainnet, _minimal and their
+  _of_windowsRead forms)
+old: (balance : PinBalanceDriftWithin (e := e) g limit)
+new: (bridge : BridgeFits (e := e) g limit)
+     -- a sufficient certificate: with the run facts, pinBalanceDriftWithin_of_bridgeFits_run gives
+     -- the old premise; old ⇒ new is not proved; depth ≤ 4; deepBalance is unchanged
+
+pinBranchDriftWithin_of_run                    (PinBranchDrift.lean; new, from PQ)
+  PinBranchDriftWithin (e := e) g last
+  hypotheses: pq, genesis, anchored, initial, upgraded, room, bounded, long, exitWindow, bands,
+              withdrawDelay, caps, activation, ringWindow, delays (all headline premises)
+
+pinBalanceDriftWithin_of_bridgeFits_run        (PinBranchDrift.lean; new, from PQ)
+  the same hypotheses and BridgeFits (e := e) g last ⊢ PinBalanceDriftWithin (e := e) g last
+
+drift_eq_sum_keys                              (PinBranchDrift.lean; new)
+  the drift of PinBranchDriftWithin without its allowance, in ℤ,
+    = Σ v ∈ U, (weightB · (bQ v − p v) + weightA · (bP v − p v))
+
+drift_le_of_ends                               (PinBranchDrift.lean; new)
+  per-key bounds on the branches' rises, falls and uplift ⊢ the drift is at most
+    2·keptRise_A + 4·falls_A + 3·keptRise_B + 2·falls_B + the uplift charge
+```
+
+- **The drift splits per key.** `drift_eq_sum_keys` writes the drift as one term per key, with the branch weights `weightA` and `weightB` of the key's memberships. `key_le` bounds each term, and `keys_sum_le` sums them.
+- **The membership cases of the GPT review of EthLib PR 72 are carried.** A key in pulled previous and next but not current weighs 4 on a branch-A fall. A key outside the voters that is only in counted previous weighs 3 on a branch-B rise, since `quorumVoters` spans two epochs.
+- **The per-key sums go back to the ends' reserves.** `branch_ends` walks each branch from the split and sums each key's rises into the ends' kept rises and its falls into their falls. `runEndPart_le_pinEndReserve` bounds the weighted parts, 2 and 4 on A and 3 and 2 on B, by `Run.pinEndReserve`. No end's bound is a total that fails to split per key, so the stop condition is not hit.
+- **The window ends at `epoch(pulled) + 1`.** Within depth 4 that is at most `epoch(fin) + 3`, so `SeedLookaheadAtLeastThree` keeps it inside each boundary state's fixed epoch.
+- **Depth 5 is not proved here.** The rise window alone needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, so depth 5 would fit the presets' lookahead of 4, but this producer reads `PinBranchDriftWithin`'s depth bound of 4 and proves nothing past it.
+- **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `five_le_pinCohortCoeff` puts `5 · Σ uplift` within `pinCohortCoeff · pinUplift`, part of `pinUpliftCharge`.
+- **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term and needs no `pinDueRise_le_pinDueUplift` (accepted by the integrator). `pinDueCoeff · pinDueUplift` is slack on the right side of `PinBranchDriftWithin` and a conservative obligation on the left side of `BridgeFits`, so it stays in the allowance; dropping it, or the call-side `pinDueCaps`, is pq-orbit-swarm task 333's.
+- No figure moves in this final producer step: it changes no allowance or `BridgeFits` statement. Earlier steps of the same branch do move figures, such as the `creditMax` change's threshold-row delta [above](#a-pin-risers-rise-at-a-branch-end-stays-within-the-ends-kept-rise).
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
