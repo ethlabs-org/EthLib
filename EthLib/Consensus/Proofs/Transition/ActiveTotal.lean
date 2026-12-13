@@ -26,9 +26,11 @@ Each such stage keeps the slot and the effective balance of every validator alre
 
 Across these stages the registry only grows.
 
-The pending deposits append validators.
+The pending deposits may append validators.
 
-The pending consolidations move balances only (ring mirror, spec 0272625d3).
+The pending consolidations move ordinary balances and consume queue entries.
+
+They keep effective balances (ring mirror, spec 0272625d3).
 
 So the total is kept.
 

@@ -107,11 +107,11 @@ theorem admitEntrants_length_le {state : BeaconState preset fork} {epoch : Epoch
     have last := admitEntrants_length_le computed
     omega
 
-/-- The core that `updateCore` returns is bounded in one of two ways.
+/-- The core that `updateCore` returns has a bounded length.
 
-It has at most `CORE_SIZE` validators, or as many as the core of the set before it.
+It has at most the larger of `CORE_SIZE` and the previous core length.
 
-It reads that set, at the epoch before. -/
+The previous core is that of the set that `updateCore` reads, at the epoch before. -/
 theorem updateCore_length_le {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : updateCore config state pq epoch candidates = .ok (after, core)) :

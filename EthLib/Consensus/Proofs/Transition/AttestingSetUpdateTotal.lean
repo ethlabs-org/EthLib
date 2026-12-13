@@ -135,7 +135,7 @@ Then the entry loop succeeds.
 
 The core it returns stays in the registry.
 
-It has at most `CORE_SIZE` validators or as many as it started with. -/
+It has at most the larger of `CORE_SIZE` and the starting core length. -/
 theorem admitEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
     {epoch : Epoch} {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
     (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)

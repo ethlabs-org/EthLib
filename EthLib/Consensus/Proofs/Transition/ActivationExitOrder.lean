@@ -1423,9 +1423,15 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
       · exact old
       · rw [wdLe unslashed]; omega
 
-/-- The upgrade to PQ pins each exit at the fork epoch.
+/-- The upgrade to PQ keeps each validator pinned.
 
-It lowers the exit to it, or keeps an exit already earlier.
+It leaves a registered validator's epochs unchanged, including an assigned exit later than the fork.
+
+Before PQ such an exit already follows the activation.
+
+It caps the exit of every unregistered validator at the upgrade epoch, the PQ fork epoch.
+
+That cap lowers the exit to the epoch, or keeps an exit already earlier.
 
 The activation precedes such an earlier exit before PQ. -/
 private theorem upgradePqOne_pin {epoch : Epoch} {registered : Bool} {v w : Validator}

@@ -237,13 +237,13 @@ private theorem stepKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSP
   StepKeeps.of_step (by rw [addValidatorToRegistry_validators_eq_push computed]; simp)
     (activeStep_addValidatorToRegistry computed)
 
-/-! ## PQ seat writes
+/-! ## PQ activation epochs and exits at once
 
-From PQ a validator gets an activation epoch only from the far future, when it takes a seat.
+From PQ the registry pass assigns an activation epoch, and only to a validator without one.
 
 From PQ that activation epoch is after the fixed epoch.
 
-A validator that never took one may exit at once.
+A new validator that was never activated may exit at once.
 
 Neither changes activity up to the fixed epoch. -/
 
@@ -1052,7 +1052,9 @@ private theorem blockKeeps_processEffectiveBalanceUpdates
 
 /-- A pass over pending consolidations keeps the slot, activity and exit starts.
 
-It changes at most effective balances. -/
+It moves ordinary balances and consumes queue entries.
+
+It keeps each validator record, effective balance included. -/
 private theorem blockKeeps_processPendingConsolidations {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) :
     BlockKeeps state after := by
@@ -1624,15 +1626,17 @@ theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
 
 /-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
 
-At each index, take a registered validator with finalized eligibility.
+The validators after it are `computeValidators` of the merged Heze state.
 
-`upgradePqValidator` moves its activation to the upgrade epoch at the latest.
+`upgradePqValidator` leaves a registered validator's epochs unchanged.
 
-It keeps any other registered validator.
+That includes an assigned exit later than the fork.
 
-It keeps an active unregistered validator with execution credentials that is not exiting.
+It caps the exit of every unregistered validator at the upgrade epoch.
 
-It gives any other unregistered validator an exit by the upgrade epoch. -/
+It does so whatever the validator's credentials or activity.
+
+It moves no activation to the fork. -/
 theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
@@ -2087,13 +2091,13 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
 
 It assigns it to a validator activated by its start epoch.
 
-Or, once the step reaches PQ, it assigns it outside the exit queue.
+Or the step reaches PQ, and one of two cases holds.
 
-Outside the queue, the upgrade to PQ lowers the exit to the PQ fork epoch.
+In the first, the validator after the step is a `PqUnqueuedExit`.
 
-So the validator after the step is a `PqUnqueuedExit`.
+The upgrade to PQ gives one when it lowers an exit to the PQ fork epoch.
 
-Or an epoch exits an unseated entrant, and the validator before the step was never activated. -/
+In the second, the validator had no assigned activation before the step. -/
 theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (step : ChainStep config checks forked after)
     {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)

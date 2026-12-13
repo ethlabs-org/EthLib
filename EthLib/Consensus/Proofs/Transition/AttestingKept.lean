@@ -56,7 +56,7 @@ Let `w = current + MIN_SEED_LOOKAHEAD + 1` be the update epoch and `N = ATTESTIN
 - Outside the slot of `w`, the read is unchanged.
   Since 48c8fb1c7 every epoch reads the ring, the epochs before the fork included.
 - In the slot of `w`, `w` reads the set written, of epoch `w`.
-  Any other epoch fails with `attestingSetNotHeld e w`. -/
+  Any other epoch in that slot fails the tag check. -/
 theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) :
     ∃ (w : Epoch) (written : AttestingSet preset),
