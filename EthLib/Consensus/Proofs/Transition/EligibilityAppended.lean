@@ -449,11 +449,13 @@ theorem bookedEligible_advanceSlot (pq : .pq ≤ fork)
 
 -- `live` and `booked` stay so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
-/-- From PQ, a slot keeps Q, given two premises.
+/-- From PQ, a slot keeps Q, given three premises.
 
 One is a PQ fork epoch below `FAR_FUTURE_EPOCH`.
 
-The other is, after the slot, an end of the consolidation queue below `FAR_FUTURE_EPOCH`.
+Another is old checkpoints below `FAR_FUTURE_EPOCH`.
+
+The third is, after the slot, an end of the consolidation queue below `FAR_FUTURE_EPOCH`.
 
 Kept for compatibility: `activatedEligible_advanceSlot_pq` needs only the checkpoints. -/
 theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)

@@ -390,7 +390,7 @@ theorem eligibleAtPosition_of_lt (before : fork < .pq) (state : BeaconState pres
 
 /-- Each step of the computation keeps a position exactly when it is eligible.
 
-Then the position fits 64 bits. -/
+A position it keeps then fits 64 bits. -/
 private theorem getEligibleValidatorIndices_steps {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     ∃ step : Validator × Nat → Except TransitionError (Option ValidatorIndex),

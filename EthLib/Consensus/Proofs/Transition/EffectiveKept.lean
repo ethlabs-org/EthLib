@@ -368,7 +368,7 @@ theorem total_active_congr_atFork {f h : Fork} {s : BeaconState preset f}
 
 From PQ the active indices also read the replacement marks, which `ActiveKept` does not keep.
 
-`total_active_congr_atFork` holds there. -/
+From PQ `total_active_congr_atFork` holds instead. -/
 theorem total_active_congr {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h}
     (active : ActiveKept (getCurrentEpoch s) s t) (epoch : getCurrentEpoch t = getCurrentEpoch s)
@@ -2361,7 +2361,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_lt_pq
 
 /-- One of two cases holds for an effective-balance loss.
 
-It is at most a drop less the initial headroom, and one increment.
+It is at most a drop less the initial headroom, and one increment less one Gwei.
 
 Or the effective balance ends at least a cap on the way.
 
@@ -2415,7 +2415,7 @@ theorem effective_loss_from_floor {x y : ForkedBeaconState preset}
 
 /-- Before PQ, an effective-balance loss is at most a sum of two terms.
 
-They are a drop less the initial headroom, and one increment. -/
+They are a drop less the initial headroom, and one increment less one Gwei. -/
 theorem effective_loss_from_floor_of_lt_pq {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)

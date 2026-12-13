@@ -129,9 +129,9 @@ private theorem owedBy_filterMap_add_le {index : BuilderIndex}
         List.sum_nil] at head tail ⊢
       omega
 
-/-- Take a list of withdrawals where each withdrawal to a builder has no amount.
+/-- Take a builder, and a list of withdrawals where each withdrawal to that builder has no amount.
 
-It owes nothing to that builder. -/
+The list owes nothing to that builder. -/
 private theorem owedBy_eq_zero_of_forall {index : BuilderIndex} :
     ∀ {ws : List BuilderPendingWithdrawal},
       (∀ w ∈ ws, w.builderIndex = index → w.amount = 0) → owedBy index ws = 0

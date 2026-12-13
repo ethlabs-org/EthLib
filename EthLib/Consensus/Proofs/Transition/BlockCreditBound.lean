@@ -716,7 +716,7 @@ theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
 
 The bound is the upward band of its effective balance, plus two terms.
 
-The first is the credit bound and the uplift cap per block that the position proposes.
+The first is the credit bound plus the uplift cap, per block that the position proposes.
 
 The second is the last whistleblower share.
 -/

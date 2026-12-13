@@ -17,9 +17,9 @@ Before PQ, Q holds with no premise (`Run.activatedEligible_firstPq`).
 
 The slot that crosses into PQ starts the bound on the end of the consolidation queue.
 
-From the last state before PQ, the run then charges at most `blockCharge` per block.
+From the last state before PQ, the run then charges at most a sum.
 
-From that state it also charges the epoch charge per elapsed epoch.
+The sum is `blockCharge` per block and the epoch charge per elapsed epoch.
 -/
 
 @[expose] public section

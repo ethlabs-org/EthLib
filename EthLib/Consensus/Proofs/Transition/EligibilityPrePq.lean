@@ -480,7 +480,7 @@ private theorem activatedEligible_queuePreActivations (early : fork < .glamsterd
   have within : start.RegistryWithinLimit := start.validators.bound early
   -- Each visited state keeps the size and activation epochs of the start.
   --
-  -- It also keeps the eligibility epoch of each activated validator.
+  -- Each visited state also keeps the eligibility epoch of each activated validator.
   let Same := fun u : BeaconState preset fork =>
     u.validators.data.size = start.validators.data.size ∧
       ∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
