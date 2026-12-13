@@ -276,7 +276,9 @@ With compounding credentials from PQ, it is the cap or `MAX_EFFECTIVE_BALANCE_EL
 
 That term is their cap before PQ, so the bound does not fall at the upgrade (r547).
 
-Other credentials keep their cap, `MIN_ACTIVATION_BALANCE`, across the upgrade. -/
+Other credentials keep their cap, `MIN_ACTIVATION_BALANCE`, across the upgrade.
+
+It equals the cap at every fork (`capBoundAt_eq_withdrawalMaxEffectiveBalance`). -/
 def capBoundAt (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   if .pq ≤ fork ∧ hasCompoundingWithdrawalCredential validator = true then
     max (withdrawalMaxEffectiveBalance preset fork validator) preset.MAX_EFFECTIVE_BALANCE_ELECTRA
@@ -334,6 +336,28 @@ theorem capBoundAt_mono {preset : Preset} {fork : Base.Fork} {v w : Validator}
       · exact rises
   · simp only [pq, false_and, ↓reduceIte]
     exact rises
+
+/-- At every fork a validator's bound is its own cap.
+
+From PQ a stored compounding cap outside its range reads back as Electra's, so it is never below it.
+-/
+theorem capBoundAt_eq_withdrawalMaxEffectiveBalance {preset : Preset} {fork : Base.Fork}
+    (v : Validator) :
+    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v := by
+  unfold capBoundAt
+  split
+  · rename_i both
+    refine Std.LawfulOrderLeftLeaningMax.max_eq_left _ _ ?_
+    rw [UInt64.le_iff_toNat_le]
+    unfold withdrawalMaxEffectiveBalance
+    simp only [both.2, decide_eq_true both.1, Bool.and_self, ↓reduceIte]
+    split
+    · rename_i range
+      have fits := Nat.lt_of_le_of_lt range.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
+      exact range.1
+    · exact Nat.le_refl _
+  · rfl
 
 /-- Two validators with one cap and the same compounding test have one bound. -/
 theorem capBoundAt_congr {preset : Preset} {fork : Base.Fork} {v w : Validator}
