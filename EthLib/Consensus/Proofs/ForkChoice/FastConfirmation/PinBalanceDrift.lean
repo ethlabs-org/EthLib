@@ -17,7 +17,9 @@ The drift that each branch makes is bounded at its own epoch ends instead.
 
 `BridgeFits` assumes that the ledger bridge and these branch amounts fit in the call's allowance.
 
-Both premises are definitions; whether the allowance suffices is open (pq-orbit-swarm task 324).
+Within depth 4 the run gives `PinBranchDriftWithin` (`pinBranchDriftWithin_of_run`).
+
+So `BridgeFits` is a sufficient certificate for `PinBalanceDriftWithin`; whether it holds is open.
 -/
 
 @[expose] public section
@@ -72,7 +74,9 @@ def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
 
 /-- The price above the split balance of the keys with a partial due, outside the cohort.
 
-Their rise after the finalized state is charged at `pinDueCoeff`. -/
+On the right side of `PinBranchDriftWithin` its `pinDueCoeff` multiple is slack.
+
+On the left side of `BridgeFits` it is a conservative obligation, which stays in the allowance. -/
 def pinDueUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     (PinTerms.capAt ⟨fork, pulled⟩ i - balanceAt split i)
@@ -87,7 +91,7 @@ def _root_.EthLib.Consensus.Run.peakAbove {x : ForkedBeaconState preset} (i base
 
 /-- The due keys' largest rise above the split balance on either branch, summed per key.
 
-The producer charges the due class through it; `pinDueUplift` bounds it from above. -/
+`pinBranchDriftWithin_of_run` does not read it: it charges the due keys' rises to the kept rises. -/
 def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
@@ -174,7 +178,7 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         pinUpliftCharge split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
-/-- An assumption on the run from PQ, the branches' drift; whether run facts give it is open.
+/-- The branches' drift from PQ; within depth 4 `pinBranchDriftWithin_of_run` proves it.
 
 Take the calls and the branches of `BridgeFits`, without the ledgers.
 
