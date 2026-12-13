@@ -610,9 +610,7 @@ theorem OrbitScaled.getD {raw scaled : Array Gwei × Array Gwei}
     rw [orbitScaleAt_of_lt (Nat.lt_of_not_le notPq), orbitScaleAt_of_lt (Nat.lt_of_not_le notPq)]
     exact ⟨rfl, rfl⟩
 
-/-- From Altair and after the first epoch, the replay of the rewards runs four passes of deltas.
-
-This holds at every fork.
+/-- At every fork from Altair, after genesis, the replay of the rewards runs four passes of deltas.
 
 They are the passes of the source, target and head flags, then the unscaled inactivity pass.
 
@@ -1149,7 +1147,7 @@ theorem mul_div_le_add_uplift (x C K : Nat) : x * C / K ≤ x + x * (C - K) / K 
 
 /-- Take a list without repeats, and a sum over positions below `n`.
 
-Let the sum charge at most `c` to each position of the list.
+Let the sum charge at most `c` to each position of the list, and zero to any other.
 
 Then it is at most the length of the list times `c`. -/
 private theorem sum_range_ite_mem_le {O : List Nat} (positions : O.Nodup) (n : Nat)

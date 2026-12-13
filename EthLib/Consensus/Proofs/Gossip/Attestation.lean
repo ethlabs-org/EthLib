@@ -526,7 +526,9 @@ variable {pq : .pq ≤ fork} {attestation : SingleAttestationPq}
 
 /-- From PQ, the outcome of a single attestation is its chain of checks.
 
-From PQ they run in the order of `validate_beacon_attestation_gossip` (p2p-interface.md:548–604).
+From PQ they run in the order of `validate_beacon_attestation_gossip`.
+
+At spec a04235c40 that function is pq/p2p-interface.md:612–718.
 
 This holds once its inputs are computed:
 

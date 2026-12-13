@@ -372,9 +372,11 @@ private theorem processAttestation_budgetStep {budget scoreBound spent weight sc
 
 /-- The attestation steps from a state that differs from the first in balances, flags, payments.
 
-Take any such state within a budget with room for an attestation's share before the division.
+Take an attestation of the list and its item.
 
-Each attestation of the list passes on it and bounds its attesters by the weight of its item.
+Take any such state within a budget with room for the item's share before the division.
+
+The attestation passes on that state and bounds its attesters by the weight of its item.
 
 From Gloas each payment of that state must also have room for the validators that may weigh it.
 
@@ -842,11 +844,11 @@ Then each attester earns at most `B * max 1 scale`, for `B = baseRewardCeiling`.
 
 The previous set must be held and `B * 2^26` must fit.
 
-Let `S` be the actual signers of the groups.
+Let `S` be the total number of signers across the groups, the sum of their lengths.
 
 The budget must leave room for a sum of two terms.
 
-The first is their shares, `S * 64 * (B * max 1 scale) / 448`.
+The first is the signers' shares, `S * 64 * (B * max 1 scale) / 448`.
 
 The second is the undivided `S * 64 * (B * max 1 scale)`.
 

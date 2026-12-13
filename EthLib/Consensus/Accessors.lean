@@ -105,7 +105,7 @@ inductive AccessorError where
 
   Python's `min` in `get_lowest_balance_core_validator` raises there.
 
-  That is spec 0272625d3, pq/beacon-chain.md:1296. -/
+  That is spec 0272625d3, pq/beacon-chain.md:1252. -/
   | emptyCore
   deriving DecidableEq, Repr
 
