@@ -121,9 +121,9 @@ structure BlockStep where
   rewards : Nat
   /-- From PQ, the rise of the supply in each epoch beyond the issuance of the budget.
 
-  It covers the orbit rewards that the epoch itself pays.
+  Together, the budget's issuance and this allowance cover a sum (`PqIssuanceFits`).
 
-  It also covers the slack issuance above the issuance of the budget (`PqIssuanceFits`).
+  The sum is the slack issuance plus the smaller orbit bound.
 
   A chain before PQ may set it to 0. -/
   epochOrbit : Nat
@@ -1290,7 +1290,7 @@ theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureCheck
 
 /-- From PQ, the inputs of `processEpoch_supply_le_pq` at the state that ends an epoch.
 
-It is an epoch that a chain does not prove.
+The chain does not prove these inputs.
 
 The inputs are for an orbit scale, candidate count and base-reward bound.
 

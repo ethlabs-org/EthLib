@@ -1219,7 +1219,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       obtain ⟨validatorsU, -⟩ := processAttestingSetUpdate_spec updOk
       have setOk : action config checks .attestingSetUpdate moved = .ok upd :=
         action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]; exact updOk)
-      -- The update holds the set it writes, of the epoch after the next.
+      -- The update holds the set it writes, of epoch `current + MIN_SEED_LOOKAHEAD + 1`.
       obtain ⟨w, written, wValue, -, reads⟩ := processAttestingSetUpdate_getAttestingSet_exact updOk
       have wEq : w = getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1 := by
         apply UInt64.toNat_inj.mp

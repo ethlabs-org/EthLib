@@ -234,7 +234,7 @@ Its registry premises are read on the merged state.
 
 The merge keeps the slot, so the epoch premises read on `pre`.
 
-The upgrade carries the departure queues, and no longer restarts them.
+At spec 1747ff569 the upgrade carries the departure queues, and does not restart them.
 
 PQ-FORK records it under this heading:
 
@@ -553,7 +553,7 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     -- The upgrade to PQ merges consolidation entries, and computes the builder payments.
     --
-    -- It also computes the attesting sets, and carries the departure queues.
+    -- It also computes the attesting sets, and carries the departure queues (spec 1747ff569).
     (pqTotal : ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
       PqUpgradeTotal config pre)
     (ready : UpgradeReady forked) : ∃ next, upgradeNext config checks forked = .ok next := by

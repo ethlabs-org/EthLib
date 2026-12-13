@@ -3677,7 +3677,7 @@ def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop 
 
 Each epoch's orbit adds at most 56 times its candidate count times the largest base reward.
 
-The floor bounds that product by the square root of the total.
+The floor bounds the candidate count times the reward per increment by `(√T + 3) · INC · F / E`.
 
 `c` bounds each effective balance, and the total is at most the budget. -/
 def orbitFloorBound (preset : Preset) (config : Config) (c budget : Nat) : Nat :=

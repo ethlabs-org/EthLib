@@ -46,11 +46,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 Each block stays within the limits, and the transition accepts it from the state before it.
 
-At each epoch end before PQ and before each block, the signers hold at most the active balance.
+At each pre-PQ epoch end crossed on the way to a block, the signers hold at most the active balance.
 
-From PQ each such epoch meets `PqEpochSupplyOpen` at the epoch orbit term `epochOrbit`:
-
-the open inputs of the supply bound, and the open bound on the potential.
+At each PQ epoch end on that advance, the cached state meets `PqEpochSupplyOpenAt` at `epochOrbit`.
 
 From PQ each block's orbit charge is within `orbit` (`PqBlockCharge`). -/
 inductive ChainReaches (config : Config) (checks : SignatureChecks) (limits : BlockLimits)
