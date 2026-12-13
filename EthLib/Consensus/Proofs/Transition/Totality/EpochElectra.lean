@@ -1141,7 +1141,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   have fewMoved : moved.validators.data.size ≤ 2 ^ 40 := by
     rw [validatorsMovedU]
     omega
-  -- From PQ the update writes the set of the epoch after the next, and succeeds.
+  -- From PQ the update writes the set of epoch `current + MIN_SEED_LOOKAHEAD + 1`, and succeeds.
   --
   -- Before PQ it keeps the state.
   obtain ⟨upd, setOk, validatorsUpd, slotUpd, pqUpd⟩ : ∃ upd,

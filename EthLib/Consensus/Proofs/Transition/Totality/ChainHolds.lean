@@ -121,7 +121,9 @@ structure BlockStep where
   rewards : Nat
   /-- From PQ, the rise of the supply in each epoch beyond the issuance of the budget.
 
-  The rise is from the orbit rewards that the epoch itself pays.
+  It covers the orbit rewards that the epoch itself pays.
+
+  It also covers the slack issuance above the issuance of the budget (`PqIssuanceFits`).
 
   A chain before PQ may set it to 0. -/
   epochOrbit : Nat
@@ -1146,7 +1148,9 @@ def PqIssuanceFits (config : Config) (state : BeaconState preset fork) (pq : .pq
 
 /-- From PQ, the first three steps of an epoch raise a measure by at most a sum.
 
-The sum is the issuance of the budget plus the smaller of the orbit's two issuance bounds.
+The sum is the issuance of the budget plus `extra`.
+
+With that issuance, `extra` covers the slack issuance and the smaller of the orbit's two bounds.
 
 The two bounds are the count form (r659) and the root form (r955).
 
@@ -1223,7 +1227,7 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
 
 /-- From PQ, an epoch raises the supply by at most a sum.
 
-The sum is the issuance of the budget plus the smaller of the orbit's two issuance bounds.
+The sum is the issuance of the budget plus `extra`.
 
 This holds under the inputs of `measure_le_of_head_pq`. -/
 theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
@@ -1257,7 +1261,7 @@ theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {
 
 The potential is the one without the slashed balances, read at the next epoch.
 
-The sum is the issuance of the budget plus the smaller of the orbit's two issuance bounds.
+The sum is the issuance of the budget plus `extra`.
 
 This holds under the inputs of `measure_le_of_head_pq`. -/
 theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
@@ -1290,7 +1294,9 @@ It is an epoch that a chain does not prove.
 
 The inputs are for an orbit scale, candidate count and base-reward bound.
 
-The smaller of the orbit's two issuance bounds must fit `extra`, the epoch orbit term. -/
+The slack issuance plus the smaller of the orbit's two issuance bounds must fit a sum.
+
+The sum is the issuance of the budget plus `extra`, the epoch orbit term. -/
 structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budget extra : Nat)
     {fork : Fork} (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale count bound : Nat) :
     Prop where
@@ -1809,7 +1815,9 @@ theorem PqEpochSupplyOpen.mono {config : Config} {checks : SignatureChecks}
 
 They are read at the state that ends the epoch.
 
-They hold for some orbit scale, candidate count and base-reward bound.
+They are for an orbit scale, candidate count and base-reward bound.
+
+`PqEpochOpenAt` asks for some.
 
 The chain proves the other inputs of `PqRunInputs` itself (`PqRunInputs.of_chain`).
 

@@ -144,7 +144,7 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   pqDelayRoom : lastEpoch + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
   /-- The cap of a compounding validator fits in 63 bits. -/
   electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63
-  /-- From PQ, these fit in 64 bits together:
+  /-- These fit in 64 bits together:
 
   - the exit ceiling at the last epoch;
   - one more step;
@@ -362,7 +362,7 @@ end Facts
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give.
-  The run gives the window, the fit of the sets, the core size and the core entry budget.
+  The run gives the window, the fit of the sets and the core entry budget.
   Its draws give the payload committees after the update.
   See `PqRunInputs.epochInputs`. -/
 structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunStart)
@@ -951,7 +951,9 @@ The run gives the rest:
 
 Each registration names a validator of the registry.
 
-The stored cap and `AttestingSetFits` are facts of the preset, proved for mainnet and minimal. -/
+The stored cap is a fact of the preset, and `AttestingSetFits` one of the preset and configuration.
+
+Both are proved for mainnet and minimal. -/
 theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)

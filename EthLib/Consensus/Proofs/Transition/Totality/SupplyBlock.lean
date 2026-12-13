@@ -3675,7 +3675,7 @@ def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop 
 
 /-- From PQ, a bound on the weight of the orbit's flags under the floor.
 
-Each epoch's orbit adds at most its candidate count times the largest base reward.
+Each epoch's orbit adds at most 56 times its candidate count times the largest base reward.
 
 The floor bounds that product by the square root of the total.
 
