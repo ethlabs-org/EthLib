@@ -7,7 +7,7 @@ Arbitrary-state control for ActivationExitOrder on the ring (lane E).
 
 It runs on the minimal preset and config, and it is not a run from genesis.
 
-From PQ, a pending deposit that names a legacy key adds a validator that exits at once.
+From PQ, if a pending deposit adds a validator and names a legacy key, that validator exits at once.
 
 The control does not run that deposit: it starts with such a validator, already exited.
 

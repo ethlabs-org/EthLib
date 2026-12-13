@@ -17,7 +17,7 @@ Any other validator takes the key and the root derived from its BLS key.
 
 The 48-byte key field becomes `requestPubkey` of the new XMSS key.
 
-It also forms the attesting sets of the upgrade epoch and the next.
+The upgrade also forms the attesting sets of the upgrade epoch and the next.
 
 So does `upgrade_to_pq` at the WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 -/
