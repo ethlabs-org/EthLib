@@ -294,7 +294,9 @@ private theorem passConsolidations_validators {f : Fork} {next : Epoch} :
 
 /-- Take an epoch transition from a registry within its limit.
 
-Take a validator that exits after its epoch and is not slashed, within its largest effective balance.
+Take a validator that exits after its epoch and is not slashed.
+
+Its balance is within its largest effective balance.
 
 Its effective balance falls by at most the fall allowed below its balance after the rewards pass.
 
@@ -455,6 +457,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
         rw [atKept, Option.some.injEq] at read
         subst w
         -- The source was already queued at the start, so its exit was assigned there.
+        --
         -- Every stage keeps that exit, and the validator exits after the epoch.
         have memberC : cons ∈ (c.pendingConsolidations electra).data.toList := by
           rw [← queueSame]; exact member
@@ -3492,10 +3495,13 @@ theorem effectiveFall_le_of_scales_risers
 
 /-- From PQ, a validator that exits after an epoch and is not slashed falls at its end by one fall.
 
-That fall is read at the last state `z` of the epoch: its balance less any penalty `pen` at least
-its own there.
+That fall is read at the last state `z` of the epoch.
 
-It is `effectiveFall_le_of_scales_risers`'s bound with the call's state at `z`, so no queue enters. -/
+It is its balance less any penalty `pen` at least its own there.
+
+It is `effectiveFall_le_of_scales_risers`'s bound with the call's state at `z`.
+
+So no queue enters. -/
 theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
     (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)

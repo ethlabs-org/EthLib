@@ -1709,11 +1709,15 @@ def pinSeparatorTerm (state finalizedState : BeaconState preset fork) : ℕ :=
 
 /-- The joint coefficient of a near-exit cohort member's uplift, drift and bridge together.
 
-It is the largest over every admissible membership at depth `d` (pq-orbit-swarm task 331):
-`5`, `6` and `8` at depths 2, 3 and 4. Depth 2 is `5`, not `3`, because `BridgeFits` lets
-the counted state sit in the call's epoch: a cohort key in the call's current core, outside
-its next core and not a voter, then weighs `3 + 2` (pq-orbit-swarm task 324, comment
-7660506062). -/
+It is the largest over every admissible membership at depth `d` (pq-orbit-swarm task 331).
+
+It is `5`, `6` and `8` at depths 2, 3 and 4.
+
+Depth 2 is `5`, not `3`, because `BridgeFits` lets the counted state sit in the call's epoch.
+
+A cohort key in the call's current core, outside its next core and not a voter, weighs `3 + 2`.
+
+This is from pq-orbit-swarm task 324, comment 7660506062. -/
 def pinCohortCoeff (depth : ℕ) : ℕ :=
   if depth ≤ 2 then 5 else if depth = 3 then 6 else 8
 

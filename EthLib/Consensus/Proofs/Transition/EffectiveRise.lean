@@ -1546,7 +1546,8 @@ theorem effectiveRise_le_pq_risers_inside
   subst fZ
   -- The registries of `R` and of `z` are within the limit: both are in the epoch and run to `y`.
   have withinR : r.RegistryWithinLimit := within .nil rfl tailS
-  have withinZ : zs.RegistryWithinLimit := within toZ zEpoch ((Run.nil.snoc (.slot edge)).append fromZ')
+  have withinZ : zs.RegistryWithinLimit :=
+    within toZ zEpoch ((Run.nil.snoc (.slot edge)).append fromZ')
   -- The epoch `e` of the branches, and the next one.
   obtain ⟨e, he⟩ : ∃ e, getCurrentEpoch r = e := ⟨_, rfl⟩
   have epochP : getCurrentEpoch q = e := callEpoch.trans he
