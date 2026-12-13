@@ -59,7 +59,8 @@ def test_duty_signature(case: Path):
     data = _data(case)
     if data.get("raises") == "true":
         # A leaf outside the key: the signer's error, code 16.
-        with pytest.raises(consensus.ValidatorDutyError) as info:
+        message = f"XMSS: EthLib.Consensus.XmssSignError.leafOutsideKey {data['leaf_index']}"
+        with raises(consensus.ValidatorDutyError, message) as info:
             _sign(case, data)
         assert info.value.code == 16
     else:
