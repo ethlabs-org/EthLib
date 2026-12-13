@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A run across the upgrade to PQ
+
+- New in Lean: `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`) proves that a run of slots of a chain succeeds across the upgrade to PQ and the PQ epoch ends after it, and that each state it reaches keeps `ChainHolds` (pq-orbit-swarm task 335).
+  It takes the precondition of the upgrade through `PqUpgradesDrawEnd` and `PqUpgradePreset`, the builder debt invariant `ForkedBuilderDebtCovered`, the existing candidate floor `CandidatesFillAtEnds` and the draws of non-empty lists `DrawsEndOfCandidates`, in place of `PqUpgradesOk` and `DrawsEnd`.
+  `CandidatesFillAtEnds.of_upgradeToPq` (new) proves that floor for a run of slots from a Heze state before `F` to the first slot of `F + 3`, from `PqUpgradeLiveAt` in `F`, the registrations' eligibility, and `MIN_SEED_LOOKAHEAD + 3 ≤ MAX_SEED_LOOKAHEAD` (both presets).
+  `ChainHolds.processSlotsAcross_upgradeToPq` states the run from a Heze state on the schedule: each slot from the first of `F` to the first of `F + 3` is reached at PQ, with `ChainHolds`, and it takes no floor.
+  No existing statement changes; PQ-FORK records why the floor stays a liveness assumption from `F + 5` and on runs with blocks ("A run across the upgrade to PQ carries the candidate floor of the later epochs").
+
 ### The upgrade to PQ draws the PTC of its epoch and the next again
 
 - In Lean, `upgradeToPqMerged` (`Consensus/Transition/UpgradePq.lean`) draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, after the proposer lookahead, as pq-orbit 196f71028 does; the committees of the epoch before stay Heze's, cut to `PTC_SIZE_PQ` members.
