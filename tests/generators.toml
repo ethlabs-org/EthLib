@@ -73,6 +73,12 @@ version = "ethlabs-org/consensus-specs pq-orbit f66bfa8c9, package eth-consensus
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vectors/test_pq_signature_list_vectors.py"
 imports = ["eth_consensus_specs"]
 
+[generators."pq pyspec signing"]
+computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote; each case is the signature that its xmss_sign or one of its signing duties returns, or that it raises, with XMSS in py-lean-pq"
+version = "ethlabs-org/consensus-specs pq-orbit 196f71028, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.23.0b3, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vectors/test_pq_signing_vectors.py"
+imports = ["eth_consensus_specs"]
+
 [generators."pq pyspec reftests"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests, with XMSS in py-lean-pq"
 version = """
@@ -336,12 +342,16 @@ cases = ["minimal/**"]
 generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
-cases = ["general/**", "minimal/pq/epoch_processing/attesting_set_update/*/*.ssz", "minimal/pq/epoch_processing/attesting_set_update/*/config.yaml", "minimal/pq/fork/merge_consolidation_registrations/**", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
+cases = ["general/pq/xmss/verify/**", "minimal/pq/epoch_processing/attesting_set_update/*/*.ssz", "minimal/pq/epoch_processing/attesting_set_update/*/config.yaml", "minimal/pq/fork/merge_consolidation_registrations/**", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
 generator = "pq pyspec, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/pq/validator/block_attestations/**"]
 generator = "pq pyspec block attestations"
+
+[[directories."tests/consensus/pq"]]
+cases = ["general/pq/xmss/sign/**", "minimal/pq/signing/**"]
+generator = "pq pyspec signing"
 
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/pq/ssz_static/**"]

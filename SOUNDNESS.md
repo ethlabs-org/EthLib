@@ -86,14 +86,14 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1467 | 14 |
-| altair | 1486 | 14 |
-| bellatrix | 1496 | 14 |
-| shapella | 1506 | 14 |
-| dencun | 1517 | 14 |
-| pectra | 1542 | 14 |
-| fusaka | 1548 | 14 |
-| glamsterdam | 1675 | 16 |
+| phase0 | 1468 | 14 |
+| altair | 1487 | 14 |
+| bellatrix | 1497 | 14 |
+| shapella | 1507 | 14 |
+| dencun | 1518 | 14 |
+| pectra | 1543 | 14 |
+| fusaka | 1549 | 14 |
+| glamsterdam | 1676 | 16 |
 | hegota | 1682 | 16 |
 | pq | 1667 | 16 |
 <!-- end generated -->

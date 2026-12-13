@@ -266,17 +266,19 @@ private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState 
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (owned : fork < .pq → ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk (key block.proposerIndex))
-    -- From PQ the proposer holds the key that the state registers for it, at a leaf of its own.
+    -- From PQ the proposer holds the seed of the key that the state registers for it.
+    --
+    -- It signs at a leaf of its own.
     --
     -- Its leanXMSS signature of the block, with any state root, is found.
-    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey)
-      (leaf : UInt32),
+    (xmssSigns : ∀ pq : .pq ≤ fork, ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves)
+      (privkey : Bytes32) (leafIndex : UInt64),
       packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
         block.proposerIndex) =
           Cryptography.Xmss.SingleTree.encodePublicKey
-            (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
-      ∀ root, ∃ signature, honestSignerBlockSignature config state
-        { block with stateRoot := root } xmssKey leaf = some signature)
+            (Cryptography.Xmss.SingleTree.publicKey privkey leaves) ∧
+      ∀ root, ∃ signature, getBlockXmssSignature config state pq
+        { block with stateRoot := root } leaves privkey leafIndex = .ok signature)
     (notDue : upgradeDue config ⟨fork, state⟩ = false)
     (processed : processBlock config .bls engine state block = .ok after)
     (sized : .glamsterdam ≤ fork → Sized after)
@@ -296,12 +298,12 @@ private theorem exists_signed_of_processBlock [LawfulSszProjection (BeaconState 
   by_cases pq : .pq ≤ fork
   · -- From PQ the state after the block is sized, since PQ is past Gloas.
     -- The honest signer's signature verifies, at the epoch of the state's slot.
-    obtain ⟨xmssKey, leaf, registered, found⟩ := xmssSigns pq
+    obtain ⟨leaves, privkey, leafIndex, registered, found⟩ := xmssSigns pq
     obtain ⟨root, signature, -, -, applied⟩ :=
       applySignedBlock_of_processBlock_pq pq processed (sized (Nat.le_trans (by decide) pq))
         fun root _ => by
           obtain ⟨signature, signed⟩ := found root
-          exact ⟨signature, honestXmssBlockSignature_of_honestSigner pq registered
+          exact ⟨signature, honestXmssBlockSignature_of_getBlockXmssSignature pq registered
             (by rw [honestBlock.slot]; rfl) signed⟩
     exact ⟨after, engine, _, notDue, applied, ⟨honestProposer, signedHonest root, votes⟩,
       gathers⟩
@@ -983,16 +985,19 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
           (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
-    -- The proposer holds the key that the state registers for it, at a leaf of its own.
+    -- The proposer holds the seed of the key that the state registers for it.
+    --
+    -- It signs at a leaf of its own.
     --
     -- Its leanXMSS signature of each honest block, with any state root, is found.
-    (xmssSigns : ∃ (xmssKey : Cryptography.Xmss.SingleTree.SecretKey) (leaf : UInt32),
+    (xmssSigns : ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
+      (leafIndex : UInt64),
       packBytes (getValidatorXmssPubkey state (by decide) proposer) =
           Cryptography.Xmss.SingleTree.encodePublicKey
-            (Cryptography.Xmss.SingleTree.keyGen xmssKey) ∧
+            (Cryptography.Xmss.SingleTree.publicKey privkey leaves) ∧
       ∀ block : BeaconBlock preset .pq, HonestBlock config state (key proposer) block →
-        ∀ root, ∃ signature, honestSignerBlockSignature config state
-          { block with stateRoot := root } xmssKey leaf = some signature)
+        ∀ root, ∃ signature, getBlockXmssSignature config state (by decide)
+          { block with stateRoot := root } leaves privkey leafIndex = .ok signature)
     -- Each honest voter of the gap signs the root of its vote with its registered key.
     (xmssVotes : ∀ (slot : Slot) (index : CommitteeIndex) (members : Array ValidatorIndex)
       (member : ValidatorIndex),
@@ -1372,8 +1377,8 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
     honestBlock' (fun before => absurd before (by decide))
     (fun _ => by
-      obtain ⟨xmssKey, leaf, registeredKey, found⟩ := xmssSigns
-      exact ⟨xmssKey, leaf, by rw [proposerIs]; exact registeredKey,
+      obtain ⟨leaves, privkey, leafIndex, registeredKey, found⟩ := xmssSigns
+      exact ⟨leaves, privkey, leafIndex, by rw [proposerIs]; exact registeredKey,
         found block honestBlock⟩)
     notDue processed (fun gloas => afterSized gloas after processed) ?_ ?_
   · -- Each vote of the block is that of an honest voter of the gap, on the data of its slot.

@@ -19,6 +19,18 @@ Not yet released.
 - New in Lean: `computePtc_ne_ok_of_lt_slots` (an epoch with fewer attesting validators than slots draws no PTC at its first slot) and `slots_le_active_of_upgradeToPqMerged` (a successful upgrade has at least `SLOTS_PER_EPOCH` attesting validators in each epoch it draws for).
 - The PQ fork known answers of `tests/consensus/pq` come from pq-orbit 196f71028; their post-states change only in the window, and three new cases pin the redraw, the cut and the fewest registrations.
 
+### leanXMSS signatures from PQ
+
+- In Lean, `Cryptography/Xmss/SingleTreeSign.lean` (new) translates the key derivation and signing of single-tree leanXMSS, for the specification's key over every leaf or a key pruned to a range of leaves (`KeyLeaves`).
+  `xmssSign` (`Consensus/Xmss.lean`) translates PQ `xmss_sign`, and `getBlockXmssSignature`, `getAttestationXmssSignature`, `getPayloadAttestationMessageXmssSignature`, `getProposerPreferencesXmssSignature`, `getSignedProposerPreferencesXmss`, `getExecutionPayloadBidXmssSignature` and `getExecutionPayloadEnvelopeXmssSignature` translate the PQ duties that call it.
+  `ValidatorDutyError` gains `xmss`, code 16, and `BuilderSigningError` gains `xmss`.
+- In Lean, `SingleTree.verify_sign` and `SingleTree.sign_leafIndex` state the correctness of the translated signer for a key over any range; the proofs-side model of the full key (`SingleTree.keyGen`, the model's `SingleTree.sign` and `honestSignerBlockSignature`) is removed.
+  `honestXmssBlockSignature_of_honestSigner` becomes `honestXmssBlockSignature_of_getBlockXmssSignature`, and the `xmssSigns` premise of `exists_honestBlock_gathersVotesPq` takes a seed, key leaves and a `UInt64` leaf index of `getBlockXmssSignature`.
+- In Python, `consensus.get_validator_signature` accepts the fork `pq` and two keyword arguments, `leaf_index` and `key_leaves`, both `None` by default.
+  From PQ it returns the 1894-byte leanXMSS signature of `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` by the key of a 32-byte seed; other duties have code 0 there.
+  Before PQ a call without the new arguments gives the same result, and a leaf index has code 0.
+  The native `consensus_get_validator_signature` takes 9 arguments in place of 7.
+
 ### The held-head advance derives that its states are sized
 
 - In Lean, `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) drops the field `sized`; `HeldHeadAdvanceInputs.advance` keeps its statement and derives `StatesSized` with `ChainHolds.statesSized` (`FastConfirmation/HeldStatesSized.lean`, new).

@@ -1,7 +1,7 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
@@ -36,6 +36,27 @@ The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
 Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `signature` in hex.
 It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
+
+`general/pq/xmss/sign/` pins `xmss_sign` at `196f71028467b7ca50673f33ed70dee65070a78a`, with the test key pruned to the leaves 32,256 to 33,279.
+Each `data.yaml` holds the 32-byte seed `privkey`, the `leaf_index`, the first and last leaf of the key as `key_first_leaf` and `key_last_leaf`, and a 36-byte `message`.
+It also holds the 1894-byte `signature` that `xmss_sign` returns, or `raises: true` where it raises.
+
+- `sign_leaf_32256`, `sign_leaf_32768` and `sign_leaf_33279` sign at the first, a middle and the last leaf of the key of `privkeys[0]`.
+- `sign_other_key_leaf_32768` signs with the key of `privkeys[1]`.
+- `leaf_below_key` and `leaf_above_key` sign at leaves 32,255 and 33,280, outside the key, and `leaf_index_2_pow_32` at leaf `2^32`; all three raise.
+
+`minimal/pq/signing/<duty>/` pins the six PQ duties that call `xmss_sign`, at the same commit and with the same test keys.
+Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the object that the duty signs in `object.ssz`, both in plain SSZ, and a `data.yaml` as above, without the message.
+Each duty has a case at leaf 32,768 and a case at leaf 33,279, the last leaf of the key.
+
+- `block`: `get_block_signature` of the block of the next slot, by its proposer; `leaf_outside_key` signs at leaf 32,255 and raises.
+- `attestation`: `get_attestation_signature` of the data of the first committee of the slot, by its first member.
+- `payload_attestation_message`: `get_payload_attestation_message_signature` of a message of validator 0.
+- `proposer_preferences`: the signature of `get_signed_proposer_preferences` of validator 0 for the next slot; the object is the preferences that the duty returns, with their dependent root.
+- `execution_payload_bid`: `get_execution_payload_bid_signature` of a bid of builder 0, with the XMSS key that the builder registered.
+- `execution_payload_envelope`: `get_execution_payload_envelope_signature` of a self-build envelope, by the proposer of the latest block.
+
+The domains of the preferences and of the bid read the fork version of an epoch from the schedule of the tests, which puts every fork at epoch 0.
 
 `minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `compute_core_indices_and_update_churn`, which stores the core in core rank order.
 The entry budget gains the effective balance of the core validators that left.
@@ -184,6 +205,10 @@ The spec test's `outside_core` does the same at that pin.
 At that pin two reference cases have new names: `fork_carries_exit_and_consolidation_queues` replaces `fork_restarts_exit_queue_carries_consolidation_queue`, and `new_builder_with_all_zero_key` replaces `new_builder_with_all_zero_key_is_registered`.
 For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
 The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
+
+The cases of `general/pq/xmss/sign` and `minimal/pq/signing` use `196f71028467b7ca50673f33ed70dee65070a78a`.
+`generator/pq_vectors/test_pq_signing_vectors.py` writes them: run the generator command above in a checkout of that commit, with that file as the test path.
+Each expected signature is what the specification returned, and each test asserts that it verifies under the key that the state registers for its signer.
 
 The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
 Heze registrations record the slot of their last write from `895561cf369882efc5597d4683b96e71878a2b69`, which changes the Heze states of the fork cases and of the consolidation merge case.
