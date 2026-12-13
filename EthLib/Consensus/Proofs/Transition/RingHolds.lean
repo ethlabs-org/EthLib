@@ -405,11 +405,17 @@ theorem Step.ringHolds
       · exact held
     | block => exact absurd late early
 
-/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots. From PQ
-a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`).
+/-- The ring window of a preset:
 
-The longest seed lookahead also exceeds the least one, so the slots and blocks of a run keep the
-attesting sets well formed (`AttestingSetsWellFormed.of_advanceSlot`).
+`MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots.
+
+From PQ a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`).
+
+The longest seed lookahead also exceeds the least one.
+
+So from PQ the slots and blocks of a run keep the attesting sets well formed.
+
+`AttestingSetsWellFormed.of_advanceSlot` shows that.
 
 The first two fields keep the projections `.1` and `.2`. -/
 structure RingWindow (preset : Preset) : Prop where

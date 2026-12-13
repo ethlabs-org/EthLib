@@ -14,8 +14,9 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 - at a registration that names no validator;
 - or when a balance moved to a target overflows.
 
-A move never raises the sum of the balances, so a sum below `2^63` keeps every move below `2^64`,
-even for a source that is its own target.
+A move never raises the sum of the balances.
+
+So a sum below `2^63` keeps every move below `2^64`, even for a source that is its own target.
 -/
 
 @[expose] public section
@@ -26,8 +27,9 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-- A fold succeeds and keeps an invariant when each step from a state with the invariant
-succeeds and keeps it. -/
+/-- Let each step from a state with an invariant succeed and keep it.
+
+Then a fold succeeds and keeps the invariant. -/
 private theorem foldlM_exists_ok_and {α σ ε : Type} {g : σ → α → Except ε σ} (P : σ → Prop) :
     ∀ {xs : List α}, (∀ acc, ∀ x ∈ xs, P acc → ∃ r, g acc x = .ok r ∧ P r) →
       ∀ init, P init → ∃ out, xs.foldlM g init = .ok out ∧ P out
@@ -216,8 +218,9 @@ private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
   · assumption
   · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
 
-/-- Two Heze states with registries of one size and the same registrations, whose effective
-balances, in the second, keep a bound when the first does. -/
+/-- Two Heze states with registries of one size and the same registrations.
+
+When every effective balance of the second keeps a bound, so does every one of the first. -/
 def MergeKeeps (cap : Gwei) (a b : BeaconState preset .hegota) : Prop :=
   a.validators.data.size = b.validators.data.size ∧
     a.validatorPqRegistrations = b.validatorPqRegistrations ∧
@@ -250,10 +253,17 @@ private theorem mergeKeeps_setValidator {cap : Gwei} {s t : BeaconState preset .
   · exact capped v old
   · exact within
 
-/-- The merge keeps the size of the registry, and the registrations until its last step, which
-drops the consolidation entries. With every effective balance of `pre` at most
-`MAX_EFFECTIVE_BALANCE_PQ`, every one of the merged state is too: a source's falls to 0, and a
-target's is its balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- The merge keeps the size of the registry.
+
+It keeps the registrations until its last step, which drops the consolidation entries.
+
+Let every effective balance of `pre` be at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+Then every one of the merged state is too:
+
+a source's falls to 0.
+
+A target's is its balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem mergeConsolidationRegistrations_keeps {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     merged.validators.data.size = pre.validators.data.size ∧
