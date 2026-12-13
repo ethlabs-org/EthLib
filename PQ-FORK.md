@@ -1314,7 +1314,7 @@ justifiedPinned_of_pq_setting and the six PQ headlines of FastConfirmationSafety
 
 The deep charge comes from `6·b + 4·U_A + 5·U_B`, with `U_A ≤ cohort` and `U_B ≤ cohort + pinPostEnvelope d`.
 It does not carry the d ≤ 4 charge's `7 · envelope`, which [L8(iii)](https://github.com/ethlabs-org/pq-orbit-swarm/issues/192) found slack.
-`PinDeepCoreSlashed` is `PinCoreSlashed` with run support and a window of `pinDeepGuard - 1` epochs from the split.
+`PinDeepCoreSlashed` is `PinCoreSlashed` with run support and a window of `pinDeepLimit - 1` epochs from the split.
 A slashed member of an intermediate core signed two conflicting messages, like one of an endpoint core, so the new alternative adds a proof obligation, not a consensus risk.
 The alternative is not gated by depth, so it weakens the conclusion at every depth, as the integrator's ruling (2) on task 198 accepted.
 Its window reads `pinDeepLimit`.
