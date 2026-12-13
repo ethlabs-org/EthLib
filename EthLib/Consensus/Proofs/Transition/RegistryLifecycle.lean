@@ -1444,7 +1444,9 @@ theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
 
 /-! ## Runs from PQ
 
-The upgrade to PQ lowers an assigned exit after its epoch to that epoch, and keeps every activation.
+The upgrade to PQ lowers an unregistered validator's assigned exit after its epoch to that epoch.
+
+It keeps every activation.
 
 A run that starts at PQ never meets it, and each of its steps keeps the lifecycle. -/
 
