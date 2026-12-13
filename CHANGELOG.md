@@ -2534,6 +2534,7 @@ Not yet released.
   `coreTotal_le_coreJoining_add_rises` is the same bound for a counting state that reads the call's next set as its current set.
   `sum_nextCore_le_upcoming` moves the rises to the positions active in the next epoch.
   PQ-FORK "OPEN: `QuorumDriftWithin` has no producer from PQ" records the step; `QuorumDriftWithin` still has no producer from PQ.
+- In Lean, `Run.orbitScaleFitAt_of_lt` and `Run.orbitScaleFitAt_recent_of_genesis` (`Consensus/Proofs/Transition/Totality/OrbitScaleRun.lean`) derive the orbit scaling fit `OrbitScaleFitAt` on runs from before PQ, for a registry below `2^26` and within `scale * ORBIT_SIZE`, and `baseRewardCeiling_mul_lt_mainnet` states `baseRewardCeiling * 2^26 < 2^64` on mainnet; no existing statement changes.
 
 ### Documentation
 
