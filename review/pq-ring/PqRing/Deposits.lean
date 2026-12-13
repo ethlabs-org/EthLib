@@ -99,11 +99,9 @@ A candidate is any validator active at the epoch and not slashed, in index order
 
 - **Key ownership (documented property, upstream EIP-8530 behaviour).**
 
-  The key belongs to the first accepted deposit that creates the validator.
+  Take the first accepted deposit that creates the validator.
 
-  That holds unless a preregistration binding exists (EIP-8205).
-
-  The deposit that creates the validator fixes its withdrawal credentials.
+  Without a preregistration binding, it fixes the validator's withdrawal credentials.
 
   A deposit to a new key with BLS withdrawal credentials changes nothing.
 
