@@ -1,14 +1,13 @@
-"""Write the roots of PQ attestations whose signature is a list of XMSS signatures.
+"""Write the roots of PQ attestations whose signature is a list of XMSS signatures."""
 
-Spec f66bfa8c9 makes `XMSSSignatures` a `ProgressiveList[XMSSSignature]` instead of a `ByteList`.
-The bytes stay the concatenated signatures, but each signature is merkleized as its own vector, so
-the roots of `Attestation`, `IndexedAttestation` and `AttesterSlashing` change.
-
-Each case holds the value in plain SSZ as `serialized.ssz` and its root in `roots.yaml`.
-The signatures are real: the attestation is signed by the spec's test keys.
-Each test asserts that the bytes are those of the signatures concatenated, and that the root
-differs from the root of the same bytes as the `ByteList` of the previous spec.
-"""
+# Spec f66bfa8c9 makes `XMSSSignatures` a `ProgressiveList[XMSSSignature]` instead of a `ByteList`.
+# The bytes stay the concatenated signatures, but each signature is merkleized as its own vector.
+# So the roots of `Attestation`, `IndexedAttestation` and `AttesterSlashing` change.
+#
+# Each case holds the value in plain SSZ as `serialized.ssz` and its root in `roots.yaml`.
+# The signatures are real: the attestation is signed by the spec's test keys.
+# Each test asserts that the bytes are those of the signatures concatenated.
+# It also asserts that the root differs from the root of the same bytes as the previous `ByteList`.
 
 import os
 from pathlib import Path

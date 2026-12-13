@@ -1,20 +1,20 @@
-"""
-Compute the restated PQ pin allowance of pq-orbit-swarm task 319's follow-up on the rows of
-EthLib PR 69's reserve table, against the vote margin.
+"""Compute the restated PQ pin allowance of pq-orbit-swarm task 319's follow-up."""
 
-`python3 pin_allowance.py > pin_allowance.md` writes the committed output.
-`python3 pin_allowance.py block-bound > block_bound.md` writes pq-orbit-swarm task 327's pricing
-of the per-block whistleblower bound.
-Every amount is an exact integer in Gwei, printed in ETH.
-The figures are maximum-count: every epoch end that a branch can cross is charged.
-The rows are stress rows, not reachable witnesses.
-
-The model of `quorumReserve` is written from its definition, apart from the code.
-It reads a state at the last slot of its epoch, so `nP = 32`, as `atEpochEnd` does on mainnet.
-The overlay columns add the trace's terms to the steady state; they are not a priced state.
-Inputs, every row: mainnet, a full epoch of blocks, no queued deposits or consolidations, no carry,
-inactivity scores 0, nobody slashed, everyone active in E − 1, E and E + 1.
-"""
+# It is computed on the rows of EthLib PR 69's reserve table, against the vote margin.
+#
+# `python3 pin_allowance.py > pin_allowance.md` writes the committed output.
+# `python3 pin_allowance.py block-bound > block_bound.md` writes pq-orbit-swarm task 327's pricing.
+# That pricing is of the per-block whistleblower bound.
+# Every amount is an exact integer in Gwei, printed in ETH.
+# The figures are maximum-count: every epoch end that a branch can cross is charged.
+# The rows are stress rows, not reachable witnesses.
+#
+# The model of `quorumReserve` is written from its definition, apart from the code.
+# It reads a state at the last slot of its epoch, so `nP = 32`, as `atEpochEnd` does on mainnet.
+# The overlay columns add the trace's terms to the steady state; they are not a priced state.
+# Inputs, every row:
+# - mainnet, a full epoch of blocks, no queued deposits or consolidations, no carry;
+# - inactivity scores 0, nobody slashed, everyone active in E − 1, E and E + 1.
 
 from fractions import Fraction
 from math import isqrt
@@ -37,8 +37,8 @@ def group(count, effective, actual=None, cap=None, scale=1, attester=1, pin=None
     """
     A set of `count` equal validators; balances in ETH, the actual balance in Gwei.
 
-    `pin` is the orbit scale of the pin-only end reserve of pq-orbit-swarm task 324's option (i),
-    which scales every member of the end's previous orbit; it defaults to `scale`.
+    `pin` is the orbit scale of the pin-only end reserve of pq-orbit-swarm task 324's option (i).
+    It scales every member of the end's previous orbit; it defaults to `scale`.
     """
     actual = effective * GWEI if actual is None else actual
     return {
@@ -87,13 +87,14 @@ def gain_loss(
     """
     The `gain` and `loss` of `quorumReserve` from PQ, at `nP = n_p` blocks counted.
 
-    `pin` reads the pin-only orbit scale. `block`, if set, is the number of keys a PQ block
-    can slash, and the whistleblower term is the smaller of the stake and per-block bounds.
+    `pin` reads the pin-only orbit scale.
+    `block`, if set, is the number of keys a PQ block can slash.
+    The whistleblower term is then the smaller of the stake and per-block bounds.
     `cap`, if set, caps a block's whistleblower reward in Gwei, the same way.
     `joining` is `joiningStake` in Gwei: the keys active at E + 1 and not at E.
     `parts`, if a dict, receives the terms of `gain` and `loss`.
-    `pending` lists the effective balances, in Gwei, of risers not yet active. From task 324's
-    accepted change, the pin-only credit maximum also reads them, at orbit scale 1.
+    `pending` lists the effective balances, in Gwei, of risers not yet active.
+    From task 324's accepted change, the pin-only credit maximum also reads them, at orbit scale 1.
     """
     stake = sum(g["n"] * g["eff"] for g in groups)
     rate = per_increment(stake)
@@ -223,8 +224,8 @@ def allowance(reserve, depth, overlay):
     """
     `pinCallAllowance` in Gwei, with the eight-validator trace's partials queued or not.
 
-    With the trace this is the steady state plus the trace's additive terms,
-    not a reachable state priced end to end.
+    With the trace this is the steady state plus the trace's additive terms.
+    It is not a reachable state priced end to end.
     """
     ends = max(1, 2 * depth - 3)
     bridge = separator = 0
@@ -255,10 +256,13 @@ def churn_gloas(attesting):
 
 def free_seat_layout(balance, orbits):
     """
-    The free seat with a full previous orbit of 2,048 keys at `balance` ETH, as repriced in
-    pq-orbit-swarm task 324, comment 7656720504: the 6,143 × 160 ETH core and its 8,192 ETH
-    entrant, which the current orbit holds with 2,047 keys at `balance`. With one orbit those
-    are previous-orbit keys; with two orbits they are other keys. `⌈C / K⌉ = 2` in both.
+    The free seat with a full previous orbit of 2,048 keys at `balance` ETH.
+
+    It is as repriced in pq-orbit-swarm task 324, comment 7656720504.
+    It is the 6,143 × 160 ETH core and its 8,192 ETH entrant.
+    The current orbit holds them with 2,047 keys at `balance`.
+    With one orbit those are previous-orbit keys; with two orbits they are other keys.
+    `⌈C / K⌉ = 2` in both.
     """
     groups = [group(6143, 160), group(1, 8192, attester=2)]
     if orbits == 1:
@@ -510,10 +514,11 @@ def reach_joining(joining, depth, in_next_core=0):
     Pq-orbit-swarm task 329's tightened `joining`, in Gwei, for joiners that activate at E + 1.
 
     From PQ the quorum counts the core alone (`justificationVoters`, `get_fork_choice_indices`).
-    At depth 2 the finalized epoch is E, so core(E) and core(E + 1) are fixed before the split
-    and the call holds them: a joiner counts only if it is in core(E + 1) there.
-    From depth 3 a branch writes core(E + 1) after the split, and any unslashed joiner that is not
-    exiting is a candidate, so only the branch's entry budget bounds the joiners it can count.
+    At depth 2 the finalized epoch is E, so core(E) and core(E + 1) are fixed before the split.
+    The call holds them: a joiner counts only if it is in core(E + 1) there.
+    From depth 3 a branch writes core(E + 1) after the split.
+    Any unslashed joiner that is not exiting is a candidate.
+    So only the branch's entry budget bounds the joiners it can count.
     """
     if depth <= 2:
         return min(joining, in_next_core)
@@ -628,9 +633,10 @@ def topup_bound(depth):
     """
     The top-ups a scheduled key can apply between `fin` and the last end read, in Gwei.
 
-    Pending deposits apply only in epoch transitions, d − 2 of them between `fin` (epoch E + 2 − d)
-    and the end of E, each within `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` = 256 ETH,
-    with no carry in these rows.
+    Pending deposits apply only in epoch transitions.
+    There are d − 2 of them between `fin` (epoch E + 2 − d) and the end of E.
+    Each is within `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` = 256 ETH.
+    There is no carry in these rows.
     """
     return max(0, depth - 2) * 256 * GWEI
 

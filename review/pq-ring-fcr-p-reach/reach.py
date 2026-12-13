@@ -1,22 +1,21 @@
-"""
-Price pq-orbit-swarm task 332's due term, `pinDueCoeff d · min (caps, reach)`.
+"""Price pq-orbit-swarm task 332's due term, `pinDueCoeff d · min (caps, reach)`."""
 
-`python3 reach.py > reach.md` writes the committed output.
-It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
-Every amount is an exact integer in Gwei, printed in ETH.
-The rows are stress rows and a frozen-queue sensitivity, not reached states.
-
-The reach is `2 · carry + (2d − 3) · (churn cap + reward rise) + landed`.
-Every row here takes carry = 0 and landed = 0.
-The trace queues no deposit and no consolidation, so that is its reach.
-The consolidation queue of slot 15,856,211 was not retained, and a carry or a landing only adds
-to the reach, so the queue's min-form share is a lower bound.
-The min form never charges more than the cap form, whose share is the upper bound.
-At this state both bounds are 15.686%, so the share does not depend on carry or landed.
-
-The queue section needs `validators.json.gz`, the task 322 provenance asset
-(decompressed SHA-256 f969023a…ce4b), in this directory; without it the section is skipped.
-"""
+# `python3 reach.py > reach.md` writes the committed output.
+# It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
+# Every amount is an exact integer in Gwei, printed in ETH.
+# The rows are stress rows and a frozen-queue sensitivity, not reached states.
+#
+# The reach is `2 · carry + (2d − 3) · (churn cap + reward rise) + landed`.
+# Every row here takes carry = 0 and landed = 0.
+# The trace queues no deposit and no consolidation, so that is its reach.
+# The consolidation queue of slot 15,856,211 was not retained.
+# A carry or a landing only adds to the reach, so the queue's min-form share is a lower bound.
+# The min form never charges more than the cap form, whose share is the upper bound.
+# At this state both bounds are 15.686%, so the share does not depend on carry or landed.
+#
+# The queue section needs `validators.json.gz`, the task 322 provenance asset, in this directory.
+# Its decompressed SHA-256 is f969023a…ce4b.
+# Without it the section is skipped.
 
 import csv
 import gzip
