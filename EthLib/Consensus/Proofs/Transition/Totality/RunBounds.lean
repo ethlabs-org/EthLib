@@ -1130,7 +1130,9 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     (signers : fork < .pq → SignersWithinActive state)
     -- From PQ the epoch raises the supply by at most the issuance of the budget plus `extra`.
     --
-    -- `extra` covers the orbit rewards.
+    -- Together, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
+    --
+    -- That sum is the slack issuance plus the smaller orbit bound.
     --
     -- Before PQ the signers bound it by the issuance alone.
     (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤

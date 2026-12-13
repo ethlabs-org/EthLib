@@ -583,6 +583,8 @@ They are the state before it (after its slots) and the state after it.
 
 The charge at each state is the orbit's flag charge of that state (`orbitFlagBound`).
 
+Let `EJECTION_BALANCE` be positive.
+
 Let `c` bound each effective balance and `budget` bound the base-reward total.
 
 Then under `TotalActiveFloor` that charge is within `orbitFloorBound c budget`.
@@ -867,7 +869,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
       (signed.message.slot.toNat - forked.state.slot.toNat))
     -- Open assumption:
     --
-    -- from PQ each such epoch keeps the supply and the potential within a sum.
+    -- from PQ each such epoch raises the supply and the potential by at most a sum.
     --
     -- The sum is the issuance of the budget plus the epoch orbit term `step.epochOrbit`.
     (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked

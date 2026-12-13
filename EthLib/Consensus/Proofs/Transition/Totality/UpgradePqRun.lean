@@ -306,9 +306,11 @@ variable {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
 
 /-- On a run, the merge keeps the sum of the effective balances within the budget.
 
-With a consolidation entry, each effective balance is within the hysteresis multiple of its balance.
+With a consolidation entry, part of `MergeRatio` is a bound on each effective balance.
 
-That is `MergeRatio`, and the merge keeps that and raises no balance sum.
+The bound is the hysteresis multiple of its balance.
+
+The merge keeps that bound and raises no balance sum.
 
 Without one, the merge changes nothing. -/
 theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
@@ -352,7 +354,7 @@ Heze reads no attesting set.
 
 So the total active balance needs only two facts:
 
-the registry within its limit, and the effective balances below `2^64`.
+the registry within its limit, and the sum of the effective balances below `2^64`.
 
 With six slots or more the product cannot overflow. -/
 theorem mergedQuorum_exists {m : BeaconState preset .hegota}

@@ -1019,11 +1019,10 @@ private theorem getExitChurnLimit_le {fork : Fork} {state : BeaconState preset f
   unfold exitChurnCeiling
   split <;> omega
 
-/-- Take a Heze state with a consolidation entry.
+/-- A Heze state with a consolidation entry must meet two conditions:
 
-It has each effective balance within the hysteresis multiple of its balance.
-
-It has a balance for each validator.
+- each effective balance within the hysteresis multiple of its balance;
+- a balance for each validator.
 
 The merge at the upgrade to PQ moves balances to targets.
 
