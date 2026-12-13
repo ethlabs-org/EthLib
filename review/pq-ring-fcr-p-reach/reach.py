@@ -78,7 +78,7 @@ def due(depth, caps, churn, reward, carry=0, landed=0):
 
 
 def trace():
-    """The 8-key trace on the light-orbit seat: cap form and min form, on both churn caps."""
+    """The 8-key trace on the light-orbit seat: cap form, min form on both churn caps, no term."""
     groups, churn = PA.free_seat_layout(32, 1)
     reward = reward_rise(groups, churn)
     envelope = 5 * 8 * (1984 * GWEI + INC - 1)
@@ -89,14 +89,16 @@ def trace():
         "",
         f"Reward rise per end: {eth(reward)} ETH. carry = 0, landed = 0.",
         "",
-        "| d | Share | Cap form | Min form, mainnet (256 ETH) | Min form, minimal cap (128 ETH) |",
-        "|---:|---|---:|---:|---:|",
+        "| d | Share | Cap form | Min form, mainnet (256 ETH) | Min form, minimal cap (128 ETH) |"
+        " No due term (task 333) |",
+        "|---:|---|---:|---:|---:|---:|",
     ]
     for d in (4, 3, 2):
         for share in (P80, P90):
             base = steady(groups, churn, d, share) - envelope - separator
             cells = [eth(base - COEF_DUE[d] * caps)]
             cells += [eth(base - due(d, caps, CHURN[k], reward)) for k in ("mainnet", "minimal")]
+            cells.append(eth(base))
             out.append(f"| {d} | {int(share * 100)}% | " + " | ".join(cells) + " |")
     return out
 

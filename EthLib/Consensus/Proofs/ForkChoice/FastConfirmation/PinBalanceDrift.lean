@@ -76,7 +76,7 @@ def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
 
 The branch side no longer charges it: the end weights pay these keys' rises in the branches' drift.
 
-`pinDueUplift_le_pinDueCaps` compares it with the caps that the call side charges. -/
+`pinDueUplift_le_pinDueCaps` compares it with the caps. -/
 def pinDueUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     (PinTerms.capAt ⟨fork, pulled⟩ i - balanceAt split i)
@@ -102,7 +102,9 @@ def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
 
 The partial-due keys add nothing here: the end weights pay their rises in the branches' drift.
 
-The call side still charges them, in `pinCallAllowance`. -/
+The call side no longer charges them either: the ledger bridge charges them only their falls.
+
+`PinDueBridge.lean` proves that allocation within depth 4. -/
 def pinUpliftCharge (split pulled fin : BeaconState preset fork) : ℕ :=
   pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin
 

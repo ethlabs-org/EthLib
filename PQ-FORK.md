@@ -2326,7 +2326,7 @@ The run takes carry = 0 and landed = 0, since the consolidation queue of that sl
 The reach with the reward part is 5 · (256 + 793.351) = 5,246.753 ETH at d4, above one 2,048 ETH cap, so a window with one due key is charged its cap either way.
 
 **Sound but loose: the double charge.** R's `gain` already holds the deposit credit and the due stake at each end, and the end weights pay every key's rise in the producer.
-So the due summand charges a second time what the ends pay; removing it (13.438% or 8.975% of queue windows) is pq-orbit-swarm task 333.
+So the due summand charged a second time what the ends pay; pq-orbit-swarm task 333 removes it from both sides (8.975% of queue windows; see "From PQ within depth 4 the call's allowance no longer charges the partial-due keys").
 The tighter per-key room `cap − effective_fin + pinBridgeExposure` waits for task 331's OPEN non-partial fall bound.
 
 **Supporting results that the headline does not read today.** They justify `pinDueLanded`, which both sides read, and bound what a due key can gain outside the ends; task 333 is their intended consumer:
@@ -2335,7 +2335,7 @@ The tighter per-key room `cap − effective_fin + pinBridgeExposure` waits for t
 
 ### From PQ the branch side of `BridgeFits` no longer charges the partial-due keys
 
-**Status: pq-orbit-swarm task 333, step (i); prepared locally, pending the integrator's scope ruling on task 333 and the landing of task 332's EthLib PR 91; GPT 9762 review pending.**
+**Status: pq-orbit-swarm task 333, step (i), accepted by the integrator's scope ruling on task 333; on pq-ring with task 332 (EthLib PR 91); GPT 9762 review pending.**
 
 `pinBranchDriftWithin_of_run` (task 324's producer) pays every key's rise, the partial-due keys included, through the kept rises and falls at each branch end.
 From the uplift charge it reads only the cohort summand.
@@ -2355,7 +2355,52 @@ The old implies the new, since `D_b ≥ 0`.
 The producer's step `pinCohortCoeff d · pinUplift ≤ pinUpliftCharge` is now `le_rfl`.
 
 **Rows: unchanged.** The allowance and the vote margin do not read the branch side, so every named row, the 8-key trace and the measured queue (15.686% at zero reward with the separator) keep their figures.
-Dropping the call side's `D_c` too, which is what moves the queue, makes `BridgeFits` stronger and needs a proof that the ledger bridge's repricing of due keys is paid elsewhere; that is task 333's step (ii).
+Dropping the call side's `D_c` too, which is what moves the queue, makes `BridgeFits` stronger and needs a proof that the ledger bridge's repricing of due keys is paid elsewhere; that is task 333's step (ii), in the next entry.
+
+### From PQ within depth 4 the call's allowance no longer charges the partial-due keys
+
+**Status: pq-orbit-swarm task 333, step (ii), on the route the integrator accepted on task 333; GPT 9762 review pending.
+It is an allocation inside `BridgeFits`, not a derivation of it: `BridgeFits` stays an assumption, and it gets stronger.**
+
+The ledger bridge `pinLedgerBridge` charges a partial-due key only its falls, so the call-side due term pays nothing on the left side of `BridgeFits`.
+`pinCallAllowance` drops it.
+
+```text
+pinCallAllowance (call side of BridgeFits, d ≤ 4)
+old: … + pinCohortCoeff d · pinCohort + pinDueCoeff d · min (pinDueCaps) (pinDueCallReach config state fin) + pinSeparatorTerm
+new: … + pinCohortCoeff d · pinCohort + pinSeparatorTerm
+pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged
+```
+
+**Where a due key enters the bridge.** `pinLedgerBridge` prices each set at `pinPrice split pulled fin`.
+A key enters as an admission or a displacement at its price less its input balance, and as a removal at its departure credit less its price.
+`pinDue_bridge_allocation` (`FastConfirmation/PinDueBridge.lean`) proves, under the hypotheses of `BridgeFits` and with the run facts that the headline already takes, that for each key `v` with `pinDueMember pulled fin v`:
+- its price is `balanceAt split v` (`pinPrice_of_due`, from `pinDueMember_disjoint`), so each admission or displacement of `v` is at most its fall below the split balance, and a rise enters with a nonpositive sign (`pinBridge_entry_le_fall`);
+- it is in neither `departedA ∪ slashedA` nor `departedB ∪ slashedB`, and no update of either branch credits it as leaving the candidates.
+
+Each fact is proved from the transition; none is a new premise.
+- **No departure** (`not_pinDeparted_of_due`). At `fin` the key's exit is after `fin`'s epoch, and at the call it is outside the cohort.
+  An exit assigned at `fin` stays on both branches (`Run.registryLifecycle_of_pq`), so it is after the epoch after the call's, and after the branch's last epoch.
+  An exit assigned later is after `activityFixedEpoch fin` = epoch(fin) + `MAX_SEED_LOOKAHEAD`, which is at least epoch(fin) + 3 (`SeedLookaheadAtLeastThree`), while the last state's epoch is at most epoch(fin) + 3 at d ≤ 4.
+  A departed key is active in a held core before its exit (`active_of_coreSetAt`), so `activeKept_of_chainSteps_of_pq` from `fin` makes it active at its exit epoch on the branch, a contradiction.
+  The argument also needs at least two slots per epoch (`epoch_twice_lt`), which follows from the headline's `1 < SLOTS_PER_EPOCH`.
+- **No slashed removal** (`pinSlashedOut_eq_empty`). `PinCreditsClassified` puts a slashed removal in `heldCoreSets split ∪ heldCoreSets last` and slashed at `last`; `BridgeFits`' hypotheses `∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq, slashedFlagAt pulled … = false`, and the same at `counted`, rule that out.
+- **No credit.** `PinCreditsClassified` puts every key that leaves the candidates in a removed set, so a due key takes no departure credit.
+
+The allocation reads no landing, and does not assume that the two branches land the same entries: one branch can slash a source that the other lands.
+
+**The falls are task 322's.** A due key's falls are the price gaps that the `fin` envelope `pinBridgeBound` pays at c = 5 through the covering lemma of pq-orbit-swarm task 322, which already sits in `pinCallAllowance`. Its rises are the ends' kept rises, which the producer pays (step (i)). So nothing is charged twice, and nothing is left uncharged.
+
+**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
+
+**Kernel checks** (`PinDueBridge.lean`, by `decide`): `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + 4; at depth 6 it is not).
+
+**Rows** (`review/pq-ring-fcr-p-reach/reach.py`):
+- the measured queue at mainnet slot 15,856,211, zero whistleblower reward, with the separator: **15.686% → 8.975%** of 6,050 five-epoch windows fail (949 → 543);
+- the 8-key partial-due trace, light-orbit seat, mainnet: d4 −232,891.038 → −174,197.049 ETH at 80% and +61,972.962 → +120,666.951 ETH at 90%; d3 −126,851.743 → −99,461.215 and +168,012.257 → +195,402.785; d2 −32,551.247 → −24,725.382 and +262,312.753 → +270,138.618;
+- the steady named rows hold no due partial, so the term was 0 there: the light-orbit free seat stays +3,506.951 ETH at d4 / 80%, the 34.8M ETH row −153,184.847 ETH, and the zero-whistleblower rows +8,215.254, +6,551.254 and −98,280.746 ETH.
+
+`pinDueCallReach`, `pinDueCaps` and their kernel checks of task 332 stay; the allowance no longer reads them.
 
 ### `BridgeFits` against the ruled allowance on the steady mainnet rows
 
@@ -2535,7 +2580,7 @@ drift_le_of_ends                               (PinBranchDrift.lean; new)
 - **The window ends at `epoch(pulled) + 1`.** Within depth 4 that is at most `epoch(fin) + 3`, so `SeedLookaheadAtLeastThree` keeps it inside each boundary state's fixed epoch.
 - **Depth 5 is not proved here.** The rise window alone needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, so depth 5 would fit the presets' lookahead of 4, but this producer reads `PinBranchDriftWithin`'s depth bound of 4 and proves nothing past it.
 - **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `five_le_pinCohortCoeff` puts `5 · Σ uplift` within `pinCohortCoeff · pinUplift`, part of `pinUpliftCharge`.
-- **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term and needs no `pinDueRise_le_pinDueUplift` (accepted by the integrator). `pinDueCoeff · pinDueUplift` is slack on the right side of `PinBranchDriftWithin` and a conservative obligation on the left side of `BridgeFits`, so it stays in the allowance; dropping it, or the call-side `pinDueCaps`, is pq-orbit-swarm task 333's.
+- **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term and needs no `pinDueRise_le_pinDueUplift` (accepted by the integrator). pq-orbit-swarm task 333 drops the due summand from the branch side and from `pinCallAllowance` (d ≤ 4).
 - No figure moves in this final producer step: it changes no allowance or `BridgeFits` statement. Earlier steps of the same branch do move figures, such as the `creditMax` change's threshold-row delta [above](#a-pin-risers-rise-at-a-branch-end-stays-within-the-ends-kept-rise).
 
 ### A held head advances through an epoch that no block ran, given a candidate floor

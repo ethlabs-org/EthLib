@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The call's allowance no longer charges partial-due keys within depth 4
+
+- In Lean, `pinCallAllowance` (`FastConfirmation/QuorumReserve.lean`) drops the term `pinDueCoeff d · min (pinDueCaps, pinDueCallReach)` (pq-orbit-swarm task 333); `pinDeepAllowance` is unchanged.
+  The pin reserve within depth 4 gets smaller, and `BridgeFits` gets stronger: the new premise implies the old one.
+  The new `pinDue_bridge_allocation` (`FastConfirmation/PinDueBridge.lean`) proves that the ledger bridge charges a due key only its falls, with `pinPrice_of_due`, `not_pinDeparted_of_due`, `pinSlashedOut_eq_empty` and `pinDue_not_removed`.
+  PQ-FORK records the change ("From PQ within depth 4 the call's allowance no longer charges the partial-due keys").
+
 ### The branch side of the pin's bridge fit no longer charges partial-due keys
 
 - In Lean, `pinUpliftCharge` (`FastConfirmation/PinBalanceDrift.lean`) is the cohort's uplift charge alone and takes `split pulled fin` again (pq-orbit-swarm task 333); `BridgeFits` and `PinBranchDriftWithin` read it.
