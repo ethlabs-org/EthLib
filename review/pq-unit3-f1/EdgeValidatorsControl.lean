@@ -11,6 +11,8 @@ The state is at epoch 10, on the minimal preset, and it is not a run from genesi
 
 It is group 1's state, copied from `review/pq-unit3-requests/FrozenRaiseControl.lean`.
 
+That file was retired after `99e3a6afe`.
+
 Validator 0 is a source that may withdraw at epoch 9, with a balance of 1 ETH.
 
 Validator 1 is an active target without a seat whose effective balance is 32 ETH.
