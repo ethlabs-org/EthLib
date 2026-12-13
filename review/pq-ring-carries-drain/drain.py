@@ -1,4 +1,5 @@
-"""Price pq-orbit-swarm task 339's drain horizon from task 322's measured mainnet state.
+"""
+Price pq-orbit-swarm task 339's drain horizon from task 322's measured mainnet state.
 
 `python3 drain.py validators.json.gz fin-pending_consolidations.json > drain.md` writes the output.
 
@@ -9,7 +10,11 @@ It reads the pending consolidations of the finalized state at slot 15,857,088 to
 sources from exits.
 Integer Gwei throughout. A measured, provider-served state, not a PQ run.
 """
-import gzip, json, re, sys
+
+import gzip
+import json
+import re
+import sys
 from collections import Counter
 
 FAR = 2**64 - 1
@@ -23,64 +28,83 @@ Q_EXIT = 2**15  # CHURN_LIMIT_QUOTIENT_GLOAS
 Q_CONS = 2**16  # CONSOLIDATION_CHURN_LIMIT_QUOTIENT
 Q_ELECTRA = 2**16  # CHURN_LIMIT_QUOTIENT
 CAP_ELECTRA = 256 * GWEI  # MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT
+RECORD = re.compile(r'\{"index":"(\d+)",.*?"withdrawable_epoch":"\d+"\}\}', re.S)
 
 
 def rnd(x):
+    """Round down to an increment."""
     return x - x % INC
 
 
 def exit_churn(total):
+    """Return the Gloas exit churn, `get_exit_churn_limit` (EIP-8061), with no cap."""
     return rnd(max(MIN_CHURN, total // Q_EXIT))
 
 
 def cons_churn(total):
+    """Return the Gloas consolidation churn, `get_consolidation_churn_limit`, with no cap."""
     return rnd(total // Q_CONS)
 
 
 def electra_churns(total):
+    """Return the Electra activation-exit churn, capped at 256 ETH, and the consolidation rest."""
     balance = rnd(max(MIN_CHURN, total // Q_ELECTRA))
     ae = min(CAP_ELECTRA, balance)
     return ae, balance - ae
 
 
 def eth(g):
+    """Print Gwei as ETH."""
     return f"{g / GWEI:,.3f}"
 
 
-archive, consolidations = sys.argv[1], sys.argv[2]
-sources = {int(c["source_index"]) for c in json.load(open(consolidations))["data"]}
-record = re.compile(r'\{"index":"(\d+)",.*?"withdrawable_epoch":"\d+"\}\}', re.S)
-total, exits, cons_exits = 0, Counter(), Counter()
-tail = ""
-with gzip.open(archive, "rt") as f:
-    while chunk := f.read(1 << 24):
-        buf, end = tail + chunk, 0
-        for m in record.finditer(buf):
-            end = m.end()
-            r = json.loads(m.group(0))
-            v = r["validator"]
-            act, ex = int(v["activation_epoch"]), int(v["exit_epoch"])
-            eff = int(v["effective_balance"])
-            if act <= EPOCH < ex:
-                total += eff
-            if ex != FAR and ex > EPOCH:
-                (cons_exits if int(r["index"]) in sources else exits)[ex] += eff
-        tail = buf[end:]
+def read(archive, sources):
+    """Return the active total and the queued exits and consolidations by exit epoch."""
+    total, exits, cons_exits, tail = 0, Counter(), Counter(), ""
+    with gzip.open(archive, "rt") as f:
+        while chunk := f.read(1 << 24):
+            buf, end = tail + chunk, 0
+            for m in RECORD.finditer(buf):
+                end = m.end()
+                r = json.loads(m.group(0))
+                v = r["validator"]
+                act, ex = int(v["activation_epoch"]), int(v["exit_epoch"])
+                eff = int(v["effective_balance"])
+                if act <= EPOCH < ex:
+                    total += eff
+                if ex != FAR and ex > EPOCH:
+                    (cons_exits if int(r["index"]) in sources else exits)[ex] += eff
+            tail = buf[end:]
+    return total, exits, cons_exits
 
-opens = EPOCH + 1 + LOOKAHEAD
-print(f"epoch {EPOCH:,}; a booking at this epoch opens at {opens:,}")
-print(f"total active balance {eth(total)} ETH; pinCoreTotal {eth(PIN_CORE_TOTAL)} ETH")
-for name, book, churn, pin in (
-    ("exit", exits, exit_churn, exit_churn(PIN_CORE_TOTAL)),
-    ("consolidation", cons_exits, cons_churn, cons_churn(PIN_CORE_TOTAL)),
-):
-    last = max(book) if book else EPOCH
-    queued = sum(book.values())
-    print(f"\n{name} queue: last assigned epoch {last:,}, {len(book)} epochs, {eth(queued)} ETH queued")
-    print(f"  drain horizon past this epoch: {max(0, last - EPOCH):,} epochs;"
-          f" splits from epoch {max(EPOCH, last - LOOKAHEAD):,} on book past it")
-    print(f"  churn at the measured total (Gloas rule): {eth(churn(total))} ETH;"
-          f" at pinCoreTotal: {eth(pin)} ETH")
-ae, c = electra_churns(total)
-print(f"\nElectra churns at the measured total: activation-exit {eth(ae)} ETH, consolidation {eth(c)} ETH")
-print(f"total at which the Gloas exit churn exceeds 2,048 ETH: above {eth((2048 * GWEI + INC) * Q_EXIT)} ETH")
+
+def main():
+    """Print the horizon of each queue and its churns."""
+    archive, consolidations = sys.argv[1], sys.argv[2]
+    with open(consolidations) as f:
+        sources = {int(c["source_index"]) for c in json.load(f)["data"]}
+    total, exits, cons_exits = read(archive, sources)
+    print(f"epoch {EPOCH:,}; a booking at this epoch opens at {EPOCH + 1 + LOOKAHEAD:,}")
+    print(f"total active balance {eth(total)} ETH; pinCoreTotal {eth(PIN_CORE_TOTAL)} ETH")
+    queues = (
+        ("exit", exits, exit_churn),
+        ("consolidation", cons_exits, cons_churn),
+    )
+    for name, book, churn in queues:
+        last = max(book) if book else EPOCH
+        queued = sum(book.values())
+        print(f"\n{name} queue: last assigned epoch {last:,}, {len(book)} epochs,")
+        print(f"  {eth(queued)} ETH queued")
+        print(f"  drain horizon past this epoch: {max(0, last - EPOCH):,} epochs;")
+        print(f"  splits from epoch {max(EPOCH, last - LOOKAHEAD):,} on book past it")
+        print(f"  churn at the measured total (Gloas rule): {eth(churn(total))} ETH;")
+        print(f"  at pinCoreTotal: {eth(churn(PIN_CORE_TOTAL))} ETH")
+    ae, c = electra_churns(total)
+    print(f"\nElectra churns at the measured total: activation-exit {eth(ae)} ETH,")
+    print(f"  consolidation {eth(c)} ETH")
+    above = (2048 * GWEI + INC) * Q_EXIT
+    print(f"total at which the Gloas exit churn exceeds 2,048 ETH: from {eth(above)} ETH")
+
+
+if __name__ == "__main__":
+    main()

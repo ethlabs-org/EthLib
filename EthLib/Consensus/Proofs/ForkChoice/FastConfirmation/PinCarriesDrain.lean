@@ -81,6 +81,36 @@ theorem Run.pinCarries_drain {g x y : ForkedBeaconState preset}
   · rw [← consolidationCap]
     exact consolidationTrace.left_le_of_moved _ (by simpa using consolidationRates) moved
 
+/-- **Past the horizon the carries at a split need no premise.**
+
+Take a PQ state `x` that a run from genesis reaches, such as the first PQ state, and a later split.
+
+A booking at the split lands at `epoch(split) + 1 + MAX_SEED_LOOKAHEAD`.
+
+When that is past `x`'s queue epoch, `PinInheritedCarries`' bound holds for that queue. -/
+theorem Run.pinCarries_past_horizon {g x : ForkedBeaconState preset}
+    {split : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (order : ExitChurnOrder config)
+    (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+    (pqx : .pq ≤ x.fork) (pq : .pq ≤ fork) (toX : Run config checks g x)
+    (tail : Run config checks x ⟨fork, split⟩) :
+    let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pqx
+    let electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+    let opens := (getCurrentEpoch split).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat
+    ((x.state.earliestExitEpoch ex).toNat < opens →
+      opens ≤ (split.earliestExitEpoch electra).toNat →
+        (split.exitBalanceToConsume electra).toNat ≤ pinExitChurn config preset) ∧
+    ((x.state.earliestConsolidationEpoch ex).toNat < opens →
+      opens ≤ (split.earliestConsolidationEpoch electra).toNat →
+        (split.consolidationBalanceToConsume electra).toNat ≤
+          pinConsolidationChurn config preset) := by
+  intro ex electra opens
+  obtain ⟨exitMoved, -, consolidationMoved, -⟩ :=
+    Run.pinCarries_drain genesis caps order fits pqx toX tail
+  exact ⟨fun past opened => exitMoved (Nat.lt_of_lt_of_le past opened),
+    fun past opened => consolidationMoved (Nat.lt_of_lt_of_le past opened)⟩
+
 /-- **An assumption on runs: the departure queues' carries at the first PQ state.**
 
 Take the first PQ state `p` that a run from genesis reaches, by a step from a state before PQ.
@@ -147,6 +177,30 @@ theorem PinUpgradeCarries.of_inherited {g : ForkedBeaconState preset}
   rintro x ⟨pFork, p⟩ ⟨toX⟩ - step pq
   obtain rfl : pFork = .pq := PinBranchDrift.eq_pq_of_le pq
   exact carries pq p ⟨toX.snoc step⟩
+
+/-! ### No constant caps the carry that the first PQ state inherits
+
+From Gloas the exit churn reads the total with no `MAX_PER_EPOCH_*` cap (`getExitChurnLimit`).
+
+So does the consolidation churn (`getConsolidationChurnLimit`), as EIP-8061 specifies.
+
+The Gloas and Heze upgrades carry both queues, so a Heze booking can set the carry at `p`.
+
+Each check below reads one formula on mainnet, one increment past `pinCoreTotal`'s churn. -/
+
+/-- The exit churn of a Gloas total of 67,141,632 ETH is 2,049 ETH, above 2,048 ETH. -/
+theorem pinGloasExitChurn_past :
+    (roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      ((67141632 * 10 ^ 9 : UInt64) / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat =
+      2049 * 10 ^ 9 ∧ pinExitChurn Config.mainnet Preset.mainnet < 2049 * 10 ^ 9 := by
+  decide
+
+/-- The consolidation churn of a Gloas total of 67,174,400 ETH is 1,025 ETH, above 1,024 ETH. -/
+theorem pinGloasConsolidationChurn_past :
+    (roundToIncrement Preset.mainnet
+      ((67174400 * 10 ^ 9 : UInt64) / Config.mainnet.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat =
+      1025 * 10 ^ 9 ∧ pinConsolidationChurn Config.mainnet Preset.mainnet < 1025 * 10 ^ 9 := by
+  decide
 
 /-! ### Illustrations of the drain
 
