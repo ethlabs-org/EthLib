@@ -4635,10 +4635,13 @@ There `process_justification_and_finalization` counts only the target votes of t
 The model's `computeWeakSubjectivityPeriod` (`review/pq-ring/PqRing/Model.lean`) divides by its `getTotalActiveBalance`, the stake of the current attesting set, core and orbit, as consensus-specs 48c8fb1c7 does (`weak-subjectivity.md:36`, `t = get_total_active_balance(state)`).
 At 48c8fb1c7 justification is not modified, so it counts the target votes of the whole attesting set, which `get_active_validator_indices` returns (`beacon-chain.md:1111–1117`); the model's `getUnslashedParticipatingIndices` reads the same set.
 Both weigh exit churn 1, activation churn 1/3, consolidation churn 1 and core entry churn 1.
-So for the same churn, the model's churn epochs are the pin's times (core + orbit) / core, by stake, and only `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` stays the same.
-Do not quote the model's period as pq-orbit's: at the pin it would overstate the churn epochs by that ratio.
+So for the same churn, the model's churn term, before the floor, is the pin's times (core + orbit) / core, by stake; `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` does not scale.
+On mainnet, with `CORE_SIZE` = 6,144 and `ORBIT_SIZE` = 2,048 seats full and every member at one effective balance, the ratio is 4/3.
+The ratio moves with balances, and exceeds 4/3 when orbit members hold more than core members.
+Do not quote the model's period as pq-orbit's: at the pin it would overstate the churn epochs by that ratio, up to rounding.
 The library already follows the pin: from PQ `computeWeakSubjectivityPeriodGloas` (`WeakSubjectivity.lean`) divides by `getTotalCoreBalance`, which the proofs name `wsBalance`.
-From PQ the library's justification also counts only core votes against `getTotalCoreBalance` (`Transition/EpochJustification.lean`); both comments cite ring `bc90a2e25`.
+From PQ the library's justification also counts only core votes against `getTotalCoreBalance` (`Transition/EpochJustification.lean`).
+The period's comment cites `weak-subjectivity.md`:33–44 at 196f71028, whose formula it matches; the justification comment and the `wsBalance` doc still cite ring revisions (`bc90a2e25`, `613c2731b`).
 So the gap is in the model alone, and no theorem reads the model's period.
 `review/pq-ring/statements.md` (the WS term row) had labelled the model's period "the WS period on core stake"; it now says that the model totals the attesting set's stake.
 The theorems that read the period's total are all in the library or read the library's period:
@@ -4646,7 +4649,7 @@ The theorems that read the period's total are all in the library or read the lib
 - `computeWeakSubjectivityPeriodGloas_eq_ok_iff`, `balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok`, `wsBalance_le_active`, `computeWeakSubjectivityPeriodGloas_le` and `computeWeakSubjectivityPeriodGloas_le_mainnet` (`Proofs/WeakSubjectivity.lean`);
 - `safetyMargin_of_entryCarry` (`FastConfirmation/EntryCarry.lean`), which takes `getTotalCoreBalance`;
 - `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` (`Transition/WeakSubjectivitySafety.lean`), through `wsBalance_le_active`;
-- `mainnet_period` and `mainnet_period_full_orbit` (`review/pq-ring/PqRing/EntryCredit.lean`), which read the library's period with `getTotalCoreBalance`.
+- the private `mainnet_period_eq`, and `mainnet_period` and `mainnet_period_full_orbit` (`review/pq-ring/PqRing/EntryCredit.lean`), which read the library's period with `getTotalCoreBalance`.
 
 The `source_safety_of_weakSubjectivityPeriod` family and `accountable_safety_of_weakSubjectivityPeriod_of_lt_electra` take `getTotalActiveBalance`, but they read the period only before Gloas, where `wsBalance` is that total.
 Whether to port the model's total to the core balance is a separate decision.

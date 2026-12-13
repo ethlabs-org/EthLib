@@ -208,7 +208,9 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
 /-- From Gloas: the weak subjectivity period of a state, with the weighted churn. -/
 def computeWeakSubjectivityPeriodGloas (config : Config) (state : BeaconState preset fork) :
     Except WeakSubjectivityError Epoch := do
-  -- At ring PQ `bc90a2e25` the weak subjectivity period weighs the core.
+  -- From PQ the period divides by the core's stake.
+  --
+  -- So does `weak-subjectivity.md`:33–44 at pq-orbit 196f71028, with the same formula.
   let total ← (if pq : .pq ≤ fork then getTotalCoreBalance state pq
     else getTotalActiveBalance state).mapError .accessor
   let churn ← gloasWeightedChurn config state
