@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin charges its partial-due keys by reach
+
+- In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, both at the call's reach, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueLanded` and `pinDepositCarry` (pq-orbit-swarm task 332).
+  `pinUpliftCharge` now takes `config` first; a caller passes it.
+  `pinDueCharge_le_call` (new) shows that the due part of `BridgeFits` is never net-negative.
+  `ReserveParts` gains the field `rewardRise`; a caller that builds a `ReserveParts` adds it.
+  The supporting `Run.consolidationsDue_subset_of_pq`, `Run.consolidationLanded_of_pq` and `effectiveRise_le_pq_credits` are new; the headline does not read them.
+  PQ-FORK records the change ("From PQ the pin charges the partial-due keys at the smaller of their caps and their reach").
+
 ### Each unmatched departure of a run exits at the PQ fork epoch
 
 - New in Lean: `Run.departureCallTraces_seatsLowered` (`Transition/DepartureQueue/Seats.lean`) strengthens the unmatched case of `Run.departureCallTraces_seats`: a departure without a call has the PQ fork epoch as its exit, which the upgrade to PQ writes, at most the current epoch of the run's output (pq-orbit-swarm task 338).
