@@ -31,8 +31,9 @@ namespace Store
 
 /-- The members of some committees that count in the active stake of a source of balances.
 
-Before PQ a member counts when it is active in the epoch of the source, and from PQ when it attests
-there, as the store reads it. -/
+Before PQ a member counts when it is active in the epoch of the source.
+
+From PQ it counts when it attests there, as the store reads it. -/
 def activeMembers (balanceSource : BeaconState preset fork)
     (participants : Std.TreeSet ValidatorIndex) : Finset ValidatorIndex :=
   participants.toList.toFinset.filter fun v =>
@@ -65,8 +66,11 @@ private theorem weight_ok_of_sumGwei {α : Type} {items : List α}
 
 /-- The members of some committees that the store counts in a source of balances.
 
-Before PQ they are the active members. From PQ they are the members that the source holds and that
-are voters of fork choice there, and none when the read of the voters fails. -/
+Before PQ they are the active members.
+
+From PQ they are the members that the source holds and that are voters of fork choice there.
+
+From PQ they are none when the read of the voters fails. -/
 def countedMembers (balanceSource : BeaconState preset fork)
     (participants : Std.TreeSet ValidatorIndex) : Finset ValidatorIndex :=
   if pq : .pq ≤ fork then
@@ -76,8 +80,9 @@ def countedMembers (balanceSource : BeaconState preset fork)
     | .error _ => ∅
   else activeMembers balanceSource participants
 
-/-- A member is counted exactly when the source holds it, it is active there before PQ, and from
-PQ it is a voter of fork choice there. -/
+/-- A member is counted exactly when the source holds it and two more conditions hold.
+
+Before PQ it is active there, and from PQ it is a voter of fork choice there. -/
 theorem mem_countedMembers
     {balanceSource : BeaconState preset fork} {participants : Std.TreeSet ValidatorIndex}
     {v : ValidatorIndex} :
@@ -108,8 +113,9 @@ theorem mem_countedMembers
     exact ⟨fun ⟨inside, active⟩ => ⟨inside, active, fun impossible => impossible.elim⟩,
       fun ⟨inside, active, _⟩ => ⟨inside, active⟩⟩
 
-/-- A counted member is an active member, when from PQ the voters of fork choice attest in the
-epoch of the source. -/
+/-- Take the case that from PQ the voters of fork choice attest in the epoch of the source.
+
+Then a counted member is an active member. -/
 theorem countedMembers_subset_activeMembers
     {balanceSource : BeaconState preset fork} {participants : Std.TreeSet ValidatorIndex} :
     countedMembers balanceSource participants ⊆
@@ -122,8 +128,9 @@ theorem countedMembers_subset_activeMembers
     exact attesting_of_mem_getForkChoiceIndices read listed validator
   · exact active (Nat.lt_of_not_le pq)
 
-/-- A supporter of a node is held by the state, and counts in its active stake, when from PQ the
-voters of fork choice attest in its epoch. -/
+/-- Take the case that from PQ the voters of fork choice attest in the state's epoch.
+
+Then a supporter of a node is held by the state, and counts in its active stake. -/
 private theorem activeAtFork_of_mem_supportersOf {store : Store preset fork}
     {state : BeaconState preset fork} {node : ForkChoiceNode} {v : ValidatorIndex}
     (within : state.RegistryWithinLimit)
@@ -134,8 +141,11 @@ private theorem activeAtFork_of_mem_supportersOf {store : Store preset fork}
 
 variable (store : Store preset fork)
 
-/-- The known equivocators among the members of some committees that the store counts in a source
-of balances: active before PQ, and from PQ voters of fork choice there. -/
+/-- The known equivocators among the members of some committees.
+
+They are those that the store counts in a source of balances:
+
+active before PQ, and from PQ voters of fork choice there. -/
 def equivocatorsOf (balanceSource : BeaconState preset fork)
     (participants : Std.TreeSet ValidatorIndex) : Finset ValidatorIndex :=
   (countedMembers balanceSource participants).filter (· ∈ store.equivocatingIndices)
@@ -220,8 +230,9 @@ theorem exists_stake_equivocatorsOf_of_getEquivocationScore {head : Root}
   obtain ⟨participants, participantsOk, scoreOk⟩ := computed
   exact ⟨participants, participantsOk, stake_equivocatorsOf scoreOk⟩
 
-/-- The known equivocators of some committees are among their active members, when from PQ the
-voters of fork choice attest in the epoch of the source. -/
+/-- Take the case that from PQ the voters of fork choice attest in the epoch of the source.
+
+Then the known equivocators of some committees are among their active members. -/
 theorem equivocatorsOf_subset_activeMembers {balanceSource : BeaconState preset fork}
     {participants : Std.TreeSet ValidatorIndex} :
     store.equivocatorsOf balanceSource participants ⊆
@@ -630,8 +641,9 @@ theorem mem_parentVotersOf {balanceSource : BeaconState preset fork}
       v ∈ participants ∧
       -- The source holds it, not slashed, and the store counts it there.
       --
-      -- Before PQ it is active in the epoch of that source, and from PQ it is a voter of fork
-      -- choice there.
+      -- Before PQ it is active in the epoch of that source.
+      --
+      -- From PQ it is a voter of fork choice there.
       (∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
         validator.slashed = false ∧
         (fork < .pq →

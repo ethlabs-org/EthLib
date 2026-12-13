@@ -61,12 +61,15 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
         decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
         decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)}
 
-/-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance,
-from Gloas, for a source at `fork`.
+/-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance.
 
-It holds the churn of the window and one overshoot per queue. An overshoot is one departure, of at
-most the largest effective balance at the fork, `capMaxAt`: `MAX_EFFECTIVE_BALANCE_ELECTRA`
-before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
+It holds from Gloas, for a source at `fork`.
+
+It holds the churn of the window and one overshoot per queue.
+
+An overshoot is one departure, of at most the largest effective balance at the fork, `capMaxAt`:
+
+`MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
 
 From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms.
 
@@ -83,8 +86,9 @@ def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total :
     (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
   2 * (capMaxAt p fork).toNat
 
-/-- On mainnet before PQ, with 16384 seats of 2048 ETH, the base value over three epochs is
-8704 ETH.
+/-- Take mainnet before PQ, with 16384 seats of 2048 ETH.
+
+There the base value over three epochs is 8704 ETH.
 
 That is three epochs of 1024 ETH of exit churn and 512 ETH of consolidation churn, then 4096 ETH.
 It is a known answer for the formula, not a proved cap on the reserve. -/
@@ -153,8 +157,9 @@ private theorem exitStake_le_exitReserveNear {source later : BeaconState preset 
 
 /-- A head state with the source's active indices omits at most the near reserve per epoch.
 
-Each full epoch of the window must lie between the source's epoch and three epochs after it, and
-the head state must have the source's active indices there.
+Each full epoch of the window must lie between the source's epoch and three epochs after it.
+
+The head state must have the source's active indices there.
 
 The committees of a full epoch hold every active index of the head state.
 
@@ -408,8 +413,9 @@ private theorem attesting_of_slotCommittee {config : Config} {store : Store pres
   · exact old v previous
   · exact mem_getActiveValidatorIndices_of_getBeaconCommittee (mapError_ok_iff.mp computed) seated
 
-/-- A window member is an active index of the held head state at the epoch of one of the window's
-slots.
+/-- A window member is an active index of the held head state at an epoch.
+
+That epoch is the epoch of one of the window's slots.
 
 From PQ that is the attesting set, which `active_at_slot_of_committeeWindow` does not read. -/
 private theorem attesting_at_slot_of_committeeWindow {config : Config}

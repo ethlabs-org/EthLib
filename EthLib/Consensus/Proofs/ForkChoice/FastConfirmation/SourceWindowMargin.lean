@@ -373,8 +373,9 @@ private theorem runKept_of_slotShufflingSource {store : Store preset fork}
 
 /-- From PQ two stores that hold one parent state read one slot's committees alike.
 
-Each reads them in its slot's shuffling source, which runs from the parent's state. The slot is at
-most one epoch after the parent, so its shuffle is fixed in that state. -/
+Each reads them in its slot's shuffling source, which runs from the parent's state.
+
+The slot is at most one epoch after the parent, so its shuffle is fixed in that state. -/
 private theorem getSlotCommittee_agree_of_pq (pq : .pq ≤ fork) (window : RingWindow preset)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -434,9 +435,15 @@ private theorem getSlotCommittee_agree_of_pq (pq : .pq ≤ fork) (window : RingW
 
 /-- The discount of a block is at most the stake of its honest parent voters.
 
-This is `Store.le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount` over the counted members
-of the window between the parent and the block, the members its weight counts, in place of the
-active members with `ForkChoiceVotersAttest` and `ForkChoiceVotersCover` on the whole source. -/
+This is `Store.le_honest_parentVotersOf_of_computeEmptySlotSupportDiscount` with other members.
+
+It reads the counted members of the window between the parent and the block.
+
+Those are the members its weight counts.
+
+That theorem reads the active members instead.
+
+It needs `ForkChoiceVotersAttest` and `ForkChoiceVotersCover` on the whole source. -/
 private theorem le_honest_parentVotersOf_of_counted {J : Set ValidatorIndex}
     [DecidablePred (· ∈ J)] {store : Store preset fork} {head root : Root}
     {balanceSource : BeaconState preset fork}
@@ -523,8 +530,9 @@ private theorem getCommitteesBetweenSlots_congr_slots {caller receiver : Store p
 
 /-- A range weighs its counted members, raised to one increment.
 
-Before PQ the range must hold no whole epoch, and the counted members are the active members. From
-PQ the store weighs the members that are voters of fork choice in the source. -/
+Before PQ the range must hold no whole epoch, and the counted members are the active members.
+
+From PQ the store weighs the members that are voters of fork choice in the source. -/
 private theorem weight_le_countedMembers {store : Store preset fork} {head : Root}
     {source : BeaconState preset fork} {first last : Slot} {weight : Gwei}
     {participants : Std.TreeSet ValidatorIndex}
@@ -1142,8 +1150,9 @@ private theorem window_weight_le {store : Store preset fork} {head : Root}
         (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr startLow) low)
         (UInt64.le_trans high finishLe))
   by_cases pq : .pq ≤ fork
-  -- From PQ the window weighs its counted members: those of the prefix, and the rest, which the
-  -- PQ clause of the exit bound charges.
+  -- From PQ the window weighs its counted members:
+  --
+  -- those of the prefix, and the rest, which the PQ clause of the exit bound charges.
   · have weightBound := weight_le_countedMembers windowOk weightOk
       fun before => absurd pq (Nat.not_le_of_lt before)
     have firstFinish : first ≤ finish := UInt64.le_iff_toNat_le.mpr (by omega)
@@ -1282,12 +1291,17 @@ This is the stake a later store can drop of the voters of a source whose sets ar
     stake (fun v => balanceAt source v.toNat)
       {v ∈ T.core.data.toList.toFinset | v ∉ S.core.data.toList}
 
-/-- A bound on `voterLoss` that reads only the source: from PQ, `orbitTurnover` of the sets of its
-epoch and the next, and 0 before PQ.
+/-- A bound on `voterLoss` that reads only the source:
 
-It is 0 when a set read fails; `voterLoss_le_voterLossBound` shows that the reads succeed for a
-checkpoint state of a reachable store. A consumer charges `2 * voterLossBound source` to the
-caller's `shift` and recovers the uncharged surplus by `surplus_of_charged`. -/
+from PQ, `orbitTurnover` of the sets of its epoch and the next, and 0 before PQ.
+
+It is 0 when a set read fails.
+
+`voterLoss_le_voterLossBound` shows the reads succeed for a checkpoint state of a reachable store.
+
+A consumer charges `2 * voterLossBound source` to the caller's `shift`.
+
+It recovers the uncharged surplus by `surplus_of_charged`. -/
 @[expose] public def voterLossBound (source : BeaconState preset fork) : ℕ :=
   if pq : .pq ≤ fork then
     match addChecked (getCurrentEpoch source) 1 with
@@ -1298,9 +1312,13 @@ caller's `shift` and recovers the uncharged surplus by `surplus_of_charged`. -/
     | .error _ => 0
   else 0
 
-/-- **A charge on the shift gives the uncharged surplus.** A surplus with `2 · voterLoss` on its
-right, read at a shift that already holds `2 · B` with `voterLoss ≤ B`, implies the surplus with no
-charge at the shift without `2 · B`. -/
+/-- **A charge on the shift gives the uncharged surplus.**
+
+Take a surplus with `2 · voterLoss` on its right, read at a shift that already holds `2 · B`.
+
+Let `voterLoss ≤ B`.
+
+Then it implies the surplus with no charge at the shift without `2 · B`. -/
 public theorem surplus_of_charged {weight credit shift loss B : ℕ} (le : loss ≤ B)
     (charged : weight + (shift + 2 * B) < credit + 2 * loss) : weight + shift < credit := by
   omega
@@ -1356,8 +1374,11 @@ public theorem voterLoss_le (pq : .pq ≤ fork) {caller receiver : Store preset 
 
 /-- **From PQ the reads succeed for a checkpoint state of a reachable store, so the bound holds.**
 
-The source holds the window of its epoch (`ringHolds_of_checkpointState`), so the sets of its epoch
-and the next read, and a later store loses at most `voterLossBound source`. -/
+The source holds the window of its epoch (`ringHolds_of_checkpointState`).
+
+So the sets of its epoch and the next read.
+
+Then a later store loses at most `voterLossBound source`. -/
 public theorem voterLoss_le_voterLossBound (window : RingWindow preset)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store caller receiver : Store preset fork}
@@ -1481,9 +1502,13 @@ public theorem voterLossIn_le_voterLossBound (window : RingWindow preset)
 
 /-- The members of a set that are in an orbit of `S` or `T`, or in the core of `T` and not of `S`.
 
-Their stake bounds the restricted loss from that set (`voterLossIn_le_windowTurnover`). Split by
-the epoch of each slot, a window's part in epoch `e` meets only the orbit of `e`, and the core
-turnover when `e` is the source's next epoch. -/
+Their stake bounds the restricted loss from that set (`voterLossIn_le_windowTurnover`).
+
+Split a window by the epoch of each slot.
+
+Its part in epoch `e` meets only two sets.
+
+They are the orbit of `e`, and the core turnover when `e` is the source's next epoch. -/
 @[expose] public def windowTurnover (source : BeaconState preset fork) (S T : AttestingSet preset)
     (window : Std.TreeSet ValidatorIndex) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
@@ -1492,8 +1517,11 @@ turnover when `e` is the source's next epoch. -/
 
 /-- **From PQ the restricted loss is at most the turnover inside the set.**
 
-A lost voter of the set is a voter of the earlier store, on time, so a member of `S` or `T`, and not
-of the later one, delayed, so not in the core of `S` (`mem_turnover_of_not_core`). -/
+A lost voter of the set is a voter of the earlier store, on time, so a member of `S` or `T`.
+
+It is not a voter of the later one, delayed.
+
+So it is not in the core of `S` (`mem_turnover_of_not_core`). -/
 public theorem voterLossIn_le_windowTurnover (pq : .pq ≤ fork) {caller receiver : Store preset fork}
     {source : BeaconState preset fork} (_within : source.RegistryWithinLimit)
     {callerEpoch receiverEpoch next : Epoch}
@@ -3277,8 +3305,9 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
               v ∈ J} +
           -- From PQ the receiver may count fewer of the source's voters than the caller does.
           --
-          -- The stake of those in its window is charged (`voterLossIn_le_windowTurnover`,
-          -- `voterLossIn_le_voterLossBound`).
+          -- The stake of those in its window is charged.
+          --
+          -- `voterLossIn_le_windowTurnover` and `voterLossIn_le_voterLossBound` give the charge.
           2 * voterLossIn ((e.world n).state u) ((e.world k).state w) config source window) ∨
       HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time) ∨
     LegacyKeyCollision pre.legacyKeys := by
@@ -3524,8 +3553,9 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   have xCaller : callerStore.getCommitteesBetweenSlots config callerHead.root slot finish =
       .ok xParticipants :=
     agreeReads parentSlotLe finishNear slotAbove finishLe _ xReceiver
-  -- The receiver reads the adversary range and the parent's window as the caller does, inside its
-  -- window.
+  -- The receiver reads the adversary range and the parent's window as the caller does.
+  --
+  -- It reads them inside its window.
   obtain ⟨advReceiverSet, advReceiver, advInWindow⟩ := inside firstStart lastBefore
   have advSame : advReceiverSet = advParticipants := by
     have read := agreeReads (UInt64.le_trans firstAbove firstStart) lastNear firstStart lastBefore
@@ -3566,8 +3596,9 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
         epochStartOk epochStartTimeOk historyCovers rootCovers atTime upToDate known finality
         supporter receiverRead receiverListed upgraded), honest⟩)
     · exact Finset.mem_union_right _ lostV
-  -- Honest caller parent voters support the root or vote for the parent at the receiver, or are
-  -- lost.
+  -- Honest caller parent voters, at the receiver, support the root or vote for the parent.
+  --
+  -- Otherwise they are lost.
   have parentReach :
       {v ∈ callerStore.parentVotersOf source parentParticipants block parent | v ∈ J} ⊆
         ({v ∈ receiverStore.supportersOf source ⟨root, .pending⟩ | v ∈ J} ∪ lost) ∪
@@ -3608,8 +3639,11 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     intro v member
     exact countedMembers_mono_of_window parentParticipantsOk wcCaller (UInt64.le_refl first)
       beforeLast (Finset.filter_subset _ _ (Finset.mem_filter.mp member).1)
-  -- The adversary range is not empty: an empty one leaves no support, and the discount is at
-  -- most the honest parent voters, which the caller's maximum already weighs.
+  -- The adversary range is not empty:
+  --
+  -- an empty one leaves no support, and the discount is at most the honest parent voters.
+  --
+  -- The caller's maximum already weighs them.
   have wcLe := Store.stake_le_computeCommitteeWeightBetweenSlots_of_reads maximumOk
     (W := Store.countedMembers source wcParticipants) fun v member => by
       obtain ⟨inside', ⟨validator, found, attesting⟩, voter⟩ := Store.mem_countedMembers.mp member

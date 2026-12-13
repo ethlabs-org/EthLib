@@ -281,9 +281,11 @@ then the source's fork-choice voters read, and so does the total of the window's
 
 It does not say that the committees read; each consumer supplies that read separately.
 
-This is exactly what the PQ committee weight reads. A reversed window weighs nothing before any
-read, so it asks nothing of one. `VoterTotalRead` gives it
-(`Store.VoterTotalRead.windowTotalRead`). -/
+This is exactly what the PQ committee weight reads.
+
+A reversed window weighs nothing before any read, so it asks nothing of one.
+
+`VoterTotalRead` gives it (`Store.VoterTotalRead.windowTotalRead`). -/
 @[expose] public def _root_.EthLib.Consensus.Store.WindowTotalRead (store : Store preset fork)
     (config : Config) (head : Root) (state : BeaconState preset fork) (first last : Slot) :
     Prop :=
@@ -414,8 +416,9 @@ private theorem coverage_exists_of_maximum {store : Store preset fork} {head : R
 
 /-- A window weight read with one balance source also succeeds with another.
 
-Before PQ the other source's total active balance must succeed. When the window covers no whole
-epoch, each member must name a validator in the other source.
+Before PQ the other source's total active balance must succeed.
+
+When the window covers no whole epoch, each member must name a validator in the other source.
 
 From PQ the window's read in the other source must succeed instead (`WindowTotalRead`). -/
 public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read_with
@@ -454,8 +457,11 @@ public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read_with
   · exact ⟨total, by
       rw [Store.computeCommitteeWeightBetweenSlots_of_covered before coverage, totalOk]; rfl⟩
 
-/-- A window weight read with one balance source also succeeds with another, from the other
-source's total active balance, its members before PQ, and its voters' total from PQ.
+/-- A window weight read with one balance source also succeeds with another.
+
+It does so from the other source's total active balance and two more reads.
+
+They are its members before PQ, and its voters' total from PQ.
 
 The voters' total is sufficient from PQ, not needed: `_with` asks only for the window's read. -/
 public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read
@@ -501,8 +507,9 @@ private theorem active_of_slotCommittee {store : Store preset fork} {head : Root
       ⟨validator, found, isActiveValidator_of_isAttestingAtFork
         (AttestingSetsWellFormed.of_lt before state).active found active⟩
 
-/-- Before PQ a window member is active in the held head state at the epoch of one of the window's
-slots. -/
+/-- Before PQ a window member is active in the held head state at an epoch.
+
+That epoch is the epoch of one of the window's slots. -/
 public theorem active_at_slot_of_committeeWindow {store : Store preset fork} {head : Root}
     {first last : Slot} {state : BeaconState preset fork} {members : Std.TreeSet ValidatorIndex}
     (before : fork < .pq) (within : state.RegistryWithinLimit) (held : store.blockState head = .ok
@@ -620,8 +627,11 @@ private theorem mem_countedMembers_of_forkVoters
       fun _ => by simpa only [back] using active⟩, fun pq' => absurd pq' pq⟩
 
 open Models.ForkChoice in
-/-- A supporter of a child of a block, among any voters, has a vote whose origin is below that
-child. The voter set is not read, as in `exists_voteOrigin_of_mem_supporters`. -/
+/-- A supporter of a child of a block, among any voters, has a vote.
+
+That vote's origin is below that child.
+
+The voter set is not read, as in `exists_voteOrigin_of_mem_supporters`. -/
 private theorem exists_voteOrigin_of_mem_supporters_any {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
@@ -653,9 +663,13 @@ private theorem exists_voteOrigin_of_mem_supporters_any {checks : SignatureCheck
     exact ⟨child, childBlock, attestation, rfl, childFound, childParent, origin, above⟩
 
 open Models.ForkChoice in
-/-- Two siblings and a set supporting neither weigh at most a window, plus one boost, for any voters
-in the registry. As `Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild`, for a voter
-set other than `Store.voters`. -/
+/-- Take any voters in the registry.
+
+Two siblings and a set supporting neither weigh at most a window, plus one boost.
+
+This is `Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild`.
+
+Here the voter set is other than `Store.voters`. -/
 private theorem weight_add_weight_add_stake_le_of_isChild_any {β : Type} {T : BlockTree β}
     (G : View ℕ β T) {state : BeaconState preset fork} {voterSet : Finset ℕ}
     (within : state.RegistryWithinLimit)
@@ -734,8 +748,9 @@ private theorem lt_size_of_mem_forkVoters
   · exact Finset.mem_range.mp (Finset.mem_of_mem_filter _ voter)
 
 open Models.ForkChoice in
-/-- A voter counted for a parent supports no child of that parent, among any voters. As
-`Store.not_mem_supporters_of_mem_parentVotersOf`, for a voter set other than `Store.voters`. -/
+/-- A voter counted for a parent supports no child of that parent, among any voters.
+
+As `Store.not_mem_supporters_of_mem_parentVotersOf`, for a voter set other than `Store.voters`. -/
 private theorem not_mem_supporters_of_mem_parentVotersOf_any {store : Store preset fork}
     {lower : store.ParentsBelow} {voterSet : Finset ℕ}
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {c : Option Root}
@@ -881,16 +896,25 @@ private theorem le_epoch_of_startOk_le {slot start : Slot} {state : BeaconState 
     exact Nat.zero_le _
   · exact (Nat.le_div_iff_mul_le positive).mpr le
 
-/-- The shuffling source of a slot and a head state agree on the committees of the slot's epoch,
-and on their count per slot, when the head state is at most one epoch from that epoch.
+/-- Take a head state at most one epoch from the epoch of a slot.
 
-From PQ the rule reads the committees of a slot in its shuffling source. A source that is not behind
-runs to the head state. A source that is behind is the state of the head's ancestor processed to
-the start of the epoch: either the head state itself, processed forward, or the head's checkpoint
-block state, which the store processes the same way on its way to the head.
+The slot's shuffling source and that head state agree on the committees of the slot's epoch.
 
-The store must run the real signature checks (`SignatureChecks.bls`), which the rule runs: the two
-slot processings of the checkpoint block state then return the same state. -/
+They also agree on the count of those committees per slot.
+
+From PQ the rule reads the committees of a slot in its shuffling source.
+
+A source that is not behind runs to the head state.
+
+A source that is behind is the state of the head's ancestor processed to the start of the epoch:
+
+either the head state itself, processed forward, or the head's checkpoint block state.
+
+The store processes the latter the same way on its way to the head.
+
+The store must run the real signature checks (`SignatureChecks.bls`), which the rule runs:
+
+the two slot processings of the checkpoint block state then return the same state. -/
 public theorem _root_.EthLib.Consensus.Store.ForwardReachableWith.headCommittees_of_shufflingSource
     {store : Store preset fork} {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork}
@@ -973,11 +997,15 @@ public theorem _root_.EthLib.Consensus.Store.ForwardReachableWith.headCommittees
       subst prefixOk
       exact flip (keep run (by omega) headHigh)
 
-/-- From PQ a range that holds every slot of an epoch holds each validator active in that epoch in
-a state whose committees of the epoch every slot's shuffling source keeps.
+/-- Take a range that holds every slot of an epoch.
 
-Every committee of the last slot of the epoch has a value, so the checked products of the epoch
-fit, and its committees hold all its active validators. -/
+Take a state whose committees of the epoch every slot's shuffling source keeps.
+
+From PQ the range holds each validator active in that epoch in that state.
+
+Every committee of the last slot of the epoch has a value.
+
+So the checked products of the epoch fit, and its committees hold all its active validators. -/
 public theorem _root_.EthLib.Consensus.Store.mem_getCommitteesBetweenSlots_of_active_of_sources
     {store : Store preset fork}
     {head : Root} {startSlot endSlot : Slot} {participants : Std.TreeSet ValidatorIndex}
@@ -1114,13 +1142,21 @@ public theorem _root_.EthLib.Consensus.Store.mem_getCommitteesBetweenSlots_of_ac
   rw [keptSlot slot index slotEpoch]
   exact foundOk
 
-/-- From PQ, each voter active in an honest head's state at the epoch before a far vote's target is
-in the head's window after the parent.
+/-- Take a voter active in an honest head's state at the epoch before a far vote's target.
 
-The target is two epochs after the parent. From PQ the window reads the shuffling source of each
-slot. With the real signature checks each source keeps the head state's committees of that epoch,
-so `activeVotersInHeadWindow_of_bls` proves this. For other checks it stays a named premise: the
-store's slot processing and the rule's can then differ. -/
+From PQ it is in the head's window after the parent.
+
+The target is two epochs after the parent.
+
+From PQ the window reads the shuffling source of each slot.
+
+With the real signature checks each source keeps the head state's committees of that epoch.
+
+So `activeVotersInHeadWindow_of_bls` proves this.
+
+For other checks it stays a named premise:
+
+the store's slot processing and the rule's can then differ. -/
 @[expose] public def ActiveVotersInHeadWindow (parentRoot : Root) (first last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k, first ≤ (e.world k).time → (e.world k).time ≤ last →
     ∀ parent members v attestation (head : ForkChoiceNode) (headState : BeaconState preset fork)
@@ -1147,8 +1183,11 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) parentRoot first last)
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
-    -- From PQ, voters active in the head's state at the epoch before a far target are in the
-    -- window: an open assumption on the run (PQ-FORK).
+    -- Take voters active in the head's state at the epoch before a far target.
+    --
+    -- From PQ they are in the window:
+    --
+    -- an open assumption on the run (PQ-FORK).
     (activeVoters : ActiveVotersInHeadWindow (e := e) parentRoot first last) :
     VotersInHeadWindow (e := e) parentRoot first last := by
   intro w honest k after time parent members v attestation inWindow
@@ -1229,21 +1268,32 @@ public theorem Execution.votersInHeadWindow_of_newlyActive {anchor : Store prese
     exact newVoters w honest k after time parent members v attestation targetState inWindow
       far stored (.inr ⟨pq, previous, previousNat, joined, absent⟩)
 
-/-- With the real signature checks, voters active in an honest head's state at the epoch before a
-far vote's target are in the head's window after the parent.
+/-- Take voters active in an honest head's state at the epoch before a far vote's target.
 
-The window holds the whole epoch before the target. From PQ each slot of it reads its shuffling
-source, which keeps the head state's committees of that epoch
-(`headCommittees_of_shufflingSource`): the head is at most one epoch from it on either side.
-The checks must be `.bls`, which the rule runs, so that the store's slot processing and the rule's
-agree. -/
+With the real signature checks, they are in the head's window after the parent.
+
+The window holds the whole epoch before the target.
+
+From PQ each slot of it reads its shuffling source.
+
+That source keeps the head state's committees of that epoch (`headCommittees_of_shufflingSource`):
+
+the head is at most one epoch from it on either side.
+
+
+The checks must be `.bls`, which the rule runs.
+
+Then the store's slot processing and the rule's agree. -/
 public theorem Execution.activeVotersInHeadWindow_of_bls {anchor : Store preset fork}
     {parentRoot : Root} {first last : Nat} (bls : checks = .bls)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- From PQ the preset's epochs are nonempty, its seed lookahead is at least one epoch, its ring
-    -- of mixes is longer than the minimum lookahead plus two epochs, and it has the ring window.
+    -- From PQ the preset's epochs are nonempty, and its seed lookahead is at least one epoch.
+    --
+    -- From PQ its ring of mixes is longer than the minimum lookahead plus two epochs.
+    --
+    -- From PQ it also has the ring window.
     (positive : .pq ≤ fork → 0 < preset.SLOTS_PER_EPOCH.toNat)
     (maxLookahead : .pq ≤ fork → 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : .pq ≤ fork →
@@ -1967,8 +2017,9 @@ private theorem guarded_stake_le {state : BeaconState preset fork}
     simp [absent] at nonzero
   exact inside v member active
 
-/-- A fork-choice voter of a state that the store reads names an unslashed validator there, which
-is active before PQ and a member of the voters of fork choice from PQ. -/
+/-- A fork-choice voter of a state that the store reads names an unslashed validator there.
+
+That validator is active before PQ and a member of the voters of fork choice from PQ. -/
 private theorem counted_of_mem_forkChoiceVoters
     {state : BeaconState preset fork} {v : ValidatorIndex} (within : state.RegistryWithinLimit)
     (active : v ∈ (((Store.forkChoiceBalances state).toOption.getD []).map (·.1)).toFinset) :
@@ -2782,8 +2833,9 @@ public theorem Execution.latest_eq_of_rank_eq (slots : 0 < config.SLOT_DURATION_
     signedFirst signedSecond honest epoch
   simp only [LatestMessage.ofAttestation, same]
 
-/-- From PQ each honest store's justified state up to `time` has its voters of fork choice and
-their total read in that store.
+/-- Take each honest store's justified state up to `time`.
+
+From PQ its voters of fork choice and their total read in that store.
 
 `Execution.checkpointVoterTotalsRead` derives it from the run and the stake ceiling. -/
 @[expose] public def CheckpointVoterTotalsRead (time : ℕ) : Prop :=
@@ -2824,8 +2876,11 @@ The receiver's own finalized checkpoint must be on the chain of its own justifie
 
 From Gloas, honest registries must stay within the limit through `time`.
 
-From PQ the receiver's window must read in its justified state (`WindowTotalRead`), exactly what
-the weight reads. `receiver_fullMaximum_of_head_window` derives it from `CheckpointVoterTotalsRead`.
+From PQ the receiver's window must read in its justified state (`WindowTotalRead`).
+
+That is exactly what the weight reads.
+
+`receiver_fullMaximum_of_head_window` derives it from `CheckpointVoterTotalsRead`.
 -/
 public theorem receiver_fullMaximum_of_head_window_of_read {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -2897,8 +2952,9 @@ The receiver's own finalized checkpoint must be on the chain of its own justifie
 
 From Gloas, honest registries must stay within the limit through `time`.
 
-From PQ the honest justified states' voters and their total read, which is sufficient for the
-window's read (`receiver_fullMaximum_of_head_window_of_read`). -/
+From PQ the honest justified states' voters and their total read.
+
+That is sufficient for the window's read (`receiver_fullMaximum_of_head_window_of_read`). -/
 public theorem receiver_fullMaximum_of_head_window {anchor : Store preset fork}
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
