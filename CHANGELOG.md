@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The branch side of the pin's bridge fit no longer charges partial-due keys
+
+- In Lean, `pinUpliftCharge` (`FastConfirmation/PinBalanceDrift.lean`) is the cohort's uplift charge alone and takes `split pulled fin` again (pq-orbit-swarm task 333); `BridgeFits` and `PinBranchDriftWithin` read it.
+  A caller drops the `config` argument.
+  `BridgeFits` gets weaker: the old premise implies the new one. PQ-FORK records the change ("From PQ the branch side of `BridgeFits` no longer charges the partial-due keys").
+
 ### The pin charges its partial-due keys by reach
 
 - In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, both at the call's reach, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueLanded` and `pinDepositCarry` (pq-orbit-swarm task 332).
