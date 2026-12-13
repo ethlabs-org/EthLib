@@ -45,8 +45,9 @@ theorem cappedFloor_mono {cap low high : Gwei} (le : min low cap ≤ min high ca
     cappedFloor preset cap low ≤ cappedFloor preset cap high :=
   rounded_mono _ (UInt64.le_iff_toNat_le.mp le)
 
-/-- The cap of the sweep lies between the lesser and the larger of the largest effective balance
-and the effective balance.
+/-- Take the largest effective balance and the effective balance.
+
+The cap of the sweep lies between the lesser and the larger of the two.
 
 It is read from a validator with the same effective balance and credentials. -/
 theorem sweepMaxEffectiveBalance_between {entry validator : Validator}

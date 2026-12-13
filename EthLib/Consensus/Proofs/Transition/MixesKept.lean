@@ -202,8 +202,9 @@ It is at least the previous epoch after it.
 
 There must be more than `MIN_SEED_LOOKAHEAD + 2` epochs of mixes.
 
-From PQ the committees read the attesting set of the epoch, which the epoch transition can
-write. -/
+From PQ the committees read the attesting set of the epoch.
+
+From PQ the epoch transition can write that set. -/
 theorem committeesKept_advanceSlot
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (computed : advanceSlot config checks state = .ok after)
