@@ -19,7 +19,7 @@ Take that state's active indices of the slot's epoch, cut over the epoch's slots
 
 On mainnet that is 256 under a size condition.
 
-The state's set must have at most `CORE_SIZE` core and `ORBIT_SIZE` orbit members.
+It suffices that the state's set has at most `CORE_SIZE` core and `ORBIT_SIZE` orbit members.
 
 A window of slots reads at most the sum over its slots.
 

@@ -20,11 +20,13 @@ The near exit reserve of a source state is the active stake whose exit falls wit
 
 Before PQ the exit queue and the consolidation queue place each exit, at most a churn per epoch.
 
-So that stake fits the churn of the window and one overshooting departure per queue.
+So that stake fits a sum.
 
-It also fits the exits that the queue placed before Electra.
+The sum includes the churn of the window and one overshooting departure per queue.
 
-It also fits the rise of each exiting effective balance since its charge.
+It also includes the exits that the queue placed before Electra.
+
+It also includes the rise of each exiting effective balance since its charge.
 -/
 
 @[expose] public section

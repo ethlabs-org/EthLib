@@ -1585,7 +1585,7 @@ Either it lies outside the source union and pays its later weight as an arrival.
 
 Or it lies in the union and pays its rise.
 
-The source's read may have left it out, a stale read of the core.
+In that second case, the source's read may have left it out, a stale read of the core.
 
 Then it also pays its source balance from the stale reserve. -/
 theorem runRiseWithin_of_pq (pq : .pq ≤ fork) {source : BeaconState preset fork}
@@ -1634,7 +1634,9 @@ theorem runRiseWithin_of_pq (pq : .pq ≤ fork) {source : BeaconState preset for
 
 The honest fall, the window rise and the score's stake rise give the reserve.
 
-The fall is `runFallWithin_of_pq`, and the window rise is `runRiseWithin_of_pq`.
+`runFallWithin_of_pq` bounds the honest fall.
+
+`runRiseWithin_of_pq` bounds the window rise.
 
 Before PQ, `runDriftReserve_of_balances` gives it. -/
 theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)

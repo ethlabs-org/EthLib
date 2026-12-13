@@ -459,9 +459,11 @@ public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read_with
 
 /-- A window weight read with one balance source also succeeds with another.
 
-It does so from the other source's total active balance and two more reads.
+It does so from the other source's total active balance.
 
-They are its members before PQ, and its voters' total from PQ.
+Before PQ it uses the other source's members.
+
+From PQ its voters' total suffices.
 
 The voters' total is sufficient from PQ, not needed: `_with` asks only for the window's read. -/
 public theorem Store.computeCommitteeWeightBetweenSlots_exists_of_read
