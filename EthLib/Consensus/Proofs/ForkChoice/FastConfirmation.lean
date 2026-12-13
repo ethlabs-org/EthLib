@@ -33,9 +33,12 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDueBridge
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBridgeBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepCoefficients
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointCoefficients
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified

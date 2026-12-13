@@ -74,9 +74,9 @@ def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
 
 /-- The price above the split balance of the keys with a partial due, outside the cohort.
 
-On the right side of `PinBranchDriftWithin` its `pinDueCoeff` multiple is slack.
+The branch side no longer charges it: the end weights pay these keys' rises in the branches' drift.
 
-On the left side of `BridgeFits` it is a conservative obligation, which stays in the allowance. -/
+`pinDueUplift_le_pinDueCaps` compares it with the caps. -/
 def pinDueUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     (PinTerms.capAt ⟨fork, pulled⟩ i - balanceAt split i)
@@ -98,22 +98,22 @@ def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     max (toPulled.peakAbove i (balanceAt split i)) (toCounted.peakAbove i (balanceAt split i))
 
-/-- The uplift charge of the two classes at the call's depth.
+/-- The uplift charge on the branch side: the cohort's, at its joint coefficient.
 
-The partial-due keys count at the smaller of their uplift and the call's reach for them. -/
-def pinUpliftCharge (config : Config) (split pulled fin : BeaconState preset fork) : ℕ :=
-  pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin +
-    pinDueCoeff (pinDepth pulled fin) *
-      min (pinDueUplift split pulled fin) (pinDueCallReach config pulled fin)
+The partial-due keys add nothing here: the end weights pay their rises in the branches' drift.
+
+The call side no longer charges them either: the bridge charges them at most their positive falls.
+
+`PinDueBridge.lean` proves that allocation within depth 4. -/
+def pinUpliftCharge (split pulled fin : BeaconState preset fork) : ℕ :=
+  pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin
 
 /-- The partial-due keys' uplift is at most their caps: a cap less a balance is at most the cap. -/
 theorem pinDueUplift_le_pinDueCaps (split pulled fin : BeaconState preset fork) :
     pinDueUplift split pulled fin ≤ pinDueCaps pulled fin :=
   Finset.sum_le_sum fun _ _ => Nat.sub_le _ _
 
-/-- The due part of `BridgeFits` is never net-negative.
-
-Its branch side, the uplift at the reach, is at most its call side, the caps at the same reach. -/
+/-- The partial-due keys' uplift at the call's reach is at most their caps at the same reach. -/
 theorem pinDueCharge_le_call (config : Config) (split pulled fin : BeaconState preset fork) :
     pinDueCoeff (pinDepth pulled fin) *
         min (pinDueUplift split pulled fin) (pinDueCallReach config pulled fin) ≤
@@ -153,7 +153,7 @@ The bridge `pinLedgerBridge` moves the two ledgers to the prices of the split.
 
 Each branch's drift is charged at its own epoch ends, `Run.pinEndReserve`.
 
-The uplift of the cohort and of the partial-due keys is charged at its joint coefficients.
+The cohort's uplift is charged at its joint coefficient.
 
 Their sum is at most the call's allowance, `pinCallAllowance`. -/
 def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
@@ -193,7 +193,7 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
         (departedA ∪ slashedA) (departedB ∪ slashedB) +
       ((pinBranchEnds config fin split pulled counted toPulled toCounted +
-        pinUpliftCharge config split pulled fin : ℕ) : ℤ) ≤
+        pinUpliftCharge split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
 /-- The branches' drift from PQ; within depth 4 `pinBranchDriftWithin_of_run` proves it.
@@ -246,7 +246,7 @@ def PinBranchDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         3 * stake (pinPrice split pulled fin) voters +
         pinTurnover pulled pq +
         (pinBranchEnds config fin split pulled counted toPulled toCounted +
-          pinUpliftCharge config split pulled fin)
+          pinUpliftCharge split pulled fin)
 
 /-- From PQ, the branches' drift and the fit of the bridge give the balance drift of the pin.
 

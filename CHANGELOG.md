@@ -7,6 +7,36 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The deep PQ pin reaches depth 40
+
+- **Statement change:** `pinDeepGuard` is 40, and `pinDeepLimit` drops its seed bound, so the PQ pin covers depths 5 to 40 (pq-orbit-swarm task 338).
+  `pinPostEnvelope` reads the preset's `MAX_SEED_LOOKAHEAD`, `pinCoreTotal` reads at least one increment, `pinDeepFalls` is 12 at depth 5 and `6d − 15` from depth 6, and `pinDeepAllowance` adds `pinDepartedRise` (new), which reads the preset's lookahead.
+  The values of `pinPostEnvelope` and `pinCoreTotal` are unchanged on mainnet and minimal.
+- **Statement change:** `PinRunExitLaw` returns the counted branch's bookings after the split, `post`, with their booked prices (`PinPostBooked`, new): they fit `pinPostEnvelope`, and the pulled cohort pays the other departures.
+  `pinRunExitLaw_of_run` takes `order : ExitChurnOrder config`, `fits` (the `stakeFits` bound) and `carries : PinInheritedCarries config checks g` in place of `seed`; `Run.pinPostBookings_le` and `pinCoreTotal_bounds` (new, `PinPostBookings.lean`) prove the bookings' bound.
+- **Statement change:** the OPEN premise `PinDeepBalanceDriftWithin` adds `5 * (stake pinPrice postB − stake bookedB postB)` to its left side, for each `postB ⊆ departedB` with `PinPostBooked`; its producer must cover it.
+  `bookingRepricing_exceeds_falls` (new) checks that the proved falls extras do not pay it.
+- **Statement change:** the six `confirmedWalk_end_on_honest_heads_pq*` theorems take `carries : PinInheritedCarries config .bls g` (OPEN, new), and the two generic ones `order : ExitChurnOrder config`.
+  A caller of the mainnet or minimal forms passes `carries`; a caller of the generic forms also passes `order`.
+- **Statement change:** `PinDeepCoreSlashed`, a disjunct of every PQ headline's conclusion, names the honest call whose depth sets its window: it adds `∃ u ∈ J, ∃ n node pulled anc fin target` with the call's reads, runs from `fin` to the split and from the split to `pulled`, and `4 < pinDepth pulled fin ≤ pinDeepLimit preset`, and bounds the window by `pinSlashWindow preset (pinDepth pulled fin)` (new, `max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d`) in place of `pinDeepLimit`.
+  A call up to the stage-1 limit keeps the window it had, `epoch(split) + min 5 (MAX_SEED_LOOKAHEAD + 1)`; deeper calls up to the guard widen to `epoch(split) + d`, up to 39 epochs at depth 40 (`pinSlashWindow_values`, mainnet and minimal).
+  **Property change:** a shallow headline's slashing alternative can now reach 39 epochs, through a deeper honest call at the same split, in all six `confirmedWalk_end_on_honest_heads_pq*` headlines. `JustifiedPinned` quantifies over every honest call by the limit, so a deeper call can supply the only failing pin. Restricting the witness to the calls that the caller's walk reads is pq-orbit-swarm task 340.
+  A consumer that destructures the disjunct reads the call's facts after the runs.
+  PQ-FORK records each change ("The deep pin reaches depth 40 under the queue law").
+
+### The call's allowance no longer charges partial-due keys within depth 4
+
+- In Lean, `pinCallAllowance` (`FastConfirmation/QuorumReserve.lean`) drops the term `pinDueCoeff d · min (pinDueCaps, pinDueCallReach)` (pq-orbit-swarm task 333); `pinDeepAllowance` is unchanged.
+  The pin reserve within depth 4 gets smaller, and `BridgeFits` gets stronger: the new premise implies the old one.
+  The new `pinDue_bridge_allocation` (`FastConfirmation/PinDueBridge.lean`) proves that the ledger bridge charges a due key at most its positive fall, with `pinPrice_of_due`, `not_pinDeparted_of_due`, `pinSlashedOut_eq_empty` and `pinDue_not_removed`.
+  PQ-FORK records the change ("From PQ within depth 4 the call's allowance no longer charges the partial-due keys").
+
+### The branch side of the pin's bridge fit no longer charges partial-due keys
+
+- In Lean, `pinUpliftCharge` (`FastConfirmation/PinBalanceDrift.lean`) is the cohort's uplift charge alone and takes `split pulled fin` again (pq-orbit-swarm task 333); `BridgeFits` and `PinBranchDriftWithin` read it.
+  A caller drops the `config` argument.
+  `BridgeFits` gets weaker: the old premise implies the new one. PQ-FORK records the change ("From PQ the branch side of `BridgeFits` no longer charges the partial-due keys").
+
 ### The pin charges its partial-due keys by reach
 
 - In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, both at the call's reach, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueLanded` and `pinDepositCarry` (pq-orbit-swarm task 332).
