@@ -1633,7 +1633,11 @@ The queue law charges them at their booked prices, and the guard rises from 5 to
 - `PinDeepBalanceDriftWithin`, the balance side past depth 4; its producer belongs to the task 324 family. That producer owes, besides the drift itself:
   - the booking repricing term below;
   - the composition of the per-end bounds of [the deep pin's coefficients](#the-deep-pins-coefficients-hold-at-every-depth) over each key's price path on a reached run;
-  - the deposit carry at the split, which `pinDepartedRise` does not charge.
+  - the deposit carry at the split, `depositBalanceToConsume` there, which `pinDepartedRise` does not charge.
+    **No proved lemma bounds its size.** `DepositCarryCore` proves only that the epoch stages other than pending deposits keep it, and that the Electra upgrade starts it at 0.
+    A pending-deposit pass that stops at the churn carries the carry plus one deposit churn, less what it processed (`processPendingDeposits`, `EpochPending.lean`). A deposit larger than the available churn stalls the queue, and the carry then grows by one churn per epoch until that deposit fits. So it is bounded only by the largest pending deposit.
+    Charged once per branch at the rise weights, it costs `(3 + 6) · carry`.
+    At the priced slot of the d40 Threshold row, a steady row, the carry is 0, so the cost is 0. A carry of one mainnet churn, 256 ETH, would cost 2,304 ETH, 0.05% of that row's 80% margin.
 - `PinInheritedCarries`, the queues' carries at the split, until task 339's drain law derives it.
 - Task 339's drain law itself, for backlogs booked before PQ.
 
@@ -1721,7 +1725,7 @@ new: pinDeepAllowance := … + pinDepartedRise config preset (pinDepth state fin
 
 - `pinDeepFalls` is the ruled charge: the enumerated 12 at depth 5 (`PinDeepCoefficients.lean`), and `6d − 15` from depth 6 (`fallsExtra_eq`). The quadratic needed 793 end reserves at depth 40; the ruled charge needs 172.
 - `pinDepartedRise` charges the rise of keys funded at an end past its fixed epoch, which `pinEndRise_le_keptRise` does not cover. It is 2,304 ETH at depth 6 and 80,640 ETH at depth 40 on mainnet, until task 324 agrees a joint form with `keptRise`'s deposit term.
-  It charges `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end and not the deposit carry at the split, which is 0 on the steady rows; the carry is an open obligation of the premise's producer.
+  It charges `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end and not the deposit carry at the split, which is 0 on the steady rows; the carry is an open obligation of the premise's producer, sized in the obligations list above.
 - The queue law costs `5 · pinPostEnvelope d`: 97,280 ETH at depth 6 and 619,520 ETH at depth 40 on mainnet.
 
 **The deep slashing disjunct follows the call's depth** (the integrator's ruling (a) on the reader's point S1).
@@ -1746,7 +1750,7 @@ pinSlashWindow preset d := max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d   -- new
 - **Only a deep call produces it.** The deep path bounds the pulled and counted states by `epoch(split) + pinDepth pulled fin` (`recentP`, `recentC`), since `fin` is at or before the split and the counted state is at most one epoch after the pulled one.
 - **Property change: a shallow headline's slashing alternative can now reach 39 epochs, through a deeper honest call at the same split.** The integrator accepted this exception for all six headlines (`confirmedWalk_end_on_honest_heads_pq`, `…_pq_of_windowsRead`, `…_pq_mainnet`, `…_pq_mainnet_of_windowsRead`, `…_pq_minimal` and `…_pq_minimal_of_windowsRead`, in `FastConfirmationSafety.lean`).
   - *Why:* `JustifiedPinned` (`CheckpointConsistency.lean`) quantifies over every honest caller `u ∈ J` and every call `n` with `time ≤ last`. `justifiedPinned_of_pq_setting` derives it by a split on whether any such call's deep pin fails. A deeper earlier call can supply the only failing pin while the headline's call is shallow, so taking the window from the headline's own depth would be false.
-  - *The form kept:* an existential witness, an honest call at the same split within the guard (runs `fin → split → pulled`, `pinDepth pulled fin ≤ pinDeepLimit preset`), with window `pinSlashWindow preset d`, at most 39 epochs at depth 40. Up to the stage-1 limit the window is the pre-PR one.
+  - *The form kept:* an existential witness, an honest call at the same split within the guard (runs `fin → split → pulled`, `4 < pinDepth pulled fin ≤ pinDeepLimit preset`), with window `pinSlashWindow preset d`, at most 39 epochs at depth 40. A call at depth 4 or less never witnesses it, so it keeps its pre-PR window on every preset.
   - A narrower form, restricting the witness to the calls that `u`'s walk reads, is pq-orbit-swarm task 340.
 - No headline reads `pinDeepLimit` for this window; the six headlines pass the disjunct through unchanged.
 
