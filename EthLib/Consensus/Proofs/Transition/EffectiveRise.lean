@@ -1347,10 +1347,10 @@ private theorem rewards_le_of_pq {f : Fork} {state scored after : BeaconState pr
 
 /-- The effective balances of a set of risers rise by at most the gain, from PQ or before.
 
-It is `effectiveRise_le_pq`'s bound over risers that need not be active in the next epoch.
+It is `effectiveRise_le_pq_risers` with the registry limit read inside the epoch, not at `y`.
 
-A riser is active at some epoch from `P`'s on that `R` already fixes. -/
-theorem effectiveRise_le_pq_risers
+So `y` may be past the epoch whose registry a premise bounds. -/
+theorem effectiveRise_le_pq_risers_inside
   -- The epoch starts at `R`, right after its epoch transition.
   --
   -- One branch leads from `R` to the call's state `P`, inside the epoch.
@@ -1363,8 +1363,11 @@ theorem effectiveRise_le_pq_risers
     (bands : preset.IncrementWithinUpwardBand)
     -- The hysteresis holds at `R`.
     --
-    -- The registry at `y` is within its limit.
-    (hysteresis : Hysteresis R.state) (within : y.state.RegistryWithinLimit)
+    -- Each state of the epoch from `R` that runs on to `y` has its registry within the limit.
+    (hysteresis : Hysteresis R.state)
+    (within : ∀ {w : ForkedBeaconState preset}, Run config checks R w →
+      getCurrentEpoch w.state = getCurrentEpoch R.state → Run config checks w y →
+        w.state.RegistryWithinLimit)
     -- The fork at `P` is Altair or later.
     (altair : .altair ≤ P.fork)
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
@@ -1541,11 +1544,9 @@ theorem effectiveRise_le_pq_risers
   obtain ⟨fZ, zs⟩ := z
   dsimp only at zFork
   subst fZ
-  -- The registries of `R` and of `z` are within the limit, since the registry of `y` is.
-  have withinR : r.RegistryWithinLimit := Nat.le_trans (registryGrows_of_chainSteps tailS.chainSteps) within
-  have withinZ : zs.RegistryWithinLimit :=
-    Nat.le_trans
-      (registryGrows_of_chainSteps ((Run.nil.snoc (.slot edge)).append fromZ').chainSteps) within
+  -- The registries of `R` and of `z` are within the limit: both are in the epoch and run to `y`.
+  have withinR : r.RegistryWithinLimit := within .nil rfl tailS
+  have withinZ : zs.RegistryWithinLimit := within toZ zEpoch ((Run.nil.snoc (.slot edge)).append fromZ')
   -- The epoch `e` of the branches, and the next one.
   obtain ⟨e, he⟩ : ∃ e, getCurrentEpoch r = e := ⟨_, rfl⟩
   have epochP : getCurrentEpoch q = e := callEpoch.trans he
@@ -2525,6 +2526,181 @@ theorem effectiveRise_le_pq_risers
     have three := Nat.mul_le_mul_right creditMax cardD
     rw [Nat.mul_add, Nat.add_mul]
     omega
+
+/-- The effective balances of a set of risers rise by at most the gain, from PQ or before.
+
+It is `effectiveRise_le_pq`'s bound over risers that need not be active in the next epoch.
+
+A riser is active at some epoch from `P`'s on that `R` already fixes. -/
+theorem effectiveRise_le_pq_risers
+  -- The epoch starts at `R`, right after its epoch transition.
+  --
+  -- One branch leads from `R` to the call's state `P`, inside the epoch.
+  --
+  -- Another leads from `R` to `y` in the next epoch.
+  {g R P y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
+    (tailP : Run config checks R P) (tailS : Run config checks R y) (caps : CapOrder preset)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The hysteresis holds at `R`.
+    --
+    -- The registry at `y` is within its limit.
+    (hysteresis : Hysteresis R.state) (within : y.state.RegistryWithinLimit)
+    -- The fork at `P` is Altair or later.
+    (altair : .altair ≤ P.fork)
+    -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
+    (lookahead : .pq ≤ R.fork →
+      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The premises read a block count `n` through the debited set and the sync amounts.
+    {n : ℕ} (debitedKeys : Finset ValidatorIndex)
+    -- The rises of the validators in `keys` are summed.
+    --
+    -- From PQ `scale` bounds their orbit factors, and `attesterScale` those of every attester.
+    (keys : Finset ℕ) {scale attesterScale : ℕ → ℕ}
+    -- The epoch end scales the flag deltas of the previous epoch's orbit by `C / K`.
+    --
+    -- `C` is the orbit's candidate count and `K` its size.
+    (orbit : ∀ (pq : .pq ≤ P.fork) set,
+      getAttestingSet P.state pq (getPreviousEpoch P.state) = .ok set →
+      ∀ i ∈ keys, UInt64.ofNat i ∈ set.orbit.data →
+        set.orbitCandidateCount.toNat ≤ scale i * set.orbit.data.size)
+    -- A block scales an orbit attester's base reward by `C / K` of the attestation's target epoch.
+    (attesters : ∀ (pq : .pq ≤ P.fork) e set,
+      (e = getPreviousEpoch P.state ∨ e = getCurrentEpoch P.state) →
+      getAttestingSet P.state pq e = .ok set → ∀ i, UInt64.ofNat i ∈ set.orbit.data →
+        set.orbitCandidateCount.toNat ≤ attesterScale i * set.orbit.data.size)
+    -- The risers: each is active at `P` at some epoch from `P`'s on, up to the fixed epoch.
+    --
+    -- The validators active in the next epoch are risers, and so are pending ones.
+    (riser : ℕ → Bool)
+    (risers : ∀ i, riser i = true → ∃ ep, getCurrentEpoch P.state ≤ ep ∧
+      ep ≤ activityFixedEpoch R.state ∧ isActiveAt P.state ep i = true) :
+    -- Every read is at `P`.
+    let state := P.state
+    let epoch := getCurrentEpoch state
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let slots := preset.SLOTS_PER_EPOCH.toNat
+    let p := parameters preset P.fork
+    let positions := Finset.range state.validators.data.size
+    let validator (i : ℕ) := state.validators.data[i]?
+    let effective (i : ℕ) := balanceAt state i
+    let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
+    let cap (i : ℕ) :=
+      ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
+    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+    let capMax := (capMaxAt preset P.fork).toNat
+    let current (i : ℕ) := isActiveAt state epoch i
+    let upcoming (i : ℕ) := riser i
+    let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
+    let recent (i : ℕ) := before i || current i
+    let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
+    let totalGwei := (getTotalActiveBalance state).toOption.getD 0
+    let total := totalGwei.toNat
+    -- The base reward reads the total of the base reward curve: from PQ, all active stake.
+    let baseTotal := (getBaseRewardTotal config state).toOption.getD 0
+    let base (i : ℕ) := ((getBaseReward state baseTotal (UInt64.ofNat i)).toOption.getD 0).toNat
+    let num := max 1 ((∑ i ∈ positions with before i, effective i) / inc)
+    let den := max 1 (total / inc)
+    -- The weights of the fork's flags: from PQ they sum to 56, not 54.
+    let flagWeight := if .pq ≤ P.fork then
+        ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
+          (participationFlagWeight P.fork flag).toNat).sum
+      else (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
+    -- From PQ the orbit factors, at least one.
+    let flagFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (scale i) else 1
+    let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
+    let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
+      else 0
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+        ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
+          (validator i).any (·.pubkey == key)).length
+      else 0
+    let sync (i : ℕ) := seats i * seatReward
+    let depositChurn := ((depositChurnLimit config state).toOption.getD 0).toNat
+    -- From PQ a flag pays `b * w * P / (N * 64)`, with `N` the previous attesting set's balance.
+    --
+    -- That set holds every participant, so `P / N` is at most one.
+    --
+    -- The orbit scales the flag deltas of its members.
+    let credit (i : ℕ) :=
+      (if .altair ≤ P.fork then
+         (if .pq ≤ P.fork then base i * flagFactor i * flagWeight / WEIGHT_DENOMINATOR.toNat
+          else base i * flagWeight * num / (WEIGHT_DENOMINATOR.toNat * den))
+       else 3 * (base i * max num den / den) + base i) + slots * sync i
+    let syncProposer := if .altair ≤ P.fork then
+        slots * preset.SYNC_COMMITTEE_SIZE.toNat *
+          ((syncProposerReward (UInt64.ofNat seatReward)).toOption.getD 0).toNat
+      else 0
+    -- From PQ a proposer's reward reads each orbit attester's scaled base reward.
+    let proposerCredit := (∑ i ∈ positions with recent i, base i * attesterFactor i) + syncProposer
+    let whistleblower := (∑ i ∈ positions with (validator i).any (fun v =>
+        v.activationEpoch ≤ epoch && epoch < v.withdrawableEpoch), effective i) /
+      p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+    let depositCredit := if electra : .pectra ≤ P.fork then
+        (state.depositBalanceToConsume electra).toNat + depositChurn else 0
+    let due := if electra : .pectra ≤ P.fork then
+        (state.pendingConsolidations electra).data.toList.filter fun c =>
+          ((validator c.sourceIndex.toNat).map fun v =>
+            v.slashed || decide (v.withdrawableEpoch ≤ epoch + 1)).getD false
+      else []
+    let dueStake := (due.map fun c => effective c.sourceIndex.toNat).sum
+    let proposers := if .altair ≤ P.fork then slots else 2 * slots
+    let depositRecipients := if .pectra ≤ P.fork then preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+      else slots * preset.MAX_DEPOSITS.toNat
+    let recipients := (if .pectra ≤ P.fork then depositRecipients else 0) + due.length + proposers
+    let debited := ((if .shapella ≤ P.fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) +
+      (if .pectra ≤ P.fork then preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0)) * n
+    -- The epoch also transfers balance to other validators, to a bounded number of recipients.
+    --
+    -- From Electra they are churn-limited deposits and due consolidations.
+    --
+    -- They are also proposer credits and whistleblower rewards.
+    --
+    -- Each recipient adds at most the upward band.
+    let transfers := depositCredit + dueStake + proposerCredit + whistleblower
+    -- From Electra a block deposit only queues, so it credits no balance inside the epoch.
+    --
+    -- Before Electra a block deposit credits a balance, so its recipient may rise to the cap.
+    let depositGain := if .pectra ≤ P.fork then 0 else depositRecipients * capMax
+    let slashBack (i : ℕ) :=
+      if slashed i then effective i / p.MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0
+    let syncP (i : ℕ) := n * sync i
+    let creditMax := positions.sup fun i => if upcoming i then credit i else 0
+    -- A validator below its cap rises only past the upward band, and by at most its balance.
+    --
+    -- The branch and the epoch transition bound that balance.
+    let crossing := ∑ i ∈ positions with upcoming i,
+      if effective i < cap i then
+        (let top := actual i + slashBack i + syncP i + credit i
+         if effective i + preset.upwardBand < top then top - effective i else 0)
+      -- A validator at its cap rises only after a conversion, and then by at most its credits.
+      --
+      -- A conversion is a change of credentials.
+      else (if preset.upwardBand < credit i then credit i else 0)
+    let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
+    -- Take a set of debited validators, at most the payload limits per block.
+    debitedKeys.card ≤ debited →
+    -- Off that set, a balance at `R` exceeds that at `P` by at most the slashing and sync amounts.
+    (∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤
+      actualBalanceAt P v.toNat + slashBack v.toNat + syncP v.toNat) →
+    -- Off that set, the largest effective balance stays.
+    (∀ v validator, v ∉ debitedKeys → R.state.validators.data[v.toNat]? = some validator →
+      ∃ later, P.state.validators.data[v.toNat]? = some later ∧
+        withdrawalMaxEffectiveBalance preset P.fork later =
+          withdrawalMaxEffectiveBalance preset R.fork validator) →
+    -- A PQ merge on the branch of `y` adds its actual gains on top (r829 (ii)).
+    ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
+      min headroom (crossing + (recipients + debited) * preset.upwardBand +
+        debited * creditMax + transfers + depositGain) +
+      ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+  :=
+  effectiveRise_le_pq_risers_inside genesis history tailP tailS caps withdrawDelay bands hysteresis
+    (fun _ _ rest => Nat.le_trans (registryGrows_of_chainSteps rest.chainSteps) within) altair
+    lookahead delays callEpoch next debitedKeys keys orbit attesters riser risers
 
 /-- From Altair, the effective balances of validators in `keys` rise by at most the gain.
 

@@ -2016,7 +2016,11 @@ pinEndRise_le_keptRise                         (PinBranchDrift.lean; from PQ)
 
 effectiveRise_le_pq_risers                     (EffectiveRise.lean; an addition)
   effectiveRise_le_pq's bound over any risers active at P at some epoch in
-  [epoch(P) + 1, activityFixedEpoch R]; effectiveRise_le_pq is its instance, statement unchanged
+  [epoch(P), activityFixedEpoch R]; effectiveRise_le_pq is its instance, statement unchanged
+
+effectiveRise_le_pq_risers_inside              (EffectiveRise.lean; an addition)
+  the same bound with the registry limit read at each state of the epoch that runs on to y;
+  effectiveRise_le_pq_risers is its instance
 
 reserveGainLoss creditMax                      (QuorumReserve.lean)
 old: sup over the keys active at epoch + 1 of credit i
@@ -2031,10 +2035,13 @@ pinUpcomingAt state windowEnd i
 old: active at some epoch in [epoch + 1, windowEnd]
 new: active at epoch (with epoch ≤ windowEnd), or at some epoch in [epoch + 1, windowEnd]
 
-pinEndFall_le_loss                             (PinBranchDrift.lean; from PQ)
-  Σ v ∈ keys, (balanceAt z v − effectiveAt y v) ≤ (pinEndGainLoss config z fin windowEnd).loss
-  for unslashed risers of z; the partials due at the epoch's start are within fin's
-  (Run.pinPartialPaid_net_of_pq), and effectiveFall_le_of_scales_risers bounds each fall
+pinEndFall_le_falls                            (PinBranchDrift.lean; from PQ)
+  Σ v ∈ keys, (balanceAt z v − effectiveAt y v) ≤ (pinEndGainLoss config z anc windowEnd).falls
+  for unslashed risers of z, the epoch's last state, for any anc; falls ≤ loss
+
+effectiveFall_at_crossing_of_pq                (EffectiveFall.lean; an addition)
+  from PQ, the slot that ends the epoch lowers an unslashed key that exits later by at most
+  the fall read at z: its balance less any penalty at least its own
 ```
 
 - **The riser set covers a departed key.** A key that leaves a core it enters later in the window is pending at an earlier end, so it is not active in the next epoch, but `pinUpcomingAt` holds it. `pinUpcomingAt_active` gives the epoch: the later of the next epoch and its activation.
@@ -2045,7 +2052,8 @@ pinEndFall_le_loss                             (PinBranchDrift.lean; from PQ)
   - The threshold row with one 8,192 ETH key at E+1 moves: G goes from 19,994.036 to 19,995.801 ETH per end. The margin goes from +4,449,753.698 to +4,449,720.162 ETH at d4 / 80%, which is −33.536 ETH, and by −5.295 ETH at d2.
   - No row changes status. Pending risers contribute only through the credit maximum here, at orbit scale 1.
 - **The riser set now holds the keys active in the state's own epoch (accepted by the integrator).** A key active now that exits at the next epoch still rises at this end from deposits, and it is a voter or a counted quorum voter only through its earlier activity. It costs 0 on every priced row, which hold no such key, and `effectiveRise_le_pq` keeps its statement: `effectiveRise_le_pq_risers` takes risers from the current epoch on.
-- **The loss's falls read the same risers.** A key of a later core of the call can be pending at an earlier end, and `key_le` charges its fall at weight 4 there. The fall bound `effectiveFall_le_of_scales_risers` holds for such a key, and `effectiveFall_le_of_scales` keeps its statement as its instance. A pending key earns no penalty that crosses the downward band at the rows' balances, so this costs 0 on every priced row.
+- **The loss's falls read the same risers.** A key of a later core of the call can be pending at an earlier end, and `key_le` charges its fall at weight 4 there. `effectiveFall_le_of_scales_risers` holds for such a key, and `effectiveFall_le_of_scales` keeps its statement as its instance.
+- **Each end's fall is read at the epoch's last state.** `pinEndFall_le_falls` applies `effectiveFall_at_crossing_of_pq` at the last state `z` of the epoch, where no block of the epoch is left to pay. The reserve's fall at `z` subtracts the partials that `anc` queues, so it only grows, and the bound holds for any `anc`. So the producer needs neither the withdrawal-delay window from `fin` nor task 322's queue lemma at the ends. A pending key earns no penalty that crosses the downward band at the rows' balances, so this costs 0 on every priced row.
 - **R keeps `depositCredit` for good (the integrator's ruling, which settles r1600).** Dropping it needs "no branch event charges a key that is not yet active", and that fails. Separator, in EthLib PR 80's depth-4 bits:
   - a key with `activationEpoch = S + 1` is pending at the end of S, a candidate for S + 1 and S + 2, and in core(S + 1) and B's core(S + 2);
   - it is slashed in S + 1, so it leaves the candidates at B's second update and is outside the counted core;

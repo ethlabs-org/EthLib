@@ -3490,6 +3490,147 @@ theorem effectiveFall_le_of_scales_risers
       have two := fallGap_sub increment preset.downwardBand EB low c
       exact fall_credit_arith fallZ gapTrue one two (by simpa only [effV] using hc)
 
+/-- From PQ, a validator that exits after an epoch and is not slashed falls at its end by one fall.
+
+That fall is read at the last state `z` of the epoch: its balance less any penalty `pen` at least
+its own there.
+
+It is `effectiveFall_le_of_scales_risers`'s bound with the call's state at `z`, so no queue enters. -/
+theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
+    (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (within : z.state.RegistryWithinLimit)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- `max 1 (scale i)` bounds the orbit scaling of member `i`'s penalty at the epoch end.
+    {scale : ValidatorIndex → ℕ}
+    (orbit : ∀ set, getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set →
+      ∀ i ∈ set.orbit.data, set.orbitCandidateCount.toNat ≤ max 1 (scale i) * set.orbit.data.size)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (capped : old.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork old) (pen : ℕ) :
+    let state := z.state
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let effective := old.effectiveBalance.toNat
+    let total := (getBaseRewardTotal config state).toOption.getD 0
+    let base := ((getBaseReward state total (UInt64.ofNat v.toNat)).toOption.getD 0).toNat
+    let score := if altair : .altair ≤ z.fork then
+        (((state.inactivityScores altair).data[v.toNat]?).map (·.toNat)).getD 0 else 0
+    let inactivity := effective * (score + config.INACTIVITY_SCORE_BIAS.toNat) /
+      (config.INACTIVITY_SCORE_BIAS.toNat *
+        (parameters preset z.fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    let low := actualBalanceAt z v.toNat - pen
+    base * max 1 (scale (UInt64.ofNat v.toNat)) + inactivity ≤ pen →
+    effective ≤ effectiveAt z' v.toNat +
+      (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) := by
+  intro state inc effective total base score inactivity low penLe
+  have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
+  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := withdrawDelay
+  have inv := reach_invariant genesis history
+  have holds : PendingConsolidationInvariant config z.state :=
+    fun electra => Run.pendingConsolidation_invariant history genesis electra delayPos
+      fun _ => delays
+  obtain ⟨cached, justified, scored, rewarded, cachedOk, justifiedOk, scoredOk, rewardedOk,
+    fallZ⟩ := crossing_fall ok within next bands holds inv.balancesMatch delayPos found exits
+      (fun early => absurd pq (Nat.not_le_of_lt early)) unslashed capped
+  have mergeZero : (Step.slot ok : Step config checks z z').mergeLoss v.toNat = 0 := by
+    have zero := Run.mergeLoss_eq_zero_of_pq (Run.nil.snoc (Step.slot ok)) pq v.toNat
+    simpa only [Run.mergeLoss, Nat.zero_add] using zero
+  rw [mergeZero, Nat.add_zero] at fallZ
+  -- The rewards read the last state of the epoch, after justification.
+  obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
+  have justifiedSame := justification_same justifiedOk
+  have Jvalidators : justified.validators = z.state.validators := by
+    rw [justifiedSame.1, cachedEq]
+  have Jbalances : justified.balances = z.state.balances := by
+    rw [justifiedSame.2.1, cachedEq]
+  have Jslot : justified.slot = z.state.slot := by
+    rw [justifiedSame.2.2.1, cachedEq]
+  have JEpoch : getCurrentEpoch justified = getCurrentEpoch z.state := by
+    simp only [getCurrentEpoch, Jslot]
+  have insideZ := (Array.getElem?_eq_some_iff.mp found).1
+  have insideJ : v.toNat < justified.validators.data.size := by rw [Jvalidators]; exact insideZ
+  have withinJ : justified.RegistryWithinLimit := by
+    unfold BeaconState.RegistryWithinLimit
+    rw [Jvalidators]
+    exact within
+  have scoredEq : processInactivityUpdates config justified altairZ = .ok scored := by
+    simpa only [EpochStage.Edge, altairZ, ↓reduceDIte] using scoredOk
+  -- A base reward read at the epoch end is the one read at `z`.
+  have baseRead : ∀ t reward, getBaseRewardTotal config justified = .ok t →
+      getBaseReward justified t v.toNat.toUInt64 = .ok reward → reward.toNat ≤ base := by
+    intro t reward tOk read
+    have small : v.toNat.toUInt64 = v := by
+      rw [Nat.toUInt64_eq, UInt64.ofNat_toNat]
+    rw [small] at read
+    have mapEq : (justified.validators.data[v.toNat]?).map (·.effectiveBalance) =
+        (z.state.validators.data[v.toNat]?).map (·.effectiveBalance) := by
+      rw [Jvalidators]
+    rw [← getBaseReward_congr (a := z.state) insideZ mapEq.symm Iff.rfl] at read
+    rw [getBaseRewardTotal_congr Jvalidators JEpoch] at tOk
+    simp only [base, total, state, tOk, read, Except.toOption, Option.getD_some, le_refl,
+      UInt64.ofNat_toNat]
+  -- The run keeps the attesting sets well formed up to `z`, and the rewards read its sets.
+  have wellFormedZ : AttestingSetsWellFormed z.state :=
+    Run.attestingSetsWellFormed lookahead history (.of_lt (by rw [genesis.phase0]; decide) _)
+  have setsJ : SetsKept z.state justified :=
+    (show SetsKept z.state cached by rw [cachedEq]; exact SetsKept.of_eq).trans
+      (setsKept_processJustificationAndFinalization justifiedOk)
+  have prevJ : getPreviousEpoch justified = getPreviousEpoch z.state := by
+    unfold getPreviousEpoch getCurrentEpoch
+    rw [Jslot]
+  have readZ : ∀ (pq' : .pq ≤ z.fork) set,
+      getAttestingSet justified pq' (getPreviousEpoch justified) = .ok set →
+      getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set := by
+    intro pq' set read
+    rwa [setsJ.getAttestingSet_eq, prevJ] at read
+  have bound := (processRewardsAndPenalties_balance_le_of_inactivityUpdates altairZ withinJ
+    (fun pq' set read index member w found => by
+      have active := wellFormedZ.active pq _ set (readZ pq' set read) index member w
+        (by rw [← Jvalidators]; exact found)
+      rwa [prevJ])
+    scoredEq rewardedOk v.toNat insideJ (scale := scale (UInt64.ofNat v.toNat))
+    (fun pq' set read hit => by
+      obtain ⟨nodup, -⟩ := wellFormedZ.orbit pq (readZ pq' set read)
+      -- An orbit entry names the validator, so its own factor fits the orbit.
+      obtain ⟨index, member, named⟩ := List.countP_pos_iff.mp hit
+      have same : index = v := UInt64.toNat_inj.mp (beq_iff_eq.mp named)
+      rw [same, Array.mem_toList_iff] at member
+      have scaled := orbit set (readZ pq' set read) v member
+      rw [UInt64.ofNat_toNat]
+      -- No repeats: at most one orbit entry names the validator.
+      have once : set.orbit.data.toList.countP (·.toNat == v.toNat) ≤ 1 := by
+        refine Nat.le_trans ?_ (List.nodup_iff_count_le_one.mp nodup v)
+        refine List.countP_mono_left fun index _ named => ?_
+        rw [beq_iff_eq] at named
+        obtain rfl := UInt64.toNat_inj.mp named
+        simp
+      exact ⟨by omega, scaled⟩)
+    (base := base) baseRead).2
+  simp only [pq, ↓reduceIte] at bound
+  have effJ : ((justified.validators.data[v.toNat]?).map (·.effectiveBalance.toNat)).getD 0 =
+      effective := by
+    rw [Jvalidators, found]
+    rfl
+  have balJ : ((justified.balances.data[v.toNat]?).map (·.toNat)).getD 0 =
+      actualBalanceAt z v.toNat := by
+    simp only [actualBalanceAt, Jbalances]
+  have scoreJ : (((justified.inactivityScores altairZ).data[v.toNat]?).map (·.toNat)).getD 0 =
+      score := by
+    simp only [score, altairZ, dite_true, state]
+    rw [justifiedSame.2.2.2, cachedEq]
+  rw [effJ, balJ, scoreJ] at bound
+  -- The balance after the rewards is at least the balance that the fall reads.
+  have rewardedLow : low ≤ actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat := by
+    simp only [low, inactivity, actualBalanceAt] at bound penLe ⊢
+    omega
+  have gap := fallGap_anti inc preset.downwardBand effective rewardedLow
+  unfold fallGap at gap fallZ
+  exact fallZ.trans (Nat.add_le_add_left gap _)
+
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
 
 Such a voter falls by at most a computed bound, plus a term when it was credited more.
