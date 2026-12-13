@@ -12,8 +12,9 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 /-!
 # Registered validators are eligible, from Heze until PQ
 
-From genesis through Heze, every registered validator has execution credentials and no exit, and
-holds only one registration.
+From genesis through Heze, every registered validator has execution credentials and no exit.
+
+From genesis through Heze, it also holds only one registration.
 
 PQ keeps a registration when its validator exits, so the property stops at PQ.
 -/
