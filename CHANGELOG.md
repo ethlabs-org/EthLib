@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ headline reads the departure carries only at the first PQ state
+
+- **Statement change:** the six `confirmedWalk_end_on_honest_heads_pq*` theorems take `carries : PinUpgradeCarries config .bls g` (OPEN, new, `FastConfirmation/PinCarriesDrain.lean`) in place of `PinInheritedCarries` (pq-orbit-swarm task 339).
+  It bounds each departure queue's carry only at the first PQ state: `PinUpgradeCarries.of_inherited` derives it from `PinInheritedCarries (fork := .pq)` with no other hypothesis. A caller of a generic headline first rewrites `fork = .pq` from its `.pq ≤ fork` (`PinBranchDrift.eq_pq_of_le`), then passes `PinUpgradeCarries.of_inherited carries`.
+  `PinInheritedCarries.of_upgrade` derives the old premise from the new one under the headline's own hypotheses (`Genesis`, `CapOrder`, `ExitChurnOrder` and the stake fit), with no horizon assumption. So under those hypotheses the two obligations are equivalent: the new one asks the caller to check fewer states, and covers no more runs.
+  `PinUpgradeCarries` stays OPEN.
+- New: `Run.pinCarries_drain` proves that from PQ a queue whose epoch moves carries at most one churn at `pinCoreTotal`; `Run.pinCarries_past_horizon` gives `PinInheritedCarries`' bound with no carry premise past the first PQ state's queue epochs; `PinInheritedCarries.of_upgrade` derives `PinInheritedCarries` from `PinUpgradeCarries`.
+  `DepartureQueueTrace.left_le_of_moved`, `left_le_of_kept` and `start_le_end` (new, `DepartureQueue/Trace.lean`) carry the queue facts.
+  PQ-FORK records the change ("OPEN: `PinUpgradeCarries`, the departure queues' carries at the first PQ state").
+
 ### The deep slashing witness is a call of the caller's walk
 
 - **Statement change:** `PinDeepCoreSlashed` takes the caller, its list of calls and an index: `PinDeepCoreSlashed g last u events index` holds when `PinDeepCoreSlashedAt g last u n` (new, the former body with the call fixed) holds for a call `events[j]`, `j ≤ index` (pq-orbit-swarm task 340).

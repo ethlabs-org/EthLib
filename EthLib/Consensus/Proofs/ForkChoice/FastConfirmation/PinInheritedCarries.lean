@@ -14,9 +14,9 @@ From PQ every churn reads the attesting-set total, at most `pinCoreTotal`.
 
 A backlog booked before PQ carries a rate from before PQ, which nothing from PQ caps.
 
-`PinInheritedCarries` is the open premise that such a carry fits one churn at `pinCoreTotal`.
+`PinInheritedCarries` states that such a carry fits one churn at `pinCoreTotal`.
 
-A proved drain law for backlogs from before PQ discharges it (pq-orbit-swarm task 339).
+From PQ the queues drain, so `PinCarriesDrain.lean` derives it from the first PQ state's carries.
 -/
 
 @[expose] public section
@@ -45,7 +45,7 @@ theorem pinExitEnvelope_eq_churns (config : Config) (preset : Preset) (epochs : 
         2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
   rfl
 
-/-- **An assumption on runs: the departure queues' carries at a split state.**
+/-- **The departure queues' carries at a split state.**
 
 Take a split state from PQ that a run from genesis reaches.
 
@@ -55,7 +55,8 @@ Then its carry fits one churn at `pinCoreTotal`.
 
 The carry matters only then: a queue that opens before that epoch restarts at a booking's churn.
 
-It is open: a backlog booked before PQ carries a rate that nothing from PQ caps. -/
+`PinInheritedCarries.of_upgrade` derives it from the open `PinUpgradeCarries` at the first PQ state.
+-/
 def PinInheritedCarries (config : Config) (checks : SignatureChecks)
     (g : ForkedBeaconState preset) : Prop :=
   ∀ (pq : .pq ≤ fork) (split : BeaconState preset fork),

@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
@@ -221,6 +221,8 @@ Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
 
 There the counted branch's bookings after the split read the queues' carries at the split.
 
+Those carries follow from the carries at the first PQ state, since the queues drain from PQ.
+
 The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
 Within depth 4 the drift of each branch also follows from the run.
@@ -302,12 +304,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     (order : ExitChurnOrder config)
-    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
     --
-    -- That churn is at `pinCoreTotal`.
-    --
-    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
-    (carries : PinInheritedCarries (fork := fork) config .bls g)
+    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
+    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -409,7 +409,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         simp only [UInt64.toNat_one] at this
         omega) genesis)
       (pinRunExitLaw_of_run genesis caps order stakeFits ringWindow.seedRoom
-        (by exact UInt64.lt_iff_toNat_lt.mp long) carries) deepBalance caller events i with
+        (by exact UInt64.lt_iff_toNat_lt.mp long)
+        (PinInheritedCarries.of_upgrade genesis caps order stakeFits carries)) deepBalance caller
+        events i with
     (pinned | slashedCore | deepSlashed) | collision
   rotate_left
   Â· exact .inr (.inl slashedCore)
@@ -464,6 +466,8 @@ It is that the bridge from each branch's core ledger to the pin's prices fits.
 Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
 
 There the counted branch's bookings after the split read the queues' carries at the split.
+
+Those carries follow from the carries at the first PQ state, since the queues drain from PQ.
 
 The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
@@ -547,12 +551,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (Â· âˆˆ J)
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     (order : ExitChurnOrder config)
-    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
     --
-    -- That churn is at `pinCoreTotal`.
-    --
-    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
-    (carries : PinInheritedCarries (fork := fork) config .bls g)
+    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
+    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -702,12 +704,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
     --
-    -- That churn is at `pinCoreTotal`.
-    --
-    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
-    (carries : PinInheritedCarries (fork := fork) Config.mainnet .bls g)
+    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
+    (carries : PinUpgradeCarries Config.mainnet .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -849,12 +849,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (Â
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
     --
-    -- That churn is at `pinCoreTotal`.
-    --
-    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
-    (carries : PinInheritedCarries (fork := fork) Config.mainnet .bls g)
+    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
+    (carries : PinUpgradeCarries Config.mainnet .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -1003,12 +1001,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
     --
-    -- That churn is at `pinCoreTotal`.
-    --
-    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
-    (carries : PinInheritedCarries (fork := fork) Config.minimal .bls g)
+    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
+    (carries : PinUpgradeCarries Config.minimal .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -1150,12 +1146,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (Â
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: at a PQ split each queue that a booking reads carries one churn.
+    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
     --
-    -- That churn is at `pinCoreTotal`.
-    --
-    -- The deep pin's bookings after the split read it; task 339's drain law would derive it.
-    (carries : PinInheritedCarries (fork := fork) Config.minimal .bls g)
+    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
+    (carries : PinUpgradeCarries Config.minimal .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
