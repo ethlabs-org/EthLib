@@ -282,8 +282,8 @@ def shape_a(gain, loss, depth, call):
 def block_bound_rows():
     """Each row's name, groups, churn, `coreJoining`, C0 and turnover: PR 69's, then task 324's."""
     rows = [(name, *rest) for name, *rest in ROWS]
-    # The free seat on a registry of N validators: the others are active 32 ETH keys that attest
-    # in no set, so they raise the active stake but not the deposit churn.
+    # The free seat on a registry of N validators: the others are active 32 ETH keys in no set.
+    # They raise the active stake but not the deposit churn.
     seat = [group(6143, 160), group(1, 8192), group(N - 6144, 32)]
     rows.append(("Free seat, N validators active", seat, 128 * GWEI, 8192 * GWEI, 982_880, 8192))
     for orbits in (1, 2):

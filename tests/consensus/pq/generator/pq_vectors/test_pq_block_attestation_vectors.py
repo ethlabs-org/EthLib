@@ -1,8 +1,8 @@
 """Write the known answers of `compute_block_attestations`, the honest proposer's collector."""
 
 # The cases are calls to `compute_block_attestations` at 55b1cd6c3, unchanged since fcf6be687.
-# Seven are the calls of the specification's own unit tests, which run here unchanged
-# (`test/pq/unittests/test_block_attestations.py`), so each one asserts its own claims.
+# Seven are the calls of the specification's own unit tests, which run here unchanged.
+# They are `test/pq/unittests/test_block_attestations.py`, so each one asserts its own claims.
 # Four are calls of the scenarios below, which pin how the attester slashings are counted.
 # Each call is written with its inputs, the two limits in force, and its output or its failure.
 
