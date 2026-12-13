@@ -20,6 +20,19 @@ Not yet released.
   A caller of the mainnet or minimal forms passes `carries`; a caller of the generic forms also passes `order`.
   PQ-FORK records each change ("The deep pin reaches depth 40 under the queue law").
 
+### The call's allowance no longer charges partial-due keys within depth 4
+
+- In Lean, `pinCallAllowance` (`FastConfirmation/QuorumReserve.lean`) drops the term `pinDueCoeff d · min (pinDueCaps, pinDueCallReach)` (pq-orbit-swarm task 333); `pinDeepAllowance` is unchanged.
+  The pin reserve within depth 4 gets smaller, and `BridgeFits` gets stronger: the new premise implies the old one.
+  The new `pinDue_bridge_allocation` (`FastConfirmation/PinDueBridge.lean`) proves that the ledger bridge charges a due key at most its positive fall, with `pinPrice_of_due`, `not_pinDeparted_of_due`, `pinSlashedOut_eq_empty` and `pinDue_not_removed`.
+  PQ-FORK records the change ("From PQ within depth 4 the call's allowance no longer charges the partial-due keys").
+
+### The branch side of the pin's bridge fit no longer charges partial-due keys
+
+- In Lean, `pinUpliftCharge` (`FastConfirmation/PinBalanceDrift.lean`) is the cohort's uplift charge alone and takes `split pulled fin` again (pq-orbit-swarm task 333); `BridgeFits` and `PinBranchDriftWithin` read it.
+  A caller drops the `config` argument.
+  `BridgeFits` gets weaker: the old premise implies the new one. PQ-FORK records the change ("From PQ the branch side of `BridgeFits` no longer charges the partial-due keys").
+
 ### The pin charges its partial-due keys by reach
 
 - In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, both at the call's reach, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueLanded` and `pinDepositCarry` (pq-orbit-swarm task 332).
