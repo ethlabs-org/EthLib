@@ -1360,7 +1360,7 @@ def PinDeepCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
       -- The call branches at the split, within the deep guard.
       Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) ∧
       Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) ∧
-      pinDepth pulled fin ≤ pinDeepLimit preset ∧
+      4 < pinDepth pulled fin ∧ pinDepth pulled fin ≤ pinDeepLimit preset ∧
       -- The state is within the call's window of the split.
       (getCurrentEpoch state).toNat + 1 ≤
         (getCurrentEpoch split).toNat + pinSlashWindow preset (pinDepth pulled fin)) ∧
@@ -1567,7 +1567,7 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
         by_contra flagged
         exact deepSlashed ⟨pq, split, pulled, v, ⟨toFin.append fromFin⟩, ⟨toPulled⟩,
           ⟨u, caller, n, node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
-            ancOk, finHeld, finAnchor, ⟨fromFin⟩, ⟨toPulled⟩, guarded, recentP⟩,
+            ancOk, finHeld, finAnchor, ⟨fromFin⟩, ⟨toPulled⟩, deep, guarded, recentP⟩,
           ⟨u, caller, n, callTime, .inl ⟨node.root, pulledOk⟩⟩, member, by simpa using flagged⟩
       have cleanB : ∀ v, PinRunHeld config .bls pq split state v →
           (slashedFlagAt state v.toNat).getD false = false := by
@@ -1575,7 +1575,7 @@ theorem justifiedPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store
         by_contra flagged
         exact deepSlashed ⟨pq, split, state, v, ⟨toFin.append fromFin⟩, ⟨toCounted⟩,
           ⟨u, caller, n, node, pulled, anc, fin, target, callTime, nodeOk, pulledOk, targetOk,
-            ancOk, finHeld, finAnchor, ⟨fromFin⟩, ⟨toPulled⟩, guarded, recentC⟩,
+            ancOk, finHeld, finAnchor, ⟨fromFin⟩, ⟨toPulled⟩, deep, guarded, recentC⟩,
           ⟨w, receiver, k, high, .inr ⟨root, base, held, reach⟩⟩, member, by simpa using flagged⟩
       have drift := deepBalance pq u caller n node pulled anc fin target callTime nodeOk pulledOk
         targetOk ancOk finHeld finAnchor w receiver k root base state split high held reach

@@ -1546,7 +1546,7 @@ It does not carry the d ≤ 4 charge's `7 · envelope`, which [L8(iii)](https://
 `PinDeepCoreSlashed` is `PinCoreSlashed` with run support and a window from the split that the call's depth sets ([stage 2](#the-deep-pin-reaches-depth-40-under-the-queue-law)); in stage 1 it was `pinDeepLimit - 1` epochs.
 A slashed member of an intermediate core signed two conflicting messages, like one of an endpoint core, so the new alternative adds a proof obligation, not a consensus risk.
 The alternative is not gated by depth, so it weakens the conclusion at every depth, as the integrator's ruling (2) on task 198 accepted.
-Its window reads `pinDeepLimit`.
+In stage 1 its window read `pinDeepLimit`.
 On the old reserve every voter set failed its count at depth 5, so the headlines were vacuous there; they now confirm under the new premise.
 
 **`PinDeepBalanceDriftWithin` is OPEN, owned by the task 324 family.**
@@ -1734,20 +1734,20 @@ new: ∃ pq split state v, runs ∧
        (∃ u ∈ J, ∃ n node pulled anc fin target, (e.world n).time ≤ last ∧ getHead = node ∧
           getPulledUpHeadState node.root = pulled ∧ getCurrentTarget node.root = target ∧
           blockStates[target.root] = anc ∧ (fin is anc's finalized state, or the anchor) ∧
-          Nonempty (Run fin split) ∧ Nonempty (Run split pulled) ∧ pinDepth pulled fin ≤ pinDeepLimit preset ∧
+          Nonempty (Run fin split) ∧ Nonempty (Run split pulled) ∧ 4 < pinDepth pulled fin ≤ pinDeepLimit preset ∧
           epoch(state) + 1 ≤ epoch(split) + pinSlashWindow preset (pinDepth pulled fin)) ∧
        (store reads state) ∧ held ∧ slashed
 pinSlashWindow preset d := max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d   -- new
 ```
 
-- **The extra existential** is an honest call by the limit that branches at the split, within the deep guard: its pulled-up head state `pulled`, the finalized state `fin` that its target's state reads, runs from `fin` to the split and from the split to `pulled`, and `pinDepth pulled fin ≤ pinDeepLimit preset`. These are exactly the facts that the deep path holds when it produces the disjunct.
-- **The window per depth, for `d ≤ 40`.** A call at depth `d` up to the stage-1 limit `min 5 (MAX_SEED_LOOKAHEAD + 1)` concludes the window before this PR, `epoch(state) + 1 ≤ epoch(split) + min 5 (MAX_SEED_LOOKAHEAD + 1)`: 4 epochs on mainnet and minimal. A call at depth `d` from there to 40 concludes `epoch(split) + d`, up to 39 epochs at `d = 40`. No call past the guard widens it.
+- **The extra existential** is an honest call by the limit that branches at the split, within the deep guard: its pulled-up head state `pulled`, the finalized state `fin` that its target's state reads, runs from `fin` to the split and from the split to `pulled`, and `4 < pinDepth pulled fin ≤ pinDeepLimit preset`. These are exactly the facts that the deep path holds when it produces the disjunct.
+- **The window per depth, for `4 < d ≤ 40`.** Only a call deeper than 4 witnesses the disjunct, so a call at depth 4 or less never widens it, on any preset. A witness at depth `d` gives `epoch(state) + 1 ≤ epoch(split) + max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d`: on mainnet and minimal `epoch(split) + d`, which is the pre-PR window at `d = 5` and up to 39 epochs at `d = 40`. No call past the guard widens it.
   `pinSlashWindow_values` (`decide`) pins `pinSlashWindow preset 4 = 5`, rejects `pinDeepLimit preset` (40) there, and gives 40 at depth 40, on mainnet and on minimal.
 - **Only a deep call produces it.** The deep path bounds the pulled and counted states by `epoch(split) + pinDepth pulled fin` (`recentP`, `recentC`), since `fin` is at or before the split and the counted state is at most one epoch after the pulled one.
 - **Property change: a shallow headline's slashing alternative can now reach 39 epochs, through a deeper honest call at the same split.** The integrator accepted this exception for all six headlines (`confirmedWalk_end_on_honest_heads_pq`, `…_pq_of_windowsRead`, `…_pq_mainnet`, `…_pq_mainnet_of_windowsRead`, `…_pq_minimal` and `…_pq_minimal_of_windowsRead`, in `FastConfirmationSafety.lean`).
   - *Why:* `JustifiedPinned` (`CheckpointConsistency.lean`) quantifies over every honest caller `u ∈ J` and every call `n` with `time ≤ last`. `justifiedPinned_of_pq_setting` derives it by a split on whether any such call's deep pin fails. A deeper earlier call can supply the only failing pin while the headline's call is shallow, so taking the window from the headline's own depth would be false.
   - *The form kept:* an existential witness, an honest call at the same split within the guard (runs `fin → split → pulled`, `pinDepth pulled fin ≤ pinDeepLimit preset`), with window `pinSlashWindow preset d`, at most 39 epochs at depth 40. Up to the stage-1 limit the window is the pre-PR one.
-  - A narrower form, restricting the witness to the calls that `u`'s walk reads, is a separate follow-up task.
+  - A narrower form, restricting the witness to the calls that `u`'s walk reads, is pq-orbit-swarm task 340.
 - No headline reads `pinDeepLimit` for this window; the six headlines pass the disjunct through unchanged.
 
 **The confirmation theorems.** The six `confirmedWalk_end_on_honest_heads_pq*` theorems (`FastConfirmationSafety.lean`) take `carries : PinInheritedCarries config .bls g`; the two generic ones also take `order : ExitChurnOrder config`, which the mainnet and minimal ones supply (`ExitChurnOrder.mainnet`, `ExitChurnOrder.minimal`).
