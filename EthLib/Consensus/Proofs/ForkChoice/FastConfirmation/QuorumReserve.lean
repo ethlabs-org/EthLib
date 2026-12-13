@@ -1897,7 +1897,7 @@ It adds the bridge's exposure and its validators' falls, read at the finalized s
 
 It adds the cohort's caps at its joint coefficient.
 
-It adds the partial-due keys at theirs, at the smaller of their caps and their reach.
+The partial-due keys add nothing: the bridge charges them at most their falls (`PinDueBridge.lean`).
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
@@ -1907,8 +1907,6 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
         (pinDepth state finalizedState)) +
     pinBridgeBound state finalizedState +
     pinCohortCoeff (pinDepth state finalizedState) * pinCohort state finalizedState +
-    pinDueCoeff (pinDepth state finalizedState) *
-      min (pinDueCaps state finalizedState) (pinDueCallReach config state finalizedState) +
     pinSeparatorTerm state finalizedState
 
 /-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.
