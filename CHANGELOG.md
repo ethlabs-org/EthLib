@@ -10,10 +10,11 @@ Not yet released.
 ### Proof additions
 
 - In Lean, the proofs about SSTORE share its successful walk ([#6250](https://github.com/ethereum/EthLib/pull/6250), part of [#3635](https://github.com/ethereum/EthLib/issues/3635)).
-  `sstoreStep_eq_ok` (new, `Execution/Proofs/Evm/Instructions/Storage.lean`) states what follows from a successful SSTORE: both of its checks passed, and it popped the key and the new value.
+  `sstoreStep_eq_ok` (new, `Execution/Evm/Instructions/Storage.lean`) states what follows from a successful SSTORE: both of its checks passed, and it popped the key and the new value.
   It then either paid and wrote the slot, or halted after it read the slot with an error that does not abort the run.
-  The proofs in eleven files of `Execution/Proofs/Evm` and `Execution/Proofs/Rpc` read it in place of unfolding the instruction.
+  The termination measure in `Execution/Evm/Measure.lean` and the proofs in twelve files of `Execution/Proofs/Evm` and `Execution/Proofs/Rpc` read it in place of walking the instruction by hand.
   `keepReads_eq_ok_halt` moves from `Execution/Proofs/Evm/Call/Reads.lean` to `Execution/Evm/Step.lean`, so that the new lemma reads it.
+  `keepReads_eq_ok` (same file) now follows from it.
   No existing statement changes.
 
 - In Lean, when Capella starts after genesis, the execution root that a valid Gloas light client header rebuilds for a slot from Capella and before Gloas is the root of the payload header of its body, or a branch search names a SHA-256 collision ([#6243](https://github.com/ethereum/EthLib/pull/6243), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
