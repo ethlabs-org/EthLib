@@ -23,7 +23,7 @@ Signing is deterministic: the randomizer is the least admissible trial from a fi
 
 The randomizer secret, the message and the leaf index give the first randomizer.
 
-Source: py-lean-pq [`0.23.0b3`][pypi], which consensus-specs `pq-orbit` 196f71028 pins.
+Source: py-lean-pq [`0.23.0b3`][pypi].
 
 Its crate `lean_xmss` holds the rules: `key_values` and `first_randomizer` in `hash.rs`.
 

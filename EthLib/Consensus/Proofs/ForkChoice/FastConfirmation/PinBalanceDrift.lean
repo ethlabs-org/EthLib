@@ -98,10 +98,28 @@ def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     max (toPulled.peakAbove i (balanceAt split i)) (toCounted.peakAbove i (balanceAt split i))
 
-/-- The uplift charge of the two classes at the call's depth. -/
-def pinUpliftCharge (split pulled finalizedState : BeaconState preset fork) : ℕ :=
-  pinCohortCoeff (pinDepth pulled finalizedState) * pinUplift split pulled finalizedState +
-    pinDueCoeff (pinDepth pulled finalizedState) * pinDueUplift split pulled finalizedState
+/-- The uplift charge of the two classes at the call's depth.
+
+The partial-due keys count at the smaller of their uplift and the call's reach for them. -/
+def pinUpliftCharge (config : Config) (split pulled fin : BeaconState preset fork) : ℕ :=
+  pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin +
+    pinDueCoeff (pinDepth pulled fin) *
+      min (pinDueUplift split pulled fin) (pinDueCallReach config pulled fin)
+
+/-- The partial-due keys' uplift is at most their caps: a cap less a balance is at most the cap. -/
+theorem pinDueUplift_le_pinDueCaps (split pulled fin : BeaconState preset fork) :
+    pinDueUplift split pulled fin ≤ pinDueCaps pulled fin :=
+  Finset.sum_le_sum fun _ _ => Nat.sub_le _ _
+
+/-- The due part of `BridgeFits` is never net-negative.
+
+Its branch side, the uplift at the reach, is at most its call side, the caps at the same reach. -/
+theorem pinDueCharge_le_call (config : Config) (split pulled fin : BeaconState preset fork) :
+    pinDueCoeff (pinDepth pulled fin) *
+        min (pinDueUplift split pulled fin) (pinDueCallReach config pulled fin) ≤
+      pinDueCoeff (pinDepth pulled fin) *
+        min (pinDueCaps pulled fin) (pinDueCallReach config pulled fin) :=
+  Nat.mul_le_mul_left _ (min_le_min_right _ (pinDueUplift_le_pinDueCaps split pulled fin))
 
 /-- An empty exposure envelope and no due partials give zero bridge and separator charges. -/
 theorem pinBridgeTerms_of_no_exposure {state finalizedState : BeaconState preset fork}
@@ -175,7 +193,7 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
         (departedA ∪ slashedA) (departedB ∪ slashedB) +
       ((pinBranchEnds config fin split pulled counted toPulled toCounted +
-        pinUpliftCharge split pulled fin : ℕ) : ℤ) ≤
+        pinUpliftCharge config split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
 /-- The branches' drift from PQ; within depth 4 `pinBranchDriftWithin_of_run` proves it.
@@ -228,7 +246,7 @@ def PinBranchDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         3 * stake (pinPrice split pulled fin) voters +
         pinTurnover pulled pq +
         (pinBranchEnds config fin split pulled counted toPulled toCounted +
-          pinUpliftCharge split pulled fin)
+          pinUpliftCharge config split pulled fin)
 
 /-- From PQ, the branches' drift and the fit of the bridge give the balance drift of the pin.
 

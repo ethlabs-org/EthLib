@@ -2254,7 +2254,7 @@ At d4 the due term adds `9 · 65,536 = 589,824` ETH to task 322's envelope (79,4
 At d2 it adds `6 · 65,536 = 393,216` ETH: −417,941.382 and −123,077.382 ETH.
 It costs 0 on the named rows, which hold no due partial and no cohort.
 **The integrator accepts this as the result for the cap form.** The light-orbit free seat at d4 / 80% goes from +3,507 to −764,021 ETH, and with these eight keys it fails at both tested depths (4 and 2) and both shares; d3 was not priced.
-Tightening the due class to its reachable rise, through the deposit and consolidation churn, is pq-orbit-swarm task 332.
+Tightening the due class to its reachable rise is pq-orbit-swarm task 332; see [the task 332 entry](#from-pq-the-pin-charges-the-partial-due-keys-at-the-smaller-of-their-caps-and-their-reach).
 
 **The producer's obligations.** The enumerations assume four membership facts, which task 324's producer owes for reached runs: a voter is in the call's current core; a counted quorum voter outside the call's voters is in B's counted current or previous core; a key that left the candidates at an update is in that update's read core and in no later written core; a cohort key is outside the core that A writes for the epoch after the call's.
 
@@ -2272,6 +2272,82 @@ A bound for every debit is the pending per-key fall lemma, so this allocation to
 
 **The departed-rise lemma is pending.** It needs task 324's pin-only riser set: a departed key may activate only at the core it then leaves, so at an earlier end it is a pending key, not an `upcoming` one.
 Until it is proved, the rise extras charge R as ruled, and if it fails they fall back to `gain`.
+
+### From PQ the pin charges the partial-due keys at the smaller of their caps and their reach
+
+**Status: pq-orbit-swarm task 332; integrator rulings on task 332 (consolidations read at `fin`, room = cap, outcome (iii) with both branches' ends, the scope with the supporting lemmas, and option (a): both sides read the call's reach); the form agreed on task 324; GPT cross-family review pending.**
+
+The due summand is slack in the producer's proof.
+`pinBranchDriftWithin_of_run` charges every key's rise, the partial-due keys included, through the kept rises and falls at each branch end.
+From `pinUpliftCharge` it reads only the cohort summand, through `Nat.le_add_right`.
+So the change below adds no proof obligation; it changes only the premise `BridgeFits`, which stays the headline's.
+
+**The due part of `BridgeFits` stays nonnegative.**
+Both sides of `BridgeFits` take the due part at the same reach, the call's, read at the call's state.
+`pinDueUplift_le_pinDueCaps` proves `U ≤ Caps`, so `pinDueCharge_le_call` gives `min (U, R) ≤ min (Caps, R)`: the branch side's due part never exceeds the call side's.
+The due component cannot create a deficit; it can leave less surplus for the other components: its slack goes from `k · (Caps − U)` to `k · (min (Caps, R) − min (U, R))`, which can be smaller, down to zero, but is never negative.
+**The lemma gives nonnegative due slack; it does not give old `BridgeFits` ⇒ new `BridgeFits`.**
+A run whose other branch charges exceed the other call allowance by 1 ETH passes the old inequality and fails the new one; this compares the two predicates and is not a reached-state witness.
+The 8-key trace at d4 with k = 9, U = 49,152 ETH, Caps = 65,536 ETH and a call reach of 6,521.554 ETH shows the three forms:
+- the old cap form leaves `9 · (65,536 − 49,152)` = **+147,456 ETH** of due slack;
+- separate reaches, with a branch reach of 6,600 ETH, leave `9 · (6,521.554 − 6,600)` = **−706.012 ETH**, a deficit, which is why both sides read the call's reach;
+- the common reach, as implemented, leaves `9 · (min (65,536, 6,521.554) − min (49,152, 6,521.554))` = **0 ETH**.
+
+```text
+due summand of pinUpliftCharge (branch side of BridgeFits and PinBranchDriftWithin)
+old: pinUpliftCharge split pulled fin = … + pinDueCoeff d · pinDueUplift
+new: pinUpliftCharge config split pulled fin = … + pinDueCoeff d · min (pinDueUplift) (pinDueCallReach config pulled fin)
+due summand of pinCallAllowance (call side)
+old: pinDueCoeff d · pinDueCaps
+new: pinDueCoeff d · min (pinDueCaps) (pinDueCallReach config state fin)
+pinDueCallReach = pinDueReachOf carry churn ends (ends · rewardRise) landed
+               = 2·carry + ends·churn + ends·rewardRise + landed
+  carry      = pinDepositCarry fin, the deposit balance to consume at fin (once per branch)
+  churn      = MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS (256 ETH mainnet, 128 ETH minimal)
+  ends       = 2·d − 3, both branches' ends
+  rewardRise = (pinCallParts config state fin).rewardRise, the call's end reserve
+  landed     = pinDueLanded: fin's pending consolidations whose target is a due key, whose source is
+               unslashed at fin and withdrawable by epoch(call) + 1, at the source's cap at fin
+```
+
+`ReserveParts.rewardRise` (new) is `keptRise` without the deposit credit and the due stake.
+It is the last `let` of `reserveGainLoss`, because the producer extracts the `let`s before it by position.
+The postponed-deposit tightening for cohort keys (an exiting key's deposits wait through the window) was priced on task 332 and not taken.
+
+**Mainnet, steady named rows: unchanged.** They hold no due partial, so `pinDueCaps` is 0 and the min is 0 under both forms: the light-orbit free seat stays +3,506.951 ETH at d4 / 80%, the 34.8M ETH row −153,184.847 ETH, and the zero-whistleblower rows +8,215.254, +6,551.254 and −98,280.746 ETH.
+
+**The 8-key partial-due trace** (eight 2,048 ETH keys, cap 8,192, 1,984 ETH due at `fin`, light-orbit seat, the three-term overlay of task 331, carry = 0, landed = 0, `review/pq-ring-fcr-p-reach/reach.py`).
+The reach binds in every cell; the reward rise per end is 1,048.311 ETH.
+
+| d | Share | Cap form (task 331) | Min form |
+|---:|---|---:|---:|
+| 4 | 80% | −764,021.049 | −232,891.038 |
+| 4 | 90% | −469,157.049 | **+61,972.962** |
+| 3 | 80% | −558,213.215 | −126,851.743 |
+| 3 | 90% | −263,349.215 | **+168,012.257** |
+| 2 | 80% | −417,941.382 | −32,551.247 |
+| 2 | 90% | −123,077.382 | **+262,312.753** |
+
+The trace confirms again at 90% at every depth; at 80% the envelope and separator alone keep it negative.
+With minimal's 128 ETH churn cap the same layout gives +67,732.962, +170,700.257 and +263,080.754 ETH at 90%; the shared script models only mainnet rows, so this shows the cap's effect, not a priced minimal registry.
+
+**Kernel checks** (`QuorumReserve.lean`, by `decide` or `simp`):
+- `pinDueCallReach_of_depth_four` unfolds `pinDueCallReach` at depth 4 into `pinDueReachOf` with five ends, the config's churn cap and five reward rises;
+- `pinDueReach_churn_caps`: that cap is 256 ETH in `Config.mainnet` and 128 ETH in `Config.minimal`;
+- `pinDueTerm_trace_mainnet` (58,693.988 ETH) and `pinDueTerm_trace_minimal` (52,933.988 ETH) evaluate the term at those caps;
+- three wrong readings give other values: one branch's ends only (`pinDueTerm_trace_one_branch`), the cap form (`pinDueTerm_trace_cap_form`), and the carry counted once (`pinDueReachOf_carry_twice`); `pinDueReachOf_landed_once` checks that the formula counts each eligible entry once; both branches land entries from the same initial queue, but not necessarily the same entries, because one branch can slash a source.
+
+**The measured queue at mainnet slot 15,856,211** (task 322's five-epoch windows, zero whistleblower reward, with `pinSeparatorTerm`, `reach.py`): 949 of 6,050 windows (15.686%) fail under both forms.
+The run takes carry = 0 and landed = 0, since the consolidation queue of that slot was not retained; a carry or a landing only adds to the reach, so 15.686% is a lower bound for the min form, and the cap form's 15.686% is an upper bound, so the share is 15.686%.
+The reach with the reward part is 5 · (256 + 793.351) = 5,246.753 ETH at d4, above one 2,048 ETH cap, so a window with one due key is charged its cap either way.
+
+**Sound but loose: the double charge.** R's `gain` already holds the deposit credit and the due stake at each end, and the end weights pay every key's rise in the producer.
+So the due summand charges a second time what the ends pay; removing it (13.438% or 8.975% of queue windows) is pq-orbit-swarm task 333.
+The tighter per-key room `cap − effective_fin + pinBridgeExposure` waits for task 331's OPEN non-partial fall bound.
+
+**Supporting results that the headline does not read today.** They justify `pinDueLanded`, which both sides read, and bound what a due key can gain outside the ends; task 333 is their intended consumer:
+- `Run.consolidationsDue_subset_of_pq` and `Run.consolidationLanded_of_pq` (`FastConfirmation/PinConsolidationQueue.lean`): from PQ, a consolidation that lands within the withdrawal delay of a run's start was queued at that start, because a source booked later withdraws at least `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after its exit;
+- `effectiveRise_le_pq_credits` (`Transition/EffectiveRiseCredits.lean`): a sibling of `effectiveRise_le_pq`, which it leaves unchanged; it charges the deposits an epoch processes, with the carry they leave, and takes each key's rise less the consolidations queued at the epoch's start that can land on it; a source slashed or queued later is proved to land nothing.
 
 ### `BridgeFits` against the ruled allowance on the steady mainnet rows
 
