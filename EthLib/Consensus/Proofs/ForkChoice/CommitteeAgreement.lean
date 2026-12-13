@@ -139,8 +139,11 @@ private theorem Store.ForwardReachableWith.runs_of_voteOrigin {checks : Signatur
     exact .inr ⟨above, reached.runKept_of_checkpointState anchorSlot checkpoint headBlockFound
       startOk (UInt64.le_trans (UInt64.le_of_lt above) headAbove) targetFound headFound⟩
 
-/-- A preset with the ring window turns a bound on the head's epoch, asked only from PQ, into the
-`headRecent` premise of the readers below. -/
+/-- A preset with the ring window turns a bound on the head's epoch into a premise.
+
+The bound is asked only from PQ.
+
+The premise is the `headRecent` premise of the readers below. -/
 theorem RingWindow.headRecent (window : RingWindow preset) {head bound : Nat}
     (recent : .pq ≤ fork → head ≤ bound + 1) :
     .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
@@ -151,9 +154,13 @@ theorem RingWindow.headRecent (window : RingWindow preset) {head bound : Nat}
 
 They also agree on the count of committees per slot of that epoch.
 
-From PQ the committees read the attesting set of the epoch, which a run keeps while no epoch
-transition of it writes the ring slot of the epoch (`RingApart`). With `MIN_SEED_LOOKAHEAD = 1`
-and three slots, that holds while the head state is at most one epoch after the vote. -/
+From PQ the committees read the attesting set of the epoch.
+
+A run keeps it while no epoch transition of it writes the ring slot of the epoch (`RingApart`).
+
+Take `MIN_SEED_LOOKAHEAD = 1` and three slots.
+
+Then that condition holds while the head state is at most one epoch after the vote. -/
 theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : SignatureChecks}
     -- The anchor block is not after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
@@ -186,8 +193,9 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
     (headInRing : (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       (computeEpochAtSlot preset attestation.data.slot).toNat +
         preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead, so the
-    -- head state is at most one epoch after the vote.
+    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead.
+    --
+    -- So from PQ the head state is at most one epoch after the vote.
     (headRecent : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
       (getCurrentEpoch headState).toNat ≤
         (computeEpochAtSlot preset attestation.data.slot).toNat + 1) :
@@ -202,8 +210,11 @@ theorem Store.ForwardReachableWith.committeesKept_of_voteOrigin {checks : Signat
   rw [origin.targetEpoch] at startEpoch
   -- The epoch of the vote is that of its first slot, which is no later than the target state.
   have targetEpochLe := reached.epoch_le_of_checkpointState targetFound origin.targetEpoch
-  -- From PQ a run keeps the set of the vote's epoch when it starts at most one epoch before it
-  -- and ends at most one epoch after it.
+  -- Take a run that starts at most one epoch before the vote's epoch.
+  --
+  -- Let it also end at most one epoch after that epoch.
+  --
+  -- From PQ such a run keeps the set of the vote's epoch.
   have apart : ∀ {a b : BeaconState preset fork}, .pq ≤ fork →
       (computeEpochAtSlot preset attestation.data.slot).toNat ≤ (getCurrentEpoch a).toNat + 1 →
       (getCurrentEpoch b).toNat ≤ (computeEpochAtSlot preset attestation.data.slot).toNat + 1 →
@@ -501,16 +512,27 @@ theorem Store.ForwardReachableWith.getCurrentEpoch_getPulledUpHeadState {checks 
     have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notBehind)
     omega
 
-/-- The shuffling source of a slot and the pulled-up state of the head have the same active
-indices in the slot's epoch, when that is the current epoch of the store.
+/-- Take a slot whose epoch is the current epoch of the store.
 
-From PQ those are the members of the attesting set of the epoch. A source that is not behind runs
-to the head state within one epoch of it. A source that is behind is the state of the head's
-checkpoint block processed to the start of the epoch, which runs to the head state when the head is
-above the slot, and is the pulled-up state itself otherwise.
+Then two states have the same active indices in the slot's epoch.
 
-The store must run the real signature checks (`SignatureChecks.bls`), which the rule runs: both
-replays then return the same state. -/
+They are the shuffling source of the slot and the pulled-up state of the head.
+
+From PQ those are the members of the attesting set of the epoch.
+
+A source that is not behind runs to the head state within one epoch of it.
+
+A source that is behind starts from the state of the head's checkpoint block.
+
+It is that state processed to the start of the epoch.
+
+Such a source runs to the head state when the head is above the slot.
+
+Otherwise such a source is the pulled-up state itself.
+
+The store must run the real signature checks (`SignatureChecks.bls`), which the rule runs.
+
+Both replays then return the same state. -/
 theorem Store.ForwardReachableWith.activeIndices_of_slotShufflingSource
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
@@ -603,19 +625,43 @@ theorem Store.ForwardReachableWith.activeIndices_of_slotShufflingSource
       exact ((run.trans toPulled.1).activeIndices (le_activityFixedEpoch maxLookahead (by omega))
         fun pq => apart pq (by omega) (by omega)).1
 
-/-- The rule's shuffling source for the slot of a vote keeps the committees of the vote's epoch that
-the vote's target state holds, and their count per slot, for a head on another branch.
+/-- Take a head on another branch.
 
-The head and the voted node descend from a known block at most one epoch before the vote, the
-bound the caps already take. No checkpoint of the two branches needs to agree. With the minimum
-lookahead one epoch, the epoch's seed reads the mix two epochs before it, and the transition of that
-epoch writes its attesting set; both are final in the state of the common block, which is at most
-one epoch before the vote. The head's ancestor at the slot descends from the common block, so its
-state runs from that state as the target state does (`committeesKept_of_voteOrigin`).
+The rule's shuffling source for the slot of a vote keeps the committees of the vote's epoch.
 
-The store may run any signature checks. A source behind the epoch is the ancestor's state processed
-to the start with the rule's checks, a run within the ring window that keeps the epoch's fixed
-inputs, so the two replays need not be compared. -/
+Those are the committees that the vote's target state holds.
+
+The source also keeps their count per slot.
+
+The head and the voted node descend from a known block at most one epoch before the vote.
+
+That is the bound the caps already take.
+
+No checkpoint of the two branches needs to agree.
+
+Let the minimum lookahead be one epoch.
+
+Then the epoch's seed reads the mix two epochs before it.
+
+The transition of that epoch then writes its attesting set.
+
+Both are then final in the state of the common block.
+
+The common block is at most one epoch before the vote.
+
+The head's ancestor at the slot descends from the common block.
+
+So its state runs from the common block's state.
+
+The target state does too (`committeesKept_of_voteOrigin`).
+
+The store may run any signature checks.
+
+A source behind the epoch is the ancestor's state processed to the start with the rule's checks.
+
+That is a run within the ring window that keeps the epoch's fixed inputs.
+
+So the two replays need not be compared. -/
 theorem Store.ForwardReachableWith.committeesKept_of_slotShufflingSource_of_voteOrigin
     {checks : SignatureChecks}
     -- The anchor block is not after its state.
@@ -747,14 +793,22 @@ theorem Store.ForwardReachableWith.committeesKept_of_slotShufflingSource_of_vote
 
 /-- A voter was active in the head state in the epoch before its target, or started at the target.
 
-It started there when its validator activated at the target, or from PQ when it joined the
-attesting set at the target: in the set of the target epoch and not in that of the epoch before.
+It started there in one of two cases.
+
+In the first, its validator activated at the target.
+
+In the second, from PQ, it joined the attesting set at the target.
+
+Joining there means being in the set of the target epoch and not in that of the epoch before.
+
 The orbit is drawn again every epoch, so from PQ that last case is common, not an edge case.
 
 The target is at most two epochs after a known block that the vote and the head descend from.
 
-From PQ the head is at most one epoch after the epoch before the target, so that no epoch
-transition between the states writes the ring slot of that epoch (`RingApart`). -/
+From PQ the head is at most one epoch after the epoch before the target.
+
+So from PQ no epoch transition between the states writes the ring slot of that epoch (`RingApart`).
+-/
 theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks : SignatureChecks}
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store must run every handler with one setting of the signature checks.
@@ -778,8 +832,9 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
     (before : previous.toNat + 1 = attestation.data.target.epoch.toNat)
     (targetFound : store.checkpointStates[attestation.data.target]? = some targetState)
     (headFound : store.blockStates[head]? = some headState)
-    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead, so the
-    -- head state is at most one epoch after the epoch before the target.
+    -- From PQ the ring holds three epochs and is written `MIN_SEED_LOOKAHEAD + 1` ahead.
+    --
+    -- So from PQ the head state is at most one epoch after the epoch before the target.
     (headRecent : .pq ≤ fork → preset.MIN_SEED_LOOKAHEAD = 1 ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
       (getCurrentEpoch headState).toNat ≤ previous.toNat + 1) :
     validator ∈ getActiveValidatorIndices headState previous ∨
@@ -789,8 +844,11 @@ theorem Store.ForwardReachableWith.active_or_newlyActive_of_voteOrigin {checks :
         validator ∈ getActiveValidatorIndices targetState attestation.data.target.epoch ∧
           validator ∉ getActiveValidatorIndices targetState previous := by
   have reachable := reached.reachable
-  -- From PQ a run keeps the set of the epoch before the target when it starts at most one epoch
-  -- before it and ends at most one epoch after it.
+  -- Take a run that starts at most one epoch before the epoch before the target.
+  --
+  -- Let it also end at most one epoch after that epoch.
+  --
+  -- From PQ such a run keeps the set of that epoch.
   have apart : ∀ {a b : BeaconState preset fork}, .pq ≤ fork →
       previous.toNat ≤ (getCurrentEpoch a).toNat + 1 →
       (getCurrentEpoch b).toNat ≤ previous.toNat + 1 → RingApart a b previous :=
