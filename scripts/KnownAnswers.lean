@@ -173,8 +173,9 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
 
 /-- The cases of one PQ signature check: a state, a signed object and the verdict.
 
-Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`
-with the `output`.
+Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`.
+
+The `data.yaml` holds the `output`.
 -/
 def pqSignatureCases (root : System.FilePath) (kind : String)
     (verdict : ByteArray → ByteArray → Option Bool) : IO Tally := do
@@ -547,8 +548,9 @@ def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
 
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
-The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
-with the schedule of the tests that wrote them. -/
+The signing root reads the fork version of the proposal epoch from the schedule.
+
+So the cases run with the schedule of the tests that wrote them. -/
 def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
   pqSignatureCases root "proposer_preferences" fun pre signed => do
     let state ← pqState pre

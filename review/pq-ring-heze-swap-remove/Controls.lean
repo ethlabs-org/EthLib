@@ -5,8 +5,9 @@ public import EthLib.Consensus.Mutators
 /-!
 # Kernel controls for the Heze swap-remove of PQ registrations
 
-Each control evaluates `swapRemoveRegistration` on constructed lists of owners. None builds a
-state or a run.
+Each control evaluates `swapRemoveRegistration` on constructed lists of owners.
+
+None builds a state or a run.
 -/
 
 namespace EthLib.Consensus.HezeSwapRemoveControls
@@ -23,8 +24,11 @@ theorem removes_first_and_moves_last :
 
 /-- With two entries for one owner, the second survives the removal.
 
-This refutes the old preservation of `RegisteredValidatorsEligible` through an exit without
-distinct owners: the surviving entry names the validator that has just exited. -/
+This refutes the old preservation of `RegisteredValidatorsEligible` through an exit.
+
+That preservation had no premise of distinct owners.
+
+The surviving entry names the validator that has just exited. -/
 theorem duplicate_owner_survives :
     swapRemoveRegistration #[7, 7] (· == 7) = #[7] := by
   have first : #[7, 7].findFinIdx? (· == 7) = some ⟨0, by decide⟩ :=

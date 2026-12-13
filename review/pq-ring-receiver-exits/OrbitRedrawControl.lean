@@ -3,24 +3,33 @@ import EthLib.Consensus.AttestingSets
 /-!
 # From PQ an orbit redraw drops a source attester with no exit
 
-Arbitrary-state control for the ReceiverExits form (#13/7570172559), on pq-ring 0e16fd056
-(pin 48c8fb1c7, which reads every epoch through the ring).
+Arbitrary-state control for the ReceiverExits form (#13/7570172559), on pq-ring 0e16fd056.
 
-The near exit bound of `receiverWindowExitsNear_of_sourceOnParentChain` charges the source stake
-that a window epoch omits to the stake whose exit is due (`exitReserveWithin`).
+Its pin is 48c8fb1c7, which reads every epoch through the ring.
 
-`source` is a constructed minimal PQ state at slot 80, epoch 10, not a run from genesis. It has
-three active validators of 32 ETH each, none with an exit. Its ring of `ATTESTING_SET_EPOCHS = 3`
-slots holds the sets of epochs 10, 11 and the stale tag 12 in the slot of 9:
+`receiverWindowExitsNear_of_sourceOnParentChain` has a near exit bound.
+
+It charges the source stake that a window epoch omits to the stake whose exit is due.
+
+That stake is `exitReserveWithin`.
+
+`source` is a constructed minimal PQ state at slot 80, epoch 10, not a run from genesis.
+
+It has three active validators of 32 ETH each, none with an exit.
+
+Its ring has `ATTESTING_SET_EPOCHS = 3` slots.
+
+They hold the sets of epochs 10 and 11, and slot 0 holds the set of epoch 12, with no members:
 
 - epoch 10: core `[0]`, orbit `[1]`;
 - epoch 11: core `[0]`, orbit `[2]`, as a fresh orbit draw gives.
 
-- `redraw_drops`: validator 1 attests at epoch 10 and not at epoch 11, and its exit epoch is
-  `FAR_FUTURE_EPOCH`. So the window epoch 11 omits 32 ETH of source stake while no exit is due:
-  "omitted stake ≤ exits due" fails (obstruction 2).
-- `source_cannot_read_ahead`: the source reads epoch 12, two after its own, as `[]`, since the
-  ring slot of 12 holds another epoch (obstruction 1).
+- `redraw_drops`: validator 1 attests at epoch 10 and not at epoch 11.
+  Its exit epoch is `FAR_FUTURE_EPOCH`.
+  So the window epoch 11 omits 32 ETH of source stake while no exit is due.
+  Then "omitted stake ≤ exits due" fails (obstruction 2).
+- `source_cannot_read_ahead`: the source reads epoch 12, two after its own, as `[]`.
+  The set of epoch 12 in slot 0 has an empty core and orbit (obstruction 1).
 
 - `draws`: the library's own `computeOrbitIndices` draws `[2]` for epoch 12 and `[1]` for 13.
   It has `ORBIT_SIZE = 1` and the candidates `[1, 2]` on `source`.

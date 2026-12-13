@@ -3,27 +3,35 @@ import EthLib.Consensus.Transition.StateTransition
 /-!
 # From PQ, a validator that exits at once can be activated after its exit
 
-Arbitrary-state control for ActivationExitOrder on the ring (lane E), on the minimal preset and
-config. It is not a run from genesis.
+Arbitrary-state control for ActivationExitOrder on the ring (lane E).
 
-On the ring, `applyPendingDeposit` gives a new validator whose deposit appends no registration
-`exitEpoch := e` and `withdrawableEpoch := e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY` at once
-(Operations.lean, the `mayEnter` branch), and leaves its eligibility and activation epochs at
-`FAR_FUTURE_EPOCH`. The registry pass, Electra's at PQ on the ring, never reads the exit epoch to
-queue or activate:
-- `queues_after_exit`: at epoch 10 the pass queues validator 0, which exited at 10 with 32 ETH:
-  its eligibility epoch becomes 11.
-- `activates_after_exit`: once 11 is finalized (`sA`, epoch 20, finalized 12), the pass activates
-  it at 25, after its exit 10, so `activation ≤ exit` fails for it,
-  and so does the PQ exception for a validator never activated.
+It runs on the minimal preset and config, and it is not a run from genesis.
+
+From PQ, if a pending deposit adds a validator and names a legacy key, that validator exits at once.
+
+The control does not run that deposit: it starts with such a validator, already exited.
+
+It has exit 10, withdrawable 266, and eligibility and activation epochs at `FAR_FUTURE_EPOCH`.
+
+The registry pass, Electra's at PQ on the ring, never reads the exit epoch to queue or activate:
+
+- `queues_after_exit`: at epoch 10 the pass queues validator 0, which exited at 10 with 32 ETH.
+  Its eligibility epoch becomes 11.
+- `activates_after_exit`: in `sA`, at epoch 20 with 12 finalized, the epoch 11 is finalized.
+  The pass then activates validator 0 at 25, after its exit 10.
+  So `activation ≤ exit` fails for it.
+  The PQ exception for a validator never activated fails too.
 -/
 
 namespace EthLib.Consensus.ExitAtOnceControl
 
 open Base Uint64 Serialization.Ssz
 
-/-- Activation no later than exit, or no activation at all: the order with the PQ exception
-for a validator that was never activated (`PqUnqueuedExit`'s first arm). -/
+/-- Activation no later than exit, or no activation at all.
+
+This is the order with the PQ exception for a validator that was never activated.
+
+The exception is `PqUnqueuedExit`'s first arm. -/
 def ordered (s : BeaconState Preset.minimal .pq) : Bool :=
   s.validators.data.toList.all fun v =>
     decide (v.activationEpoch ≤ v.exitEpoch) || v.activationEpoch == FAR_FUTURE_EPOCH
@@ -53,8 +61,11 @@ def anyBid : ExecutionPayloadBid Preset.minimal .pq where
   blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
   executionRequestsRoot := Vector.replicate 32 0
 
-/-- A PQ state at slot 80, epoch 10, finalized 8. Validator 0 exited at once at epoch 10 with
-32 ETH: no registration, no eligibility or activation epoch, exit 10, withdrawable 266. -/
+/-- A PQ state at slot 80, epoch 10, finalized 8.
+
+Validator 0 exited at once at epoch 10 with 32 ETH.
+
+It has no registration, no eligibility or activation epoch, exit 10 and withdrawable 266. -/
 def s0 : BeaconState Preset.minimal .pq where
   genesisTime := 0
   genesisValidatorsRoot := Vector.replicate 32 0

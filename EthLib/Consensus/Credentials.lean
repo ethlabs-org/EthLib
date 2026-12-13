@@ -96,9 +96,13 @@ def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validato
 
 It stores a maximum effective balance in bytes 1 and 2 of the credentials, in ETH, little-endian.
 
-It is not the spec function on a generic preset: it truncates the count to 16 bits, where the
-spec fails. Its callers check the count first (`switchToCompoundingValidator`,
-`mergeConsolidationRegistrations`), and the proofs read it in this form.
+It is not the spec function on a generic preset.
+
+It truncates the count to 16 bits, where the spec fails.
+
+Its one caller, `settleConsolidationTarget` in `mergeConsolidationRegistrations`, checks it first.
+
+The proofs read it in this form.
 
 The spec calls it only with `MAX_EFFECTIVE_BALANCE_PQ`, whose count of ETH fits 16 bits. -/
 def setMaxEffectiveBalance (preset : Preset) (validator : Validator) (maxEffectiveBalance : Gwei) :

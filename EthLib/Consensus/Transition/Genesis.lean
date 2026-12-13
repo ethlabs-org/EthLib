@@ -236,8 +236,9 @@ def initializeBeaconStateFromEth1 (config : Config) (checks : SignatureChecks)
 
 /-- Whether a candidate state launches the chain.
 
-The active validators are read only when the genesis time passes, as the spec's `and` reads them;
-an active position of `2^64` or more is an error. -/
+The active validators are read only when the genesis time passes, as the spec's `and` reads them.
+
+An active position of `2^64` or more is an error. -/
 def isValidGenesisState (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Bool := do
   -- Its genesis time is at least `MIN_GENESIS_TIME`.
