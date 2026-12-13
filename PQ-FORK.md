@@ -4640,6 +4640,7 @@ Do not quote the model's period as pq-orbit's: at the pin it would overstate the
 The library already follows the pin: from PQ `computeWeakSubjectivityPeriodGloas` (`WeakSubjectivity.lean`) divides by `getTotalCoreBalance`, which the proofs name `wsBalance`.
 From PQ the library's justification also counts only core votes against `getTotalCoreBalance` (`Transition/EpochJustification.lean`); both comments cite ring `bc90a2e25`.
 So the gap is in the model alone, and no theorem reads the model's period.
+`review/pq-ring/statements.md` (the WS term row) had labelled the model's period "the WS period on core stake"; it now says that the model totals the attesting set's stake.
 The theorems that read the period's total are all in the library or read the library's period:
 
 - `computeWeakSubjectivityPeriodGloas_eq_ok_iff`, `balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok`, `wsBalance_le_active`, `computeWeakSubjectivityPeriodGloas_le` and `computeWeakSubjectivityPeriodGloas_le_mainnet` (`Proofs/WeakSubjectivity.lean`);
