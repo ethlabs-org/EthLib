@@ -241,14 +241,9 @@ theorem endsB_depth5 : ∀ k b2 b3 b4 other lB1 lB2 lB3 : Bool,
 
 /-- The extras over shape (a) at depth 5: falls `3 + 1 + 4 + 3 + 1`, rises `1 + 3 + 3 + 3`.
 
-They are `pinDeepFalls 5` and `4 * 5 - 10`, and `pinDeepEnds 5 = 14` end reserves pay them. -/
+They are `pinDeepFalls 5` and `4 * 5 - 10`, the weights of `pinDeepWeightedEnds` at depth 5. -/
 theorem extras_depth5 :
-    pinDeepFalls 5 = 3 + 1 + 4 + 3 + 1 ∧ 4 * 5 - 10 = 1 + 3 + 3 + 3 ∧ pinDeepEnds 5 = 14 ∧
-      -- `28 * gain + 32 * loss ≤ 14 * (2 * gain + 3 * loss)`.
-      --
-      -- Shape (a) is `(5 - 2) * (2, 4) + (5 - 1) * (3, 2)`; the extras add to it.
-      (5 - 2) * 2 + (5 - 1) * 3 + (4 * 5 - 10) ≤ 14 * 2 ∧
-      (5 - 2) * 4 + (5 - 1) * 2 + pinDeepFalls 5 ≤ 14 * 3 := by
+    pinDeepFalls 5 = 3 + 1 + 4 + 3 + 1 ∧ 4 * 5 - 10 = 1 + 3 + 3 + 3 := by
   decide
 
 /-- A's coefficients at its ends of `c`, `c + 1` and `c + 2`. -/
