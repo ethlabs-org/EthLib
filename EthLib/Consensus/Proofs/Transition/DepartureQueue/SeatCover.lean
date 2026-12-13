@@ -11,8 +11,11 @@ A step's departures are each matched to a call of the queues, or to an exit outs
 
 Such an exit is the PQ fork epoch, at most the current epoch of the step's output.
 
-On the ring no step books a seat: the attesting set update pays entry from its own budget, so the
-handovers of the retired seat pass have no counterpart.
+On the ring no step books a seat.
+
+On the ring the attesting set update pays entry from its own budget.
+
+So the handovers of the retired seat pass have no counterpart.
 -/
 
 @[expose] public section

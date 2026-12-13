@@ -113,8 +113,9 @@ private def ExitUpper (config : Config) (s : BeaconState preset fork) : Prop :=
 private def Reached (epoch : Epoch) (v : Validator) : Prop :=
   v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ epoch
 
-/-- From PQ, an assigned exit before the activation is at most the epoch `e`, and is the PQ fork
-epoch or comes before the validator entered. -/
+/-- From PQ, an assigned exit before the activation is at most the epoch `e`.
+
+From PQ it is also the PQ fork epoch or comes before the validator entered. -/
 private def Pin (config : Config) (e : Epoch) (v : Validator) : Prop :=
   v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch < v.activationEpoch →
     v.exitEpoch ≤ e ∧ (v.exitEpoch = config.PQ_FORK_EPOCH ∨ ExitBeforeEntry config v)
@@ -368,8 +369,11 @@ private theorem delayed_of_exitBeforeEntry {v : Validator} (entry : ExitBeforeEn
   · exact Nat.le_of_eq (entry.2.2.1 slashed).symm
   · exact entry.2.2.2 slashed
 
-/-- A write that keeps the epochs and the slashing, and moves the eligibility only past the epoch
-`e`, keeps an exit before entry that is at most `e`. -/
+/-- Take a write that keeps the epochs and the slashing.
+
+Suppose it moves the eligibility only past the epoch `e`.
+
+Then it keeps an exit before entry that is at most `e`. -/
 private theorem entry_of_epochs {e : Epoch} {old v : Validator}
     (a : v.activationEpoch = old.activationEpoch) (x : v.exitEpoch = old.exitEpoch)
     (w : v.withdrawableEpoch = old.withdrawableEpoch) (s : v.slashed = old.slashed)
@@ -657,8 +661,9 @@ private theorem decreaseBalance {i : ValidatorIndex} {amount : Gwei}
   of_data (congrArg (·.data) (decreaseBalance_validators ok)) (frame_decreaseBalance ok).finalized
     (frame_decreaseBalance ok).slot
 
-/-- Slashing keeps an exit before entry: it keeps the epochs but the withdrawable one, which it
-only raises. -/
+/-- Slashing keeps an exit before entry.
+
+It keeps the epochs but the withdrawable one, which it only raises. -/
 private theorem entry_of_slash {old v : Validator}
     (a : v.activationEpoch = old.activationEpoch) (x : v.exitEpoch = old.exitEpoch)
     (l : v.activationEligibilityEpoch = old.activationEligibilityEpoch)
@@ -956,8 +961,9 @@ private theorem queueConsolidation {electra : .pectra ≤ fork}
           omega
         · dsimp only at *
           omega)
-      -- The source's new exit starts from a validator that the epoch has reached, after its
-      -- activation.
+      -- The source's new exit starts from a validator that the epoch has reached.
+      --
+      -- So the exit starts after its activation.
       (fun _ _ => ⟨.inl fun _ => assigned, fun _ => Pin.of_le (by
         have early := (computeConsolidationEpochAndUpdateChurn_first churnOk).1
         have bound := UInt64.le_iff_toNat_le.mp assigned
@@ -1069,9 +1075,13 @@ private theorem updateRegistryEntry {index : Nat}
 
 /-- From PQ, the pass activates a validator with no activation, at an epoch past the current one.
 
-If its exit is assigned, the pin puts that exit at most the current epoch. So the exit comes before
-the activation: the validator was queued after it exited at once (#13/7569543887), and its exit
-comes before it entered. -/
+If its exit is assigned, the pin puts that exit at most the current epoch.
+
+So the exit comes before the activation.
+
+The validator was queued after it exited at once (#13/7569543887).
+
+Its exit comes before it entered. -/
 private theorem activated_pin {e epoch : Epoch} {v : Validator}
     (far : v.activationEpoch = FAR_FUTURE_EPOCH) (later : e < epoch) (pin : Pin config e v) :
     Pin config e { v with activationEpoch := epoch } ∧
@@ -1301,8 +1311,9 @@ private theorem foldQueuePreActivation {electra : .pectra ≤ fork} :
     obtain ⟨v, read, same⟩ := queuePreActivation_activation first found
     exact same ▸ waiting other (List.mem_cons_of_mem _ member) v read
 
-/-- An unregistered upgrade to PQ that caps an unslashed withdrawable epoch computed the cap
-without overflow. -/
+/-- Take an unregistered upgrade to PQ that caps an unslashed withdrawable epoch.
+
+It computed the cap without overflow. -/
 private theorem upgradePq_fit {epoch delay : Epoch} {v w : Validator}
     (ok : upgradePqValidator epoch delay false v = .ok w)
     (unslashed : v.slashed = false) : epoch.toNat + delay.toNat < 2 ^ 64 := by
@@ -1412,8 +1423,17 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
       · exact old
       · rw [wdLe unslashed]; omega
 
-/-- The upgrade to PQ pins each exit at the fork epoch: it lowers the exit to it, or keeps an
-exit already earlier, which the activation precedes before PQ. -/
+/-- The upgrade to PQ keeps each validator pinned.
+
+It leaves a registered validator's epochs unchanged, including an assigned exit later than the fork.
+
+Before PQ such an exit already follows the activation.
+
+It caps the exit of every unregistered validator at the upgrade epoch, the PQ fork epoch.
+
+That cap lowers the exit to the epoch, or keeps an exit already earlier.
+
+The activation precedes such an earlier exit before PQ. -/
 private theorem upgradePqOne_pin {epoch : Epoch} {registered : Bool} {v w : Validator}
     (due : epoch = config.PQ_FORK_EPOCH)
     (ok : upgradePqValidator epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
@@ -1844,8 +1864,11 @@ private theorem chainStep {first last : ForkedBeaconState preset}
 
 /-- Before PQ, every epoch stage keeps the order.
 
-From PQ one stage alone does not: the registry pass may activate a validator whose exit came at
-once, and only the pins of a run bound that exit (#13/7570426813). -/
+From PQ one stage alone does not.
+
+From PQ the registry pass may activate a validator whose exit came at once.
+
+Only the pins of a run bound that exit (#13/7570426813). -/
 theorem _root_.EthLib.Consensus.EpochStage.Edge.activationExitOrder {k : EpochStage}
     {s t : BeaconState preset fork} (before : fork < .pq)
     (edge : EpochStage.Edge config checks k s t)
