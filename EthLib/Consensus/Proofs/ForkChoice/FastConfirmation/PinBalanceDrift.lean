@@ -11,13 +11,15 @@ It is one quorum reserve of the call for each epoch end that the two branches cr
 
 The drift that each branch makes is bounded at its own epoch ends instead.
 
-`Run.pinEndReserve` is the quorum reserve at the last state of each epoch that a branch ends.
+`Run.pinEndReserve` weighs the pin-only end reserve at each epoch end that a branch crosses.
 
 `pinUplift` is the price of the pin's cohort above its effective balance at the split.
 
 `BridgeFits` assumes that the ledger bridge and these branch amounts fit in the call's allowance.
 
-Both premises are definitions; whether the allowance suffices is open (pq-orbit-swarm task 324).
+Within depth 4 the run gives `PinBranchDriftWithin` (`pinBranchDriftWithin_of_run`).
+
+So `BridgeFits` is a sufficient certificate for `PinBalanceDriftWithin`; whether it holds is open.
 -/
 
 @[expose] public section
@@ -28,33 +30,78 @@ open Base Uint64 Models DirectSafety
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
-/-- The quorum reserve at the input of a slot step that ends an epoch, at a finalized state.
+/-- The weighted pin-only end reserve at the input of a slot step that ends an epoch.
+
+The step is on a branch whose last state is in epoch `lastEpoch`.
+
+The window ends at `windowEnd`.
+
+`n` counts the branch's core updates at or after this end: `lastEpoch - 1` less the end's epoch.
+
+Branch A weighs it `2 * G + 4 * L + n * F`.
+
+Branch B weighs it `3 * G + 2 * L + (2 * n - 1) * F`, plus `3 * R` when an update follows.
 
 A step that ends no epoch, or that starts at another fork, adds `0`. -/
 def _root_.EthLib.Consensus.Step.pinEndReserve (config : Config)
-    (finalizedState : BeaconState preset fork) :
+    (finalizedState : BeaconState preset fork) (onA : Bool) (lastEpoch : ℕ) (windowEnd : Epoch) :
     {x y : ForkedBeaconState preset} → Step config checks x y → ℕ
   | before, after, .slot _ =>
     if same : before.fork = fork then
       if getCurrentEpoch before.state < getCurrentEpoch after.state then
-        quorumReserve config (cast (congrArg (BeaconState preset) same) before.state)
-          finalizedState
+        let parts := pinEndGainLoss config (cast (congrArg (BeaconState preset) same) before.state)
+          finalizedState windowEnd
+        let n := lastEpoch - 1 - (getCurrentEpoch before.state).toNat
+        if onA then 2 * parts.gain + 4 * parts.loss + n * parts.falls
+        else 3 * parts.gain + 2 * parts.loss + (2 * n - 1) * parts.falls +
+          (if 1 ≤ n then 3 * parts.keptRise else 0)
       else 0
     else 0
   | _, _, .block .. => 0
 
-/-- The quorum reserves at the last state of each epoch that a run ends, at a finalized state. -/
+/-- The weighted pin-only end reserves of each epoch that a branch's run ends. -/
 def _root_.EthLib.Consensus.Run.pinEndReserve (config : Config)
-    (finalizedState : BeaconState preset fork) :
+    (finalizedState : BeaconState preset fork) (onA : Bool) (lastEpoch : ℕ) (windowEnd : Epoch) :
     {x y : ForkedBeaconState preset} → Run config checks x y → ℕ
   | _, _, .nil => 0
-  | _, _, .snoc pre step => pre.pinEndReserve config finalizedState +
-      step.pinEndReserve config finalizedState
+  | _, _, .snoc pre step => pre.pinEndReserve config finalizedState onA lastEpoch windowEnd +
+      step.pinEndReserve config finalizedState onA lastEpoch windowEnd
 
 /-- The price of the pin's cohort above its effective balance at the split. -/
 def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range pulled.validators.data.size with pinCohortMember pulled finalizedState i,
     (pinPrice split pulled finalizedState (UInt64.ofNat i) - balanceAt split i)
+
+/-- The price above the split balance of the keys with a partial due, outside the cohort.
+
+On the right side of `PinBranchDriftWithin` its `pinDueCoeff` multiple is slack.
+
+On the left side of `BridgeFits` it is a conservative obligation, which stays in the allowance. -/
+def pinDueUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
+    (PinTerms.capAt ⟨fork, pulled⟩ i - balanceAt split i)
+
+/-- The largest effective balance of key `i` over a run's states, less `base`, truncated.
+
+The run's first state counts, so a run with no steps gives the first state's excess. -/
+def _root_.EthLib.Consensus.Run.peakAbove {x : ForkedBeaconState preset} (i base : ℕ) :
+    {y : ForkedBeaconState preset} → Run config checks x y → ℕ
+  | _, .nil => balanceAt x.state i - base
+  | y, .snoc pre _ => max (pre.peakAbove i base) (balanceAt y.state i - base)
+
+/-- The due keys' largest rise above the split balance on either branch, summed per key.
+
+`pinBranchDriftWithin_of_run` does not read it: it charges the due keys' rises to the kept rises. -/
+def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
+    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
+  ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
+    max (toPulled.peakAbove i (balanceAt split i)) (toCounted.peakAbove i (balanceAt split i))
+
+/-- The uplift charge of the two classes at the call's depth. -/
+def pinUpliftCharge (split pulled finalizedState : BeaconState preset fork) : ℕ :=
+  pinCohortCoeff (pinDepth pulled finalizedState) * pinUplift split pulled finalizedState +
+    pinDueCoeff (pinDepth pulled finalizedState) * pinDueUplift split pulled finalizedState
 
 /-- An empty exposure envelope and no due partials give zero bridge and separator charges. -/
 theorem pinBridgeTerms_of_no_exposure {state finalizedState : BeaconState preset fork}
@@ -62,6 +109,15 @@ theorem pinBridgeTerms_of_no_exposure {state finalizedState : BeaconState preset
     (empty : pinBridgeEnvelope state finalizedState = ∅) :
     pinBridgeBound state finalizedState = 0 ∧ pinSeparatorTerm state finalizedState = 0 := by
   simp [pinBridgeBound, pinSeparatorTerm, none, empty]
+
+/-- Both branches' weighted end reserves, with the window ending after the call's epoch. -/
+def pinBranchEnds (config : Config) (fin split pulled counted : BeaconState preset fork)
+    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
+  toPulled.pinEndReserve config fin true (getCurrentEpoch pulled).toNat
+      (getCurrentEpoch pulled + 1) +
+    toCounted.pinEndReserve config fin false (getCurrentEpoch counted).toNat
+      (getCurrentEpoch pulled + 1)
 
 section Execution
 
@@ -79,7 +135,7 @@ The bridge `pinLedgerBridge` moves the two ledgers to the prices of the split.
 
 Each branch's drift is charged at its own epoch ends, `Run.pinEndReserve`.
 
-The cohort's price above its split balance is charged six times.
+The uplift of the cohort and of the partial-due keys is charged at its joint coefficients.
 
 Their sum is at most the call's allowance, `pinCallAllowance`. -/
 def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
@@ -118,17 +174,17 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     PinCreditsClassified pq split counted updatesB departedB slashedB →
     pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
         (departedA ∪ slashedA) (departedB ∪ slashedB) +
-      ((toPulled.pinEndReserve config fin + toCounted.pinEndReserve config fin +
-        6 * pinUplift split pulled fin : ℕ) : ℤ) ≤
+      ((pinBranchEnds config fin split pulled counted toPulled toCounted +
+        pinUpliftCharge split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
-/-- An assumption on the run from PQ, the branches' drift; whether run facts give it is open.
+/-- The branches' drift from PQ; within depth 4 `pinBranchDriftWithin_of_run` proves it.
 
 Take the calls and the branches of `BridgeFits`, without the ledgers.
 
 The drift of `PinBalanceDriftWithin` without the bridge is at most three amounts.
 
-They are the call's turnover, the branches' quorum reserves at their epoch ends, and the uplift. -/
+They are the call's turnover, the branches' weighted end reserves, and the uplift charge. -/
 def PinBranchDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
@@ -171,8 +227,8 @@ def PinBranchDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
         3 * stake (pinPrice split pulled fin) voters +
         pinTurnover pulled pq +
-        (toPulled.pinEndReserve config fin + toCounted.pinEndReserve config fin +
-          6 * pinUplift split pulled fin)
+        (pinBranchEnds config fin split pulled counted toPulled toCounted +
+          pinUpliftCharge split pulled fin)
 
 /-- From PQ, the branches' drift and the fit of the bridge give the balance drift of the pin.
 
