@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 /-!
 # The pin's partial-due keys in the ledger bridge
 
-From PQ within depth 4, the ledger bridge charges a key with a partial due at `fin` at most its falls.
+From PQ within depth 4, the bridge charges a key with a partial due at `fin` at most its falls.
 
 It is in no removed set, so the call's allowance needs no due term (pq-orbit-swarm task 333).
 -/
@@ -237,9 +237,11 @@ theorem pinDue_bridge_allocation {g : ForkedBeaconState preset}
     · rfl
     · exact absurd (Finset.mem_union.mpr (creditsB.1 u member v read left)) outB
 
-/-! ### The allocation in the kernel
+/-! ### Illustrations of the allocation
 
-Each wrong reading below gives another value. -/
+These are numeral identities: they read neither `pinLedgerBridge`, `pinPrice` nor a preset's run.
+
+The check that fails without the lemma is its `shallow` hypothesis. -/
 
 /-- A due key that rose from 32 to 2,048 ETH enters a later admission at `-2,016` ETH.
 
@@ -249,16 +251,23 @@ theorem pinDue_rise_enters_negative :
 
 /-- A due key that fell from 2,048 to 32 ETH enters at its fall, 2,016 ETH.
 
-Task 322's envelope covers its partial-payment part; any other price gap is inside `BridgeFits`. -/
+Task 322's envelope pays only the partial-payment part; other falls stay inside `BridgeFits`. -/
 theorem pinDue_fall_enters_at_fall :
     ((2048 : ℕ) : ℤ) - (32 : ℕ) = ((2048 - 32 : ℕ) : ℤ) := by decide
 
-/-- At depth 4 the last state's epoch is at most `fin`'s plus 3.
+/-- Mainnet and minimal both look ahead 4 epochs, `MAX_SEED_LOOKAHEAD`. -/
+theorem pinDue_lookahead_presets :
+    Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat = 4 ∧ Preset.minimal.MAX_SEED_LOOKAHEAD.toNat = 4 := by
+  decide
 
-An exit assigned after `fin` is at least `fin`'s plus `1 + MAX_SEED_LOOKAHEAD`: 5 on mainnet.
+/-- At depth 4 the last state is at most 3 epochs after `fin`; a later exit is `1 + 4` after.
 
-A window of depth 6 reaches `fin`'s plus 5, so the argument fails past depth 5. -/
+A window of depth 6 reaches `fin`'s plus 5 on both presets, so the argument fails past depth 5. -/
 theorem pinDue_exit_after_window :
-    (4 - 2) + 1 < 1 + 4 ∧ ¬ ((6 - 2) + 1 < 1 + 4) := by decide
+    (4 - 2) + 1 < 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat ∧
+      ¬ ((6 - 2) + 1 < 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) ∧
+      (4 - 2) + 1 < 1 + Preset.minimal.MAX_SEED_LOOKAHEAD.toNat ∧
+      ¬ ((6 - 2) + 1 < 1 + Preset.minimal.MAX_SEED_LOOKAHEAD.toNat) := by
+  decide
 
 end EthLib.Consensus.Models.Network

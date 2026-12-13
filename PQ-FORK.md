@@ -2369,7 +2369,7 @@ The ledger bridge `pinLedgerBridge` charges a partial-due key only its falls, so
 pinCallAllowance (call side of BridgeFits, d ≤ 4)
 old: … + pinCohortCoeff d · pinCohort + pinDueCoeff d · min (pinDueCaps) (pinDueCallReach config state fin) + pinSeparatorTerm
 new: … + pinCohortCoeff d · pinCohort + pinSeparatorTerm
-pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged; it has no 12 · pinDueCaps term on this base
+pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged; it carries no due term; 12 · pinDueCaps stays OPEN (tasks 324, 338)
 ```
 
 **Where a due key enters the bridge.** `pinLedgerBridge` prices each set at `pinPrice split pulled fin`.
@@ -2389,14 +2389,16 @@ Each fact is proved from the transition; none is a new premise.
 
 The allocation reads no landing, and does not assume that the two branches land the same entries: one branch can slash a source that the other lands.
 
-**The falls: task 322 covers the partial-payment exposure.** `pinDue_bridge_allocation` bounds a due key's signed entry by its fall below the split balance; it does not bound that fall by `pinBridgeExposure`.
-Task 322's `fin` envelope `pinBridgeBound`, already in `pinCallAllowance`, covers the restricted partial-payment exposure at coefficient 5, not every fall from the split to an input (see "OPEN: non-partial repricing remains inside `BridgeFits`").
-Its per-event price bounds remain inputs, and `BridgeFits` remains assumed: any remaining price gap must fit under it.
+**What pays the falls.** `pinDue_bridge_allocation` only bounds a due key's signed entry by its positive fall below the split balance; it does not bound that fall.
+- Task 322's `fin` envelope `pinBridgeBound` (`pinBridgeExposure`), already in `pinCallAllowance`, pays only the partial-payment exposure at c = 5, with its per-event price bounds as inputs.
+- A non-partial fall after the split, such as an epoch penalty, is one of task 331's F extras, which are conditional on the pending per-key fall lemma. Dropping the call-side due term moves these falls onto F: the same OPEN reliance that the other charged keys already have (see "OPEN: non-partial repricing remains inside `BridgeFits`").
+- Anything else must fit under `BridgeFits`, which stays an assumption. This entry does not claim that the new `BridgeFits` holds wherever the old one did.
+
 The rises are the ends' kept rises, which the producer pays (step (i)), so no rise is charged twice.
 
-**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged. On this base it has no `12 · pinDueCaps` term to keep: "OPEN: the interim allowance misses pending and previous-orbit risers, and `12 · pinDueCaps`" records it as missing, and if it is a landing requirement it stays open there. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
+**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged, and it carries no due term at all. Its `12 · pinDueCaps` stays OPEN for tasks 324 and 338, as "OPEN: the interim allowance misses pending and previous-orbit risers, and `12 · pinDueCaps`" records. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
 
-**Kernel checks** (`PinDueBridge.lean`, by `decide`): `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + 4; at depth 6 it is not).
+**Illustrations** (`PinDueBridge.lean`, by `decide`). They are numeral identities and read neither `pinLedgerBridge`, `pinPrice` nor a run: `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + `MAX_SEED_LOOKAHEAD`; at depth 6 it is not, on `Preset.mainnet` and `Preset.minimal`). `pinDue_lookahead_presets` checks that both presets look ahead 4 epochs. The real fail-without is the lemma's `shallow` hypothesis, `pinDepth pulled fin ≤ 4`.
 
 **Rows** (`review/pq-ring-fcr-p-reach/reach.py`):
 - the measured queue at mainnet slot 15,856,211, zero whistleblower reward, with the separator: **15.686% → 8.975%** of 6,050 five-epoch windows fail (949 → 543);
