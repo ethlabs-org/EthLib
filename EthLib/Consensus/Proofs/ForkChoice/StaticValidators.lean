@@ -45,8 +45,9 @@ structure StaticPair (J : Set ValidatorIndex)
     (ref state : BeaconState preset fork) : Prop where
   /-- No effective balance is above that of the reference. -/
   balance_le : ∀ i, balanceAt state i ≤ balanceAt ref i
-  /-- Each honest validator's vote counts for the store and is not slashed in both states, with one
-  effective balance.
+  /-- Each honest validator's vote counts for the store and is not slashed in both states.
+
+  The validator has one effective balance in both states.
 
   Its vote counts when it is active before PQ, and when it is a fork-choice voter from PQ. -/
   honest : ∀ v ∈ J, ∃ validator validator',
@@ -123,8 +124,9 @@ namespace Store
 
 variable {first second : BeaconState preset fork}
 
-/-- A supporter is a validator of the registry whose vote the store counts, is not slashed, and
-whose vote counts for the node. -/
+/-- A supporter is a validator of the registry with three properties.
+
+The store counts its vote, it is not slashed, and its vote counts for the node. -/
 private theorem mem_supportersOf_iff {state : BeaconState preset fork} {node : ForkChoiceNode}
     {v : ValidatorIndex} (within : state.RegistryWithinLimit) :
     v ∈ store.supportersOf state node ↔

@@ -55,11 +55,11 @@ theorem Config.proposerScoreFits_minimal :
     Config.minimal.ProposerScoreFits Preset.minimal (2 * 10 ^ 17) := by
   constructor <;> decide
 
-/-- Before PQ the proposer score of a state succeeds when its active stake is at most a cap that
-fits.
+/-- Before PQ a state's proposer score succeeds when its active stake is at most a cap that fits.
 
-The registry must stay within its limit, and an epoch must have a slot. From PQ see
-`computeProposerScore_exists_of_pq`. -/
+The registry must stay within its limit, and an epoch must have a slot.
+
+From PQ see `computeProposerScore_exists_of_pq`. -/
 theorem computeProposerScore_exists {config : Config} {cap : ℕ} (before : fork < .pq)
     (fits : config.ProposerScoreFits preset cap) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
@@ -457,8 +457,9 @@ theorem isAncestor_iff {root : Root} {node : ForkChoiceNode} {block : BeaconBloc
 
 /-! ## Votes and weights -/
 
-/-- Whether the validator at a position of the registry counts: it counts in the active stake and
-is not slashed.
+/-- Whether the validator at a position of the registry counts.
+
+That is, it counts in the active stake and is not slashed.
 
 Before PQ it counts in the active stake when it is active.
 
@@ -474,8 +475,11 @@ def counts (state : BeaconState preset fork) (index : ℕ) : Bool :=
 def voters (state : BeaconState preset fork) : Finset ℕ :=
   (Finset.range state.validators.data.size).filter (counts state ·)
 
-/-- Whether the validator at a position counts for a list of voters, as `unslashedBalancesOf` reads
-it: it is not slashed, and is in the list, or without one, active in the epoch of the state. -/
+/-- Whether the validator at a position counts for a list of voters.
+
+This reads it as `unslashedBalancesOf` does.
+
+That is, it is not slashed, and is in the list, or without one, active in the epoch of the state. -/
 def countsBy (voterList : Option (List ValidatorIndex)) (state : BeaconState preset fork)
     (index : ℕ) : Bool :=
   match state.validators.data[index]? with
@@ -487,8 +491,10 @@ def countsBy (voterList : Option (List ValidatorIndex)) (state : BeaconState pre
 
 /-- The voters of fork choice in a state, by their positions in the registry.
 
-Before PQ they are the unslashed active validators; from PQ the unslashed validators of
-`getForkChoiceIndices`, and none when that read fails. -/
+Before PQ they are the unslashed active validators.
+
+From PQ they are the unslashed validators of `getForkChoiceIndices`, and none when that read fails.
+-/
 def forkVoters (state : BeaconState preset fork) : Finset ℕ :=
   if pq : .pq ≤ fork then
     match getForkChoiceIndices state pq with
@@ -586,8 +592,11 @@ private theorem voteCountsFor_iff {index : ValidatorIndex}
 
 /-- The votes for a known node are its weight in a tree that reads the votes of the store.
 
-The voters are those of fork choice in the given state, with their effective balances: before PQ
-the unslashed active validators, from PQ the unslashed validators of `getForkChoiceIndices`. -/
+The voters are those of fork choice in the given state, with their effective balances.
+
+Before PQ they are the unslashed active validators.
+
+From PQ they are the unslashed validators of `getForkChoiceIndices`. -/
 theorem getAttestationScore_eq_weight_of_reads {state : BeaconState preset fork} {score : Gwei}
     (G : View ℕ γ T) (latest : ∀ i, G.latest i = vote i.toUInt64)
     (reads : ReadsVotes store T vote node target)
