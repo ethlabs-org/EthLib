@@ -298,7 +298,9 @@ theorem upgradeAttestingSets_sized {p q : BeaconState preset .pq}
 theorem upgradeToPqMerged_sized {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     AttestingSetsSized config post := by
-  unfold upgradeToPqMerged at ok
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
