@@ -289,9 +289,11 @@ theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoc
   simp only [setOk, writeCircular, ring, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
 
-/-- The upgrade writes the empty set of the epoch before it (spec 48c8fb1c7).
+/-- After genesis the upgrade writes the empty set of the epoch before it (spec 48c8fb1c7).
 
-That write succeeds, and keeps the slot and the registry. -/
+At genesis it returns the state unchanged.
+
+On a nonempty ring the step succeeds in both cases, and keeps the slot and the registry. -/
 theorem writeUpgradePreviousSet_exists_ok {post : BeaconState preset .pq}
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
     ∃ mid, writeUpgradePreviousSet post = .ok mid ∧ mid.slot = post.slot ∧

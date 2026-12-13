@@ -4309,9 +4309,9 @@ private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {
       (preKeyCharge_same candidate (congrArg (·.data) validators) balances i)
 
 
-/-- The pending deposit stage at any fork.
+/-- The pending deposit stage, from Electra.
 
-One applicator serves every fork, so the stage is the pass itself. -/
+From Electra, the same pass serves both sides of PQ. -/
 private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
     CapStepR config s t ∧

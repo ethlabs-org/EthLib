@@ -407,7 +407,9 @@ theorem Step.ringHolds
 
 /-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots.
 
-From PQ a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`).
+Take an epoch at most one after the start of a run that ends at most one epoch after it.
+
+From PQ the run then keeps the set of that epoch (`RingApart`).
 
 The longest seed lookahead also exceeds the least one.
 
