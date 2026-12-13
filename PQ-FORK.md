@@ -6613,7 +6613,11 @@ Before PQ the two counts agree by `activeCount_eq_activePositionCount`, so the o
 It is an addition: `Run.departureCallTraces_ofStepRates` keeps `y.fork < .pq` and its statement.
 
 - **Unqueued exits:** A departure is matched to a call, or its exit is at most the current epoch at the end.
-  The upgrade and the created-exited deposits write such exits.
+  `Run.departureCallTraces_seatsLowered` (pq-orbit-swarm task 338) names that exit: it is the PQ fork epoch, which the upgrade writes, so it is the fork-epoch case of `PqUnqueuedExit`.
+  The private step forms (`PqCoverage`, `SeatStep`, `CrossStep` and the run composition) carry the same disjunct, and `Run.departureCallTraces_seats` is its corollary, with its statement unchanged.
+  The proof: a PQ slot or block matches every departure (`DepartureCoverage`), and a step before PQ matches every departure that its upgrades keep.
+  The upgrade to PQ is due only at the PQ fork epoch (`upgradeDue_pq_epoch`), and its merge and `upgradePqValidator` keep an exit or set it to that epoch.
+  A created-exited deposit of PQ appends its validator, so it charges no departure.
 - **Exit queue:** since `1747ff569` the PQ upgrade carries the exit queue (`upgradeToPq_departureQueues`).
   A run that stays on one side of the upgrade has one exit trace from `x` to `y`.
   A run that crosses it names the Heze state `pre` that one of its slots upgrades to the PQ state `post` (`Run.PqUpgrade`, through the slot's `UpgradeLinks`).
