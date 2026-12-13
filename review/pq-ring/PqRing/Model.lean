@@ -78,7 +78,7 @@ The model does not yet place it in the epoch schedule of `EthLib.Consensus.Trans
 - `apply_pending_deposit` (838e0dff4: register a new key, else exit, in one branch).
   The ring lanes read EthLib's `applyPendingDeposit` on the ring mirror.
 - The store-reading functions of fork-choice.md.
-  They are `get_attestation_score`, `is_head_weak`, `get_node_support_between_slots`.
+  They include `get_attestation_score`, `is_head_weak`, `get_node_support_between_slots`.
   They also include `get_equivocation_score`.
   Each keeps a validator only if it is in `getForkChoiceIndices`.
   The model gives that with the store's epoch as an argument.
@@ -318,7 +318,7 @@ Its total is the stake of the attesting set. -/
 def computeWeakSubjectivityPeriod (config : Config) (s : RingState preset) :
     Except RingError Epoch := do
   let t ← getTotalActiveBalance s
-  -- The spec's note gives the reason for the exit weight of 1: an exit also frees a core seat.
+  -- The note at 48c8fb1c7 gives the reason for an exit weight of 1: an exit also frees a core seat.
   --
   -- An entrant fills that seat, funded by the effective balance that left (b46f3d41e).
   --
@@ -713,7 +713,7 @@ def attestationProposerReward (s : RingState preset) (targetEpoch : Epoch) (earn
 
 The ring drops the PQ modification of `process_registry_updates` (b002504af :1843–1870).
 
-That modification is "no activations", so the ring runs Electra's pass.
+Without that modification ("no activations"), the ring runs Electra's pass.
 
 Its exit books churn of the attesting set's total.
 
@@ -1000,11 +1000,13 @@ It also carries the payload and PTC fields.
 
 Those fields come from EthLib's `upgradeToPqMerged` on the merged state.
 
-So the model builds on both EthLib bases.
+That lets the model build on both EthLib bases.
 
 That call can fail where the spec does not.
 
-It can fail on the main line, at its own proposer draw, or at a registration outside the registry.
+It can fail at its own attesting sets or proposer draw, which run on EthLib's sets.
+
+It can also fail at its PTC redraw (196f71028), which the upgrade at 48c8fb1c7 does not have.
 
 It can also fail at `epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` overflowing.
 

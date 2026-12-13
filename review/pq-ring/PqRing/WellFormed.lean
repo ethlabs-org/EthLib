@@ -29,9 +29,11 @@ A read returns the set of the epoch it asks for, or fails.
   No slot answers for another epoch.
   The same holds for `getActiveValidatorIndices`, which reads only through `getAttestingSet`.
 
-  It holds for the previous-epoch read of `scaleOrbitDeltas` and `getEligibleValidatorIndices`.
+  The same holds for the previous-epoch read of `scaleOrbitDeltas`.
 
-  It holds for the previous-core read of `updateCore` (`updateCore_read`).
+  So does the previous-epoch read of `getEligibleValidatorIndices`.
+
+  The same holds for the previous-core read of `updateCore` (`updateCore_read`).
 
 ## Hypotheses
 
