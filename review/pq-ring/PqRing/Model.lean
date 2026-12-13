@@ -310,7 +310,7 @@ def getCoreEntryChurnLimit (config : Config) (s : RingState preset) : Except Rin
 
 /-- `compute_weak_subjectivity_period` [Modified in PQ:EIP8558] (weak-subjectivity.md).
 
-It weighs exit churn at 1, since an exit also frees a core seat that refills at once (ee145c6a8).
+It weighs exit churn at 1, as weak-subjectivity.md does at 48c8fb1c7.
 
 It weighs activation churn at 1/3, and consolidation churn and core entry churn at 1.
 
@@ -318,6 +318,11 @@ Its total is the stake of the attesting set. -/
 def computeWeakSubjectivityPeriod (config : Config) (s : RingState preset) :
     Except RingError Epoch := do
   let t ← getTotalActiveBalance s
+  -- The spec's note gives the reason for the exit weight of 1: an exit also frees a core seat.
+  --
+  -- An entrant fills that seat, funded by the effective balance that left (b46f3d41e).
+  --
+  -- The refill counts as an activation at 1/3, on top of the 2/3 that Gloas gives an exit.
   let delta ← arith (addChecked (← getExitChurnLimit config s)
     ((← getActivationChurnLimit config s) / 3))
   let delta ← arith (addChecked delta (← getConsolidationChurnLimit config s))
