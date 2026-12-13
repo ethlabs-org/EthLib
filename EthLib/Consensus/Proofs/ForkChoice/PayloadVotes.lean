@@ -146,13 +146,19 @@ theorem payloadDataAvailability_not_both {gloas : .glamsterdam ≤ fork} {root :
 
 /-- The live thresholds are half of each stored vote list, not half of the preset's committee.
 
-The timeliness list holds 5 votes and the data availability list holds 8, so the two thresholds
-differ from each other and from `ptcThreshold`, whatever the committee size of the preset. A side
-wins a list only with more than half of that list's own length.
+The timeliness list holds 5 votes and the data availability list holds 8.
 
-The data availability list puts the count of its winning side on the boundary: 4 of 8 votes do not
-exceed 4. The list holds three missing votes, so neither `≥`, nor `(size - 1) / 2`, nor half of the
-votes that were cast gives the same answer. -/
+The two list thresholds are 2 and 4, whatever the committee size of the preset.
+
+A side wins a list only with more than half of that list's own length.
+
+The data availability list puts the count of its winning side on the boundary.
+
+4 of 8 votes do not exceed 4.
+
+The list holds three missing votes.
+
+So neither `≥`, nor `(size - 1) / 2`, nor half of the votes that were cast gives the same answer. -/
 theorem payloadThresholds_follow_votes_size {gloas : .glamsterdam ≤ fork} {root : Root}
     (timelyFound : (store.payloadTimelinessVote gloas)[root]? =
       some #[some true, some true, some true, none, some false])

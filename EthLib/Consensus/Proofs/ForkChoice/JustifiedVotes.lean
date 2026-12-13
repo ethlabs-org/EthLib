@@ -614,8 +614,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
     (slotOk : ((e.world k).state w).getCurrentSlot config = .ok slot)
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (window : .pq ≤ fork → RingWindow preset)
-    -- From PQ every member of an attesting set of the anchor state is in its registry, as on any
-    -- state that a run reaches from before PQ (`Run.attestingSetsInRange`).
+    -- From PQ every member of an attesting set of the anchor state is in its registry.
+    --
+    -- The same holds on any state that a run reaches from before PQ (`Run.attestingSetsInRange`).
     (inRange : .pq ≤ fork → AttestingSetsInRange anchorState) :
     ∃ m ∈ (e.world k).sent, vote ∈ statements config checks anchorState anchorBlock m ∧
       -- The slot of the vote is before the store's current slot, by the inclusion delay.
@@ -715,8 +716,9 @@ theorem Execution.exists_sent_of_votesBelow {anchor : Store preset fork}
         subst boundaryOk
         exact base
     · exact AttestingSetsInRange.of_lt (Nat.lt_of_not_le pq) boundary
-  -- From PQ the run keeps the set of the vote's epoch: it starts in that epoch or after it, and
-  -- ends at most one epoch after it.
+  -- From PQ the run keeps the set of the vote's epoch.
+  --
+  -- It starts in that epoch or after it, and ends at most one epoch after it.
   have attesters := run.getAttestingIndices_eq (attestation := attestation) (by omega)
     (UInt64.le_iff_toNat_le.mpr (by rw [activityFixedEpoch_toNat]; omega)) (by omega)
     (fun pq => RingApart.of_window (window pq).1 (window pq).2 (by omega) (by omega))

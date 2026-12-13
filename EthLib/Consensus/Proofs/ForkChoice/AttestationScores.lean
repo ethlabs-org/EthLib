@@ -390,8 +390,9 @@ private theorem fold_eq_scoreFromTally (node : ForkChoiceNode)
 
 The read of the voters comes first; its error is the score's error.
 
-Before PQ the voters are the unslashed active validators; from PQ, the unslashed validators of
-`getForkChoiceIndices`.
+Before PQ the voters are the unslashed active validators.
+
+From PQ they are the unslashed validators of `getForkChoiceIndices`.
 
 The count reads them in order, and checks for each counted vote that its node descends.
 
@@ -452,8 +453,9 @@ private theorem held_of_getForkChoiceIndices {state : BeaconState preset fork} (
 
 /-- A computed score read the unslashed active validators of the state.
 
-From PQ the voters it read are those of `getForkChoiceIndices`, whose read holds the attesting set
-of the state's epoch. -/
+From PQ the voters it read are those of `getForkChoiceIndices`.
+
+From PQ its read holds the attesting set of the state's epoch. -/
 theorem unslashedActiveBalances_ok_of_getAttestationScore {node : ForkChoiceNode}
     {state : BeaconState preset fork} {score : Gwei}
     (computed : store.getAttestationScore node state = .ok score) :
