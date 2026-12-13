@@ -7354,6 +7354,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - the exit queue bounds the effective balance booked per exit epoch, but not the effective balance at the exit.
 - F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH, and to 8192 ETH at PQ.
   9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116 (retired from pq-ring after `a5d76dc9b`).
+  That evidence was kernel-checked at 1bd753116 against an older library; a re-check against the current library is pending (pq-orbit-swarm task 346).
   Rewards also accrue over the exit-queue delay, which no constant bounds.
 
 **Root form of the fit (r944; cross-family review pending).** `processRewardsAndPenalties_total_of_root` (`Totality/Rewards`) replaces `RewardsFit` by `RewardsFitRoot … slack`, whose numerator reads the square root of the total instead of the budget increments.
