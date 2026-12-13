@@ -9,17 +9,20 @@ import EthLib.Consensus.Proofs.Accessors
 
 Row "Orbit has no duplicates" of `statements.md`, against `PqRing.Model`.
 
-- The orbit draws distinct positions of one shuffle of the pool, so it repeats no index when the
-  pool repeats none (`computeOrbit_nodup`).
-- The pool is the candidates outside the core, and the candidates are registry positions in
-  increasing order, so they repeat none (`getAttestingCandidates_nodup`). No registration
-  premise is needed (r683): the old discharge through `RegistrationsAppend` is gone.
-- The model converts a position with `Nat.toUInt64`, which wraps at `2^64`, where the spec's
-  Python integers do not. So the lemmas take `RegistryIndexable` (`size ≤ 2^64`), the sharp
-  condition (r849). From Gloas the registry is a progressive list with no bound in its type, so
-  the preset's `VALIDATOR_REGISTRY_LIMIT` bounds it only through `RegistryWithinLimit`. The
-  `_of_within` forms take that instead (`RegistryWithinLimit.indexable`); a run from genesis
-  gives `RegistryIndexable` by `(Run.invariant genesis.invariant run).registryIndexable`.
+- The orbit draws distinct positions of one shuffle of the pool.
+  So it repeats no index when the pool repeats none (`computeOrbit_nodup`).
+- The pool is the candidates outside the core.
+  The candidates are registry positions in increasing order.
+  So they repeat none (`getAttestingCandidates_nodup`).
+  No registration premise is needed (r683): the old discharge through `RegistrationsAppend` is gone.
+- The model converts a position with `Nat.toUInt64`, which wraps at `2^64`.
+  The spec's Python integers do not wrap.
+  So the lemmas take `RegistryIndexable` (`size ≤ 2^64`), the sharp condition (r849).
+  From Gloas the registry is a progressive list with no bound in its type.
+  So the preset's `VALIDATOR_REGISTRY_LIMIT` bounds it only through `RegistryWithinLimit`.
+  The `_of_within` forms take that instead (`RegistryWithinLimit.indexable`).
+  A run from genesis gives `RegistryIndexable`.
+  It does so by `(Run.invariant genesis.invariant run).registryIndexable`.
   EthLib's `getAttestingCandidates` converts with `ofNatChecked` and needs no premise.
 -/
 
@@ -53,8 +56,9 @@ private theorem shuffled_position {k : Nat} {count position : UInt64} {seed : By
     · cases ok
   · cases ok
 
-/-- M5's core: when the pool has no duplicates, neither has the orbit, since the draws are
-distinct positions of one shuffle. -/
+/-- M5's core: when the pool has no duplicates, neither has the orbit.
+
+The draws are distinct positions of one shuffle. -/
 theorem computeOrbit_nodup {rc : RingConfig} {s : RingState preset} {e : Epoch}
     {pool orbit : List ValidatorIndex} (ok : computeOrbit rc s e pool = .ok orbit)
     (distinct : pool.Nodup) : orbit.Nodup := by
@@ -112,8 +116,11 @@ theorem computeOrbit_nodup {rc : RingConfig} {s : RingState preset} {e : Epoch}
   rwa [Nat.toUInt64_eq, Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' iSmall,
     UInt64.toNat_ofNat_of_lt' jSmall] at this
 
-/-- Positions from `n` selected and converted once repeat none, when they all fit 64 bits, and
-each is at least `n`. -/
+/-- Take positions from `n`, selected and converted once.
+
+Assume that they all fit 64 bits and are each at least `n`.
+
+Then they repeat none. -/
 private theorem filterMap_zipIdx_nodup {α : Type} (p : α → Bool) :
     ∀ (l : List α) (n : ℕ), n + l.length ≤ 2 ^ 64 →
       ((l.zipIdx n).filterMap fun x => if p x.1 then some x.2.toUInt64 else none).Nodup ∧
@@ -146,8 +153,9 @@ theorem getAttestingCandidates_nodup {s : RingState preset} {e : Epoch}
   exact (filterMap_zipIdx_nodup (fun v => isActiveValidator v e && !v.slashed)
     s.beacon.validators.data.toList 0 (by simpa using indexable)).1
 
-/-- What `computeAttestingSet` returns: the given core, and an orbit drawn from the candidates
-outside it. -/
+/-- What `computeAttestingSet` returns: the given core.
+
+It also returns an orbit drawn from the candidates outside it. -/
 theorem computeAttestingSet_orbit {rc : RingConfig} {s : RingState preset} {e : Epoch}
     {core candidates : List ValidatorIndex} {set : AttestingSet}
     (ok : computeAttestingSet rc s e core candidates = .ok set) :

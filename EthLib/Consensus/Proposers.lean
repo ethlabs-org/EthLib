@@ -77,9 +77,11 @@ def proposerCandidates (state : BeaconState preset fork) (active : Array Validat
 
 /-- From PQ: the candidates to propose in an epoch, in registry order.
 
-A candidate is active and unslashed, in the attesting set or not. From spec 0272625d3 every
-validator left active is registered, so the list reads no registration (WIP mirror of
-pq-fast/gloas-min-ring 0272625d3).
+A candidate is active and unslashed, in the attesting set or not.
+
+From spec 0272625d3 every validator left active is registered.
+
+So the list reads no registration (WIP mirror of pq-fast/gloas-min-ring 0272625d3).
 
 This is the candidate list of PQ `get_beacon_proposer_indices` at spec 0272625d3.
 

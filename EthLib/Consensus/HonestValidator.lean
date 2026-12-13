@@ -460,8 +460,9 @@ def getContributionAndProofSignature (config : Config) (state : BeaconState pres
   signAtEpoch config state DOMAIN_CONTRIBUTION_AND_PROOF
     (computeEpochAtSlot preset contributionAndProof.contribution.slot) contributionAndProof key
 
-/-- From Gloas to PQ: the BLS signature of the data of a payload attestation message, at its
-slot's epoch.
+/-- From Gloas to PQ: the BLS signature of the data of a payload attestation message.
+
+It signs at the epoch of the message's slot.
 
 The message names its validator, but the signature covers only the data.
 

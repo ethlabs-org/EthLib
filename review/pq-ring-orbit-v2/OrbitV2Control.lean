@@ -4,33 +4,59 @@ import EthLib.Consensus.Transition.PqRegistrations
 /-!
 # Control: orbit-v2 admits a validator into the orbit candidates under two keys
 
-Ring lane R2 (#13 r551), the orbit-v2 row of `statements.md`. **This is a control against orbit-v2,
-not the ring:** the ring's `isAttestingCandidate` requires `hasFinalizedRegistration`, which
-refuses both branches here (the fifth field of `reads`).
+Ring lane R2 (#13 r551), the orbit-v2 row of `statements.md`.
 
-Spec: ethlabs-org/consensus-specs `pq-fast/gloas-min-orbit-v2` at f5eee2265,
-`specs/_features/pq/beacon-chain.md`. Its orbit candidates check only
-`activation_eligibility_epoch < epoch` (:1354).
+**This is a control against orbit-v2, not the ring.**
+
+The ring's `isAttestingCandidate` requires `hasFinalizedRegistration`.
+
+That check refuses both branches here (the fifth field of `reads`).
+
+Spec: `specs/_features/pq/beacon-chain.md` of ethlabs-org/consensus-specs.
+
+It is at f5eee2265, on the branch `pq-fast/gloas-min-orbit-v2`.
+
+Its orbit candidates check only `activation_eligibility_epoch < epoch` (:1354).
 
 - `getOrbitCandidateIndices` translates `get_orbit_candidate_indices` (:1334–1356) line for line.
-- The registration is `processValidatorPqRegistrationRequestPq` below, the spec's PQ form
-  (:2757–2812); the ring removed it at ff6b25d3e. It forbids a rewrite; validator 1 is unregistered in `common`, so
-  each branch makes a first registration.
+- The registration is `processValidatorPqRegistrationRequestPq` below, the spec's PQ form.
+  Its lines are :2757–2812; the ring removed it at ff6b25d3e.
+  It forbids a rewrite.
+  Validator 1 is unregistered in `common`, so each branch makes a first registration.
 
-The state `common` is a constructed minimal PQ state at slot 96, epoch `r = 12`, PQ from epoch 10,
-finalized epoch 10. It is not a run from genesis. Validator 1 is active from epoch 0, does not
-exit, has `0x01` credentials and no registration; validator 0 holds a core record.
+The state `common` is a constructed minimal PQ state at slot 96, epoch `r = 12`.
 
-On one branch validator 1 late-registers key A, on the other key B (`late_keys_split`). Both
-requests succeed and set its eligibility epoch to `r + 1 = 13`. On both branches it is an orbit
-candidate of epoch `r + 2 = 14`, under different keys, while the finalized epoch stays 10. Its
-activation needed a finalized eligibility epoch long before; the late registration rewrites the
-epoch afterwards, so `is_active_validator` does not imply a finalized key.
+It is PQ from epoch 10, with finalized epoch 10.
 
-The candidate read is evaluated right after the request. That the rest of epoch 12 changes
-neither the registrations nor validator 1's activity, eligibility and records is argued from the
-spec (orbit-v2 writes eligibility only at :1957, from `FAR_FUTURE_EPOCH`, and at :2812), not
-checked here.
+It is not a run from genesis.
+
+Validator 1 is active from epoch 0, does not exit, has `0x01` credentials and no registration.
+
+Validator 0 holds a core record.
+
+On one branch validator 1 late-registers key A, on the other key B (`late_keys_split`).
+
+Both requests succeed and set its eligibility epoch to `r + 1 = 13`.
+
+On both branches it is an orbit candidate of epoch `r + 2 = 14`, under different keys.
+
+On both branches the finalized epoch stays 10.
+
+Its activation needed a finalized eligibility epoch long before.
+
+The late registration rewrites that epoch afterwards.
+
+So `is_active_validator` does not imply a finalized key.
+
+The candidate read is evaluated right after the request.
+
+The rest of epoch 12 is argued from the spec, not checked here.
+
+By that argument the rest of the epoch keeps the registrations.
+
+It also keeps validator 1's activity, eligibility and records.
+
+Orbit-v2 writes eligibility only at :1957, from `FAR_FUTURE_EPOCH`, and at :2812.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
@@ -62,8 +88,9 @@ def getValidatorPreregistration (state : BeaconState preset .pq) (pubkey : XMSSP
 
 /-! ## Writers -/
 
-/-- The two writes of a late registration (f5eee2265 :2804–2812): the registration joins the end, and the
-validator at `position` gets the eligibility epoch. -/
+/-- The two writes of a late registration (f5eee2265 :2804–2812).
+
+The registration joins the end, and the validator at `position` gets the eligibility epoch. -/
 def writeLateRegistration (state : BeaconState preset .pq)
     (position : Fin state.validators.data.size) (eligibility : Epoch)
     (registration : ValidatorPQRegistration) : BeaconState preset .pq :=
@@ -75,8 +102,9 @@ def writeLateRegistration (state : BeaconState preset .pq)
 
 /-- `process_validator_pq_registration_request` at PQ (f5eee2265 :2757–2812, byte-identical at b002504af and fa80959a1; removed at ff6b25d3e).
 
-The checked addition is the uint64 overflow of `current_epoch + 1`, which Python raises after the
-append; either way the request fails. -/
+The checked addition is the uint64 overflow of `current_epoch + 1`.
+
+Python raises it after the append; either way the request fails. -/
 def processValidatorPqRegistrationRequestPq (state : BeaconState preset .pq)
     (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset .pq) := do
@@ -109,16 +137,20 @@ def processValidatorPqRegistrationRequestPq (state : BeaconState preset .pq)
   let eligibility ← liftAccessor (liftArith (addChecked currentEpoch 1))
   return writeLateRegistration state position eligibility ⟨validatorIndex, request.pqData⟩
 
-/-- orbit-v2's `AttesterRecord` (f5eee2265 :797–800). The ring's EthLib state no longer has
-`attester_records`, so the control carries orbit-v2's records beside the state. -/
+/-- orbit-v2's `AttesterRecord` (f5eee2265 :797–800).
+
+The ring's EthLib state no longer has `attester_records`.
+
+So the control carries orbit-v2's records beside the state. -/
 structure AttesterRecord where
   validatorIndex : ValidatorIndex
   attesterActivationEpoch : Epoch
   attesterExitEpoch : Epoch
   deriving DecidableEq, Repr
 
-/-- `get_orbit_candidate_indices` (:1334–1356). `attesterRecords` is orbit-v2's
-`state.attester_records`.
+/-- `get_orbit_candidate_indices` (:1334–1356).
+
+`attesterRecords` is orbit-v2's `state.attester_records`.
 
 `state.validators[index]` raises past the registry in Python; here such an index is no candidate.
 Registrations name validators of the registry, so the two agree on reachable states. -/
@@ -153,8 +185,9 @@ def coreValidator : Validator :=
   ⟨⟨Vector.replicate 48 9⟩, credentials, 2048000000000, false, 0, 0, FAR_FUTURE_EPOCH,
     FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
-/-- Validator 1: active from epoch 0 before the upgrade, not exiting, `0x01` credentials, not
-registered. -/
+/-- Validator 1: active from epoch 0 before the upgrade, not exiting, `0x01` credentials.
+
+It is not registered. -/
 def late : Validator :=
   ⟨⟨Vector.replicate 48 8⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
     FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
@@ -233,8 +266,9 @@ def common : BeaconState Preset.minimal .pq where
   attestingSets := fun _ => Vector.replicate _ default
   coreEntryBalance := fun _ => 0
 
-/-- orbit-v2's attester records in `common`: validator 0 holds a core record from epoch 10. A late
-registration does not write them, so both branches keep them. -/
+/-- orbit-v2's attester records in `common`: validator 0 holds a core record from epoch 10.
+
+A late registration does not write them, so both branches keep them. -/
 def records : List AttesterRecord := [⟨0, 10, FAR_FUTURE_EPOCH⟩]
 
 /-- Key A: PQ data that is not a consolidation entry. -/
@@ -255,9 +289,13 @@ def branchA : Except TransitionError (BeaconState Preset.minimal .pq) :=
 def branchB : Except TransitionError (BeaconState Preset.minimal .pq) :=
   processValidatorPqRegistrationRequestPq common (requestOf keyB)
 
-/-- What the control reads of a branch at validator 1: its key, its eligibility epoch, the finalized
-epoch, whether it is an orbit candidate of epoch 14, and whether the ring's `has_finalized_registration` would
-accept it, `eligibility ≤ finalized`. -/
+/-- What the control reads of a branch at validator 1, in five fields:
+
+- its key;
+- its eligibility epoch;
+- the finalized epoch;
+- whether it is an orbit candidate of epoch 14;
+- whether the ring's `has_finalized_registration` would accept it, `eligibility ≤ finalized`. -/
 def reads (result : Except TransitionError (BeaconState Preset.minimal .pq)) :
     Option (Option (Vector UInt8 72) × Epoch × Checkpoint × Bool × Bool) :=
   match result with
@@ -271,18 +309,21 @@ theorem common_reads :
     regKeyOf common 1 = none ∧ (getOrbitCandidateIndices records common 14).contains 1 = false := by
   decide +kernel
 
-/-- Branch A: key A, eligibility 13, finalized 10, a candidate of epoch 14, refused by the
-snapshot rule. -/
+/-- Branch A: key A, eligibility 13, finalized 10, a candidate of epoch 14.
+
+The snapshot rule refuses it. -/
 theorem branchA_reads : reads branchA = some (some keyA, 13, common.finalizedCheckpoint, true, false) := by
   decide +kernel
 
-/-- Branch B: key B, eligibility 13, finalized 10, a candidate of epoch 14, refused by the
-snapshot rule. -/
+/-- Branch B: key B, eligibility 13, finalized 10, a candidate of epoch 14.
+
+The snapshot rule refuses it. -/
 theorem branchB_reads : reads branchB = some (some keyB, 13, common.finalizedCheckpoint, true, false) := by
   decide +kernel
 
-/-- The control: from one state, validator 1 is an orbit candidate of epoch `r + 2 = 14` on both
-branches, under two different keys, and neither registration is finalized. -/
+/-- The control: from one state, validator 1 is an orbit candidate of epoch `r + 2 = 14`.
+
+That holds on both branches, under two different keys, and neither registration is finalized. -/
 theorem late_keys_split : ∃ a b,
     branchA = .ok a ∧ branchB = .ok b ∧
     1 ∈ getOrbitCandidateIndices records a 14 ∧ 1 ∈ getOrbitCandidateIndices records b 14 ∧

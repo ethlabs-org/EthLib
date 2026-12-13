@@ -936,9 +936,10 @@ The conditions are those of `exists_honestBlock_gathersVotes`, with these for PQ
 
 - The slot is a leaf of the VRF tree, and the base reward curve has room.
 - The attesting sets are well formed, and the committees of an epoch fit in 64 bits.
-- The recent attesting sets are held and meet `OrbitScaleFitAt` for `scale`, `B * 2^26` fits for
-  `B = baseRewardCeiling`, and the budget has room for the rewards of a block of the most
-  signatures, at `B * max 1 scale` for each.
+- The recent attesting sets are held and meet `OrbitScaleFitAt` for `scale`.
+  `B * 2^26` fits for `B = baseRewardCeiling`.
+  The budget has room for the rewards of a block of the most signatures.
+  It counts `B * max 1 scale` for each signature.
 - The signature cap is within the attesters of one slot.
 - The proposer holds its registered leanXMSS key, and the honest signer finds its signature.
 - The leanXMSS signature of each honest voter of the gap on its vote verifies, an assumption.

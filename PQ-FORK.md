@@ -1,6 +1,6 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [a04235c40](https://github.com/ethlabs-org/consensus-specs/tree/a04235c400846a5032011160afabd641892332a3/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [196f71028](https://github.com/ethlabs-org/consensus-specs/tree/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
@@ -4628,6 +4628,36 @@ Included target votes at PQ (owner R4): from Gloas a block keeps each target fla
 
 `weight_add_weight_add_stake_le_withBoost` and `weight_add_weight_le_withBoost` are WIP before PQ (owner R4). Their PQ range bound needs the vote window derived from runs; the discount needs R2's ancestor-shuffle committee lemma.
 
+Weak subjectivity period total at PQ (pq-orbit-swarm task 345): the ring model and the pin scale the period with different totals, and each total matches the justification of its own spec.
+The period is `MIN_VALIDATOR_WITHDRAWABILITY_DELAY + SAFETY_DECAY * t // (200 * delta)`, for the total `t` and the weighted churn `delta`, so the total is the numerator of its churn term.
+At the pin, pq-orbit 196f71028, `compute_weak_subjectivity_period` takes `t = get_total_core_balance(state)`, the stake of the current core (`weak-subjectivity.md:33`).
+Its note reads "The total is the stake of the core, whose votes justify. Core entry and exit churn count at weight 1, since each changes the core." (`:19–20`).
+There `process_justification_and_finalization` counts only the target votes of the core, against `get_total_core_balance` (`beacon-chain.md:1878–1900`, with `get_total_core_balance` at `:1429–1439`).
+The model's `computeWeakSubjectivityPeriod` (`review/pq-ring/PqRing/Model.lean`) takes its `getTotalActiveBalance`, the stake of the current attesting set, core and orbit, as consensus-specs 48c8fb1c7 does (`weak-subjectivity.md:36`, `t = get_total_active_balance(state)`).
+At 48c8fb1c7 justification is not modified, so it counts the target votes of the whole attesting set, which `get_active_validator_indices` returns (`beacon-chain.md:1111–1117`); the model's `getUnslashedParticipatingIndices` reads the same set.
+Both weigh exit churn 1, activation churn 1/3, consolidation churn 1 and core entry churn 1.
+Each total is a `getTotalBalance`, which returns `max(EFFECTIVE_BALANCE_INCREMENT, summed stake)`, even for an empty set.
+So for the same positive churn, the model's churn term before the floor is the pin's times the ratio of the two returned totals; `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` does not scale.
+For the disjoint core and orbit, that ratio is (core + orbit) / core, by stake, when the core's stake is at least one positive increment.
+On mainnet, with `CORE_SIZE` = 6,144 and `ORBIT_SIZE` = 2,048 seats full and every member at one effective balance, the ratio is 4/3.
+The ratio moves with balances, and exceeds 4/3 when orbit members hold more than core members.
+Do not quote the model's period as pq-orbit's: at the pin it would overstate the churn epochs by that ratio, up to rounding.
+The library already follows the pin: from PQ `computeWeakSubjectivityPeriodGloas` (`WeakSubjectivity.lean`) takes `getTotalCoreBalance` as its total, which the proofs name `wsBalance`.
+From PQ the library's justification also counts only core votes against `getTotalCoreBalance` (`Transition/EpochJustification.lean`).
+The period's comment cites `weak-subjectivity.md`:33–44 at 196f71028, whose formula it matches; the justification comment and the `wsBalance` doc still cite ring revisions (`bc90a2e25`, `613c2731b`).
+So the gap is in the model alone, and no theorem reads the model's period.
+`review/pq-ring/statements.md` (the WS term row) had labelled the model's period "the WS period on core stake"; it now says that the model totals the attesting set's stake.
+The readers that depend on the PQ total are all in the library or read the library's period:
+
+- `computeWeakSubjectivityPeriodGloas_eq_ok_iff`, `balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok`, `wsBalance_le_active`, the private `gloasWeightedChurn_bounds`, `computeWeakSubjectivityPeriodGloas_le` and `computeWeakSubjectivityPeriodGloas_le_mainnet` (`Proofs/WeakSubjectivity.lean`);
+- `safetyMargin_of_entryCarry` (`FastConfirmation/EntryCarry.lean`), which takes `getTotalCoreBalance`;
+- `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` (`Transition/WeakSubjectivitySafety.lean`), through `wsBalance_le_active`;
+- the private `mainnet_period_eq`, and `mainnet_period` and `mainnet_period_full_orbit` (`review/pq-ring/PqRing/EntryCredit.lean`), which read the library's period with `getTotalCoreBalance`.
+
+The checkpoint and export callers consume the period, not its choice of total.
+The `source_safety_of_weakSubjectivityPeriod` family and `accountable_safety_of_weakSubjectivityPeriod_of_lt_electra` take `getTotalActiveBalance`, but they read the period only before Gloas, where `wsBalance` is that total.
+Whether to port the model's total to the core balance is a separate decision.
+
 **Covered at PQ (r904, r915, r973):** `DirectSafety.Apriori.Issuance`. From PQ `replayRewards` replays `scaleOrbitDeltas` of each flag's deltas: an orbit validator's entry becomes `delta * C / K`, for `C = orbitCandidateCount` (the non-core candidates of the previous epoch) and `K = |orbit|` of that epoch's set. The inactivity deltas are not scaled. The five statements:
   - `replayRewards_passes` and `replayRewards_credit_sum` are false as stated at PQ, since they equate the replay with the unscaled `getFlagIndexDeltas`. They keep `before : fork < .pq`. Their every-fork forms replay the scaled flags: `replayRewards_passes_orbit`, over `OrbitScaled` of each flag's raw deltas (`scaleOrbitDeltas` from PQ, the raw deltas before), and `replayRewards_credit_sum_orbit`, the sum of `orbitScaleAt` of each raw reward.
   - `replayRewards_credits_le` and `passPenalties_le` keep `before`, and their original inequalities at PQ are undecided and unread. Sufficient PQ bounds charge each orbit key only its uplift `x * C / K - x ≤ x * (C - K) / K` over the raw entry `x`, which is zero when `C ≤ K` (cross-family review pending):
@@ -5561,9 +5591,10 @@ These revisions are not a single passing build.
 - `queueConsolidation_registeredEligible`: the same preservation conclusion for successful consolidation now requires `fork < .pq`.
   PQ can retain the source registration while assigning the source a finite exit epoch; `eligible_consolidationRequest` must distinguish the forks.
 
-### The upgrade merges consolidation entries first and restarts the departure queues
+### The upgrade merges consolidation entries first and restarts the departure queues (restart superseded at 1747ff569)
 
-`upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues`.
+`upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues` (superseded at 1747ff569).
+The item **The restart** below says what changed, and the [key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits) describes the upgrade since then.
 - **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs 3d396fa7a fork.md:79–212; [ported from fa80959a1](#the-consolidation-merge-finds-its-targets-before-any-move)): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
   - The target takes the source's balance, its effective balance is set from that balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and above `MAX_EFFECTIVE_BALANCE_ELECTRA` it stores `MAX_EFFECTIVE_BALANCE_PQ` as its maximum.
   - The source exits at the upgrade epoch with no balance and no effective balance.

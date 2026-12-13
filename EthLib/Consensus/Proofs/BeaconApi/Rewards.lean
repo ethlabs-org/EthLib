@@ -656,8 +656,12 @@ theorem attestationRewards_ideal_of_altair {config : Config} (altair : .altair �
   obtain ⟨h, t, s⟩ := eq (orbitScaleAt_of_lt before _)
   exact ⟨r, hr, bal, h, t, s, inactive⟩
 
-/-- Inactivity agrees for every full participant. Its three flags also agree off the orbit
-or when the stored candidate count equals the orbit size. -/
+/-- Inactivity agrees for every full participant.
+
+Its three flags also agree in one of two cases:
+
+- off the orbit;
+- when the stored candidate count equals the orbit size. -/
 theorem attestationRewards_ideal_of_pq {config : Config} (altair : .altair ≤ fork)
     (pq : .pq ≤ fork) {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)

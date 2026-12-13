@@ -104,8 +104,9 @@ def getAttesterBaseReward (state : BeaconState preset fork) (pq : .pq ≤ fork) 
 
 /-- From Altair: one flag of one attester, set if the attestation earns it and it is not yet set.
 
-A newly set flag adds the attester's base reward times the flag's weight to the numerator. From PQ
-the base reward is `get_attester_base_reward` at the target epoch (spec 0272625d3). -/
+A newly set flag adds the attester's base reward times the flag's weight to the numerator.
+
+From PQ the base reward is `get_attester_base_reward` at the target epoch (spec 0272625d3). -/
 def addFlagReward (state : BeaconState preset fork) (total : Gwei) (earned : List UInt64)
     (target : Epoch) (index : ValidatorIndex) (step : ParticipationFlags × Gwei)
     (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
