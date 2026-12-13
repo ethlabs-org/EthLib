@@ -11,8 +11,9 @@ One slot conserves the funded stake and the deposit carry.
 
 An upgrade can lower the funded stake, and from PQ raise it by the balance its merge moves.
 
-The exceptions are the credits recorded by the replay, which include that merge, and, at an epoch
-boundary, one epoch of churn.
+The exceptions are the credits recorded by the replay, which include that merge.
+
+At an epoch boundary one epoch of churn is also an exception.
 -/
 
 @[expose] public section
@@ -322,9 +323,13 @@ private theorem max_le_max_add {a b c d : Nat} (le : a = c ∨ a ≤ b) :
 
 /-- The merge raises the funded stake by at most the balance it credits.
 
-A position counted after the merge was counted before: the merge keeps every activation, and an
-exit it writes is at the current epoch. Its count of `max(effective, balance)` rises by at most
-its balance rise, since a written effective balance is at most the balance. -/
+A position counted after the merge was counted before:
+
+the merge keeps every activation, and an exit it writes is at the current epoch.
+
+Its count of `max(effective, balance)` rises by at most its balance rise.
+
+That holds since a written effective balance is at most the balance. -/
 private theorem funding_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     fundedStake ⟨.hegota, merged⟩ ≤ fundedStake ⟨.hegota, pre⟩ +
@@ -398,8 +403,11 @@ private theorem funding_merge {pre merged : BeaconState preset .hegota}
         exact Finset.sum_le_sum_of_subset_of_nonneg Finset.inter_subset_right
           (fun _ _ _ => Nat.zero_le _)
 
-/-- The upgrade of a merged Heze state keeps the balances and effective balances, and only
-brings exits forward. So it does not raise the funded stake. -/
+/-- The upgrade of a merged Heze state keeps the balances and effective balances.
+
+It only brings exits forward.
+
+So it does not raise the funded stake. -/
 private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
     {t : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok t)
     (mergeOk : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
