@@ -1407,7 +1407,7 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let loss := falls + creditedP * (inc + 2 * preset.downwardBand + syncPMax) + maskBudget
   -- The kept rise without the deposit credit and the due stake.
   --
-  -- It is last, so the earlier `let`s keep their order for the readers that extract them.
+  -- Keep it the last `let`: `pinBranchDriftWithin_of_run` extracts the `let`s above by position.
   let rewardRise := min headroom (crossing + (recipients + debited) * preset.upwardBand +
     debited * creditMax + proposerCredit + whistleblower + depositGain)
   ⟨gain, loss, falls, keptRise, rewardRise⟩
@@ -1779,6 +1779,87 @@ def pinWeightedEnds (parts : ReserveParts) (depth : ℕ) : ℕ :=
     (depth - 1) * (3 * parts.gain + 2 * parts.loss) +
     pinExtraFalls depth * parts.falls + 3 * (depth - 2) * parts.keptRise
 
+/-- The deposit balance to consume that the finalized state carries, `0` before Electra. -/
+def pinDepositCarry (finalizedState : BeaconState preset fork) : ℕ :=
+  if electra : .pectra ≤ fork then (finalizedState.depositBalanceToConsume electra).toNat else 0
+
+/-- The consolidations that can land on a partial-due key in the pin's window, at their caps.
+
+They are the entries of the finalized state's queue whose target is a due key.
+
+Their source is unslashed there and can withdraw by the epoch after the call's.
+
+Each counts at its source's cap at the finalized state. -/
+def pinDueLanded (state finalizedState : BeaconState preset fork) : ℕ :=
+  if electra : .pectra ≤ fork then
+    (((finalizedState.pendingConsolidations electra).data.toList.filter fun c =>
+        pinDueMember state finalizedState c.targetIndex.toNat &&
+          (finalizedState.validators.data[c.sourceIndex.toNat]?).any fun v =>
+            !v.slashed &&
+              decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1)).map
+      fun c => PinTerms.capAt ⟨fork, finalizedState⟩ c.sourceIndex.toNat).sum
+  else 0
+
+/-- The reach of the partial-due keys over both branches' epoch ends.
+
+The carry counts twice, once per branch, and each end adds the deposit churn cap.
+
+The landings count once, since both branches land the same entries. -/
+def pinDueReachOf (carry churn ends rewards landed : ℕ) : ℕ :=
+  2 * carry + ends * churn + rewards + landed
+
+/-- The call's reach for the partial-due keys at depth `d`.
+
+Both branches cross `2 * d - 3` ends.
+
+Each is charged the deposit churn cap and the call's reward rise. -/
+def pinDueCallReach (config : Config) (state finalizedState : BeaconState preset fork) : ℕ :=
+  let ends := 2 * pinDepth state finalizedState - 3
+  pinDueReachOf (pinDepositCarry finalizedState)
+    config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat ends
+    (ends * (pinCallParts config state finalizedState).rewardRise)
+    (pinDueLanded state finalizedState)
+
+/-! ### The partial-due term on the 8-key trace, in the kernel
+
+Eight keys with an 8,192 ETH cap, at depth 4 on mainnet, with no carry and no landing.
+
+The reward rise per end is the light-orbit free seat's, 1,048.310854172 ETH.
+
+Each wrong reading below gives another value. -/
+
+/-- The reach charges `2 * 4 - 3 = 5` ends at 256 ETH plus the reward rise each, below the caps. -/
+theorem pinDueTerm_trace_mainnet :
+    pinDueCoeff 4 * min (8 * 8192 * 10 ^ 9)
+        (pinDueReachOf 0 (256 * 10 ^ 9) (2 * 4 - 3) ((2 * 4 - 3) * 1048310854172) 0) =
+      58693988437740 := by decide
+
+/-- Counting only branch B's `d - 1` ends would charge less than both branches' ends. -/
+theorem pinDueTerm_trace_one_branch :
+    pinDueCoeff 4 * min (8 * 8192 * 10 ^ 9)
+        (pinDueReachOf 0 (256 * 10 ^ 9) (4 - 1) ((4 - 1) * 1048310854172) 0) ≠
+      58693988437740 := by decide
+
+/-- Minimal's churn cap is 128 ETH, so the same trace charges less there than at a fixed 256 ETH. -/
+theorem pinDueTerm_trace_minimal :
+    pinDueCoeff 4 * min (8 * 8192 * 10 ^ 9)
+        (pinDueReachOf 0 (128 * 10 ^ 9) (2 * 4 - 3) ((2 * 4 - 3) * 1048310854172) 0) =
+      52933988437740 := by decide
+
+/-- The cap form of task 331 charged the eight caps nine times. -/
+theorem pinDueTerm_trace_cap_form :
+    pinDueCoeff 4 * (8 * 8192 * 10 ^ 9) = 589824000000000 ∧
+      pinDueCoeff 4 * (8 * 8192 * 10 ^ 9) ≠ 58693988437740 := by decide
+
+/-- Each branch can spend the carry, so the reach counts it twice, not once. -/
+theorem pinDueReachOf_carry_twice :
+    pinDueReachOf (100 * 10 ^ 9) 0 0 0 0 = 200 * 10 ^ 9 ∧
+      pinDueReachOf (100 * 10 ^ 9) 0 0 0 0 ≠ 100 * 10 ^ 9 := by decide
+
+/-- Both branches land the same entries, so the landings count once. -/
+theorem pinDueReachOf_landed_once :
+    pinDueReachOf 0 0 0 0 (2048 * 10 ^ 9) = 2048 * 10 ^ 9 := by decide
+
 /-- From PQ within depth 4, the call's allowance for its balance drift since the split.
 
 Its branch part weighs each epoch end that the branches cross, `pinWeightedEnds`.
@@ -1787,7 +1868,9 @@ Each end is read at a full epoch, with the partials of the finalized state, as t
 
 It adds the bridge's exposure and its validators' falls, read at the finalized state.
 
-It adds the cohort's caps and the caps of the keys with a partial due, at their joint coefficients.
+It adds the cohort's caps at its joint coefficient.
+
+It adds the partial-due keys at theirs, at the smaller of their caps and their reach.
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
@@ -1797,7 +1880,8 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
         (pinDepth state finalizedState)) +
     pinBridgeBound state finalizedState +
     pinCohortCoeff (pinDepth state finalizedState) * pinCohort state finalizedState +
-    pinDueCoeff (pinDepth state finalizedState) * pinDueCaps state finalizedState +
+    pinDueCoeff (pinDepth state finalizedState) *
+      min (pinDueCaps state finalizedState) (pinDueCallReach config state finalizedState) +
     pinSeparatorTerm state finalizedState
 
 /-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.

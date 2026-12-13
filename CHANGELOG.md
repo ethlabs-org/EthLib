@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin charges its partial-due keys by reach
+
+- In Lean, `pinCallAllowance` and `pinUpliftCharge` (`FastConfirmation/QuorumReserve.lean`, `PinBalanceDrift.lean`) charge the keys with a partial due at `fin` at `pinDueCoeff d · min (cap, reach)` in place of their caps, with the new `pinDueReachOf`, `pinDueCallReach`, `pinDueBranchReach`, `pinDueLanded`, `pinDepositCarry` and `Run.pinEndRewardRise` (pq-orbit-swarm task 332).
+  `pinUpliftCharge` now takes `config`, `fin`, `counted` and both branch runs; a caller passes the runs it already holds for `BridgeFits`.
+  `ReserveParts` gains the field `rewardRise`; a caller that builds a `ReserveParts` adds it.
+  The supporting `Run.consolidationsDue_subset_of_pq`, `Run.consolidationLanded_of_pq` and `effectiveRise_le_pq_credits` are new; the headline does not read them.
+  PQ-FORK records the change ("From PQ the pin charges the partial-due keys at the smaller of their caps and their reach").
+
 ### A run across the upgrade to PQ
 
 - New in Lean: `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`) proves that a run of slots of a chain succeeds across the upgrade to PQ and the PQ epoch ends after it, and that each state it reaches keeps `ChainHolds` (pq-orbit-swarm task 335).
