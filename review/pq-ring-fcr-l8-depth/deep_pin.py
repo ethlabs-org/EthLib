@@ -1,11 +1,9 @@
-"""
-Price the PQ pin past depth 4 (pq-orbit-swarm task 198) on mainnet rows.
+"""Price the PQ pin past depth 4 (pq-orbit-swarm task 198) on mainnet rows."""
 
-`python3 deep_pin.py > deep_pin.md` writes the committed output.
-It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
-Every amount is an exact integer in Gwei, printed in ETH.
-The rows are stress rows, not reached states; cohort, due keys, bridge and separator are 0.
-"""
+# `python3 deep_pin.py > deep_pin.md` writes the committed output.
+# It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
+# Every amount is an exact integer in Gwei, printed in ETH.
+# The rows are stress rows, not reached states; cohort, due keys, bridge and separator are 0.
 
 import importlib.util
 from fractions import Fraction

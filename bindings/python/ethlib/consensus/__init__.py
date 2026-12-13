@@ -2114,28 +2114,29 @@ def get_validator_signature(
     The signature of the SSZ bytes of the object of a duty, by a secret key.
 
     Before PQ it is the 96-byte BLS signature by a BLS secret key, with no leaf index.
-    From PQ it is the 1,894-byte leanXMSS signature by the key of a 32-byte seed at
-    ``leaf_index``. ``key_leaves`` is ``None`` for the specification's key over every
-    leaf, or the inclusive first and last leaf of a pruned key, which derives a different
-    public key.
+    From PQ it is the 1,894-byte leanXMSS signature by the key of a 32-byte seed at ``leaf_index``.
+    ``key_leaves`` is ``None`` for the specification's key over every leaf.
+    Otherwise it is the inclusive first and last leaf of a pruned key.
+    A pruned key derives a different public key.
 
-    With ``key_leaves=None`` each call derives the specification's key over all
-    ``2**32`` leaves, hashing every one-time key, which is impractical: it takes far
-    longer than any duty allows. Pass a pruned range such as ``(32256, 33279)``, the
-    range of the consensus test keys, so that a call hashes only the keys of that range.
+    With ``key_leaves=None`` each call derives the specification's key over all ``2**32`` leaves.
+    Such a call hashes every one-time key, which is impractical.
+    It takes far longer than any duty allows.
+    Pass a pruned range such as ``(32256, 33279)``, the range of the consensus test keys.
+    Then a call hashes only the keys of that range.
 
-    The signer records no leaf, and the range check is not a check of spent leaves: the
-    same seed, range and leaf index can sign a second message, and verification does not
-    prevent it. Leaf management is the caller's responsibility:
+    The signer records no leaf, and the range check is not a check of spent leaves.
+    The same seed, range and leaf index can sign a second message.
+    Verification does not prevent it.
+    Leaf management is the caller's responsibility:
 
-    - reserve each leaf atomically and durably before releasing a signature, across all
-      duties, concurrent calls, restarts and migrations;
+    - reserve each leaf atomically and durably before releasing a signature;
+    - make that reservation hold across all duties, concurrent calls, restarts and migrations;
     - leaf 0 is used for a registered key's proof of possession;
     - rotate the key once its leaves are exhausted;
     - never share a key between a validator and a builder.
 
-    See ``get_next_xmss_leaf_index`` and "Protection best practices" in the PQ validator
-    guide.
+    See ``get_next_xmss_leaf_index`` and "Protection best practices" in the PQ validator guide.
     """
     return _native.consensus_get_validator_signature(
         name, fork, state, config, duty, obj, secret_key, leaf_index, key_leaves

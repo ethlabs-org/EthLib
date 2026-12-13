@@ -1,13 +1,11 @@
-"""
-Price pq-orbit-swarm task 331's joint allocation on the free seat at depth 4.
+"""Price pq-orbit-swarm task 331's joint allocation on the free seat at depth 4."""
 
-`python3 joint.py > joint.md` writes the committed output.
-It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
-Every amount is an exact integer in Gwei, printed in ETH.
-The rows are stress rows, not reached states.
-The allowance is shape (a) on the pin-only split, plus `5 · F + 6 · R` at depth 4.
-F is the falls part of `loss`; R is `gain − joining − coreJoining`, which keeps the deposit churn.
-"""
+# `python3 joint.py > joint.md` writes the committed output.
+# It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
+# Every amount is an exact integer in Gwei, printed in ETH.
+# The rows are stress rows, not reached states.
+# The allowance is shape (a) on the pin-only split, plus `5 · F + 6 · R` at depth 4.
+# F is the falls part of `loss`; R is `gain − joining − coreJoining`, which keeps the deposit churn.
 
 import importlib.util
 from fractions import Fraction

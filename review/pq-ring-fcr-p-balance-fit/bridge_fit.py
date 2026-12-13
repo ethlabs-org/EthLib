@@ -1,18 +1,19 @@
-"""
-Compute the fit of `BridgeFits` in the mainnet rows of EthLib PR 69's reserve table.
+"""Compute the fit of `BridgeFits` in the mainnet rows of EthLib PR 69's reserve table."""
 
-`BridgeFits` is EthLib PR 72's, landed at 928210b00 (Lean as at 43143d2d4).
-It asks that the ledger bridge, plus each branch's `Run.pinEndReserve` (one quorum reserve for each
-epoch end that the branch crosses, read against `fin`), plus `6 · pinUplift`, is at most
-`pinCallAllowance`.
-The allowance is the form that the integrator ruled on task 319, as EthLib PR 77 codes it.
-PR 77 landed at 6e3917bd3, and its pin Lean equals that of 57bf85636.
-The allowance is `(2·d − 3)` quorum reserves of the call's state at a full epoch, read against
-`fin`, plus `pinBridgeBound` and `pinSeparatorTerm` read at `fin`, plus `6 · pinCohort`.
-In a steady row with the call at its epoch's last slot it equals PR 72's coded allowance.
-`python3 bridge_fit.py > bridge_fit.md` writes the committed output.
-Every amount is an exact integer in Gwei, printed in ETH.
-"""
+# `BridgeFits` is EthLib PR 72's, landed at 928210b00 (Lean as at 43143d2d4).
+# It asks that a sum is at most `pinCallAllowance`.
+# The sum is the ledger bridge, plus each branch's `Run.pinEndReserve`, plus `6 · pinUplift`.
+# A branch's `Run.pinEndReserve` is one quorum reserve for each epoch end that the branch crosses.
+# Each of those reserves is read against `fin`.
+# The allowance is the form that the integrator ruled on task 319, as EthLib PR 77 codes it.
+# PR 77 landed at 6e3917bd3, and its pin Lean equals that of 57bf85636.
+# The allowance's first term is `(2·d − 3)` quorum reserves of the call's state at a full epoch.
+# Those reserves are read against `fin`.
+# The allowance also includes `pinBridgeBound` and `pinSeparatorTerm` read at `fin`.
+# It also includes `6 · pinCohort`.
+# In a steady row with the call at its epoch's last slot it equals PR 72's coded allowance.
+# `python3 bridge_fit.py > bridge_fit.md` writes the committed output.
+# Every amount is an exact integer in Gwei, printed in ETH.
 
 from fractions import Fraction
 
@@ -78,8 +79,8 @@ def trace_reserve(after_c):
     """
     Return what the eight validators add to `quorumReserve` at a state of the trace, in ETH.
 
-    Every reserve reads the partials due in `fin`'s queue, so `fall` charges the whole effective
-    balance, three times in the loss.
+    Every reserve reads the partials due in `fin`'s queue.
+    So `fall` charges the whole effective balance, three times in the loss.
     In epoch c that is 2,048 ETH each; after the end of c it is 64 ETH each.
     """
     return 3 * TRACE_KEYS * (TRACE_AFTER if after_c else TRACE_BALANCE)
@@ -105,8 +106,8 @@ def end_counts(depth):
     Yield the epoch ends that branch A and branch B can cross from the split.
 
     The call is at `c0 + d − 2` for a finalized epoch `c0`, and the split is at or after `c0`.
-    Branch A crosses `epoch(call) − epoch(split)` ends; the counted state is at the call's epoch
-    or the next, so B crosses as many or one more.
+    Branch A crosses `epoch(call) − epoch(split)` ends.
+    The counted state is at the call's epoch or the next, so B crosses as many or one more.
     The last pair is the maximum count.
     """
     for a in range(depth - 1):
@@ -188,8 +189,9 @@ def orbit_drops(effective, per_increment, epochs):
     """
     Return the effective balances in Gwei after each of `epochs` scaled penalties.
 
-    Each flag's delta is scaled by `C / K` and floored, as `scaleOrbitDeltas` does, at the
-    current effective balance; the balance starts at the effective balance.
+    Each flag's delta is scaled by `C / K` and floored, as `scaleOrbitDeltas` does.
+    It is computed at the current effective balance.
+    The balance starts at the effective balance.
     """
     balance = eb = effective * GWEI
     out = []
