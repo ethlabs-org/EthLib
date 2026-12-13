@@ -4311,7 +4311,7 @@ private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {
 
 /-- The pending deposit stage at any fork.
 
-Before PQ it is the original applicator, from PQ the PQ admission. -/
+One applicator serves every fork, so the stage is the pass itself. -/
 private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
     CapStepR config s t ∧

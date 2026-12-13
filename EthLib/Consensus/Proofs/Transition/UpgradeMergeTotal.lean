@@ -218,7 +218,7 @@ private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
   · assumption
   · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
 
-/-- Take two Heze states with registries of one size and the same registrations.
+/-- Two Heze states have registries of one size and the same registrations.
 
 When every effective balance of the second keeps a bound, so does every one of the first. -/
 def MergeKeeps (cap : Gwei) (a b : BeaconState preset .hegota) : Prop :=
