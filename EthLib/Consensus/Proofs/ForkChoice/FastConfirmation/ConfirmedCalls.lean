@@ -91,8 +91,11 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     ∃ shift B opening churn departed fall,
       maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
         discount.toNat + 2 * support.toNat ∧
-      -- From PQ the receivers lose at most `B` of those voters, an assumption on the run that
-      -- `voterLoss_le_voterLossBound` discharges with `B := voterLossBound source`.
+      -- From PQ the receivers lose at most `B` of those voters.
+      --
+      -- That is an assumption on the run.
+      --
+      -- `voterLoss_le_voterLossBound` discharges it with `B := voterLossBound source`.
       (.pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n
         source B limit) ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
@@ -1420,8 +1423,9 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- It is asked only for a parent at or after the slot of the anchor block.
   windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
-  -- From PQ each caller's window of an epoch reads and covers its active validators: an open
-  -- premise on the run (PQ-FORK), vacuous before PQ.
+  -- From PQ each caller's window of an epoch reads and covers its active validators:
+  --
+  -- an open premise on the run (PQ-FORK), vacuous before PQ.
   callerWindows : CallerEpochWindowsRead (e := e) limit
   -- The counts are asked only for a parent at or after the slot of the anchor block.
   counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →

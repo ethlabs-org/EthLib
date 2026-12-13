@@ -423,8 +423,9 @@ theorem mem_getCommitteesBetweenSlots_of_le {head : Root} {startSlot shortEnd en
   rw [List.mem_range] at inRange ⊢
   omega
 
-/-- Before PQ the committees of a slot are read from the head state: its checked count, then
-each committee. -/
+/-- Before PQ the committees of a slot are read from the head state:
+
+its checked count, then each committee. -/
 private theorem getSlotCommittee_of_lt {head : Root} {slot : Slot}
     {headState : BeaconState preset fork} (before : fork < .pq)
     (stateOk : store.blockState head = .ok headState) :
@@ -460,8 +461,11 @@ theorem mem_getSlotCommittee {head : Root} {slot : Slot} {headState : BeaconStat
   · rw [back, committeeOk]
     rfl
 
-/-- From PQ the committees of a slot are read from a shuffling source: the state of the head's
-ancestor at the slot, processed to the start of the slot's epoch when it is behind that epoch. -/
+/-- From PQ the committees of a slot are read from a shuffling source:
+
+the state of the head's ancestor at the slot.
+
+That state is processed to the start of the slot's epoch when it is behind that epoch. -/
 def SlotShufflingSource (store : Store preset fork) (config : Config) (head : Root) (slot : Slot)
     (shuffled : BeaconState preset fork) : Prop :=
   ∃ ancestor source, store.getAncestor ⟨head, .pending⟩ slot = .ok ancestor ∧
@@ -471,8 +475,9 @@ def SlotShufflingSource (store : Store preset fork) (config : Config) (head : Ro
         computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok start ∧
         processSlots config .bls source start = .ok shuffled))
 
-/-- From PQ a member of a committee of a slot, in its shuffling source, is one that the rule reads
-for it.
+/-- Take a member of a committee of a slot, in its shuffling source.
+
+From PQ it is one that the rule reads for the slot.
 
 The index of the committee must be below the count of committees per slot of the epoch of the slot.
 -/
@@ -508,8 +513,9 @@ theorem mem_getSlotCommittee_of_pq {head : Root} {slot : Slot}
   · rw [back, committeeOk]
     rfl
 
-/-- From PQ a successful read of the committees of a slot has a shuffling source, and each member
-it reads is in a committee of the slot in that source. -/
+/-- From PQ a successful read of the committees of a slot has a shuffling source.
+
+Each member it reads is in a committee of the slot in that source. -/
 theorem exists_slotShufflingSource_of_getSlotCommittee {head : Root} {slot : Slot}
     {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
     (computed : store.getSlotCommittee config head slot = .ok members) :
@@ -687,8 +693,9 @@ theorem mem_getCommitteesBetweenSlots {head : Root} {startSlot endSlot slot : Sl
     ⟨slot, low, high, members, membersOk,
       mem_getSlotCommittee before membersOk stateOk below committeeOk member⟩
 
-/-- From PQ a member of a committee of a slot of a range, in the slot's shuffling source, is one
-the rule reads.
+/-- Take a member of a committee of a slot of a range, in the slot's shuffling source.
+
+From PQ it is one the rule reads.
 
 The index of the committee must be below the count of committees per slot of the epoch of the slot.
 -/

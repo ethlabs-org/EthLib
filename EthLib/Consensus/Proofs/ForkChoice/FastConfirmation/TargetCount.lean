@@ -213,9 +213,15 @@ def StaleHeadVotersInWindow (last : ℕ) : Prop :=
     -- An assumption on the run: the committees that this state gives still hold the voter.
     v ∈ participants
 
-/-- **The read of the bound is ok.** A successful total active balance reads the checked active
-indices of the current epoch, as `unslashedActiveBalances` does, so that read succeeds too. Every
-reader of `TargetCountBounds` takes its balances from here, so none relies on a failed read. -/
+/-- **The read of the bound is ok.**
+
+A successful total active balance reads the checked active indices of the current epoch.
+
+`unslashedActiveBalances` reads them too, so that read succeeds too.
+
+Every reader of `TargetCountBounds` takes its balances from here.
+
+So none relies on a failed read. -/
 theorem unslashedActiveBalances_ok_of_getTotalActiveBalance {state : BeaconState preset fork}
     {total : Gwei} (totalOk : getTotalActiveBalance state = .ok total) :
     unslashedActiveBalances state = .ok (unslashedActiveList state) := by
@@ -425,12 +431,17 @@ private theorem Execution.mem_window_of_target {anchor : Store preset fork}
     (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
     ((kept _ _ rfl).trans committeeOk) member
 
-/-- From PQ a voter for the target of the head is in the committees that the rule reads, for every
-head.
+/-- Take any head and a voter for the target of the head.
 
-The rule reads the committees of each slot in its shuffling source, which agrees with the target
-state of the vote on the committees of the epoch (`committeesKept_of_slotShufflingSource`). The
-store must run the real signature checks (`SignatureChecks.bls`), as the rule does.
+From PQ the voter is in the committees that the rule reads.
+
+The rule reads the committees of each slot in its shuffling source.
+
+That source agrees with the target state of the vote on the committees of the epoch.
+
+`committeesKept_of_slotShufflingSource` gives that agreement.
+
+The store must run the real signature checks (`SignatureChecks.bls`), as the rule does.
 -/
 private theorem Execution.mem_window_of_target_pq {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -484,8 +495,9 @@ private theorem Execution.mem_window_of_target_pq {anchor : Store preset fork}
     rw [UInt64.le_iff_toNat_le]
     simp only [UInt64.toNat_one] at lastNat
     omega
-  -- The rule reads the slot of the vote in its shuffling source, which keeps the target state's
-  -- committees of the epoch.
+  -- The rule reads the slot of the vote in its shuffling source.
+  --
+  -- That source keeps the target state's committees of the epoch.
   obtain ⟨members, membersOk⟩ :=
     Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots windowOk low high
   obtain ⟨shuffled, sourceOk, -⟩ :=
@@ -509,8 +521,9 @@ For a head with a block in the current epoch, or a block at most one epoch back,
 private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), and the preset has
-    -- the ring window.
+    -- From PQ the store runs the real signature checks (`SignatureChecks.bls`).
+    --
+    -- From PQ the preset has the ring window.
     (pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -586,9 +599,15 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     -- The second is a preset fact, proved for mainnet and minimal.
     (sound : Invariant anchorState) (maxAligned : MaxEffectiveBalancesAligned preset)
     (slots : 0 < config.SLOT_DURATION_MS)
-    -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), as the rule does,
-    -- and the preset has the ring window. The anchor's attesting sets are well formed, and the
-    -- seed's lookahead holds one more epoch than its minimum, so every pulled-up state's are too.
+    -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), as the rule does.
+    --
+    -- From PQ the preset has the ring window.
+    --
+    -- The anchor's attesting sets are well formed.
+    --
+    -- The seed's lookahead holds one more epoch than its minimum.
+    --
+    -- So every pulled-up state's attesting sets are well formed too.
     (pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧
       AttestingSetsWellFormed anchorState ∧
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
