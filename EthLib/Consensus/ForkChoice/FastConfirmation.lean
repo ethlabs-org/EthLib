@@ -322,7 +322,7 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
 
 /-- The weight of the equivocators among a set of validators.
 
-An equivocator counts when it is active in the source of balances.
+Before PQ an equivocator counts when it is active in the source of balances.
 
 From PQ it counts when fork choice counts its votes (`get_fork_choice_indices`). -/
 def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
