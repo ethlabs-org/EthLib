@@ -20,6 +20,10 @@ Not yet released.
   A caller with `JustifiedPinned` passes `pinned u caller n`, or `pinned.walk caller events i`.
   PQ-FORK records each change ("The deep slashing witness is a call of the caller's own walk").
 
+### The deep pin's deposit carry, measured on mainnet
+
+- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured by the pq-cl lead (pq-orbit-swarm task 338): 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.91% interim and 98.36% on parts at the maximum. No statement changes.
+
 ### The deep PQ pin reaches depth 40
 
 - **Statement change:** `pinDeepGuard` is 40, and `pinDeepLimit` drops its seed bound, so the PQ pin covers depths 5 to 40 (pq-orbit-swarm task 338).
