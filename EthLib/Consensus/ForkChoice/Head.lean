@@ -51,8 +51,13 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Fork}
 
-/-- The index and effective balance of each unslashed validator of a state that a set of voters
-names, or, without one, that is active in the epoch of the state. The indices increase.
+/-- The index and effective balance of each selected unslashed validator of a state.
+
+With a set of voters, it selects those that the set names.
+
+Without one, it selects those active in the epoch of the state.
+
+The indices increase.
 
 A voter outside the registry is left out. -/
 def unslashedBalancesOf (state : BeaconState preset fork) (voters : Option (List ValidatorIndex)) :
@@ -75,8 +80,11 @@ def unslashedBalancesOf (state : BeaconState preset fork) (voters : Option (List
 
 A slashed validator is left out, and the indices increase.
 
-From PQ the active validators are the attesting set, as `get_active_validator_indices` at spec
-0272625d3 says, and a state that does not hold the set of its epoch is an error. -/
+From PQ the active validators are the attesting set.
+
+So says `get_active_validator_indices` at spec 0272625d3.
+
+From PQ a state that does not hold the set of its epoch is an error. -/
 def unslashedActiveBalances (state : BeaconState preset fork) :
     Except AccessorError (List (ValidatorIndex × Gwei)) := do
   -- From PQ, the attesting set of the current epoch.
@@ -278,8 +286,11 @@ def forkChoiceBalances (state : BeaconState preset fork) :
     return unslashedBalancesOf state (some (← getForkChoiceIndices state pq))
   else (unslashedActiveBalances state).mapError .accessor
 
-/-- The votes that count in a state, from the validators active and not slashed there; from PQ,
-from those of `get_fork_choice_indices`.
+/-- The votes that count in a state.
+
+Before PQ they are from the validators active and not slashed there.
+
+From PQ they are from those of `get_fork_choice_indices`.
 
 One pass over the validators sums the balances of the votes for each supported node.
 
@@ -333,8 +344,11 @@ def getProposerScore : Except ForkChoiceError Gwei := do
 
 /-- Whether a head holds less weight than a share of a committee.
 
-Its weight counts its votes in the justified state, and every equivocator of its committees; from
-PQ, every such equivocator whose votes fork choice counts, as `is_head_weak` at spec 0272625d3. -/
+Its weight counts its votes in the justified state, and equivocators of its committees.
+
+Before PQ it counts every equivocator of its committees.
+
+From PQ it counts each one whose votes fork choice counts, as `is_head_weak` at spec 0272625d3. -/
 def isHeadWeak (headRoot : Root) : Except ForkChoiceError Bool := do
   -- The threshold is `REORG_HEAD_WEIGHT_THRESHOLD` percent of a committee, in the justified state.
   let justifiedState ← store.getCheckpointState config store.justifiedCheckpoint

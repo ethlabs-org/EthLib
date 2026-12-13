@@ -610,11 +610,11 @@ theorem OrbitScaled.getD {raw scaled : Array Gwei × Array Gwei}
     rw [orbitScaleAt_of_lt (Nat.lt_of_not_le notPq), orbitScaleAt_of_lt (Nat.lt_of_not_le notPq)]
     exact ⟨rfl, rfl⟩
 
-/-- From Altair and after the first epoch, at every fork, the replay of the rewards runs four
-passes of deltas.
+/-- At every fork from Altair, after genesis, the replay of the rewards runs four passes of deltas.
 
-They are the passes of the source, target and head flags, each as `OrbitScaled` of its raw
-deltas, and then the unscaled inactivity pass. -/
+They are the passes of the source, target and head flags, then the unscaled inactivity pass.
+
+Each flag pass is `OrbitScaled` of its raw deltas. -/
 theorem replayRewards_passes_orbit (altair : .altair ≤ fork)
     (later : getCurrentEpoch state ≠ GENESIS_EPOCH) {post : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok post) :
@@ -673,8 +673,11 @@ theorem replayRewards_passes_orbit (altair : .altair ≤ fork)
     sourceOk, targetOk, headOk, sourceScaled, targetScaled, headScaled, inactivityOk, firstOk,
     secondOk, thirdOk, last⟩
 
-/-- At every fork, a rewards replay pays nothing at genesis, otherwise the sum of its three flag
-rewards, each scaled for the orbit as the pass applies it.
+/-- At every fork, a rewards replay pays nothing at genesis.
+
+Otherwise it pays the sum of its three flag rewards.
+
+Each is scaled for the orbit as the pass applies it.
 
 Before PQ `orbitScaleAt` is the identity, so this is `replayRewards_credit_sum`. -/
 theorem replayRewards_credit_sum_orbit (altair : .altair ≤ fork)
@@ -718,8 +721,11 @@ theorem replayRewards_credit_sum_orbit (altair : .altair ≤ fork)
     ← scaledSum sourceScaled, ← scaledSum targetScaled, ← scaledSum headScaled]
   simp only [List.map_nil, List.sum_nil, Nat.zero_add, Nat.add_zero]
 
-/-- At every fork, a rewards pass has zero genesis debits, otherwise each position's debits are
-at most its raw flag penalties, each scaled for the orbit, plus its inactivity penalty. -/
+/-- At every fork, a rewards pass has zero genesis debits.
+
+Otherwise each position's debits are at most a sum.
+
+The sum is its raw flag penalties, each scaled for the orbit, plus its inactivity penalty. -/
 private theorem replayRewards_penalty_entries_orbit (altair : .altair ≤ fork)
     {rewarded : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
@@ -995,8 +1001,9 @@ theorem orbitScaleAt_of_mem {pq : .pq ≤ fork} {set : AttestingSet preset} {j :
   rw [once]
   rfl
 
-/-- The source and target penalties of a key are at most their weights in its base reward, and its
-inactivity penalty is at most that of its score; its head penalty is zero.
+/-- The source and target penalties of a key are at most their weights in its base reward.
+
+Its inactivity penalty is at most that of its score, and its head penalty is zero.
 
 This is `penaltyEntries_le` with the flag part and the inactivity part bounded apart. -/
 private theorem penaltyEntries_le_split (altair : .altair ≤ fork)
@@ -1138,8 +1145,11 @@ theorem mul_div_le_add_uplift (x C K : Nat) : x * C / K ≤ x + x * (C - K) / K 
     exact (Nat.div_le_div_right (Nat.mul_le_mul_left x (by omega : C ≤ K))).trans
       (Nat.le_of_eq (Nat.mul_div_cancel x positive))
 
-/-- Over positions below `n`, a sum that charges at most `c` to each position of a list without
-repeats is at most the length of the list times `c`. -/
+/-- Take a list without repeats, and a sum over positions below `n`.
+
+Let the sum charge at most `c` to each position of the list, and zero to any other.
+
+Then it is at most the length of the list times `c`. -/
 private theorem sum_range_ite_mem_le {O : List Nat} (positions : O.Nodup) (n : Nat)
     (a : Nat → Nat) {c : Nat} (each : ∀ j ∈ O, a j ≤ c) :
     ((List.range n).map fun j => if j ∈ O then a j else 0).sum ≤ O.length * c := by
@@ -1162,8 +1172,9 @@ private theorem sum_range_ite_mem_le {O : List Nat} (positions : O.Nodup) (n : N
 
 `E` is the eligible effective stake of `S`, and `E_orbit` that of its keys in the previous orbit.
 
-The pass scales the source and target penalties of an orbit key by `C / K`, and not its
-inactivity penalty, so the factor reads only the orbit's eligible stake:
+The pass scales the source and target penalties of an orbit key by `C / K`.
+
+It does not scale its inactivity penalty, so the factor reads only the orbit's eligible stake:
 
 ```text
 debits of S <= (W_source + W_target) * BASE_REWARD_FACTOR * E / (WEIGHT_DENOMINATOR * isqrt T)
@@ -1172,8 +1183,11 @@ debits of S <= (W_source + W_target) * BASE_REWARD_FACTOR * E / (WEIGHT_DENOMINA
                       / (WEIGHT_DENOMINATOR * isqrt T)) / K
 ```
 
-The last term charges only the uplift `x * C / K - x` of an orbit key's flag penalty `x`, which
-the first term already counts once. It is zero when `C ≤ K`.
+The first term already counts an orbit key's flag penalty `x` once.
+
+The last term charges only its uplift `x * C / K - x`.
+
+It is zero when `C ≤ K`.
 -/
 private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : .pq ≤ fork)
     (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
@@ -1328,9 +1342,15 @@ private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : 
 
 Off the orbit the pass pays the raw rewards, bounded as before PQ.
 
-The raw bound already counts each orbit reward once, so the orbit adds only its uplift
-`x * C / K - x`, at most `x * (C - K) / K`; over the `K` orbit keys of a flag, at most
-`(C - K) * r` for raw rewards at most `r`. It is zero when `C ≤ K`.
+The raw bound already counts each orbit reward once.
+
+So the orbit adds only its uplift `x * C / K - x`, at most `x * (C - K) / K`.
+
+Let each raw reward be at most `r`.
+
+Over the `K` orbit keys of a flag, the uplifts then sum to at most `(C - K) * r`.
+
+It is zero when `C ≤ K`.
 
 ```text
 credits * (F / INC * 64) <= 56 * perInc * (P / INC)^2
@@ -1391,8 +1411,9 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
     obtain ⟨participants, balance, total', baseTotal, flaggedOk, weighed, totalOk, baseOk, -⟩ :=
       getFlagIndexDeltas_getD indexable computed
     obtain rfl : total' = flagTotal := Except.ok.inj (totalOk.symm.trans flagged)
-    -- The base reward reads all active stake, at least the active balance, so its reward per
-    -- increment is at most `perIncrement`.
+    -- The base reward reads all active stake, at least the active balance.
+    --
+    -- So its reward per increment is at most `perIncrement`.
     obtain ⟨perBase, perBaseOk, perBaseLe⟩ := getBaseRewardPerIncrement_le_of_le
       (le_getBaseRewardTotal wellFormed.active active baseOk) per
     have rawBound := (getFlagIndexDeltas_rewards_le indexable computed flaggedOk weighed flagged
@@ -1451,8 +1472,9 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
   omega
 
 
-/-- From PQ, the penalty debits of one rewards pass over a set `S` of keys, with the orbit's
-uplift: `passPenalties_le_pq_of_altair` with Altair read from PQ. -/
+/-- From PQ, the penalty debits of one rewards pass over a set `S` of keys, with the orbit's uplift:
+
+`passPenalties_le_pq_of_altair` with Altair read from PQ. -/
 theorem passPenalties_le_pq (pq : .pq ≤ fork)
     (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
     {set : AttestingSet preset}

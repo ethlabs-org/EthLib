@@ -36,9 +36,11 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- PQ `get_total_active_stake`, at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring
-0272625d3): the total effective balance of every validator active in the current epoch, in the
-attesting set or not, and at least one increment.
+/-- PQ `get_total_active_stake`, at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring 0272625d3):
+
+the total effective balance of every validator active in the current epoch.
+
+It counts each such validator, in the attesting set or not, and is at least one increment.
 
 An active position of `2^64` or more is an overflow. -/
 def getTotalActiveStake (state : BeaconState preset fork) : Except AccessorError Gwei := do
@@ -47,9 +49,13 @@ def getTotalActiveStake (state : BeaconState preset fork) : Except AccessorError
     if isActiveValidator validator epoch then some index else none).mapM ofNatChecked)
   getTotalBalance state active
 
-/-- The total that the base reward curve reads: from PQ every active validator's stake, as PQ
-`get_base_reward_per_increment` at spec 0272625d3 reads `get_total_active_stake`; before PQ the
-total active balance.
+/-- The total that the base reward curve reads:
+
+from PQ every active validator's stake.
+
+PQ `get_base_reward_per_increment` at spec 0272625d3 reads it as `get_total_active_stake`.
+
+Before PQ it is the total active balance.
 
 The configuration is not read. -/
 def getBaseRewardTotal (_config : Config) (state : BeaconState preset fork) :
@@ -158,9 +164,11 @@ def admitEntrants (config : Config) (state : BeaconState preset fork) (epoch : E
     -- `balance ≤ budget`, so the subtraction does not wrap.
     admitEntrants config state epoch core rest (budget - balance)
 
-/-- `is_in_inactivity_leak` as `update_core` reads it: the finality delay, from the previous
-epoch, exceeds `MIN_EPOCHS_TO_INACTIVITY_PENALTY`. The same test as `isInInactivityLeak`, with an
-accessor error. -/
+/-- `is_in_inactivity_leak` as `update_core` reads it:
+
+the finality delay, from the previous epoch, exceeds `MIN_EPOCHS_TO_INACTIVITY_PENALTY`.
+
+The same test as `isInInactivityLeak`, with an accessor error. -/
 def inInactivityLeak (state : BeaconState preset fork) : Except AccessorError Bool := do
   let delay ← liftArith (subChecked (getPreviousEpoch state) state.finalizedCheckpoint.epoch)
   return preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay
@@ -336,12 +344,17 @@ def computeOrbitIndices (config : Config) (state : BeaconState preset fork) (epo
     | none => throw (.indexOutOfRange position)
   return drawn.mergeSort
 
-/-- The parameter invariant `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`: a full core and a full
-orbit fit the SSZ bound of their lists.
+/-- The parameter invariant `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`:
 
-The spec states it only in a note of its preset table (pq/beacon-chain.md, Misc, at 0272625d3) and
-in its configuration tests; no spec function asserts it. `computeAttestingSet` checks each list
-against the limit as the SSZ container does. -/
+a full core and a full orbit fit the SSZ bound of their lists.
+
+The spec states it in only two places: a note of its preset table and its configuration tests.
+
+The note is in pq/beacon-chain.md, Misc, at 0272625d3.
+
+No spec function asserts it.
+
+`computeAttestingSet` checks each list against the limit as the SSZ container does. -/
 def AttestingSetFits (preset : Preset) (config : Config) : Prop :=
   config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat ≤ preset.ATTESTING_SET_LIMIT.toNat
 
@@ -349,8 +362,9 @@ instance (preset : Preset) (config : Config) : Decidable (AttestingSetFits prese
   unfold AttestingSetFits
   infer_instance
 
-/-- A list of validator indices as `AttestingSetIndices`, or `listFull` past
-`ATTESTING_SET_LIMIT`, where SSZ raises. -/
+/-- A list of validator indices as `AttestingSetIndices`, or `listFull` past `ATTESTING_SET_LIMIT`.
+
+SSZ raises there. -/
 def toAttestingSetIndices (indices : List ValidatorIndex) :
     Except AccessorError (AttestingSetIndices preset) :=
   if bound : indices.toArray.size ≤ preset.ATTESTING_SET_LIMIT.toNat then
