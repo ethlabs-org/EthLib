@@ -258,8 +258,9 @@ def Preset.departureWeight (preset : Preset) (fork : Fork) : Nat :=
   (preset.largestEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement * flagWeightTotal fork
 
-/-- The plain active balance in an epoch is at most a total of balances that reads every active
-validator. -/
+/-- The plain active balance in an epoch is at most a total of balances.
+
+That total reads every active validator. -/
 private theorem activeBalanceAt_le_of_covers {state : BeaconState preset fork} {epoch : Epoch}
     {indices : List ValidatorIndex} {total : Gwei}
     (computed : getTotalBalance state indices = .ok total)
@@ -297,10 +298,13 @@ private theorem activeBalanceAt_le_of_covers {state : BeaconState preset fork} {
       simp [active, mark]
     · simp [active]
 
-/-- The plain active balance in the current epoch is at most the total that the base reward curve
-reads, when that read succeeds.
+/-- The plain active balance in the current epoch is at most a total, when its read succeeds.
 
-Before PQ that total is the active total. From PQ it is the stake of every active validator. -/
+That total is the one that the base reward curve reads.
+
+Before PQ that total is the active total.
+
+From PQ it is the stake of every active validator. -/
 theorem activeBalanceAt_le_baseRewardTotal {config : Config} {state : BeaconState preset fork}
     {total : Gwei} (computed : getBaseRewardTotal config state = .ok total) :
     activeBalanceAt state (getCurrentEpoch state) ≤ total.toNat := by
@@ -332,10 +336,13 @@ theorem activeBalanceAt_le_baseRewardTotal {config : Config} {state : BeaconStat
     · simp [isAttestingAtFork, active]
       exact .inl (Nat.not_le_of_lt before)
 
-/-- The plain stake, in increments, times the base reward of one at a curve that contains it, grows
-as the root of a budget that contains it.
+/-- Take the plain stake, in increments, times the base reward of one at a curve that contains it.
 
-The rate reads the curve, which can exceed the budget; the bound reads the stake instead. -/
+That product grows as the root of a budget that contains the plain stake.
+
+The rate reads the curve, which can exceed the budget.
+
+The bound reads the stake instead. -/
 private theorem div_mul_perIncrement_le {stake curve budget increment factor : Nat}
     (contained : stake ≤ curve) (budgeted : stake ≤ budget) :
     stake / increment * (increment * factor / Nat.sqrt curve) ≤
@@ -349,10 +356,11 @@ private theorem div_mul_perIncrement_le {stake curve budget increment factor : N
     exact (Nat.mul_le_mul_left _ rate).trans ((div_mul_div_sqrt_le positive _).trans
       (Nat.mul_le_mul_left _ (Nat.add_le_add_right (Nat.sqrt_le_sqrt budgeted) 2)))
 
-/-- The plain stake now, in increments, times the base reward of one, grows as the root of the
-budget.
+/-- The plain stake now, in increments, times the base reward of one, grows as the budget's root.
 
-The base reward reads the total of the curve, which from PQ adds the reserve. -/
+The base reward reads the total of the curve.
+
+From PQ that total is the stake of every active validator. -/
 private theorem div_mul_blockPerIncrement_le {config : Config} {state : BeaconState preset fork}
     {budget : Nat}
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :

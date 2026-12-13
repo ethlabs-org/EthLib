@@ -178,8 +178,9 @@ private theorem passPendingDeposits_load_le
          omega)
       | simp
 
-/-- The pending deposits of an epoch never raise the validators plus the pending deposits,
-when each deposit that they apply adds at most one validator. -/
+/-- Let each deposit that the pending deposits of an epoch apply add at most one validator.
+
+Then they never raise the validators plus the pending deposits. -/
 private theorem processPendingDeposits_load_le
     {applyOne : BeaconState preset fork → PendingDeposit →
       Except TransitionError (BeaconState preset fork)}
@@ -201,8 +202,9 @@ private theorem processPendingDeposits_load_le
     simp only [electra, ↓reduceDIte, Array.size_append, List.size_toArray]
     omega
 
-/-- The pending deposits of an epoch never raise the validators plus the pending deposits,
-at every fork from Electra. -/
+/-- At every fork from Electra, the pending deposits of an epoch never raise a sum.
+
+The sum is the validators plus the pending deposits. -/
 theorem processPendingDepositsAtFork_registryLoad_le {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
     registryLoad after ≤ registryLoad state :=

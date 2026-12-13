@@ -434,8 +434,9 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
 
 /-- Every validator that a consolidation entry of a Heze state names is unslashed.
 
-The merge at the upgrade to PQ moves the balance of such a source to its target, with no slashed
-check.
+The merge at the upgrade to PQ moves the balance of such a source to its target.
+
+It does so with no slashed check.
 
 The share of a slashed source is zero, so its balance would enter the share of its target.
 
@@ -729,8 +730,9 @@ private theorem MergeShares.target_step {pre b b' : BeaconState preset .hegota} 
     obtain ⟨inside, rfl⟩ := setValidator_ok step
     exact held.put read readBalance rfl rfl rfl effective
 
-/-- The merge at the upgrade to PQ does not raise the shares, when the source of each consolidation
-entry is unslashed. -/
+/-- Let the source of each consolidation entry be unslashed.
+
+Then the merge at the upgrade to PQ does not raise the shares. -/
 private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
@@ -760,8 +762,9 @@ The source of each consolidation entry must be unslashed.
 
 The merge only moves balances from unslashed sources, and caps each target at its balance.
 
-The upgrade of the merged state carries the balances, the pending deposits and the slashings, and
-no share grows. -/
+The upgrade of the merged state carries the balances, the pending deposits and the slashings.
+
+No share grows. -/
 private theorem upgradeToPq_supplyPotential_le {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post)
@@ -906,8 +909,9 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
-  -- The merge moves balances from unslashed sources, and the upgrade lowers exits and
-  -- withdrawals, so no share grows.
+  -- The merge moves balances from unslashed sources, and the upgrade lowers exits and withdrawals.
+  --
+  -- So no share grows.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
