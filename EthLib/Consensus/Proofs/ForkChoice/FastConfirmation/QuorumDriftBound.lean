@@ -542,24 +542,6 @@ private theorem credited_guard {S P sr b n bd : ℕ} {E : Prop} [Decidable E] (l
       exact absurd ⟨by omega, right.2.2⟩ notLeft
     · omega
 
-/-- From PQ a validator's bound is its own cap: a compounding cap is at least Electra's. -/
-private theorem capBoundAt_eq_of_pq (pq : .pq ≤ fork) (v : Validator) :
-    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v := by
-  unfold capBoundAt
-  split
-  · rename_i both
-    refine Std.LawfulOrderLeftLeaningMax.max_eq_left _ _ ?_
-    rw [UInt64.le_iff_toNat_le]
-    unfold withdrawalMaxEffectiveBalance
-    simp only [both.2, decide_eq_true pq, Bool.and_self, ↓reduceIte]
-    split
-    · rename_i range
-      have fits := Nat.lt_of_le_of_lt range.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-      exact range.1
-    · exact Nat.le_refl _
-  · rfl
-
 /-- From PQ, the quorum of a call drifts by at most the reserve from its state to a later state.
 
 The total is the balance of the core. -/
@@ -848,7 +830,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     have kept := keptB v.toNat inside
     have capped := UInt64.le_iff_toNat_le.mp (boundB w (Array.mem_of_getElem? found))
-    rw [capBoundAt_eq_of_pq pq] at capped
+    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance (fork := fork)] at capped
     simp only [effectiveAt, found, Option.map_some, Option.getD_some] at kept ⊢
     change balanceAt pulled v.toNat = _ at kept
     omega

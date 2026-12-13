@@ -1273,12 +1273,14 @@ private theorem participating_le_reference {f h : Fork} {u : BeaconState preset 
 /-- The effective balances of the active validators of a state sum to at most its funded stake.
 
 The keys of the registry must be distinct, and each of its positions must fit 64 bits. -/
-theorem activeEffective_le_funded (x : ForkedBeaconState preset) (before : x.fork < .pq)
+theorem activeEffective_le_funded (x : ForkedBeaconState preset)
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsWellFormed x.state)
     (indexable : x.state.RegistryIndexable) (unique : PubkeysDistinct x.state) :
     ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset,
       effectiveAt x i.toNat ≤ fundedStake x := by
-  -- Before PQ no attesting set is read: the current members are the active validators.
-  have inRange := AttestingSetsInRange.of_lt before x.state
+  -- From PQ the current members are attesting-set members, which are active and in range.
+  have inRange := sets.inRange
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun _ member =>
     lt_size_of_mem_getActiveValidatorIndices inRange member
@@ -1287,8 +1289,7 @@ theorem activeEffective_le_funded (x : ForkedBeaconState preset) (before : x.for
       (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp member
     rw [read] at found
     cases found
-    exact isActiveValidator_of_isAttestingAtFork
-      (fun pq => absurd pq (Nat.not_le_of_lt before)) read listed) unique
+    exact isActiveValidator_of_isAttestingAtFork sets.active read listed) unique
   rw [activeKeys, keys_weight _ _ unique inside] at bound
   exact bound
 
@@ -1407,7 +1408,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
   have active :
       ∑ i ∈ (getActiveValidatorIndices run.epoched (getCurrentEpoch run.epoched)).toFinset,
         effectiveAt ⟨z.fork, run.epoched⟩ i.toNat ≤ fundedStake ⟨z.fork, run.epoched⟩ :=
-    activeEffective_le_funded ⟨z.fork, run.epoched⟩ (Nat.lt_trans zEarly (by decide))
+    activeEffective_le_funded ⟨z.fork, run.epoched⟩ (.of_lt (Nat.lt_trans zEarly (by decide)) _)
       (processEpoch_registryIndexable
       (by rw [cachedZEq]; exact (run_justified_separated shared genesis).1.registryIndexable)
       epochOk) unique
@@ -1485,7 +1486,9 @@ theorem participating_le_previous {r s : ForkedBeaconState preset}
 It is the funded stake of `x` and the stake at `x` of the keys active only at the epoch before.
 
 The keys of the registry must be distinct, and each of its positions must fit 64 bits. -/
-theorem previousStake_le_start (x : ForkedBeaconState preset) (before : x.fork < .pq)
+theorem previousStake_le_start (x : ForkedBeaconState preset)
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsWellFormed x.state)
     (indexable : x.state.RegistryIndexable) (_unique : PubkeysDistinct x.state) :
     -- For `t = 0`, `u` is the start `x` of the branch.
     --
@@ -1534,13 +1537,12 @@ theorem previousStake_le_start (x : ForkedBeaconState preset) (before : x.fork <
   · intro i member
     obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
     obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable
-      (AttestingSetsInRange.of_lt before _)).mp (List.mem_toFinset.mp chosen)
+      sets.inRange).mp (List.mem_toFinset.mp chosen)
     exact Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1
   · intro i member
     obtain ⟨v, found, activePrevious⟩ := (mem_getActiveValidatorIndices_of_indexable indexable
-      (AttestingSetsInRange.of_lt before _)).mp (List.mem_toFinset.mp member)
-    have previous := isActiveValidator_of_isAttestingAtFork
-      (fun pq => absurd pq (Nat.not_le_of_lt before)) found activePrevious
+      sets.inRange).mp (List.mem_toFinset.mp member)
+    have previous := isActiveValidator_of_isAttestingAtFork sets.active found activePrevious
     have effective : effectiveAt x i.toNat = v.effectiveBalance.toNat := by
       simp [effectiveAt, found]
     simp only [found, Option.map_some, Option.getD_some]
