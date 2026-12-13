@@ -2,18 +2,23 @@ module
 
 public import EthLib.Base.Proofs.ByteOrder
 public import EthLib.Base.Proofs.Bytes
-public import EthLib.Cryptography.Xmss.SingleTree
+public import EthLib.Cryptography.Xmss.SingleTreeSign
 public import EthLib.Cryptography.Proofs.Merkle.Completeness
+public import EthLib.Cryptography.Proofs.Merkle.Position
 public import EthLib.Cryptography.Proofs.Xmss.Ots
 
 /-!
-# Single-tree leanXMSS signer
+# Proofs: a single-tree leanXMSS signature verifies
 
-Source: leanXMSS, Details steps 1, 3, 5, 6, 7 and 9.
+A signature that `SingleTree.sign` makes verifies under the key's `publicKey`.
 
-The model covers the full key range.
+It holds for a key over any range of leaves, the specification's key over every leaf included.
 
-It does not track spent leaves; the caller must never reuse a leaf.
+Every node above a leaf of the range is real.
+
+So a leaf and its path climb to the root of the key's tree.
+
+The signer does not track spent leaves; the caller must never reuse a leaf.
 -/
 
 @[expose] public section
@@ -21,63 +26,6 @@ It does not track spent leaves; the caller must never reuse a leaf.
 namespace EthLib.Cryptography.Xmss.SingleTree
 
 open Base Base.ByteOrder
-
-/-- The seed of a full-range key. -/
-abbrev SecretKey := Vector UInt8 32
-
-/-- The full range and the keys address separate these bytes from every other SHAKE use. -/
-def keyMaterial (seed : SecretKey) : Vector UInt8 50 :=
-  Hash.Keccak.shake256 ("leanXMSS".toUTF8 ++ ByteArray.mk #[0, 0]
-    ++ packBytes (toBE 4 0) ++ packBytes (toBE 4 (2 ^ 32 - 1))
-    ++ address 9 0 0 0 ++ packBytes seed) 50
-
-/-- The first 18 bytes of the key derivation are public. -/
-def publicParam (seed : SecretKey) : Digest :=
-  Vector.ofFn fun i => (keyMaterial seed)[i.val]'(Nat.lt_trans i.isLt (by decide))
-
-/-- A single SHAKE call produces all 72 chain starts in order. -/
-def chainStarts (seed : SecretKey) (param : Digest) (e : UInt32) : Vector Digest 72 :=
-  let bytes := Hash.Keccak.shake256 (packBytes param ++ address 5 e 0 0 ++ packBytes seed)
-    (72 * 18)
-  Vector.ofFn fun i => Vector.ofFn fun j =>
-    bytes[18 * i.val + j.val]'(by have := i.isLt; have := j.isLt; omega)
-
-/-- The one-time public key is the leaf at index `j`. -/
-def leafAt (seed : SecretKey) (param : Digest) (j : Nat) : Id Digest := do
-  let e := UInt32.ofNat j
-  let starts := chainStarts seed param e
-  let ends ← HashSig.ofFnInOrder 72 fun i => chain digest param e i 0 3 (by decide) starts[i]
-  leafHash digest param e ends
-
-/-- Build the full key's height-32 public tree. -/
-def keyGen (seed : SecretKey) : PublicKey :=
-  let param := publicParam seed
-  ⟨(Merkle.root (nodeHash digest param) (leafAt seed param) 32).run, param⟩
-
-/-- The last 32 bytes of the key derivation supply the private randomizer key. -/
-def randomizerBase (seed : SecretKey) (param : Digest) (e : UInt32) (msg : Message) : Digest :=
-  let material := keyMaterial seed
-  let skPrf : Vector UInt8 32 := Vector.ofFn fun i =>
-    material[18 + i.val]'(by have := i.isLt; omega)
-  digest (packBytes skPrf ++ packBytes param ++ frameMessage msg ++ packBytes (toBE 4 e.toNat))
-
-/-- The trial counter adds to the randomizer as a big-endian integer modulo `2^144`. -/
-def trialRandomizer (base : Digest) (counter : Nat) : Digest :=
-  toBE 18 (ofBE base.toList + counter)
-
-/-- Search for a codeword under the key and sign it at leaf `e`. -/
-def sign (seed : SecretKey) (e : UInt32) (msg : Message) : Option Signature := Id.run do
-  let key := keyGen seed
-  let base := randomizerBase seed key.publicParam e msg
-  let some (randomizer, x) ← Wots.findFirst (trialRandomizer base)
-    (fun r => codeword? <$> messageDigest digest key e msg r) 0 (2 ^ 32)
-    | return none
-  let starts := chainStarts seed key.publicParam e
-  let sig ← HashSig.ofFnInOrder 72 fun i =>
-    chain digest key.publicParam e i 0 x[i].val (by have := x[i].isLt; omega) starts[i]
-  let path ← Merkle.path (nodeHash digest key.publicParam) (leafAt seed key.publicParam)
-    32 e.toNat
-  return some ⟨e, randomizer, sig, path⟩
 
 local notation "walk" => (chain (m := Id) digest)
 
@@ -93,61 +41,155 @@ private theorem chain_reveal_end (param : Digest) (e : UInt32) (i : ChainIndex)
     x.val (by omega) (by omega) (by omega)]
   exact congrArg Id.run (Wots.chain_steps_congr _ _ (by omega) _ _ _)
 
-/-- Every signature returned by the full-range signer verifies under its public key. -/
-theorem verify_sign (seed : SecretKey) (e : UInt32) (msg : Message) {sig : Signature}
-    (signed : sign seed e msg = some sig) : verify (keyGen seed) msg sig = true := by
+/-- A leaf index in the range is covered on level 0. -/
+theorem covers_zero_of_contains {leaves : KeyLeaves} {e : Nat} (inside : leaves.contains e = true) :
+    leaves.covers 0 e := by
+  simpa [KeyLeaves.contains, KeyLeaves.covers] using inside
+
+/-- The node above a covered leaf, `k` levels up, is covered. -/
+theorem covers_ancestor {leaves : KeyLeaves} {e : Nat} (inside : leaves.covers 0 e) (k : Nat) :
+    leaves.covers k (e / 2 ^ k) := by
+  simp only [KeyLeaves.covers, Nat.pow_zero, Nat.div_one] at inside ⊢
+  exact ⟨Nat.div_le_div_right inside.1, Nat.div_le_div_right inside.2⟩
+
+/-- A covered node on level 0 is the leaf of its one-time key. -/
+theorem node_zero_of_covers {publicParam : Digest} {seed : Seed} {leaves : KeyLeaves} {j : Nat}
+    (covered : leaves.covers 0 j) :
+    node publicParam seed leaves 0 j = oneTimeLeaf publicParam seed (UInt32.ofNat j) := by
+  simp only [node, covered, ↓reduceIte]
+
+/-- A covered node above level 0 is the hash of its two children. -/
+theorem node_succ_of_covers {publicParam : Digest} {seed : Seed} {leaves : KeyLeaves}
+    {level j : Nat} (covered : leaves.covers (level + 1) j) :
+    node publicParam seed leaves (level + 1) j =
+      (nodeHash (m := Id) digest publicParam ⟨level + 1, j⟩
+        (node publicParam seed leaves level (2 * j))
+        (node publicParam seed leaves level (2 * j + 1))).run := by
+  simp only [node, covered, ↓reduceIte]
+
+/-- Climbing `z` levels from a covered leaf with its path reaches the node `z` levels above it. -/
+private theorem climb_take {publicParam : Digest} {seed : Seed} {leaves : KeyLeaves} {e : UInt32}
+    (inside : leaves.covers 0 e.toNat) : ∀ z, z ≤ 32 →
+      (Merkle.climb (nodeHash (m := Id) digest publicParam) ⟨0, e.toNat⟩
+        (oneTimeLeaf publicParam seed e)
+        ((path publicParam seed leaves e.toNat).toList.take z)).run =
+      node publicParam seed leaves z (e.toNat / 2 ^ z)
+  | 0, _ => by
+    rw [List.take_zero, Merkle.climb_nil]
+    simp only [Nat.pow_zero, Nat.div_one]
+    rw [node_zero_of_covers (by simpa using inside), UInt32.ofNat_toNat]
+  | z + 1, bound => by
+    have ih := climb_take (publicParam := publicParam) (seed := seed) inside z (by omega)
+    rw [Merkle.climb_take_succ _ _ _ _ z (by simp; omega), Id.run_bind, ih]
+    -- The position `z` levels above the leaf, the node it holds and its sibling on the path.
+    have above : (Merkle.Position.mk 0 e.toNat).ancestor z = ⟨z, e.toNat / 2 ^ z⟩ := by
+      ext <;> simp
+    have sibling : (path publicParam seed leaves e.toNat).toList[z]'(by simp; omega) =
+        node publicParam seed leaves z (e.toNat / 2 ^ z ^^^ 1) := by
+      simp [path]
+    rw [above, sibling]
+    -- The parent of that position is covered, so it is the hash of its children.
+    have halve : e.toNat / 2 ^ (z + 1) = e.toNat / 2 ^ z / 2 := by
+      rw [Nat.pow_succ, Nat.div_div_eq_div_mul]
+    rw [halve, node_succ_of_covers (halve ▸ covers_ancestor inside (z + 1))]
+    -- The node and its sibling, in order, are the children of the parent.
+    let f : Merkle.Position → Digest := fun p => node publicParam seed leaves p.level p.index
+    have children := Merkle.ordered_sibling f ⟨z, e.toNat / 2 ^ z⟩
+    unfold Merkle.ordered at children
+    simp only [f, Merkle.Position.left_level, Merkle.Position.left_index,
+      Merkle.Position.right_level, Merkle.Position.right_index, Merkle.Position.parent_level,
+      Merkle.Position.parent_index, Merkle.Position.sibling_level, Merkle.Position.sibling_index,
+      Nat.add_sub_cancel] at children
+    simp only [Merkle.Position.parent]
+    split
+    · rename_i isLeft
+      simp only [isLeft, ↓reduceIte, Prod.mk.injEq] at children
+      rw [children.1, children.2]
+    · rename_i isRight
+      simp only [isRight, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at children
+      rw [children.1, children.2]
+
+/-- A covered leaf and its path climb to the root of the key's tree. -/
+theorem climb_path {publicParam : Digest} {seed : Seed} {leaves : KeyLeaves} {e : UInt32}
+    (inside : leaves.covers 0 e.toNat) :
+    (Merkle.climb (nodeHash (m := Id) digest publicParam) ⟨0, e.toNat⟩
+      (oneTimeLeaf publicParam seed e) (path publicParam seed leaves e.toNat).toList).run =
+      node publicParam seed leaves 32 0 := by
+  have climbed := climb_take (seed := seed) (publicParam := publicParam) inside 32 (Nat.le_refl _)
+  rw [List.take_of_length_le (by simp)] at climbed
+  rw [climbed, Nat.div_eq_of_lt e.toNat_lt]
+
+/-- Every signature that the signer makes verifies under the public key of its seed and range. -/
+theorem verify_sign {seed : Seed} {leaves : KeyLeaves} {e : UInt32} {message : Message}
+    {sig : Signature} (signed : sign seed leaves e message = some sig) :
+    verify (publicKey seed leaves) message sig = true := by
   unfold sign at signed
-  simp only [Id.run_bind] at signed
-  generalize found : (Wots.findFirst (m := Id)
-    (trialRandomizer (randomizerBase seed (keyGen seed).publicParam e msg))
-    (fun r => codeword? <$> messageDigest (m := Id) digest (keyGen seed) e msg r)
-    0 (2 ^ 32)).run
-    = result at signed
-  rcases result with _ | ⟨randomizer, x⟩
-  · simp at signed
-  simp only [Id.run_bind, Id.run_pure, Option.some.injEq] at signed
-  subst sig
-  -- The search only returns a randomizer whose digest gives the displayed digits.
-  have tested := Wots.findFirst_some _ _ _ _ found
+  split at signed
+  case isFalse => simp at signed
+  rename_i inside
+  dsimp only at signed
+  -- The key the one-time signature reads is the public key.
+  rw [climb_path (covers_zero_of_contains inside)] at signed
+  change (oneTimeSign (publicKey seed leaves) seed (keyValues seed leaves).2 e message).map _ =
+    some sig at signed
+  obtain ⟨⟨randomizer, chainValues⟩, made, rfl⟩ := Option.map_eq_some_iff.mp signed
+  unfold oneTimeSign at made
+  obtain ⟨⟨found, x⟩, search, values⟩ := Option.map_eq_some_iff.mp made
+  simp only [Prod.mk.injEq] at values
+  obtain ⟨rfl, rfl⟩ := values
+  -- The search returns a randomizer whose digest is the codeword.
+  have tested := Wots.findFirst_some _ _ _ _ search
   rw [Id.run_map] at tested
   unfold verify verifyWith
-  simp only [Id.run_bind, tested, Id.run_pure]
-  -- Pointwise completion gives exactly the leaf's full chains.
+  rw [Id.run_bind, tested]
+  simp only [Id.run_bind]
+  -- Completing each revealed chain reaches the end of the full chain.
   have ends : (HashSig.ofFnInOrder (m := Id) 72 fun i =>
-      walk (keyGen seed).publicParam e i x[i] (3 - x[i].val)
-        (by have := x[i].isLt; omega) (HashSig.ofFnInOrder (m := Id) 72 fun j =>
-          walk (keyGen seed).publicParam e j 0 x[j].val
+      walk (publicKey seed leaves).publicParam e i x[i] (3 - x[i].val)
+        (by have := x[i].isLt; omega) (Vector.ofFn fun j =>
+          (walk (publicKey seed leaves).publicParam e j 0 x[j].val
             (by have := x[j].isLt; omega)
-            (chainStarts seed (keyGen seed).publicParam e)[j]).run[i]).run =
-    (HashSig.ofFnInOrder (m := Id) 72 fun i => walk (keyGen seed).publicParam e i 0 3
-      (by decide) (chainStarts seed (keyGen seed).publicParam e)[i]).run := by
+            (wotsSecrets (publicKey seed leaves).publicParam seed e)[j]).run)[i]).run =
+      Vector.ofFn fun i => (walk (publicKey seed leaves).publicParam e i 0 3 (by omega)
+        (wotsSecrets (publicKey seed leaves).publicParam seed e)[i]).run := by
     apply Vector.ext
     intro i hi
-    rw [HashSig.getElem_ofFnInOrder, HashSig.getElem_ofFnInOrder]
-    simp only [Fin.getElem_fin, HashSig.getElem_ofFnInOrder]
+    rw [HashSig.getElem_ofFnInOrder, Vector.getElem_ofFn]
+    simp only [Fin.getElem_fin, Vector.getElem_ofFn]
     exact chain_reveal_end _ _ _ _ _
   rw [ends]
-  -- The siblings of this recovered leaf climb to the same full tree root.
-  have leaf : (leafHash (m := Id) digest (keyGen seed).publicParam e
-      (HashSig.ofFnInOrder (m := Id) 72 fun i => walk (keyGen seed).publicParam e i 0 3
-        (by decide) (chainStarts seed (keyGen seed).publicParam e)[i]).run).run =
-      (leafAt seed (keyGen seed).publicParam e.toNat).run := by
-    simp [leafAt]
-  rw [leaf, Merkle.climb_path_root _ _ e.toNat_lt]
+  -- The leaf is the one-time key's, and its path climbs to the root of the public key.
+  have leaf : (leafHash (m := Id) digest (publicKey seed leaves).publicParam e
+      (Vector.ofFn fun i => (walk (publicKey seed leaves).publicParam e i 0 3 (by omega)
+        (wotsSecrets (publicKey seed leaves).publicParam seed e)[i]).run)).run =
+      oneTimeLeaf (keyValues seed leaves).1 seed e := rfl
+  rw [leaf]
+  have param : (publicKey seed leaves).publicParam = (keyValues seed leaves).1 := rfl
+  have root : (publicKey seed leaves).root = node (keyValues seed leaves).1 seed leaves 32 0 := rfl
+  simp only [param, root, Id.run_pure]
+  rw [climb_path (covers_zero_of_contains inside)]
   exact decide_eq_true rfl
 
-/-- The signer records the selected leaf in every signature it produces. -/
-theorem sign_leafIndex (seed : SecretKey) (e : UInt32) (msg : Message) {sig : Signature}
-    (signed : sign seed e msg = some sig) : sig.leafIndex = e := by
+/-- The signer records the selected leaf in every signature it makes. -/
+theorem sign_leafIndex {seed : Seed} {leaves : KeyLeaves} {e : UInt32} {message : Message}
+    {sig : Signature} (signed : sign seed leaves e message = some sig) : sig.leafIndex = e := by
   unfold sign at signed
-  simp only [Id.run_bind] at signed
   split at signed
-  · simp only [Id.run_bind, Id.run_pure, Option.some.injEq] at signed
-    exact congrArg Signature.leafIndex signed.symm
+  · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp signed
+    rfl
   · simp at signed
 
 @[simp] theorem size_encodeSignature (sig : Signature) : (encodeSignature sig).size = 1894 := by
   simp [encodeSignature]
+
+/-- The wire bytes of a signature, as a vector, are its encoding. -/
+theorem packBytes_signatureBytes (sig : Signature) :
+    packBytes (signatureBytes sig) = encodeSignature sig := by
+  apply ByteArray.ext
+  simp only [signatureBytes, encodeSignature, packBytes, ByteArray.data_append]
+  change (((toLE 4 sig.leafIndex.toNat).toArray ++ sig.randomizer.toArray) ++
+    sig.chainValues.flatten.toArray) ++ sig.path.flatten.toArray = _
+  simp only [Array.append_assoc]
 
 /-- Reading a public key returns the key that was written. -/
 theorem decodePublicKey_encodePublicKey (key : PublicKey) :

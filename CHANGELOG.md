@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### leanXMSS signatures from PQ
+
+- In Lean, `Cryptography/Xmss/SingleTreeSign.lean` (new) translates the key derivation and signing of single-tree leanXMSS, for the specification's key over every leaf or a key pruned to a range of leaves (`KeyLeaves`).
+  `xmssSign` (`Consensus/Xmss.lean`) translates PQ `xmss_sign`, and `getBlockXmssSignature`, `getAttestationXmssSignature`, `getPayloadAttestationMessageXmssSignature`, `getProposerPreferencesXmssSignature`, `getSignedProposerPreferencesXmss`, `getExecutionPayloadBidXmssSignature` and `getExecutionPayloadEnvelopeXmssSignature` translate the PQ duties that call it.
+  `ValidatorDutyError` gains `xmss`, code 16, and `BuilderSigningError` gains `xmss`.
+- In Lean, `SingleTree.verify_sign` and `SingleTree.sign_leafIndex` state the correctness of the translated signer for a key over any range; the proofs-side model of the full key (`SingleTree.keyGen`, the model's `SingleTree.sign` and `honestSignerBlockSignature`) is removed.
+  `honestXmssBlockSignature_of_honestSigner` becomes `honestXmssBlockSignature_of_getBlockXmssSignature`, and the `xmssSigns` premise of `exists_honestBlock_gathersVotesPq` takes a seed, key leaves and a `UInt64` leaf index of `getBlockXmssSignature`.
+- In Python, `consensus.get_validator_signature` accepts the fork `pq` and two keyword arguments, `leaf_index` and `key_leaves`, both `None` by default.
+  From PQ it returns the 1894-byte leanXMSS signature of `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` by the key of a 32-byte seed; other duties have code 0 there.
+  Before PQ a call without the new arguments gives the same result, and a leaf index has code 0.
+  The native `consensus_get_validator_signature` takes 9 arguments in place of 7.
+
 ### The held-head advance derives that its states are sized
 
 - In Lean, `HeldHeadAdvanceInputs` (`FastConfirmation/HeldHeadAdvance.lean`) drops the field `sized`; `HeldHeadAdvanceInputs.advance` keeps its statement and derives `StatesSized` with `ChainHolds.statesSized` (`FastConfirmation/HeldStatesSized.lean`, new).
@@ -29,6 +41,7 @@ Not yet released.
 
 ### PQ pin allowance
 
+- New in Lean: `FastConfirmation/PinJointCoefficients.lean` proves, by `decide` over core memberships, the per-key joint coefficients of the PQ pin's drift and ledger bridge by epoch end and depth (`PinJoint.ends_depth4`, `ends_depth3`), the uplift coefficients of the near-exit cohort (8, 6, 5, with the counted state in the call's epoch in `PinJoint.coefficients_same`) and of keys with a partial due at the finalized state (9, 7, 6), and `PinBridge.short_of_depth`, the timing guard of `native_credits_le_removed` (pq-orbit-swarm task 331). No statement changes; task 324's `pinCallAllowance` reads these coefficients. PQ-FORK records the extra weights, the separators and the mainnet rows.
 - The three-times-due `pinBridgeBound` in the earlier full-epoch allowance entry below is superseded by pq-orbit-swarm task 322's [five-times-envelope definition](PQ-FORK.md#the-task-322-envelope-definition).
 - **Statement change:** `pinBridgeBound` reads five times the finalized-state envelope's due payments, positive origin deficits and per-key rounding allowances, replacing three times the due queue amounts. `pinBridgeTerms_of_no_exposure` replaces `pinBridgeTerms_of_none` and requires an empty envelope as well as no due entries. Kernel-checked proofs cover the restricted event sum, the actual PQ payment ledger, coefficient 5 and native-departure multiplicity. Non-partial repricing and its joint allocation remain OPEN in `BridgeFits`, without a new headline premise. PQ-FORK records the before/after matrix, branch-weight projection, depth-2 limitation and frozen-queue measurement.
 - **Statement change:** from PQ within depth 4, `pinCallAllowance` reads `quorumReserve` at a full epoch (`atEpochEnd`, new) with the finalized state's partials, keeps the call's own `quorumReserve` as a lower bound, and adds `pinBridgeBound` (three times the partials due in the window at the finalized state, the bridge's partial-payment source only), `pinSeparatorTerm` (six times the finalized effective balances of their validators) and `6 * pinCohort`. `pinPartialsDue` is new, and `pinBridgeTerms_of_none` shows both terms are 0 when nothing is due. `pinReserve`, `PinBalanceDriftWithin`, `BridgeFits` and `PinBranchDriftWithin` keep their statement text and read the new allowance.
