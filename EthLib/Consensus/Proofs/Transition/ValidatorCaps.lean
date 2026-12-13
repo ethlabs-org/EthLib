@@ -23,11 +23,15 @@ open Base Internal
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- Along a step, the bound at each existing index does not fall, an assigned exit stays assigned,
-and a validator with an assigned exit gains no compounding credentials.
+/-- Along a step, the bound at each existing index does not fall.
 
-Unlike `CapStep`, it holds along every run, from any start: the PQ upgrade keeps it without the
-start's registrations. -/
+Along a step, an assigned exit stays assigned.
+
+Along a step, a validator with an assigned exit gains no compounding credentials.
+
+Unlike `CapStep`, it holds along every run, from any start.
+
+The PQ upgrade keeps it without the start's registrations. -/
 private def CapsRise {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) : Prop :=
   ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w ∧ capBoundAt preset f v ≤ capBoundAt preset h w ∧

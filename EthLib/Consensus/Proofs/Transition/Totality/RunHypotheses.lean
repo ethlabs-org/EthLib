@@ -51,8 +51,9 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 Each draw reads the state that the stages before it reach.
 
-From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`, so the draws of proposers and payload committees
-take their end as the premise. -/
+From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`.
+
+So from PQ the draws of proposers and payload committees take their end as the premise. -/
 structure EpochDraws (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
@@ -102,8 +103,9 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
             validator.effectiveBalance.toNat = drawCap preset fork
   /-- From PQ, the draws of the payload committees of that epoch end, a premise as above.
 
-  From PQ the window draws after the attesting-set update, which writes the set of that epoch, so
-  the draws read the state after it. -/
+  From PQ the window draws after the attesting-set update, which writes the set of that epoch.
+
+  So from PQ the draws read the state after it. -/
   ptcPq : .pq ≤ fork → ∀ updated,
     run (action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
@@ -243,8 +245,9 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       moved.validators.data.size ≤ 2 ^ 40 →
       (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From PQ, the draws of the payload committees of that epoch end on the state after the
-  attesting-set update, which holds the set of that epoch. -/
+  /-- From PQ, the draws of the payload committees of that epoch end on a state.
+
+  It is the state after the attesting-set update, which holds the set of that epoch. -/
   ptcPq : .pq ≤ fork → ∀ updated,
     run (action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =

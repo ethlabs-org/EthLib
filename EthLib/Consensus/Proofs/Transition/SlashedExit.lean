@@ -29,8 +29,11 @@ A slashed validator with an assigned exit keeps its withdrawable epoch.
 
 A newly slashed validator withdraws at least a slashings vector after the slashing.
 
-A slashed validator also keeps an activation epoch, from a start where each slashed validator has
-one and the Heze registrations are eligible.
+Take a start where each slashed validator has an activation epoch.
+
+Let the Heze registrations be eligible there too.
+
+Then a slashed validator also keeps an activation epoch.
 -/
 
 @[expose] public section
@@ -256,8 +259,9 @@ private theorem finiteExit_advanceSlot {f : Fork} {s t : BeaconState preset f}
 
 /-- A step keeps both epochs of each validator with an assigned exit, and eligible registrations.
 
-The PQ upgrade reads the eligibility, since it unactivates a registered validator that does not
-sign. -/
+With eligible registrations, a registered validator has no exit (`upgradeNext_pq_assigned`).
+
+So the upgrade treats a validator with an assigned exit as unregistered. -/
 private theorem Step.assignedKept {a b : ForkedBeaconState preset}
     (step : Step config checks a b)
     (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),

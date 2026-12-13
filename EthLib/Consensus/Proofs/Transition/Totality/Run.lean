@@ -371,8 +371,9 @@ theorem advanceSlotsAcross_exists_ok_of_run
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
     (draws : DrawsEnd config checks forked count) (sized : StatesSized config checks forked count)
     (limit : EpochLimitBeforeAltair forked count)
-    -- Each due upgrade to PQ succeeds in the context of the run: `PqUpgradesTotal.toOk` or
-    -- `PqUpgradesOk.of_draws` gives it.
+    -- Each due upgrade to PQ succeeds in the context of the run:
+    --
+    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives it.
     (pqOk : PqUpgradesOk config checks forked count)
     (beforePq : EpochsBeforePq config checks forked count) :
     ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
@@ -414,8 +415,9 @@ theorem processSlotsAcross_exists_ok_of_run
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     -- Before Altair, the run ends within the epoch limit.
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run: `PqUpgradesTotal.toOk` or
-    -- `PqUpgradesOk.of_draws` gives it.
+    -- Each due upgrade to PQ succeeds in the context of the run:
+    --
+    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives it.
     (pqOk : PqUpgradesOk config checks forked (slot.toNat - forked.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks forked (slot.toNat - forked.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks forked slot = .ok after ∧

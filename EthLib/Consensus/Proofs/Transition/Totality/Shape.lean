@@ -498,9 +498,15 @@ private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
   · cases computed
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The upgrade to PQ keeps the size of the registry and carries three lists: both lists of flags
-and the scores. Each pending consolidation keeps its source, and its target stays or moves to a
-validator of the registry, as the consolidation merge retargets it. -/
+/-- The upgrade to PQ keeps the size of the registry and carries three lists:
+
+both lists of flags and the scores.
+
+Each pending consolidation keeps its source.
+
+Its target stays or moves to a validator of the registry.
+
+This is as the consolidation merge retargets it. -/
 private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size ∧

@@ -1323,8 +1323,9 @@ theorem voterSteps_kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}
   voterSteps_kept_by (fun largest effective => min largest effective)
     min_withdrawalMax_effective_le_voterCap steps found keyed
 
-/-- Before PQ, a run of such steps keeps the lesser of the balance and the largest effective
-balance of the validator from falling.
+/-- Before PQ, a run of such steps keeps a value of the validator from falling.
+
+The value is the lesser of the balance and the largest effective balance of the validator.
 
 It also keeps its position, its key, its effective balance and its largest effective balance. -/
 theorem voterSteps_kept_of_lt_pq (before : fork < .pq) {index : Nat}
