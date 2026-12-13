@@ -11,10 +11,11 @@ import EthLib.Consensus.Proofs.ShufflePermutation
 
 `upgradeAttestingSets` writes the attesting sets of the upgrade epoch and the next.
 
-Each set is computed when five conditions hold:
+Each set is computed when six conditions hold:
 
 * the seeds of both epochs exist.
   That needs room for the epoch after the upgrade plus the history of mixes;
+* `MIN_SEED_LOOKAHEAD` is less than `EPOCHS_PER_HISTORICAL_VECTOR`;
 * the registry has at most `2^40` validators, the bound of the shuffle;
 * every effective balance is at most `MAX_EFFECTIVE_BALANCE_PQ`;
 * a full core and a full orbit fit `ATTESTING_SET_LIMIT` (`AttestingSetFits`);

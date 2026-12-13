@@ -218,7 +218,7 @@ private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
   · assumption
   · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
 
-/-- Two Heze states with registries of one size and the same registrations.
+/-- Take two Heze states with registries of one size and the same registrations.
 
 When every effective balance of the second keeps a bound, so does every one of the first. -/
 def MergeKeeps (cap : Gwei) (a b : BeaconState preset .hegota) : Prop :=
@@ -259,9 +259,9 @@ It keeps the registrations until its last step, which drops the consolidation en
 
 Let every effective balance of `pre` be at most `MAX_EFFECTIVE_BALANCE_PQ`.
 
-Then every one of the merged state is too:
+Then every one of the merged state is too.
 
-a source's falls to 0.
+A source's falls to 0.
 
 A target's is its balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem mergeConsolidationRegistrations_keeps {pre merged : BeaconState preset .hegota}

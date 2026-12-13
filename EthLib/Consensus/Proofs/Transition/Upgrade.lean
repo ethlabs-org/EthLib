@@ -1442,9 +1442,9 @@ private theorem MergedOrTarget.move {pre b b1 b2 b' : BeaconState preset .hegota
         here] using bal
   · exact .inr ⟨t, member, same⟩
 
-/-- One step of the merge's second pass:
+/-- One step of the merge's second pass.
 
-a target takes its balance in whole increments, up to the PQ cap, as its effective balance. -/
+A target takes its balance in whole increments, up to the PQ cap, as its effective balance. -/
 private def TargetStep (b : BeaconState preset .hegota) (target : ValidatorIndex)
     (b' : BeaconState preset .hegota) : Prop :=
   ∃ (B : Gwei) (w : Validator), b.balances.data[target.toNat]? = some B ∧
@@ -1633,9 +1633,9 @@ private def OwnersAt (forked : ForkedBeaconState preset) : Prop :=
     ((forked.state.validatorPqRegistrations ⟨heze, before⟩).data.toList.map
       (·.validatorIndex)).Nodup
 
-/-- An upgrade gives distinct owners:
+/-- An upgrade gives distinct owners.
 
-the upgrade to Heze writes no registration, and every other upgrade ends before Heze or at PQ. -/
+The upgrade to Heze writes no registration, and every other upgrade ends before Heze or at PQ. -/
 private theorem ownersAt_upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
     (computed : upgradeNext config checks forked = .ok next) : OwnersAt next.val := by
@@ -1723,19 +1723,19 @@ The largest effective balance before Electra must be the activation balance.
 
 The activation balance must be at most the Electra cap (`CapOrder.compounding`).
 
-The Electra cap must be at most the PQ cap (`CapOrder.pq`):
+The Electra cap must be at most the PQ cap (`CapOrder.pq`).
 
-the PQ cap clips a consolidation target's effective balance.
+The PQ cap clips a consolidation target's effective balance.
 
 The merge then tests it against the Electra cap.
 
-The increment must be within the upward band:
+The increment must be within the upward band.
 
-a consolidation target takes its balance in whole increments as its effective balance.
+A consolidation target takes its balance in whole increments as its effective balance.
 
-From Heze, each validator must hold at most one registration:
+From Heze, each validator must hold at most one registration.
 
-a second consolidation entry of a source drops the first target from the merge's recount.
+A second consolidation entry of a source drops the first target from the merge's recount.
 
 Each effective balance must be at most its largest value before the upgrades. -/
 theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}

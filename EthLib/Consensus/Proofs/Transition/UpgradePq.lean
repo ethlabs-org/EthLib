@@ -199,13 +199,13 @@ theorem upgradePqKeys_withdrawableEpoch (data : Option (Vector UInt8 72)) (v : V
 
 /-- Only exit and withdrawable epochs can change.
 
-`compute_validators` at spec ff6b25d3e assigns them:
+`compute_validators` at spec ff6b25d3e assigns them.
 
-a registered validator is unchanged.
+A registered validator is unchanged.
 
 An unregistered one exits at the upgrade epoch at the latest.
 
-It is withdrawable `delay` later unless it is slashed.
+It is withdrawable `delay` epochs after the upgrade epoch at the latest, unless it is slashed.
 
 Nothing activates. -/
 theorem upgradePqValidator_eq {v w : Validator} {epoch delay : Epoch} {registered : Bool}

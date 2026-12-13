@@ -31,7 +31,7 @@ abbrev withoutEffective (v : Validator) : Validator := { v with effectiveBalance
 
 Before PQ it keeps the registry.
 
-From PQ it asks only that each position that no consolidation targets keeps its validator.
+From PQ it asks that each position that no consolidation targets keeps its validator.
 
 From PQ it also asks that every validator keeps each field other than its effective balance.
 

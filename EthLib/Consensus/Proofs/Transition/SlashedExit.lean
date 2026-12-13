@@ -259,9 +259,9 @@ private theorem finiteExit_advanceSlot {f : Fork} {s t : BeaconState preset f}
 
 /-- A step keeps both epochs of each validator with an assigned exit, and eligible registrations.
 
-The PQ upgrade reads the eligibility.
+A registered validator has no exit (`upgradeNext_pq_assigned`).
 
-It does so because it unactivates a registered validator that does not sign. -/
+So the upgrade treats a validator with an assigned exit as unregistered. -/
 private theorem Step.assignedKept {a b : ForkedBeaconState preset}
     (step : Step config checks a b)
     (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),

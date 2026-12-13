@@ -4309,9 +4309,9 @@ private theorem preKeyCharge_epochEdge {f : Fork} {a b : BeaconState preset f} {
       (preKeyCharge_same candidate (congrArg (·.data) validators) balances i)
 
 
-/-- The pending deposit stage at any fork:
+/-- The pending deposit stage at any fork.
 
-before PQ the original applicator, from PQ the PQ admission. -/
+Before PQ it is the original applicator, from PQ the PQ admission. -/
 private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
     CapStepR config s t ∧
@@ -5114,9 +5114,9 @@ private theorem storedPq_setMax (u : Validator)
       (setMaxEffectiveBalance preset u preset.MAX_EFFECTIVE_BALANCE_PQ) :=
   ⟨u, compounding, rfl⟩
 
-/-- What the merge keeps of a validator, at the upgrade epoch `e`:
+/-- What the merge keeps of a validator, at the upgrade epoch `e`.
 
-its slashing and compounding test.
+It keeps its slashing and compounding test.
 
 It keeps its exit, or for a source sets an exit and withdrawal at `e`.
 
@@ -5219,9 +5219,9 @@ private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconS
   obtain ⟨slashed, comp, -, creds, -⟩ := kept
   exact ⟨slashed, comp, .inr ⟨fun q => far q v found, rfl, rfl⟩, creds, .inr (.inl rfl)⟩
 
-/-- One target of the merge's second pass:
+/-- One target of the merge's second pass.
 
-its effective balance is its balance in whole increments, up to the PQ cap.
+Its effective balance is its balance in whole increments, up to the PQ cap.
 
 Above the Electra cap it stores the PQ cap. -/
 private theorem mergeCap_target {Q : Prop} {e : Epoch} {pre b b' : BeaconState preset .hegota}
@@ -5392,9 +5392,9 @@ private theorem mergeCap_capBound {Q : Prop} {e : Epoch} {v m w : Validator}
 
 /-- The upgrade to PQ keeps each effective balance at most its bound, at any epoch.
 
-The bound does not fall:
+The bound does not fall.
 
-a compounding stored cap below 2048 ETH is lifted to it.
+A compounding stored cap below 2048 ETH is lifted to it.
 
 A merge target above the Electra cap stores the PQ cap. -/
 private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
@@ -5432,9 +5432,9 @@ private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
   rw [far] at value
   omega
 
-/-- The upgrade to PQ, at the PQ fork epoch, is a cap step:
+/-- The upgrade to PQ, at the PQ fork epoch, is a cap step.
 
-an exit it lowers is lowered to the fork epoch, outside the exit queue.
+An exit it lowers is lowered to the fork epoch, outside the exit queue.
 
 It reads each validator through R1's consolidation merge, then `upgradePqValidator`.
 
@@ -5444,9 +5444,9 @@ Let every registration name a validator with no exit.
 
 Then a source had none.
 
-The upgrade's own activation epoch keeps the fork epoch below FAR.
+The upgrade writes the set of the epoch after its own (`currentEpoch_ne_far`).
 
-So a retired or slashed exit stays. -/
+So the fork epoch is below FAR, and a retired or slashed exit stays. -/
 private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
@@ -5814,7 +5814,7 @@ private theorem upgradeDue_pq_epoch {s : ForkedBeaconState preset}
 
 /-- From Heze until PQ, every registration names a validator.
 
-In that span the validator has execution credentials and no exit. -/
+In that span each named validator has execution credentials and no exit. -/
 private def RegAt (x : ForkedBeaconState preset) : Prop :=
   ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq), RegisteredValidatorsEligible x.state ⟨heze,
     before⟩
@@ -6777,9 +6777,9 @@ Proved only before Gloas: an unassigned validator keeps its eligible balance.
 
 That needs a run from genesis, aligned caps and a finite epoch.
 
-A run that reaches PQ needs one premise (r673, r807):
+A run that reaches PQ needs one premise (r673, r807).
 
-a registration from Heze must name a validator that can still merge. -/
+A registration from Heze must name a validator that can still merge. -/
 theorem CapStep.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t)
     (caps : CapOrder preset)
@@ -6923,9 +6923,9 @@ private theorem RetiredClean.trans {f h k : Fork} {s : BeaconState preset f}
     obtain ⟨flag, exit, withdrawal⟩ := one.2 i v w before middle exited clean withdrawn
     exact two.2 i w z middle after exit flag withdrawal
 
-/-- The PQ upgrade keeps it with no premise:
+/-- The PQ upgrade keeps it with no premise.
 
-the merge keeps the slashing flag.
+The merge keeps the slashing flag.
 
 A source's two epochs become the upgrade epoch, the current one. -/
 private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}

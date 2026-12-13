@@ -405,9 +405,7 @@ theorem Step.ringHolds
       · exact held
     | block => exact absurd late early
 
-/-- The ring window of a preset:
-
-`MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots.
+/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots.
 
 From PQ a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`).
 
