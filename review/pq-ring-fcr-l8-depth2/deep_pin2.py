@@ -91,29 +91,32 @@ def rises_extra(depth):
 
 
 def parts_allowance(groups, churn, core_joining, depth):
-    """The deep allowance on task 324's parts: shape (a), linear falls, the rises extra."""
+    """
+    The deep allowance on task 324's parts, as `pinDeepAllowance` reads them.
+
+    It is the larger of the call's quorum reserve and `pinDeepWeightedEnds`.
+    That is shape (a) with the proved falls and the rises extra on the kept rises.
+    The steady rows hold no due key, so `12 * pinDueCaps` adds nothing.
+    """
     parts = {}
     gain, loss = PA.gain_loss(groups, churn, core_joining, pin=True, parts=parts)
     falls = parts["falls"]
     rise = parts["bands"] + parts["proposer"] + parts["whistleblower"] + parts["churn"]
     full_gain, full_loss = PA.gain_loss(groups, churn, core_joining)
     call = 2 * full_gain + 3 * full_loss
-    return (
-        PA.shape_a(gain, loss, depth, call)
-        + linear_falls(depth) * falls
-        + rises_extra(depth) * rise
-    )
+    ends = (depth - 2) * (2 * gain + 4 * loss) + (depth - 1) * (3 * gain + 2 * loss)
+    return max(call, ends + linear_falls(depth) * falls + rises_extra(depth) * rise)
 
 
 def interim_ends(depth):
-    """The call's end reserves that pay shape (a) and the linear extras, in the interim form."""
+    """The call's end reserves that pay shape (a) and the extras, in the former interim form."""
     rises = (depth - 2) * 2 + (depth - 1) * 3 + rises_extra(depth)
     falls = (depth - 2) * 4 + (depth - 1) * 2 + linear_falls(depth)
     return max(-(-rises // 2), -(-falls // 3))
 
 
 def interim_allowance(groups, churn, core_joining, depth):
-    """The interim form: `interim_ends` quorum reserves of the call's epoch end."""
+    """The former interim form: `interim_ends` quorum reserves of the call's epoch end."""
     reserve = PA.quorum_reserve(groups, churn, core_joining)
     return max(reserve, interim_ends(depth) * reserve)
 
@@ -148,13 +151,13 @@ def main():
     c0 = PA.ROWS[0][4]
     margin = (3 * Fraction(8, 10) - 2) * c0 * GWEI
     out = [
-        "# The PQ pin past depth 5 on the Threshold row",
+        "# The PQ pin past depth 5 on the Threshold row, on the parts allowance in force",
         "",
         "Output of `deep_pin2.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% of C0"
         f" ({PA.eth(int(margin))} ETH).",
         "",
         "| Depth | Post-split envelope | Rise past the fixed epoch | Booking repricing |"
-        " Parts form | Margin used | Interim form | Margin used |",
+        " Parts form (in force) | Margin used | Former interim form | Margin used |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     _, groups, churn, core_joining, _, _ = PA.ROWS[0]
@@ -175,13 +178,13 @@ def main():
         "|---|---:|---:|",
         f"| Parts | {last_depth(parts_allowance, True, margin)} |"
         f" {last_depth(parts_allowance, False, margin)} |",
-        f"| Interim | {last_depth(interim_allowance, True, margin)} |"
+        f"| Former interim | {last_depth(interim_allowance, True, margin)} |"
         f" {last_depth(interim_allowance, False, margin)} |",
         "",
         "The booking repricing is `5 * F * (d - 1)` on rows whose falls per end `F` are not 0."
         " The deepest depth below each row's 80% margin, with every charge:",
         "",
-        "| Row | Parts form | Interim form |",
+        "| Row | Parts form (in force) | Former interim form |",
         "|---|---:|---:|",
     ]
     for row, entry in enumerate(PA.ROWS):
