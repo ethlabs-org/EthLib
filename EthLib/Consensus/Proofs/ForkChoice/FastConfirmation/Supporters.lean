@@ -214,8 +214,9 @@ private theorem stake_le_weight_of_gloas (lower : store.ParentsBelow) (gloas : .
 
 /-- An honest duty majority in the justified state puts a viable block on the head chain.
 
-Twice the honest duty stake exceeds the stake of the voters of fork choice plus the boost. Before
-PQ the voters are the active, unslashed validators.
+Twice the honest duty stake exceeds the stake of the voters of fork choice plus the boost.
+
+Before PQ the voters are the active, unslashed validators.
 
 From Gloas, the store must return a current slot strictly after the block's slot. -/
 theorem isAncestor_getHead_of_duty_support
