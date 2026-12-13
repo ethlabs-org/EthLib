@@ -103,7 +103,7 @@ A candidate is any validator active at the epoch and not slashed, in index order
 
   That holds unless a preregistration binding exists (EIP-8205).
 
-  A deposit to a name that exists is credited whatever its credentials.
+  Without such a binding, a deposit to a name that exists is credited whatever its credentials.
 
   Since spec 0ea9ee01d that costs one minimum deposit.
 
@@ -151,7 +151,7 @@ It also needs `MIN_ACTIVATION_BALANCE` ≤ effective balance at a successful reg
 
   Then the activation epoch is `A = E' + 1 + MAX_SEED_LOOKAHEAD` (D5).
 
-- Take `MIN_SEED_LOOKAHEAD = 1`, and suppose it is then active at `A` and unslashed.
+- Take `MIN_SEED_LOOKAHEAD = 1`, and suppose it is active at `A` and unslashed at that update.
 
   Then the attesting-set update at the transition out of `A − 2` is the first that considers it.
 
