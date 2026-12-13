@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upgrade to PQ draws the PTC of its epoch and the next again
+
+- In Lean, `upgradeToPqMerged` (`Consensus/Transition/UpgradePq.lean`) draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, after the proposer lookahead, as pq-orbit 196f71028 does; the committees of the epoch before stay Heze's, cut to `PTC_SIZE_PQ` members.
+  `upgradeToPqMergedLookahead` (the upgrade up to the lookahead) and `redrawUpgradePtcWindow` are new, and `upgradeToPqMerged_redraw` splits a successful upgrade into the two.
+  `upgradeToPqMerged_ptcWindow` (new) states the window: the cut Heze committees, then the committee that `computePtc` draws on the upgraded state for each slot.
+- **Statement change:** `PqUpgradeReady` asks, in each epoch that the upgrade draws for, `SLOTS_PER_EPOCH` registered, unslashed, active validators (`PqUpgradeLiveAt`, new) in place of one.
+  `upgradeToPqMerged_exists_ok` takes `SLOTS_PER_EPOCH ≠ 0` and `PtcDrawable` at those epochs on the state after the lookahead, and the `merged` premise of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal` and `PqUpgradeObligations` gains the same conjunct.
+  `PqUpgradeObligations` and `PqUpgradeDrawsEnd` take the configuration, and `PqUpgradeDrawsEnd` adds the end of the PTC draws once a slot has a member (`PtcDrawsEndOfMembers`); `mergedPtcDrawable` (new) proves the rest of `PtcDrawable` on a run, the members of every slot included.
+  `PqUpgradePreset` gains `orbit` (`SLOTS_PER_EPOCH ≤ ORBIT_SIZE`, proved for mainnet and minimal), and `PqUpgradeObligations.of_run` and `upgradeToPq_exists_ok_of_run_draws` take it.
+- **Statement change:** through `PqUpgradeReady`, the case of Heze of `UpgradeDraws` and of `UpgradeDrawsEnd` asks for `SLOTS_PER_EPOCH` witnesses in each epoch; the inner antecedent of `UpgradeDrawsEnd` at Heze is `PqUpgradeLiveAt` in place of one registered witness; and `PqUpgradeReady.of_keyOnly` takes a list of `SLOTS_PER_EPOCH` distinct key-only witnesses per epoch in place of one.
+  A caller that builds these premises supplies the new parts; PQ-FORK records each change ("The upgrade redraws the PTC of the upgrade epoch and the next").
+- New in Lean: `computePtc_ne_ok_of_lt_slots` (an epoch with fewer attesting validators than slots draws no PTC at its first slot) and `slots_le_active_of_upgradeToPqMerged` (a successful upgrade has at least `SLOTS_PER_EPOCH` attesting validators in each epoch it draws for).
+  In the other direction, `slots_le_active_of_upgradeToPqMergedLookahead` proves `SLOTS_PER_EPOCH` attesters from `PqUpgradeLiveAt` when `SLOTS_PER_EPOCH ≤ ORBIT_SIZE`, and `size_slotCommitteeMembers_pos` gives every slot a member then.
+- The PQ fork known answers of `tests/consensus/pq` come from pq-orbit 196f71028; their post-states change only in the window, and three new cases pin the redraw, the cut and the fewest registrations.
+
 ### leanXMSS signatures from PQ
 
 - In Lean, `Cryptography/Xmss/SingleTreeSign.lean` (new) translates the key derivation and signing of single-tree leanXMSS, for the specification's key over every leaf or a key pruned to a range of leaves (`KeyLeaves`).

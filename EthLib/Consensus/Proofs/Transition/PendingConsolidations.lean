@@ -1763,7 +1763,9 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
     ⟨inside, r, (Array.mem_filter.mp member).1, named⟩, ?_, upgradeToPq_validators_size ok⟩
   · rw [← queue]
     subst midPost
-    unfold upgradeToPqMerged at upgraded
+    replace upgraded := upgradeToPqMerged_redraw upgraded
+    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+    unfold upgradeToPqMergedLookahead at upgraded
     obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -1793,7 +1795,9 @@ private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .heg
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   subst midPost
   obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded

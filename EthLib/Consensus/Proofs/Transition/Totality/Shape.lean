@@ -518,7 +518,9 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
   obtain ⟨vs, bs, registrations, consolidations, withdrawals, shape⟩ :=
     mergeConsolidationRegistrations_shape mergeOk
   subst midPost
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals', -, upgraded⟩ := bind_ok_iff.mp upgraded

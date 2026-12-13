@@ -153,7 +153,9 @@ private theorem upgradeToPqMerged_consolidations {pre : BeaconState preset .hego
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     (post.pendingConsolidations (by decide)).data =
       (pre.pendingConsolidations (by decide)).data := by
-  unfold upgradeToPqMerged at ok
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
