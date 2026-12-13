@@ -342,8 +342,9 @@ theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fo
          distinct ?_
        assumption)
 
-/-- Swap-remove either keeps every entry, none of which matches, or drops one matching entry and
-reorders the rest. -/
+/-- Swap-remove does one of two things.
+
+It keeps every entry, none of which matches, or drops one matching entry and reorders the rest. -/
 private theorem swapRemoveRegistration_cases {α : Type} (entries : Array α) (p : α → Bool) :
     (swapRemoveRegistration entries p = entries ∧ ∀ x ∈ entries, p x = false) ∨
       ∃ x, p x = true ∧ ((swapRemoveRegistration entries p).toList ++ [x]).Perm entries.toList := by
@@ -493,11 +494,13 @@ def RegisteredValidatorsEligible.Eligible (state : BeaconState preset fork)
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
     v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true
 
-/-- Each registration names a validator with execution credentials and no assigned exit, and no
-two registrations name the same validator.
+/-- Each registration names a validator with execution credentials and no assigned exit.
 
-An exit removes only the first registration of its validator, so a second registration would
-survive the exit. -/
+No two registrations name the same validator.
+
+An exit removes only the first registration of its validator.
+
+So a second registration would survive the exit. -/
 def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork <
   .pq) : Prop :=
   RegisteredValidatorsEligible.Eligible state heze ∧
