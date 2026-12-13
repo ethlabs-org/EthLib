@@ -9,8 +9,9 @@ import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
--- The steps read `StepKeeps` lemmas and `processEpoch_registryGrows`, private theorems of this
--- module.
+-- The steps read `StepKeeps` lemmas and `processEpoch_registryGrows`.
+--
+-- Those are private theorems of this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
 import Batteries.Data.UInt
@@ -20,9 +21,11 @@ import Batteries.Data.UInt
 
 A2 says a validator active at an epoch up to the fixed epoch stays active.
 
-The active test is plain activity at every fork, and a PQ validator carries no handover, so A2
-holds with no handover exception. It holds at old indices where Q holds, for PQ slots, blocks and
-state transitions.
+The active test is plain activity at every fork, and a PQ validator carries no handover.
+
+So A2 holds with no handover exception.
+
+It holds at old indices where Q holds, for PQ slots, blocks and state transitions.
 -/
 
 @[expose] public section
@@ -375,8 +378,11 @@ theorem nearExitKept_processBlock {electra : .pectra ≤ fork}
     frame.registryGrows earliest (fun _ => eligibleKept_processBlock computed)
     (activeKept_processBlock computed)
 
-/-- From PQ, some count of slots is in the relation, given a PQ fork epoch and old checkpoints
-below FAR. Each slot keeps the old checkpoints below FAR. -/
+/-- Assume a PQ fork epoch and old checkpoints below FAR.
+
+Then from PQ, some count of slots is in the relation.
+
+Each slot keeps the old checkpoints below FAR. -/
 private theorem nearExitKept_advanceSlots (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) :
     ∀ {count : Nat} {s t : BeaconState preset fork},
@@ -394,8 +400,9 @@ private theorem nearExitKept_advanceSlots (pq : .pq ≤ fork)
     exact (nearExitKept_advanceSlot pq live checkpoints nextOk).trans
       (nearExitKept_advanceSlots pq live (checkpoints_advanceSlot checkpoints nextOk) rest)
 
-/-- From PQ, advancing to a later slot is in the relation, given a PQ fork epoch and old
-checkpoints below FAR. -/
+/-- Assume a PQ fork epoch and old checkpoints below FAR.
+
+Then from PQ, advancing to a later slot is in the relation. -/
 theorem nearExitKept_processSlots (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {slot : Slot}
     {s t : BeaconState preset fork}
@@ -410,8 +417,9 @@ theorem nearExitKept_processSlots (pq : .pq ≤ fork)
 
 /-- From PQ, the state transition of a block is in the relation.
 
-It needs a PQ fork epoch and old checkpoints below FAR, and blocks that never move the queue end
-back. -/
+It needs a PQ fork epoch and old checkpoints below FAR.
+
+It also needs blocks that never move the queue end back. -/
 theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
     (blockEarliest : ∀ {s t : BeaconState preset fork} {block : BeaconBlock preset fork},
@@ -435,8 +443,9 @@ theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork) {engine : ExecutionEngi
     NearExitKept (Nat.le_trans (by decide) pq) s t :=
   nearExitKept_processBlock (earliestLe_processBlock pq computed) computed
 
-/-- From PQ, the state transition of a block is in the relation, given a PQ fork epoch and old
-checkpoints below FAR. -/
+/-- Assume a PQ fork epoch and old checkpoints below FAR.
+
+Then from PQ, the state transition of a block is in the relation. -/
 theorem nearExitKept_stateTransition_pq (pq : .pq ≤ fork)
     (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
     {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
