@@ -183,8 +183,9 @@ theorem slackFinalized_activeSetAt_of_chainSteps
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
-    -- The run ends before PQ, where the last state no longer reads the attesting sets of old
-    -- epochs.
+    -- The run ends before PQ.
+    --
+    -- From PQ the last state no longer reads the attesting sets of old epochs.
     (beforePq : last.fork < .pq)
     -- Each step on any run between them must meet the bounds on the stake and the blocks.
     (meets : ∀ forked after,
@@ -229,8 +230,9 @@ theorem slackFinalized_chainRoot_of_chainSteps
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
-    -- The run ends before PQ, where the last state no longer reads the attesting sets of old
-    -- epochs.
+    -- The run ends before PQ.
+    --
+    -- From PQ the last state no longer reads the attesting sets of old epochs.
     (beforePq : last.fork < .pq)
     -- Each step on any run between them must meet the bound on the stake.
     (large : ∀ forked after,
@@ -254,8 +256,9 @@ theorem slackFinalized_chainRoot_of_chainSteps
   slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps beforePq
     (SlackStepBounds.of_toChainRoot large)
 
-/-- Along a run of steps of a chain from genesis, the finalized checkpoint is slack-finalized, at
-every fork.
+/-- Along a run of steps of a chain from genesis, the finalized checkpoint is slack-finalized.
+
+That holds at every fork.
 
 The validator sets are those that the justifying steps read, which must agree for each checkpoint.
 

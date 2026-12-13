@@ -1815,9 +1815,15 @@ private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .heg
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [upgradeAttestingSets_frame setsOk, shape]
 
-/-- With eligible registrations, the PQ upgrade keeps the activation and the flag of a validator
-with an exit. Its exit moves to the upgrade epoch at the latest, and if it is unslashed, its
-withdrawable epoch to the unregistered delay after the upgrade epoch at the latest.
+/-- Assume eligible registrations.
+
+Then the PQ upgrade keeps the activation and the flag of a validator with an exit.
+
+Its exit moves to the upgrade epoch at the latest.
+
+If it is unslashed, its withdrawable epoch moves to a cap at the latest.
+
+The cap is the unregistered delay after the upgrade epoch.
 
 The merge leaves it alone: a registered validator has no exit. -/
 private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
@@ -2370,19 +2376,31 @@ private theorem advance
   simp only [slot, sum]
   exact Nat.div_le_div_right (Nat.le_succ _)
 
-/-- The PQ upgrade keeps the order of exits and the invariant when no pending source is
-registered.
+/-- Assume no pending source is registered.
 
-A registered validator has no exit, and a pending source has one, so the merge leaves each source
-alone and the upgrade treats it as unregistered. Its exit moves to the upgrade epoch at the latest,
-which keeps the order of exits and stays below the carried earliest consolidation epoch (r808).
+Then the PQ upgrade keeps the order of exits and the invariant.
 
-An unslashed source withdraws by the unregistered delay after the upgrade epoch, or earlier. With
-that delay at least the withdrawal delay, it withdraws no sooner after its new exit. The delay is
-positive, so the source still withdraws after `bound`.
+A registered validator has no exit, and a pending source has one.
 
-Each withdrawal only moves earlier, to the same cap for every unslashed source, so the sources keep
-withdrawing in the order of the queue, and by the carried earliest epoch plus the delay. -/
+So the merge leaves each source alone, and the upgrade treats it as unregistered.
+
+Its exit moves to the upgrade epoch at the latest.
+
+The move keeps the order of exits.
+
+Its new exit stays below the carried earliest consolidation epoch (r808).
+
+An unslashed source withdraws by the unregistered delay after the upgrade epoch, or earlier.
+
+With that delay at least the withdrawal delay, it withdraws no sooner after its new exit.
+
+The delay is positive, so the source still withdraws after `bound`.
+
+Each withdrawal only moves earlier, to the same cap for every unslashed source.
+
+So the sources keep withdrawing in the order of the queue.
+
+So they also withdraw by the carried earliest epoch plus the delay. -/
 private theorem upgradeToPq_ordered {heze : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config heze = .ok post)
     (holds : PendingConsolidationsOrdered config bound heze ∧ PendingApart heze)
@@ -2609,8 +2627,9 @@ private theorem step {x y : ForkedBeaconState preset}
 
 end PendingConsolidationsOrdered
 
-/-- With eligible Heze registrations, the PQ upgrade keeps the activation of each validator with an
-assigned exit.
+/-- Assume eligible Heze registrations.
+
+Then the PQ upgrade keeps the activation of each validator with an assigned exit.
 
 A registered validator has no exit, so the upgrade treats this validator as unregistered.
 
@@ -2828,8 +2847,9 @@ private theorem advance (holds : QueueInside state)
 
 /-- Every upgrade keeps the queue inside, the PQ upgrade included.
 
-The PQ upgrade needs eligible registrations and sources with an exit: it moves a consolidation
-into a merged source to a registered target, which has no exit. -/
+The PQ upgrade needs eligible registrations and sources with an exit.
+
+It moves a consolidation into a merged source to a registered target, which has no exit. -/
 private theorem upgrade {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : QueueInside pre.state)
@@ -2966,8 +2986,9 @@ theorem Run.pendingConsolidation_targets {g x : ForkedBeaconState preset}
 
 /-- Pending sources are distinct and retain their activation and withdrawal ordering.
 
-When the run reaches PQ, the delays must fit the upgrade: the unregistered withdrawal delay is no
-shorter than the withdrawal delay. -/
+When the run reaches PQ, the delays must fit the upgrade.
+
+That is, the unregistered withdrawal delay is no shorter than the withdrawal delay. -/
 theorem Run.pendingConsolidation_invariant {g x : ForkedBeaconState preset}
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)

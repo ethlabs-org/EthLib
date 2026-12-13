@@ -239,8 +239,9 @@ theorem slackJustifiedCheckpoints_activeSetAt_of_chainSteps
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
-    -- The run ends before PQ, where the last state no longer reads the attesting sets of old
-    -- epochs.
+    -- The run ends before PQ.
+    --
+    -- From PQ the last state no longer reads the attesting sets of old epochs.
     (beforePq : last.fork < .pq)
     -- The order of the blocks is an assumption on the map from roots to blocks.
     (meets : ∀ forked after,
@@ -327,8 +328,9 @@ The sets below are instead those that the steps justifying a checkpoint read. -/
 
 /-- A step of a run that may justify a checkpoint, read at its previous or current epoch.
 
-It is a step of `justifyingBalances`: a slot that ends an epoch, on a run from the first state to
-the last one, and the root that the state records for the epoch is that of the checkpoint. -/
+It is a step of `justifyingBalances` at which the state records the checkpoint's root for the epoch.
+
+Such a step is a slot that ends an epoch, on a run from the first state to the last one. -/
 def JustifyingAt (config : Config) (checks : SignatureChecks) (block : Root → β)
     (first last : ForkedBeaconState preset) (c : Models.Ffg.Checkpoint β)
     (forked : ForkedBeaconState preset) (current : Bool) : Prop :=
@@ -360,8 +362,9 @@ noncomputable def justifyingSet (config : Config) (checks : SignatureChecks) (bl
         (if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state)
 
 open Classical in
-/-- The second set of a checkpoint: the validators active at the next epoch at each justifying
-step. -/
+/-- The second set of a checkpoint.
+
+Those are the validators active at the next epoch at each justifying step. -/
 noncomputable def justifyingNextSet (config : Config) (checks : SignatureChecks)
     (block : Root → β) (first last : ForkedBeaconState preset) (c : Models.Ffg.Checkpoint β) :
     Finset ValidatorIndex :=
@@ -770,8 +773,9 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
   · exact key c one current₁ two current₂ epoch atOne atTwo ordered
   · exact (key c two current₂ one current₁ epoch atTwo atOne ordered).symm
 
-/-- The sets that the justifying steps read, the balances and the votes of a run meet the hypotheses
-of one of its steps, at every fork.
+/-- Take the sets that the justifying steps read, the balances and the votes of a run.
+
+They meet the hypotheses of one of its steps, at every fork.
 
 The justifying steps of each checkpoint must read one set.
 
@@ -835,8 +839,9 @@ theorem SlackStepHypotheses.of_justifyingSet
   rw [← epochEq, next] at this
   exact List.mem_toFinset.mpr this
 
-/-- Along a run of steps of a chain from genesis, both justified checkpoints are slack-justified,
-at every fork.
+/-- Along a run of steps of a chain from genesis, both justified checkpoints are slack-justified.
+
+That holds at every fork.
 
 The validator sets are those that the justifying steps read, which must agree for each checkpoint.
 
