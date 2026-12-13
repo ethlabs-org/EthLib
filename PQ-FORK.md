@@ -2360,7 +2360,7 @@ Dropping the call side's `D_c` too, which is what moves the queue, makes `Bridge
 ### From PQ within depth 4 the call's allowance no longer charges the partial-due keys
 
 **Status: pq-orbit-swarm task 333, step (ii), on the route the integrator accepted on task 333; GPT 9762 review pending.
-It is an allocation inside `BridgeFits`, not a derivation of it: `BridgeFits` stays an assumption, and it gets stronger.**
+It is an allocation inside `BridgeFits`, not a derivation of it: `BridgeFits` stays an assumption, and it gets stronger. The old `BridgeFits` does not imply the new one.**
 
 The ledger bridge `pinLedgerBridge` charges a partial-due key only its falls, so the call-side due term pays nothing on the left side of `BridgeFits`.
 `pinCallAllowance` drops it.
@@ -2369,7 +2369,7 @@ The ledger bridge `pinLedgerBridge` charges a partial-due key only its falls, so
 pinCallAllowance (call side of BridgeFits, d ≤ 4)
 old: … + pinCohortCoeff d · pinCohort + pinDueCoeff d · min (pinDueCaps) (pinDueCallReach config state fin) + pinSeparatorTerm
 new: … + pinCohortCoeff d · pinCohort + pinSeparatorTerm
-pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged
+pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged; it has no 12 · pinDueCaps term on this base
 ```
 
 **Where a due key enters the bridge.** `pinLedgerBridge` prices each set at `pinPrice split pulled fin`.
@@ -2389,9 +2389,12 @@ Each fact is proved from the transition; none is a new premise.
 
 The allocation reads no landing, and does not assume that the two branches land the same entries: one branch can slash a source that the other lands.
 
-**The falls are task 322's.** A due key's falls are the price gaps that the `fin` envelope `pinBridgeBound` pays at c = 5 through the covering lemma of pq-orbit-swarm task 322, which already sits in `pinCallAllowance`. Its rises are the ends' kept rises, which the producer pays (step (i)). So nothing is charged twice, and nothing is left uncharged.
+**The falls: task 322 covers the partial-payment exposure.** `pinDue_bridge_allocation` bounds a due key's signed entry by its fall below the split balance; it does not bound that fall by `pinBridgeExposure`.
+Task 322's `fin` envelope `pinBridgeBound`, already in `pinCallAllowance`, covers the restricted partial-payment exposure at coefficient 5, not every fall from the split to an input (see "OPEN: non-partial repricing remains inside `BridgeFits`").
+Its per-event price bounds remain inputs, and `BridgeFits` remains assumed: any remaining price gap must fit under it.
+The rises are the ends' kept rises, which the producer pays (step (i)), so no rise is charged twice.
 
-**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
+**Scope: d ≤ 4 only.** `pinDeepAllowance` is unchanged. On this base it has no `12 · pinDueCaps` term to keep: "OPEN: the interim allowance misses pending and previous-orbit risers, and `12 · pinDueCaps`" records it as missing, and if it is a landing requirement it stays open there. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
 
 **Kernel checks** (`PinDueBridge.lean`, by `decide`): `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + 4; at depth 6 it is not).
 

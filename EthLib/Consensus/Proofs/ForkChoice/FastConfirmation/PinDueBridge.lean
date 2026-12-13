@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 /-!
 # The pin's partial-due keys in the ledger bridge
 
-From PQ within depth 4, the ledger bridge charges a key with a partial due at `fin` only its falls.
+From PQ within depth 4, the ledger bridge charges a key with a partial due at `fin` at most its falls.
 
 It is in no removed set, so the call's allowance needs no due term (pq-orbit-swarm task 333).
 -/
@@ -249,13 +249,13 @@ theorem pinDue_rise_enters_negative :
 
 /-- A due key that fell from 2,048 to 32 ETH enters at its fall, 2,016 ETH.
 
-The envelope of `fin` pays that fall. -/
+Task 322's envelope covers its partial-payment part; any other price gap is inside `BridgeFits`. -/
 theorem pinDue_fall_enters_at_fall :
     ((2048 : ℕ) : ℤ) - (32 : ℕ) = ((2048 - 32 : ℕ) : ℤ) := by decide
 
 /-- At depth 4 the last state's epoch is at most `fin`'s plus 3.
 
-An exit assigned at `fin` or later is at least `fin`'s plus `1 + MAX_SEED_LOOKAHEAD`: 5 on mainnet.
+An exit assigned after `fin` is at least `fin`'s plus `1 + MAX_SEED_LOOKAHEAD`: 5 on mainnet.
 
 A window of depth 6 reaches `fin`'s plus 5, so the argument fails past depth 5. -/
 theorem pinDue_exit_after_window :

@@ -1897,7 +1897,7 @@ It adds the bridge's exposure and its validators' falls, read at the finalized s
 
 It adds the cohort's caps at its joint coefficient.
 
-The partial-due keys add nothing: the bridge charges them only their falls (`PinDueBridge.lean`).
+The partial-due keys add nothing: the bridge charges them at most their falls (`PinDueBridge.lean`).
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
