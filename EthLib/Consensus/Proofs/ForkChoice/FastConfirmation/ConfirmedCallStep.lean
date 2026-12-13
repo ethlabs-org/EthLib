@@ -872,8 +872,9 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     -- It is asked only for a parent at or after the slot of the anchor block.
     (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
-    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
-    -- premise on the run (PQ-FORK), vacuous before PQ.
+    -- From PQ each caller's window of an epoch reads and covers its active validators:
+    --
+    -- an open premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
     -- The counts are asked only for a parent at or after the slot of the anchor block.
@@ -1136,8 +1137,9 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- It is asked only for a parent at or after the slot of the anchor block.
     (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
-    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
-    -- premise on the run (PQ-FORK), vacuous before PQ.
+    -- From PQ each caller's window of an epoch reads and covers its active validators:
+    --
+    -- an open premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
     -- The counts are asked only for a parent at or after the slot of the anchor block.
@@ -1360,8 +1362,9 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- It is asked only for a parent at or after the slot of the anchor block.
     (windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit)
-    -- From PQ each caller's window of an epoch reads and covers its active validators: an open
-    -- premise on the run (PQ-FORK), vacuous before PQ.
+    -- From PQ each caller's window of an epoch reads and covers its active validators:
+    --
+    -- an open premise on the run (PQ-FORK), vacuous before PQ.
     (callerWindows : CallerEpochWindowsRead (e := e) limit)
     {u : ValidatorIndex}
     -- The counts are asked only for a parent at or after the slot of the anchor block.

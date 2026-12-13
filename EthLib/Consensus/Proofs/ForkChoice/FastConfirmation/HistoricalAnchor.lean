@@ -81,8 +81,11 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
       .ok discount)
     (adversaryOk : ((e.world n).state u).getAdversarialWeight config head source root =
       .ok adversary)
-    -- The margin carries twice a bound `B` on the voters the receiver loses (`voterLossIn`), on top
-    -- of the drift's `shift`: the charge comes out of the caller's slack.
+    -- The margin carries twice a bound `B` on the voters the receiver loses (`voterLossIn`).
+    --
+    -- That is on top of the drift's `shift`:
+    --
+    -- the charge comes out of the caller's slack.
     {B : ℕ}
     (margin : maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
       discount.toNat + 2 * support.toNat)
@@ -152,8 +155,9 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
     (callerAdvances : .pq ≤ fork →
       ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast)
-    -- The receiver loses at most `B` of the caller's voters of the source
-    -- in its window (`voterLossIn_le_voterLossBound` gives one such `B`).
+    -- The receiver loses at most `B` of the caller's voters of the source in its window.
+    --
+    -- `voterLossIn_le_voterLossBound` gives one such `B`.
     (lossBound : voterLossIn ((e.world n).state u) ((e.world k).state w) config source window ≤
       B) :
     ((((e.world k).state w).isAncestor receiverHead ⟨root, .pending⟩ = .ok true ∨

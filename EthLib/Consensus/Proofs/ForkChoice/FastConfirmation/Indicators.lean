@@ -368,11 +368,13 @@ theorem stake_le_of_getTotalBalance {balanceSource : BeaconState preset fork}
   rw [total]
   exact le_max_of_le_right (stake_mono fun v member => List.mem_toFinset.mpr (among v member))
 
-/-- A validator that the source of balances holds and that counts there in the epoch passes the
-filter `attestsIn`.
+/-- Take a validator that the source of balances holds and that counts there in the epoch.
 
-Before PQ it is active; from PQ it is in the attesting set of the epoch, which the source then
-holds. -/
+It passes the filter `attestsIn`.
+
+Before PQ it is active.
+
+From PQ it is in the attesting set of the epoch, which the source then holds. -/
 theorem attestsIn_of_attesting {balanceSource : BeaconState preset fork} {v : ValidatorIndex}
     {validator : Validator} {epoch : Epoch}
     (found : balanceSource.validators.data[v.toNat]? = some validator)
@@ -392,8 +394,9 @@ theorem attestsIn_of_attesting {balanceSource : BeaconState preset fork} {v : Va
     simp [attestsIn, pq, validatorAt, getValidator, Except.mapError, found, attesting, bind,
       Except.bind, pure, Except.pure]
 
-/-- Before PQ, a validator that passes the filter `attestsIn` is held by the source of balances and
-active there. -/
+/-- Take a validator that passes the filter `attestsIn`.
+
+Before PQ it is held by the source of balances and active there. -/
 theorem exists_attesting_of_attestsIn {balanceSource : BeaconState preset fork}
     {v : ValidatorIndex} {epoch : Epoch} (before : fork < .pq)
     (computed : attestsIn balanceSource v epoch = .ok true) :
@@ -456,8 +459,11 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_covered {head : Root}
 
 A member weighs its effective balance in the source of balances.
 
-It counts when that source holds it and the store counts it: before PQ when it is active in the
-epoch of that source, from PQ when it is a voter of fork choice there.
+It counts when that source holds it and the store counts it:
+
+before PQ when it is active in the epoch of that source.
+
+From PQ the store counts it when it is a voter of fork choice there.
 
 Each member of the set must be in every set of members that the store reads for the range. -/
 theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
@@ -523,9 +529,15 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
 
 A member weighs its effective balance in the source of balances.
 
-It counts when that source holds it and it counts in the active stake there, in the epoch of that
-source: before PQ it is active, from PQ it attests. From PQ the store weighs only the voters of
-fork choice, which must cover the claimed set `W` (`ForkChoiceVotersCover`). -/
+It counts when that source holds it and it counts in the active stake there.
+
+That is the active stake in the epoch of that source:
+
+before PQ it is active, from PQ it attests.
+
+From PQ the store weighs only the voters of fork choice.
+
+They must cover the claimed set `W` (`ForkChoiceVotersCover`). -/
 theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     {participants : Std.TreeSet ValidatorIndex} {weight : Gwei} {W : Finset ValidatorIndex}
@@ -566,8 +578,9 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
       (∀ v, v ∈ voters ↔ v ∈ participants ∧
         -- The source of balances holds a voter, not slashed, that the store counts there.
         --
-        -- Before PQ it is active in the epoch of that source, and from PQ it is a voter of fork
-        -- choice in that source.
+        -- Before PQ it is active in the epoch of that source.
+        --
+        -- From PQ it is a voter of fork choice in that source.
         (∃ validator, balanceSource.validators.data[v.toNat]? = some validator ∧
           validator.slashed = false ∧
           (fork < .pq →
