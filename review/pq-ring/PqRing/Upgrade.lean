@@ -218,7 +218,7 @@ theorem computeValidators_ring_spec {config : Config} {pre : BeaconState preset 
 
 They write only the ring.
 
-They write the empty set of the epoch before the upgrade.
+Past genesis, they write the empty set of the epoch before the upgrade.
 
 They also write the sets of the upgrade epoch and the next. -/
 theorem upgradeAttestingSets_beacon {rc : RingConfig} {post : BeaconState preset .pq}

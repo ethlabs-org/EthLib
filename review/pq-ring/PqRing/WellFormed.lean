@@ -43,7 +43,7 @@ A read returns the set of the epoch it asks for, or fails.
   So the window would break.
 - Inside `process_epoch`, the previous-epoch reads must run before the update.
   Those reads are the rewards and the eligibility.
-  After the update, the slot of `current - 1` holds `current + 2`.
+  Past genesis, after the update, the slot of `current - 1` holds `current + 2`.
   That is `getAttestingSet_previousEpoch_after_update`.
 - A run starts at an upgrade whose fork epoch is its current epoch, as `upgrade_to_pq` sets it.
 -/
@@ -246,7 +246,9 @@ theorem ringHolds_upgradeAttestingSets {post : BeaconState preset .pq} {s : Ring
 
 /-- The update at epoch `E` turns the window `E - 1 .. E + 1` into `E .. E + 2`.
 
-It overwrites the slot of `E - 1` with `E + 2`. -/
+Past genesis, it overwrites the slot of `E - 1` with `E + 2`.
+
+At `E = 0` it writes slot 2, and the previous epoch, 0, still reads slot 0. -/
 theorem ringHolds_processAttestingSetUpdate {s t : RingState preset}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (hold : RingHolds s (getCurrentEpoch s.beacon).toNat)

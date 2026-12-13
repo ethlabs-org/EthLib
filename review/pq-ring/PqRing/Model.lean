@@ -38,7 +38,9 @@ That mirror is R5, on `work/fradamt/pq-ring`.
 
 - `RingState` wraps `BeaconState preset .pq` with the two new fields of the spec.
   They are `attesting_sets` and `core_entry_balance`.
-  The wrapped state now holds its own copies of both fields, and nothing here reads them.
+  The wrapped state now holds its own copies of both fields.
+  No ring reader reads the beacon state's copies after `upgradeToPqMerged`.
+  That call itself reads its sets to redraw the PTC.
 - `getActiveValidatorIndices` is the spec's modified `get_active_validator_indices`.
   Every churn limit and the weak subjectivity period read the attesting set's total through it.
   The spec's note to that function says so.
@@ -213,7 +215,7 @@ The check catches a read outside the epochs the state holds.
 
 Without it, such a read would return the set of an epoch three apart.
 
-The upgrade writes an empty set for the epoch before it (48c8fb1c7).
+Past genesis, the upgrade writes an empty set for the epoch before it (48c8fb1c7).
 
 So no epoch before the fork is read another way. -/
 def getAttestingSet (s : RingState preset) (epoch : Epoch) : Except RingError AttestingSet := do
@@ -1004,15 +1006,15 @@ That lets the model build on both EthLib bases.
 
 That call can fail where the spec does not.
 
-It can fail at its own attesting sets or proposer draw, which run on EthLib's sets.
+The call builds EthLib's attesting sets, then draws the proposers from the registry.
 
-It can also fail at its PTC redraw (196f71028), which the upgrade at 48c8fb1c7 does not have.
+The proposer draw scans the active, unslashed validators, not the sets.
 
-It can also fail at `epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` overflowing.
+Since 196f71028 it then redraws the PTC of the upgrade epoch and the next from those sets.
 
-That overflow is for a validator that the ring keeps.
+The upgrade at 48c8fb1c7 does not redraw: it only cuts Heze's PTC to `PTC_SIZE_PQ` members.
 
-Any attesting sets it writes into the beacon state stay unread. -/
+No ring reader reads the attesting sets it writes into the beacon state after the call. -/
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
   -- `epoch = heze.get_current_epoch(pre)` comes first (fork.md :499 at 3d396fa7a).
