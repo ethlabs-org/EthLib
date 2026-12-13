@@ -1637,7 +1637,7 @@ The queue law charges them at their booked prices, and the guard rises from 5 to
     **No proved lemma bounds its size.** `DepositCarryCore` proves only that the epoch stages other than pending deposits keep it, and that the Electra upgrade starts it at 0.
     A pending-deposit pass that stops at the churn carries the carry plus one deposit churn, less what it processed (`processPendingDeposits`, `EpochPending.lean`). A deposit larger than the available churn stalls the queue, and the carry then grows by one churn per epoch until that deposit fits. So it is bounded only by the largest pending deposit.
     Charged once per branch at the rise weights, it costs `(3 + 6) · carry`.
-    At the priced slot of the d40 Threshold row, a steady row, the carry is 0, so the cost is 0. A carry of one mainnet churn, 256 ETH, would cost 2,304 ETH, 0.05% of that row's 80% margin.
+    The steady Threshold baseline at d40 assumes zero carry, so the cost there is 0; the measured carry at the priced slot is below. A carry of one mainnet churn, 256 ETH, would cost 2,304 ETH, 0.05% of that row's 80% margin.
 - `PinInheritedCarries`, the queues' carries at the split, until task 339's drain law derives it.
 - Task 339's drain law itself, for backlogs booked before PQ.
 
@@ -1671,7 +1671,7 @@ The field was read at byte 2,736,661 of the Fulu `BeaconState` SSZ, and each sta
 | 15,860,288 (also read from checkpointz.pietjepuk.net, same value) | 69.329 ETH | about 98.57% | about 98.02% |
 | 15,854,336, the maximum of the sample | 1,954.365 ETH | about 98.91% | about 98.36% |
 
-The sample is 199 states, every 8 epochs from slot 15,810,048 to 15,860,288, about 7 days; its median is 250.142 ETH and its mean 539.006 ETH.
+The sample is 199 distinct states: 197 every eight epochs from slot 15,810,048 through 15,860,224, about 7 days, plus the off-grid reads at 15,856,211 and 15,860,288. Over the combined sample the median is 250.142 ETH and the mean 539.006 ETH.
 The observed maximum is about 24% of the interim break-even and 18% of the parts break-even, so **d40 stays inside the 80% margin at every observed carry**.
 - **Limit:** the archive keeps about 7 days of states, so no 30-day maximum is available from it.
 - **Limit:** sampling every 8th epoch can miss a peak between samples.
