@@ -1304,7 +1304,7 @@ At every fork, a block keeps membership in the active indices in that epoch.
 
 A block keeps the activation and eligibility epochs of each validator it had.
 
-It also keeps its ordinary activity. -/
+It also keeps the state's ordinary activity. -/
 theorem forkActiveKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ForkActiveKept (activityFixedEpoch state) state after :=

@@ -2714,7 +2714,7 @@ From Gloas every such prefix keeps the frame of the block's input.
 
 That prefix holds the parent payment, the deposit requests and the withdrawal requests.
 
-It also holds the consolidation requests before the site.
+It also holds the consolidation requests before the site, and nothing else.
 
 Each keeps the attesting sets, and none appends a validator.
 

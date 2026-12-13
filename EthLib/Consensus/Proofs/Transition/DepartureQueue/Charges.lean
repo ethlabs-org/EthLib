@@ -348,9 +348,9 @@ private theorem farWrites_addValidatorToRegistry {f : Fork} {s t : BeaconState p
   have lt := (Array.getElem?_eq_some_iff.mp found).1
   rw [pushed, Array.getElem?_push_lt lt, ← found, Array.getElem?_eq_getElem lt]
 
-/-- A pending deposit does one of four things.
+/-- A pending deposit changes nothing, credits a balance, or adds a validator.
 
-It credits a balance, adds a validator, or adds one and records its key.
+Or it adds one and records its key.
 
 Or, from PQ, it adds one that exits at once.
 
@@ -566,7 +566,7 @@ private theorem pqKeep_processBlock {f : Fork} {s t : BeaconState preset f}
 
 /-- A later state of a run keeps each assigned exit assigned.
 
-Either the exit stays, or the upgrade acts on it.
+Either the exit stays, or from PQ the upgrade acts on it.
 
 From PQ the upgrade, through its merge, keeps the assigned exit or sets it to the PQ fork epoch. -/
 private structure ExitsKept (config : Config) {f h : Fork} (s : BeaconState preset f)
