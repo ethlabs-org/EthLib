@@ -6222,7 +6222,7 @@ On mainnet, over three epochs at a total of 16384 × 2048 ETH, `exitReserveBound
 A consolidation target that has booked its exit at 32 ETH can receive 2016 ETH before its exit epoch.
 `process_pending_consolidations` reads only the source, so the move happens when the source's withdrawable epoch ≤ the settling epoch < the target's exit epoch.
 The effective balance update then raises the target to 2048 ETH while it is still active.
-The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` at `a5d76dc9b` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`), on a Heze state with the Electra rules; it was retired because the attester-record model and the validator record it was written against are gone (re-check pending, pq-orbit-swarm task 346).
+The kernel control is `review/pq-unit3-receiver/TargetExitControl.lean` at `a5d76dc9b` (`target_books_32`, `source_settles_before_exit`, `target_active_at_2048`). It checks the rise to 2048 ETH on a constructed Heze state with the Electra rules; that a run reaches this shape is argued from the rules above, not kernel-checked. The control was retired because the attester-record model and the validator record it was written against are gone (re-check pending, pq-orbit-swarm task 346).
 From PQ `increaseFrozenEffectiveBalance` also raises a reserve consolidation target without a seat, up to its maximum.
 `review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de` (`holder_reserve_seatless`, `handover_raised_to_8192`; retired because the seat, reserve and frozen-cap models are gone) raises a handed-over holder from 32 ETH to 8192 ETH in one pass.
 That holder's first record ended at the current epoch, so it is not in the window, and the record guard of `risesHandover` leaves it out.
@@ -7005,7 +7005,7 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   `PqScheduled` holds for a replaced signer, whose eligibility marks the handover, and for an entrant scheduled through churn, whose activation is at least its eligibility plus `MAX_SEED_LOOKAHEAD`.
   Control: `eligible_obstruction`: a winning admission at epoch 10 with finalized 0 writes eligibility 11 and activation 15, and the replaced signer gets eligibility 15.
 - `CapStep.frozen`: `old exit = new exit ∨ (.pq ≤ h ∧ new exit = PQ_FORK_EPOCH)`, where `h` is the destination fork, for the exit that the upgrade lowers.
-  Control: `upgrade_lowers_assigned_exit` (`8fd8e28e0`).
+  Control: `upgrade_lowers_assigned_exit` (`8fd8e28e0`; the file was retired after `c9e272483` with the obsolete upgrade signature; `upgradePqValidator_eq` now gives the lowering).
   `CapStep.withdrawal` has no PQ exception (r409).
   A slashed validator with an assigned exit keeps its withdrawable epoch, and a newly slashed one gets the slashings-vector bound, at every fork.
   Both arms once excused an activation of `FAR`, for the reserve exit that unit 3 removed; no PQ step builds that case.
@@ -7041,7 +7041,9 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
 - `advanceSlotAcross_consolidationQueue`, `departure_charges_le_window_electra_cap` and `queueCarry_le_of_tail` take `fork < .pq`.
   At PQ, admissions book consolidation churn, and the losing admission, the unseated entrants and the upgrade lowering assign exits without spending exit churn.
   The PQ churn bounds are the charged cursor bound and RunCharged; every reader of these three ends before Gloas.
-  Controls: `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`).
+  Controls: `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`; the file was retired after `c9e272483` with the obsolete upgrade signature and admission).
+  `upgradePqValidator_eq` now gives the two upgrade exits.
+  `admission_moves_consolidation_queue` evaluates only `churnQueue`, not a ring admission, so the admission claim it backs is historical.
 - `validatorStatus_unique_of_run` and `stateValidators_status_unique_of_run` (Beacon API) take `pqOrder : .pq ≤ fork ∧ PqUnqueuedExit config v → v.activationEpoch ≤ v.exitEpoch` for the queried validator.
   An exit outside the queue can come before the activation, and then two statuses hold; the exit to withdrawable order is the plain `Run.exitWithdrawableOrder`, so `fits` is not needed.
   Control: `validatorStatus_pqUnqueuedExit_overlap`: eligibility 9, activation `FAR`, exit 5 and withdrawable 300 are both pending queued and exited at epoch 7.
@@ -7382,9 +7384,11 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - by seat count alone, the bound is 2^14 attesters × 8192 ETH, 6.4 times too large;
   - the model has no floor on the curve total;
   - the exit queue bounds the effective balance booked per exit epoch, but not the effective balance at the exit.
-- F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH, and to 8192 ETH at PQ.
-  9762 confirmed it on mainline (r489), and F2's kernel control checks it on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116 (retired from pq-ring after `a5d76dc9b`).
+- F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH.
+  9762 confirmed it on mainline (r489), and F2's kernel control checks it on a constructed Heze state, on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116 (retired from pq-ring after `a5d76dc9b`).
   That evidence was kernel-checked at 1bd753116 against an older library; a re-check against the current library is pending (pq-orbit-swarm task 346).
+  From PQ the same consolidation can raise a target with a stored 8192 ETH cap to 8192 ETH; this is reasoned, not kernel-checked on the current ring.
+  The only 8192 ETH control was the seat handover `handover_raised_to_8192` (`review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de`, retired), which checked the historical seat model, not this case.
   Rewards also accrue over the exit-queue delay, which no constant bounds.
 
 **Root form of the fit (r944; cross-family review pending).** `processRewardsAndPenalties_total_of_root` (`Totality/Rewards`) replaces `RewardsFit` by `RewardsFitRoot … slack`, whose numerator reads the square root of the total instead of the budget increments.
@@ -8350,17 +8354,17 @@ The review column links the verdict for each row.
 | `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
 | `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
 | `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
-| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`) | `20f04ebfc` | 9762 ACCEPT |
+| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature) | `20f04ebfc` | 9762 ACCEPT |
 | `upgradeNext_validators_of_electra` | broken: the upgrade lowers the assigned exit 14 to 10 (control `upgrade_lowers_assigned_exit`, at `c9e272483`, since retired) | `5039fb50a` | 9762 ACCEPT-WITH-CHANGE |
 | `isValidIndexedAttestation_lt_size` | broken, not removed: the PQ check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049; `Transition/Block.lean:181–206`, `Xmss.lean:20–25`), so success does not bound the indices by the registry; no kernel control yet | `343763a6a` | 9762 ACCEPT-WITH-CHANGE |
 | `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | 9762 ACCEPT |
 | `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | 9762 ACCEPT |
 | `Run.split_firstPq` | by design: the split at the first PQ state | `d3b694f82` | 9762 ACCEPT |
 | `Run.split_ne_far` | by design: the crossing-to-endpoint corollary of the first-PQ split; it consumes the crossing and the PQ suffix and bounds the PQ endpoint cursor | `d3b694f82` | 9762 ACCEPT-WITH-CHANGE |
-| `processUpgrades_validators_of_electra` | broken: controls `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `processUpgrades_validators_of_electra` | broken: controls `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature) | `07f6a344a` | GPT pending |
 | `processUpgrades_retained_data` | broken: as the row above | `07f6a344a` | GPT pending |
-| `advanceSlotAcross_consolidationQueue` | broken: control `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
-| `departure_charges_le_window_electra_cap` | broken: controls `upgrade_assigns_exit_without_churn`, `admission_moves_consolidation_queue` (`8fd8e28e0`) | `07f6a344a` | GPT pending |
+| `advanceSlotAcross_consolidationQueue` | broken: control `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`; it evaluates only `churnQueue`, not a ring admission) | `07f6a344a` | GPT pending |
+| `departure_charges_le_window_electra_cap` | broken: controls `upgrade_assigns_exit_without_churn`, `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature and admission) | `07f6a344a` | GPT pending |
 | `queueCarry_le_of_tail` | broken: as the row above | `07f6a344a` | GPT pending |
 | `ReserveRaised.eq_of_lt` | by design: no reserve before PQ | `09036f696` | a5f9 ACCEPT (F) |
 | `OutsideReserve.of_lt` | by design: no reserve before PQ | `09036f696` | 9762 ACCEPT |
@@ -8384,7 +8388,7 @@ The review column links the verdict for each row.
 | `slashValidator_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
 | `processBlock_registeredEligible` | broken: a block slashing; control `blockSlashing_not_registeredEligible` (`3bbb83988`) | `b72c4bbb6` | reviewed, family not stated |
 | `processRegistryUpdates_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
-| `registryLifecycle_upgradeNext` | broken: the upgrade lowers an assigned exit 14 to 10; record-level control `upgrade_lowers_assigned_exit` (`8fd8e28e0`), not a whole `upgradeNext` run | `b72c4bbb6` | a5f9 ACCEPT-WITH-CHANGE |
+| `registryLifecycle_upgradeNext` | broken: the upgrade lowers an assigned exit 14 to 10; record-level control `upgrade_lowers_assigned_exit` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature), not a whole `upgradeNext` run | `b72c4bbb6` | a5f9 ACCEPT-WITH-CHANGE |
 | `writesRegistry_processDepositRequest` | broken: the slot-7 request, checked by Lean reduction | `20ca840a8` | OpenAI ACCEPT, `3dc3d9cbd` |
 | `processEffectiveBalanceUpdates_effectiveBalance_eq` | broken: owner kernel check, 35 versus 32 ETH | `db6010b0e` | OpenAI ACCEPT |
 | `processEffectiveBalanceUpdates_effectiveBalance` | broken: the same kernel check | `db6010b0e` | OpenAI ACCEPT |
