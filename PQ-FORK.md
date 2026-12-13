@@ -12,6 +12,9 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 **Status: OPEN for review: same-family reader and cross-family review pending.**
 `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`, new) proves that a run of slots of a chain succeeds across the upgrade to PQ and every epoch end after it, up to its last slot.
 Each state it reaches keeps `ChainHolds`, so a later proof can start from any state of `F` or `F + 1`, or later.
+`ChainHolds.processSlotsAcross_upgradeToPq` (new) states it for a run from a Heze state on the schedule (`OnSchedule`, `ForkEpochsOrdered`), before the first slot of `F`.
+For each slot from the first of `F` to the first of `F + 2`, the run succeeds, its state is at PQ and keeps `ChainHolds`.
+So the upgrade and the epoch ends of `F` and `F + 1` succeed, with the inputs read up to the first slot of `F + 2`.
 It is `ChainHolds.processSlotsAcross_exists_ok` with two of its inputs derived.
 The success of each due upgrade, `PqUpgradesOk`, comes from `PqUpgradesOk.of_draws`: `PqUpgradePreset`, the builder debt invariant at the start, and `PqUpgradesDrawEnd`, which holds `PqUpgradeReady` on the merged state.
 The end of the draws, `DrawsEnd`, comes from `DrawsEnd.of_candidates`: the candidate floor `CandidatesFillAtEnds`, the draws of non-empty lists `DrawsEndOfCandidates`, and the bounds on the lookahead and the orbit.

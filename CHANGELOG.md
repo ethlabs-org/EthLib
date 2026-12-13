@@ -10,6 +10,7 @@ Not yet released.
 ### A run across the upgrade to PQ
 
 - New in Lean: `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`) proves that a run of slots of a chain succeeds across the upgrade to PQ and the PQ epoch ends after it, and that each state it reaches keeps `ChainHolds` (pq-orbit-swarm task 335).
+  `ChainHolds.processSlotsAcross_upgradeToPq` states it from a Heze state on the schedule: each slot from the first of `F` to the first of `F + 2` is reached at PQ, with `ChainHolds`.
   It takes the precondition of the upgrade through `PqUpgradesDrawEnd` and `PqUpgradePreset`, the existing candidate floor `CandidatesFillAtEnds` and the draws of non-empty lists `DrawsEndOfCandidates`, in place of `PqUpgradesOk` and `DrawsEnd`.
   No statement changes; PQ-FORK records why the floor at `F + 2` and `F + 3` stays a liveness assumption ("A run across the upgrade to PQ carries the candidate floor of the later epochs").
 
