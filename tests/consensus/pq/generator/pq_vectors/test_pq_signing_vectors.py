@@ -1,9 +1,9 @@
 """Write the PQ signing known answers: `xmss_sign` and each duty that calls it."""
 
-# Each case records the seed, the leaf index and the leaves of the test key that signs, and the
-# signature that the specification returns, or that it raises.
-# Each test asserts that every signature verifies under the key the state registers for its signer,
-# so a run that writes a case has also checked it.
+# Each case records the seed, the leaf index and the leaves of the test key that signs.
+# It records the signature that the specification returns, or that it raises.
+# Each test asserts that every signature verifies under the key the state registers for its signer.
+# A run that writes a case has therefore also checked it.
 
 import os
 from pathlib import Path
