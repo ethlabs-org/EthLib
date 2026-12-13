@@ -125,7 +125,9 @@ The `SLOTS_PER_EPOCH` live validators of `PqUpgradeLiveAt` are distinct candidat
 Each upgrade set is the core and an orbit of `min(ORBIT_SIZE, |pool|)` members, where the pool holds the candidates outside the core, so the set has at least `min(ORBIT_SIZE, |candidates|)` members (`computeAttestingSet_members_length`).
 With `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` that is at least `SLOTS_PER_EPOCH` (`slots_le_active_of_upgradeToPqMergedLookahead`).
 With `n ≥ P` attesters, slot `k` of the epoch has `floor(n (k + 1) / P) - floor(n k / P) ≥ floor(n / P) ≥ 1` members (`size_slotCommitteeMembers_pos`).
-`slots_le_active_of_upgradeToPqMerged` is the converse: a successful upgrade has `SLOTS_PER_EPOCH` attesters in each epoch it draws for.
+`slots_le_active_of_upgradeToPqMerged` proves the post-state count necessary: a successful upgrade has `SLOTS_PER_EPOCH` attesters in each epoch it draws for.
+It bounds only the length of the post-state index list.
+It does not reconstruct `PqUpgradeLiveAt` on the merged input, which would need distinct registered input witnesses and a proof of where the counted indices came from.
 
 **The orbit bound is needed, and the specification's sentence omits it.**
 The core is the top `CORE_SIZE` of the candidates of `F` whose exit epoch is `FAR_FUTURE_EPOCH`, so it can be short of `CORE_SIZE` while the epoch has many candidates.
@@ -140,13 +142,14 @@ This is a wording gap of the precondition under a non-default configuration, not
   The fourteen earlier cases differ from their previous `post.ssz_snappy` only in `ptc_window`, at positions 8 to 23 on minimal.
 - The Heze-cut reading of `fork_ptc_redrawn_without_merged_sources` gives 65 of the 128 seats of `F` and `F + 1` to merge sources; the redraw gives them none (pyspec at 196f71028).
 - The old precondition: with one registered validator the upgrade at 196f71028 raises in `compute_ptc`, at the assertion of `compute_balance_weighted_selection`, and with seven of the eight slots of minimal it raises too; with eight it succeeds (pyspec, a scratch test).
-  In Lean, `slots_le_active_of_upgradeToPqMerged` excludes success with fewer than `SLOTS_PER_EPOCH` attesting validators, which one registered validator gives.
+  In Lean, `slots_le_active_of_upgradeToPqMerged` excludes success with fewer than `SLOTS_PER_EPOCH` attesters in the post state.
 - The orbit bound (pyspec at 196f71028, a scratch test on minimal): with the last eight validators registered and their exits set to `F + 5`, the upgrade raises in `compute_ptc` with `ORBIT_SIZE = 0` and succeeds with 2048.
   With the same eight not exiting, it succeeds with `ORBIT_SIZE = 0`, since they fill the core.
 
 ### Mirror gap
 
 The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) carries the window of `upgradeToPqMerged`, which now draws `F` and `F + 1` from EthLib's attesting sets, not from the sets that the model writes afterwards.
+It replaces the validators, the sets and the proposers after the library upgrade without drawing the window again, so the model is no independent mirror of the redraw.
 
 ## EthLib signs with leanXMSS from PQ (pq-orbit-swarm task 336)
 
@@ -4617,6 +4620,8 @@ This summary repeats, in short, what the entries below record; each item links t
 
 ### The upgrade to PQ needs a registered validator: a named premise
 
+**Superseded for the current pin:** from pq-orbit 196f71028 the upgrade needs `SLOTS_PER_EPOCH` registered validators in each drawn epoch ([entry](#the-upgrade-redraws-the-ptc-of-the-upgrade-epoch-and-the-next-pq-orbit-196f71028)); this entry describes the one-validator premise of `488ade24c`.
+
 **The upgrade to PQ fails when, after the merge, no registered, unslashed validator is active at the upgrade epoch.** So the run theorems take `PqUpgradeDrawsEnd` as a named premise (r745, r892). It is not a run invariant: registration is voluntary, so no run fact gives a registered validator.
 
 - **Why it fails.** The upgrade draws the proposers of its epoch on the upgraded registry (`initializeProposerLookahead`). `computeValidators` exits every validator that is not registered on the merged state at the upgrade epoch. The merge exits each consolidation source and drops every consolidation entry. PQ proposer candidates are the active, unslashed validators (`pqProposerCandidates`). With none, `computeBalanceWeightedSelection` throws `noCandidates`. The spec says the same: "The upgrade needs at least one registered validator, as every later epoch does" (fork.md at 488ade24c).
@@ -6493,6 +6498,7 @@ The upgrade fails on a state with no validator PQ registration (controls `upgrad
 So the run takes `PqUpgradeReady` at each Heze state where the upgrade is due.
 It is the Heze arm of `UpgradeDrawsEnd`, next to the draws on the upgraded registry.
 `PqUpgradeReady` is a liveness assumption: the upgrade needs at least one registered validator, as every later epoch does (fork.md:79 at `488ade24c`).
+**Superseded for the current pin:** from pq-orbit 196f71028 `PqUpgradeReady` asks for `SLOTS_PER_EPOCH` registered validators in each drawn epoch ([entry](#the-upgrade-redraws-the-ptc-of-the-upgrade-epoch-and-the-next-pq-orbit-196f71028)); the clauses below describe `488ade24c`.
 Each clause of the upgrade's conditions, against the specification at `488ade24c`:
 - **Liveness, `PqUpgradeReady`:** for each offset from 0 to `MIN_SEED_LOOKAHEAD`, a registered, unslashed validator of the Heze state is active after the upgrade, at the upgrade epoch plus the offset.
   The clause reads the validator as the upgrade leaves it (`computeRegisteredValidator`): a registered validator whose eligibility epoch is finalized is activated at the upgrade epoch ([fork.md:43-54](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L43-L54), [fork.md:112-117](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L112-L117)).
@@ -7208,7 +7214,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The upgrade gives records only to its signers: registered validators active at the upgrade, at most `MAX_ACTIVE_VALIDATORS` of them (`computeAttesterRecords`, UpgradePq:82; [fork.md:36-38](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L36-L38)).
   Records that later steps add start after `e`.
   When the two epoch-ending steps on the same run read the same checkpoint of `e`, an active-at-`e` validator omitted from the upgrade signers prevents agreement.
-  The specification keeps an unregistered validator that is active, not exiting, with execution credentials in the reserve ([fork.md:42-44](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L42-L44)), and `PqUpgradeReady` asks for only one registered validator per drawn epoch.
+  The specification keeps an unregistered validator that is active, not exiting, with execution credentials in the reserve ([fork.md:42-44](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L42-L44)), and `PqUpgradeReady` asked for only one registered validator per drawn epoch (at `488ade24c`; superseded at 196f71028 by `SLOTS_PER_EPOCH` of them).
   So a run from genesis where one validator never registers crosses the upgrade and breaks `boundary`; that run is argued from the definitions.
   - **Control (constructed state, not a run from genesis):** `boundary_sets_differ` in `review/pq-unit3-ffg-boundary/BoundaryControl.lean`, on `work/caspar/pq-unit3-ffg-boundary-control` at `f17197249`, checked with `lake env lean`, standard axioms only.
     A Heze state at the first slot of epoch 10, with `PQ_FORK_EPOCH = 10`, has a registered validator at the draw cap and an unregistered active one.
