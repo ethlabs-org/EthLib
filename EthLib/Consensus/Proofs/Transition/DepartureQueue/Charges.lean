@@ -621,7 +621,7 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
   -- Take a source's exit and withdrawable epoch.
   --
-  -- The consolidation merge (UpgradeMerge.lean:51) rewrites them only to the upgrade epoch.
+  -- The consolidation merge (UpgradeMerge.lean:92) rewrites them only to the upgrade epoch.
   --
   -- That is the second arm of `MergeCap`, and the upgrade epoch is the PQ fork epoch.
   --

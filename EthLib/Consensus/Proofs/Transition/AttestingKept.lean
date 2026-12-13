@@ -209,7 +209,9 @@ theorem processEpoch_getAttestingSet_exact (pq : .pq ≤ fork)
 
 From PQ, the epoch transition keeps who attests at that epoch.
 
-With `MIN_SEED_LOOKAHEAD = 1` and three slots, the epochs outside that slot are `c` and `c + 1`. -/
+With `MIN_SEED_LOOKAHEAD = 1` and three slots, the update epoch is `c + 2`.
+
+In the window `c - 1 .. c + 1`, the epochs outside its slot are `c` and `c + 1`. -/
 theorem processEpoch_attesting (pq : .pq ≤ fork)
     (computed : processEpoch config checks state = .ok after) {read : Epoch}
     (other : read.toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
