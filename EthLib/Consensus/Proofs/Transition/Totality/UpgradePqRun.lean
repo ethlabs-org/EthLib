@@ -364,7 +364,7 @@ theorem mergedQuorum_exists {m : BeaconState preset .hegota}
     (sizeLe.trans conditions.load.1) (by omega)
   exact ⟨_, getBuilderPaymentQuorumThreshold_of_total totalOk conditions.slots⟩
 
-/-! ## The restart of the departure queues -/
+/-! ## The ring window after the upgrade -/
 
 /-- The upgrade of a merged state up to the proposer lookahead fills the window of its epoch.
 
