@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverWindowsRead
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
@@ -385,8 +386,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         omega) genesis)
       (pinExitEnvelopeLaw_of_run genesis caps ringWindow.seedRoom exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long))
-      (pinBalanceDriftWithin_of_bridgeFits_run pq genesis anchored initial upgraded room bounded
-        long exitWindow band withdrawDelay caps activation ringWindow delays bridge)
+      (PinBranchDrift.pinBalanceDriftWithin_of_bridgeFits_run pq genesis anchored initial upgraded
+        room bounded long exitWindow band withdrawDelay caps activation ringWindow delays bridge)
       (pinRunLedgerLaw_of_genesis caps ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
