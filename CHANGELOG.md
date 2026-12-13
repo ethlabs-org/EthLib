@@ -13,6 +13,8 @@ Not yet released.
   `sstoreStep_eq_ok` (new, `Execution/Proofs/Evm/Instructions/Storage.lean`) states what follows from a successful SSTORE: both of its checks passed, and it popped the key and the new value.
   It then either paid and wrote the slot, or halted after it read the slot with an error that does not abort the run.
   The proofs in eleven files of `Execution/Proofs/Evm` and `Execution/Proofs/Rpc` read it in place of unfolding the instruction.
+  `keepReads_eq_ok_halt` moves from `Execution/Proofs/Evm/Call/Reads.lean` to `Execution/Evm/Step.lean`, so that the new lemma reads it.
+  No existing statement changes.
 
 - In Lean, when Capella starts after genesis, the execution root that a valid Gloas light client header rebuilds for a slot from Capella and before Gloas is the root of the payload header of its body, or a branch search names a SHA-256 collision ([#6243](https://github.com/ethereum/EthLib/pull/6243), part of [#3636](https://github.com/ethereum/EthLib/issues/3636)).
   `getLcExecutionRoot_payloadHeaderRoot_of_capella_ne_zero` (new, `Consensus/Proofs/LightClient/Execution.lean`) states it for a body from Capella to Fulu whose root is the body root of the header.
