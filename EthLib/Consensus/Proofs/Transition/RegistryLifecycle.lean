@@ -1444,7 +1444,9 @@ theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
 
 /-! ## Runs from PQ
 
-The upgrade to PQ lowers an unregistered validator's assigned exit after its epoch to that epoch.
+The upgrade to PQ caps every unregistered validator's exit at its epoch.
+
+That includes an exit of `FAR_FUTURE_EPOCH`.
 
 It keeps every activation.
 
@@ -1525,7 +1527,7 @@ theorem Run.registryLifecycle_of_pq {first last : ForkedBeaconState preset}
 
 /-! ## Runs across the upgrade to PQ
 
-The upgrade to PQ lowers an assigned exit after its epoch to that epoch.
+The upgrade to PQ lowers an unregistered validator's assigned exit after its epoch to that epoch.
 
 `upgradePqValidator_lowers_exit` shows this.
 
@@ -1644,9 +1646,9 @@ private theorem min_lowered (a bound : Epoch) :
   · rename_i high
     exact .inr ⟨UInt64.not_le.mp high, rfl⟩
 
-/-- Control: the upgrade to PQ lowers an assigned exit after its epoch to that epoch.
+/-- Control: the upgrade to PQ lowers an unregistered validator's assigned exit after its epoch.
 
-This holds for an unregistered validator. -/
+It lowers it to that epoch. -/
 theorem upgradePqValidator_lowers_exit {v w : Validator} {epoch delay : Epoch}
     (ok : upgradePqValidator epoch delay false v = .ok w)
     (late : epoch < v.exitEpoch) :

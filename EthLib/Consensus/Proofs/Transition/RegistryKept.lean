@@ -327,7 +327,7 @@ The state invariant holds at the start. The run ends before PQ or starts from PQ
 
 A run that crosses the upgrade to PQ can fail two fields.
 
-The upgrade lowers an assigned exit after the PQ fork epoch to that epoch.
+The upgrade lowers an unregistered key's assigned exit after the PQ fork epoch to that epoch.
 
 This is `upgradePqValidator_lowers_exit`, and it breaks `life`.
 

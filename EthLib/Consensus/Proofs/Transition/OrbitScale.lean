@@ -32,7 +32,8 @@ Ported from the ring model (accepted by a5f9 at aa6657bd7) at r648.
 - `fit_of_lt`: `C < 2^26` and `d < 2^38` give `d * C < 2^64`.
 - `length_le_of_nodup`: take distinct indices inside the registry.
   Then `C` is at most the registry size.
-- `penalty_lt_mainnet`: a flag penalty is below `2^33` on mainnet, with no hypothesis.
+- `penalty_lt_mainnet`: a flag penalty is below `2^33` on mainnet, with no stake-ratio hypothesis.
+  It still takes the cap, the floor and the weight.
 - `PrevSetStakeWithin` is the named scenario assumption of r574 gap B (ratio 5, r589).
   Under it the bridge `participating_le_of_within` and `increments_le` give `P ≤ 5 · N + 4`.
   Under it `reward_lt_mainnet` puts a flag reward below `2^36`.
@@ -120,9 +121,9 @@ private theorem foldlM_rewrite {ε : Type}
 
 The orbit has no duplicates (L8, M5).
 
-Each orbit index is inside both arrays (lane E's `orbit ⊆ registered`).
+Each orbit index is inside both arrays.
 
-The arrays have the size of the registry.
+Lane E's `orbit ⊆ registered` discharges that when the arrays have the size of the registry.
 
 Each orbit delta times `C` fits 64 bits.
 
@@ -608,7 +609,9 @@ theorem increments_le {participating total increment : Nat} (positive : 0 < incr
 
 Then on mainnet a flag reward is below `2^36`, within the `2^38` that `C < 2^26` leaves.
 
-A penalty is below `2^33` with no hypothesis. -/
+A penalty is below `2^33` with no stake-ratio hypothesis (`penalty_lt_mainnet`).
+
+That bound still takes the cap, the floor and the weight. -/
 theorem reward_lt_mainnet {eb total w p n : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
     (floor : 10 ^ 9 ≤ total) (weight : w ≤ 26) (positive : 0 < n) (ratio : p ≤ 5 * n + 4) :
     eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w * p / (n * 64) < 2 ^ 36 := by

@@ -378,9 +378,9 @@ theorem nearExitKept_processBlock {electra : .pectra ≤ fork}
     frame.registryGrows earliest (fun _ => eligibleKept_processBlock computed)
     (activeKept_processBlock computed)
 
-/-- Assume a PQ fork epoch and old checkpoints below FAR.
+/-- Assume that the live PQ fork epoch is not FAR, and that the old checkpoints are below FAR.
 
-Then from PQ, some count of slots is in the relation.
+Then from PQ, a successful run of slots is in the relation, for every count.
 
 Each slot keeps the old checkpoints below FAR. -/
 private theorem nearExitKept_advanceSlots (pq : .pq ≤ fork)
@@ -400,7 +400,7 @@ private theorem nearExitKept_advanceSlots (pq : .pq ≤ fork)
     exact (nearExitKept_advanceSlot pq live checkpoints nextOk).trans
       (nearExitKept_advanceSlots pq live (checkpoints_advanceSlot checkpoints nextOk) rest)
 
-/-- Assume a PQ fork epoch and old checkpoints below FAR.
+/-- Assume that the live PQ fork epoch is not FAR, and that the old checkpoints are below FAR.
 
 Then from PQ, advancing to a later slot is in the relation. -/
 theorem nearExitKept_processSlots (pq : .pq ≤ fork)
@@ -417,7 +417,7 @@ theorem nearExitKept_processSlots (pq : .pq ≤ fork)
 
 /-- From PQ, the state transition of a block is in the relation.
 
-It needs a PQ fork epoch and old checkpoints below FAR.
+It needs the live PQ fork epoch not to be FAR, and the old checkpoints to be below FAR.
 
 It also needs blocks that never move the queue end back. -/
 theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
@@ -443,7 +443,7 @@ theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork) {engine : ExecutionEngi
     NearExitKept (Nat.le_trans (by decide) pq) s t :=
   nearExitKept_processBlock (earliestLe_processBlock pq computed) computed
 
-/-- Assume a PQ fork epoch and old checkpoints below FAR.
+/-- Assume that the live PQ fork epoch is not FAR, and that the old checkpoints are below FAR.
 
 Then from PQ, the state transition of a block is in the relation. -/
 theorem nearExitKept_stateTransition_pq (pq : .pq ≤ fork)
