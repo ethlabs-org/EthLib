@@ -61,8 +61,11 @@ private theorem fallGap_anti (inc down effective : ℕ) {low high : ℕ} (le : l
   unfold fallGap
   split <;> split <;> omega
 
-/-- A rise of the effective balance funded by the balance keeps the fall from the old value within
-the fall allowed below the balance read before the rise. -/
+/-- Take a rise of the effective balance funded by the balance.
+
+It keeps the fall from the old value within an allowed fall.
+
+That is the fall allowed below the balance read before the rise. -/
 private theorem fallGap_raise {inc down e1 e2 r bd b2 res : ℕ}
     (up : e1 ≤ e2) (fund : e2 + bd ≤ e1 + b2) (low : r ≤ bd)
     (fall : e2 ≤ res + fallGap inc down e2 b2) : e1 ≤ res + fallGap inc down e1 r := by
@@ -117,8 +120,11 @@ private theorem updatedEffectiveBalance_fall {largest balance effective result :
 
 /-! ## The epoch transition of a voter -/
 
-/-- What a validator keeps when its effective balance may rise with its balance: every other
-field, a rise bounded by its gain in balance, and a value within its largest effective balance. -/
+/-- What a validator keeps when its effective balance may rise with its balance.
+
+It keeps every other field and a rise bounded by its gain in balance.
+
+It also keeps a value within its largest effective balance. -/
 private def RaiseFunded {f : Fork} (j : ℕ) (s t : BeaconState preset f) : Prop :=
   ∀ v, s.validators.data[j]? = some v → ∃ w, t.validators.data[j]? = some w ∧
     w = { v with effectiveBalance := w.effectiveBalance } ∧
@@ -160,8 +166,9 @@ private theorem raiseFunded_credit {f : Fork} {j : ℕ} {s u : BeaconState prese
   have balance := actualBalanceAt_increaseBalance credit j
   exact raiseFunded_of_view (by rw [validators]) (by rw [balance]; omega)
 
-/-- From Electra the pending consolidations are one pass over the queue, then a write of the queue
-only. -/
+/-- From Electra the pending consolidations are one pass over the queue.
+
+From Electra that pass is followed by a write of the queue only. -/
 private theorem pendingConsolidations_result {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingConsolidations s electra = .ok t) :
     ∃ result, passPendingConsolidations (getCurrentEpoch s + 1) s
@@ -586,11 +593,13 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
   rw [effectiveT]
   exact fallGap_raise rise fundRaised lowDeposited fall
 
-/-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ: the
-read after the slot's own transition, less the read after the upgrades (r829 (iii)).
+/-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ.
 
-The PQ upgrade merges consolidation registrations, so an active source can end at 0. It reads
-the slot's actual `advanceSlot` output, and is 0 at every other step. -/
+It is the read after the slot's own transition, less the read after the upgrades (r829 (iii)).
+
+The PQ upgrade merges consolidation registrations, so an active source can end at 0.
+
+It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
 noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
@@ -713,8 +722,13 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
       cachedExits unslashed capped
   refine ⟨run.cached, justified, scored, rewarded, run.cachedOk, justifiedOk, scoredOk,
     rewardedOk, ?_⟩
-  -- Before PQ the slot keeps the activation, and the upgrades keep the effective balance unless
-  -- they cross into PQ, where the merge's loss is charged; from PQ no upgrade follows.
+  -- Before PQ the slot keeps the activation.
+  --
+  -- Before PQ the upgrades keep the effective balance unless they cross into PQ.
+  --
+  -- When they cross into PQ, the merge's loss is charged.
+  --
+  -- From PQ no upgrade follows.
   have upgradedLe : effectiveAt ⟨z.fork, advanced⟩ i ≤
       effectiveAt z' i + (Step.slot ok : Step config checks z z').mergeLoss i := by
     by_cases early : z.fork < .pq
@@ -1909,8 +1923,9 @@ private theorem partialsSame_parentPq {fork : Fork}
   · exact PartialsSame.refl _
   · exact partialsSame_initiateValidatorExit exit
 
-/-- The requests of a full parent through its builder exits append only entries not yet
-withdrawable, and keep the slot. -/
+/-- The requests of a full parent through its builder exits keep the slot.
+
+They append only entries not yet withdrawable. -/
 private theorem parent_queueAppend_requests {fork : Fork}
     {s settled deposited withdrawn consolidated builderDeposited exited :
       BeaconState preset fork}
@@ -1959,8 +1974,11 @@ private theorem parent_queueAppend_requests {fork : Fork}
 
 /-- From Gloas, the payload of the parent appends to the queue only entries not yet withdrawable.
 
-Its withdrawal requests append them, and its other steps keep the queue. From PQ these include
-the preregistrations and the exit requests, which exit a validator or keep the state. -/
+Its withdrawal requests append them, and its other steps keep the queue.
+
+From PQ these include the preregistrations and the exit requests.
+
+Those exit a validator or keep the state. -/
 private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :

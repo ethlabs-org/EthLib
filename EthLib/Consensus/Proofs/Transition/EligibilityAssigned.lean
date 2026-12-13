@@ -21,8 +21,9 @@ import Batteries.Data.UInt
 
 From PQ the registry stage queues every funded validator with no eligibility epoch.
 
-Q excludes an activated validator with no eligibility epoch; this module shows which steps keep
-Q, under which premises.
+Q excludes an activated validator with no eligibility epoch.
+
+This module shows which steps keep Q, under which premises.
 -/
 
 @[expose] public section
@@ -284,8 +285,9 @@ private theorem updateRegistryEntryElectra_other (_pq : .pq ≤ fork) {activatio
   · cases step
     exact ⟨rfl, rfl⟩
 
-/-- From PQ, a visit of the registry pass leaves its position funded and unqueued only when the
-validator there was not eligible for the queue, or when the next epoch is `FAR_FUTURE_EPOCH`. -/
+/-- From PQ, a visit of the registry pass leaves its position funded and unqueued only in two cases.
+
+The validator there was not eligible for the queue, or the next epoch is `FAR_FUTURE_EPOCH`. -/
 private theorem updateRegistryEntryElectra_at (_pq : .pq ≤ fork) {activation : Epoch}
     {state after : BeaconState preset fork} {visited : Nat} {v : Validator}
     (step : updateRegistryEntryElectra config activation state visited = .ok after)
@@ -582,11 +584,15 @@ private theorem finalized_stage {k : EpochStage} (other : k ≠ .justification)
     · rw [edge]
   all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
 
-/-- A relation holds across an epoch when it holds across each stage, given old checkpoints below
-`FAR_FUTURE_EPOCH`.
+/-- A relation holds across an epoch when it holds across each stage.
 
-Each stage may assume, for the registry stage, a finalized epoch below FAR: justification
-finalizes only an old checkpoint, and no later stage writes the finalized checkpoint. -/
+That needs old checkpoints below `FAR_FUTURE_EPOCH`.
+
+Each stage may assume, for the registry stage, a finalized epoch below FAR.
+
+Justification finalizes only an old checkpoint.
+
+No later stage writes the finalized checkpoint. -/
 theorem processEpoch_of_stages_finalized
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
@@ -657,8 +663,9 @@ theorem bookedKept_processEpoch (pq : .pq ≤ fork)
 
 /-- A slot keeps the old checkpoints below `FAR_FUTURE_EPOCH`.
 
-The slot has a successor, so its epoch and the one before are below FAR; justification moves the
-checkpoints only among the old ones and these two epochs. -/
+The slot has a successor, so its epoch and the one before are below FAR.
+
+Justification moves the checkpoints only among the old ones and these two epochs. -/
 theorem checkpoints_advanceSlot {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧

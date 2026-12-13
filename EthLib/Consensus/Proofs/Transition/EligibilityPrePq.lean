@@ -275,8 +275,11 @@ theorem activatedEligible_processRegistryUpdates_prePq (before : fork < .pq)
 
 /-! ## An epoch and a slot before PQ keep Q, given the state invariant
 
-The finalized epoch after justification is an old checkpoint, which the invariant bounds by
-the previous epoch, below FAR. The registry stage reads it. -/
+The finalized epoch after justification is an old checkpoint.
+
+The invariant bounds it by the previous epoch, below FAR.
+
+The registry stage reads it. -/
 
 /-- Before PQ, each stage other than the registry keeps Q, with no premise. -/
 private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochStage}
@@ -460,8 +463,11 @@ theorem activatedEligible_advanceSlot_prePq (before : fork < .pq)
 
 /-! ## Each upgrade keeps Q, with no premise
 
-The upgrade to Electra queues each validator with no activation epoch, and clears its
-eligibility epoch; that validator still has no activation epoch. -/
+The upgrade to Electra queues each validator with no activation epoch.
+
+It also clears that validator's eligibility epoch.
+
+That validator still has no activation epoch. -/
 
 /-- Before Gloas, queueing each validator with no activation epoch keeps Q.
 
@@ -472,8 +478,9 @@ private theorem activatedEligible_queuePreActivations (early : fork < .glamsterd
       (fun state index => queuePreActivation state electra index) start = .ok middle)
     (startQ : ActivatedEligible start) : ActivatedEligible middle := by
   have within : start.RegistryWithinLimit := start.validators.bound early
-  -- Each visited state keeps the size and activation epochs of the start, and the eligibility
-  -- epoch of each activated validator.
+  -- Each visited state keeps the size and activation epochs of the start.
+  --
+  -- Each visited state also keeps the eligibility epoch of each activated validator.
   let Same := fun u : BeaconState preset fork =>
     u.validators.data.size = start.validators.data.size ∧
       ∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
@@ -553,8 +560,7 @@ private theorem finalized_ne_far {state : BeaconState preset fork} (holds : Inva
   ne_far_of_le_previous
     (UInt64.le_trans (UInt64.le_trans holds.ordered.1 holds.ordered.2) holds.settled)
 
-/-- Under the invariant all three checkpoint epochs are at most the previous epoch, so below
-FAR. -/
+/-- Under the invariant all three checkpoint epochs are at most the previous epoch, so below FAR. -/
 private theorem checkpoints_ne_far {state : BeaconState preset fork} (holds : Invariant state) :
     state.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       state.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -564,8 +570,9 @@ private theorem checkpoints_ne_far {state : BeaconState preset fork} (holds : In
 
 /-- Under the invariant, every upgrade keeps Q, including the upgrade to PQ.
 
-The upgrade to PQ activates registered validators whose eligibility epoch is at most the
-finalized epoch, which the invariant keeps below `FAR_FUTURE_EPOCH`. -/
+The upgrade to PQ keeps the activation epochs of registered validators.
+
+Its lemma takes a finalized epoch below `FAR_FUTURE_EPOCH`, which the invariant gives. -/
 theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : Invariant pre.state)
@@ -677,8 +684,11 @@ theorem Run.activatedEligible_prePq {g x : ForkedBeaconState preset}
   · exact absurd before (Nat.not_lt_of_ge pq)
   · exact held
 
-/-- Q holds after the step from the last state before PQ, which is the first PQ state when
-the step crosses the fork. No premise on the run. -/
+/-- Q holds after the step from the last state before PQ.
+
+That is the first PQ state when the step crosses the fork.
+
+No premise on the run. -/
 theorem Run.activatedEligible_firstPq {g x y : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis config checks g)
     (before : x.fork < .pq) (step : Step config checks x y) : ActivatedEligible y.state :=
@@ -687,8 +697,11 @@ theorem Run.activatedEligible_firstPq {g x y : ForkedBeaconState preset}
 
 /-- From PQ, a step from a state with the invariant keeps Q.
 
-No upgrade is due from PQ, so a slot step is one slot. The invariant keeps the three checkpoint
-epochs below FAR, which the seat pass of an epoch needs. -/
+No upgrade is due from PQ, so a slot step is one slot.
+
+The invariant keeps the three checkpoint epochs below FAR.
+
+The PQ slot lemma uses those bounds to keep the finalized epoch below FAR at the registry pass. -/
 theorem Step.activatedEligible_of_pq {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (holds : Invariant x.state)
     (held : ActivatedEligible x.state) : ActivatedEligible y.state := by
@@ -725,14 +738,21 @@ theorem Run.activatedEligible {g x : ForkedBeaconState preset}
 
 -- `before` keeps its name so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
-/-- Control, on an arbitrary state from Electra to Heze: a finalized epoch of FAR lets the
-registry activate a validator with no eligibility epoch, which breaks Q.
+/-- Control, on an arbitrary state from Electra to Heze.
+
+A finalized epoch of FAR lets the registry activate a validator with no eligibility epoch.
+
+That breaks Q.
 
 From spec 0272625d3 the same holds at PQ, so `before` is unused.
 
-The validator has no activation and no eligibility epoch, and too little effective balance to
-join the queue. With the finalized epoch at FAR it is eligible for activation, and the write
-gives it an activation epoch below FAR. -/
+The validator has no activation and no eligibility epoch.
+
+It has too little effective balance to join the queue.
+
+With the finalized epoch at FAR it is eligible for activation.
+
+The write gives it an activation epoch below FAR. -/
 theorem updateRegistryEntryElectra_breaks_of_finalized_far (electra : .pectra ≤ fork)
     (before : fork < .pq) {s t : BeaconState preset fork} {position : Nat} {activation : Epoch}
     {v : Validator} (found : s.validators.data[position]? = some v)
