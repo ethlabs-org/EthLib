@@ -1648,7 +1648,21 @@ old: pinDeepGuard := 5;  pinDeepLimit preset := min pinDeepGuard (MAX_SEED_LOOKA
 new: pinDeepGuard := 40; pinDeepLimit _ := pinDeepGuard
 ```
 
-40 is the last depth at which the Threshold row confirms at 80% with every proved charge (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.56% of the margin on the interim allowance, and 98.01% with task 324's parts; depth 41 uses 100.86% and 100.54%.
+40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.56% of the margin on the interim allowance, and 98.01% with task 324's parts; depth 41 uses 100.86% and 100.54%.
+It is not derived from a uniform bound on the split's deposit carry, which no lemma caps (see the obligations above). Charged once per branch at the rise weights, a carry `C` at the split costs `9 · C` once, not per end:
+
+| Carry `C` at the split | `9 · C` | d40 interim | d40 parts |
+|---:|---:|---:|---:|
+| 0 (the priced row) | 0 | 98.56% | 98.01% |
+| 256 ETH (one mainnet churn) | 2,304 ETH | 98.60% | 98.06% |
+| about 8,067 ETH (interim break-even) | 72,603.412 ETH | 100.00% | 99.45% |
+| 8,192 ETH | 73,728 ETH | 100.02% | 99.47% |
+| about 11,132 ETH (parts break-even) | 100,184.715 ETH | 100.55% | 100.00% |
+
+Each break-even carry uses up that form's zero-carry headroom: 72,603.412 ETH interim, a carry of 8,067.046 ETH; 100,184.715 ETH on parts, a carry of 11,131.635 ETH.
+**d40 is not shown to confirm for a carry above break-even.**
+These are sensitivities, not a reached-state witness.
+Mainnet's `deposit_balance_to_consume` at slot 15,856,211 is not measured. The provenance of [that measurement](review/pq-ring-fcr-pin-allowance-tighten/mainnet-15856211/README.md) does not record it. The providers it used no longer serve that state on the debug endpoint: on 2026-12-13 publicnode answered 501 (method restricted), and chainsafe answered 403 on the debug state and 500 on `pending_deposits`. `funding_deposit_run_rate` (`IntervalFunding.lean`) bounds a branch's ending carry and charged deposit credits by its opening carry and the sum of its epoch rates, under its own replay and rate hypotheses; it does not cap the opening carry.
 The other rows stop earlier on both forms: the quiet, 512-compounding and 8,192 ETH-orbit rows at 4, and the free seat at 5.
 
 **`pinPostEnvelope`** reads the preset's lookahead, so a preset with a shorter lookahead pays its earlier landings.
@@ -1672,6 +1686,9 @@ new: ∃ post ⊆ departed, ∃ booked,
 
 `PinPostBooked` (new) says that each key of `post` has a departure charge on a run from the split to `last`, with amount `booked v`: its effective balance before the booking step.
 `pinRunExitLaw_of_run` (`CoreExitEnvelope.lean`) proves it at every depth.
+The bookings' bound, `Run.pinPostBookings_le`, has no depth cap, but it is independent of depth only under `PinInheritedCarries`, the departure carries that the split inherits (task 339 owes them).
+The exported `PinRunExitLaw` keeps its guard antecedent `pinDepth pulled fin ≤ pinDeepLimit preset`, which its proof does not use.
+Task 324's family owes the rest of the deep balance side: the booking repricing, the deposit carry at the split and the price-path composition.
 - A key with an exit at the split keeps it on both branches, so the pulled cohort holds it, at a price at most its pulled cap.
 - A key absent at the split is priced at 0.
 - A key with no exit at the split whose exit lands by `last` gets it on the run. The split fixes activity only through `epoch(S) + MAX_SEED_LOOKAHEAD`, so the exit lands after that: a booking after the split.
@@ -1749,7 +1766,7 @@ pinSlashWindow preset d := max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d   -- new
   `pinSlashWindow_values` (`decide`) pins `pinSlashWindow preset 4 = 5`, rejects `pinDeepLimit preset` (40) there, and gives 40 at depth 40, on mainnet and on minimal.
 - **Only a deep call produces it.** The deep path bounds the pulled and counted states by `epoch(split) + pinDepth pulled fin` (`recentP`, `recentC`), since `fin` is at or before the split and the counted state is at most one epoch after the pulled one.
 - **Property change: a shallow headline's slashing alternative can now reach 39 epochs, through a deeper honest call at the same split.** The integrator accepted this exception for all six headlines (`confirmedWalk_end_on_honest_heads_pq`, `…_pq_of_windowsRead`, `…_pq_mainnet`, `…_pq_mainnet_of_windowsRead`, `…_pq_minimal` and `…_pq_minimal_of_windowsRead`, in `FastConfirmationSafety.lean`).
-  - *Why:* `JustifiedPinned` (`CheckpointConsistency.lean`) quantifies over every honest caller `u ∈ J` and every call `n` with `time ≤ last`. `justifiedPinned_of_pq_setting` derives it by a split on whether any such call's deep pin fails. A deeper earlier call can supply the only failing pin while the headline's call is shallow, so taking the window from the headline's own depth would be false.
+  - *Why:* `JustifiedPinned` (`CheckpointConsistency.lean`) quantifies over every honest caller `u ∈ J` and every call `n` with `time ≤ last`. `justifiedPinned_of_pq_setting` derives it by a split on whether any such call's deep pin fails. A deeper earlier call can supply the only failing pin while the headline's call is shallow, so a window from the headline's own depth does not follow from the current `JustifiedPinned` argument; whether a narrower theorem holds is pq-orbit-swarm task 340.
   - *The form kept:* an existential witness, an honest call at the same split within the guard (runs `fin → split → pulled`, `4 < pinDepth pulled fin ≤ pinDeepLimit preset`), with window `pinSlashWindow preset d`, at most 39 epochs at depth 40. A call at depth 4 or less never witnesses it, so it keeps its pre-PR window on every preset.
   - A narrower form, restricting the witness to the calls that `u`'s walk reads, is pq-orbit-swarm task 340.
 - No headline reads `pinDeepLimit` for this window; the six headlines pass the disjunct through unchanged.
