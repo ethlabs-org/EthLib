@@ -1349,7 +1349,7 @@ private theorem rewards_le_of_pq {f : Fork} {state scored after : BeaconState pr
 
 It is `effectiveRise_le_pq`'s bound over risers that need not be active in the next epoch.
 
-A riser is active at some epoch after `P`'s that `R` already fixes. -/
+A riser is active at some epoch from `P`'s on that `R` already fixes. -/
 theorem effectiveRise_le_pq_risers
   -- The epoch starts at `R`, right after its epoch transition.
   --
@@ -1391,11 +1391,11 @@ theorem effectiveRise_le_pq_risers
       (e = getPreviousEpoch P.state ∨ e = getCurrentEpoch P.state) →
       getAttestingSet P.state pq e = .ok set → ∀ i, UInt64.ofNat i ∈ set.orbit.data →
         set.orbitCandidateCount.toNat ≤ attesterScale i * set.orbit.data.size)
-    -- The risers: each is active at `P` at some epoch after `P`'s, up to the fixed epoch.
+    -- The risers: each is active at `P` at some epoch from `P`'s on, up to the fixed epoch.
     --
     -- The validators active in the next epoch are risers, and so are pending ones.
     (riser : ℕ → Bool)
-    (risers : ∀ i, riser i = true → ∃ ep, getCurrentEpoch P.state + 1 ≤ ep ∧
+    (risers : ∀ i, riser i = true → ∃ ep, getCurrentEpoch P.state ≤ ep ∧
       ep ≤ activityFixedEpoch R.state ∧ isActiveAt P.state ep i = true) :
     -- Every read is at `P`.
     let state := P.state
@@ -1996,7 +1996,7 @@ theorem effectiveRise_le_pq_risers
       · rfl
     · have bound := pdSumFn (positions.filter fun i => upcoming i = true) churn churned
         (fun i member => by
-          -- A riser is active at the reset at its epoch, after the current one.
+          -- A riser is active at the reset at its epoch, so it exits after the current one.
           obtain ⟨ep, low, high, up⟩ := risers i (Finset.mem_filter.mp member).2
           rw [activeP ep high i, ← activeZ ep high i, ← resetActive ep (fixedZ ▸ high) i] at up
           obtain ⟨v, found, active⟩ := isActiveAt_eq_true_iff.mp up
@@ -2005,8 +2005,10 @@ theorem effectiveRise_le_pq_risers
           simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
           rw [resetEpoch]
           rw [epochP] at low
-          exact UInt64.not_lt.mpr (UInt64.le_of_lt (UInt64.lt_of_lt_of_le
-            (UInt64.lt_of_le_of_lt low active.2) ordered)))
+          have after := UInt64.lt_iff_toNat_lt.mp
+            (UInt64.lt_of_lt_of_le (UInt64.lt_of_le_of_lt low active.2) ordered)
+          rw [UInt64.not_lt, UInt64.le_iff_toNat_le, nextNat]
+          omega)
       simp only [depositCredit, electra, dite_true]
       rw [← carry, ← churnValue]
       exact bound
@@ -2691,18 +2693,21 @@ theorem effectiveRise_le_pq
       ∑ i ∈ positions with upcoming i, tailS.mergeGain i
   := by
   -- Every validator active in the next epoch is a riser, at that epoch.
+  have small := (getCurrentEpoch y.state).toNat_lt
+  have nextNat : (getCurrentEpoch R.state + 1).toNat = (getCurrentEpoch R.state).toNat + 1 := by
+    rw [UInt64.toNat_add]
+    simp only [UInt64.toNat_one]
+    omega
   have fixed : getCurrentEpoch P.state + 1 ≤ activityFixedEpoch R.state := by
-    have small := (getCurrentEpoch y.state).toNat_lt
-    have nextNat : (getCurrentEpoch R.state + 1).toNat = (getCurrentEpoch R.state).toNat + 1 := by
-      rw [UInt64.toNat_add]
-      simp only [UInt64.toNat_one]
-      omega
     rw [callEpoch, UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, nextNat]
     exact Nat.le_min.mpr ⟨by omega, by omega⟩
+  have low : getCurrentEpoch P.state ≤ getCurrentEpoch P.state + 1 := by
+    rw [callEpoch, UInt64.le_iff_toNat_le, nextNat]
+    omega
   exact effectiveRise_le_pq_risers genesis history tailP tailS caps withdrawDelay bands
     hysteresis within altair lookahead delays callEpoch next debitedKeys keys orbit
     attesters (fun i => isActiveAt P.state (getCurrentEpoch P.state + 1) i)
-    fun i up => ⟨_, UInt64.le_refl _, fixed, up⟩
+    fun i up => ⟨_, low, fixed, up⟩
 
 /-- Before PQ, the effective balances active in the next epoch rise by at most the gain.
 

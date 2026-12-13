@@ -1172,12 +1172,16 @@ def pinOrbitScaleAt (state : BeaconState preset fork) (i : ℕ) : ℕ :=
     | .error _ => 1
   else 1
 
-/-- Whether a validator of a state is active at some epoch after the state's, up to `windowEnd`.
+/-- Whether a validator of a state is active at some epoch from the state's on, up to `windowEnd`.
 
 An activation in the pin's window is assigned `1 + MAX_SEED_LOOKAHEAD` epochs ahead.
 
-So the state already holds the activation epoch (`computeActivationExitEpoch`). -/
+So the state already holds the activation epoch (`computeActivationExitEpoch`).
+
+A key active now that exits at the next epoch still rises at this end, from deposits. -/
 def pinUpcomingAt (state : BeaconState preset fork) (windowEnd : Epoch) (i : ℕ) : Bool :=
+  -- Active in the state's own epoch, within the window.
+  (decide (getCurrentEpoch state ≤ windowEnd) && isActiveAt state (getCurrentEpoch state) i) ||
   -- Its active epochs `[activation, exit)` meet `[current + 1, windowEnd]`.
   (state.validators.data[i]?).any fun v =>
     decide (getCurrentEpoch state + 1 ≤ windowEnd) && decide (v.activationEpoch ≤ windowEnd) &&
@@ -1485,7 +1489,9 @@ theorem pinUpcomingAt_of_isActiveAt {state : BeaconState preset fork} {windowEnd
     (reach : getCurrentEpoch state + 1 ≤ windowEnd) : pinUpcomingAt state windowEnd i = true := by
   obtain ⟨v, found, live⟩ := isActiveAt_eq_true_iff.mp active
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
-  simp only [pinUpcomingAt, found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq]
+  unfold pinUpcomingAt
+  refine Bool.or_eq_true_iff.mpr (.inr ?_)
+  simp only [found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq]
   rw [UInt64.le_iff_toNat_le] at reach live ⊢
   rw [UInt64.lt_iff_toNat_lt] at live ⊢
   rw [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
