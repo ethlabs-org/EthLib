@@ -26,6 +26,18 @@ These review controls change statements:
        registered_merged : merge = .ok m → validators kept → ∀ i < 8, (pqRegisteredIndices m).contains i
   ```
 
+### From PQ, a request that resolves to an exiting validator changes nothing (pq-orbit-swarm task 385, generic part)
+
+- **New:** `Proofs/Transition/ExitedRequests.lean`.
+  `ExitingAt state index` says that the validator at `index` has an exit epoch other than `FAR_FUTURE_EPOCH`.
+  `processWithdrawalRequest_unchanged_of_exiting`, `processConsolidationRequest_unchanged_of_source_exiting`, `processConsolidationRequest_unchanged_of_target_exiting` and `processVoluntaryExitRequest_unchanged_of_exiting`: when EthLib's lookup resolves the request's key to such a validator, a call that succeeds returns the state unchanged.
+  The consolidation forms include a request with one key for both, which may only switch that validator to compounding.
+- **New:** `findValidatorByXmssPubkey` is the pin's `validator_pubkeys.index` over the XMSS keys.
+  `findValidatorByPubkey_requestPubkey` and `findValidatorByPubkey_eq_xmss` show that on a registry in request form it agrees with EthLib's lookup, for a key that is not legacy.
+  The `_xmss_` forms of the four theorems take the pin's lookup; a legacy key there changes nothing by the guard.
+- **New:** `findValidatorByPubkey_of_pubkeysDistinct`: with distinct keys, a key resolves to the validator that holds it.
+- **New:** `Run.exitingAt_of_pq` keeps `ExitingAt` along a run from PQ, and `Run.processWithdrawalRequest_unchanged_of_exited`, `Run.processConsolidationRequest_unchanged_of_source_exited`, `Run.processConsolidationRequest_unchanged_of_target_exited` and `Run.processVoluntaryExitRequest_unchanged_of_exited` apply the four theorems at a later state of the run.
+
 ### Validators that have not exited stay within their own cap from PQ (pq-orbit-swarm task 370 part 2)
 
 - **New:** `effectiveWithinOwnCap (aligned : MaxEffectiveBalancesAligned preset) : EffectiveWithinOwnCap preset config checks` (`Proofs/Transition/ValidatorCaps.lean`) proves the premise that EthLib PR 162 left open.
@@ -228,6 +240,11 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - In Lean, `MassConsolidation.Ranked.Run.withdrawalIndices` proves that newly applied withdrawals have consecutive indices throughout a run from Gloas, including across Heze and PQ.
   An empty parent contributes no withdrawals even if the state still records an earlier batch.
   `Run.withdrawalIndices_nodup` rules out repeated indices. `PQ-FORK.md` "Withdrawal indices never repeat along a run from Gloas" lists all the new statements.
+- In Lean, `MassConsolidation.Ranked` gains the RegistrationOrder leaf (pq-orbit-swarm task 383): positions in the validator PQ registration list at consensus-specs `draft/pq-orbit-consolidations-5996` ad64fb622, where heze/beacon-chain.md is the same as at d6491af02.
+  An accepted request of a source with no entry appends its entry at the end; one of a source with an entry overwrites it in place with the current slot; a request that a guard rejects returns the state itself.
+  Removing a validator's entry copies the last entry into its position and drops the last position, and keeps the list when the validator has none.
+  So removing the entry of a third party can swap two sources of one target (`cancel_reorders`, a witness from empty registrations).
+  All its statements are new; `PQ-FORK.md` "Positions in the registration list (mass consolidation: RegistrationOrder)" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
