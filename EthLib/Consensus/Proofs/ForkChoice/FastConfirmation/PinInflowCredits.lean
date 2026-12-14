@@ -6,6 +6,9 @@ public import EthLib.Consensus.Proofs.Transition.RegistryKept
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound.Band
 public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
+public import EthLib.Consensus.Proofs.Transition.BlockCreditBound
+public import EthLib.Consensus.Proofs.Transition.LookaheadActive
+public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 
 /-!
@@ -14,6 +17,8 @@ import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 From PQ a validator that has exited, is not eligible and is not yet withdrawable earns nothing.
 
 Its deposits wait, and its rewards are zero, so an epoch credits it only consolidation transfers.
+
+It does not propose, so a block credits it nothing.
 
 `pinConsolidationInflow` (pq-orbit-swarm task 349) charges what such sources can move.
 
@@ -210,5 +215,47 @@ theorem processEpoch_exitedBalance_le (pq : .pq ≤ fork) {c t : BeaconState pre
   refine gain.trans ?_
   rw [dr, dEpoch, dQueue]
   omega
+
+/-! ## Blocks -/
+
+/-- A block's header names the proposer that its input state reads, from Gloas on. -/
+private theorem processBlock_proposer (gloas : .glamsterdam ≤ fork)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} (ok : processBlock config checks engine s block = .ok t) :
+    getBeaconProposerIndex s = .ok block.proposerIndex := by
+  obtain ⟨parented, headed, -, -, -, parentOk, headedOk, -⟩ := processBlock_steps gloas ok
+  have kept := payloadInputs_processParentExecutionPayload parentOk
+  have read : getBeaconProposerIndex parented = .ok block.proposerIndex := by
+    simp only [processBlockHeader, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at headedOk
+    obtain ⟨_, _, _, _, proposer, proposerOk, _, same, -⟩ := headedOk
+    rw [proposerOk, same]
+  have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) gloas
+  have slotEq : parented.slot = s.slot := kept.slot
+  have lookEq : parented.proposerLookahead = s.proposerLookahead := kept.proposerLookahead
+  rw [← read]
+  unfold getBeaconProposerIndex
+  simp only [fulu, ↓reduceDIte, slotEq, lookEq]
+
+/-- From PQ, a block raises no balance of a validator that is not active in the block's epoch.
+
+A block raises a balance only at its proposer (`processBlock_balance_rise_le`).
+
+Its proposer is the one the input state reads, and that one is active (`proposer_active`). -/
+theorem processBlock_inactive_balance (pq : .pq ≤ fork)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
+    (active : LookaheadActive s) (ok : processBlock config checks engine s block = .ok t)
+    {i : ℕ} (inactive : isActiveAt s (getCurrentEpoch s) i = false) :
+    actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i := by
+  obtain ⟨credit, -, rise⟩ := processBlock_balance_rise_le pq apart sets matched ok
+  have bound := rise i
+  have proposerActive := active.proposer_active
+    (processBlock_proposer (Nat.le_trans (by decide) pq) ok)
+  have other : i ≠ block.proposerIndex.toNat := by
+    intro same
+    rw [← same, inactive] at proposerActive
+    exact Bool.false_ne_true proposerActive
+  simpa [other] using bound
 
 end EthLib.Consensus.Models.Network
