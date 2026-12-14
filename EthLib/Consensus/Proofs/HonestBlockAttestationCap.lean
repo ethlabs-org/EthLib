@@ -124,8 +124,74 @@ theorem computeBlockAttestations_caps {config : Config} {checks : SignatureCheck
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
   obtain ⟨groups, collected⟩ :=
     computeBlockAttestations_groups computed within nodup inRange room sameData
-  have lengths := collected.2.2.length_eq
+  have lengths := collected.2.2.1.length_eq
   exact ⟨by rw [← Array.length_toList, ← lengths]; exact collected.1, collected.signers_le⟩
+
+/-! ## The orbit signatures of the emitted groups -/
+
+/-- The orbit count of a block reads, for each emitted group, its orbit members.
+
+The groups must have recent targets whose attesting sets are held, at the epochs of their slots.
+
+So the count is the orbit singles among the members, within the orbit cap of the collector. -/
+theorem CollectedGroups.orbitSignatureCount_le {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
+    {groups : List (AttestationData × List SingleAttestationPq)}
+    {body : BeaconBlockBody preset .pq}
+    (collected : CollectedGroups config checks state singles attesterSlashings groups
+      body.attestations.data)
+    (within : state.RegistryWithinLimit)
+    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
+      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    (held : ∀ g ∈ groups, ∃ set, getAttestingSet state (by decide) g.1.target.epoch = .ok set)
+    (slotEpoch : ∀ g ∈ groups, g.1.target.epoch = computeEpochAtSlot preset g.1.slot)
+    (payload : ∀ g ∈ groups, g.1.index < 2) :
+    ∃ count, getOrbitAttestationSignatureCount state (by decide) body = .ok count ∧
+      count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+  refine ⟨_, ?_, collected.2.2.2⟩
+  unfold getOrbitAttestationSignatureCount
+  rw [← Array.foldlM_toList]
+  -- Each attestation adds the orbit singles among the members of its group.
+  suffices step : ∀ (gs : List (AttestationData × List SingleAttestationPq))
+      (as : List (Attestation preset .pq)) (start : Nat),
+      List.Forall₂ (fun g a => CollectedGroup config checks state singles g.1 g.2 a) gs as →
+      (∀ g ∈ gs, g ∈ groups) →
+      as.foldlM (fun count attestation => do
+          let set ← getAttestingSet state (by decide) attestation.data.target.epoch
+          let orbit := set.orbit.data
+          let attesters ← getAttestingIndices state attestation
+          return count + (attesters.filter (orbit.contains ·)).length) start =
+        .ok (start + (gs.map fun g => (g.2.filter (isOrbitSingle state)).length).sum) by
+    simpa using step groups _ 0 collected.2.2.1 fun g gIn => gIn
+  intro gs as start related sub
+  induction related generalizing start with
+  | nil => simp [pure, Except.pure]
+  | @cons g a gs as group _ ih =>
+    have gIn := sub g (List.mem_cons_self ..)
+    obtain ⟨set, setOk⟩ := held g gIn
+    obtain ⟨-, indicesOk, -⟩ := group.reads within positions budget
+      (collected.length_le g gIn) (slotEpoch g gIn) (payload g gIn)
+    have dataEq : a.data = g.1 := group.1
+    -- A member's orbit read is that of the set of the group's target epoch.
+    have orbitEq : ∀ m ∈ g.2, isOrbitSingle state m = set.orbit.data.contains m.attesterIndex := by
+      intro m mIn
+      have same : m.data = g.1 := (group.2.2.2.1 m mIn).2.1
+      simp only [isOrbitSingle, collectOrbit, same, ← slotEpoch g gIn, setOk, Except.mapError,
+        bind, Except.bind, pure, Except.pure]
+    have filtered : ((((g.2.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
+        (·.attesterIndex)).filter (set.orbit.data.contains ·)).length) =
+        (g.2.filter (isOrbitSingle state)).length := by
+      rw [List.filter_map, List.length_map,
+        ((List.mergeSort_perm _ _).filter _).length_eq]
+      congr 1
+      exact List.filter_congr fun m mIn => by simp [orbitEq m mIn]
+    rw [List.foldlM_cons]
+    simp only [dataEq, setOk, indicesOk, bind, Except.bind, pure, Except.pure]
+    rw [filtered]
+    refine (ih _ fun g' gIn' => sub g' (List.mem_cons_of_mem _ gIn')).trans ?_
+    simp only [List.map_cons, List.sum_cons, Nat.add_assoc]
 
 /-! ## The slashings of a block that a state accepts -/
 
@@ -184,10 +250,11 @@ theorem computeBlockAttestations_ok_of_processBlock {config config' : Config}
     {singles : List SingleAttestationPq}
     (accepted : processBlock config' checks' engine accepting block = .ok after)
     (reads : ∀ s ∈ singles, ∃ result, collectCheck config checks state s = .ok result)
+    (orbitReads : ∀ s ∈ singles, ∃ orbit, collectOrbit state s = .ok orbit)
     (sameData : SameDataAtRoot config checks state singles)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0)
+    (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0, 0)
         (collectBody config checks state (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
           slashingSignatureCount block.body.attesterSlashings.data.toList)) = .ok st →
       ∀ key data members, (key, data, members) ∈ st.1.toList →
@@ -196,7 +263,7 @@ theorem computeBlockAttestations_ok_of_processBlock {config config' : Config}
       (committees.map Array.size).sum ≤ maxAttesters preset .pq) :
     ∃ out, computeBlockAttestations config checks state singles
       block.body.attesterSlashings.data.toList = .ok out :=
-  computeBlockAttestations_ok reads sameData budget
+  computeBlockAttestations_ok reads orbitReads sameData budget
     ((slashingSignatureCount_le_min_of_processBlock (Nat.le_refl _) accepted).trans
       (Nat.min_le_right _ _)) committeesFit
 

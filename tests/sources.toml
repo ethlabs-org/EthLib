@@ -81,6 +81,11 @@ directories = ["tests/consensus/pq"]
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
 directories = ["tests/consensus/pq"]
 
+# The block attestation cases, regenerated when the collector skips orbit singles at a cap.
+[repositories."ethlabs-org/consensus-specs (PQ orbit signature cap)"]
+commit = "f48ccf95a960324edc3b5986b9bd690e4cebeca0"
+directories = ["tests/consensus/pq"]
+
 # The fork cases, regenerated when the upgrade draws the PTC of its epoch and the next again.
 [repositories."ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade)"]
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"

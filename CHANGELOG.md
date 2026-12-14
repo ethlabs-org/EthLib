@@ -7,6 +7,53 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A PQ block's attestations carry at most a cap of orbit signatures
+
+pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (upstream consensus-specs PR 5997).
+
+- New: the preset field `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` (256 on mainnet, 32 on minimal), with its Beacon API entry.
+  **BREAKING CHANGE:** code that builds a `Preset` with `where` or `⟨…⟩` must give the field.
+- New: `getOrbitAttestationSignatureCount` (`Transition/Operations.lean`).
+  From PQ, `processOperationsGloas` fails with `tooManyOperations count MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` when the count, read on the state after the attestations, exceeds the cap.
+- `computeBlockAttestations` skips an orbit single once it holds the orbit cap of them (`validator.md` at `f48ccf95a`).
+- **BREAKING CHANGE, definition change:** `OperationsGloasRun` gains the field `orbitSignaturesBounded`, the count on `attested` within the cap from PQ.
+  Code that builds a run must give it.
+  `processOperationsGloas_steps` and `processOperationsGloas_eq_result` keep their statements.
+- **BREAKING CHANGE, definition change:** `CollectedGroups` gains a last conjunct, the orbit singles among the members within the cap.
+  `collected.2.2` becomes `collected.2.2.1` for the groups.
+- **BREAKING CHANGE, definition change:** `collectBody` takes and returns the loop state `groups × count × orbitCount`.
+  New: `collectOrbit`, `isOrbitSingle`, `collectAdmitOrbit`, `groupMembers`, `OrbitInv`, `CollectInv.members_nodup`, `CollectedGroups.orbitSignatureCount_le`.
+- **Statement change:** `collectBody_ok` has a fourth case, the orbit skip, and its admission case reads the orbit.
+- **Statement change:** `collectBody_exists_ok`, `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` take `orbitReads`, the orbit read of each single succeeds.
+- **Statement change:** the coverage lemmas take a third limit, at most the orbit cap of the prefix's singles are orbit singles.
+
+  ```text
+  old: collect_loop (looped) (signatures) (groupLimit)
+       : (∃ read, … CollectInv … out.1 out.2) ∧ ∀ v ∈ pre, …
+  new: collect_loop (looped) (signatures) (groupLimit) (orbitLimit)
+       : (∃ read, … CollectInv … out.1 out.2.1) ∧ OrbitInv state out.1 out.2.2 ∧ ∀ v ∈ pre, …
+  old: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (sameData)
+  new: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (orbitLimit) (sameData)
+  old: computeBlockAttestations_covers_timely … (past) (oneData)
+  new: computeBlockAttestations_covers_timely … (past) (oneData) (orbitFit)
+  old: computeBlockAttestations_covers_timely_or_collision … (past) (oneData)
+  new: computeBlockAttestations_covers_timely_or_collision … (past) (oneData) (orbitFit)
+  old: processBlock_honestBlock_gathersTimely … (indexed)
+  new: processBlock_honestBlock_gathersTimely … (indexed) (orbitFit)
+  ```
+
+- **Statement change, definition change:** `GathersVotesPq` counts the core and orbit voters of the gap apart, with the new `InCurrentOrbit`.
+  `exists_honestBlock_gathersVotesPq` keeps its premises and proves the new bound.
+
+  ```text
+  old: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK |gap voters| ≤ |flagged gap voters|
+  new: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+         (|core gap voters| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbit gap voters|)
+         ≤ |flagged gap voters|
+  ```
+
+- The honest PQ block theorem (`processBlock_honestBlock_collected` and its callers) keeps its statement: the collector's orbit skip proves the cap.
+
 ### Three FirstDrop replay lemmas hold at every fork
 
 - **Private statement change, no caller outside `FirstDrop.lean`:** three private theorems of `Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean` no longer take `early : fork < .pq` (pq-orbit-swarm task 359).

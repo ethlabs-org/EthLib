@@ -1,7 +1,8 @@
 """Write the known answers of `compute_block_attestations`, the honest proposer's collector."""
 
 # The cases are calls to `compute_block_attestations` at 55b1cd6c3, unchanged since fcf6be687.
-# Seven are the calls of the specification's own unit tests, which run here unchanged.
+# At f48ccf95a the collector skips orbit singles at MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.
+# Nine are the calls of the specification's own unit tests, which run here unchanged.
 # They are `test/pq/unittests/test_block_attestations.py`, so each one asserts its own claims.
 # Four are calls of the scenarios below, which pin how the attester slashings are counted.
 # Each call is written with its inputs, the two limits in force, and its output or its failure.
@@ -47,6 +48,15 @@ except ImportError:
     # An earlier specification's collector takes no attester slashings, and has no test of them.
     pytest.skip("needs compute_block_attestations with attester slashings", allow_module_level=True)
 
+try:
+    from eth_consensus_specs.test.pq.unittests.test_block_attestations import (  # noqa: F401
+        test_block_attestations_stop_at_orbit_limit,
+        test_invalid_block_over_orbit_limit,
+    )
+except ImportError:
+    # Before f48ccf95a the specification has no orbit cap, and no test of it.
+    pass
+
 OUT = Path(os.environ["PQ_VECTORS_OUT"])
 
 
@@ -68,16 +78,19 @@ def record_calls(request, monkeypatch):
         module = copy_of_spec(spec)
         compute = module.compute_block_attestations
         # The limits of the preset, before a test lowers them on this copy.
-        preset_limits = (
-            int(module.MAX_ATTESTATION_SIGNATURES_PER_BLOCK),
-            int(module.MAX_ATTESTATIONS_PQ),
-        )
-
-        def recording(state, single_attestations, attester_slashings):
+        # Before f48ccf95a there is no orbit cap, and the limits have no third entry.
+        def current_limits():
             limits = (
                 int(module.MAX_ATTESTATION_SIGNATURES_PER_BLOCK),
                 int(module.MAX_ATTESTATIONS_PQ),
             )
+            orbit = getattr(module, "MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK", None)
+            return limits if orbit is None else (*limits, int(orbit))
+
+        preset_limits = current_limits()
+
+        def recording(state, single_attestations, attester_slashings):
+            limits = current_limits()
             call = {
                 "pre": state.encode_bytes(),
                 # A list of fixed-size containers is encoded as their encodings in order.
@@ -105,7 +118,9 @@ def record_calls(request, monkeypatch):
     yield
     assert calls, "the test made no call to compute_block_attestations"
     # The node name ends in the preset, in brackets.
-    name = request.node.name.split("[")[0].removeprefix("test_block_attestations_")
+    name = (
+        request.node.name.split("[")[0].removeprefix("test_block_attestations_").removeprefix("test_")
+    )
     for index, call in enumerate(calls):
         case = OUT / "minimal/pq/validator/block_attestations" / f"{name}_{index}"
         _write(case, "pre.ssz_snappy", call["pre"])
@@ -117,7 +132,12 @@ def record_calls(request, monkeypatch):
         (case / "data.yaml").write_text(
             f"max_attestation_signatures_per_block: {call['limits'][0]}\n"
             f"max_attestations_pq: {call['limits'][1]}\n"
-            f"limits_lowered: {'true' if call['lowered'] else 'false'}\n"
+            + (
+                f"max_orbit_attestation_signatures_per_block: {call['limits'][2]}\n"
+                if len(call["limits"]) == 3
+                else ""
+            )
+            + f"limits_lowered: {'true' if call['lowered'] else 'false'}\n"
             f"xmss_active: {'true' if call['xmss'] else 'false'}\n"
             # Only a call that raises has this line, and no attestations file.
             + ("raises: true\n" if raised else "")

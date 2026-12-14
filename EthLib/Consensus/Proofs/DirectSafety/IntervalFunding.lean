@@ -1395,8 +1395,9 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
     subst syncOk
     simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList, pure,
       Except.pure] at operationsOk
+    -- The orbit cap of PQ reads the state after the attestations and keeps it.
     obtain ⟨_, -, proposed, proposedOk, attestedSlashes, attestedSlashesOk, attested, attestedOk,
-      done⟩ := operationsOk
+      _, -, _, -, done⟩ := operationsOk
     cases done
     obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
       (processProposerSlashing config checks)

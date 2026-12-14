@@ -930,7 +930,11 @@ The PQ validator guide says that a longer gap can exceed the caps (validator.md:
 
 The honest votes of one slot share one data, so each slot fills one attestation of the block.
 
-The block then carries at least `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` voters of the gap, or all.
+The proposer takes the core voters of the gap first, then its orbit voters.
+
+The block then carries all core voters and up to the orbit cap of orbit voters, within the cap.
+
+The orbit cap is `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` (`GathersVotesPq`).
 
 The conditions are those of `exists_honestBlock_gathersVotes`, with these for PQ:
 
@@ -946,7 +950,7 @@ The conditions are those of `exists_honestBlock_gathersVotes`, with these for PQ
 
 Then a block of the proposer passes the step of a run, with the signature and state-root checks.
 
-It is a step of an honest continuation, and it gathers the votes of the gap up to the cap.
+It is a step of an honest continuation, and it gathers the votes of the gap up to the caps.
 
 Or the honest vote data of two slots of the epoch before it differ but have one `hash_tree_root`.
 -/
@@ -1147,10 +1151,47 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   -- The single attestation of each voter of the gap, in the order of the set.
   obtain ⟨single, singleEq⟩ : ∃ single : ValidatorIndex → SingleAttestationPq, ∀ v,
       single v = ⟨indexOf v, v, voteData (slotOf v), signatureOf v⟩ := ⟨_, fun _ => rfl⟩
-  set voters := (gapVoters honest gap state).toList with votersEq
+  -- The orbit of the current epoch, which the state holds, splits the voters into core and orbit.
+  obtain ⟨currentSet, currentSetOk⟩ := held (by decide)
+  set isOrbit : ValidatorIndex → Bool := fun v => currentSet.orbit.data.contains v with isOrbitEq
+  set coreVoters := (gapVoters honest gap state).toList.filter (fun v => !isOrbit v)
+    with coreVotersEq
+  set orbitVoters := (gapVoters honest gap state).toList.filter isOrbit with orbitVotersEq
+  -- The core voters come first, so the orbit cap skips none of them.
+  set voters := coreVoters ++ orbitVoters with votersEq
   set singles := voters.map single with singlesEq
-  have votersMem : ∀ v, v ∈ voters ↔ v ∈ gapVoters honest gap state := fun v =>
-    Finset.mem_toList
+  have votersMem : ∀ v, v ∈ voters ↔ v ∈ gapVoters honest gap state := fun v => by
+    simp only [votersEq, coreVotersEq, orbitVotersEq, List.mem_append, List.mem_filter,
+      Finset.mem_toList]
+    cases isOrbit v <;> simp
+  have votersNodup : voters.Nodup := by
+    rw [votersEq, List.nodup_append]
+    refine ⟨(Finset.nodup_toList _).filter _, (Finset.nodup_toList _).filter _, ?_⟩
+    intro a aIn b bIn same
+    subst same
+    simp only [coreVotersEq, orbitVotersEq, List.mem_filter] at aIn bIn
+    simp [bIn.2] at aIn
+  -- A voter's orbit read is that of the current epoch's set.
+  have orbitRead : ∀ v ∈ gapVoters honest gap state,
+      collectOrbit state (single v) = .ok (isOrbit v) := by
+    intro v voter
+    have sameEpoch := ((windowMem _).mp (seatOf v voter).1).1
+    have slotEq : computeEpochAtSlot preset (single v).data.slot = getCurrentEpoch state := by
+      rw [singleEq, voteDataEq]
+      exact sameEpoch
+    simp only [collectOrbit, slotEq, currentSetOk, Except.mapError, bind, Except.bind, pure,
+      Except.pure, isOrbitEq]
+    rw [singleEq]
+  have orbitSingle : ∀ v ∈ gapVoters honest gap state,
+      isOrbitSingle state (single v) = isOrbit v := fun v voter => by
+    simp [isOrbitSingle, orbitRead v voter]
+  have inOrbit : ∀ v, InCurrentOrbit state v ↔ isOrbit v = true := fun v => by
+    simp only [InCurrentOrbit, isOrbitEq, Array.contains_iff_mem]
+    constructor
+    · rintro ⟨_, set, setOk, mem⟩
+      rw [currentSetOk, Except.ok.injEq] at setOk
+      exact setOk ▸ mem
+    · exact fun mem => ⟨by decide, currentSet, currentSetOk, mem⟩
   -- The single of each voter is eligible, at the root of the data of its slot.
   have eligible : ∀ v ∈ gapVoters honest gap state,
       collectCheck config .bls state (single v) = .ok (some (dataRoot (slotOf v))) := by
@@ -1195,22 +1236,48 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   --
   -- An honest block carries no attester slashing, so the signature budget is the cap.
   set cap := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat with capEq
-  have split : singles = singles.take cap ++ singles.drop cap := (List.take_append_drop _ _).symm
-  have signaturesFit : (demandPairs config .bls state (singles.take cap)).length ≤ cap := by
+  set orbitCap := preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat with orbitCapEq
+  -- The chosen voters: the core voters, then up to the orbit cap of orbit voters, up to the cap.
+  set chosen := (coreVoters ++ orbitVoters.take orbitCap).take cap with chosenEq
+  have chosenPrefix : chosen <+: voters :=
+    (List.take_prefix _ _).trans ((List.prefix_append_right_inj coreVoters).mpr
+      (List.take_prefix _ _))
+  obtain ⟨rest, restEq⟩ := chosenPrefix
+  set pre := chosen.map single with preEq
+  set suf := rest.map single with sufEq
+  have split : singles = pre ++ suf := by
+    rw [singlesEq, ← restEq, List.map_append]
+  have chosenIn : ∀ v ∈ chosen, v ∈ gapVoters honest gap state := fun v vIn =>
+    (votersMem v).mp (restEq ▸ List.mem_append_left _ vIn)
+  have signaturesFit : (demandPairs config .bls state pre).length ≤ cap := by
     unfold demandPairs
     refine (List.dedup_sublist _).length_le.trans ?_
     refine (List.length_filterMap_le _ _).trans ?_
-    rw [List.length_take]
+    rw [preEq, List.length_map, chosenEq, List.length_take]
     exact Nat.min_le_left _ _
-  have groupsFit : ((demandPairs config .bls state (singles.take cap)).map (·.1)).dedup.length ≤
+  -- The chosen singles hold at most the orbit cap of orbit singles: the core voters hold none.
+  have orbitFit : (pre.filter (isOrbitSingle state)).length ≤ orbitCap := by
+    rw [preEq, List.filter_map, List.length_map]
+    have same : chosen.filter (isOrbitSingle state ∘ single) = chosen.filter isOrbit :=
+      List.filter_congr fun v vIn => by simp [orbitSingle v (chosenIn v vIn)]
+    rw [same]
+    refine ((List.take_sublist _ _).filter _).length_le.trans ?_
+    have noCore : coreVoters.filter isOrbit = [] := by
+      rw [List.filter_eq_nil_iff]
+      intro v vIn
+      simp only [coreVotersEq, List.mem_filter, Bool.not_eq_true'] at vIn
+      simp [vIn.2]
+    rw [List.filter_append, noCore, List.nil_append]
+    exact (List.length_filter_le _ _).trans (List.length_take_le _ _)
+  have groupsFit : ((demandPairs config .bls state pre).map (·.1)).dedup.length ≤
       preset.MAX_ATTESTATIONS_PQ.toNat := by
     -- Each root of the demand is the data root of a slot of the gap.
-    have rootsIn : ∀ r ∈ (demandPairs config .bls state (singles.take cap)).map (·.1),
+    have rootsIn : ∀ r ∈ (demandPairs config .bls state pre).map (·.1),
         r ∈ window.map dataRoot := by
       intro r listed
       obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp listed
       obtain ⟨s, sIn, sOk, -⟩ := mem_demandPairs.mp pIn
-      obtain ⟨v, voter, rfl⟩ := singleOf s (List.mem_of_mem_take sIn)
+      obtain ⟨v, voter, rfl⟩ := singleOf s (by rw [split]; exact List.mem_append_left _ sIn)
       rw [eligible v voter, Except.ok.injEq, Option.some.injEq] at sOk
       exact List.mem_map.mpr ⟨slotOf v, (seatOf v voter).1, sOk⟩
     rw [← List.card_toFinset]
@@ -1224,7 +1291,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   --
   -- The current epoch bounds that committee, and its index is below the count of the slot.
   have committeesFit : ∀ (data : AttestationData) (members : List SingleAttestationPq),
-      (∀ m ∈ members, m ∈ singles.take cap ++ singles.drop cap ∧ m.data = data ∧
+      (∀ m ∈ members, m ∈ pre ++ suf ∧ m.data = data ∧
         ∃ key, collectCheck config .bls state m = .ok (some key)) →
       ∀ committees, List.Forall₂ (fun i c => getBeaconCommittee state data.slot i = .ok c)
         (sortedSet (members.map (·.committeeIndex))) committees →
@@ -1236,7 +1303,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
       intro i iIn
       obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp (mem_sortedSet.mp iIn)
       obtain ⟨mSingle, mData, -⟩ := inMembers m mIn
-      rw [List.take_append_drop] at mSingle
+      rw [← split] at mSingle
       obtain ⟨v, voter, rfl⟩ := singleOf m mSingle
       rw [singleEq] at mData ⊢
       refine ⟨v, voter, rfl, ?_⟩
@@ -1288,25 +1355,34 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   rw [split] at sameData
   obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers
     (Classical.choose_spec (computeBlockAttestations_ok (config := config) (checks := .bls)
-      (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (state := state) (singles := pre ++ suf)
       (attesterSlashings := [])
       (fun s sIn => by
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
+      (fun s sIn => by
+        rw [← split] at sIn
+        obtain ⟨v, voter, rfl⟩ := singleOf s sIn
+        exact ⟨_, orbitRead v voter⟩)
       sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
           ⟨facts.1, facts.2.1, _, facts.2.2⟩))
     conditions.holds.within sets.nodup sets.inRange committeeRoom
-    (by rw [slashingSignatureCount_nil, Nat.add_zero]; exact signaturesFit) groupsFit sameData
+    (by rw [slashingSignatureCount_nil, Nat.add_zero]; exact signaturesFit) groupsFit orbitFit
+    sameData
   set out := Classical.choose (computeBlockAttestations_ok (config := config) (checks := .bls)
-      (state := state) (singles := singles.take cap ++ singles.drop cap)
+      (state := state) (singles := pre ++ suf)
       (attesterSlashings := [])
       (fun s sIn => by
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
+      (fun s sIn => by
+        rw [← split] at sIn
+        obtain ⟨v, voter, rfl⟩ := singleOf s sIn
+        exact ⟨_, orbitRead v voter⟩)
       sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
@@ -1314,7 +1390,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
   -- Each group holds the data of a slot of the gap.
   have groupSlot : ∀ g ∈ groups, ∃ slot ∈ window, g.1 = voteData slot := by
     intro g gIn
-    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2 gIn
+    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2.1 gIn
     obtain ⟨-, nonempty, -, members, -⟩ := group
     obtain ⟨m, mIn⟩ := List.exists_mem_of_ne_nil _ nonempty
     obtain ⟨mInput, mData, -⟩ := members m mIn
@@ -1322,7 +1398,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     obtain ⟨v, voter, rfl⟩ := singleOf m mInput
     rw [singleEq] at mData
     exact ⟨slotOf v, (seatOf v voter).1, mData.symm⟩
-  have groupsLength : groups.length = out.toList.length := collected.2.2.length_eq
+  have groupsLength : groups.length = out.toList.length := collected.2.2.1.length_eq
   have lengthFits : out.toList.length ≤ (parameters preset .pq).MAX_ATTESTATIONS.toNat := by
     rw [← groupsLength]
     simpa [parameters, show Fork.pectra ≤ Fork.pq from by decide] using collected.1
@@ -1384,7 +1460,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     notDue processed (fun gloas => afterSized gloas after processed) ?_ ?_
   · -- Each vote of the block is that of an honest voter of the gap, on the data of its slot.
     rintro ⟨index, data⟩ ⟨attestation, listed, sameVote, indices, indicesOk, attesting⟩
-    obtain ⟨g, gIn, group⟩ := exists_mem_of_forall₂ collected.2.2.flip
+    obtain ⟨g, gIn, group⟩ := exists_mem_of_forall₂ collected.2.2.1.flip
       (Array.mem_toList_iff.mpr listed)
     obtain ⟨slot, member, eq⟩ := groupSlot g gIn
     obtain ⟨sameEpoch, before, within⟩ := (windowMem slot).mp member
@@ -1418,22 +1494,41 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     · exact targetOk _ vMember
     · exact committeeOk
     · simp [show Fork.glamsterdam ≤ Fork.pq from by decide]
-  · -- The first voters of the gap, up to the cap, have the flag.
+  · -- The chosen voters, core first and then up to the orbit cap of orbit voters, have the flag.
     intro altair
-    set chosen := voters.take cap with chosenEq
-    have chosenNodup : chosen.Nodup :=
-      (List.take_sublist _ _).nodup (Finset.nodup_toList _)
+    have chosenNodup : chosen.Nodup := by
+      rw [← restEq] at votersNodup
+      exact votersNodup.sublist (List.sublist_append_left _ _)
+    -- A filter of the voters counts the filter of the gap voters with the same test.
+    have counted : ∀ (p : ValidatorIndex → Prop) [DecidablePred p] (q : ValidatorIndex → Bool),
+        (∀ v ∈ gapVoters honest gap state, q v = true ↔ p v) →
+        ((gapVoters honest gap state).toList.filter q).length =
+          ((gapVoters honest gap state).filter p).card := by
+      intro p _ q same
+      rw [← List.toFinset_card_of_nodup ((Finset.nodup_toList _).filter _)]
+      congr 1
+      ext v
+      simp only [List.mem_toFinset, List.mem_filter, Finset.mem_toList, Finset.mem_filter]
+      exact ⟨fun ⟨vIn, test⟩ => ⟨vIn, (same v vIn).mp test⟩,
+        fun ⟨vIn, test⟩ => ⟨vIn, (same v vIn).mpr test⟩⟩
+    have coreCount : coreVoters.length =
+        ((gapVoters honest gap state).filter fun member => ¬InCurrentOrbit state member).card :=
+      counted _ _ fun v _ => by rw [inOrbit]; simp
+    have orbitCount : orbitVoters.length =
+        ((gapVoters honest gap state).filter (InCurrentOrbit state)).card :=
+      counted _ _ fun v _ => (inOrbit v).symm
     have chosenCard : chosen.toFinset.card =
-        min cap (gapVoters honest gap state).card := by
-      rw [List.toFinset_card_of_nodup chosenNodup, List.length_take, Finset.length_toList]
+        min cap (((gapVoters honest gap state).filter fun member =>
+            ¬InCurrentOrbit state member).card +
+          min orbitCap ((gapVoters honest gap state).filter (InCurrentOrbit state)).card) := by
+      rw [List.toFinset_card_of_nodup chosenNodup, chosenEq, List.length_take, List.length_append,
+        List.length_take, coreCount, orbitCount, Nat.min_comm orbitCap]
     rw [← chosenCard]
     refine Finset.card_le_card fun v vIn => ?_
     have vChosen := List.mem_toFinset.mp vIn
-    have voter := (votersMem v).mp (List.mem_of_mem_take vChosen)
+    have voter := chosenIn v vChosen
     refine Finset.mem_filter.mpr ⟨voter, ?_⟩
-    have inPrefix : single v ∈ singles.take cap := by
-      rw [singlesEq, ← List.map_take]
-      exact List.mem_map_of_mem vChosen
+    have inPrefix : single v ∈ pre := List.mem_map_of_mem vChosen
     obtain ⟨g, gIn, gData, m, mIn, mIndex⟩ :=
       covered (single v) inPrefix _ (eligible v voter)
     obtain ⟨slot, member, eq⟩ := groupSlot g gIn

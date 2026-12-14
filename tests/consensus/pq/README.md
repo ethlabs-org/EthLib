@@ -86,12 +86,13 @@ Its Heze state has compounding credentials at one address, and these registratio
 - validators 5 and 6 share a public key, and validator 7 names it, so 7 merges into 6, the last validator with the key;
 - the pending consolidations into 1, 2 and 3 and the pending partial withdrawals of 1, 7 and 3 move to 4, 1 and 3, and to 4, 6 and 3.
 
-`minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, unchanged since `fcf6be6872e91266d3b3d73228f8ffb652668c17`, `validator.md` :412–431).
-Seven cases are the calls that the five unit tests of `test/pq/unittests/test_block_attestations.py` make, and four are the calls of scenarios that EthLib wrote.
+`minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, `validator.md` :348–389 and :421–440).
+At that commit the collector skips an orbit single once it holds `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` orbit singles.
+Nine cases are the calls that the seven unit tests of `test/pq/unittests/test_block_attestations.py` make, and four are the calls of scenarios that EthLib wrote.
 Each case is named after its test and the number of the call.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz_snappy`, the single attestations, one encoding after the other, in `single_attestations.ssz_snappy`, the attester slashings of the block in `attester_slashings.ssz_snappy`, and the returned attestations in `attestations.ssz_snappy`.
 A case where `compute_block_attestations` raises holds no attestations, and its `data.yaml` has the line `raises: true`.
-Its `data.yaml` gives `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and `MAX_ATTESTATIONS_PQ` as the call read them, whether the test lowered them, and whether leanXMSS signatures were checked.
+Its `data.yaml` gives `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, `MAX_ATTESTATIONS_PQ` and `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` as the call read them, whether the test lowered them, and whether leanXMSS signatures were checked.
 
 - `leave_room_for_attester_slashing_0`: 1,024 includable single attestations and one attester slashing of one shared index, at the preset's limits. The slashing takes 2 of the 128 signatures, and the attestations hold the other 126.
 - `from_single_attestations_0`: single attestations out of order, from two committees, with a repeat; one attestation per data, in the order each data was first seen.
@@ -101,12 +102,18 @@ Its `data.yaml` gives `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and `MAX_ATTESTATIO
 - `slashing_of_three_indices_0`: 1,024 includable single attestations and one attester slashing of three shared indices. The slashing takes 6 signatures, one for each index of each of its attestations, and the attestations hold the other 122.
 - `slashings_at_the_limit_0`: one attester slashing of 64 shared indices takes all 128 signatures, so no attestation is returned.
 - `slashings_over_the_limit_0`: one attester slashing of 65 and 64 indices carries 129 signatures, one more than the limit, and `compute_block_attestations` raises on the subtraction.
+- `stop_at_orbit_limit_0`: the single attestations of committee 0 of a slot, whose first three attesters the test moves from the core to the orbit, at an orbit limit of 2. The third orbit single is skipped, and the core singles after it still fit.
+- `invalid_block_over_orbit_limit_0`: the same singles at the preset's limits, so the attestation holds three orbit signatures.
 - `slashings_at_the_slashing_limit_0`: two attester slashings of 16 shared indices each carry 64 signatures, `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` on minimal. The attestations hold the other 64, and the block passes the state transition.
 
 `slashings_at_the_limit_0` and `slashings_over_the_limit_0` carry more than `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, so no block can hold their slashings; they pin only the collector's subtraction.
 
 The four unit tests that run without signature checks, and the four scenarios, give their single attestations placeholder signatures, so their cases run with checks that accept every signature.
-A case with lowered limits runs at the minimal preset with those two values in place of its own.
+A case with lowered limits runs at the minimal preset with those values in place of its own.
+
+The family `pq-orbit-cap` runs the attestations of the two orbit cases as the operations of a block one slot later, with a block body that has no other operation, as the tests' blocks do.
+`stop_at_orbit_limit_0` passes at an orbit limit of 2, with two orbit signatures.
+`invalid_block_over_orbit_limit_0` passes at the preset's limit of 32, with three, and fails with `tooManyOperations 3 2` at a limit of 2, as `test_invalid_block_over_orbit_limit` requires of its block.
 
 `minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the signed object in `signed_<kind>.ssz`, both in plain SSZ, and the verdict of the check as `output` in `data.yaml`.
@@ -221,9 +228,10 @@ There, the fourteen earlier fork cases keep their `pre.ssz_snappy`.
 Their `post.ssz_snappy` differs only in `ptc_window`, at the positions of the upgrade epoch and the next, 8 to 23 on minimal; the first 8 positions keep their committees.
 The three cases named above with the window are new: `fork_ptc_redrawn_without_merged_sources` and the two that `196f71028` changes, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations`.
 
-The block attestation cases use `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, the pin of the slashing limits: run the same command in a checkout of that commit.
-The ten cases other than `slashings_at_the_slashing_limit_0` were first generated at `fcf6be6872e91266d3b3d73228f8ffb652668c17`, and the run at `55b1cd6c3` writes the same bytes.
-`slashings_at_the_slashing_limit_0` needs `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, which `55b1cd6c3` adds.
+The block attestation cases use `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, the pin of the orbit signature cap: run the same command in a checkout of that commit, with `test_pq_block_attestation_vectors.py` as the test path.
+The eleven earlier cases were generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, and the run at `f48ccf95a` writes the same bytes; their `data.yaml` gains the orbit limit.
+The ten of them other than `slashings_at_the_slashing_limit_0` were first generated at `fcf6be6872e91266d3b3d73228f8ffb652668c17`.
+`slashings_at_the_slashing_limit_0` needs `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK`, which `55b1cd6c3` adds, and the two orbit cases need the orbit cap of `f48ccf95a`.
 At an earlier commit, where `compute_block_attestations` takes no attester slashings, `test_pq_block_attestation_vectors.py` skips itself.
 
 At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.

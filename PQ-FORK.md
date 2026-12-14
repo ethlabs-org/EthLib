@@ -1,11 +1,52 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [196f71028](https://github.com/ethlabs-org/consensus-specs/tree/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/tree/f48ccf95a960324edc3b5986b9bd690e4cebeca0/specs/_features/pq).
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## A block's attestations carry at most a cap of orbit signatures (pq-orbit f48ccf95a, pq-orbit-swarm task 365)
+
+**Status: OPEN for review; same-family (Claude) reading and cross-family review pending.**
+At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`).
+`get_orbit_attestation_signature_count` (`:1565–1574`) counts, for each attestation, its attesters in the orbit of the attesting set of its target epoch.
+`process_operations` asserts the count within the cap right after the attestations, on the state they leave (`:2441–2443`).
+A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`; the stateless count check and gossip do not change.
+`validator.md:369–372` skips an orbit single once the collector holds the cap of them, so later core singles still fit.
+
+### What the library mirrors
+
+- `getOrbitAttestationSignatureCount` reads the attesting set of each target epoch, then the attesting indices, as the spec does, and fails where the spec raises.
+  `processOperationsGloas` runs it on the state after the attestations and fails with `tooManyOperations count MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`, the typed error of the two other PQ signature caps.
+- `computeBlockAttestations` reads the orbit of the epoch of each single's slot after its signature check, and skips an orbit single at the cap.
+
+### Statements that change
+
+- `OperationsGloasRun` gains `orbitSignaturesBounded`. The theorems that say the operations of a PQ block succeed take a run, so each now supplies the bound:
+  - `processOperationsGloas_eq_result` and `processOperationsGloas_steps` keep their statements; the run carries the bound.
+  - The honest block theorems keep their statements. Before PQ and for the Altair and Electra honest blocks at PQ the block carries no attestation, so the count is 0. For the collected PQ block (`processBlock_honestBlock_collected`), `CollectedGroups.orbitSignatureCount_le` reads the count as the orbit singles among the collector's members. The attestation steps keep the attesting sets and committees, and the collector's orbit skip holds that number within the cap.
+  - No other theorem in the library builds a run, so no other success theorem gains a premise.
+- `GathersVotesPq`, the conclusion of `exists_honestBlock_gathersVotesPq`, is corrected (ruled route 1 on pq-orbit-swarm task 365).
+
+  ```text
+  old: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK |gap voters| ≤ |flagged gap voters|
+  new: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+         (|core gap voters| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbit gap voters|)
+         ≤ |flagged gap voters|
+  ```
+
+  The old statement is false under the skip: on mainnet, a gap with 300 orbit voters and 100 core voters gives a block that flags 356 voters, not 400.
+  The orbit is read at the attesting set of the current epoch (`InCurrentOrbit`). The honest proposer takes the core voters of the gap first, so the bound keeps both the core and the orbit guarantee.
+- The coverage lemmas take a third limit, at most the orbit cap of the covered prefix's singles are orbit singles: `collect_loop`, `computeBlockAttestations_covers`, `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision`, and their reader `processBlock_honestBlock_gathersTimely`.
+  Without it the cover fails: an orbit single of the prefix past the orbit cap is skipped.
+- `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` take `orbitReads`: the collector reads the attesting set of each single's epoch.
+
+### Evidence
+
+- The spec's two new tests are unit tests and write no vectors. The collector calls of both, `stop_at_orbit_limit_0` and `invalid_block_over_orbit_limit_0`, are known answers under `tests/consensus/pq/minimal/pq/validator/block_attestations/`, written at `f48ccf95a` by the EthLib generator. The eleven earlier collector cases keep their bytes there.
+- The family `pq-orbit-cap` runs the attestations of both cases as a block's operations, one slot later. `stop_at_orbit_limit_0` passes at an orbit limit of 2. `invalid_block_over_orbit_limit_0` passes at 32 and fails with `tooManyOperations 3 2` at 2, so it fails without the rule.
 
 ## The active count needs distinct keys only among the active validators (pq-orbit-swarm task 360)
 

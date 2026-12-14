@@ -284,7 +284,10 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
     (sameData : SameDataAtRoot config checks state singles)
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
-    (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
+    (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data)
+    -- The timely singles hold at most the orbit cap of orbit singles.
+    (orbitFit : ((timelySingles state singles).filter (isOrbitSingle state)).length ≤
+      preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
     ∃ groups pre, CollectedGroups config checks state singles attesterSlashings groups out ∧
       pre <+: timelySingles state singles ∧
       min (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
@@ -319,6 +322,7 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
       ((slots_le_sqrt state _
         (fun v h => List.mem_takeWhile_imp (inTimely v h))
         (fun v h => past v (inSingles v (inTimely v h)))).trans timelyFit))
+    (((List.take_sublist k timely).filter _).length_le.trans orbitFit)
     sameData
   rw [← split] at collected
   exact ⟨groups, timely.take k, collected, List.take_prefix k timely, count.symm.le, covered⟩
@@ -354,7 +358,10 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
-    (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
+    (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data)
+    -- The timely singles hold at most the orbit cap of orbit singles.
+    (orbitFit : ((timelySingles state singles).filter (isOrbitSingle state)).length ≤
+      preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
     (∃ groups pre, CollectedGroups config checks state singles attesterSlashings groups out ∧
       pre <+: timelySingles state singles ∧
       min (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
@@ -368,7 +375,7 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
   (sameDataAtRoot_or_collision config checks state singles).imp
     (fun sameData => computeBlockAttestations_covers_timely computed within nodup inRange room
       sameData
-      timelyFit past oneData) id
+      timelyFit past oneData orbitFit) id
 
 /-- From PQ, `processBlock` flags the covered timely prefix of class-ordered singles, or collides.
 
@@ -444,7 +451,10 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
       if v.data.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
       else state.previousJustifiedCheckpoint)
     (indexed : ∀ v ∈ singles, v.data.index < 2 ∧
-      (isAttestationSameSlot state v.data = .ok true → v.data.index = 0)) :
+      (isAttestationSameSlot state v.data = .ok true → v.data.index = 0))
+    -- The source-timely singles hold at most the orbit cap of orbit singles.
+    (orbitFit : ((singles.filter (timelyAt state)).filter (isOrbitSingle state)).length ≤
+      preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
     (∃ after, processBlock config .bls engine state block = .ok after ∧
       ∃ pre, pre <+: singles.filter (timelyAt state) ∧
         min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
@@ -461,12 +471,13 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     omega
   rw [← timelySingles_eq_filter_of_guideOrdered positive ordered]
   refine (computeBlockAttestations_covers_timely_or_collision carried holds.within sets.nodup
-    sets.inRange committeeRoom timelyFit past oneData).imp ?_ id
+    sets.inRange committeeRoom timelyFit past oneData
+    (by rwa [timelySingles_eq_filter_of_guideOrdered positive ordered])).imp ?_ id
   rintro ⟨groups, pre, collected, isPrefix, count, covered⟩
   -- Each group holds the data of a single of the input.
   have groupData : ∀ g ∈ groups, ∃ m ∈ singles, m.data = g.1 := by
     intro g gIn
-    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2 gIn
+    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2.1 gIn
     obtain ⟨-, nonempty, -, members, -⟩ := group
     obtain ⟨m, mIn⟩ := List.exists_mem_of_ne_nil _ nonempty
     obtain ⟨mInput, mData, -⟩ := members m mIn
