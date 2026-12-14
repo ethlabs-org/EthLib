@@ -104,6 +104,48 @@ They are arithmetic, not checked by a theorem, and do not depend on C.
 
 The figures use form B, which charges each accountable voter's fall once on a branch, 2ℓ·acc in the bound. The issue's 4ℓ / (3·(3 − 2ℓ)), 0.09 and 3.46, assumed no charge on accountable voters.
 
+## An accountable key's votes bound its positions' withdrawable epochs (pq-orbit-swarm task 481)
+
+**Each accountable key without slashing evidence in a tail has two conflicting votes. For each, the position that cast it under that key has its withdrawable epoch at least the vote's target plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, or the far future, at the end of the run that accepted the vote.**
+This is a lower bound on the withdrawable epoch, not a guarantee that a slashing is included or stays possible: a slashing also needs the validator unslashed, at an epoch strictly before its withdrawable epoch. A position already slashed can meet the bound.
+The exception is a position whose exit epoch is the PQ fork epoch, by value alone with no check of its origin. The upgrade sets that exit for an unregistered validator, but a normally queued exit at that epoch also qualifies. It is a visible disjunct of the conclusion (`VoteHeldToDelay`), not a premise.
+`VoteHeldToDelay` names the voting position through `Run.AcceptedAt`, so it fails for a run that accepted no such vote, as a control `example` in the module checks. Each vote may be on either run; the statement claims no common position or time across the two runs.
+The full period P is not covered, as the limits below say. No figure here is presented as covered until pq-orbit-swarm task 459 prices the tail balance charges.
+
+**Status: proved; premises not yet witnessed (pq-orbit-swarm task 438).**
+
+`accountable_slashable_after_vote` ([WsSlashable](EthLib/Consensus/Proofs/AccountableSafetyPq/WsSlashable.lean)) holds for any two runs from a shared run from genesis. Its premises are the ring window, the cap order, `UpgradeDelayFits`, a positive delay, and `MIN_SEED_LOOKAHEAD + 2 < EPOCHS_PER_HISTORICAL_VECTOR`, which `RingWindow` does not include. It needs no conflict, so it adds no hash or legacy-key alternative.
+
+- `withdrawable_of_accepted`: the target of an accepted vote is the epoch of its slot and is the previous or current epoch of the state before its block (`processBlock_attestation_checked`, an existing lemma). The voting position is active at that target there (`isActiveAt_of_getAttestingIndices`), and the run keeps that activity to its end (`Run.activeKeptTo`), unless the exit is the fork epoch.
+- `withdrawable_of_active`: a validator active in epoch e at the end of a run from genesis has its withdrawable epoch at least e + 1 + the delay, or the far future. An active validator with a far-future exit has a far-future withdrawable epoch; an activation at the far future or an exit before entry cannot be active.
+- **The upgrade.** It never raises an exit: it lowers an unregistered validator's exit to `min(exit, fork epoch)` and its withdrawable epoch to `min(withdrawable, fork epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, which `UpgradeDelayFits` keeps at least the delay past any vote before the fork.
+
+### Limits of the proof
+
+**A gap in what is proved: pre-upgrade votes by validators the upgrade found without a PQ registration.** For such a position the bound holds by the arithmetic above, but EthLib has no run-level lemma for the withdrawable epoch of the upgrade's exit-at-fork case (the `PqUnqueuedExit` case `exitEpoch = PQ_FORK_EPOCH`). That invariant would close it.
+The corollary that removes the exception for every vote whose target is at or after the fork epoch was not proved here. It needs a pre-PQ state of a run from genesis to have its epoch below `PQ_FORK_EPOCH`, which takes the fork schedule (`ForkEpochsOrdered`, a genesis on the schedule) and is more than this task's hour.
+
+**A limit of the proof: W = P for the drift bound.** At W = P the period theorem does not apply, and the direct theorem's reference lower bounds before observed deductions are about 22.79% and 21.80%, below 23.33% ([entry](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415)). The drift bound charges a reference key of `x` when it leaves the core before the later quorum. Such a key does not vote in that quorum, so it signs nothing conflicting, and a later withdrawable epoch does not make it slashable. The scenario of the 481 plan, departures in the last 256 epochs that sign nothing, shows only that no slashability measure raises the W = P figure.
+
+**A limit of the proof: the full period in the slashability sense.** The bound on a position's withdrawable epoch depends on when it cast its conflicting vote, not on the later finalization. This is a scenario on the statement's quantifiers, not a run witness:
+- Branch A finalizes soon after `x`.
+- Branch B's justification chain surrounds A's finalizing votes with targets just after fin(A), so the conflicting vote pairs are near epoch(x).
+- The equivocating keys exit soon after, with exits landing well within P − 256, and branch B finalizes at fin(B) = epoch(x) + P − 257 with the remaining stake.
+- The window premise holds and `accountable_share_direct` still bounds the accountable stake, but a key that voted near epoch(x) and exited about 100 epochs later is withdrawable about 356 epochs after `x`, long before epoch(x) + P.
+
+What the theorem gives for the period's last 256 epochs is a lower bound on each voting position's withdrawable epoch: the delay after each equivocation, `accountable_slashable_after_vote`. Whether the specification's period should be read as that evidence window is an open question for the specification owners, not a finding against `compute_weak_subjectivity_period`.
+
+### Mainnet figures, conditional on task 459
+
+Decided from `Config.mainnet` (`directShare_mainnet`, `fullPeriodRoom_mainnet`). The share is the direct reading over the churn epochs W = 860 and 967, not over P, before the weighted observed terms. The room is what those terms, `2 · maxTailBalanceCharges` among them, may take at that W while the share stays at 23.33%.
+
+| Reference state | W | Share before deductions | Each conflicting vote's position | Room for the observed terms at W |
+| --- | --- | --- | --- | --- |
+| Capped ring | 860 | at least 25.17% | withdrawable epoch at least its target + 1 + the delay, or the far future | about 809,778 ETH |
+| 32 ETH orbit | 967 | at least 24.17% | withdrawable epoch at least its target + 1 + the delay, or the far future | about 371,506 ETH |
+
+A script estimate of one tail's balance charges, about 393,000 to 426,000 ETH, puts `2 · maxTailBalanceCharges` at about 786,000 to 852,000 ETH. That would use almost all of the first row's room and more than all of the second's. **No row is covered until task 459's priced term is shown to fit its room.**
+
 ## The weak subjectivity period at PQ is covered over its churn epochs (pq-orbit-swarm task 415)
 
 **Over the churn epochs of the returned period (P − 256), the drift bound read directly leaves at least 25.17% of core stake accountable for conflicting finality at a capped ring on mainnet presets, and at least 24.17% with a 32 ETH orbit.**
@@ -1197,6 +1239,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
 | [Certified window at PQ](#the-window-a-state-certifies-pq-orbit-swarm-task-482) (pq-orbit-swarm task 482) | `accountable_of_certifiedWindowPq` | not yet witnessed; the premises are those of `accountable_share_direct` and the bound `B` on the tail balance charges; `certifiedWindow_mainnet` and `certifiedWindow_vs_period_mainnet` check arithmetic only |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
+
+| [Accountable votes bound withdrawable epochs](#an-accountable-keys-votes-bound-its-positions-withdrawable-epochs-pq-orbit-swarm-task-481) (pq-orbit-swarm task 481) | `accountable_slashable_after_vote` | not yet witnessed; `fullPeriodRoom_mainnet` checks arithmetic only |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
