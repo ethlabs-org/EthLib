@@ -7,6 +7,26 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PinDriftBound drops two premises
+
+- **Statement change:** `PinDrift.Internal.fresh_unslashed` drops `within` (pq-orbit-swarm task 362).
+  A validator that first appears in a step is unslashed also when the step crosses into PQ.
+
+  ```text
+  old: fresh_unslashed toM step genesis keys (within : PqUncrossed m.fork n.fork) fresh found
+  new: fresh_unslashed toM step genesis keys fresh found
+  ```
+
+- **Statement change:** `PinDrift.Internal.cap_le_cap_of_run` drops `range`.
+  A key's cap does not fall along any run, including one that crosses into PQ.
+
+  ```text
+  old: cap_le_cap_of_run caps (range : y.fork < .pq ∨ .pq ≤ z.fork) (post : Run config checks z y) i
+  new: cap_le_cap_of_run caps (post : Run config checks z y) i
+  ```
+
+  A caller drops the argument.
+
 ### Three FirstDrop replay lemmas hold at every fork
 
 - **Private statement change, no caller outside `FirstDrop.lean`:** three private theorems of `Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean` no longer take `early : fork < .pq` (pq-orbit-swarm task 359).
