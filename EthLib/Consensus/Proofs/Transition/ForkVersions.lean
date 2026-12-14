@@ -132,6 +132,7 @@ private theorem mergeConsolidationRegistrations_forkVersions
     exact setB set
   obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
+  obtain ⟨out, secondFold⟩ := secondFold
   have zero := upgradeCredentials_invariant (targets := [])
     (fun b => b.forkVersions = pre.forkVersions)
     (fun _ _ _ _ _ _ kept _ set _ => (setV set).trans kept) rfl credsOk
@@ -140,7 +141,7 @@ private theorem mergeConsolidationRegistrations_forkVersions
       (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero _ set =>
         (setV set).trans ((setB zero).trans ((incB inc).trans kept))) zero.1 firstFold).1
   have two : merged.forkVersions = first.forkVersions :=
-    (registrationPass_invariant zero.2.2 (fun b => b.forkVersions = first.forkVersions)
+    (raiseThresholds_invariant zero.2.2 (fun b => b.forkVersions = first.forkVersions)
       (fun _ _ _ _ _ _ kept _ set _ => (setV set).trans kept) rfl secondFold).1
   exact two.trans one
 

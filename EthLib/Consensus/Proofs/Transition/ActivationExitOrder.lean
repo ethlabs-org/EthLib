@@ -1469,7 +1469,7 @@ private theorem mergeKept_eq {e : Epoch} {v m : Validator}
     (exits : m.exitEpoch = v.exitEpoch ∧ m.withdrawableEpoch = v.withdrawableEpoch) :
     m = ⟨v.pubkey, m.withdrawalCredentials, m.effectiveBalance, v.slashed,
       v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch,
-      m.xmssPubkey, m.vrfRoot⟩ := by
+      m.xmssPubkey, m.vrfRoot, m.sweepThreshold⟩ := by
   obtain ⟨key, slashed, activation, eligibility, -, -, -⟩ := keep
   obtain ⟨exit, withdrawable⟩ := exits
   cases m
@@ -1503,7 +1503,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
       MergeKeep (preset := preset) (getCurrentEpoch pre) v m ∧
       ∃ registered data u, upgradePqValidator (getCurrentEpoch pre)
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok u ∧
-        w = upgradePqKeys data u := by
+        ∃ t : Gwei, w = { upgradePqKeys data u with sweepThreshold := t } := by
     intro w member
     obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
     have insideMerged : i < merged.validators.data.size := size ▸ inside
@@ -1514,7 +1514,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     -- The keys the upgrade places are fields that no property here reads.
     obtain ⟨u, role, keys⟩ := each i insideMerged inside
     rw [mergedEpoch, read] at role
-    exact ⟨_, Array.getElem_mem insidePre, m, keep, _, _, u, role, keys⟩
+    exact ⟨_, Array.getElem_mem insidePre, m, keep, _, _, u, role, _, keys⟩
   -- A merge source exits at the upgrade epoch, the PQ fork epoch, outside the queue.
   have sourceUnq : ∀ {m w : Validator} {registered : Bool},
       m.exitEpoch = getCurrentEpoch pre →
@@ -1549,7 +1549,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     by rw [frame.finalized]; exact UInt64.le_refl _,
     fun _ _ => by rw [epochEq, due]; exact UInt64.le_refl _,
     fun _ h w member => ?_, fun _ h w member => ?_, fun g h w member => ?_⟩ <;>
-    obtain ⟨v, old, m, keep, _, _, _, one, rfl⟩ := pull w member <;>
+    obtain ⟨v, old, m, keep, _, _, _, one, _, rfl⟩ := pull w member <;>
     rcases keep.2.2.2.2.2.1 with kept | ⟨exit, withdrawable⟩
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).1 (h v old)

@@ -94,22 +94,35 @@ def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     pure (min v.withdrawableEpoch late)
   return { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch := withdrawable }
 
+/-- The validator after the upgrade with its sweep threshold, as `compute_validators` writes it.
+
+It is the threshold of its index in the map, or `MAX_EFFECTIVE_BALANCE_ELECTRA` when absent.
+
+That is the `sweep_threshold` argument at fork.md:303–305 at 60f972c2b. -/
+def upgradeSweepThreshold (preset : Preset) (sweepThresholds : Std.TreeMap Nat Gwei)
+    (index : Nat) (v : Validator) : Validator :=
+  { v with sweepThreshold := sweepThresholds.getD index preset.MAX_EFFECTIVE_BALANCE_ELECTRA }
+
 /-- `computeValidators` with its dictionary of registrations, `upgradePqDataMap pre`, given.
 
 An index is registered when the dictionary holds data for it. -/
-def computeValidatorsWith (data : Std.TreeMap Nat (Vector UInt8 72)) (withdrawabilityDelay : Epoch)
+def computeValidatorsWith (data : Std.TreeMap Nat (Vector UInt8 72))
+    (sweepThresholds : Std.TreeMap Nat Gwei) (withdrawabilityDelay : Epoch)
     (pre : BeaconState preset .hegota) : Except TransitionError (Array Validator) :=
   pre.validators.data.zipIdx.mapM fun (v, i) =>
-    upgradePqKeys data[i]? <$>
+    (upgradeSweepThreshold preset sweepThresholds i ∘ upgradePqKeys data[i]?) <$>
       upgradePqValidator (getCurrentEpoch pre) withdrawabilityDelay (data.contains i) v
 
-/-- PQ `compute_validators`, at spec 1747ff569: the validators after the upgrade.
+/-- PQ `compute_validators(pre, sweep_thresholds)`: the validators after the upgrade.
 
-They are in registry order, with their XMSS keys and VRF roots.
--/
-def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .hegota) :
-    Except TransitionError (Array Validator) :=
-  computeValidatorsWith (upgradePqDataMap pre) withdrawabilityDelay pre
+They are in registry order, with their XMSS keys and VRF roots (spec 1747ff569).
+
+Each takes its sweep threshold from the map, by default `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+That is fork.md:262–308 at 60f972c2b. -/
+def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .hegota)
+    (sweepThresholds : Std.TreeMap Nat Gwei) : Except TransitionError (Array Validator) :=
+  computeValidatorsWith (upgradePqDataMap pre) sweepThresholds withdrawabilityDelay pre
 
 /-- The PQ data of a builder key, as `compute_builders` reads it from its dictionary.
 
@@ -336,12 +349,13 @@ The proposers of the upgrade epoch and of the lookahead are drawn again on the u
 From spec 0272625d3 every validator left active is registered.
 
 So the upgrade fails when no validator is active and unslashed. -/
-def upgradeToPqMergedLookahead (config : Config) (pre : BeaconState preset .hegota) :
-    Except TransitionError (BeaconState preset .pq) := do
+def upgradeToPqMergedLookahead (config : Config) (sweepThresholds : Std.TreeMap Nat Gwei)
+    (pre : BeaconState preset .hegota) : Except TransitionError (BeaconState preset .pq) := do
   -- One dictionary of registrations serves the validators and the pending deposits.
   let data := upgradePqDataMap pre
-  let validators ←
-    computeValidatorsWith data config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
+  -- The sweep thresholds are those of the registration pass (fork.md :504–506 at 60f972c2b).
+  let validators ← computeValidatorsWith data sweepThresholds
+    config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre
   -- The builders that did not register exit.
   --
   -- Their pending payments are settled or cleared (spec 0272625d3).
@@ -447,9 +461,9 @@ The state is upgraded up to the proposer lookahead.
 Then the payload timeliness committees of the upgrade epoch and the next are drawn again on it.
 
 They are drawn after the proposers (spec 196f71028, fork.md). -/
-def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
-    Except TransitionError (BeaconState preset .pq) := do
-  let post ← upgradeToPqMergedLookahead config pre
+def upgradeToPqMerged (config : Config) (sweepThresholds : Std.TreeMap Nat Gwei)
+    (pre : BeaconState preset .hegota) : Except TransitionError (BeaconState preset .pq) := do
+  let post ← upgradeToPqMergedLookahead config sweepThresholds pre
   -- The committees of the upgrade epoch and the next, drawn after the proposers.
   let window ← liftAccessor (redrawUpgradePtcWindow post)
   return { post with ptcWindow := fun _ => window }
@@ -458,11 +472,11 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 It first removes the registrations written after the finalized slot (spec cf754297d).
 
-It applies the consolidations and the maximum effective balances of the registrations.
+It switches credentials, applies the consolidations and records the sweep thresholds.
 
-That is `process_validator_pq_registrations`, spec 50179bbb9, fork.md :206–233.
+That is `process_validator_pq_registrations`, spec 60f972c2b, fork.md :162–203.
 
-Then it upgrades that state.
+Then it upgrades that state with those thresholds (fork.md :504–506).
 
 From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
@@ -476,7 +490,8 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
   -- Only finalized registrations count, consolidations too.
-  let merged ← liftAccessor (mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre))
-  upgradeToPqMerged config merged
+  let (merged, sweepThresholds) ←
+    liftAccessor (processValidatorPqRegistrations (removeUnfinalizedRegistrations pre))
+  upgradeToPqMerged config sweepThresholds merged
 
 end EthLib.Consensus

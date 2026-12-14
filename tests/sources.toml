@@ -56,11 +56,16 @@ commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
 # The Heze operations cases of registration consolidations (#5987), from the draft branch's own tests.
-# The PQ fork cases, the registration pass case and `stored_cap_below_effective_balance` (#5989).
+# The PQ fork cases and `stored_cap_below_effective_balance` (#5989).
 # Their PTC window predates the redraw at the upgrade, so `scripts/KnownAnswers.lean` holds 19 of the
 # fork cases pending until 11f73efdd (pq-orbit-swarm task 373).
 [repositories."ethlabs-org/consensus-specs (Heze registration consolidations)"]
 commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
+directories = ["tests/consensus/pq"]
+
+# The registration pass case of the upgrade to PQ, from the three-loop pass (pq-orbit-swarm task 382).
+[repositories."ethlabs-org/consensus-specs (PQ registration pass)"]
+commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
 directories = ["tests/consensus/pq"]
 
 # The two registration pass cases of consolidations into one target in either order (consensus-specs PR 5989),

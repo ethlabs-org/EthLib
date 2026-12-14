@@ -907,7 +907,7 @@ theorem FlagsActive.of_upgradeToPq {pre : BeaconState preset .hegota}
 /-- An unregistered validator with the given credentials, active from genesis with no exit. -/
 private abbrev controlValidator (credentials : Bytes32) : Validator :=
   ⟨⟨Vector.replicate 48 0⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 -- Before the upgrade, the validator with BLS credentials is active at epochs 0 and 10.
 example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true := by decide

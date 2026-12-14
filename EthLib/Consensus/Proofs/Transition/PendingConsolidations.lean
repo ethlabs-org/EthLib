@@ -1867,7 +1867,10 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
   rw [unregistered, (Array.getElem?_eq_some_iff.mp atMerged).2,
     mergeConsolidationRegistrations_epoch merge, epochEq] at computed
   obtain ⟨activation, flag, exit, slashed, unslashed⟩ := upgradePqValidator_assigned computed
-  simp only [upgradePqKeys_activationEpoch, upgradePqKeys_slashed, upgradePqKeys_exitEpoch,
+  simp only [upgradeSweepThreshold_activationEpoch, upgradeSweepThreshold_slashed,
+    upgradeSweepThreshold_exitEpoch, upgradeSweepThreshold_withdrawableEpoch,
+    upgradePqKeys_activationEpoch,
+    upgradePqKeys_slashed, upgradePqKeys_exitEpoch,
     upgradePqKeys_withdrawableEpoch] at activation flag exit slashed unslashed
   refine ⟨_, Array.getElem?_eq_getElem inPost, activation.trans keep.2.2.1, flag.trans keep.2.1,
     by rw [exit, kept.1], fun flagged => ?_, fun flagged => ?_⟩

@@ -118,7 +118,7 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
   have lowered : ∀ e : Epoch, (e = v.exitEpoch ∨ e = getCurrentEpoch pre) →
       e = v.exitEpoch ∨ (e.toNat ≤ (getCurrentEpoch pre).toNat ∧ e = config.PQ_FORK_EPOCH) :=
     fun e cases => cases.imp_right fun atEpoch => ⟨by rw [atEpoch], atEpoch.trans due⟩
-  rw [keys, upgradePqKeys_exitEpoch, written]
+  rw [keys, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch, written]
   split
   · exact lowered _ merge
   · apply lowered

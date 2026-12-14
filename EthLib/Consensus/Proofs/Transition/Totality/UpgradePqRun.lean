@@ -74,7 +74,8 @@ The merge reads the state without its unfinalized registrations. -/
 def PqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : Prop :=
   ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
     PqUpgradeReady m ∧
-    (∀ delay out, computeValidators delay m = .ok out →
+    (∀ delay out, computeValidators delay m
+        (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
         -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
         PqUpgradeLiveAt m (getCurrentEpoch m + offset.toUInt64) →
@@ -90,7 +91,8 @@ def PqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : Pro
     --
     -- They end once their slot has a member, which `PqUpgradeReady` gives.
     ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-      ∀ post, upgradeToPqMergedLookahead config m = .ok post →
+      ∀ post, upgradeToPqMergedLookahead config
+          (registrationThresholds (removeUnfinalizedRegistrations pre)) m = .ok post →
         (∀ validator ∈ post.validators.data,
           validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
         post.validators.data.size ≤ 2 ^ 40 →
@@ -204,9 +206,10 @@ A validator that is not registered exits at the upgrade epoch, so it is not acti
 So with no registered, unslashed, active validator the upgrade fails:
 
 the draw has no candidate and `computeBalanceWeightedSelection` throws `noCandidates`. -/
-theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
+theorem upgradeToPqMerged_registered_candidate {sweepThresholds : Std.TreeMap Nat Gwei}
+    {m : BeaconState preset .hegota}
     {mid : BeaconState preset .pq} (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (ok : upgradeToPqMerged config m = .ok mid) :
+    (ok : upgradeToPqMerged config sweepThresholds m = .ok mid) :
     ∃ (i : Nat) (v : Validator), m.validators.data[i]? = some v ∧
       (pqRegisteredIndices m).contains i = true ∧ v.slashed = false ∧
       isActiveValidator (computeRegisteredValidator m v) (getCurrentEpoch m) = true := by
@@ -235,14 +238,16 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
   obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have hi : i < m.validators.data.size := size ▸ ho
   obtain ⟨u, role, keys⟩ := each i hi ho
-  have same := keys.trans (congrArg _ (upgradePqValidator_eq role))
+  have same := keys.trans (congrArg (fun x => upgradeSweepThreshold preset sweepThresholds i
+    (upgradePqKeys (upgradePqData m i) x)) (upgradePqValidator_eq role))
   refine ⟨i, m.validators.data[i], Array.getElem?_eq_getElem hi, ?_⟩
   cases registered : (pqRegisteredIndices m).contains i
   · -- An unregistered validator exits at the upgrade epoch at the latest.
     rw [registered] at same
     simp only [Bool.false_eq_true, ↓reduceIte] at same
     rw [same] at active
-    simp only [isActiveValidator, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch,
+    simp only [isActiveValidator, upgradeSweepThreshold_activationEpoch,
+      upgradeSweepThreshold_exitEpoch, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch,
       Bool.and_eq_true, decide_eq_true_eq] at active
     have before := active.2
     rw [UInt64.min_def] at before
@@ -254,7 +259,7 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
     · exact absurd (UInt64.lt_iff_toNat_lt.mp before) (Nat.lt_irrefl _)
   · rw [registered] at same
     simp only [↓reduceIte] at same
-    rw [same, upgradePqKeys_slashed] at unslashed
+    rw [same, upgradeSweepThreshold_slashed, upgradePqKeys_slashed] at unslashed
     rw [same] at active
     -- The keys are fields that activity does not read.
     exact ⟨rfl, unslashed, active⟩
@@ -376,9 +381,10 @@ theorem mergedQuorum_exists {m : BeaconState preset .hegota}
 /-- The upgrade of a merged state up to the proposer lookahead fills the window of its epoch.
 
 The epoch after its own fits in 64 bits, since the upgrade writes its set. -/
-theorem RingHolds.of_upgradeToPqMergedLookahead (three : preset.ATTESTING_SET_EPOCHS = 3)
+theorem RingHolds.of_upgradeToPqMergedLookahead {sweepThresholds : Std.TreeMap Nat Gwei}
+    (three : preset.ATTESTING_SET_EPOCHS = 3)
     {m : BeaconState preset .hegota} {mid : BeaconState preset .pq}
-    (ok : upgradeToPqMergedLookahead config m = .ok mid) :
+    (ok : upgradeToPqMergedLookahead config sweepThresholds m = .ok mid) :
     RingHolds mid (getCurrentEpoch mid).toNat ∧ (getCurrentEpoch m).toNat + 1 < 2 ^ 64 := by
   unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
@@ -403,9 +409,10 @@ theorem RingHolds.of_upgradeToPqMergedLookahead (three : preset.ATTESTING_SET_EP
   · simpa [getCurrentEpoch] using upgradeAttestingSets_next setsOk
 
 /-- The upgrade of a merged state fills the window of its epoch, before the restart. -/
-theorem RingHolds.of_upgradeToPqMerged (three : preset.ATTESTING_SET_EPOCHS = 3)
+theorem RingHolds.of_upgradeToPqMerged {sweepThresholds : Std.TreeMap Nat Gwei}
+    (three : preset.ATTESTING_SET_EPOCHS = 3)
     {m : BeaconState preset .hegota} {mid : BeaconState preset .pq}
-    (ok : upgradeToPqMerged config m = .ok mid) :
+    (ok : upgradeToPqMerged config sweepThresholds m = .ok mid) :
     RingHolds mid (getCurrentEpoch mid).toNat := by
   -- The redraw writes only the window, which no set read sees.
   replace ok := upgradeToPqMerged_redraw ok
@@ -563,10 +570,12 @@ It needs `PqUpgradeLiveAt`, and an orbit of at least `SLOTS_PER_EPOCH` seats.
 The live validators are candidates of the upgraded state.
 
 The orbit holds `SLOTS_PER_EPOCH` of them, or every candidate. -/
-theorem slots_le_active_of_upgradeToPqMergedLookahead {m : BeaconState preset .hegota}
+theorem slots_le_active_of_upgradeToPqMergedLookahead {sweepThresholds : Std.TreeMap Nat Gwei}
+    {m : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (three : preset.ATTESTING_SET_EPOCHS = 3)
     (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
-    (ok : upgradeToPqMergedLookahead config m = .ok post) {offset : Nat} (within : offset ≤ 1)
+    (ok : upgradeToPqMergedLookahead config sweepThresholds m = .ok post) {offset : Nat}
+    (within : offset ≤ 1)
     (live : PqUpgradeLiveAt m (getCurrentEpoch m + offset.toUInt64)) :
     preset.SLOTS_PER_EPOCH.toNat ≤
       (getActiveValidatorIndices post (getCurrentEpoch m + offset.toUInt64)).length := by
@@ -592,14 +601,15 @@ theorem slots_le_active_of_upgradeToPqMergedLookahead {m : BeaconState preset .h
   have bound := (computeAttestingSet_members_length drawn distinct).2
   -- Each live validator is a candidate of the upgraded registry.
   obtain ⟨indices, unique, enough, each⟩ := live
-  have computedOut : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY m =
+  have computedOut : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY m
+    sweepThresholds =
       .ok validators := computed
   have inside : ∀ i ∈ indices, i ∈ candidates.map UInt64.toNat := by
     intro i member
     obtain ⟨v, found, registered, unslashed, active⟩ := each i member
     have upgraded := computeValidators_registered computedOut found registered
     exact mem_toNat_getAttestingCandidates listed (by exact upgraded) (by exact active)
-      (by rw [upgradePqKeys_slashed]; exact unslashed)
+      (by rw [upgradeSweepThreshold_slashed, upgradePqKeys_slashed]; exact unslashed)
   have counted : indices.length ≤ candidates.length := by
     have := (unique.subperm inside).length_le
     simpa using this
@@ -632,7 +642,8 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
     (draws : PqUpgradeDrawsEnd config pre)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m) :
-    ∀ delay out, computeValidators delay m = .ok out →
+    ∀ delay out, computeValidators delay m
+        (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
@@ -678,13 +689,15 @@ They are drawable on the state after the proposers, under `PqUpgradeDrawsEnd` (s
 That state's attesting sets are well formed and hold the sets of both epochs.
 
 Its registry has the size and cap of the run, as for the proposers. -/
-theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
+theorem mergedPtcDrawable
+    {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
     (draws : PqUpgradeDrawsEnd config pre)
     (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m) :
-    ∀ post, upgradeToPqMergedLookahead config m = .ok post →
+    ∀ post, upgradeToPqMergedLookahead config
+        (registrationThresholds (removeUnfinalizedRegistrations pre)) m = .ok post →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
         PtcDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
   intro post ok offset within

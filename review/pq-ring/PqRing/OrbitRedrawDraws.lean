@@ -37,7 +37,7 @@ def setOf (epoch : Epoch) (core orbit : List ValidatorIndex) (count : UInt64) :
 def validatorWith (key : UInt8) (exit : Epoch) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 32000000000, false, 0, 0, exit,
     if exit = FAR_FUTURE_EPOCH then FAR_FUTURE_EPOCH else exit + 256, Validator.zeroKey,
-    Validator.zeroKey⟩
+    Validator.zeroKey, 0⟩
 
 /-- A bid with no value, at PQ. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where

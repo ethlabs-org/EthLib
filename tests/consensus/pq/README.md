@@ -77,16 +77,18 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Over the three calls the builder is paid exactly its balance.
 
-`minimal/pq/fork/process_validator_pq_registrations/` pins `process_validator_pq_registrations`, the registration pass that `upgrade_to_pq` runs after it removes the unfinalized registrations (spec `d6491af02921f2c89d1a1b095c484b43927f93a3`, `fork.md` :206–233).
-The case `registrations_consolidate_and_store_caps` holds the Heze `BeaconState` of the minimal preset before and after the pass, in plain SSZ, as `pre.ssz` and `post.ssz`.
+`minimal/pq/fork/process_validator_pq_registrations/` pins `process_validator_pq_registrations`, the registration pass that `upgrade_to_pq` runs after it removes the unfinalized registrations (spec `60f972c2b8e665803bb1b94b4a350044bfcbf7d2`, `fork.md` :162–203).
+The case `registrations_consolidate_and_raise_thresholds` holds the Heze `BeaconState` of the minimal preset before and after the pass, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Its Heze state gives validators 0 and 5 `0x01` credentials and the others `0x02`, all at one address, and these registrations:
 
 - validators 0, 1, 4 and 5 register for themselves, with sweep thresholds 0, 64, 65,535 and 32;
-- validator 2 registers into 1 with 1's PQ data and threshold, so it consolidates: 1 ends with 72.5 ETH, an effective balance of 72 ETH and a stored cap of 72 ETH, and 2 exits with nothing;
-- validator 3 registers into 1 with threshold 0, which differs from 1's, so it keeps its validator and its balance;
-- validators 0 and 5 become `0x02` and store their balances, 34 and 32 ETH, while their effective balances stay at 32 ETH;
-- validator 4's threshold is out of range, so it stores the Electra cap of 2,048 ETH;
+- validators 2 and 3 register into 1, with 1's PQ data and thresholds 64 and 0; 1 holds a self-registration and records a threshold, so both consolidate: 1 ends with 105.5 ETH and an effective balance of 105 ETH, and 2 and 3 exit with nothing;
+- validator 0's threshold is out of range, so it falls back to its Heze maximum, 32 ETH; with validator 5's 32 ETH that is `MIN_ACTIVATION_BALANCE`, so both stay `0x01` and unchanged;
+- validator 4's threshold is out of range, so it falls back to the Electra cap of 2,048 ETH, and validator 4 stays unchanged;
+- the pass returns the thresholds 105 ETH for 1 and 2,048 ETH for 4;
 - the registrations, the pending consolidation into 2 and the pending partial withdrawal of 2 stay as they were.
+
+It replaces `registrations_consolidate_and_store_caps` of d6491af02, whose pass stored caps in the credentials and consolidated only on a matching threshold.
 
 Two more cases pin the order of the capped merge, at `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` of `work/pq-orbit-upstream-ready` (`fork.md` :162–203).
 Validator 1 has `0x02` credentials, a self-registration with sweep threshold 2,048 and 8,191 ETH; every other validator has `0x01` credentials.
@@ -236,7 +238,8 @@ Each test also asserts the claim of its cases, so a run that writes them has che
 The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
 The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
-The registration pass case is written by `test_registrations_consolidate_and_store_caps` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
+The registration pass case is written by `test_registrations_consolidate_and_raise_thresholds` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
+It ran at `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` with the generator command below and `-k test_registrations_consolidate_and_raise_thresholds`, and passed; two runs gave the same bytes.
 The two order cases are written by `test_consolidations_into_one_target_depend_on_order` in the same file, run with `--fork=heze` in a checkout of `60f972c2b`, and two runs give the same bytes.
 The block attestation cases are written by `generator/pq_vectors/test_pq_block_attestation_vectors.py`.
 It runs the five unit tests of the specification unchanged and records each call they make to `compute_block_attestations`, so the expected attestations are those that the specification's own tests assert on.
@@ -276,8 +279,8 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
   --reftests --reftests-output="$REF" tests/core/pyspec/eth_consensus_specs/test/pq/fork
 ```
 
-The registration pass case comes from the generator at that commit, on the Heze phase: give it `--fork=heze` in place of `--fork=pq`.
 Two runs of each give the same bytes.
+The registration pass case comes from the generator at `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` instead, as its section says.
 
 On this branch the fork cases of `minimal/pq/fork/fork/` come from two pins, and 22 of the 27 are pending in `scripts/KnownAnswers.lean` (`pqPending`) until the pin moves to a spec commit with both the PTC redraw and the consolidation design (pq-orbit-swarm task 373).
 - The 24 cases from `d6491af02` predate the redraw of the payload timeliness committees of the upgrade epoch and the next, which pq-ring took from `196f71028467b7ca50673f33ed70dee65070a78a`. In 19 of them the result differs from the case only in `ptc_window`, so they are pending; the other 5 agree and run. Every one of the 24 agrees on its pending deposits, so the deposit-key binding of pq-orbit-swarm task 366, also ahead of the pin, changes none.

@@ -207,7 +207,8 @@ private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconS
     simp only [getCurrentEpoch, slot0]
   obtain ⟨regs1, size1, keys1, moved1, kept1⟩ :=
     foldlM_applyUpgradeConsolidation_validators epoch0 transfers
-  obtain ⟨regs2, size2, kept2⟩ := (registrationPass_invariant good (KeptFrom first)
+  obtain ⟨out, steps⟩ := steps
+  obtain ⟨regs2, size2, kept2⟩ := (raiseThresholds_invariant good (KeptFrom first)
     (fun _ _ _ _ _ _ held read set written => held.write read set written)
     ⟨rfl, rfl, fun _ => rfl⟩ steps).1
   refine ⟨regs2.trans (regs1.trans regs0), size2.trans (size1.trans size0), fun j => ?_,
@@ -284,7 +285,8 @@ theorem upgradeToPq_epochs {config : Config} {pre : BeaconState preset .hegota}
   rw [epoch, registered] at step
   obtain ⟨slashed, exit, withdrawable⟩ := upgradePqValidator_epochs step
   refine ⟨_, Array.getElem?_eq_getElem ho, ?_, ?_⟩ <;>
-    simp only [out, upgradePqKeys_exitEpoch, upgradePqKeys_withdrawableEpoch, exit, withdrawable]
+    simp only [out, upgradeSweepThreshold_exitEpoch, upgradeSweepThreshold_withdrawableEpoch,
+      upgradePqKeys_exitEpoch, upgradePqKeys_withdrawableEpoch, exit, withdrawable]
   all_goals
     cases m : movedAt pre i
     · have same := stays i m
@@ -367,6 +369,42 @@ private theorem exists_of_registeredAt {pre : BeaconState preset .hegota} {i : N
   simp only [isConsolidationEntry, bne_eq_false_iff_eq] at keep
   exact ⟨t, (Array.mem_filter.mp stored).1, keep.1, named⟩
 
+/-- The first loop reads the validator of each registration it runs over, so each is in range. -/
+private theorem lt_size_of_upgradeCredentials :
+    ∀ {regs : List ValidatorPQRegistration} {first second : BeaconState preset .hegota}
+      {th th' : Std.TreeMap Nat Gwei},
+      regs.foldlM upgradeCredentialsStep (first, th) = .ok (second, th') →
+      ∀ r ∈ regs, r.validatorIndex.toNat < first.validators.data.size
+  | [], _, _, _, _, _, r, member => absurd member List.not_mem_nil
+  | a :: l, first, second, th, th', ok, r, member => by
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨⟨mid, thMid⟩, step, rest⟩ := ok
+    obtain ⟨v, t, read, -, written⟩ := upgradeCredentialsStep_ok step
+    -- The pass writes at most the validator it read, so it keeps the size.
+    have size : mid.validators.data.size = first.validators.data.size := by
+      rcases written with ⟨-, -, rfl, -⟩ | ⟨-, switched, kept, -⟩
+      · rfl
+      · cases eth1 : hasEth1WithdrawalCredential v
+        · rw [kept eth1]
+        · obtain ⟨inside, rfl⟩ := setValidator_ok (switched eth1)
+          simp [BeaconState.putValidator]
+    rcases List.mem_cons.mp member with rfl | later
+    · exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp read)).1
+    · exact size ▸ lt_size_of_upgradeCredentials rest r later
+
+/-- A successful upgrade reads the validator of each index registered after the filters. -/
+private theorem lt_size_of_registeredAt {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    (registered : registeredAt pre i = true) : i < pre.validators.data.size := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨creds, thresholds, -, credsOk, -⟩ := mergeConsolidationRegistrations_ok merge
+  obtain ⟨t, member, named⟩ := mem_of_registeredAt registered
+  unfold upgradeCredentials at credsOk
+  rw [← Array.foldlM_toList] at credsOk
+  have inside := lt_size_of_upgradeCredentials credsOk t (Array.mem_toList_iff.mpr member)
+  rw [named] at inside
+  exact inside
+
 /-- With distinct owners, two stored entries of one validator index are the same entry. -/
 private theorem eq_of_owner {pre : BeaconState preset .hegota}
     (owners : OwnersDistinct pre (by decide)) {r t : ValidatorPQRegistration}
@@ -413,14 +451,14 @@ theorem upgradeToPq_epochs_of_stale {config : Config} {pre : BeaconState preset 
 
 /-- Self: with distinct owners, a validator with a surviving self-registration keeps its epochs.
 
-`inRange` assumes that the index is in the registry: from 6f8de97e2 the upgrade reads no validator
-of a registration outside it. -/
+The upgrade read that validator, so it is in the registry. -/
 theorem upgradeToPq_epochs_of_registered {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (owners : OwnersDistinct pre (by decide)) {i : Nat}
-    (inRange : i < pre.validators.data.size) (registered : registeredAt pre i = true) :
+    (registered : registeredAt pre i = true) :
     ∃ v w, pre.validators.data[i]? = some v ∧ post.validators.data[i]? = some w ∧
       w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
+  have inRange := lt_size_of_registeredAt ok registered
   -- A selected source holds a consolidation entry, its only entry.
   have unmoved : movedAt pre i = false := by
     cases moved : movedAt pre i

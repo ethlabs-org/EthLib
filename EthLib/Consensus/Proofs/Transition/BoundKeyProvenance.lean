@@ -639,7 +639,8 @@ theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
         (match upgradePqData merged i with
           | some data => pqKey data
           | none => computeLegacyXmssPubkey merged.validators.data[i].pubkey.bytes) := by
-      rw [written, upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
+      rw [written, upgradeSweepThreshold_pubkey,
+        upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
       rfl
     have same := requestPubkey_injective (upgradedKey.symm.trans (key.trans (named.trans bound)))
     cases registered : upgradePqData merged i with

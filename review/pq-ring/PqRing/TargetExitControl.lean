@@ -89,12 +89,12 @@ open Base Uint64 Serialization.Ssz
 /-- The target V: compounding, active from genesis, not exiting, with 32 ETH. -/
 def target : Validator :=
   ⟨⟨Vector.replicate 48 1⟩, Vector.replicate 32 2, 32000000000, false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- The source S: 2016 ETH, exit epoch 5, withdrawable epoch 9. -/
 def source : Validator :=
   ⟨⟨Vector.replicate 48 2⟩, Vector.replicate 32 2, 2016000000000, false, 0, 0, 5, 9,
-    Validator.zeroKey, Validator.zeroKey⟩
+    Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- A bid with no value, at Heze. -/
 def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -316,12 +316,12 @@ def storedCap : Bytes32 :=
 Its credentials store the 8192 ETH cap. -/
 def pqTarget : Validator :=
   ⟨⟨Vector.replicate 48 1⟩, storedCap, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- The source S from PQ: 8160 ETH under the same stored cap, exit epoch 5, withdrawable epoch 9. -/
 def pqSource : Validator :=
   ⟨⟨Vector.replicate 48 2⟩, storedCap, 8160000000000, false, 0, 0, 5, 9,
-    Validator.zeroKey, Validator.zeroKey⟩
+    Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- A bid with no value, at PQ. -/
 def pqBid : ExecutionPayloadBid Preset.minimal .pq where

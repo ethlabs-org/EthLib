@@ -7,13 +7,13 @@ public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
 import Batteries.Data.UInt
 
 /-!
-# The caps of `process_validator_pq_registrations` refine `Threshold.cap`
+# The thresholds and credentials of `process_validator_pq_registrations`
 
-The first loop resolves a threshold (fork.md :184–197 at 89dee62f9) as `Threshold.requested`.
+The first loop resolves a threshold (fork.md :172–174 at 60f972c2b) as `Threshold.requested`.
 
-The third loop (fork.md :209–224) raises it as `Threshold.cap` and stores it in the credentials.
+The third loop (fork.md :194–203) raises it to the validator's effective balance.
 
-The three loops keep bytes 3 to 31 of every credential, and turn `0x01` into `0x02` at most.
+The three loops keep bytes 1 to 31 of every credential, and turn `0x01` into `0x02` at most.
 
 Each statement assumes the calls it names succeed.
 -/
@@ -32,19 +32,13 @@ abbrev requestOf (preset : Preset) (r : ValidatorPQRegistration) (v : Validator)
     preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
     (getMaxEffectiveBalance preset v).toNat
 
-/-- The cap of `r` for the validator `v` at `balance`, as `Threshold.cap` gives it. -/
-abbrev capOf (preset : Preset) (r : ValidatorPQRegistration) (v : Validator) (balance : Gwei) :
-    Nat :=
-  Threshold.cap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
-    (requestOf preset r v) balance.toNat
-
 /-! ## The cap -/
 
 /-- The threshold of the first loop is the threshold in range, else the Heze maximum of `v`. -/
-theorem upgradeThresholdMax_toNat {r : ValidatorPQRegistration} {v : Validator} {base : Gwei}
-    (ok : upgradeThresholdMax preset r.sweepThreshold v = .ok base) :
+theorem registrationThreshold_toNat {r : ValidatorPQRegistration} {v : Validator} {base : Gwei}
+    (ok : registrationThreshold preset r.sweepThreshold v = .ok base) :
     base.toNat = requestOf preset r v := by
-  unfold upgradeThresholdMax at ok
+  unfold registrationThreshold at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨threshold, thresholdOk, ok⟩ := ok
   have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk)).2
@@ -74,75 +68,6 @@ theorem upgradeThresholdMax_toNat {r : ValidatorPQRegistration} {v : Validator} 
       ⟨UInt64.le_iff_toNat_le.mp out.1, UInt64.le_iff_toNat_le.mp out.2⟩
     rw [product] at inNat ⊢
     simp only [inNat, and_self, ↓reduceIte]
-
-/-- The cap of the third loop is `Threshold.cap` of the resolved request.
-
-It rises to the balance in whole increments only when the balance is more than one increment above.
--/
-theorem raisedThreshold_toNat {r : ValidatorPQRegistration} {v : Validator} {base : Gwei}
-    (ok : upgradeThresholdMax preset r.sweepThreshold v = .ok base) (balance : Gwei) :
-    (raisedThreshold preset base balance).toNat = capOf preset r v balance := by
-  have request := upgradeThresholdMax_toNat ok
-  unfold raisedThreshold
-  simp only [capOf, Threshold.cap, ← request]
-  split
-  · simp only [UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
-  · rfl
-
-/-! ## The stored cap reads back -/
-
-/-- Two bytes, low first, read back the number they store. -/
-private theorem bytesToUint16_split (x : UInt16) :
-    bytesToUint16 x.toUInt8 (x >>> 8).toUInt8 = x := by
-  apply UInt16.toNat_inj.mp
-  have lt := x.toNat_lt
-  simp [bytesToUint16, Nat.shiftRight_eq_div_pow]
-  omega
-
-/-- At PQ, a compounding validator reads back an aligned cap stored in its credentials.
-
-The cap is from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`, and fits two bytes. -/
-private theorem withdrawalMaxEffectiveBalance_setMax' {u : Validator}
-    (compounding : hasCompoundingWithdrawalCredential u = true) {m : Gwei}
-    (low : preset.MIN_ACTIVATION_BALANCE ≤ m) (high : m ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    (alignedEq : m % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
-    (fits : m.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 16) :
-    withdrawalMaxEffectiveBalance preset .pq (setMaxEffectiveBalance preset u m) = m := by
-  have lowNat := UInt64.le_iff_toNat_le.mp low
-  have highNat := UInt64.le_iff_toNat_le.mp high
-  have aligned : m.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
-    have := congrArg UInt64.toNat alignedEq
-    simpa [UInt64.toNat_mod] using this
-  generalize hc : (m / preset.EFFECTIVE_BALANCE_INCREMENT).toUInt16 = count
-  have countNat : count.toNat = m.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-    rw [← hc, UInt64.toNat_toUInt16, UInt64.toNat_div]
-    exact Nat.mod_eq_of_lt fits
-  have stored : count.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat = m.toNat := by
-    rw [countNat]
-    exact Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero aligned)
-  generalize hv : setMaxEffectiveBalance preset u m = raised
-  have creds : raised.withdrawalCredentials =
-      (u.withdrawalCredentials.set 1 count.toUInt8).set 2 (count >>> 8).toUInt8 := by
-    rw [← hv, ← hc]
-    rfl
-  -- Byte 0 stays, so the credentials stay compounding.
-  have still : hasCompoundingWithdrawalCredential raised = true := by
-    simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential] at *
-    rw [creds, Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
-    exact compounding
-  -- The stored count of increments reads back.
-  have read : bytesToUint16 raised.withdrawalCredentials[1] raised.withdrawalCredentials[2] =
-      count := by
-    rw [creds, Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_self,
-      Vector.getElem_set_self]
-    exact bytesToUint16_split count
-  unfold withdrawalMaxEffectiveBalance
-  simp only [still, decide_eq_true (show Fork.pq ≤ .pq by decide), Bool.and_self, ↓reduceIte,
-    read, stored]
-  split
-  · exact UInt64.toNat_inj.mp (by simp)
-  · rename_i outside
-    exact absurd ⟨lowNat, highNat⟩ outside
 
 /-! ## The credentials -/
 
@@ -195,6 +120,13 @@ private theorem putValidator_getElem?_self {s : BeaconState preset .hegota} {k :
     (s.putValidator k inside w).validators.data[k]? = some w := by
   simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
 
+/-- A write of one validator holds it at the position it names. -/
+private theorem putValidator_getElem?_of_eq {s : BeaconState preset .hegota} {k : Nat}
+    (inside : k < s.validators.data.size) (w : Validator) {i : Nat} (same : k = i) :
+    (s.putValidator k inside w).validators.data[i]? = some w := by
+  subst same
+  exact putValidator_getElem?_self inside w
+
 /-- A write of one validator whose credentials `CredentialsKept` relates. -/
 private theorem PositionsKept.write {s t : BeaconState preset .hegota} {i : ValidatorIndex}
     {v w : Validator} (found : getValidator s i = .ok v) (keep : CredentialsKept v w)
@@ -212,8 +144,9 @@ private theorem PositionsKept.write {s t : BeaconState preset .hegota} {i : Vali
 
 So no execution address changes.
 
-Byte 0 stays, or turns `0x01` into `0x02`; a `0x01` validator at `MIN_ACTIVATION_BALANCE` stays
-`0x01`. -/
+Byte 0 stays, or turns `0x01` into `0x02`.
+
+A `0x01` validator at `MIN_ACTIVATION_BALANCE` stays `0x01`. -/
 theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) {i : Nat} {v : Validator}
     (found : pre.validators.data[i]? = some v) :
@@ -236,357 +169,122 @@ theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState pr
   obtain ⟨w, wFound, keep⟩ := kept i v found
   exact ⟨w, wFound, keep.1, keep.2⟩
 
-/-! ## The own cap of a registered validator -/
+/-! ## The thresholds of the registered validators -/
 
-/-- The first loop recorded a threshold at position `i` for a compounding validator `w`. -/
-private def Recorded (preset : Preset) (i : Nat) (thresholds : Std.TreeMap Nat Gwei)
-    (w : Validator) : Prop :=
-  hasCompoundingWithdrawalCredential w = true ∧
-    ∃ t, thresholds[i]? = some t ∧ ∃ raw u, upgradeThresholdMax preset raw u = .ok t
-
-/-- Compounding credentials are execution credentials. -/
-private theorem execution_of_compounding {v : Validator}
-    (compounding : hasCompoundingWithdrawalCredential v = true) :
-    hasExecutionWithdrawalCredential v = true := by
-  simp [hasExecutionWithdrawalCredential, compounding]
-
-/-- `0x01` credentials are not compounding. -/
-private theorem not_compounding_of_eth1 {v : Validator}
-    (eth1 : hasEth1WithdrawalCredential v = true) : hasCompoundingWithdrawalCredential v = false := by
-  simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
-  simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
-    beq_eq_false_iff_ne]
-  decide
-
-/-- The switch leaves execution credentials compounding. -/
-private theorem compounding_upgradeCompoundingCredentials {v : Validator}
-    (execution : hasExecutionWithdrawalCredential v = true) :
-    hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true := by
-  unfold upgradeCompoundingCredentials
+private theorem le_max_right' (a b : Gwei) : b ≤ max a b := by
+  rw [UInt64.max_def]
   split
-  · simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential]
-  · rename_i eth1
-    simpa [hasExecutionWithdrawalCredential, eth1] using execution
+  · exact UInt64.le_refl _
+  · rename_i h
+    exact UInt64.le_of_lt (UInt64.not_le.mp h)
 
-/-- One pass of the first loop at position `i`, which held `v` with execution credentials.
+/-- One pass of the third loop caps its position's effective balance by the threshold it records.
 
-The position still holds `v` and `E` holds, or a compounding validator with a recorded threshold.
-
-A pass at `i` that keeps `v` keeps its `0x01` credentials. -/
-private theorem upgradeCredentialsStep_at {i : Nat} {v : Validator} {E : Prop}
-    (execution : hasExecutionWithdrawalCredential v = true)
-    {st st' : BeaconState preset .hegota × Std.TreeMap Nat Gwei} {q : ValidatorPQRegistration}
-    (step : upgradeCredentialsStep st q = .ok st')
-    (held : ∃ w, st.1.validators.data[i]? = some w ∧ w.effectiveBalance = v.effectiveBalance ∧
-      ((w = v ∧ E) ∨ Recorded preset i st.2 w)) :
-    ∃ w, st'.1.validators.data[i]? = some w ∧ w.effectiveBalance = v.effectiveBalance ∧
-      ((w = v ∧ E ∧ (q.validatorIndex.toNat = i → hasEth1WithdrawalCredential v = true)) ∨
-        Recorded preset i st'.2 w) := by
-  obtain ⟨s, th⟩ := st
-  obtain ⟨s', th'⟩ := st'
-  obtain ⟨w, wFound, eb, prior⟩ := held
-  dsimp only at wFound prior ⊢
-  obtain ⟨x, t, xOk, tOk, ⟨eth1, -, rfl, rfl⟩ | ⟨-, switched, unchanged, rfl⟩⟩ :=
-    upgradeCredentialsStep_ok step
-  · -- The pass keeps the state.
-    refine ⟨w, wFound, eb, ?_⟩
-    rcases prior with ⟨rfl, e⟩ | recorded
-    · refine .inl ⟨rfl, e, fun atI => ?_⟩
-      have read := getValidator_eq_ok_iff.mp xOk
-      rw [atI, wFound, Option.some.injEq] at read
-      rw [read]
-      exact eth1
-    · exact .inr recorded
-  by_cases atI : q.validatorIndex.toNat = i
-  · -- The pass at `i` reads `w` and leaves it compounding, with the threshold recorded.
-    have read := getValidator_eq_ok_iff.mp xOk
-    rw [atI, wFound, Option.some.injEq] at read
-    subst read
-    have execution' : hasExecutionWithdrawalCredential w = true := by
-      rcases prior with ⟨rfl, -⟩ | ⟨compounding, -⟩
-      · exact execution
-      · exact execution_of_compounding compounding
-    have compounding := compounding_upgradeCompoundingCredentials execution'
-    have written : s'.validators.data[i]? = some (upgradeCompoundingCredentials w) := by
-      cases eth1 : hasEth1WithdrawalCredential w
-      · rw [unchanged eth1, wFound]
-        simp [upgradeCompoundingCredentials, eth1]
-      · obtain ⟨_, rfl⟩ := setValidator_ok (switched eth1)
-        simp [BeaconState.putValidator, atI]
-    refine ⟨_, written, ?_, .inr ⟨compounding, t, ?_, _, _, tOk⟩⟩
-    · rw [(upgradeCompoundingCredentials_spec w).1]
-      exact eb
-    · simp only [compounding, ↓reduceIte]
-      rw [atI]
-      exact Std.TreeMap.getElem?_insert_self
-  · -- A pass at another position keeps position `i` and its threshold.
-    have kept : s'.validators.data[i]? = some w := by
-      cases eth1 : hasEth1WithdrawalCredential x
-      · rw [unchanged eth1, wFound]
-      · obtain ⟨_, rfl⟩ := setValidator_ok (switched eth1)
-        simpa [BeaconState.putValidator, Array.getElem?_set, atI] using wFound
-    have same : (if hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials x) then
-        th.insert q.validatorIndex.toNat t else th)[i]? = th[i]? := by
+It keeps every other recorded position and its threshold. -/
+private theorem raiseThresholdStep_within {targets : List ValidatorIndex}
+    {b b' : BeaconState preset .hegota} {th th' : Std.TreeMap Nat Gwei} {j : Nat} {t : Gwei}
+    (small : j < 2 ^ 64) (step : raiseThresholdStep targets (b, th) (j, t) = .ok (b', th'))
+    (i : Nat) (fits : i < 2 ^ 64)
+    (held : j ≠ i → ∃ w u, b.validators.data[i]? = some w ∧ th[i]? = some u ∧
+      w.effectiveBalance ≤ u) :
+    ∃ w u, b'.validators.data[i]? = some w ∧ th'[i]? = some u ∧ w.effectiveBalance ≤ u := by
+  have jSmall : j.toUInt64.toNat = j := by rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
+  obtain ⟨v, vOk, ⟨-, rfl, rfl⟩ | ⟨-, bal, -, set, rfl⟩⟩ := raiseThresholdStep_ok step
+  · by_cases same : j = i
+    · subst same
+      have read := getValidator_eq_ok_iff.mp vOk
+      rw [jSmall] at read
+      exact ⟨v, _, read, Std.TreeMap.getElem?_insert_self, le_max_right' _ _⟩
+    · obtain ⟨w, u, wFound, uFound, le⟩ := held same
+      refine ⟨w, u, wFound, ?_, le⟩
+      rw [Std.TreeMap.getElem?_insert]
       split
+      · rename_i equal
+        exact absurd (by simpa using equal) same
+      · exact uFound
+  · obtain ⟨inside, rfl⟩ := setValidator_ok set
+    by_cases same : j = i
+    · subst same
+      refine ⟨{ v with effectiveBalance := (min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT)
+        preset.MAX_EFFECTIVE_BALANCE_PQ) }, _, ?_, Std.TreeMap.getElem?_insert_self,
+        le_max_right' _ _⟩
+      exact putValidator_getElem?_of_eq inside _ jSmall
+    · obtain ⟨w, u, wFound, uFound, le⟩ := held same
+      refine ⟨w, u, ?_, ?_, le⟩
+      · rw [putValidator_getElem?_ne inside _ (by rw [jSmall]; exact same)]
+        exact wFound
       · rw [Std.TreeMap.getElem?_insert]
         split
         · rename_i equal
-          exact absurd (by simpa using equal) atI
-        · rfl
-      · rfl
-    refine ⟨w, kept, eb, ?_⟩
-    rcases prior with ⟨rfl, e⟩ | ⟨compounding, t', recorded, rest⟩
-    · exact .inl ⟨rfl, e, fun h => absurd h atI⟩
-    · exact .inr ⟨compounding, t', by rw [same]; exact recorded, rest⟩
+          exact absurd (by simpa using equal) same
+        · exact uFound
 
-/-- After the first loop, a self-registered validator with execution credentials kept `0x01`.
+/-- `process_validator_pq_registrations` gives each registered compounding validator a threshold.
 
-Or it is compounding, with a threshold recorded at its position. -/
-private theorem upgradeCredentials_at {pre creds : BeaconState preset .hegota}
-    {thresholds : Std.TreeMap Nat Gwei} (ok : upgradeCredentials pre = .ok (creds, thresholds))
-    {r : ValidatorPQRegistration} (member : r ∈ upgradeValidatorRegistrations pre) {v : Validator}
-    (found : pre.validators.data[r.validatorIndex.toNat]? = some v)
-    (execution : hasExecutionWithdrawalCredential v = true) :
-    ∃ w, creds.validators.data[r.validatorIndex.toNat]? = some w ∧
-      w.effectiveBalance = v.effectiveBalance ∧
-      ((w = v ∧ hasEth1WithdrawalCredential v = true) ∨
-        Recorded preset r.validatorIndex.toNat thresholds w) := by
-  unfold upgradeCredentials at ok
-  rw [← Array.foldlM_toList] at ok
-  obtain ⟨before, after, split⟩ := List.append_of_mem (Array.mem_toList_iff.mpr member)
-  rw [split, List.foldlM_append, bind_ok_iff] at ok
-  obtain ⟨st0, beforeFold, rest⟩ := ok
+Each is at least that validator's effective balance in the state it leaves (fork.md :194–203).
+
+The upgrade stores these thresholds in the validators.
+
+So each such validator is within its own cap. -/
+theorem processValidatorPqRegistrations_thresholds {pre merged : BeaconState preset .hegota}
+    {out : Std.TreeMap Nat Gwei} (ok : processValidatorPqRegistrations pre = .ok (merged, out))
+    {i : Nat} {t : Gwei} (recorded : out[i]? = some t) :
+    ∃ w, merged.validators.data[i]? = some w ∧ w.effectiveBalance ≤ t := by
+  obtain ⟨creds, thresholds, first, credsOk, -, -, fold⟩ := processValidatorPqRegistrations_ok ok
+  have good := (upgradeCredentials_invariant (targets := []) (fun _ => True)
+    (fun _ _ _ _ _ _ _ _ _ _ => trivial) trivial credsOk).2.2
+  -- Every recorded position is the index of a registration, so it fits 64 bits.
+  have small : ∀ j u, thresholds[j]? = some u → j < 2 ^ 64 := by
+    intro j u found
+    obtain ⟨⟨r, -, named⟩, -⟩ := good j u found
+    exact named ▸ r.validatorIndex.toNat_lt
+  unfold raiseThresholds at fold
+  -- The third loop records only positions that the first loop recorded.
+  have keys := foldlM_ok_invariant_of_mem (xs := thresholds.toList)
+    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+      ∀ j u, st.2[j]? = some u → ∃ u', thresholds[j]? = some u')
+    (fun st (e : Nat × Gwei) st' member held step => by
+      obtain ⟨b, th⟩ := st
+      obtain ⟨b', th'⟩ := st'
+      obtain ⟨j0, t0⟩ := e
+      have found := Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member
+      intro j u there
+      obtain ⟨v, -, ⟨-, -, rfl⟩ | ⟨-, _, -, -, rfl⟩⟩ := raiseThresholdStep_ok step <;>
+      · dsimp only at there
+        rw [Std.TreeMap.getElem?_insert] at there
+        split at there
+        · rename_i equal
+          have equal : j0 = j := by simpa using equal
+          exact ⟨t0, equal ▸ found⟩
+        · exact held j u there)
+    (fun j u found => ⟨u, found⟩) fold
+  obtain ⟨t0, t0Found⟩ := keys i t recorded
+  have fits := small i t0 t0Found
+  -- Split the loop at the pass for position `i`: it sets the bound, and the later passes keep it.
+  obtain ⟨before, after, split⟩ :=
+    List.append_of_mem (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr t0Found)
+  rw [split, List.foldlM_append, bind_ok_iff] at fold
+  obtain ⟨st0, -, rest⟩ := fold
   rw [List.foldlM_cons, bind_ok_iff] at rest
   obtain ⟨st1, written, afterFold⟩ := rest
-  have zero := foldlM_ok_invariant (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-      ∃ w, st.1.validators.data[r.validatorIndex.toNat]? = some w ∧
-        w.effectiveBalance = v.effectiveBalance ∧
-        ((w = v ∧ True) ∨ Recorded preset r.validatorIndex.toNat st.2 w))
-    (fun _ _ _ held step => by
-      obtain ⟨w, wFound, eb, next⟩ := upgradeCredentialsStep_at execution step held
-      exact ⟨w, wFound, eb, next.imp_left fun h => ⟨h.1, h.2.1⟩⟩)
-    ⟨v, found, rfl, .inl ⟨rfl, trivial⟩⟩ beforeFold
-  have one : ∃ w, st1.1.validators.data[r.validatorIndex.toNat]? = some w ∧
-      w.effectiveBalance = v.effectiveBalance ∧
-      ((w = v ∧ hasEth1WithdrawalCredential v = true) ∨
-        Recorded preset r.validatorIndex.toNat st1.2 w) := by
-    obtain ⟨w, wFound, eb, next⟩ := upgradeCredentialsStep_at execution written zero
-    exact ⟨w, wFound, eb, next.imp_left fun h => ⟨h.1, h.2.2 rfl⟩⟩
-  exact foldlM_ok_invariant (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-      ∃ w, st.1.validators.data[r.validatorIndex.toNat]? = some w ∧
-        w.effectiveBalance = v.effectiveBalance ∧
-        ((w = v ∧ hasEth1WithdrawalCredential v = true) ∨
-          Recorded preset r.validatorIndex.toNat st.2 w))
-    (fun _ _ _ held step => by
-      obtain ⟨w, wFound, eb, next⟩ := upgradeCredentialsStep_at execution step held
-      exact ⟨w, wFound, eb, next.imp_left fun h => ⟨h.1, h.2.1⟩⟩)
+  obtain ⟨b0, th0⟩ := st0
+  obtain ⟨b1, th1⟩ := st1
+  have one := raiseThresholdStep_within fits written i fits (fun same => absurd rfl same)
+  have member : ∀ e ∈ after, e ∈ thresholds.toList := fun e mem => by
+    rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem)
+  obtain ⟨w, u, wFound, uFound, le⟩ := foldlM_ok_invariant_of_mem (xs := after)
+    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+      ∃ w u, st.1.validators.data[i]? = some w ∧ st.2[i]? = some u ∧ w.effectiveBalance ≤ u)
+    (fun st (e : Nat × Gwei) st' mem held step => by
+      obtain ⟨b, th⟩ := st
+      obtain ⟨b', th'⟩ := st'
+      obtain ⟨j, u⟩ := e
+      have jSmall := small j u
+        (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp (member _ mem))
+      exact raiseThresholdStep_within (targets := (appliedConsolidations pre).map (·.2)) jSmall
+        step i fits (fun _ => held))
     one afterFold
-
-/-- The moves of the second loop keep the credentials at each position, and only lower its
-effective balance. -/
-private theorem moves_at {creds first : BeaconState preset .hegota}
-    {targetOf : List (ValidatorIndex × ValidatorIndex)}
-    (fold : targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) creds = .ok first)
-    {i : Nat} {w : Validator} (found : creds.validators.data[i]? = some w) :
-    ∃ x, first.validators.data[i]? = some x ∧
-      x.effectiveBalance.toNat ≤ w.effectiveBalance.toNat ∧
-      x.withdrawalCredentials = w.withdrawalCredentials := by
-  refine (applyUpgradeConsolidations_invariant (fun b => ∃ x, b.validators.data[i]? = some x ∧
-      x.effectiveBalance.toNat ≤ w.effectiveBalance.toNat ∧
-      x.withdrawalCredentials = w.withdrawalCredentials) ?_ ⟨w, found, Nat.le_refl _, rfl⟩
-    fold).1
-  intro b source target d b1 b2 sv b' _ _ held _ inc zero svOk set
-  obtain ⟨x, xFound, eb, creds⟩ := held
-  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨_, rfl⟩ := setBalance_ok zero
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  by_cases same : source.toNat = i
-  · subst same
-    have read : b.validators.data[source.toNat]? = some sv := getValidator_eq_ok_iff.mp svOk
-    obtain rfl := Option.some.inj (read.symm.trans xFound)
-    exact ⟨_, putValidator_getElem?_self inside _, Nat.zero_le _, creds⟩
-  · exact ⟨x, by rw [putValidator_getElem?_ne inside _ same]; exact xFound, eb, creds⟩
-
-/-- The third loop leaves a position that holds no compounding validator as it is. -/
-private theorem registrationPass_plain {targets : List ValidatorIndex}
-    {thresholds : Std.TreeMap Nat Gwei} {first merged : BeaconState preset .hegota}
-    (fold : registrationPass targets thresholds first = .ok merged) {i : Nat} {w : Validator}
-    (found : first.validators.data[i]? = some w)
-    (plain : hasCompoundingWithdrawalCredential w = false) :
-    merged.validators.data[i]? = some w := by
-  unfold registrationPass at fold
-  refine foldlM_ok_invariant (fun b => b.validators.data[i]? = some w) ?_ found fold
-  intro b k b' held step
-  -- A write reads a compounding validator, so it is at another position.
-  have other {x y : Validator} (xOk : getValidator b k.toUInt64 = .ok x)
-      (compounding : hasCompoundingWithdrawalCredential x = true)
-      (set : b.setValidator k.toUInt64 y = .ok b') : b'.validators.data[i]? = some w := by
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    have here : k.toUInt64.toNat ≠ i := by
-      intro same
-      have read := getValidator_eq_ok_iff.mp xOk
-      rw [same, held, Option.some.injEq] at read
-      subst read
-      rw [plain] at compounding
-      cases compounding
-    rw [putValidator_getElem?_ne inside _ here]
-    exact held
-  obtain ⟨x, xOk, ⟨-, rfl⟩ | ⟨compounding, -, set⟩ | ⟨_, _, compounding, -, -, -, set⟩⟩ :=
-    upgradeValidatorStep_ok step
-  · exact held
-  · exact other xOk compounding set
-  · exact other xOk compounding set
-
-/-- One pass of the third loop keeps a compounding validator at position `i`, with a threshold
-recorded there.
-
-A pass at `i` writes it within its own cap at PQ; a pass at another position leaves it. -/
-private theorem upgradeValidatorStep_at (ordered : MergeCapsOrdered preset)
-    (aligned : MaxEffectiveBalancesAligned preset) {targets : List ValidatorIndex}
-    {thresholds : Std.TreeMap Nat Gwei} {i : Nat} {t : Gwei}
-    (recorded : thresholds[i]? = some t) {raw : UInt16} {u : Validator}
-    (tOk : upgradeThresholdMax preset raw u = .ok t) {b b' : BeaconState preset .hegota} {k : Nat}
-    (step : upgradeValidatorStep targets thresholds b k = .ok b') {x : Validator}
-    (found : b.validators.data[i]? = some x)
-    (compounding : hasCompoundingWithdrawalCredential x = true) :
-    ∃ y, b'.validators.data[i]? = some y ∧ hasCompoundingWithdrawalCredential y = true ∧
-      ((k.toUInt64.toNat = i ∧ y.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq y) ∨
-        (k.toUInt64.toNat ≠ i ∧ y = x)) := by
-  obtain ⟨z, zOk, ⟨zPlain, rfl⟩ | ⟨zComp, none, set⟩ | ⟨t', bal, zComp, some', -, fits, set⟩⟩ :=
-    upgradeValidatorStep_ok step
-  · -- A pass that writes nothing read a validator that is not compounding, so not `x`.
-    refine ⟨x, found, compounding, .inr ⟨fun here => ?_, rfl⟩⟩
-    have read := getValidator_eq_ok_iff.mp zOk
-    rw [here, found, Option.some.injEq] at read
-    subst read
-    rw [compounding] at zPlain
-    cases zPlain
-  · obtain ⟨inside, rfl⟩ := setValidator_ok set
-    by_cases here : k.toUInt64.toNat = i
-    · rw [here, recorded] at none
-      cases none
-    · exact ⟨x, by rw [putValidator_getElem?_ne inside _ here]; exact found,
-        compounding, .inr ⟨here, rfl⟩⟩
-  · obtain ⟨inside, rfl⟩ := setValidator_ok set
-    by_cases here : k.toUInt64.toNat = i
-    · rw [here, recorded, Option.some.injEq] at some'
-      subst some'
-      -- The stored cap is the raised threshold, which reads back at PQ.
-      have high := upgradeThresholdMax_le ordered tOk
-      have raisedHigh := raisedThreshold_le high bal
-      have raisedLow : preset.MIN_ACTIVATION_BALANCE ≤ raisedThreshold preset t bal := by
-        by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
-        · have minZero : preset.MIN_ACTIVATION_BALANCE = 0 := by
-            simpa [zero] using aligned.2.1
-          rw [minZero]
-          exact UInt64.zero_le
-        · exact UInt64.le_trans (le_upgradeThresholdMax ordered.1 tOk)
-            (le_raisedThreshold high zero bal)
-      have raisedAligned := raisedThreshold_aligned (upgradeThresholdMax_aligned aligned tOk)
-        aligned.2.2.2 bal
-      have stored := withdrawalMaxEffectiveBalance_setMax' (u := z) zComp raisedLow raisedHigh
-        raisedAligned (by rw [← UInt64.toNat_div]; exact fits)
-      refine ⟨_, by rw [← here]; exact putValidator_getElem?_self inside _, ?_, .inl ⟨here, ?_⟩⟩
-      · show hasCompoundingWithdrawalCredential (setMaxEffectiveBalance preset z _) = true
-        rw [compounding_setMaxEffectiveBalance]
-        exact zComp
-      · show min _ (raisedThreshold preset t bal) ≤
-          withdrawalMaxEffectiveBalance preset .pq
-            (setMaxEffectiveBalance preset z (raisedThreshold preset t bal))
-        rw [stored]
-        exact Std.min_le_right
-    · exact ⟨x, by rw [putValidator_getElem?_ne inside _ here]; exact found,
-        compounding, .inr ⟨here, rfl⟩⟩
-
-/-- The third loop writes a compounding validator with a recorded threshold within its own cap. -/
-private theorem registrationPass_ownCap (ordered : MergeCapsOrdered preset)
-    (aligned : MaxEffectiveBalancesAligned preset) {targets : List ValidatorIndex}
-    {thresholds : Std.TreeMap Nat Gwei} {first merged : BeaconState preset .hegota}
-    (fold : registrationPass targets thresholds first = .ok merged) {i : Nat} (fits : i < 2 ^ 64)
-    {w : Validator} (found : first.validators.data[i]? = some w)
-    (compounding : hasCompoundingWithdrawalCredential w = true) {t : Gwei}
-    (recorded : thresholds[i]? = some t) {raw : UInt16} {u : Validator}
-    (tOk : upgradeThresholdMax preset raw u = .ok t) :
-    ∃ y, merged.validators.data[i]? = some y ∧
-      y.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq y := by
-  have inside := (Array.getElem?_eq_some_iff.mp found).1
-  have small : i.toUInt64.toNat = i := by rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-  unfold registrationPass at fold
-  obtain ⟨before, after, split⟩ := List.append_of_mem (List.mem_range.mpr inside)
-  rw [split, List.foldlM_append, bind_ok_iff] at fold
-  obtain ⟨b0, beforeFold, rest⟩ := fold
-  rw [List.foldlM_cons, bind_ok_iff] at rest
-  obtain ⟨b1, written, afterFold⟩ := rest
-  -- Before position `i`, it stays compounding.
-  obtain ⟨x, xFound, xComp⟩ := foldlM_ok_invariant
-    (fun b => ∃ x, b.validators.data[i]? = some x ∧ hasCompoundingWithdrawalCredential x = true)
-    (fun _ _ _ ⟨x, xFound, xComp⟩ step => by
-      obtain ⟨y, yFound, yComp, -⟩ := upgradeValidatorStep_at ordered aligned recorded tOk step xFound xComp
-      exact ⟨y, yFound, yComp⟩)
-    ⟨w, found, compounding⟩ beforeFold
-  -- The pass at `i` writes it within its cap, and the later passes keep that.
-  obtain ⟨y, yFound, yComp, ⟨-, within⟩ | ⟨other, -⟩⟩ :=
-    upgradeValidatorStep_at ordered aligned recorded tOk written xFound xComp
-  · obtain ⟨z, zFound, -, zWithin⟩ := foldlM_ok_invariant
-      (fun b => ∃ z, b.validators.data[i]? = some z ∧ hasCompoundingWithdrawalCredential z = true ∧
-        z.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq z)
-      (fun _ _ _ ⟨z, zFound, zComp, zWithin⟩ step => by
-        obtain ⟨y, yFound, yComp, ⟨-, within⟩ | ⟨-, rfl⟩⟩ :=
-          upgradeValidatorStep_at ordered aligned recorded tOk step zFound zComp
-        · exact ⟨y, yFound, yComp, within⟩
-        · exact ⟨_, yFound, yComp, zWithin⟩)
-      ⟨y, yFound, yComp, within⟩ afterFold
-    exact ⟨z, zFound, zWithin⟩
-  · exact absurd small other
-
-/-- After `process_validator_pq_registrations`, a registered validator is within its own cap.
-
-It must have execution credentials, and be within its Heze cap, before the pass.
-
-A `0x01` validator at `MIN_ACTIVATION_BALANCE` keeps its credentials and its Heze cap.
-
-Any other stores its maximum effective balance in compounding credentials, and is capped there.
-
-The caps of the preset are ordered and whole numbers of increments.
-
-Without the second, a stored maximum can read back rounded down. -/
-theorem mergeConsolidationRegistrations_ownCap (ordered : MergeCapsOrdered preset)
-    (aligned : MaxEffectiveBalancesAligned preset) {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) {i : Nat} {v : Validator}
-    (found : pre.validators.data[i]? = some v)
-    (execution : hasExecutionWithdrawalCredential v = true)
-    (capped : v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .hegota v)
-    (registered : ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i) :
-    ∃ w, merged.validators.data[i]? = some w ∧
-      w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq w := by
-  obtain ⟨r, member, rfl⟩ := registered
-  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  obtain ⟨w, wFound, -, ⟨rfl, eth1⟩ | ⟨compounding, t, recorded, raw, u, tOk⟩⟩ :=
-    upgradeCredentials_at credsOk member found execution
-  · -- A kept `0x01` validator is never written in the third loop, and keeps its Heze cap.
-    obtain ⟨x, xFound, eb, creds⟩ := moves_at firstFold wFound
-    have plainV := not_compounding_of_eth1 eth1
-    have plain : hasCompoundingWithdrawalCredential x = false := by
-      unfold hasCompoundingWithdrawalCredential
-      rw [creds]
-      exact plainV
-    refine ⟨x, registrationPass_plain secondFold xFound plain, ?_⟩
-    have pectraPq : Fork.pectra ≤ Fork.pq := by decide
-    have pectraHeze : Fork.pectra ≤ Fork.hegota := by decide
-    have notPq : ¬Fork.pq ≤ Fork.hegota := by decide
-    have cap : withdrawalMaxEffectiveBalance preset .pq x =
-        withdrawalMaxEffectiveBalance preset .hegota w := by
-      simp only [withdrawalMaxEffectiveBalance, plain, plainV, Bool.and_false, Bool.false_eq_true,
-        ↓reduceIte, pectraPq, pectraHeze, notPq, decide_false, getMaxEffectiveBalance]
-    rw [cap]
-    exact UInt64.le_trans (UInt64.le_iff_toNat_le.mpr eb) capped
-  · obtain ⟨x, xFound, -, creds⟩ := moves_at firstFold wFound
-    have xComp : hasCompoundingWithdrawalCredential x = true := by
-      unfold hasCompoundingWithdrawalCredential
-      rw [creds]
-      exact compounding
-    exact registrationPass_ownCap ordered aligned secondFold r.validatorIndex.toNat_lt xFound xComp
-      recorded tOk
+  rw [recorded, Option.some.injEq] at uFound
+  exact ⟨w, wFound, uFound ▸ le⟩
 
 end EthLib.Consensus.MassConsolidation.Ranked

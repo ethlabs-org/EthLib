@@ -128,12 +128,12 @@ theorem foldlM_orderIndependent {xs : List ValidatorIndex} (unique : xs.Nodup)
 
 /-! ## The whole registration pass -/
 
-/-- The threshold passes write only validators, so they keep every balance. -/
+/-- The third loop writes only validators, so it keeps every balance. -/
 private theorem balanceOf_upgradeRegistrationSteps {targets : List ValidatorIndex}
-    {thresholds : Std.TreeMap Nat Gwei} {first second : BeaconState preset .hegota}
-    (ok : registrationPass targets thresholds first = .ok second) :
+    {thresholds out : Std.TreeMap Nat Gwei} {first second : BeaconState preset .hegota}
+    (ok : raiseThresholds targets thresholds first = .ok (second, out)) :
     balanceOf second = balanceOf first :=
-  registrationPass_writes (fun b => balanceOf b = balanceOf first)
+  raiseThresholds_writes (fun b => balanceOf b = balanceOf first)
     (fun _ _ _ _ held set => (balanceOf_setValidator set).trans held) rfl ok
 
 /-- After `process_validator_pq_registrations`, the balances are those of its applied transfers.
@@ -149,6 +149,7 @@ theorem balanceOf_mergeConsolidationRegistrations {pre merged : BeaconState pres
   have same : balanceOf creds = balanceOf pre := by
     unfold balanceOf
     rw [(upgradeCredentials_frame credsOk).2.2.2.2.1]
+  obtain ⟨out, steps⟩ := steps
   rw [balanceOf_upgradeRegistrationSteps steps,
     balanceOf_foldlM_applyUpgradeConsolidation transfers, same]
 

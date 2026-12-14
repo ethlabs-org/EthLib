@@ -150,8 +150,9 @@ private theorem funding_counted_eq (v : Validator) (e : Epoch) :
   · simp [isActiveValidator, exited]
 
 /-- A successful upgrade of a merged Heze state carries the pending consolidations. -/
-private theorem upgradeToPqMerged_consolidations {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+private theorem upgradeToPqMerged_consolidations {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     (post.pendingConsolidations (by decide)).data =
       (pre.pendingConsolidations (by decide)).data := by
   replace ok := upgradeToPqMerged_redraw ok
@@ -427,7 +428,7 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
   obtain ⟨-, effective, -⟩ := computeValidators_kept computed i inside outside
   obtain ⟨w, role, keys⟩ := (computeValidators_spec computed).2 i inside outside
   have exitLe : t.validators.data[i].exitEpoch ≤ merged.validators.data[i].exitEpoch := by
-    rw [keys, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
+    rw [keys, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
     -- A registered validator keeps its exit, and any other keeps it or brings it forward.
     split
     · exact UInt64.le_refl _
