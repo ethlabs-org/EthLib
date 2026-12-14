@@ -7,7 +7,7 @@ This is the control for the sync draw of the PQ-FORK section "Fork-aware draw co
 
 It is written for pq-orbit-swarm task 358.
 
-Its states are on the mainnet preset at epoch 5, at Heze or at PQ.
+Its states are on the mainnet preset, at Heze or at PQ, with draws queried for epoch 5.
 
 Their one validator is active, unslashed and at the Electra cap.
 
