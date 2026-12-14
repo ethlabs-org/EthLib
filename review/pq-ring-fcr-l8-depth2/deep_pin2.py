@@ -30,6 +30,8 @@ OPENING, CHURN = 8192, 512
 ENVELOPE_EPOCH, OVERSHOOTS = 2048 + 1024, 2 * 8192
 # MAX_SEED_LOOKAHEAD and MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS on mainnet.
 SEED, DEPOSIT_CHURN = 4, 256
+# MAX_PENDING_DEPOSITS_PER_EPOCH funded keys per end, each rounding up by at most the upward band.
+FUNDED_BANDS = 16 * 5 // 4  # 16 keys at 1.25 ETH (pq-orbit-swarm task 350)
 # The largest rise coefficients per epoch end, on A and on B (task 198's enumeration).
 RISE_A, RISE_B = 3, 6
 
@@ -59,10 +61,11 @@ def unfixed_rise(depth):
 
     A key funded at such an end activates after the end's fixed epoch, so it is no riser there.
     Its rise is a processed deposit, at most `DEPOSIT_CHURN` per end.
+    Each of at most 16 funded keys per end can also round up by the upward band, 1.25 ETH.
     It takes the end's largest rise coefficient, 3 on A and 6 on B.
-    The deposit carry at the split is 0 on the steady row.
+    The deposit carry at the finalized state is 0 on the steady row.
     """
-    return (RISE_A + RISE_B) * DEPOSIT_CHURN * unfixed_ends(depth)
+    return (RISE_A + RISE_B) * (DEPOSIT_CHURN + FUNDED_BANDS) * unfixed_ends(depth)
 
 
 def linear_falls(depth):
