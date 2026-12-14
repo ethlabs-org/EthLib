@@ -53,7 +53,11 @@ So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator exits
 
 From PQ a voter can also leave a later attesting set with no exit, when the orbit is redrawn.
 
-The control `review/pq-ring-receiver-exits` shows it (form #13/7570172559, r830, r832). -/
+The control `review/pq-ring-receiver-exits` showed it (form #13/7570172559, r830, r832).
+
+It was kernel-checked at `c336f5f19` against an older library.
+
+Its re-check is pending (task to be filed under pq-orbit-swarm task 348). -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
