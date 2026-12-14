@@ -202,7 +202,11 @@ theorem events_eq (adm disp cred : BeaconState preset fork → Finset ValidatorI
     rw [← ih]
     ring
 
-/-- **A branch run's keys, weighed per end, are at most its weighted kept rises and falls.**
+/-- **A branch run's keys, weighed per end, are at most its weighted rise parts and falls.**
+
+The bound also has each key's inflow, at the positive part of its weight.
+
+With no inflow it is the weighted kept rises and falls.
 
 Each key `v` weighs its move at an end of offset `k` from the split by `c v k`.
 
@@ -679,6 +683,10 @@ private theorem wA_eq_zero {pq : .pq ≤ fork} {pulled : BeaconState preset fork
 
 /-- **Branch A: the keys' weighted moves at its ends are at most its weighted rises and falls.**
 
+The rises are the residual parts `restPart`, and the bound adds each key's weighted inflow.
+
+With no inflow they are the weighted ends alone.
+
 A crosses the ends from the split's epoch to the call's.
 
 With two ends, the first is followed by A's one update.
@@ -936,6 +944,10 @@ private theorem evB_eq_zero {pq : .pq ≤ fork} {x : BeaconState preset fork} {v
   simp [evB, Finset.mem_sdiff, b, notDisp, notCred, PinJoint.bit]
 
 /-- **Branch B: the keys' weighted moves at its ends are at most its weighted rises and falls.**
+
+The rises are the residual parts `restPart`, and the bound adds each key's weighted inflow.
+
+With no inflow they are the weighted ends alone.
 
 B crosses the ends from the split's epoch to the counted state's.
 
