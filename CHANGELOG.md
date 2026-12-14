@@ -76,6 +76,11 @@ pq-orbit-swarm task 428 adds `Proofs/Transition/SlashingAssessment.lean`, `Proof
 - New: `SlashedThird.*`: decided mainnet facts for a slashed third of a full core, with `freshQueue_heavy`, `charge_heavyOrbit_heavyChurn_unrefilled` and the kernel-evaluated `foldControls`.
 - New: `unslashedCoreStake`, `slashedCoreStake`, `not_stepJustifies_of_unslashed`, `not_stepJustifies_current_of_slashed`, `computeCoreIndicesAndUpdateChurn_slashed_mem` and `computeCoreIndicesAndUpdateChurn_leak_slashed_mem_iff`.
 - New: `processBlock_slashings_folds` (`Proofs/Transition/Totality/SlashedBlock.lean`) and `upgradeNext_slashings` (`Proofs/Transition/Totality/RunUpgrades.lean`).
+### What the upgrade exits, and its carried queue entries (pq-orbit-swarm task 432)
+
+- **New:** `upgradeToPq_exits` (`Proofs/Transition/UpgradeExitsPq.lean`) states the partition into keyed and other validators and builders, conservation, the carried churn, and the active stake after the upgrade.
+- **New:** `upgradedValidator`, `upgradeKeyed`, `upgradeToPq_partition`, `upgradeToPq_builder_partition`, `upgradeToPq_conserved`, `upgradeToPq_exited_unregistered`, `upgradeToPq_activeStake` and `upgradePqData_eq_none`.
+- **New:** the fate of a carried entry of an exited validator: `isEligibleForPartialWithdrawals_of_exiting`, `upgradeToPq_topUp_status`, `upgradeToPq_source_withdrawable`, `passPendingConsolidations_moves`, `passPendingConsolidations_blocked`, `isFullyWithdrawableValidator_of_withdrawable`, `getPendingPartialWithdrawals_loop_exiting`, `depositTargetStatus_of_exiting`, `upgradeToPq_source_threshold`, `upgradeToPq_source_below_threshold`, `passPendingConsolidations_moves_zero`, `Run.pendingSource_unkeyed`, `upgradeToPq_sources_ordered` and the arithmetic control `threshold_control`. `PQ-FORK.md` states the four outcomes, and records the refuted queue-blocking finding.
 
 ### The upgrade's finality filter takes the specification's name
 
