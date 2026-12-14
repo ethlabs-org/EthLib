@@ -9,6 +9,70 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The departure churns count from each queue's opening epoch (pq-orbit-swarm task 483)
+
+**Status: proved. No existing statement changes, and the readers take the premises of `accountableDriftBoundPq`.**
+The membership budget charges every window epoch both departure churns.
+But a booking made at or after `x` cannot land before its queue opens.
+So the epochs that a queue already holds at `x` carry queued exits, not new bookings.
+The net budget counts each departure churn from that opening, and the readers read it.
+
+```text
+openExitEpoch x = max (earliestExitEpoch x) (epoch(x) + 1 + MAX_SEED_LOOKAHEAD)
+coreMembershipBudgetPqNet x high =
+    coreEntryBankAt x + windowEpochs x high * pinExitChurn
+  + 2 * (2 * MAX_EFFECTIVE_BALANCE_ELECTRA
+         + (high + 2 − openExitEpoch x) * pinExitChurn
+         + (high + 2 − openConsolidationEpoch x) * pinConsolidationChurn)
+  + 2 * windowQueuedCoreExitStake x high
+```
+
+- **The window bound.** `Run.windowBookings_le_open` ([WindowExits](EthLib/Consensus/Proofs/AccountableSafetyPq/WindowExits.lean)) bounds the tail's bookings in the window, with each queue's churn counted from its opening.
+  It holds for any exit and consolidation churns that bound each step's churn reads on the tail, so pq-orbit-swarm task 484 can read it at a ceiling.
+  No call lands before its trace's starting epoch (`DepartureQueueTrace.earliest_le`), so no booking lands before the opening.
+  The landed forms at the PQ churns (`Run.windowExitsPartials_le_of_charges`, `_of_two`) follow from the same proof, with their statements unchanged.
+- **A gap in what is stated, in the landed window forms.** `Run.windowExitsPartials_le`, `_of_charges` and `_of_two` add partial-withdrawal terms read from an existential departure trace.
+  The trace fixes only the calls, not their indices, so the statement does not tie those terms to the run's partial withdrawals: retagging the calls makes them zero.
+  The bookings they bound are tied to the run through `PinPostBooked`.
+  `Run.windowKeyExits_le`, `bookedHeld_sum_le` and `departures_le` restate the same terms, and no landed reader bounds partial withdrawals through them: `leavingBooked_le` cancels them.
+- **The law.** `coreMembershipLawPqNet` proves `CoreMembershipLawPqNet`.
+  `coreMembershipBudgetPqNet_le` bounds the net budget by `coreMembershipBudgetPq`, and `coreMembershipLawPq` follows.
+- **The readers.** `accountableDriftBoundPqNet` is the a priori bound at the net budget, through `AccountableDriftBoundPqWith`.
+  `AccountableDriftBoundPq` is its instance at `coreMembershipBudgetPq`.
+  `accountable_share_direct_net` ([WsPeriod](EthLib/Consensus/Proofs/AccountableSafetyPq/WsPeriod.lean)) reads the net bound with `directChargesPqNet`, and `accountable_share_direct` follows by `directChargesPqNet_le`.
+  The integrator ruled on task 483 where three other readers take the net budget:
+  - Task 482's certified window, `accountable_of_certifiedWindowPq`, takes it in a follow-up task after tasks 483 and 484.
+  - Task 479's quorum credit takes it in that task's item 3b, whose form B states the bound over `AccountableDriftBoundPqWith`.
+  - Task 415's `accountable_safety_of_wsPeriodPq` gets no net form, since it spends the period's own allowance rather than the drift budget.
+- **The entry term is not netted.** Core entry has no queue, so admissions and displacements keep one exit churn per window epoch.
+
+### The credit is `lookahead + q` epochs per queue
+
+A queue whose opening lies `q` epochs past the first landing epoch credits `min(windowEpochs, MAX_SEED_LOOKAHEAD + q)` epochs of its churn.
+The direct reading counts that credit four times.
+The full identity, with `MAX_SEED_LOOKAHEAD + q` epochs for both queues, needs both openings at most `high + 2` (`directChargesPq_eq_net_add_credit`, [QueueCredit](EthLib/Consensus/Proofs/AccountableSafetyPq/QueueCredit.lean)).
+A shorter window credits fewer epochs: at q = 10, a one-epoch window credits one exit epoch, not 14.
+The lookahead part holds even for empty queues: the old budget counted `windowEpochs` epochs, while no booking lands within the lookahead.
+
+- **A queue held at the PQ churn.** At q = 10 on mainnet, with the window reaching both openings, the queue holds 14 epochs.
+  Its core exits are assumed at most 7,168 ETH, a premise of the control.
+  The direct reading charges them at most 28,672 ETH, and the credit of 4 · 14 · 512 = 28,672 ETH covers them (`queueCredit_mainnet`).
+- **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs are assumed to hold up to 14,336 ETH, charged up to 57,344 ETH.
+  Against the same credit, up to 28,672 ETH stays uncovered (`queueOverfill_mainnet`), since the credit counts epochs at the PQ churn only.
+  Fewer queued exits, or the consolidation credit, leave less uncovered.
+  What the open epoch carries above the PQ churn stays in `pinCarryExcess`, at weight 4.
+- Both controls take the bound on the queued exits as a premise, and check arithmetic only.
+
+### The cost of having no premise: one epoch per queue
+
+A booking lands from the opening through `high + 1`, which is `high + 2 − open` epochs.
+The task proposed `high + 1 − open`.
+That count would need an extra argument, such as each churn at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+This is a remark and is not proved here.
+The integrator ruled for `high + 2 − open` with no premise.
+The extra epoch costs up to 4 · (512 + 256) = 3,072 ETH in the direct reading on mainnet.
+That is the full cost only when both queues' counts rise by one; otherwise it is less.
+
 ## A quorum's own voters are credited in the drift (pq-orbit-swarm task 479)
 
 **Status: items 1, 2 and 4 and the observed form of item 3 are proved. The a priori form B is a follow-up after pq-orbit-swarm task 459 lands.** No existing statement changes.
@@ -1237,6 +1301,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
+| [Queue opening credit](#the-departure-churns-count-from-each-queues-opening-epoch-pq-orbit-swarm-task-483) (pq-orbit-swarm task 483) | `coreMembershipLawPqNet`, `accountableDriftBoundPqNet`, `accountable_share_direct_net` | not yet witnessed; the premises are those of `accountableDriftBoundPq`. `queueCredit_mainnet` and `queueOverfill_mainnet` check arithmetic only |
 | [Certified window at PQ](#the-window-a-state-certifies-pq-orbit-swarm-task-482) (pq-orbit-swarm task 482) | `accountable_of_certifiedWindowPq` | not yet witnessed; the premises are those of `accountable_share_direct` and the bound `B` on the tail balance charges; `certifiedWindow_mainnet` and `certifiedWindow_vs_period_mainnet` check arithmetic only |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
 
