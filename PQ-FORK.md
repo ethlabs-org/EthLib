@@ -1,12 +1,67 @@
 # Minimal PQ fork
 
 **Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
-Its ancestor `f48ccf95a` limits the orbit attestation signatures of a block; EthLib does not model that limit yet, and pq-orbit-swarm task 365 ports it.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## A block's attestations carry at most a cap of orbit signatures (pq-orbit f48ccf95a, pq-orbit-swarm task 365)
+
+**Status: OPEN for review; same-family (Claude) reading and cross-family review pending.**
+At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`).
+`get_orbit_attestation_signature_count` (`:1565–1574`) counts, for each attestation, its attesters in the orbit of the attesting set of its target epoch.
+`process_operations` asserts the count within the cap right after the attestations, on the state they leave (`:2441–2443`).
+A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`; the stateless count check and gossip do not change.
+`validator.md:369–372` skips an orbit single once the collector holds the cap of them, so later core singles still fit.
+
+### What the library mirrors
+
+- `getOrbitAttestationSignatureCount` reads the attesting set of each target epoch, then the attesting indices, as the spec does, and fails where the spec raises.
+  `processOperationsGloas` runs it on the state after the attestations and fails with `tooManyOperations count MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`, the typed error of the two other PQ signature caps.
+- `computeBlockAttestations` reads the orbit of the epoch of each single's slot after its signature check, and skips an orbit single at the cap.
+
+### Statements that change
+
+- `OperationsGloasRun` gains `orbitSignaturesBounded`. The theorems that say the operations of a PQ block succeed take a run, so each now supplies the bound:
+  - `processOperationsGloas_eq_result` and `processOperationsGloas_steps` keep their statements; the run carries the bound.
+  - The honest block theorems keep their statements. Before PQ and for the Altair and Electra honest blocks at PQ the block carries no attestation, so the count is 0. For the collected PQ block (`processBlock_honestBlock_collected`), `CollectedGroups.orbitSignatureCount_le` reads the count as the orbit singles among the collector's members. The attestation steps keep the attesting sets and committees, and the collector's orbit skip holds that number within the cap.
+  - No other theorem in the library builds a run, so no other success theorem gains a premise.
+- `GathersVotesPq`, the conclusion of `exists_honestBlock_gathersVotesPq`, is corrected (ruled route 1 on pq-orbit-swarm task 365).
+
+  ```text
+  old: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK |gap voters| ≤ |flagged gap voters|
+  new: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+         (|core gap voters| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbit gap voters|)
+         ≤ |flagged gap voters|
+  ```
+
+  The old statement is false under the skip, by the collector's packing: on mainnet, for a gap with 100 core and 300 orbit voters, the block admits at most 100 + 256 = 356 of them, not 400.
+  That is the admission ceiling when none of them already holds the target flag and nothing else credits one; `GathersVotesPq` also counts flags already present. It separates the two bounds by packing and is not a checked counterexample from a reached state.
+  The orbit is read at the attesting set of the current epoch (`InCurrentOrbit`). The honest proposer takes the core voters of the gap first, so the bound keeps both the core and the orbit guarantee.
+- `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
+  Without it that cover fails, because an orbit single of the prefix past the orbit cap is skipped.
+  `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
+- The three timely lemmas, `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision` and `processBlock_honestBlock_gathersTimely`, are corrected in route 1's form, with no new premise.
+  The guide orders singles by class, not by core and orbit, so the orbit cap can skip timely orbit singles anywhere in the timely list.
+
+  ```text
+  old: pre <+: timely ∧ min budget |demand timely| ≤ |demand pre|
+  new: pre.Sublist timely ∧
+       min budget (|coreDemand timely| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbitDemand timely|)
+         ≤ |demand pre|
+  ```
+
+  `computeBlockAttestations_covers_demand` proves the new bound, through `collect_loop_demand`.
+  While it reads the timely singles, the collector holds each eligible single it has read, unless the single is an orbit single and the orbit count is at its cap.
+  Below the cap it holds every timely pair. At the cap it holds every core pair and the cap of orbit pairs, all of them timely.
+- `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` require no additional read premise; their loop state gains the orbit counter. The collector also reads the attesting set of each single's slot epoch, and `collectOrbit_ok_of_collectCheck` gives that read from the checks, whose committee count reads the same set.
+
+### Evidence
+
+- The spec's two new tests are unit tests and write no vectors. The collector calls of both, `stop_at_orbit_limit_0` and `invalid_block_over_orbit_limit_0`, are known answers under `tests/consensus/pq/minimal/pq/validator/block_attestations/`, written at `f48ccf95a` by the EthLib generator. The eleven earlier collector cases keep their bytes there.
+- The family `pq-orbit-cap` runs the attestations of both cases as a block's operations, one slot later. `stop_at_orbit_limit_0` passes at an orbit limit of 2. `invalid_block_over_orbit_limit_0` passes at 32 and fails with `tooManyOperations 3 2` at 2, so it fails without the rule.
 
 ## A Heze builder PQ registration records the slot of its last write (pq-orbit-swarm task 377)
 
@@ -6952,7 +7007,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   So the evidence is the cap lemma and the arithmetic, not a state.
 - **Scope:** `exists_honestBlock_gathersVotes` keeps `beforePq` and its statement.
 - **PQ arm:** `exists_honestBlock_gathersVotesPq` in `Proofs/LivenessBlock`.
-  It concludes the honest step with `GathersVotesPq`: after the block at least `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, |gapVoters|)` honest voters of the gap hold the timely target flag.
+  It concludes the honest step with `GathersVotesPq`: after the block at least `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, |core gap voters| + min(MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK, |orbit gap voters|))` honest voters of the gap hold the timely target flag (pq-orbit-swarm task 365; it was `min(MAX_ATTESTATION_SIGNATURES_PER_BLOCK, |gapVoters|)` before the orbit cap).
   The PQ form states no priority order among the votes of its own.
 - **Or a hash collision, as a disjunct of the conclusion, not a premise.**
   The other disjunct gives two slots of the current epoch before the state, with honest vote data (`IsVoteData`) that differ but have one `hash_tree_root`.
@@ -6960,7 +7015,7 @@ This is an assumption, not a proof, like the honest XMSS votes above.
   The library assumes no injectivity of `hash_tree_root`, so the theorem returns the collision instead of excluding it.
 - **Not covered: a gap of more than `MAX_ATTESTATIONS_PQ` slots.**
   The arm holds only when the gap is at most `MAX_ATTESTATIONS_PQ` (16) slots, which `ProposalConditions.capacity` states at PQ.
-  Then every data group fits, and any order of the singles admits them up to the signature cap.
+  Then every data group fits, and the singles are admitted up to the signature cap, with orbit singles up to the orbit cap (pq-orbit-swarm task 365); the honest order puts the core voters first.
   Over a longer gap the guide's own sentence applies, "the single attestations of several slots wait for one block and can exceed these limits" (validator.md:345–347).
   Which votes a block keeps then depends on its priority order (validator.md:348–361), which another lane's arm encodes.
 - **Premises discharged by a named law:**
@@ -7002,8 +7057,8 @@ The first is not translated, because the store is single-fork; the second is.
 - **Scope of the liveness headline:** `exists_honestBlock_gathersVotesPq` covers gaps of at most `MAX_ATTESTATIONS_PQ` (16) slots, the bound that `ProposalConditions.capacity` states at PQ.
   A longer gap is covered only at block level, by `processBlock_honestBlock_gathersTimely` in `Proofs/HonestBlockAttestationOrder`, and only in its source-timely slots.
 - **The block-level theorem:** `processBlock_honestBlock_gathersTimely` holds for a gap of any length, and concerns `processBlock` only, not a signed liveness step.
-  Under the block-processing premises, for collector output on class-ordered singles with one data per slot and the stated epoch, delay, source and index conditions, the covered timely prefix contains at least min(signature cap, distinct collector-eligible timely (data root, attester) pairs).
-  Each eligible prefix single with a matching target root has its target flag after processing, or two input data collide.
+  Under the block-processing premises, for collector output on class-ordered singles with one data per slot and the stated epoch, delay, source and index conditions, a covered sublist of the timely singles holds at least min(signature cap, |timely core pairs| + min(orbit cap, |timely orbit pairs|)) distinct collector-eligible (data root, attester) pairs (pq-orbit-swarm task 365; before the orbit cap it was a prefix with min(signature cap, |timely pairs|)).
+  Each eligible single of that sublist with a matching target root has its target flag after processing, or two input data collide.
   The collision is an alternative to the whole success arm, and its two data need not be current-epoch votes.
   The count is of pairs, not of distinct newly flagged validators: the collector checks membership and signature and deduplicates pairs, but checks neither prior credit nor a matching target.
 - **The guide's order** ([validator.md:348–361](https://github.com/ethlabs-org/consensus-specs/blob/71f90794f23ba80499581aa84d1abddc34ea5c39/specs/_features/pq/validator.md#attestations)) ranks singles by class: the previous slot, then those still timely for the source flag (inclusion delay at most `integer_squareroot(SLOTS_PER_EPOCH)`), then the rest, with a previous-epoch target first.
@@ -7011,8 +7066,8 @@ The first is not translated, because the store is single-fork; the second is.
   `GuideOrdered` is the guide's across-slot class order, including that previous-epoch priority among the remaining singles.
   The guide also omits singles that earn no new flag and puts denser data first within a slot (validator.md:350–358).
   The theorem does not check the former; the latter is vacuous under one data per slot.
-- **Timely segment and covered prefix:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
-  `computeBlockAttestations_covers_timely` covers a prefix of that segment, which may be shorter: ordering does not put every timely single in the covered prefix.
+- **Timely segment and covered sublist:** under `GuideOrdered`, `mem_timelySingles_of_guideOrdered` puts every timely single in the initial timely segment, and `timelySingles_eq_filter_of_guideOrdered` makes that segment the full timely filter.
+  `computeBlockAttestations_covers_timely` covers a sublist of that segment, which may be shorter: the budget can stop the collector, and the orbit cap skips orbit singles anywhere in the segment (pq-orbit-swarm task 365).
   The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, 5 on mainnet and 2 on minimal, so with one data per slot their roots fit `MAX_ATTESTATIONS_PQ`.
 - **The unordered remainder:** the other `MAX_ATTESTATIONS_PQ − integer_squareroot(SLOTS_PER_EPOCH)` groups go to slots of the later classes in an order the guide leaves open.
   So no bound that holds for every guide-respecting input covers them, and a gap longer than the timely window is only partly covered.
@@ -8796,7 +8851,6 @@ No public record holds the verdicts in the review column (record not public). A 
 | `reserveIssuanceAt_of_lt_pq` | historical: the reserve issuance, `reserveIssuanceAt_eq` and its PQ arm are retired with the reserve | 24125eaa2 | cross-family review ACCEPT |
 
 The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_processBlock_atFork` and `registryLifecycle_advanceSlot_atFork` are public from this audit.
-
 
 ## Forced rows: the evidence for each
 
