@@ -9,6 +9,56 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Refill rises are charged once, trading two labels for two observed run terms (pq-orbit-swarm task 515)
+
+**Status: proved, with no new premise. The two labels `noRecentPartials` and absent-key headroom 0 are discharged, and D's terms are observed.**
+Two run terms stay observed, both owned by this entry: the whole tail's consolidation credit pool, an upper bound on what recent keys receive, and the conversion excess of keys absent at `x`.
+No existing statement changes.
+
+A recent key's partial is real stake only when a later credit refills it.
+So on task 512's exact split, `Run.balanceChargesMinNoPartials_le_refill` (`AccountableSafetyPq/RefillRises.lean`) charges every recent key its credit form, at weight 1.
+`key_rise_credit` (task 505) proves that the credit form bounds every held key's rise, including keys absent at `x`.
+It is at least the per-key minimum, so the bound stays valid on task 512's charge.
+
+### Why both labels go
+
+- The credit form, `creditRiseAt = credits + windowTerm + openingSurplus + conversionExcess`, has no partials term and no headroom term.
+- So a partial and its refill are charged once as a fall partial, inside the exit churn (tasks 510 and 514), and once as the refilling credit, never twice as a partial.
+  There is no partials price at weight 3.
+- The fall partials leave the charge by `balanceChargesMin_eq_noPartials`, as in tasks 510 and 514.
+- The boundary keeps its two extra copies, `2 · riseChargesMin` of the boundary keys, observed as `B`, as in task 512.
+- The slashing credits are 0 under the kept label "nothing newly slashed" (`Run.slashingCredits_eq_zero`): a slashing event credits at most one whistleblower share per position it newly slashes.
+
+### What stays observed
+
+`Run.recentCreditRises_le_depositChurn` (task 512) prices the reward credits and the deposits, and leaves these terms, collected as `D` at their headline weights:
+- **the whole tail's consolidation credit pool**, `sourceCredits .consolidations`: observed, owned by this entry.
+  It sums every consolidation credit of the tail, so it bounds the recent keys' receipts from above; a bound restricted to the recent keys' positions is not proved.
+  The credit form counts a consolidation credit raw, while on a capped key it raises no effective balance.
+  The per-key minimum would remove it, but only per key, which this route gives up for the weight-1 copy of every recent key.
+  Pricing it is a follow-up, to be filed after this lands.
+- **the conversion excess of keys absent at `x`**: observed, owned by this entry.
+  For present keys it is 0 through `conversionExcess_eq_zero_of_max`, but only under the row label "every present key at the maximum cap at `x`".
+  That is a row label, not a protocol fact.
+- **the block reward credits of the recent keys** (`Run.blockRewardCredits`), from `Run.rewardCredits_le`: observed, as in task 512's `D`.
+- **the deposit carry at `x`** and **the opening surplus**: observations at `x`, like `openingDeficit x` in task 514.
+
+### The row
+
+`refillRowMainnet` is task 512's `boundaryRowMainnet` without the recent keys' penalty price, which the credit form does not charge.
+- At W = 860 with no leak epoch, twice the row is **534,189.860861360 ETH + 4 · B + 2 · D** (`refillRowMainnet_noLeak`).
+- It fits the 809,778 ETH room exactly when **4 · B + 2 · D ≤ 275,588.139138640 ETH** (`refillRowMainnet_fits_iff`).
+  Here `D` is the whole tail's consolidation credit pool, the conversion excess of keys absent at `x`, the block reward credits, the deposit carry at `x` and the opening surplus.
+- With D = 0, the boundary allowance is **B ≤ 68,897.034784660 ETH**, and one Gwei more fails (`refillRowMainnet_boundary_limit`).
+
+The row keeps these labels: the floor of 34,000,000 ETH and the uplift of 10 at every split state, scores 0 at `x`, nothing newly slashed, at most 7,168 and 14,336 keys, the observed boundary `B`, `D` as listed, and every present key at the maximum cap at `x`.
+As in task 512, the row is checked arithmetic next to the sibling theorem; there is no reference-state instantiation theorem connecting every label to a run.
+
+### The reader
+
+`coreBalanceLawMin` is the core balance law with the charges per key, through `heldKeys_rise_le_min`.
+`accountable_share_direct_jointMin` reads it with `coreMembershipLawPqJoint`, through `derivedBalanceChargesMinNoPartials`, as task 514's reader does by headroom.
+
 ## The direct share charges the fall partials inside its departure term (pq-orbit-swarm task 510)
 
 **Status: proved, with no new premise. `accountable_share_direct_joint` charges the partials paid to `x`'s reference keys inside the departure term, with no separate term.**
@@ -2242,6 +2292,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Certified window at PQ](#the-window-a-state-certifies-pq-orbit-swarm-task-482) (pq-orbit-swarm task 482) | `accountable_of_certifiedWindowPq` | not yet witnessed; the premises are those of `accountable_share_direct` and the bound `B` on the tail balance charges; `certifiedWindow_mainnet` and `certifiedWindow_vs_period_mainnet` check arithmetic only |
 | [Certified window at a ceiling](#the-window-at-a-ceiling-on-the-attesting-stake-pq-orbit-swarm-task-484) (pq-orbit-swarm task 484) | `coreMembershipLawPqAt`, `accountable_of_certifiedWindowPqAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPq` and `WindowCeiling` on each tail, a premise until task 459; `certifiedAtMainnet_rows` and `certified_32_mainnet` check arithmetic only |
 | [Net window at a ceiling](#the-window-on-the-net-budget-at-a-ceiling-with-queued-exits-bounded-from-the-run-pq-orbit-swarm-task-489) (pq-orbit-swarm task 489) | `Run.windowQueuedCoreExitStake_le`, `coreMembershipLawPqNetAt`, `accountable_of_certifiedWindowPqNetAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPqAt`, `A` on the totals from PQ to `x`, the pre-fork carry `UpgradeQueuesCarry` and the rise `r` (task 459); `certifiedNetAtMainnet_rows` and `certifiedWindowAt_vs_period_mainnet` check arithmetic only |
+| [Refill rises once](#refill-rises-are-charged-once-trading-two-labels-for-two-observed-run-terms-pq-orbit-swarm-task-515) (pq-orbit-swarm task 515) | `Run.balanceChargesMinNoPartials_le_refill`, `coreBalanceLawMin`, `accountable_share_direct_jointMin` | not yet witnessed; the whole tail's consolidation credit pool and the conversion excess of keys absent at `x` stay observed; `refillRowMainnet_fits_iff` checks arithmetic only |
 | [Fall partials in the departure term](#the-direct-share-charges-the-fall-partials-inside-its-departure-term-pq-orbit-swarm-task-510) (pq-orbit-swarm task 510) | `accountable_share_direct_joint`, `accountable_share_direct_jointCap`, `accountableDriftBoundPqJoint`, `coreMembershipLawPqJoint` | not yet witnessed; the premises are those of `accountable_share_direct`. The W = 860 row (pq-orbit-swarm task 514, `directObservedPqJointCap_le_row`) takes `TailRowLabelsMainnet` at every in-horizon prefix: the rises' partials and the absent-key headroom stay observed (task 512) |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
 | [Quorum credit, form B](#form-b-the-a-priori-headline-accountabledriftboundpqcreditedwith) (pq-orbit-swarm task 479) | `accountableDriftBoundPqCredited_of_law`, `accountableDriftBoundPqCredited`, `accountableDriftBoundPqCreditedNet` | not yet witnessed; the premises are those of `AccountableDriftBoundPqWith` and task 494's pricing premises; `few`, `floor` and `uplift` stay premises on each prefix of either tail. Task 501 instantiates task 494's headline at the reference state's values; it does not discharge them. `formBRows_mainnet` and `QuorumCreditControl.formB_tight` check arithmetic only |
