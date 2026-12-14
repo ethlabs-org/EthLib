@@ -3208,17 +3208,21 @@ pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
 
 ### From PQ within depth 4 the generic headlines take a withdrawal delay of at least 3
 
-**Status: pq-orbit-swarm task 349, part d, option (a) of the integrator's ruling on task 349; cross-family review pending.
-The producer that reads the condition, the consolidation inflow's charge in the bridge, lands with pq-orbit-swarm task 390.**
+**Status: pq-orbit-swarm task 349, part d, option (a) of the integrator's ruling on task 349.
+`PinJointRun.pinBalanceDriftWithin_of_transport` reads the condition ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).**
 
 **The inflow bound needs a charged source to be inactive through the window.**
 `Run.pinInflow_le_share` charges each source that `pinConsolidationInflow` counts at its measure read at `fin`, plus what other charged sources move into it.
 A charged source is unslashed and withdrawable by the call's epoch, `epoch(fin) + d − 2` at depth `d`, and an unslashed queued source has withdrawable = exit + delay (`Run.withdrawable_eq_exit_delay`).
-So it exits by `epoch(fin) + d − 2 − delay`, and it is ineligible at every epoch step of the window exactly when `d − 1 ≤ delay`.
+So it exits by `epoch(fin) + d − 2 − delay`.
+**`d − 1 ≤ delay` is sufficient for every charged source:** then it exits by `epoch(fin) − 1`, so it is active in no epoch from `epoch(fin) − 1` on.
+It earns no flag reward at any epoch step of the window, since each step from `fin` rewards an epoch from `epoch(fin) − 1` on, and it proposes no block there (`pinInflowCharged_exited` proves the exit bound).
 The producer takes that condition inline, as `pinDepth − 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`; it does not reuse `Setting.shallow` (`pinDepth ≤ delay`), which is one stronger.
 
-**With delay 1 or 2 at depth 4, a charged source can be active at `fin`'s epoch.**
-It then earns attestation rewards and can propose, so its effective balance can rise by an increment of its own past its measure at `fin`, and it moves more than its measure plus its inflow.
+**With delay 1 or 2 at depth 4, a charged source can earn in the window.**
+With delay 2 a source can exit at `epoch(fin)`: it is no longer active there, but it was active in `epoch(fin) − 1`, so the step that ends `fin`'s epoch can reward it.
+With delay 1 it can still be active in `fin`'s epoch, earn and propose.
+Either way its effective balance can rise by an increment of its own past its measure at `fin`, and it moves more than its measure plus its inflow.
 This was traced by hand through the definitions, not checked as a kernel control.
 No shipped preset is affected: mainnet and minimal set the delay to 2^8.
 
@@ -3242,8 +3246,8 @@ new: no such premise; decide discharges 3 ≤ 2^8
 The spec design lead measured the depth 4 term from the mainnet beacon state at slot 15,862,059 (epoch 495,689), reading balances and the pending-consolidation queue directly (integrator's comment on task 349).
 The queue held 23,957 unslashed sources with 803,146 ETH of effective balance, withdrawable at epochs 495,690 to 497,602; none sat at a cap.
 The term, 6 times two epochs of the due measure, is 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest.
-The 34.8M ETH row at zero whistleblower reward keeps +3,222, +3,030 and −7,167 ETH.
-The design lead's headline summary agrees: threshold rows confirm at mainnet scale, the free seat at depth 4 and 80% does not today, and every row confirms at 90%.
+The threshold rows keep margins of millions of ETH after the charge, and the free seat at depth 4 and 80% already did not confirm at mainnet scale before it ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).
+The illustrative 34.8M ETH row at zero whistleblower reward, which assumes the rejected improvement 17, keeps +3,222 and +3,030 ETH in the median and 90th-percentile windows and goes to −7,167 ETH in the lumpiest.
 The accepted measure, `min(max(effective, balance), cap)` at `fin`, bounds the excess above a cap from PQ on; it equals the uncapped one below the cap, so the figures stand.
 
 **Still open.**

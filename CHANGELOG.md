@@ -68,7 +68,8 @@ pq-orbit-swarm task 390, stage 2: within depth 4, the bridge part of the `Bridge
 
 ### The PQ headlines take the transport in place of `BridgeFits`, and the allowance charges the inflow
 
-- **Statement change:** `pinCallAllowance` (`Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinConsolidationInflow (pinInflowCoeff d) state finalizedState`, with the new `pinInflowCoeff d`, `6` at depths 3 and 4 and `0` at depth 2 (pq-orbit-swarm task 349). Confirmation needs that much more reserve.
+- **Statement change:** `pinCallAllowance` (`Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinConsolidationInflow (pinInflowCoeff d) state finalizedState`, with the new `pinInflowCoeff d`, `6` at depths 3 and 4 and `0` at depth 2 (pq-orbit-swarm task 349). Confirmation needs that much more reserve: at most 15,382 ETH in the measured windows at mainnet slot 15,862,059. Safety is unaffected; fewer states confirm.
+  The threshold rows' smallest margin goes from +4.45M ETH to at least +4,434,618 ETH, so none changes sign. The free seat at depth 4 and 80% already did not confirm at mainnet scale before the charge (−153,185 ETH at 34.8M ETH with Electra's whistleblower reward). The illustrative zero-whistleblower row at 34.8M ETH goes from +8,215 to +3,222 ETH in the median window and to −7,167 ETH in the lumpiest.
 
   ```text
   old: max (quorumReserve …) (pinWeightedEnds …) + pinBridgeBound + pinCohortCoeff d · pinCohort + pinSeparatorTerm

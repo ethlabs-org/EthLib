@@ -217,7 +217,9 @@ The anchor is past the PQ fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
-It is that each branch end's kept rise and falls are at most the call's, `PinEndsTransport`.
+It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
 Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
 
@@ -465,7 +467,9 @@ The anchor is past the PQ fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
-It is that each branch end's kept rise and falls are at most the call's, `PinEndsTransport`.
+It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
 Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
 
