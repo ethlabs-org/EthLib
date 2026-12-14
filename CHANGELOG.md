@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The floor family keeps its `unmerged` guard under registration consolidations
+
+- **No statement change on this branch:** pq-ring's three-way split of the floor family (pq-orbit-swarm task 369, EthLib PR 154) is merged but not taken.
+  `Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt` and `effective_loss_from_floor` keep `unmerged : ¬ tail.ReserveOn i`.
+  The split rests on `mergeConsolidationRegistrations_rounded`: every merged position ends with its balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`, as its effective balance.
+  That holds for pq-ring's merge but not for the registration pass at d6491af02, which caps each registered effective balance at its sweep threshold.
+  In the pyspec at d6491af02, a 41 ETH validator with a 40 ETH threshold ends with effective balance 40 ETH, below both its rounded balance and `MAX_EFFECTIVE_BALANCE_PQ`.
+  So `mergeConsolidationRegistrations_rounded`, `upgradeToPq_effectiveBalance_rounded` and `mergedEffective_toNat` are not added here, and the private `mergedAt_merge` stays in `Proofs/Transition/Upgrade.lean`.
+
 ### The reserved replay of a slot's upgrades holds from PQ
 
 - **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
