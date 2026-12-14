@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Justification reads the core target balance through `getCoreTargetBalance`
+
+- New: `getCoreTargetBalance` (`Consensus/Transition/EpochJustification.lean`), PQ `get_core_target_balance` at pq-orbit c57245f6f (pq-orbit-swarm task 364).
+  It returns the total effective balance of the unslashed validators with the timely target flag that are in the core of an epoch.
+- **Definition change, no statement change:** from PQ, `processJustificationAndFinalizationAltair` reads the current core total, then `getCoreTargetBalance` of the previous and the current epoch, as the spec's `process_justification_and_finalization` does at c57245f6f.
+  A successful step weighs the same balances as before.
+  The reads run in the spec's new order, so when several of them fail, the error returned can be a different one.
+  A proof that unfolds the PQ branch meets `getCoreTargetBalance` in place of the inline reads.
+
 ### PinDriftBound drops two premises
 
 - **Statement change:** `PinDrift.Internal.fresh_unslashed` drops `within` (pq-orbit-swarm task 362).
