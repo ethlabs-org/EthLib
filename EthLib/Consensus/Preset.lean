@@ -210,6 +210,8 @@ structure Preset where
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
   /-- From PQ: the most signatures carried by the attester slashings of one block. -/
   MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK : UInt64
+  /-- From PQ: the most signatures of orbit validators carried by the attestations of one block. -/
+  MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
   /-- From PQ: the most attester slashings in one block. -/
   MAX_ATTESTER_SLASHINGS_PQ : UInt64
   /-- From PQ: the most voluntary exit requests in one execution payload. -/
@@ -326,6 +328,7 @@ def mainnet : Preset where
   MAX_ATTESTATIONS_PQ := 2 ^ 4
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 10
   MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK := 2 ^ 7
+  MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 8
   MAX_ATTESTER_SLASHINGS_PQ := 2 ^ 6
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
   MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 6
@@ -360,6 +363,7 @@ def minimal : Preset :=
     PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 3
     MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
     MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK := 2 ^ 6
+    MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 5
     MAX_ATTESTER_SLASHINGS_PQ := 2 ^ 5
     MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 4 }
 

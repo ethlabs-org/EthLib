@@ -11,6 +11,66 @@ Not yet released.
 
 - **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
 
+### A PQ block's attestations carry at most a cap of orbit signatures
+
+pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (upstream consensus-specs PR 5997).
+
+- New: the preset field `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` (256 on mainnet, 32 on minimal), with its Beacon API entry.
+  **BREAKING CHANGE:** code that builds a `Preset` with `where` or `⟨…⟩` must give the field.
+- New: `getOrbitAttestationSignatureCount` (`Transition/Operations.lean`).
+  From PQ, `processOperationsGloas` fails with `tooManyOperations count MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` when the count, read on the state after the attestations, exceeds the cap.
+- `computeBlockAttestations` skips an orbit single once it holds the orbit cap of them (`validator.md` at `f48ccf95a`).
+- **BREAKING CHANGE, definition change:** `OperationsGloasRun` gains the field `orbitSignaturesBounded`, the count on `attested` within the cap from PQ.
+  Code that builds a run must give it.
+  `processOperationsGloas_steps` and `processOperationsGloas_eq_result` keep their statements.
+- **BREAKING CHANGE, definition change:** `CollectedGroups` gains a last conjunct, the orbit singles among the members within the cap.
+  `collected.2.2` becomes `collected.2.2.1` for the groups.
+- **BREAKING CHANGE, definition change:** `collectBody` takes and returns the loop state `groups × count × orbitCount`.
+  So do the loops that `computeBlockAttestations_eq` and `collected_group_members` read: their initial state is `(#[], 0, 0)`, and `collected_group_members` takes a loop result `Array CollectorGroup × Nat × Nat`.
+  New: `collectOrbit`, `isOrbitSingle`, `collectAdmitOrbit`, `groupMembers`, `OrbitInv`, `CollectInv.members_nodup`, `CollectedGroups.orbitSignatureCount_le`.
+- New: `coreDemand` and `orbitDemand`, the eligible pairs of a list's core and orbit singles, with `coreDemand_add_orbitDemand_le`, `isOrbitSingle_congr`, `collect_loop_demand` and `computeBlockAttestations_covers_demand`.
+  The last covers a sublist of a prefix whose demand is at least `min(budget, |core demand| + min(orbit cap, |orbit demand|))`, with no premise on the orbit singles.
+- **Statement change:** `collectBody_ok` has a fourth case, the orbit skip, and its admission case reads the orbit.
+- `collectBody_exists_ok`, `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` require no additional read premise; their loop state gains the orbit counter. The new `collectOrbit_ok_of_collectCheck` derives the orbit read from the checks, whose committee count reads the same attesting set.
+- **Statement change:** `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
+  It counts raw singles, not distinct eligible pairs.
+  Their reader `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
+
+  ```text
+  old: collect_loop (looped) (signatures) (groupLimit)
+       : (∃ read, … CollectInv … out.1 out.2) ∧ ∀ v ∈ pre, …
+  new: collect_loop (looped) (signatures) (groupLimit) (orbitLimit)
+       : (∃ read, … CollectInv … out.1 out.2.1) ∧ OrbitInv state out.1 out.2.2 ∧ ∀ v ∈ pre, …
+  old: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (sameData)
+  new: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (orbitLimit) (sameData)
+  ```
+
+- **Statement change:** the three timely lemmas keep their premises and count the timely demand as core and capped orbit demand, as `GathersVotesPq` does.
+  They cover a sublist of the timely singles, not a prefix, since the orbit cap skips orbit singles in the middle.
+  The lemmas are `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision` and `processBlock_honestBlock_gathersTimely`.
+
+  ```text
+  old: ∃ … pre, … pre <+: timely ∧
+         min budget |demand timely| ≤ |demand pre| ∧ …
+  new: ∃ … pre, … pre.Sublist timely ∧
+         min budget (|coreDemand timely| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbitDemand timely|)
+           ≤ |demand pre| ∧ …
+  ```
+
+  For `processBlock_honestBlock_gathersTimely` the budget is `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and the timely singles are `singles.filter (timelyAt state)`.
+
+- **Statement change, definition change:** `GathersVotesPq` counts the core and orbit voters of the gap apart, with the new `InCurrentOrbit`.
+  `exists_honestBlock_gathersVotesPq` keeps its premises and proves the new bound.
+
+  ```text
+  old: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK |gap voters| ≤ |flagged gap voters|
+  new: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+         (|core gap voters| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbit gap voters|)
+         ≤ |flagged gap voters|
+  ```
+
+- The honest PQ block theorem (`processBlock_honestBlock_collected` and its callers) keeps its statement: the collector's orbit skip proves the cap.
+
 ### The replay of upgrades that cross into PQ is stated exactly
 
 - **New:** `DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_crossing` (`Proofs/DirectSafety/Apriori/Assembly.lean`) states the replay of upgrades from Electra that cross into PQ (pq-orbit-swarm task 376).
@@ -2914,7 +2974,6 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 ### Documentation
 
 - The docstrings that quote PQ spec tags and section names match `pq-orbit` `21ca930a0`, which tags the attesting set's changes `[New in PQ:EIP8558]` and `[Modified in PQ:EIP8558]` and renames the PQ domain table "Domains". No statement changes.
-
 
 ### Changes that break callers
 - In Lean, `Step.pinEndReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinBalanceDrift.lean`) weighs each epoch end at the drift's weights only, `2 * G + 4 * L` on branch A and `3 * G + 2 * L` on branch B, and `pinUpliftCharge` is `5 * pinUplift`.

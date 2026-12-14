@@ -489,16 +489,91 @@ def pqBlockAttestations (root : System.FilePath) : IO Tally := do
       let some attestations := (field yaml "max_attestations_pq").bind (·.toNat?) | return false
       let some lowered := field yaml "limits_lowered" | return false
       let some xmss := field yaml "xmss_active" | return false
+      -- A case written before pq-orbit f48ccf95a gives no orbit limit: the call read the preset's.
+      let orbit := ((field yaml "max_orbit_attestation_signatures_per_block").bind (·.toNat?)).map
+        (·.toUInt64) |>.getD Consensus.Preset.minimal.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
       -- The limits of the minimal preset, unless the test lowered them for this call.
       let preset : Consensus.Preset := if lowered == "true" then
         { Consensus.Preset.minimal with
           MAX_ATTESTATION_SIGNATURES_PER_BLOCK := signatures.toUInt64
-          MAX_ATTESTATIONS_PQ := attestations.toUInt64 }
+          MAX_ATTESTATIONS_PQ := attestations.toUInt64
+          MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := orbit }
         else Consensus.Preset.minimal
       let checks := if xmss == "true" then Consensus.SignatureChecks.bls
         else Consensus.SignatureChecks.acceptAll
       return blockAttestationsAgree preset checks pre singles slashings expected
     tally := tally.add case.toString ok
+  return tally
+
+/-- The operations of a PQ block with the given attestations, at a preset, one slot after a state.
+
+The other lists of the block body are empty; the body comes from the template block.
+
+The slots advance first, as the state transition does, and the parent is the latest header.
+
+It gives the result, or none when an input does not decode. -/
+def orbitCapOperations (preset : Consensus.Preset) (pre template attestations : ByteArray) :
+    Option (Except Consensus.TransitionError Nat) := do
+  let state ←
+    (Serialization.Ssz.SszType.deserialize (Consensus.BeaconState preset .pq) pre).toOption
+  let block ← (Serialization.Ssz.SszType.deserialize
+    (Consensus.SignedBeaconBlock preset .pq) template).toOption
+  let attestations ← (Serialization.Ssz.SszType.deserialize
+    (Consensus.Attestations preset .pq) attestations).toOption
+  let empty ← (Serialization.Ssz.SszType.deserialize
+    (Consensus.AttesterSlashings preset .pq) (ByteArray.mk #[])).toOption
+  let body := { block.message.body with attesterSlashings := empty, attestations }
+  return do
+    let state ← Consensus.processSlots pqTestConfig .acceptAll state (state.slot + 1)
+    let after ← Consensus.processOperations pqTestConfig .acceptAll state body
+      state.latestBlockHeader.slot
+    -- The orbit count that the cap read, on the state after the attestations.
+    Consensus.liftAccessor (Consensus.getOrbitAttestationSignatureCount after (by decide) body)
+
+/-- The orbit signature cap of a PQ block (pq-orbit f48ccf95a), on the collector cases of its tests.
+
+`stop_at_orbit_limit_0` is the call of `test_block_attestations_stop_at_orbit_limit`.
+
+It runs at an orbit limit of 2, and its attestations hold two orbit signatures.
+
+Its block passes at that limit.
+
+`invalid_block_over_orbit_limit_0` is the call of `test_invalid_block_over_orbit_limit`.
+
+Its attestations hold three orbit signatures, and pass at the preset's limit of 32.
+
+At a limit of 2 the block fails with `tooManyOperations 3 2`, as the test's block fails.
+
+A block body without attester slashings comes from the slashing-limit block case. -/
+def pqOrbitCap (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/validator/block_attestations"
+  let some template ← snappyFile (root /
+      "tests/consensus/pq/minimal/pq/sanity/blocks/pyspec_tests" /
+      "attester_slashings_of_one_validator_at_count_limit" / "blocks_0.ssz_snappy")
+    | throw (IO.userError "orbit cap template block is missing")
+  let lowered : Consensus.Preset :=
+    { Consensus.Preset.minimal with MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 }
+  let read (name : String) : IO (ByteArray × ByteArray) := do
+    let some pre ← snappyFile (dir / name / "pre.ssz_snappy")
+      | throw (IO.userError s!"{name} has no pre-state")
+    let some attestations ← snappyFile (dir / name / "attestations.ssz_snappy")
+      | throw (IO.userError s!"{name} has no attestations")
+    return (pre, attestations)
+  let (pre, attestations) ← read "stop_at_orbit_limit_0"
+  tally := tally.add "stop_at_orbit_limit_0 passes at limit 2" <|
+    match orbitCapOperations lowered pre template attestations with
+    | some (.ok 2) => true
+    | _ => false
+  let (pre, attestations) ← read "invalid_block_over_orbit_limit_0"
+  tally := tally.add "invalid_block_over_orbit_limit_0 passes at limit 32" <|
+    match orbitCapOperations Consensus.Preset.minimal pre template attestations with
+    | some (.ok 3) => true
+    | _ => false
+  tally := tally.add "invalid_block_over_orbit_limit_0 fails at limit 2" <|
+    match orbitCapOperations lowered pre template attestations with
+    | some (.error (.tooManyOperations 3 2)) => true
+    | _ => false
   return tally
 
 /-- The PQ slashing-limit block cases, including the specific over-budget rejection. -/
@@ -763,5 +838,6 @@ public def main (args : List String) : IO UInt32 := do
   let n ← KnownAnswers.report "pq-ssz-static" (KnownAnswers.pqSszStatic root)
   let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
   let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p then 0
-    else 1
+  let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q
+    then 0 else 1
