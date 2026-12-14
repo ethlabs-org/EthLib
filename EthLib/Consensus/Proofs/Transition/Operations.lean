@@ -36,6 +36,27 @@ def balanceSum (state : BeaconState preset fork) : Nat :=
 def pendingAmount (deposits : List PendingDeposit) : Nat :=
   (deposits.map (·.amount.toNat)).sum
 
+/-- The deposits that a filter keeps sum to at most the deposits it reads. -/
+theorem pendingAmount_filter_le_self (deposits : List PendingDeposit)
+    (keep : PendingDeposit → Bool) :
+    pendingAmount (deposits.filter keep) ≤ pendingAmount deposits := by
+  induction deposits with
+  | nil => exact Nat.le_refl _
+  | cons deposit rest ih =>
+    rw [List.filter_cons]
+    split <;> simp only [pendingAmount, List.map_cons, List.sum_cons] at ih ⊢ <;> omega
+
+/-- Deposits whose amounts are those of a filter of other deposits sum to at most those. -/
+theorem pendingAmount_le_of_amounts {kept deposits : List PendingDeposit}
+    {keep : PendingDeposit → Bool}
+    (same : kept.map (·.amount) = (deposits.filter keep).map (·.amount)) :
+    pendingAmount kept ≤ pendingAmount deposits :=
+  calc pendingAmount kept = ((kept.map (·.amount)).map (·.toNat)).sum := by
+        simp [pendingAmount, Function.comp_def]
+    _ = (((deposits.filter keep).map (·.amount)).map (·.toNat)).sum := by rw [same]
+    _ = pendingAmount (deposits.filter keep) := by simp [pendingAmount, Function.comp_def]
+    _ ≤ pendingAmount deposits := pendingAmount_filter_le_self deposits keep
+
 /-- The registry and the balances have one entry for each validator. -/
 def BalancesMatch (state : BeaconState preset fork) : Prop :=
   state.balances.data.size = state.validators.data.size
@@ -872,31 +893,49 @@ theorem sameSizes_processAttestation {attestation : Attestation preset fork}
 
 Before PQ they are the zero keys, which no layout reads.
 
-From PQ they are `compute_deposit_pubkey` and `compute_deposit_vrf_root` of the deposit. -/
+From PQ they are `compute_validator_deposit_pubkey` and `compute_deposit_vrf_root` of the deposit.
+-/
 def depositRecordKeys (fork : Base.Fork) (deposit : PendingDeposit) :
     Vector UInt8 36 × Vector UInt8 36 :=
   if .pq ≤ fork then
-    (computeDepositPubkey deposit.pubkey.bytes,
+    (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials,
       computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
   else (Validator.zeroKey, Validator.zeroKey)
 
-/-- Before PQ the validator of a deposit to a new key holds the key of the deposit. -/
+/-- Before PQ the builder of a builder deposit to a new key holds the key of the deposit. -/
 theorem depositRecordPubkey_of_lt_pq (before : fork < .pq) (pubkey : BLSPubkey) :
     depositRecordPubkey fork pubkey = pubkey := by
   unfold depositRecordPubkey
   exact ite_eq_right (Nat.not_le_of_lt before)
 
-/-- Before PQ a deposit reaches the first validator with its key. -/
-theorem depositTargetPosition_of_lt_pq (before : fork < .pq) (state : BeaconState preset fork)
-    (pubkey : BLSPubkey) :
-    depositTargetPosition state pubkey = state.validators.data.findIdx? (·.pubkey == pubkey) := by
-  unfold depositTargetPosition
-  rw [depositRecordPubkey_of_lt_pq before]
+/-- From PQ a builder deposit names the request form of `compute_deposit_pubkey` of its key.
 
-/-- A deposit that reaches no validator names a key that no validator has. -/
-theorem depositRecordPubkey_not_mem {deposit : PendingDeposit}
-    (new : depositTargetPosition state deposit.pubkey = none) :
-    depositRecordPubkey fork deposit.pubkey ∉ validatorKeys state := by
+It does not read the withdrawal credentials, unlike a validator deposit. -/
+theorem depositRecordPubkey_of_pq (pq : .pq ≤ fork) (pubkey : BLSPubkey) :
+    depositRecordPubkey fork pubkey = requestPubkey (computeDepositPubkey pubkey.bytes) := by
+  unfold depositRecordPubkey
+  exact ite_eq_left pq
+
+/-- Before PQ the validator of a deposit to a new key holds the key of the deposit. -/
+theorem validatorDepositRecordPubkey_of_lt_pq (before : fork < .pq) (pubkey : BLSPubkey)
+    (withdrawalCredentials : Bytes32) :
+    validatorDepositRecordPubkey fork pubkey withdrawalCredentials = pubkey := by
+  unfold validatorDepositRecordPubkey
+  exact ite_eq_right (Nat.not_le_of_lt before)
+
+/-- Before PQ a deposit reaches the first validator with its key, whatever its credentials. -/
+theorem depositTargetPosition_of_lt_pq (before : fork < .pq) (state : BeaconState preset fork)
+    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) :
+    depositTargetPosition state pubkey withdrawalCredentials =
+      state.validators.data.findIdx? (·.pubkey == pubkey) := by
+  unfold depositTargetPosition
+  rw [validatorDepositRecordPubkey_of_lt_pq before]
+
+/-- A deposit that reaches no validator names a record key that no validator has. -/
+theorem validatorDepositRecordPubkey_not_mem {deposit : PendingDeposit}
+    (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none) :
+    validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ∉
+      validatorKeys state := by
   unfold depositTargetPosition at new
   simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at new
   simpa [validatorKeys, List.mem_map] using new
@@ -911,7 +950,8 @@ theorem depositRecordKeys_of_lt_pq (before : fork < .pq) (deposit : PendingDepos
 
 It adds the amount of the deposit at the index of that position, which is below `2^64`. -/
 theorem applyPendingDeposit_known_increase {deposit : PendingDeposit} {position : Nat}
-    (known : depositTargetPosition state deposit.pubkey = some position)
+    (known : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = some
+        position)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     ∃ index : ValidatorIndex, index.toNat = position ∧
       increaseBalance state index deposit.amount = .ok after := by
@@ -924,7 +964,7 @@ theorem applyPendingDeposit_known_increase {deposit : PendingDeposit} {position 
 
 The sum of the balances grows by the amount, and the registry stays. -/
 theorem applyPendingDeposit_known {deposit : PendingDeposit} {index : Nat}
-    (known : depositTargetPosition state deposit.pubkey = some index)
+    (known : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = some index)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     balanceSum after = balanceSum state + deposit.amount.toNat ∧
       after.validators = state.validators := by
@@ -1260,7 +1300,7 @@ theorem applyDeposit_new_valid {pubkey : BLSPubkey} {withdrawalCredentials : Byt
   have notPq : ¬Fork.pq ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
   simp only [applyDeposit, notElectra, ↓reduceDIte, applyPendingDeposit, depositTargetPosition,
-    depositRecordPubkey,
+    validatorDepositRecordPubkey,
     notPq, ↓reduceIte, new, valid, bind, Except.bind, addValidatorToRegistry, notAltair, notHeze,
     false_and] at computed
   split at computed
@@ -1278,7 +1318,8 @@ theorem applyDeposit_new_invalid {pubkey : BLSPubkey} {withdrawalCredentials : B
   have notElectra : ¬Fork.pectra ≤ fork := fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before le)
   have notPq : ¬Fork.pq ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (Nat.lt_trans before (by decide)) le)
-  simp [applyDeposit, applyPendingDeposit, depositTargetPosition, depositRecordPubkey, notElectra,
+  simp [applyDeposit, applyPendingDeposit, depositTargetPosition, validatorDepositRecordPubkey,
+      notElectra,
     notPq, new, invalid,
     bind, Except.bind, pure, Except.pure]
 
@@ -1315,16 +1356,17 @@ theorem exitAtOnce_spec {added : BeaconState preset fork} {pubkey : BLSPubkey}
 
 The validator holds the key and VRF root of the deposit.
 
-They are `depositRecordPubkey` and `depositRecordKeys`.
+They are `validatorDepositRecordPubkey` and `depositRecordKeys`.
 
 A legacy deposit then exits it at once (1747ff569 `apply_pending_deposit`).
 
 It exits at the current epoch and is withdrawable after the delay. -/
 theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .pq ≤ fork)
-    (new : depositTargetPosition state deposit.pubkey = none)
+    (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
     (notBls : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
-    ∃ added, addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey)
+    ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
+        deposit.withdrawalCredentials)
         deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
         (depositRecordKeys fork deposit).2 = .ok added ∧
       ((isLegacyPubkey deposit.pubkey.bytes = false ∧ after = added) ∨
@@ -1343,7 +1385,7 @@ theorem applyPendingDeposit_new_pq {deposit : PendingDeposit} (pq : .pq ≤ fork
   simp only [applyPendingDeposit, new, notHezeBls, pq, ↓reduceIte, bind_ok_iff,
     liftAccessor_ok] at computed
   obtain ⟨index, indexOk, added, addedOk, computed⟩ := computed
-  refine ⟨added, by simpa [depositRecordPubkey, depositRecordKeys, pq] using addedOk, ?_⟩
+  refine ⟨added, by simpa [validatorDepositRecordPubkey, depositRecordKeys, pq] using addedOk, ?_⟩
   cases legacy : isLegacyPubkey deposit.pubkey.bytes
   · simp only [legacy, Bool.not_false, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at computed
     exact .inl ⟨rfl, computed.symm⟩
@@ -1359,11 +1401,11 @@ Before PQ it changes nothing when the signature is invalid.
 
 From Heze it also changes nothing for BLS withdrawal credentials.
 
-Otherwise it adds a validator with the key and keys of the deposit (`depositRecordPubkey`).
+Otherwise it adds a validator with the key and keys of the deposit (`validatorDepositRecordPubkey`).
 
 From PQ a legacy deposit then exits it at once (1747ff569 `apply_pending_deposit`). -/
 theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
-    (new : depositTargetPosition state deposit.pubkey = none)
+    (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∧
         ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
@@ -1374,7 +1416,8 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
         (fork < .pq ∧ isValidDepositSignature config checks deposit.pubkey
             deposit.withdrawalCredentials deposit.amount deposit.signature = .ok true ∨
           .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
-        ∃ added, addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey)
+        ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
+            deposit.withdrawalCredentials)
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2 = .ok added ∧
           (after = added ∨
@@ -1404,7 +1447,8 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
   split at computed
   · rename_i valid
     refine .inr ⟨bls, .inl ⟨before, by rw [accepted, valid]⟩, after, ?_, .inl rfl⟩
-    rw [depositRecordPubkey_of_lt_pq before deposit.pubkey, depositRecordKeys_of_lt_pq before]
+    rw [validatorDepositRecordPubkey_of_lt_pq before deposit.pubkey deposit.withdrawalCredentials,
+        depositRecordKeys_of_lt_pq before]
     exact computed
   · rename_i invalid
     cases computed
@@ -1417,7 +1461,7 @@ theorem applyPendingDeposit_kept {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (BalancesMatch state → BalancesMatch after) ∧
       after.eth1DepositIndex = state.eth1DepositIndex ∧ after.eth1Data = state.eth1Data := by
-  cases found : depositTargetPosition state deposit.pubkey with
+  cases found : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_arms found computed with ⟨rfl, -⟩ |
       ⟨-, -, added, addedOk, same | ⟨index, validator, withdrawable, -, position, read, -, written⟩⟩
@@ -1469,7 +1513,7 @@ theorem addValidatorToRegistry_validator {pubkey : BLSPubkey} {withdrawalCredent
 
 /-- From Heze, a deposit to a new key with BLS withdrawal credentials changes nothing. -/
 theorem applyPendingDeposit_of_blsCredentials {deposit : PendingDeposit} (heze : .hegota ≤ fork)
-    (new : depositTargetPosition state deposit.pubkey = none)
+    (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
     (bls : deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) :
     applyPendingDeposit config checks state deposit = .ok state := by
   simp only [applyPendingDeposit, new, heze, bls, and_self, ↓reduceIte, pure, Except.pure]
@@ -1482,7 +1526,7 @@ theorem applyPendingDeposit_blsValidator {deposit : PendingDeposit} (heze : .heg
     {validator : Validator} (found : after.validators.data[i]? = some validator)
     (bls : validator.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) :
     state.validators.data[i]? = some validator := by
-  cases located : depositTargetPosition state deposit.pubkey with
+  cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_arms located computed with ⟨rfl, -⟩ |
       ⟨notBls, -, added, addedOk, same |
@@ -1514,7 +1558,7 @@ Before PQ its signature is invalid.
 Or, from Heze, it has BLS withdrawal credentials. -/
 def DepositDroppable (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork)
     (deposit : PendingDeposit) : Prop :=
-  depositTargetPosition state deposit.pubkey = none ∧
+  depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none ∧
     ((isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
         deposit.amount deposit.signature = .ok false ∧
       fork < .pq) ∨
@@ -1552,7 +1596,7 @@ theorem balanceSum_applyPendingDeposit {deposit : PendingDeposit}
     (holds : BalancesMatch state) :
     balanceSum after = balanceSum state + deposit.amount.toNat ∨
       after = state ∧ DepositDroppable config checks state deposit := by
-  cases located : depositTargetPosition state deposit.pubkey with
+  cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_arms located computed with ⟨rfl, dropped⟩ |
       ⟨-, -, added, addedOk, same | ⟨index, validator, withdrawable, -, position, read, -, written⟩⟩
@@ -1574,7 +1618,7 @@ theorem balanceSum_applyPendingDeposit {deposit : PendingDeposit}
 theorem balanceSum_applyPendingDeposit_le {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     balanceSum after ≤ balanceSum state + deposit.amount.toNat := by
-  cases located : depositTargetPosition state deposit.pubkey with
+  cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_arms located computed with ⟨rfl, -⟩ |
       ⟨-, -, added, addedOk, same | ⟨index, validator, withdrawable, -, position, read, -, written⟩⟩
@@ -1593,7 +1637,7 @@ theorem balanceSum_applyPendingDeposit_le {deposit : PendingDeposit}
 
 The validator is that of the deposit.
 
-It holds the key and keys of the deposit (`depositRecordPubkey`, `depositRecordKeys`).
+It holds the key and keys of the deposit (`validatorDepositRecordPubkey`, `depositRecordKeys`).
 
 From PQ the validator of a legacy deposit exits at once.
 
@@ -1603,7 +1647,7 @@ From Heze that needs withdrawal credentials other than BLS.
 
 It also needs one balance for each validator. -/
 theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
-    (new : depositTargetPosition state deposit.pubkey = none)
+    (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
     (notBls : ¬(.hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]))
     (valid : isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
       deposit.amount deposit.signature = .ok true)
@@ -1611,14 +1655,15 @@ theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
     (holds : BalancesMatch state) :
     ∃ validator, after.validators.data = state.validators.data.push validator ∧
       after.balances.data = state.balances.data.push deposit.amount ∧
-      (validator = getValidatorFromDeposit preset fork (depositRecordPubkey fork deposit.pubkey)
+      (validator = getValidatorFromDeposit preset fork (validatorDepositRecordPubkey fork
+          deposit.pubkey deposit.withdrawalCredentials)
           deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
           (depositRecordKeys fork deposit).2 ∨
         .pq ≤ fork ∧ ∃ withdrawable,
           addChecked (getCurrentEpoch state) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
             .ok withdrawable ∧
-          validator = { getValidatorFromDeposit preset fork (depositRecordPubkey fork
-            deposit.pubkey)
+          validator = { getValidatorFromDeposit preset fork (validatorDepositRecordPubkey fork
+            deposit.pubkey deposit.withdrawalCredentials)
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2 with
               exitEpoch := getCurrentEpoch state, withdrawableEpoch := withdrawable }) := by
@@ -1647,13 +1692,14 @@ From PQ only the withdrawal prefix determines acceptance.
 
 From PQ a legacy deposit exits its validator at once (1747ff569 `apply_pending_deposit`). -/
 theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
-    (new : depositTargetPosition state deposit.pubkey = none)
+    (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∨
       (fork < .pq ∧ isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
           deposit.amount deposit.signature = .ok true ∨
         .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
-        ∃ added, addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey)
+        ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
+            deposit.withdrawalCredentials)
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2 = .ok added ∧
           (after = added ∨
@@ -1686,7 +1732,7 @@ theorem applyPendingDeposit_new_cases_of_lt_pq {deposit : PendingDeposit} (befor
   rcases applyPendingDeposit_new_cases new computed with rfl |
     ⟨⟨-, valid⟩ | ⟨pq, -⟩, added, addedOk, rfl | ⟨-, -, -, pq, -⟩⟩
   · exact .inl rfl
-  · rw [depositRecordPubkey_of_lt_pq before deposit.pubkey,
+  · rw [validatorDepositRecordPubkey_of_lt_pq before deposit.pubkey deposit.withdrawalCredentials,
       depositRecordKeys_of_lt_pq before] at addedOk
     exact .inr ⟨valid, addedOk⟩
   all_goals exact absurd pq notPq
@@ -1705,11 +1751,13 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     -- No other validator has its key, and the deposit check accepts the deposit.
     --
     -- From PQ the signature is not checked, and a legacy deposit exits its validator at once.
-    ((depositRecordPubkey fork deposit.pubkey ∉ validatorKeys state ∧
+    ((validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ∉ validatorKeys
+        state ∧
         (fork < .pq ∧ isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
           .pq ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])) ∧
-      ∃ added, addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey)
+      ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
+          deposit.withdrawalCredentials)
           deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
           (depositRecordKeys fork deposit).2 = .ok added ∧
         (after = added ∨
@@ -1721,11 +1769,11 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
             added.setValidator index { validator with
               exitEpoch := getCurrentEpoch added, withdrawableEpoch := withdrawable } =
               .ok after)) := by
-  cases found : depositTargetPosition state deposit.pubkey with
+  cases found : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_cases found computed with rfl | ⟨accepted, added⟩
     · exact .inl rfl
-    exact .inr (.inr ⟨⟨depositRecordPubkey_not_mem found, accepted⟩, added⟩)
+    exact .inr (.inr ⟨⟨validatorDepositRecordPubkey_not_mem found, accepted⟩, added⟩)
   | some _ =>
     obtain ⟨index, -, raised⟩ := applyPendingDeposit_known_increase found computed
     exact .inr (.inl ⟨index, raised⟩)
@@ -1747,7 +1795,8 @@ theorem applyPendingDeposit_cases_of_lt_pq {deposit : PendingDeposit} (before : 
     ⟨⟨unknown, ⟨-, valid⟩ | ⟨pq, -⟩⟩, added, addedOk, rfl | ⟨-, -, -, pq, -⟩⟩
   · exact .inl same
   · exact .inr (.inl raised)
-  · rw [depositRecordPubkey_of_lt_pq before deposit.pubkey] at unknown addedOk
+  · rw [validatorDepositRecordPubkey_of_lt_pq before deposit.pubkey
+      deposit.withdrawalCredentials] at unknown addedOk
     rw [depositRecordKeys_of_lt_pq before] at addedOk
     exact .inr (.inr ⟨⟨unknown, valid⟩, addedOk⟩)
   all_goals exact absurd (by assumption) notPq
@@ -1860,7 +1909,7 @@ theorem applyPendingDeposit_validators_size_le_and_mem {deposit : PendingDeposit
 
 No other balance changes. -/
 theorem applyPendingDeposit_known_balances {deposit : PendingDeposit} {index : Nat}
-    (known : depositTargetPosition state deposit.pubkey = some index)
+    (known : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = some index)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (∃ balance raised : Gwei, state.balances.data[index]? = some balance ∧
       after.balances.data[index]? = some raised ∧
