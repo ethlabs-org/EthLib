@@ -411,6 +411,56 @@ theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fo
          distinct ?_
        assumption)
 
+/-- A builder PQ registration request keeps the state, or writes one entry at the slot of the state.
+
+The entry holds the key and the data of the request (spec 621f48f1c).
+
+It replaces the entry of the same key, or joins the end when the key has none. -/
+theorem processBuilderPqRegistrationRequest_written {heze : .hegota ≤ fork ∧ fork < .pq}
+    {request : BuilderPQRegistrationRequest}
+    (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
+    after = state ∨ ∃ registrations : Array BuilderPQRegistration,
+      after = { state with builderPqRegistrations := fun _ => ⟨registrations⟩ } ∧
+      ((∃ found : Fin (state.builderPqRegistrations heze).data.size,
+          (state.builderPqRegistrations heze).data[found].builderPubkey = request.builderPubkey ∧
+          registrations = (state.builderPqRegistrations heze).data.set found
+            ⟨request.builderPubkey, request.pqData, state.slot⟩) ∨
+        ((∀ r ∈ (state.builderPqRegistrations heze).data,
+            r.builderPubkey ≠ request.builderPubkey) ∧
+          registrations = (state.builderPqRegistrations heze).data.push
+            ⟨request.builderPubkey, request.pqData, state.slot⟩)) := by
+  unfold processBuilderPqRegistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals cases computed
+  all_goals first
+    | exact .inl rfl
+    | (rename_i hit
+       refine .inr ⟨_, rfl, .inl ⟨_, ?_, rfl⟩⟩
+       simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
+    | (rename_i miss
+       refine .inr ⟨_, rfl, .inr ⟨fun r member same => ?_, rfl⟩⟩
+       rw [Array.findFinIdx?_eq_none_iff] at miss
+       exact miss r member (by simp [same]))
+
+/-- Each entry that a builder PQ registration request writes holds the slot of the state.
+
+So does the entry of an overwrite, and that of an append (spec 621f48f1c). -/
+theorem processBuilderPqRegistrationRequest_slot {heze : .hegota ≤ fork ∧ fork < .pq}
+    {request : BuilderPQRegistrationRequest}
+    (computed : processBuilderPqRegistrationRequest state heze request = .ok after)
+    {r : BuilderPQRegistration} (member : r ∈ (after.builderPqRegistrations heze).data)
+    (fresh : r ∉ (state.builderPqRegistrations heze).data) : r.slot = state.slot := by
+  rcases processBuilderPqRegistrationRequest_written computed with rfl | ⟨_, rfl, written⟩
+  · exact absurd member fresh
+  · rcases written with ⟨found, -, rfl⟩ | ⟨-, rfl⟩
+    · rcases Array.mem_or_eq_of_mem_set (w := found.isLt) member with old | new
+      · exact absurd old fresh
+      · rw [new]
+    · rcases Array.mem_push.mp member with old | new
+      · exact absurd old fresh
+      · rw [new]
+
 /-- Swap-remove does one of two things.
 
 It keeps every entry, none of which matches, or drops one matching entry and reorders the rest. -/

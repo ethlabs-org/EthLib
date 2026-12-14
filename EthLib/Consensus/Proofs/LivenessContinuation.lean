@@ -160,16 +160,31 @@ noncomputable def gapVoters (honest : Finset ValidatorIndex) (gap : Nat) {fork :
     index < getCommitteeCountPerSlot state (getCurrentEpoch state) ∧
     getBeaconCommittee state slot index = .ok members ∧ member ∈ members
 
+/-- From PQ, whether a validator is in the orbit of the attesting set of the current epoch.
+
+Before PQ no validator is. -/
+def InCurrentOrbit {fork : Fork} (state : BeaconState preset fork) (index : ValidatorIndex) :
+    Prop :=
+  ∃ pq : .pq ≤ fork, ∃ attestingSet, getAttestingSet state pq (getCurrentEpoch state) =
+    .ok attestingSet ∧ index ∈ attestingSet.orbit.data
+
 open Classical in
 /-- From PQ, the flags that a step from a state gives to the voters of a gap before it.
 
 One block carries at most `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` signers.
 
-So at least that many voters of the gap, or all of them, hold the timely target flag after it. -/
+At most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` of them are orbit validators.
+
+So at least that many voters of the gap hold the timely target flag after it.
+
+That is all of its core voters and up to the orbit cap of its orbit voters, within the cap. -/
 def GathersVotesPq (honest : Finset ValidatorIndex) (gap : Nat) {fork : Fork}
     (state after : BeaconState preset fork) : Prop :=
   ∀ altair : .altair ≤ fork,
-    min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat (gapVoters honest gap state).card ≤
+    min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+        (((gapVoters honest gap state).filter fun member => ¬InCurrentOrbit state member).card +
+          min preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+            ((gapVoters honest gap state).filter (InCurrentOrbit state)).card) ≤
       ((gapVoters honest gap state).filter fun member =>
         TargetFlagAt (after.currentEpochParticipation altair) member.toNat).card
 
