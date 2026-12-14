@@ -443,7 +443,7 @@ theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .heg
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp later
   obtain ⟨_, role, eq⟩ := each i inMerged inPost
-  rw [eq, upgradePqKeys_exitEpoch]
+  rw [eq, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch]
   rw [mergeConsolidationRegistrations_epoch merge] at role
   have exit := upgradePqValidator_exit role
   rcases keep.2.2.2.2.2.1 with ⟨kept, -⟩ | ⟨source, -⟩

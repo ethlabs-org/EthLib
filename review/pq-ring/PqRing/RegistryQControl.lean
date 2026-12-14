@@ -41,12 +41,12 @@ open Base Uint64 Serialization.Ssz
 /-- A validator with 16 ETH and no eligibility, activation or exit epoch. -/
 def waiting : Validator :=
   ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 16000000000, false, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- An active validator with 32 ETH. -/
 def seated : Validator :=
   ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 2, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where

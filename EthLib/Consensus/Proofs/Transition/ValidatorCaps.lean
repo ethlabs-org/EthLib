@@ -85,7 +85,9 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
   have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨_, credentials, effective, _, lower, _⟩ := upgradePqValidator_epochs stepped
-  simp only [upgradePqKeys_withdrawalCredentials, upgradePqKeys_effectiveBalance,
+  simp only [upgradeSweepThreshold_withdrawalCredentials, upgradeSweepThreshold_effectiveBalance,
+    upgradeSweepThreshold_exitEpoch, upgradePqKeys_withdrawalCredentials,
+    upgradePqKeys_effectiveBalance,
     upgradePqKeys_exitEpoch] at credentials effective lower
   refine ⟨_, Array.getElem?_eq_getElem inPost,
     (mergeCap_capBound caps keep credentials effective).1, fun assigned => ?_⟩

@@ -7,6 +7,33 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
+
+**BREAKING CHANGE:** the PQ `Validator` gains `sweep_threshold: Gwei` after `withdrawable_epoch` (consensus-specs `work/pq-orbit-upstream-ready` 5656a35e2, pin 60f972c2b).
+Every PQ state root and block root changes; no existing leaf moves.
+- `Validator` has the new field `sweepThreshold`; `Validator.sszPq` encodes ten fields, the last `sweep_threshold`.
+- Before PQ the field is zero, and `Validator.KeysAt` says so for the layout of Phase 0.
+- `getValidatorFromDeposit` sets it to `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ, and to zero before.
+- `computeValidators` and `computeValidatorsWith` take the map of sweep thresholds of `compute_validators(pre, sweep_thresholds)`; an index absent from it takes `MAX_EFFECTIVE_BALANCE_ELECTRA` (new `upgradeSweepThreshold`).
+  The upgrade passes the empty map until the registration pass supplies its thresholds (pq-orbit-swarm task 382 part b).
+- The cap is still read from bytes 1 and 2 of the credentials; reading it from the field follows in this task.
+
+  ```text
+  computeValidators_spec, computeValidators_kept, computeValidators_eq, computeValidators_step:
+    old: (ok : computeValidators delay pre = .ok out)
+    new: (ok : computeValidators delay pre sweepThresholds = .ok out)
+  computeValidators_spec, computeValidators_eq:
+    old: out[i] = upgradePqKeys (upgradePqData pre i) w
+    new: out[i] = upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) w)
+  computeValidators_step:
+    old: upgradePqValidator … (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]) = .ok out[i]
+    new: upgradePqValidator … (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) pre.validators.data[i])) = .ok out[i]
+  computeValidators_exists_ok_iff, computeValidators_exists_ok_of_lt: hold for every map of sweep thresholds
+  Validator.KeysAt, before PQ:
+    old: xmssPubkey = zeroKey ∧ vrfRoot = zeroKey
+    new: xmssPubkey = zeroKey ∧ vrfRoot = zeroKey ∧ sweepThreshold = 0
+  ```
+
 ### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
 
 `lake build PqRing` builds again; its modules build the registrations and requests of d6491af02.

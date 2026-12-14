@@ -28,7 +28,7 @@ open Base RegistryElectraControl
 /-- An active validator with 16 ETH, which the registry stage ejects. -/
 def ejected : Validator :=
   ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 16 * 10 ^ 9, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- `s0` with the validator `ejected`, and attesting sets that all carry epoch 7. -/
 def ejecting : BeaconState Preset.mainnet .pq :=

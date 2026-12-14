@@ -37,6 +37,7 @@ def witnessValidator : Validator where
   withdrawableEpoch := FAR_FUTURE_EPOCH
   xmssPubkey := Validator.zeroKey
   vrfRoot := Validator.zeroKey
+  sweepThreshold := 0
 
 /-- The sync committee of the witness: its one key, at every seat.
 

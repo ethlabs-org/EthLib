@@ -139,7 +139,8 @@ theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconStat
     obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
     obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp later
     obtain ⟨u, role, eq⟩ := roles i inMerged inPost
-    rw [eq, upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch role]
+    rw [eq, upgradeSweepThreshold_activationEpoch,
+      upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch role]
     exact keep.2.2.1
   · by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
     · -- With no exit, the validator gets none, or exits at the upgrade epoch.

@@ -115,7 +115,8 @@ theorem upgradeToPq_credentialAddress {config : Config} {pre : BeaconState prese
   obtain ⟨w, step, out⟩ := each i hi ho
   rw [Array.getElem?_eq_getElem hi, Option.some.injEq] at found
   refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
-  rw [out, upgradePqKeys_withdrawalCredentials, upgradePqValidator_credentials step, found]
+  rw [out, upgradeSweepThreshold_withdrawalCredentials,
+    upgradePqKeys_withdrawalCredentials, upgradePqValidator_credentials step, found]
   -- The address is bytes 12 to 31.
   apply Vector.ext
   intro j lt

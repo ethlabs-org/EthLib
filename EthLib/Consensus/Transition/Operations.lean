@@ -406,7 +406,11 @@ From PQ it holds the XMSS key and VRF root that its deposit names.
 
 That is 1747ff569 `get_validator_from_deposit`.
 
-Before PQ they are the zero keys, which no layout reads.
+From PQ its sweep threshold is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+That is `get_validator_from_deposit` at pq/beacon-chain.md:2659 at 60f972c2b.
+
+Before PQ the keys are the zero keys and the sweep threshold is zero, which no layout reads.
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 -/
@@ -417,11 +421,14 @@ def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPu
   -- It is not slashed.
   --
   -- Its eligibility, activation, exit and withdrawable epochs are `FAR_FUTURE_EPOCH`.
+  --
+  -- From PQ its sweep threshold is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
   let validator : Validator :=
     { pubkey, withdrawalCredentials, effectiveBalance := 0, slashed := false
       activationEligibilityEpoch := FAR_FUTURE_EPOCH, activationEpoch := FAR_FUTURE_EPOCH
       exitEpoch := FAR_FUTURE_EPOCH, withdrawableEpoch := FAR_FUTURE_EPOCH
-      xmssPubkey, vrfRoot }
+      xmssPubkey, vrfRoot
+      sweepThreshold := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA else 0 }
   -- Its effective balance is `min(a - a mod EFFECTIVE_BALANCE_INCREMENT, M)`.
   --
   -- Here `a` is the amount and `M` the largest effective balance.

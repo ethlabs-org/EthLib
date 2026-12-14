@@ -428,7 +428,7 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
   obtain ⟨-, effective, -⟩ := computeValidators_kept computed i inside outside
   obtain ⟨w, role, keys⟩ := (computeValidators_spec computed).2 i inside outside
   have exitLe : t.validators.data[i].exitEpoch ≤ merged.validators.data[i].exitEpoch := by
-    rw [keys, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
+    rw [keys, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
     -- A registered validator keeps its exit, and any other keeps it or brings it forward.
     split
     · exact UInt64.le_refl _

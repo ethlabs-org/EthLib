@@ -30,6 +30,7 @@ def capBoundKey (high : UInt8) (effective : Gwei) : Validator where
   withdrawableEpoch := 0
   xmssPubkey := Validator.zeroKey
   vrfRoot := Validator.zeroKey
+  sweepThreshold := 0
 
 /-- A key storing 8,192 ETH, at 8,192 ETH, exceeds the cap read before PQ: 2,048 ETH at Heze. -/
 theorem capBound_pre_pq_reading_fails :

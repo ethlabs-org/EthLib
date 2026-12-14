@@ -242,7 +242,7 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   have outside : index < post.validators.data.size := by omega
   refine ⟨post.validators.data[index], Array.getElem?_eq_getElem outside, ?_⟩
   obtain ⟨u, role, keys⟩ := each index inside outside
-  rw [keys, upgradePqKeys_exitEpoch]
+  rw [keys, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch]
   rw [mergeConsolidationRegistrations_epoch merge, epochEq] at role
   -- The upgrade keeps the exit, or lowers it to the current epoch, which it has reached.
   rcases upgradePqValidator_exit role with same | lowered

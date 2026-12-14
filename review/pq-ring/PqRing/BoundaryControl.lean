@@ -85,7 +85,7 @@ So the merge of consolidation entries keeps every validator. -/
 def member (key : UInt8) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, ⟨#[2, 0, 32] ++ Array.replicate 29 2, by decide⟩, 8192000000000,
     false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- The self-registration of validator `i`, written at slot 0, so finalized.
 
@@ -317,7 +317,8 @@ theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
     have inHeze : member 1 ∈ heze.validators.data := by decide +kernel
     obtain ⟨-, atCap, -⟩ := heze_validators _ inHeze
     refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 capped
-      ⟨upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m (member 1)),
+      ⟨upgradeSweepThreshold Preset.minimal {} 0
+          (upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m (member 1))),
         Array.mem_of_getElem? (postValidators ▸ upgraded), ?_, fun _ => rfl, atCap⟩ few⟩
     exact active_offset inHeze within
   · -- The committees: every slot of the epoch has members, all at the cap.
