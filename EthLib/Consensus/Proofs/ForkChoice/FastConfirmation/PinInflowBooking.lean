@@ -6,6 +6,9 @@ import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 import EthLib.Consensus.Proofs.Transition.FfgStake
+import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+import EthLib.Consensus.Proofs.Transition.RegisteredEligible
+import EthLib.Consensus.Proofs.Transition.ForkBoundary
 
 /-!
 # Proofs: a queued consolidation books its source's effective balance in the churn
@@ -45,6 +48,47 @@ theorem queueConsolidation_booking {state after : BeaconState preset fork}
   refine ⟨run.churn.firstEpoch, run.churn.perEpochChurn, run.churn.epoch, run.churn.left,
     run.churn.firstEpochOk, run.churn.perEpochChurnOk, run.churn.placed, ?_, ?_⟩ <;>
   · simp only [written, BeaconState.putValidator]
+
+variable {checks : SignatureChecks}
+
+-- Only a slot step changes the fork, and its upgrades reach PQ from a due Heze state.
+--
+-- The Heze registrations stay eligible through the slot and each upgrade before PQ.
+/-- From genesis, the step into PQ ends at the PQ fork epoch, with every assigned exit by it.
+
+A registered validator has no exit, and the upgrade lowers every other assigned exit. -/
+theorem Step.pqCrossing_exits_le {g x p : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (run : Run config checks g x)
+    (step : Step config checks x p) (early : x.fork < .pq) (late : .pq ≤ p.fork) :
+    getCurrentEpoch p.state = config.PQ_FORK_EPOCH ∧
+      ∀ (i : Nat) (w : Validator), p.state.validators.data[i]? = some w →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≤ config.PQ_FORK_EPOCH := by
+  cases step with
+  | block engine signed due ok => exact absurd (Nat.lt_of_lt_of_le early late) (Nat.lt_irrefl _)
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgraded⟩ := bind_ok_iff.mp ok
+    have eligibleX := run.registeredEligible genesis
+    refine (processUpgrades_induction_due (config := config) (checks := checks)
+      (forked := ⟨x.fork, advanced⟩) (property := fun z => z.state.slot = advanced.slot ∧
+        (∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+          RegisteredValidatorsEligible z.state ⟨heze, before⟩) ∧
+        (.pq ≤ z.fork → getCurrentEpoch z.state = config.PQ_FORK_EPOCH ∧
+          ∀ (i : Nat) (w : Validator), z.state.validators.data[i]? = some w →
+            w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≤ config.PQ_FORK_EPOCH))
+      (fun {pre post} due held nextOk => ?_)
+      ⟨rfl, fun heze before => advanceSlot_registeredEligible slotOk (eligibleX heze before),
+        fun pq => absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)⟩ upgraded).2.2 late
+    obtain ⟨slot, eligible, -⟩ := held
+    have slotPost : post.val.state.slot = advanced.slot :=
+      (upgradeFrame_upgradeNext nextOk).slot.trans slot
+    refine ⟨slotPost, fun heze before => upgradeNext_registeredEligible nextOk heze before,
+      fun pq => ?_⟩
+    obtain ⟨epoch, exits⟩ := upgradeNext_pq_exit_le due nextOk pq eligible
+    have same : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
+      simp only [getCurrentEpoch, slotPost, slot]
+    refine ⟨same.trans epoch, fun i w found assigned => ?_⟩
+    rw [← epoch]
+    exact exits i w found assigned
 
 end EthLib.Consensus
 
