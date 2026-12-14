@@ -29,10 +29,22 @@ Every PQ state root and block root changes; no existing leaf moves.
     old: upgradePqValidator … (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]) = .ok out[i]
     new: upgradePqValidator … (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) pre.validators.data[i])) = .ok out[i]
   computeValidators_exists_ok_iff, computeValidators_exists_ok_of_lt: hold for every map of sweep thresholds
+  computeValidators_registered:
+    old: (ok : computeValidators delay pre = .ok out) … out[i]? = some (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v))
+    new: (ok : computeValidators delay pre sweepThresholds = .ok out) … out[i]? = some (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v)))
   Validator.KeysAt, before PQ:
     old: xmssPubkey = zeroKey ∧ vrfRoot = zeroKey
     new: xmssPubkey = zeroKey ∧ vrfRoot = zeroKey ∧ sweepThreshold = 0
+  Validator.keyFields, validatorKeyFields (every frame's keyFieldsPrefix now keeps the threshold):
+    old: (pubkey, xmssPubkey, vrfRoot)
+    new: (pubkey, xmssPubkey, vrfRoot, sweepThreshold)
+  PqRing review module Upgrade, upgradePqKeys_keyFields_of_pubkey → upgradePqKeys_keys_of_pubkey:
+    old: v.pubkey = w.pubkey → (upgradePqKeys data v).keyFields = (upgradePqKeys data w).keyFields
+    new: v.pubkey = w.pubkey → (upgradePqKeys data v).xmssPubkey = (upgradePqKeys data w).xmssPubkey ∧ (upgradePqKeys data v).vrfRoot = (upgradePqKeys data w).vrfRoot
   ```
+
+- **New:** `Run.sweepThresholdsWithin (run : Run config checks g x) (genesis : Genesis config checks g) (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset) (pq : .pq ≤ x.fork) : SweepThresholdsWithin x.state` (`Proofs/Transition/SweepThresholds.lean`): from PQ, every validator's sweep threshold is a whole number of increments from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`.
+  Its steps are public: `advanceSlot_sweepThresholdsWithin`, `processBlock_sweepThresholdsWithin`, `upgradeToPq_sweepThresholdsWithin` and `computeValidators_sweepThresholdsWithin`, which takes a map whose thresholds are in range.
 
 ### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
 
