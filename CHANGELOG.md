@@ -14,6 +14,7 @@ Not yet released.
   The theorem takes two open laws, `CoreMembershipLaw` and `CoreBalanceLaw`, as premises; PQ-FORK names the tasks that owe them.
 - New: `stateDrift_le_coreMembershipDrift_add` splits a prefix's drift into membership, at each key's least held price, and balance.
 - New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 20,256 ETH per epoch on mainnet, and `RingStakeFits` with its mainnet and minimal proofs.
+- New: `windowQueuedCoreExitStake`, the reference stake at `x` whose exit is already set and lands in the window, which the membership budget charges five times.
 
 ### The replay of upgrades that cross into PQ is stated exactly
 

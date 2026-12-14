@@ -232,30 +232,16 @@ theorem coreChurnBudget_mainnet (epochs : Nat) :
 def windowEpochs (x : ForkedBeaconState preset) (high : Nat) : Nat :=
   high + 1 - (getCurrentEpoch x.state).toNat
 
-/-- The positions of a state's validators whose exit epoch is set. -/
-def exitSetPositions (s : ForkedBeaconState preset) : Finset Nat :=
-  (Finset.range s.state.validators.data.size).filter fun i =>
-    (s.state.validators.data[i]?).any fun v => v.exitEpoch != FAR_FUTURE_EPOCH
+/-- The exits queued at `x` that land in the window.
 
-/-- The positions whose exit was booked before the PQ fork on a run.
+It is the reference stake whose exit epoch is set and at most `high + 1`.
 
-They are those with an exit set at the run's last state before PQ, or none if the run has none. -/
-def preUpgradeExits {g : ForkedBeaconState preset} :
-    {x : ForkedBeaconState preset} → Run config checks g x → Finset Nat
-  | _, .nil => ∅
-  | x, .snoc (middle := m) pre _ =>
-    if .pq ≤ m.fork then preUpgradeExits pre
-    else if .pq ≤ x.fork then exitSetPositions m else ∅
-
-/-- The inherited exit queue at `x`: reference stake booked to exit before PQ, not landed at `x`.
-
-A reference key counts when it is at a position of `preUpgradeExits` whose exit epoch is later. -/
-noncomputable def inheritedExitStake {g x : ForkedBeaconState preset}
-    (shared : Run config checks g x) : Nat := by
+The state stores each exit epoch, so the term is observed at `x`. -/
+noncomputable def windowQueuedCoreExitStake (x : ForkedBeaconState preset) (high : Nat) : Nat := by
   classical
   exact Models.stake (effectiveWeight x.state) ((refKeys x.state).filter fun k =>
-    ∃ i ∈ preUpgradeExits shared, ∃ v, x.state.validators.data[i]? = some v ∧ v.pubkey = k ∧
-      getCurrentEpoch x.state < v.exitEpoch)
+    ∃ v ∈ x.state.validators.data.toList, v.pubkey = k ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      v.exitEpoch.toNat ≤ high + 1)
 
 /-- The stake at `x` of the slashed members of its current and next cores.
 
@@ -269,12 +255,11 @@ noncomputable def slashedCoreStake (x : ForkedBeaconState preset) : Nat := by
 
 /-- The a priori membership budget of a window from `x` up to epoch `high + 1`.
 
-It adds five times the inherited exit queue and three times the slashed core stake at `x`.
+It adds five times the exits queued at `x` in the window and three times the slashed core stake.
 
 A seat that either frees pays for an entrant and for its displacements. -/
-noncomputable def coreMembershipBudget {g x : ForkedBeaconState preset}
-    (shared : Run config checks g x) (high : Nat) : Nat :=
-  coreChurnBudget config preset (windowEpochs x high) + 5 * inheritedExitStake shared +
+noncomputable def coreMembershipBudget (x : ForkedBeaconState preset) (high : Nat) : Nat :=
+  coreChurnBudget config preset (windowEpochs x high) + 5 * windowQueuedCoreExitStake x high +
     3 * slashedCoreStake x
 
 /-! ## Refills observed on the tails -/
@@ -358,11 +343,11 @@ def CoreMembershipLaw : Prop := ∀ {g x u : ForkedBeaconState preset}
   ¬ LegacyKeyCollision shared.legacyKeys →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail ≤
-      coreMembershipBudget shared high + openingRotation x + 3 * refillsAt x u
+      coreMembershipBudget (config := config) x high + openingRotation x + 3 * refillsAt x u
 
 /-- An open law on every prefix of a tail from PQ: the balance drift fits `balance x high`.
 
-It has the premises of the membership law. -/
+Its premises are the run's genesis, the cap order, the ring window and the upgrade in the prefix. -/
 def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x u : ForkedBeaconState preset}
   (_shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
@@ -372,8 +357,8 @@ def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :
 
 /-- The a priori core drift of a window: the membership budget and a balance budget. -/
 noncomputable def coreDrift (balance : ForkedBeaconState preset → Nat → Nat)
-    {g x : ForkedBeaconState preset} (shared : Run config checks g x) (high : Nat) : Nat :=
-  coreMembershipBudget shared high + balance x high
+    (x : ForkedBeaconState preset) (high : Nat) : Nat :=
+  coreMembershipBudget (config := config) x high + balance x high
 
 /-- The a priori accountable-safety statement from PQ, for a balance budget.
 
@@ -405,7 +390,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
     a.state.finalizedCheckpoint b.state.finalizedCheckpoint →
     (Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
         3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
-          2 * coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat +
+          2 * coreDrift (config := config) balance x b.state.finalizedCheckpoint.epoch.toNat +
           -- The opening rotation at `x` is observed: slashings before `x` can fund it.
           2 * openingRotation x +
           -- The refills of seats slashed in a tail are observed, not bounded a priori.
@@ -429,9 +414,11 @@ theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat �
     (carries : PinUpgradeCarries config checks g) (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
-      coreDrift balance shared high + openingRotation x + 3 * derivedRefills high tail := by
+      coreDrift (config := config) balance x high + openingRotation x +
+        3 * derivedRefills high tail := by
   refine derivedDrift_le_of_prefixes high start
-    (fun pre => coreDrift balance shared high + openingRotation x + 3 * derivedRefills high pre)
+    (fun pre => coreDrift (config := config) balance x high + openingRotation x +
+      3 * derivedRefills high pre)
     (fun pre step _ => Nat.add_le_add_left
       (Nat.mul_le_mul_left 3 (derivedRefills_le_snoc high pre step)) _)
     (fun pre _ within => ?_) tail
@@ -464,7 +451,8 @@ theorem accountableDriftBoundPq_of_laws {balance : ForkedBeaconState preset → 
         window order fits carries keys upgraded start
       have larger : max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
           (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ≤
-          coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat + openingRotation x +
+          coreDrift (config := config) balance x b.state.finalizedCheckpoint.epoch.toNat +
+            openingRotation x +
             3 * max (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
               (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) :=
         max_le (onLeft.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (le_max_left _ _)) _))
