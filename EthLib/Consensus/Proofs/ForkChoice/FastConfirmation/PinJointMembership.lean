@@ -103,15 +103,15 @@ The `j`-th update writes the core of the split's epoch plus `j + 2`.
 
 No later update of the branch writes the same slot of the ring before the last state.
 
-That needs the branch to end at most three epochs after the split. -/
-theorem coreSetAt_eq_written (window : RingWindow preset)
+That needs the last state to be at most one epoch after the core's. -/
+theorem coreSetAt_eq_written_of_fresh (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
     {g : ForkedBeaconState preset} {split last : BeaconState preset fork}
     {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
     (branch : PinBranchUpdates config checks pq split last updates)
-    (short : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + 3)
     (j : ℕ) (h : j < updates.length) (t : Epoch)
-    (same : t.toNat = (getCurrentEpoch split).toNat + j + 2) :
+    (same : t.toNat = (getCurrentEpoch split).toNat + j + 2)
+    (fresh : (getCurrentEpoch last).toNat ≤ t.toNat + 1) :
     coreSetAt last pq t = updateWritten config pq updates[j] := by
   have lengthEq := branch.length_eq
   have lastBound : (getCurrentEpoch last).toNat < 2 ^ 64 := UInt64.toNat_lt _
@@ -143,6 +143,22 @@ theorem coreSetAt_eq_written (window : RingWindow preset)
       coreSetAt_kept window pq toLast (hi := (getCurrentEpoch last).toNat)
       (fun E lo hi => by omega) le_rfl, coreSetAt_eq_heldCore,
       eq_epoch_succ twoSlots mid (t := t) (by omega)]
+
+/-- **A branch's last state holds each core that one of its updates wrote, at that core's epoch.**
+
+The `j`-th update writes the core of the split's epoch plus `j + 2`.
+
+A branch that ends at most three epochs after the split holds every one of them. -/
+theorem coreSetAt_eq_written (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (short : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + 3)
+    (j : ℕ) (h : j < updates.length) (t : Epoch)
+    (same : t.toNat = (getCurrentEpoch split).toNat + j + 2) :
+    coreSetAt last pq t = updateWritten config pq updates[j] :=
+  branch.coreSetAt_eq_written_of_fresh window twoSlots pre j h t same (by omega)
 
 /-- **A key that left the candidates at a branch's update is inactive at the branch's last state.**
 

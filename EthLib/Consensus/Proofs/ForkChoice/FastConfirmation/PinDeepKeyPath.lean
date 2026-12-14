@@ -1,0 +1,529 @@
+module
+
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointKeys
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
+
+/-!
+# The deep PQ pin's ledger bridge, key by key
+
+`pinDeepLedgerBridge` prices each set of a branch's core updates once, at the pin's price.
+
+This file splits it into one term per key in two forms.
+
+The signed form has one entry per event, as `PinJointKeys.pinLedgerBridge_le` does for depth 4.
+
+The set form prices each set once per key, as `PinDeepGeneric.setTerm` and `creditTerm` read it.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.Models.Network.PinDeepKeyPath
+
+open Base Uint64 Models PinJointKeys
+
+variable {preset : Preset} {fork : Fork} {config : Config}
+
+/-- **The deep bridge is at most each key's signed events, summed.**
+
+A's admissions weigh `2` and its displacements `1`; B's admissions `1` and displacements `2`.
+
+Each branch's credits weigh `3`. -/
+theorem pinDeepLedgerBridge_le (pq : .pq ≤ fork) (price : ValidatorIndex → ℕ)
+    (updatesA updatesB : List (BeaconState preset fork))
+    (removedA removedB U : Finset ValidatorIndex)
+    (admA : ∀ x ∈ updatesA, updateWritten config pq x \ updateRead pq x ⊆ U)
+    (admB : ∀ x ∈ updatesB, updateWritten config pq x \ updateRead pq x ⊆ U)
+    (dispA : ∀ x ∈ updatesA, updateDisplaced config pq x ⊆ U)
+    (dispB : ∀ x ∈ updatesB, updateDisplaced config pq x ⊆ U)
+    (credA : ∀ x ∈ updatesA, creditedAt pq x ⊆ U) (credB : ∀ x ∈ updatesB, creditedAt pq x ⊆ U)
+    (paidA : ∀ x ∈ updatesA, creditedAt pq x ⊆ removedA)
+    (paidB : ∀ x ∈ updatesB, creditedAt pq x ⊆ removedB)
+    (onceA : ∀ v ∈ U, (updatesA.map fun x => if v ∈ creditedAt pq x then 1 else 0).sum ≤ 1)
+    (onceB : ∀ v ∈ U, (updatesB.map fun x => if v ∈ creditedAt pq x then 1 else 0).sum ≤ 1) :
+    pinDeepLedgerBridge config pq price updatesA updatesB removedA removedB ≤
+      ∑ v ∈ U, (eventSum (fun x => updateWritten config pq x \ updateRead pq x)
+          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesB v +
+        2 * eventSum (fun x => updateWritten config pq x \ updateRead pq x)
+          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesA v +
+        2 * eventSum (updateDisplaced config pq)
+          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesB v +
+        eventSum (updateDisplaced config pq)
+          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updatesA v +
+        3 * eventSum (creditedAt pq) (fun x v => (effectiveBalanceNat x v : ℤ) - price v)
+          updatesA v +
+        3 * eventSum (creditedAt pq) (fun x v => (effectiveBalanceNat x v : ℤ) - price v)
+          updatesB v) := by
+  have sA := spend_le (fun x => updateWritten config pq x \ updateRead pq x) price updatesA U admA
+  have sB := spend_le (fun x => updateWritten config pq x \ updateRead pq x) price updatesB U admB
+  have dA := spend_le (updateDisplaced config pq) price updatesA U dispA
+  have dB := spend_le (updateDisplaced config pq) price updatesB U dispB
+  have cA := credits_le (creditedAt pq) price updatesA U removedA credA paidA onceA
+  have cB := credits_le (creditedAt pq) price updatesB U removedB credB paidB onceB
+  have admSum : ∀ us : List (BeaconState preset fork), coreAdmittedSum config pq us =
+      (us.map fun x => stake (effectiveBalanceNat x)
+        (updateWritten config pq x \ updateRead pq x)).sum := fun _ => rfl
+  have dispSum : ∀ us : List (BeaconState preset fork), coreDisplacedSum config pq us =
+      (us.map fun x => stake (effectiveBalanceNat x) (updateDisplaced config pq x)).sum :=
+    fun _ => rfl
+  unfold pinDeepLedgerBridge
+  rw [coreAdmittedSet_eq_unionOf, coreAdmittedSet_eq_unionOf, coreDisplacedSet_eq_unionOf,
+    coreDisplacedSet_eq_unionOf, admSum, admSum, dispSum, dispSum, coreDepartedSum_eq,
+    coreDepartedSum_eq]
+  simp only [Finset.sum_add_distrib, ← Finset.mul_sum]
+  push_cast at sA sB dA dB cA cB ⊢
+  linarith
+
+/-! ## The set form: each set prices a key once -/
+
+/-- One key's prices at the events of one kind on a branch, in the updates' order. -/
+def eventPrices (S : BeaconState preset fork → Finset ValidatorIndex)
+    (updates : List (BeaconState preset fork)) (v : ValidatorIndex) : List ℕ :=
+  (updates.filter fun u => decide (v ∈ S u)).map fun u => effectiveBalanceNat u v
+
+/-- A key has no event of a kind exactly when it is outside the union of that kind's sets. -/
+theorem eventPrices_eq_nil (S : BeaconState preset fork → Finset ValidatorIndex)
+    (updates : List (BeaconState preset fork)) (v : ValidatorIndex) :
+    eventPrices S updates v = [] ↔ v ∉ unionOf S updates := by
+  induction updates with
+  | nil => simp [eventPrices, unionOf]
+  | cons u rest ih =>
+    simp only [eventPrices, List.filter_cons, unionOf, Finset.mem_union, not_or] at ih ⊢
+    by_cases h : v ∈ S u <;> simp [h, ih]
+
+/-- The events' prices, summed over a set of keys that holds every event, are the sets' stakes. -/
+theorem sum_eventPrices (S : BeaconState preset fork → Finset ValidatorIndex)
+    (updates : List (BeaconState preset fork)) (U : Finset ValidatorIndex)
+    (inside : ∀ u ∈ updates, S u ⊆ U) :
+    ∑ v ∈ U, ((eventPrices S updates v).sum : ℤ) =
+      ((updates.map fun u => stake (effectiveBalanceNat u) (S u)).sum : ℕ) := by
+  induction updates with
+  | nil => simp [eventPrices]
+  | cons u rest ih =>
+    have tail := ih fun w member => inside w (List.mem_cons_of_mem _ member)
+    have head : (stake (effectiveBalanceNat u) (S u) : ℤ) =
+        ∑ v ∈ U, if v ∈ S u then (effectiveBalanceNat u v : ℤ) else 0 := by
+      rw [Finset.sum_ite_mem, Finset.inter_eq_right.mpr (inside u List.mem_cons_self)]
+      simp [stake]
+    have each : ∀ v, ((eventPrices S (u :: rest) v).sum : ℤ) =
+        (if v ∈ S u then (effectiveBalanceNat u v : ℤ) else 0) +
+          ((eventPrices S rest v).sum : ℤ) := by
+      intro v
+      by_cases h : v ∈ S u <;> simp [eventPrices, h]
+    simp only [each, Finset.sum_add_distrib, tail, List.map_cons, List.sum_cons]
+    push_cast
+    rw [head]
+
+/-- **A set's price less its events' prices is each key's set term, summed.** -/
+theorem spend_eq_setTerm (S : BeaconState preset fork → Finset ValidatorIndex)
+    (price : ValidatorIndex → ℕ) (updates : List (BeaconState preset fork))
+    (U : Finset ValidatorIndex) (inside : ∀ u ∈ updates, S u ⊆ U) :
+    (stake price (unionOf S updates) : ℤ) -
+        ((updates.map fun u => stake (effectiveBalanceNat u) (S u)).sum : ℕ) =
+      ∑ v ∈ U, PinDeepGeneric.setTerm 1 (price v) (eventPrices S updates v) := by
+  have sub : unionOf S updates ⊆ U := by
+    intro v member
+    induction updates with
+    | nil => simp [unionOf] at member
+    | cons u rest ih =>
+      rcases Finset.mem_union.mp member with now | later
+      · exact inside u List.mem_cons_self now
+      · exact ih (fun w m => inside w (List.mem_cons_of_mem _ m)) later
+  have priced : (stake price (unionOf S updates) : ℤ) =
+      ∑ v ∈ U, if eventPrices S updates v = [] then 0 else (price v : ℤ) := by
+    rw [show (fun v => if eventPrices S updates v = [] then (0 : ℤ) else (price v : ℤ)) =
+        fun v => if v ∈ unionOf S updates then (price v : ℤ) else 0 from
+      funext fun v => by by_cases h : v ∈ unionOf S updates <;>
+        simp [h, (eventPrices_eq_nil S updates v).not_left]]
+    rw [Finset.sum_ite_mem, Finset.inter_eq_right.mpr sub]
+    simp [stake]
+  rw [priced, ← sum_eventPrices S updates U inside, ← Finset.sum_sub_distrib]
+  refine Finset.sum_congr rfl fun v _ => ?_
+  simp [PinDeepGeneric.setTerm]
+
+/-- **A branch's credits less its removals are at most each key's credit term, summed.** -/
+theorem credits_le_creditTerm (C : BeaconState preset fork → Finset ValidatorIndex)
+    (price : ValidatorIndex → ℕ) (updates : List (BeaconState preset fork))
+    (U removed : Finset ValidatorIndex) (inside : ∀ u ∈ updates, C u ⊆ U) :
+    ((updates.map fun u => stake (effectiveBalanceNat u) (C u)).sum : ℤ) -
+        (stake price removed : ℤ) ≤
+      ∑ v ∈ U, PinDeepGeneric.creditTerm 1 (price v) (eventPrices C updates v)
+        (decide (v ∈ removed)) := by
+  have inputs := sum_eventPrices C updates U inside
+  have removals : ∑ v ∈ U, (if v ∈ removed then (price v : ℤ) else 0) ≤
+      (stake price removed : ℤ) := by
+    rw [Finset.sum_ite_mem]
+    have := (Nat.cast_le (α := ℤ)).mpr
+      (Finset.sum_le_sum_of_subset (f := price) (Finset.inter_subset_right (s₁ := U) (s₂ := removed)))
+    push_cast at this
+    simpa [stake] using this
+  have each : ∀ v, PinDeepGeneric.creditTerm 1 (price v) (eventPrices C updates v)
+      (decide (v ∈ removed)) = ((eventPrices C updates v).sum : ℤ) -
+        if v ∈ removed then (price v : ℤ) else 0 := by
+    intro v
+    by_cases h : v ∈ removed <;> simp [PinDeepGeneric.creditTerm, h]
+  simp only [each, Finset.sum_sub_distrib]
+  push_cast at inputs ⊢
+  rw [inputs]
+  linarith
+
+/-- A set term at weight `k` is `k` times the set term at weight `1`. -/
+theorem setTerm_eq_mul (k s : ℕ) (events : List ℕ) :
+    PinDeepGeneric.setTerm k s events = k * PinDeepGeneric.setTerm 1 s events := by
+  unfold PinDeepGeneric.setTerm
+  push_cast
+  ring
+
+/-- A credit term at weight `k` is `k` times the credit term at weight `1`. -/
+theorem creditTerm_eq_mul (k s : ℕ) (credits : List ℕ) (removed : Bool) :
+    PinDeepGeneric.creditTerm k s credits removed =
+      k * PinDeepGeneric.creditTerm 1 s credits removed := by
+  unfold PinDeepGeneric.creditTerm
+  push_cast
+  ring
+
+/-- **The deep bridge is at most each key's set and credit terms, summed.**
+
+Each set prices a key once, so the bound does not grow with the number of updates. -/
+theorem pinDeepLedgerBridge_le_setTerms (pq : .pq ≤ fork) (price : ValidatorIndex → ℕ)
+    (updatesA updatesB : List (BeaconState preset fork))
+    (removedA removedB U : Finset ValidatorIndex)
+    (admA : ∀ x ∈ updatesA, updateWritten config pq x \ updateRead pq x ⊆ U)
+    (admB : ∀ x ∈ updatesB, updateWritten config pq x \ updateRead pq x ⊆ U)
+    (dispA : ∀ x ∈ updatesA, updateDisplaced config pq x ⊆ U)
+    (dispB : ∀ x ∈ updatesB, updateDisplaced config pq x ⊆ U)
+    (credA : ∀ x ∈ updatesA, creditedAt pq x ⊆ U)
+    (credB : ∀ x ∈ updatesB, creditedAt pq x ⊆ U) :
+    pinDeepLedgerBridge config pq price updatesA updatesB removedA removedB ≤
+      ∑ v ∈ U, (PinDeepGeneric.setTerm 1 (price v)
+          (eventPrices (fun x => updateWritten config pq x \ updateRead pq x) updatesB v) +
+        PinDeepGeneric.setTerm 2 (price v)
+          (eventPrices (fun x => updateWritten config pq x \ updateRead pq x) updatesA v) +
+        PinDeepGeneric.setTerm 2 (price v) (eventPrices (updateDisplaced config pq) updatesB v) +
+        PinDeepGeneric.setTerm 1 (price v) (eventPrices (updateDisplaced config pq) updatesA v) +
+        PinDeepGeneric.creditTerm 3 (price v) (eventPrices (creditedAt pq) updatesA v)
+          (decide (v ∈ removedA)) +
+        PinDeepGeneric.creditTerm 3 (price v) (eventPrices (creditedAt pq) updatesB v)
+          (decide (v ∈ removedB))) := by
+  have sA := spend_eq_setTerm (fun x => updateWritten config pq x \ updateRead pq x) price
+    updatesA U admA
+  have sB := spend_eq_setTerm (fun x => updateWritten config pq x \ updateRead pq x) price
+    updatesB U admB
+  have dA := spend_eq_setTerm (updateDisplaced config pq) price updatesA U dispA
+  have dB := spend_eq_setTerm (updateDisplaced config pq) price updatesB U dispB
+  have cA := credits_le_creditTerm (creditedAt pq) price updatesA U removedA credA
+  have cB := credits_le_creditTerm (creditedAt pq) price updatesB U removedB credB
+  have admSum : ∀ us : List (BeaconState preset fork), coreAdmittedSum config pq us =
+      (us.map fun x => stake (effectiveBalanceNat x)
+        (updateWritten config pq x \ updateRead pq x)).sum := fun _ => rfl
+  have dispSum : ∀ us : List (BeaconState preset fork), coreDisplacedSum config pq us =
+      (us.map fun x => stake (effectiveBalanceNat x) (updateDisplaced config pq x)).sum :=
+    fun _ => rfl
+  unfold pinDeepLedgerBridge
+  rw [coreAdmittedSet_eq_unionOf, coreAdmittedSet_eq_unionOf, coreDisplacedSet_eq_unionOf,
+    coreDisplacedSet_eq_unionOf, admSum, admSum, dispSum, dispSum, coreDepartedSum_eq,
+    coreDepartedSum_eq]
+  simp only [setTerm_eq_mul 2, creditTerm_eq_mul 3, Finset.sum_add_distrib, ← Finset.mul_sum]
+  push_cast at sA sB dA dB cA cB ⊢
+  linarith
+
+/-! ## One key on one branch, at any number of updates -/
+
+variable {checks : SignatureChecks}
+
+/-- A key's rise at an end: its effective balance after the end above that before. -/
+def keyRise (i : ℕ) (z w : ForkedBeaconState preset) : ℤ :=
+  ((effectiveAt w i - effectiveAt z i : ℕ) : ℤ)
+
+/-- A key's fall at an end: its effective balance before the end above that after. -/
+def keyFall (i : ℕ) (z w : ForkedBeaconState preset) : ℤ :=
+  ((effectiveAt z i - effectiveAt w i : ℕ) : ℤ)
+
+/-- Whether one of the updates has the key in its set and runs in epoch `e` or later. -/
+def follows (S : BeaconState preset fork → Finset ValidatorIndex)
+    (updates : List (BeaconState preset fork)) (v : ValidatorIndex) (e : ℕ) : Bool :=
+  updates.any fun x => decide (v ∈ S x) && decide (e < (getCurrentEpoch x).toNat + 1)
+
+/-- A key's moves at the ends up to one update, read as its price there, lie between its falls
+and its rises at those ends. -/
+private theorem prefix_bounds {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (i : ℕ) (T : ℕ) (d : ℤ)
+    (read : d = run.endAmount fun z w =>
+      if (getCurrentEpoch z.state).toNat < T then keyEndMove i z w else 0) :
+    -run.endAmount (fun z w => if (getCurrentEpoch z.state).toNat < T then keyFall i z w else 0)
+      ≤ d ∧
+    d ≤ run.endAmount fun z w =>
+      if (getCurrentEpoch z.state).toNat < T then keyRise i z w else 0 := by
+  rw [read, ← run.endAmount_neg]
+  constructor
+  · refine run.endAmount_mono_of_le _ _ fun z w => ?_
+    split
+    · simp only [keyEndMove, keyFall]; have := Int.natCast_nonneg (effectiveAt w i - effectiveAt z i)
+      linarith
+    · simp
+  · refine run.endAmount_mono_of_le _ _ fun z w => ?_
+    split
+    · simp only [keyEndMove, keyRise]; have := Int.natCast_nonneg (effectiveAt z i - effectiveAt w i)
+      linarith
+    · simp
+
+/-- An end amount of a nonnegative part under a condition is at most that under a weaker one. -/
+private theorem endAmount_ite_mono {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (f : ForkedBeaconState preset → ForkedBeaconState preset → ℤ)
+    (nonneg : ∀ z w, 0 ≤ f z w) (P Q : ForkedBeaconState preset → Prop) [DecidablePred P]
+    [DecidablePred Q] (imp : ∀ z, P z → Q z) :
+    run.endAmount (fun z w => if P z then f z w else 0) ≤
+      run.endAmount (fun z w => if Q z then f z w else 0) :=
+  run.endAmount_mono_of_le _ _ fun z w => by
+    by_cases p : P z
+    · simp [p, imp z p]
+    · simp only [p, ↓reduceIte]; split <;> simp [nonneg z w]
+
+/-- An end amount under a condition that never holds is `0`. -/
+private theorem endAmount_ite_false {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (f : ForkedBeaconState preset → ForkedBeaconState preset → ℤ)
+    (P : ForkedBeaconState preset → Prop) [DecidablePred P] (never : ∀ z, ¬ P z) :
+    run.endAmount (fun z w => if P z then f z w else 0) = 0 := by
+  have zero := run.endAmount_const_mul 0 (fun _ _ => 0)
+  simp only [zero_mul] at zero
+  have same : (fun z w => if P z then f z w else 0) = fun _ _ => (0 : ℤ) :=
+    funext fun z => funext fun w => by simp [never z]
+  rw [same, zero]
+
+/-- A key in one update's set is in the union of the sets. -/
+theorem mem_unionOf {S : BeaconState preset fork → Finset ValidatorIndex}
+    {updates : List (BeaconState preset fork)} {x : BeaconState preset fork} {v : ValidatorIndex}
+    (member : x ∈ updates) (inS : v ∈ S x) : v ∈ unionOf S updates := by
+  induction updates with
+  | nil => simp at member
+  | cons y rest ih =>
+    rcases List.mem_cons.mp member with rfl | later
+    · exact Finset.mem_union_left _ inS
+    · exact Finset.mem_union_right _ (ih later)
+
+/-- **One set term of one key: its weight times its falls up to the set's last event.**
+
+The key's uplift `u` adds the weight once when the set holds it. -/
+theorem setTerm_le_ends {split last : BeaconState preset fork}
+    (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
+    (updates : List (BeaconState preset fork))
+    (read : ∀ x ∈ updates, ∀ i, (balanceAt x i : ℤ) - balanceAt split i =
+      run.endAmount fun z w =>
+        if (getCurrentEpoch z.state).toNat < (getCurrentEpoch x).toNat + 1 then
+          keyEndMove i z w
+        else 0)
+    (S : BeaconState preset fork → Finset ValidatorIndex) (k : ℕ) (v : ValidatorIndex) (u : ℕ) :
+    PinDeepGeneric.setTerm k (balanceAt split v.toNat + u) (eventPrices S updates v) ≤
+      k * run.endAmount (fun z w =>
+        if follows S updates v (getCurrentEpoch z.state).toNat then keyFall v.toNat z w else 0) +
+        k * (if eventPrices S updates v = [] then 0 else (u : ℤ)) := by
+  have kNonneg : (0 : ℤ) ≤ k := Int.natCast_nonneg _
+  by_cases none : eventPrices S updates v = []
+  · have never : ∀ z : ForkedBeaconState preset,
+        ¬ follows S updates v (getCurrentEpoch z.state).toNat = true := by
+      intro z hz
+      obtain ⟨x, member, hx⟩ := List.any_eq_true.mp hz
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+      exact (eventPrices_eq_nil S updates v).mp none (mem_unionOf member hx.1)
+    rw [none, endAmount_ite_false run _ _ never]
+    simp [PinDeepGeneric.setTerm]
+  -- The first event prices the key at an update whose falls bound the gap.
+  obtain ⟨p, rest, hev⟩ : ∃ p rest, eventPrices S updates v = p :: rest := by
+    cases h : eventPrices S updates v with
+    | nil => exact absurd h none
+    | cons p rest => exact ⟨p, rest, rfl⟩
+  have pMem : p ∈ eventPrices S updates v := by rw [hev]; exact List.mem_cons_self
+  obtain ⟨x, xMem, hp⟩ := List.mem_map.mp pMem
+  have xIn := List.mem_filter.mp xMem
+  have inS : v ∈ S x := by simpa using xIn.2
+  have bounds := prefix_bounds run v.toNat ((getCurrentEpoch x).toNat + 1) _
+    (read x xIn.1 v.toNat)
+  have widen := endAmount_ite_mono run (keyFall v.toNat) (fun z w => Int.natCast_nonneg _)
+    (fun z => (getCurrentEpoch z.state).toNat < (getCurrentEpoch x).toNat + 1)
+    (fun z => follows S updates v (getCurrentEpoch z.state).toNat = true)
+    (fun z lt => List.any_eq_true.mpr ⟨x, xIn.1, by simp [inS, lt]⟩)
+  have total : ((eventPrices S updates v).sum : ℤ) ≥ (balanceAt x v.toNat : ℤ) := by
+    rw [hev]
+    simp only [List.sum_cons, Nat.cast_add]
+    have : (0 : ℤ) ≤ (rest.sum : ℤ) := Int.natCast_nonneg _
+    rw [← hp, effectiveBalanceNat_eq_balanceAt]
+    omega
+  set E := run.endAmount (fun z w =>
+    if follows S updates v (getCurrentEpoch z.state).toNat then keyFall v.toNat z w else 0)
+  have gap : ((balanceAt split v.toNat + u : ℕ) : ℤ) - ((eventPrices S updates v).sum : ℤ) ≤
+      E + u := by
+    rw [Nat.cast_add]
+    have := bounds.1
+    have := widen
+    linarith
+  unfold PinDeepGeneric.setTerm
+  simp only [none, ↓reduceIte]
+  calc (k : ℤ) * ((balanceAt split v.toNat + u : ℕ) : ℤ) -
+        (k : ℤ) * ((eventPrices S updates v).sum : ℤ)
+      = k * (((balanceAt split v.toNat + u : ℕ) : ℤ) - ((eventPrices S updates v).sum : ℤ)) := by
+        ring
+    _ ≤ k * (E + u) := Int.mul_le_mul_of_nonneg_left gap kNonneg
+    _ = k * E + k * u := by ring
+
+/-- **One credit term of one key: its weight times its rises up to its credit, less its uplift.**
+
+A branch credits the key at most once, and a credited key is removed. -/
+theorem creditTerm_le_ends {split last : BeaconState preset fork}
+    (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
+    (updates : List (BeaconState preset fork))
+    (read : ∀ x ∈ updates, ∀ i, (balanceAt x i : ℤ) - balanceAt split i =
+      run.endAmount fun z w =>
+        if (getCurrentEpoch z.state).toNat < (getCurrentEpoch x).toNat + 1 then
+          keyEndMove i z w
+        else 0)
+    (C : BeaconState preset fork → Finset ValidatorIndex) (k : ℕ) (v : ValidatorIndex) (u : ℕ)
+    (removed : Bool) (once : (eventPrices C updates v).length ≤ 1)
+    (classified : eventPrices C updates v ≠ [] → removed = true) :
+    PinDeepGeneric.creditTerm k (balanceAt split v.toNat + u) (eventPrices C updates v) removed ≤
+      k * run.endAmount (fun z w =>
+        if follows C updates v (getCurrentEpoch z.state).toNat then keyRise v.toNat z w else 0) -
+        k * (if removed then (u : ℤ) else 0) := by
+  have kNonneg : (0 : ℤ) ≤ k := Int.natCast_nonneg _
+  set E := run.endAmount (fun z w =>
+    if follows C updates v (getCurrentEpoch z.state).toNat then keyRise v.toNat z w else 0)
+  have eNonneg : 0 ≤ E := by
+    have := run.endAmount_mono_of_le (fun _ _ => (0 : ℤ)) (fun z w =>
+        if follows C updates v (getCurrentEpoch z.state).toNat then keyRise v.toNat z w else 0)
+        fun z w => by
+      split
+      · exact Int.natCast_nonneg _
+      · exact le_refl (0 : ℤ)
+    have zero := run.endAmount_const_mul 0 (fun _ _ => 0)
+    simp only [zero_mul] at zero
+    rw [zero] at this
+    exact this
+  unfold PinDeepGeneric.creditTerm
+  match h : eventPrices C updates v, once with
+  | [], _ =>
+    simp only [List.sum_nil, Nat.cast_zero, mul_zero, zero_sub]
+    cases removed
+    · simp only [Bool.false_eq_true, ↓reduceIte, mul_zero, neg_zero, sub_zero]
+      exact Int.mul_nonneg kNonneg eNonneg
+    · simp only [↓reduceIte]
+      push_cast
+      have : (0 : ℤ) ≤ balanceAt split v.toNat := Int.natCast_nonneg _
+      nlinarith
+  | [p], _ =>
+    have rem := classified (by rw [h]; exact List.cons_ne_nil p [])
+    subst rem
+    have pMem : p ∈ eventPrices C updates v := by rw [h]; exact List.mem_cons_self
+    obtain ⟨x, xMem, hp⟩ := List.mem_map.mp pMem
+    have xIn := List.mem_filter.mp xMem
+    have inC : v ∈ C x := by simpa using xIn.2
+    have bounds := prefix_bounds run v.toNat ((getCurrentEpoch x).toNat + 1) _
+      (read x xIn.1 v.toNat)
+    have widen := endAmount_ite_mono run (keyRise v.toNat) (fun z w => Int.natCast_nonneg _)
+      (fun z => (getCurrentEpoch z.state).toNat < (getCurrentEpoch x).toNat + 1)
+      (fun z => follows C updates v (getCurrentEpoch z.state).toNat = true)
+      (fun z lt => List.any_eq_true.mpr ⟨x, xIn.1, by simp [inC, lt]⟩)
+    have priceEq : (p : ℤ) = balanceAt x v.toNat := by
+      rw [← hp, effectiveBalanceNat_eq_balanceAt]
+    simp only [List.sum_cons, List.sum_nil, Nat.add_zero, ↓reduceIte]
+    have gap : (p : ℤ) - ((balanceAt split v.toNat + u : ℕ) : ℤ) ≤ E - u := by
+      rw [Nat.cast_add, priceEq]
+      have := bounds.2
+      linarith
+    calc (k : ℤ) * (p : ℤ) - (k : ℤ) * ((balanceAt split v.toNat + u : ℕ) : ℤ)
+        = k * ((p : ℤ) - ((balanceAt split v.toNat + u : ℕ) : ℤ)) := by ring
+      _ ≤ k * (E - u) := Int.mul_le_mul_of_nonneg_left gap kNonneg
+      _ = k * E - k * u := by ring
+
+/-- **One key on one branch: its drift and bridge terms, at most its weighted rises and falls.**
+
+The drift weighs `w` against the key's price at the branch's last state.
+
+Its admissions weigh `kA`, its displacements `kD` and its credits `kC`, each set once.
+
+At an end of epoch `e`, the rise weighs the drift weight before the last epoch, and `kC` while a
+credit follows.
+
+The fall weighs the drift weight's negation, and `kA` and `kD` while such an event follows.
+
+The uplift `u` weighs the rest. -/
+theorem keyBranch_le (pq : .pq ≤ fork) {split last : BeaconState preset fork}
+    (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
+    (updates : List (BeaconState preset fork))
+    (read : ∀ x ∈ updates, ∀ i, (balanceAt x i : ℤ) - balanceAt split i =
+      run.endAmount fun z w =>
+        if (getCurrentEpoch z.state).toNat < (getCurrentEpoch x).toNat + 1 then
+          keyEndMove i z w
+        else 0)
+    (adm disp cred : BeaconState preset fork → Finset ValidatorIndex) (w : ℤ) (kA kD kC : ℕ)
+    (v : ValidatorIndex) (u : ℕ) (removed : Bool)
+    (once : (eventPrices cred updates v).length ≤ 1)
+    (classified : eventPrices cred updates v ≠ [] → removed = true) :
+    w * ((balanceAt last v.toNat : ℤ) - ((balanceAt split v.toNat + u : ℕ) : ℤ)) +
+        PinDeepGeneric.setTerm kA (balanceAt split v.toNat + u) (eventPrices adm updates v) +
+        PinDeepGeneric.setTerm kD (balanceAt split v.toNat + u) (eventPrices disp updates v) +
+        PinDeepGeneric.creditTerm kC (balanceAt split v.toNat + u) (eventPrices cred updates v)
+          removed ≤
+      run.endAmount (fun z z' =>
+        let e := (getCurrentEpoch z.state).toNat
+        ((if e < (getCurrentEpoch last).toNat then w else 0) +
+            kC * PinJoint.bit (follows cred updates v e)) * keyRise v.toNat z z' +
+          (-(if e < (getCurrentEpoch last).toNat then w else 0) +
+            kA * PinJoint.bit (follows adm updates v e) + kD * PinJoint.bit (follows disp updates v e)) *
+            keyFall v.toNat z z') +
+        (-w + kA * PinJoint.bit (eventPrices adm updates v != []) +
+          kD * PinJoint.bit (eventPrices disp updates v != []) - kC * PinJoint.bit removed) * u := by
+  have sA := setTerm_le_ends run updates read adm kA v u
+  have sD := setTerm_le_ends run updates read disp kD v u
+  have cC := creditTerm_le_ends run updates read cred kC v u removed once classified
+  -- The drift: the key's moves at the ends before the last state's epoch.
+  have lastRead : (balanceAt last v.toNat : ℤ) - balanceAt split v.toNat =
+      run.endAmount fun z z' =>
+        if (getCurrentEpoch z.state).toNat < (getCurrentEpoch last).toNat then
+          keyEndMove v.toNat z z'
+        else 0 := by
+    rw [run.endAmount_ite_lt_of_le _ _ le_rfl]
+    exact run.effectiveAt_sub_eq_endAmount pq v.toNat
+  -- The right side splits into its four parts.
+  have parts : run.endAmount (fun z z' =>
+        let e := (getCurrentEpoch z.state).toNat
+        ((if e < (getCurrentEpoch last).toNat then w else 0) +
+            kC * PinJoint.bit (follows cred updates v e)) * keyRise v.toNat z z' +
+          (-(if e < (getCurrentEpoch last).toNat then w else 0) +
+            kA * PinJoint.bit (follows adm updates v e) + kD * PinJoint.bit (follows disp updates v e)) *
+            keyFall v.toNat z z') =
+      w * run.endAmount (fun z z' =>
+          if (getCurrentEpoch z.state).toNat < (getCurrentEpoch last).toNat then
+            keyEndMove v.toNat z z'
+          else 0) +
+        kC * run.endAmount (fun z z' =>
+          if follows cred updates v (getCurrentEpoch z.state).toNat then keyRise v.toNat z z'
+          else 0) +
+        kA * run.endAmount (fun z z' =>
+          if follows adm updates v (getCurrentEpoch z.state).toNat then keyFall v.toNat z z'
+          else 0) +
+        kD * run.endAmount (fun z z' =>
+          if follows disp updates v (getCurrentEpoch z.state).toNat then keyFall v.toNat z z'
+          else 0) := by
+    rw [← run.endAmount_const_mul, ← run.endAmount_const_mul, ← run.endAmount_const_mul,
+      ← run.endAmount_const_mul, ← run.endAmount_add, ← run.endAmount_add,
+      ← run.endAmount_add]
+    congr 1
+    funext z z'
+    simp only [PinJoint.bit, keyEndMove, keyRise, keyFall]
+    split_ifs <;> ring
+  rw [parts]
+  have dropBit : ∀ (b : Bool) (x : ℤ), (if b then x else 0) = PinJoint.bit b * x := fun b x => by
+    cases b <;> simp [PinJoint.bit]
+  have admBit : (if eventPrices adm updates v = [] then (0 : ℤ) else u) =
+      PinJoint.bit (eventPrices adm updates v != []) * u := by
+    by_cases h : eventPrices adm updates v = [] <;> simp [h, PinJoint.bit]
+  have dispBit : (if eventPrices disp updates v = [] then (0 : ℤ) else u) =
+      PinJoint.bit (eventPrices disp updates v != []) * u := by
+    by_cases h : eventPrices disp updates v = [] <;> simp [h, PinJoint.bit]
+  rw [admBit] at sA
+  rw [dispBit] at sD
+  rw [dropBit] at cC
+  rw [← lastRead]
+  push_cast
+  nlinarith [sA, sD, cC]
+
+end EthLib.Consensus.Models.Network.PinDeepKeyPath
