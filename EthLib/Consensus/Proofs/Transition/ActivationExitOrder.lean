@@ -1079,7 +1079,9 @@ If its exit is assigned, the pin puts that exit at most the current epoch.
 
 So the exit comes before the activation.
 
-The validator was queued after it exited at once (#13/7569543887).
+The validator was queued after it exited at once.
+
+PQ-FORK.md describes the case in "An exit before entry is a named PQ exception".
 
 Its exit comes before it entered. -/
 private theorem activated_pin {e epoch : Epoch} {v : Validator}
@@ -1868,7 +1870,9 @@ From PQ one stage alone does not.
 
 From PQ the registry pass may activate a validator whose exit came at once.
 
-Only the pins of a run bound that exit (#13/7570426813). -/
+Only the pins of a run bound that exit.
+
+PQ-FORK.md describes the case in "An exit before entry is a named PQ exception". -/
 theorem _root_.EthLib.Consensus.EpochStage.Edge.activationExitOrder {k : EpochStage}
     {s t : BeaconState preset fork} (before : fork < .pq)
     (edge : EpochStage.Edge config checks k s t)

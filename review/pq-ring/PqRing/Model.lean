@@ -24,7 +24,7 @@ The `[New in PQ:…]` and `[Modified in PQ:…]` tags below are those of `pq-orb
 
 A docstring that names 48c8fb1c7 quotes the tag at that commit.
 
-Ring lanes state their properties against these names (#13 r554).
+Ring lanes state their properties against these names.
 
 They do so in their own files under `review/pq-ring/PqRing/`.
 
@@ -800,7 +800,7 @@ The spec takes as source the state of the head's ancestor at `slot`.
 
 If that state is from an earlier epoch, it is processed to the start of the slot's epoch.
 
-The model has no ring store, so lanes take that choice of source as a named hypothesis (#13 r588).
+The model has no ring store, so lanes take that choice of source as a named hypothesis.
 
 The code mirror (R5) discharges it. -/
 def getSlotCommitteeOf (source : RingState preset) (slot : Slot) :
