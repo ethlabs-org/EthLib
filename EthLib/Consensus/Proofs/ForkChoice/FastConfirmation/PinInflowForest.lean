@@ -19,7 +19,7 @@ A charged source can move into another charged source, which moves it on (a chai
 
 Each chain ends at one key outside the charged sources, its terminal (`pinInflowTerminal`).
 
-The terminal depends only on the finalized state's queue, so both branches read the same one.
+The terminal reads only fin's queue and the call's epoch, so both branches read the same one.
 
 `pinInflowShare T` sums the charged sources whose terminal is `T`.
 
@@ -949,7 +949,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
 /-! ## One block -/
 
 /-- A list without repeats whose members all lie in another list sums to at most it. -/
-private theorem sum_le_of_subset {α : Type} (f : α → ℕ) {l1 l2 : List α} (nodup : l1.Nodup)
+theorem sum_map_le_of_nodup_subset {α : Type} (f : α → ℕ) {l1 l2 : List α} (nodup : l1.Nodup)
     (sub : ∀ x ∈ l1, x ∈ l2) : (l1.map f).sum ≤ (l2.map f).sum := by
   obtain ⟨l, perm, sublist⟩ := nodup.subperm sub
   rw [← (perm.map f).sum_eq]
@@ -986,7 +986,7 @@ theorem processBlock_inflowPotential (pq : .pq ≤ fork)
   have entries : inflowPotential counted t (t.pendingConsolidations electra).data.toList ≤
       inflowPotential counted t (s.pendingConsolidations electra).data.toList := by
     unfold inflowPotential
-    refine sum_le_of_subset _ ((List.Nodup.of_map _ nodup).filter _) fun e member => ?_
+    refine sum_map_le_of_nodup_subset _ ((List.Nodup.of_map _ nodup).filter _) fun e member => ?_
     obtain ⟨inQueue, keep⟩ := List.mem_filter.mp member
     simp only [Bool.and_eq_true, decide_eq_true_eq] at keep
     exact List.mem_filter.mpr ⟨inherited e inQueue keep.1 keep.2, by simpa using keep⟩
