@@ -1,5 +1,6 @@
 import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
 import EthLib.Consensus.Proofs.Transition.EpochJustification
+import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.UpgradeAttestingSets
 
 /-!
@@ -23,10 +24,15 @@ That is `writeUpgradePreviousSet`, PQ `initialize_attesting_sets` at spec 196f71
 
 It is at fork.md:480-493 there.
 
-The general part holds for every successful upgrade on a ring of three sets:
+The library proves the general part, for every successful upgrade and every length of the ring.
 
-- `upgradeAttestingSets_previous`: the upgrade's writes leave the empty set at the epoch before.
-- `upgradeToPq_previousSet_empty`: so does the whole upgrade to PQ.
+`upgradeToPq_previousSet` shows that a successful read of the epoch before is the empty set.
+
+This control cites it, and does not prove its own form.
+
+`not_stepJustifies_beforePq` shows that, on a run from genesis, no PQ step passes that epoch's test.
+
+So the FFG theorems need no `boundary` premise; this control shows why the two reads still differ.
 
 One constructed Heze state `heze` sits at slot 80, the first slot of epoch 10.
 
@@ -66,134 +72,6 @@ That those states give the reads of `heze` and of the upgraded state is argued, 
 namespace EthLib.Consensus.BoundaryControl
 
 open Base Uint64 Serialization.Ssz
-
-section Upgrade
-
-variable {preset : Preset} {config : Config}
-
-/-! ## Every successful upgrade leaves the epoch before it empty -/
-
-/-- Writing an upgrade set at an epoch in another position of the ring keeps the read of `read`. -/
-theorem getAttestingSet_writeUpgradeAttestingSetWith {upgradeCore : List ValidatorIndex}
-    {p q : BeaconState preset .pq} {written read : Epoch}
-    (ok : writeUpgradeAttestingSetWith config upgradeCore p written = .ok q)
-    (other : written % preset.ATTESTING_SET_EPOCHS ≠ read % preset.ATTESTING_SET_EPOCHS) :
-    getAttestingSet q (by decide) read = getAttestingSet p (by decide) read := by
-  unfold writeUpgradeAttestingSetWith at ok
-  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-  obtain ⟨_, -, ring, ringOk, rfl⟩ := ok
-  unfold getAttestingSet
-  dsimp only
-  rw [readCircular_writeCircular_of_ne ringOk other]
-
-/-- On a ring of three sets, the upgrade's writes leave the empty set at the epoch before its own.
-
-It writes that set first, then the sets of its own epoch and the next, at the two other positions.
--/
-theorem upgradeAttestingSets_previous (three : preset.ATTESTING_SET_EPOCHS = 3)
-    {p q : BeaconState preset .pq} (ok : upgradeAttestingSets config p = .ok q)
-    (later : GENESIS_EPOCH < getCurrentEpoch p) :
-    getAttestingSet q (by decide) (getCurrentEpoch p - 1) =
-      .ok (.empty (getCurrentEpoch p - 1)) := by
-  have room := upgradeAttestingSets_next ok
-  unfold upgradeAttestingSets at ok
-  obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨next, nextOk, ok⟩ := bind_ok_iff.mp ok
-  have nextEq := (addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2
-  simp only [UInt64.toNat_one] at nextEq
-  -- The epoch before is the empty set that the first write stores.
-  unfold writeUpgradePreviousSet at middleOk
-  simp only [later, ↓reduceIte] at middleOk
-  obtain ⟨ring, ringOk, middleOk⟩ := bind_ok_iff.mp middleOk
-  simp only [pure, Except.pure, Except.ok.injEq] at middleOk
-  subst middleOk
-  have held : getAttestingSet { p with attestingSets := fun _ => ring } (by decide)
-      (getCurrentEpoch p - 1) = .ok (.empty (getCurrentEpoch p - 1)) := by
-    unfold getAttestingSet
-    dsimp only
-    rw [readCircular_writeCircular ringOk]
-    simp [AttestingSet.empty, bind, Except.bind, pure, Except.pure]
-  -- The two later writes are at the positions of the upgrade epoch and the next.
-  have one : (1 : UInt64) ≤ getCurrentEpoch p := by
-    have := UInt64.lt_iff_toNat_lt.mp later
-    exact UInt64.le_iff_toNat_le.mpr (by simp [GENESIS_EPOCH] at this ⊢; omega)
-  have oneNat := UInt64.le_iff_toNat_le.mp one
-  have before := UInt64.toNat_sub_of_le _ _ one
-  simp only [UInt64.toNat_one] at before oneNat
-  have apart : ∀ written : Epoch, (written.toNat = (getCurrentEpoch p).toNat ∨
-      written.toNat = (getCurrentEpoch p).toNat + 1) →
-      written % preset.ATTESTING_SET_EPOCHS ≠
-        (getCurrentEpoch p - 1) % preset.ATTESTING_SET_EPOCHS := by
-    intro written near same
-    have nat := congrArg UInt64.toNat same
-    rw [UInt64.toNat_mod, UInt64.toNat_mod, before, three] at nat
-    change written.toNat % 3 = ((getCurrentEpoch p).toNat - 1) % 3 at nat
-    omega
-  simp only [List.foldlM_cons, List.foldlM_nil] at ok
-  obtain ⟨first, firstOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨second, secondOk, ok⟩ := bind_ok_iff.mp ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  subst ok
-  rw [getAttestingSet_writeUpgradeAttestingSetWith secondOk (apart next (.inr nextEq)),
-    getAttestingSet_writeUpgradeAttestingSetWith firstOk (apart _ (.inl rfl)), held]
-
-/-- The merged upgrade up to the proposer lookahead leaves the epoch before it empty.
-
-The lookahead writes no set. -/
-theorem upgradeToPqMergedLookahead_previousSet_empty (three : preset.ATTESTING_SET_EPOCHS = 3)
-    {m : BeaconState preset .hegota} {mid : BeaconState preset .pq}
-    (ok : upgradeToPqMergedLookahead config m = .ok mid)
-    (later : GENESIS_EPOCH < getCurrentEpoch m) :
-    getAttestingSet mid (by decide) (getCurrentEpoch m - 1) =
-      .ok (.empty (getCurrentEpoch m - 1)) := by
-  unfold upgradeToPqMergedLookahead at ok
-  obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
-  simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
-  split at ok
-  · cases ok
-  rename_i lookahead _
-  simp only [Except.ok.injEq] at ok
-  subst ok
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  have read := upgradeAttestingSets_previous three setsOk later
-  rw [SetsKept.getAttestingSet_eq
-    (SetsKept.of_eq (state := sets)
-      (after := { sets with proposerLookahead := fun _ => lookahead }))]
-  exact read
-
-/-- On a ring of three sets, every successful upgrade to PQ after epoch 0 empties the epoch before.
-
-The ranking of the upgrade core, the proposer lookahead and the payload committees write no set. -/
-theorem upgradeToPq_previousSet_empty (three : preset.ATTESTING_SET_EPOCHS = 3)
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) (later : GENESIS_EPOCH < getCurrentEpoch pre) :
-    getAttestingSet post (by decide) (getCurrentEpoch pre - 1) =
-      .ok (.empty (getCurrentEpoch pre - 1)) := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, mergedOk, upgraded⟩ := ok
-  rw [liftAccessor, mapError_ok_iff] at mergedOk
-  have epoch : getCurrentEpoch merged = getCurrentEpoch pre :=
-    mergeConsolidationRegistrations_epoch (pre := removeUnfinalizedRegistrations pre) mergedOk
-  obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
-  rw [← epoch] at later ⊢
-  have read := upgradeToPqMergedLookahead_previousSet_empty three midOk later
-  rw [SetsKept.getAttestingSet_eq
-    (SetsKept.of_eq (state := mid) (after := { mid with ptcWindow := fun _ => window }))]
-  exact read
-
-#print axioms upgradeToPq_previousSet_empty
-
-end Upgrade
 
 /-! ## The constructed state -/
 
@@ -454,12 +332,37 @@ theorem heze_reads_all : justificationVoters heze 9 = [0, 1, 2, 3, 4, 5, 6, 7] :
 
 #print axioms heze_reads_all
 
-/-- After any successful upgrade from `heze`, the attesting set of epoch 9 is the empty set. -/
+/-- The upgrade from `heze` keeps the slot, so its epoch is 10. -/
+theorem epoch_post {post : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq config heze = .ok post) : getCurrentEpoch post = 10 := by
+  unfold upgradeToPq at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨-, -, merged, mergedOk, upgraded⟩ := ok
+  rw [liftAccessor, mapError_ok_iff] at mergedOk
+  have epoch := mergeConsolidationRegistrations_epoch mergedOk
+  obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
+  obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk
+  have same : getCurrentEpoch { mid with ptcWindow := fun _ => window } =
+      getCurrentEpoch merged := by
+    simp only [getCurrentEpoch, slot]
+  rw [same, epoch]
+  exact epoch_heze
+
+#print axioms epoch_post
+
+/-- After any successful upgrade from `heze`, the attesting set of epoch 9 is the empty set.
+
+The ring of three sets holds epoch 9, and `upgradeToPq_previousSet` gives its content. -/
 theorem pq_previousSet_empty {post : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq config heze = .ok post) :
     getAttestingSet post (by decide) 9 = .ok (.empty 9) := by
-  have read := upgradeToPq_previousSet_empty (by decide) ok (by decide +kernel)
-  rwa [epoch_heze] at read
+  have epoch := epoch_post ok
+  have held := RingHolds.of_upgradeToPq (by decide) ok
+  obtain ⟨set, read⟩ := (held (by decide) 9).mpr (by rw [epoch]; unfold inWindow; decide)
+  have empty := upgradeToPq_previousSet ok (attestingSet := set) (by rw [epoch]; exact read)
+  rw [epoch] at empty
+  rw [read, empty]
+  rfl
 
 #print axioms pq_previousSet_empty
 

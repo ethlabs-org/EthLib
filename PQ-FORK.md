@@ -4535,7 +4535,7 @@ Both proofs keep the pre-PQ reads.
 `accountable_safety_of_weakSubjectivityPeriod` keeps its stake bound under its stated set-change premise: the smaller numerator permits no more churn.
 `source_safety_of_weakSubjectivityPeriod` applies before Gloas, so its numerator remains the active balance.
 
-The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. The separate agreement premise at the epoch before the PQ upgrade is unchanged.
+The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. At the epoch before the PQ upgrade the two reads differ and no premise is needed: the PQ step's test of that epoch fails (`not_stepJustifies_beforePq`), so only the Heze read counts ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)).
 
 ### Core entry credit and the weak subjectivity window
 
@@ -5489,7 +5489,6 @@ This summary repeats, in short, what the entries below record; each item links t
 
 | Premise | Mainnet value or reason | Discharge, or open | Review |
 |---|---|---|---|
-| `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | false on every run past the first PQ epoch boundary with a validator active at `PQ_FORK_EPOCH - 1`: the Heze read of that epoch holds its active validators, and the upgrade writes an empty attesting set for it, so the PQ read is empty ([entry](#the-ffg-chain-theorems-read-the-justifying-sets); control `boundary_sets_differ`, `review/pq-ring/PqRing/BoundaryControl.lean`) | open; the run-indexed theorems hold up to the first PQ epoch boundary; pq-orbit-swarm task 354 replaces the premise with a proved fact | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE, docs fixed in `de6d6aab6` (attester-record model); current control: cross-family review pending |
 | `separated : ForkEpochsSeparated` | excludes one slot that upgrades to both Electra and PQ; no planned network does ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | none needed on mainnet; minimal never starts Electra | aea8 ACCEPT on F2's receiver bound |
 | `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_getBlockXmssSignature` under Model A, for the signature that `getBlockXmssSignature` returns, given the registered key and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE, docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142`, re-checked at `c701bc5b8` |
 | `xmssVotes` (PQ GathersVotes arm) | the attester analogue of Model B: the leanXMSS signature of each honest gap voter on its vote root verifies under `getValidatorXmssPubkey` | open; pending row (Q-mono's PQ GathersVotes arm) | pending |
@@ -8105,7 +8104,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The first PQ step reads the same epoch as its previous epoch, through the core of the attesting set that the upgrade writes for it.
   The upgrade writes that set empty (`writeUpgradePreviousSet`; [fork.md:480-493](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/fork.md#L480-L493)).
   So the two reads differ when any validator is active at that epoch.
-  `boundary_sets_differ` in `review/pq-ring/PqRing/BoundaryControl.lean` checks the two reads on a constructed successful upgrade (see `boundary` below).
+  `boundary_sets_differ` in `review/pq-ring/PqRing/BoundaryControl.lean` checks the two reads on a constructed successful upgrade (see the entry on `boundary` below).
   So the single-chain corollary excludes the crossing.
 - **Single-chain corollary: `JustifyingSetsAgreeOn.of_noCrossing`.** `JustifyingSetsAgreeOn block tail` is `agree` restricted to the justifying steps of one run `tail`, through `JustifyingAtOn`.
   It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
@@ -8115,24 +8114,30 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Run-indexed core, the form readers use**.
   On one run from the Phase 0 genesis, readers use `slackJustifiedCheckpoints_justifyingSet_on` and `slackFinalized_justifyingSet_on`.
   Their sets are `justifyingSetOn` and `justifyingNextSetOn`, read at the justifying steps of the run; the weights and votes stay path-based.
-  They take `separated : config.ForkEpochsSeparated` and `boundary`, the agreement at the epoch `e` with `e + 1 = PQ_FORK_EPOCH` only.
-  `JustifyingSetsAgreeOnAt.of_genesis` discharges every other epoch through `JustifyingSetsAgreeOnAt.of_ne_upgrade`.
+  They take `separated : config.ForkEpochsSeparated` and no premise at the epoch before PQ.
+  `JustifyingSetsCoverOn.of_genesis` gives `JustifyingSetsCoverOn`: a justifying step whose test passes (`StepJustifies`) reads what every justifying step of its checkpoint reads, which `SlackStepHypotheses.of_justifyingSetOn` needs.
+  Away from the epoch `e` with `e + 1 = PQ_FORK_EPOCH` the justifying steps read one set, by `JustifyingSetsAgreeOnAt.of_ne_upgrade`.
   If `e + 1 < PQ_FORK_EPOCH`, both justifying states are before PQ; from `PQ_FORK_EPOCH` on both are PQ states, by the schedule.
-  So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
-- **`boundary` at `e = PQ_FORK_EPOCH - 1`: the PQ FFG theorems, and so PQ fast confirmation, assume FFG agreement there, and the specification breaks it on every run past the first PQ epoch boundary with a validator active at `e`.**
+  At `e = PQ_FORK_EPOCH - 1` one justifying step can be Heze and the other PQ, and their reads differ; the next entry gives the case.
+- **`boundary` removed (pq-orbit-swarm task 354): at `e = PQ_FORK_EPOCH - 1` the PQ step's test fails, so its read need not match.**
   `JustifyingAtOn` counts every epoch-ending step, so a run past the end of `e + 1` has two justifying steps for the checkpoint of `e`.
   The Heze step at the end of `e` reads every validator active at `e`.
   The PQ step at the end of `e + 1` reads `e` through the core of the attesting set of `e`.
   The upgrade sets that set empty: `initialize_attesting_sets` "set[s] an empty attesting set for the epoch before the upgrade" ([fork.md:480-493](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/fork.md#L480-L493); `writeUpgradePreviousSet`, UpgradePq:264-278).
   The upgrade epoch's write and the next go to the other two positions of the ring of three.
   The next write at the position of `e` is `process_attesting_set_update` at the end of `e + 1`, after `process_justification_and_finalization` has read `e` ([beacon-chain.md:1850-1868](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/beacon-chain.md#L1850-L1868)).
-  So the PQ read of `e` is empty, and on a run past the end of `e + 1` with a validator active at `e` the two reads differ and `boundary` fails.
-  A run that ends before that PQ step has at most the Heze step for the checkpoint of `e`, and `boundary` holds on it.
-  These run-level steps are argued from the definitions; the control below checks the two reads on a constructed upgrade.
+  So the PQ read of `e` is empty, and on a run past the end of `e + 1` with a validator active at `e` the two reads differ.
+  The former premise `boundary` asked them to agree, so it was false on every such run, and the run-indexed theorems held only up to the first PQ epoch boundary.
+  The reads need not agree: `SlackStepHypotheses.sets` asks from PQ for the sets of an epoch only when its test passes (`StepJustifies`), and every consumer reads them only there.
+  The PQ step's test of `e` fails: its target balance is `get_total_balance` of an empty set, one increment, and `meets` gives a current core stake above one and a half increments, so `2·total > 3·INC` ([beacon-chain.md:1882-1900](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/beacon-chain.md#L1882-L1900)).
+  From the end of `e + 2` on the previous epoch is `PQ_FORK_EPOCH` or later, so no later step weighs `e`.
+  `not_stepJustifies_beforePq` proves both on a run from genesis: PQ justification starts fresh at `PQ_FORK_EPOCH`.
+  `upgradeToPq_previousSet` (`Proofs/UpgradeAttestingSets.lean`) proves the empty set for every length of the ring: a successful read of the epoch before the upgrade is the empty set, and a read that a later write displaced fails, which reads as `[]`.
+  So the Heze step's read covers the PQ step's read, and the three theorems keep their conclusions with no premise at that epoch.
   The earlier wording of this entry gave a different mechanism: the upgrade gave attester records only to its signers, and an unregistered validator in the reserve split the reads ([fork.md:36-38](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L36-L38), [fork.md:42-44](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L42-L44) at 488ade24c).
   The specification and the library no longer have attester records or a reserve.
   - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/BoundaryControl.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 354).
-    `upgradeToPq_previousSet_empty`: on a ring of three sets, every successful upgrade after epoch 0 leaves the attesting set of the epoch before it empty.
+    It cites `upgradeToPq_previousSet` from the library, for every successful upgrade and every length of the ring.
     A Heze state at the first slot of epoch 10, with `PQ_FORK_EPOCH = 10`, has eight registered validators, active and not exiting, each at 8192 ETH.
     The upgrade succeeds there (`upgradeToPq_heze_ok`).
     The Heze read at epoch 9 holds all eight (`heze_reads_all`), and after any successful upgrade the PQ read at epoch 9 is empty (`pq_reads_empty`).
@@ -8141,11 +8146,10 @@ This section records the earlier seat-based frozen cap and its controls, not the
     The control checks the two reads on a constructed successful upgrade; it does not construct the steps at slots 79 and 87 or a run from genesis.
   - **Earlier control:** `boundary_sets_differ` in `review/pq-unit3-ffg-boundary/BoundaryControl.lean`, on `work/caspar/pq-unit3-ffg-boundary-control` at `f17197249`, checked the attester-record split with `lake env lean` against an older library, standard axioms only.
     An earlier constructed example, argued from the definitions and not kernel-checked, describes the same attester-record split.
-  - **Status:** the premise is open; pq-orbit-swarm task 354 replaces it with a proved fact about the PQ side at that epoch, and the statements are unchanged until then.
+  - **History:** `boundary` was a premise of the three run-indexed theorems until pq-orbit-swarm task 354; its row in the table of assumptions is removed.
   The path-based theorems keep their statements, for readers with an `agree` of their own.
 - **Headline FFG theorems at PQ**.
-  Three theorems now hold on a run from the Phase 0 genesis up to the first PQ epoch boundary, with `separated` and `boundary` as the only fork premises.
-  Past that boundary `boundary` fails on any run with a validator active at `PQ_FORK_EPOCH - 1`, as the previous bullet shows.
+  Three theorems hold on a run from the Phase 0 genesis, through the upgrade and after it, with `separated` as the only fork premise.
   They are `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on`, and `slackFinalized_justifyingSet_on_of_subset` (`FfgFinalityMonotonicity.lean`), which puts the finalized checkpoint in larger vote and weight sets.
   The path-based `slackFinalized_activeSetAt_of_chainSteps_of_subset` keeps `beforePq`.
 - **Callers:** `slackFinalized_justifyingSet_on_of_subset` is the only reader of the cores.

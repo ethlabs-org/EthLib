@@ -23,6 +23,31 @@ Not yet released.
 - **Not a cost:** the deep pin's producer proves drift and bridge jointly (route (J)). A separated deep certificate would leave `(2d − 5) · R` unpaid: `75 · R` = 885,152.726 ETH at depth 40 on the Threshold row, 115.72% of the margin. That figure is a formal end-weight gap of a separated certificate, not a necessary cost of the allowance, and a separated deep fallback needs a new ruling.
   PQ-FORK records the change ("The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry").
 
+### The slack FFG theorems drop the premise at the epoch before PQ
+
+- **Statement change:** `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` drop `boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e`; their conclusions are unchanged (pq-orbit-swarm task 354).
+  The premise was false on every run past the first PQ epoch boundary with a validator active at `PQ_FORK_EPOCH - 1`: the upgrade writes the attesting set of that epoch empty, so the PQ read of it is empty while the Heze read holds the active validators.
+  A caller drops the argument.
+- **Statement change:** `SlackStepHypotheses.sets` asks, from PQ, for the sets of an epoch only when its test passes.
+  Old: `moved → ends → ∀ current, TargetSetsMatch … (epoch current)`.
+  New: `moved → ends → ∀ current, (.pq ≤ forked.fork → StepJustifies forked.state current) → TargetSetsMatch … (epoch current)`.
+  Before PQ the condition is vacuous, so the sets still match for both recent epochs; only the PQ arm is gated.
+  A producer of the old form passes `fun … _ => old …`.
+- **Statement change:** the `sets` premise of `processJustificationAndFinalization_slackBits` and `advanceSlot_slackBits` takes the same condition.
+  Old: `∀ current, TargetSetsMatch …` (under `(state.slot + 1) % SLOTS_PER_EPOCH = 0 →` for `advanceSlot_slackBits`).
+  New: `∀ current, (.pq ≤ fork → StepJustifies state current) → TargetSetsMatch …`.
+- **Statement change:** `SlackStepHypotheses.of_justifyingSetOn` takes `cover : JustifyingSetsCoverOn block tail` (new) in place of `agree : ∀ e, JustifyingSetsAgreeOnAt block tail e`.
+  `JustifyingSetsCoverOn` asks that a justifying step whose test passes, or any one before PQ, read what every justifying step of its checkpoint reads.
+- **Statement change:** `processJustificationAndFinalization_weighed` also returns, for each recent epoch, the target indices and the `getTotalBalance` read of its target balance.
+  A caller that destructures it adds one component after `weighed`.
+- **Removed:** `JustifyingSetsAgreeOnAt.of_genesis`, which took `boundary`; `JustifyingSetsCoverOn.of_genesis` (new) replaces it, with `meets` in place of `boundary`.
+- New: `StepJustifies` (`Proofs/Transition/EpochJustification.lean`), the test of a recent epoch as `processJustificationAndFinalization` weighs it, with `getTotalBalance`'s floor of one increment; `StepJustifies.of_passed`, `processJustificationAndFinalization_stepJustifies`, `StepJustifies.of_processSlot` and `advanceSlot_stepJustifies_of_ne`.
+- New: `not_stepJustifies_beforePq`: on a run from genesis, no step from a PQ state passes the test of the epoch before PQ, so PQ justification starts fresh at the PQ fork epoch.
+- New: `upgradeToPq_previousSet`, `upgradeToPqMergedLookahead_previousSet` and `upgradeAttestingSets_previousSet` (`Proofs/UpgradeAttestingSets.lean`): after the upgrade, a successful read of the epoch before it is the empty set, for every length of the ring; also `getAttestingSet_of_replicate` and `writeUpgradeAttestingSet_keeps`.
+  The review control `review/pq-ring/PqRing/BoundaryControl.lean` cites them in place of its own forms on a ring of three sets.
+- PQ-FORK records the change ("The FFG chain theorems read the justifying sets") and removes `boundary` from its table of assumptions.
+- BREAKING CHANGE: the three theorems drop their `boundary` argument; producers of `SlackStepHypotheses` and callers of `SlackStepHypotheses.of_justifyingSetOn`, `processJustificationAndFinalization_slackBits`, `advanceSlot_slackBits` and `processJustificationAndFinalization_weighed` adapt as above.
+
 ### The PQ headline reads the departure carries only at the first PQ state
 
 - **Statement change:** the six `confirmedWalk_end_on_honest_heads_pq*` theorems take `carries : PinUpgradeCarries config .bls g` (OPEN, new, `FastConfirmation/PinCarriesDrain.lean`) in place of `PinInheritedCarries` (pq-orbit-swarm task 339).
