@@ -14,7 +14,9 @@ Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/fork.md`, `up
 
 `upgradeToPqRing` is the ring model's form.
 
-`upgrade_to_pq` runs `process_validator_pq_registrations(pre)` (pq-orbit-consolidations d6491af02), which keeps the registrations.
+`upgrade_to_pq` runs `process_validator_pq_registrations(pre)` (at d6491af02).
+
+That pass keeps the registrations.
 
 `compute_validators` then gives each validator its XMSS key and VRF root.
 
@@ -54,7 +56,7 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-! ## The registration pass (fork.md:206–233 at d6491af02, EthLib's `mergeConsolidationRegistrations`) -/
+/-! ## The registration pass (fork.md:206–233 at d6491af02, `mergeConsolidationRegistrations`) -/
 
 /-- What the merge's balance and validator writes keep of a Heze state. -/
 def MergeKept (pre a : BeaconState preset .hegota) : Prop :=
