@@ -297,8 +297,8 @@ A riser may be pending, so a key of a later core of the call is covered. -/
 theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     {z anc : BeaconState preset fork} {windowEnd : Epoch} (pq : .pq ≤ fork)
     (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, z⟩)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     -- The slot that ends the epoch leads to `z'`, and a run inside the next epoch to `y`.
     (ok : advanceSlotAcross config checks ⟨fork, z⟩ = .ok z') (rest : Run config checks z' y)
     (same : getCurrentEpoch y.state = getCurrentEpoch z'.state)
@@ -351,7 +351,8 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     obtain ⟨old, found, isActive⟩ := isActiveAt_eq_true_iff.mp activeZ
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
     have exits : getCurrentEpoch z < old.exitEpoch := UInt64.lt_of_le_of_lt low isActive.2
-    have capped := own history genesis caps pq old (Array.mem_of_getElem? found) (.inr exits)
+    have capped := effectiveWithinOwnCap capsAligned history genesis caps pq old
+        (Array.mem_of_getElem? found) (.inr exits)
     have unslashed := PinDrift.Internal.unslashed_of_run (edge.append rest) found
       fun w read => by simpa [read] using clean v key
     have inside := (Array.getElem?_eq_some_iff.mp found).1
@@ -501,8 +502,8 @@ theorem branch_ends {g : ForkedBeaconState preset} {b split last anc : BeaconSta
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (toB : Run config checks g ⟨fork, b⟩) (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩)
     (hysteresis : Hysteresis b)
@@ -618,7 +619,8 @@ theorem branch_ends {g : ForkedBeaconState preset} {b split last anc : BeaconSta
           simpa [slashedFlagAt, read] using this
         simp [flat]
     have fallC := pinEndFall_le_falls (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _) genesis
-      (toSt.append fromSt) own ok .nil rfl (by rw [nextNat, epochM]) withinZ bands withdrawDelay
+      (toSt.append fromSt) capsAligned ok .nil rfl (by rw [nextNat, epochM]) withinZ bands
+          withdrawDelay
       caps
       window delays (keys := C) (fun v key => riseKeys v (Finset.mem_union_right _ key)) cleanAs
     have endEq : ∀ part : ReserveParts → ℕ,
@@ -946,8 +948,8 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits) :
     PinBranchDriftWithin (e := e) g last := by
   obtain rfl : fork = .pq := eq_pq_of_le pq
@@ -1059,7 +1061,8 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     · exact atEp _ (UInt64.le_refl _) (by rw [WNat]; omega) (active_of_coreSetAt pq' wfP c)
   obtain ⟨riseA, fallA⟩ := branch_ends (anc := fin) (windowEnd := (getCurrentEpoch pulled + 1))
     (Nat.le_refl _) genesis bands
-    withdrawDelay caps activation own ringWindow delays toB toSplit banded startSlot splitB fixedB
+    withdrawDelay caps activation capsAligned ringWindow delays toB toSplit banded startSlot
+        splitB fixedB
     toPulled (fun z run before => within run (UInt64.le_iff_toNat_le.mp (UInt64.le_of_lt before)))
     voters (heldCoreSets pulled pq') risersA
     fun v member => cleanA v (Finset.mem_union_right _ member)
@@ -1091,7 +1094,8 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     · exact cur core
   obtain ⟨riseB, fallB⟩ := branch_ends (anc := fin) (windowEnd := (getCurrentEpoch pulled + 1))
     (Nat.le_refl _) genesis bands
-    withdrawDelay caps activation own ringWindow delays toB toSplit banded startSlot splitB fixedB
+    withdrawDelay caps activation capsAligned ringWindow delays toB toSplit banded startSlot
+        splitB fixedB
     toCounted (fun z run before => within run (by
       have := UInt64.lt_iff_toNat_lt.mp before; omega)) O Cc risersB
     fun v member => cleanB v (Finset.mem_union_right _ (by
@@ -1201,13 +1205,13 @@ theorem pinBalanceDriftWithin_of_bridgeFits_run {anchor : Store preset fork}
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits)
     (fits : BridgeFits (e := e) g last) :
     PinBalanceDriftWithin (e := e) g last :=
   pinBalanceDriftWithin_of_bridgeFits (pinBranchDriftWithin_of_run pq genesis anchored initial
-    upgraded room bounded long exitWindow bands withdrawDelay caps activation own ringWindow
+    upgraded room bounded long exitWindow bands withdrawDelay caps activation capsAligned ringWindow
     delays)
     fits
 

@@ -269,8 +269,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (band : preset.IncrementWithinUpwardBand) (delay : preset.InclusionDelayPositive)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config .bls)
     -- The preset has the ring window, as mainnet and minimal do.
     (ringWindow : RingWindow preset)
     -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
@@ -374,7 +372,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
       upgraded forkWindow bounded
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
-      band withdrawDelay caps activation own ringWindow (UInt64.lt_iff_toNat_lt.mp long)
+      band withdrawDelay caps activation maxAligned ringWindow (UInt64.lt_iff_toNat_lt.mp long)
       (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
@@ -402,16 +400,16 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
         omega) genesis)
-      (pinExitEnvelopeLaw_of_run genesis caps own ringWindow.seedRoom exitWindow
+      (pinExitEnvelopeLaw_of_run genesis caps maxAligned ringWindow.seedRoom exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long))
       (PinBranchDrift.pinBalanceDriftWithin_of_bridgeFits_run pq genesis anchored initial upgraded
-        room bounded long exitWindow band withdrawDelay caps activation own ringWindow delays
+        room bounded long exitWindow band withdrawDelay caps activation maxAligned ringWindow delays
         bridge)
       (pinRunLedgerLaw_of_genesis caps ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
         omega) genesis)
-      (pinRunExitLaw_of_run genesis caps own order stakeFits ringWindow.seedRoom
+      (pinRunExitLaw_of_run genesis caps maxAligned order stakeFits ringWindow.seedRoom
         (by exact UInt64.lt_iff_toNat_lt.mp long)
         (PinInheritedCarries.of_upgrade genesis caps order stakeFits carries)) deepBalance caller
         events i with
@@ -519,8 +517,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (band : preset.IncrementWithinUpwardBand) (delay : preset.InclusionDelayPositive)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config .bls)
     -- The preset has the ring window, as mainnet and minimal do.
     (ringWindow : RingWindow preset)
     -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
@@ -616,7 +612,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
-    band delay withdrawDelay caps activation own ringWindow pqFits weights forkWindow room bounded
+    band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room
+        bounded
     roots
     absent unslashed stakeFits scoreFits enough terminal bridge deepBalance order carries byzantine
     included
@@ -692,8 +689,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (delay : Preset.mainnet.InclusionDelayPositive)
     (withdrawDelay : 1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap Preset.mainnet Config.mainnet .bls)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.mainnet.nextFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
@@ -780,7 +775,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     Config.upgradeDelayFits_mainnet pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
-    band delay withdrawDelay caps activation own RingWindow.mainnet windowVoterStakeFits_mainnet
+    band delay withdrawDelay caps activation RingWindow.mainnet
+        windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
     checkpointStakeFits_mainnet
     scoreFits enough terminal bridge deepBalance ExitChurnOrder.mainnet carries byzantine
@@ -839,8 +835,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (delay : Preset.mainnet.InclusionDelayPositive)
     (withdrawDelay : 1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap Preset.mainnet Config.mainnet .bls)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.mainnet.nextFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
@@ -919,7 +913,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
-    increment band delay withdrawDelay caps activation own forkWindow room bounded roots absent
+    increment band delay withdrawDelay caps activation forkWindow room bounded roots
+        absent
     unslashed scoreFits enough terminal bridge deepBalance carries byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
@@ -993,8 +988,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (delay : Preset.minimal.InclusionDelayPositive)
     (withdrawDelay : 1 ≤ Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap Preset.minimal Config.minimal .bls)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.minimal.nextFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
@@ -1081,7 +1074,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     Config.upgradeDelayFits_minimal pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
-    band delay withdrawDelay caps activation own RingWindow.minimal windowVoterStakeFits_minimal
+    band delay withdrawDelay caps activation RingWindow.minimal
+        windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
     checkpointStakeFits_minimal
     scoreFits enough terminal bridge deepBalance ExitChurnOrder.minimal carries byzantine
@@ -1140,8 +1134,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (delay : Preset.minimal.InclusionDelayPositive)
     (withdrawDelay : 1 ≤ Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap Preset.minimal Config.minimal .bls)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.minimal.nextFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
@@ -1220,7 +1212,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
-    increment band delay withdrawDelay caps activation own forkWindow room bounded roots absent
+    increment band delay withdrawDelay caps activation forkWindow room bounded roots
+        absent
     unslashed scoreFits enough terminal bridge deepBalance carries byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
