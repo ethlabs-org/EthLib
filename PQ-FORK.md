@@ -5835,7 +5835,7 @@ That port is the follow-up row (r602, after the gate): runs ending before PQ the
 The old premises require a nonzero exit churn quotient, not a nonzero consolidation churn quotient.
 At slot 0 with an empty mainnet-preset PQ registry and ceiling 5, every old premise holds when only `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` is changed to zero.
 The PQ update cannot return a state because computing consolidation churn divides by zero.
-The [Lean witness](https://ampcode.com/artifacts/pq-registryelectra-totality-concrete-counterexample-lean-d228ccee-cff1-4358-9ea5-14bd9b00effd) also proves the same state succeeds under the unmodified mainnet configuration.
+A Lean witness also proves the same state succeeds under the unmodified mainnet configuration: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
 Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
 At PQ, the public `processRegistryUpdates_total_of_pq` (RegistryPq) proves success under the PQ quotient, record, balance and cursor-room hypotheses: the slot, balances and effective balances stay, and consolidation-cursor room remains.
 It does not export the Electra exit-cost and carry inequalities.
@@ -6021,7 +6021,7 @@ Nothing in the tree calls these declarations; `Models.Network.Execution.Static` 
 
 ### Fork-aware draw contracts
 
-The [sync witnesses](https://ampcode.com/artifacts/pq-synccommittee-totality-unconditional-counterexamples-lean-968c9f13-26e1-44de-bda0-f2359105e8eb) and [proposer and PTC witnesses](https://ampcode.com/artifacts/pq-lookahead-ptc-totality-decision-record-lean-witnesses-16a02612-9329-4584-b4d6-aa3ebf435a4d) distinguish empty candidates from arithmetic room.
+The sync witnesses and the proposer and PTC witnesses distinguish empty candidates from arithmetic room: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
 An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
 The Opus proof owners and independent Astra reviewer agree on these changes; agreement does not imply a downstream build.
 
