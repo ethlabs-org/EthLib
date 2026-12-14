@@ -273,12 +273,12 @@ theorem stake_le_accountable_add_change [DecidableEq ν]
   dsimp only at *
   omega
 
-/-- `stake_le_accountable_add_change`, crediting the falls of each quorum's own voters.
+/-- `stake_le_accountable_add_change_credited`, with no outside charge for accountable non-voters.
 
-A voter outside the accountable set takes three times its fall, and an accountable voter once.
+A key of `s₁` outside `active₁` is charged twice only if it votes in `q₁` or is not accountable.
 
-Only the falls of non-voters can keep the two quorums apart. -/
-theorem stake_le_accountable_add_change_credited [DecidableEq ν]
+An accountable key that does not vote there is paid by its accountable charge. -/
+theorem stake_le_accountable_add_change_credited_voting [DecidableEq ν]
     (reference active₁ active₂ s₁ s₂ q₁ q₂ accountable : Finset ν)
     (old w₁ w₂ : ν → ℕ) (loss₁ loss₂ gain₁ gain₂ outside₁ outside₂ : ℕ)
     (activeInside₁ : active₁ ⊆ s₁) (activeInside₂ : active₂ ⊆ s₂)
@@ -290,8 +290,8 @@ theorem stake_le_accountable_add_change_credited [DecidableEq ν]
     (lossTwo : (∑ k ∈ reference \ accountable, (old k - supported s₂ w₂ k)) ≤ loss₂)
     (gainOne : (∑ k ∈ s₁, (w₁ k - supported reference old k)) ≤ gain₁)
     (gainTwo : (∑ k ∈ s₂, (w₂ k - supported reference old k)) ≤ gain₂)
-    (outsideOne : stake w₁ (s₁ \ active₁) ≤ outside₁)
-    (outsideTwo : stake w₂ (s₂ \ active₂) ≤ outside₂) :
+    (outsideOne : stake w₁ ((s₁ \ active₁) \ (accountable \ q₁)) ≤ outside₁)
+    (outsideTwo : stake w₂ ((s₂ \ active₂) \ (accountable \ q₂)) ≤ outside₂) :
     stake old reference +
         -- Three times the fall of each quorum's voters outside the accountable set.
         3 * ((∑ k ∈ (reference ∩ q₁) \ accountable, (old k - w₁ k)) +
@@ -321,7 +321,8 @@ theorem stake_le_accountable_add_change_credited [DecidableEq ν]
         2 * supported (reference \ accountable) (fun k => old k - supported s₂ w₂ k) k +
         supported s₁ (fun k => w₁ k - supported reference old k) k +
         supported s₂ (fun k => w₂ k - supported reference old k) k +
-        2 * supported s₁ w₁ k + 2 * supported s₂ w₂ k := by
+        2 * supported (active₁ ∪ (s₁ \ active₁) \ (accountable \ q₁)) w₁ k +
+        2 * supported (active₂ ∪ (s₂ \ active₂) \ (accountable \ q₂)) w₂ k := by
     intro k
     rw [sub_supported s₁ reference, sub_supported s₂ reference]
     by_cases hb : k ∈ accountable <;> by_cases hr : k ∈ reference <;>
@@ -332,9 +333,10 @@ theorem stake_le_accountable_add_change_credited [DecidableEq ν]
       have s₁k := fun h : k ∈ q₁ => votersInside₁ h
       have s₂k := fun h : k ∈ q₂ => votersInside₂ h
       by_cases hs₁ : k ∈ s₁ <;> by_cases hs₂ : k ∈ s₂ <;>
-        simp only [supported, Finset.mem_inter, Finset.mem_sdiff, hb, hr, h₁, h₂, hs₁, hs₂,
-          and_true, and_false, not_true_eq_false, not_false_eq_true,
-          ↓reduceIte] <;>
+        by_cases ha₁ : k ∈ active₁ <;> by_cases ha₂ : k ∈ active₂ <;>
+        simp only [supported, Finset.mem_inter, Finset.mem_sdiff, Finset.mem_union, hb, hr, h₁,
+          h₂, hs₁, hs₂, ha₁, ha₂, and_true, and_false, or_true, or_false,
+          not_true_eq_false, not_false_eq_true, ↓reduceIte] <;>
         first
         | omega
         | exact absurd (s₁k ‹_›) ‹_›
@@ -358,16 +360,56 @@ theorem stake_le_accountable_add_change_credited [DecidableEq ν]
     sum_supported (reference \ accountable) u _ (Finset.sdiff_subset.trans refU),
     sum_supported (reference \ accountable) u _ (Finset.sdiff_subset.trans refU),
     sum_supported s₁ u _ oneU, sum_supported s₂ u _ twoU,
-    sum_supported s₁ u w₁ oneU, sum_supported s₂ u w₂ twoU] at total
-  have split₁ : stake w₁ active₁ + stake w₁ (s₁ \ active₁) = stake w₁ s₁ :=
-    (stake_add_stake_sdiff (w := w₁) active₁ s₁).trans (by
-      simp [Finset.sdiff_eq_empty_iff_subset.mpr activeInside₁])
-  have split₂ : stake w₂ active₂ + stake w₂ (s₂ \ active₂) = stake w₂ s₂ :=
-    (stake_add_stake_sdiff (w := w₂) active₂ s₂).trans (by
-      simp [Finset.sdiff_eq_empty_iff_subset.mpr activeInside₂])
+    sum_supported _ u w₁ (Finset.union_subset (activeInside₁.trans oneU)
+      ((Finset.sdiff_subset.trans Finset.sdiff_subset).trans oneU)),
+    sum_supported _ u w₂ (Finset.union_subset (activeInside₂.trans twoU)
+      ((Finset.sdiff_subset.trans Finset.sdiff_subset).trans twoU))] at total
+  -- The kept set is the active set and the charged outside keys, which are apart.
+  have split₁ : stake w₁ (active₁ ∪ (s₁ \ active₁) \ (accountable \ q₁)) =
+      stake w₁ active₁ + stake w₁ ((s₁ \ active₁) \ (accountable \ q₁)) :=
+    Finset.sum_union (Finset.disjoint_left.mpr fun k inA inO =>
+      (Finset.mem_sdiff.mp (Finset.mem_sdiff.mp inO).1).2 inA)
+  have split₂ : stake w₂ (active₂ ∪ (s₂ \ active₂) \ (accountable \ q₂)) =
+      stake w₂ active₂ + stake w₂ ((s₂ \ active₂) \ (accountable \ q₂)) :=
+    Finset.sum_union (Finset.disjoint_left.mpr fun k inA inO =>
+      (Finset.mem_sdiff.mp (Finset.mem_sdiff.mp inO).1).2 inA)
   unfold stake at *
   dsimp only at *
   omega
+
+/-- `stake_le_accountable_add_change`, crediting the falls of each quorum's own voters.
+
+A voter outside the accountable set takes three times its fall, and an accountable voter once.
+
+Only the falls of non-voters can keep the two quorums apart. -/
+theorem stake_le_accountable_add_change_credited [DecidableEq ν]
+    (reference active₁ active₂ s₁ s₂ q₁ q₂ accountable : Finset ν)
+    (old w₁ w₂ : ν → ℕ) (loss₁ loss₂ gain₁ gain₂ outside₁ outside₂ : ℕ)
+    (activeInside₁ : active₁ ⊆ s₁) (activeInside₂ : active₂ ⊆ s₂)
+    (votersInside₁ : q₁ ⊆ s₁) (votersInside₂ : q₂ ⊆ s₂)
+    (quorum₁ : 2 * stake w₁ active₁ ≤ 3 * stake w₁ q₁)
+    (quorum₂ : 2 * stake w₂ active₂ ≤ 3 * stake w₂ q₂)
+    (overlap : q₁ ∩ q₂ ⊆ accountable)
+    (lossOne : (∑ k ∈ reference \ accountable, (old k - supported s₁ w₁ k)) ≤ loss₁)
+    (lossTwo : (∑ k ∈ reference \ accountable, (old k - supported s₂ w₂ k)) ≤ loss₂)
+    (gainOne : (∑ k ∈ s₁, (w₁ k - supported reference old k)) ≤ gain₁)
+    (gainTwo : (∑ k ∈ s₂, (w₂ k - supported reference old k)) ≤ gain₂)
+    (outsideOne : stake w₁ (s₁ \ active₁) ≤ outside₁)
+    (outsideTwo : stake w₂ (s₂ \ active₂) ≤ outside₂) :
+    stake old reference +
+        -- Three times the fall of each quorum's voters outside the accountable set.
+        3 * ((∑ k ∈ (reference ∩ q₁) \ accountable, (old k - w₁ k)) +
+          ∑ k ∈ (reference ∩ q₂) \ accountable, (old k - w₂ k)) +
+        -- Once the fall of each quorum's accountable voters.
+        ((∑ k ∈ reference ∩ q₁ ∩ accountable, (old k - w₁ k)) +
+          ∑ k ∈ reference ∩ q₂ ∩ accountable, (old k - w₂ k)) ≤
+      3 * stake old (reference ∩ accountable) +
+        2 * (loss₁ + loss₂) + (gain₁ + gain₂) + 2 * (outside₁ + outside₂) :=
+  stake_le_accountable_add_change_credited_voting reference active₁ active₂ s₁ s₂ q₁ q₂ accountable
+    old w₁ w₂ loss₁ loss₂ gain₁ gain₂ outside₁ outside₂ activeInside₁ activeInside₂
+    votersInside₁ votersInside₂ quorum₁ quorum₂ overlap lossOne lossTwo gainOne gainTwo
+    ((stake_mono Finset.sdiff_subset).trans outsideOne)
+    ((stake_mono Finset.sdiff_subset).trans outsideTwo)
 
 /-- A quorum bounds the stake of the reference keys that stay in the denominator and do not vote.
 

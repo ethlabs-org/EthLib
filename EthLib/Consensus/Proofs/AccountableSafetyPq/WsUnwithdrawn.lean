@@ -148,7 +148,7 @@ The last two read it at every state of the window, as `derivedDrift` does.
 
 There, an exited key's departure is in the left drift, and 1 is necessary in the instance below.
 
-Whether 1 suffices in general is unproved (pq-orbit-swarm task 490). -/
+With the drift charged a priori, 1 suffices with a one-epoch term (pq-orbit-swarm task 490). -/
 
 /-- **The three-key control: the exited stake needs a constant above 0, and here 3.**
 
@@ -718,7 +718,9 @@ theorem unwithdrawnShare_mainnet :
 
 /-- **At a hypothetical c = 1, the capped ring's bound would stay above 23.33%.**
 
-The 32 ETH orbit's would not. Whether c = 1 holds is unproved (pq-orbit-swarm task 490).
+The 32 ETH orbit's would not.
+
+The a priori form at c = 1 adds a one-epoch term (pq-orbit-swarm task 490).
 
 The bound would be 24.11% at a capped ring and 22.93% with a 32 ETH orbit. -/
 theorem unwithdrawnShare_c1_mainnet :
