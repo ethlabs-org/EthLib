@@ -57,7 +57,7 @@ The control `review/pq-ring-receiver-exits` showed it (form #13/7570172559, r830
 
 It was kernel-checked at `c336f5f19` against an older library.
 
-Its re-check is pending (task to be filed under pq-orbit-swarm task 348). -/
+Its re-check is pending (pq-orbit-swarm task 355). -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>

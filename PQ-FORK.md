@@ -4226,7 +4226,7 @@ The proof of `Execution.honestTargetVotes_of_byzantineStakeAtMost` takes the PQ 
 
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
 For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
-The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits/OrbitRedrawControl.lean` at `c336f5f19`, an arbitrary state, not a reached run; kernel-checked at `c336f5f19` against an older library; re-check pending (task to be filed under pq-orbit-swarm task 348)).
+The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits/OrbitRedrawControl.lean` at `c336f5f19`, an arbitrary state, not a reached run; kernel-checked at `c336f5f19` against an older library; re-check pending (pq-orbit-swarm task 355)).
 The source-read proofs and `ExitReserveBound` elaborate at r984. `ConfirmedCalls` and `ReceiverExits` elaborate at r987j.
 `ConfirmedCallStep` is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting:781`.
 The `EthLib.Consensus.Proofs` import root is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`.
