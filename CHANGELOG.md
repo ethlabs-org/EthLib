@@ -221,6 +221,23 @@ pq-orbit-swarm task 470.
 - New: `processAttestationAltair_stateRoots`, `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots`: a block keeps the state roots.
 - New control: `PqRing.StateRootsCrossingControl` chains a written state whose roots are `processSlot`'s term across a slot step, with no state hashed.
 
+### The rise and fall premises of the honest core quorum
+
+pq-orbit-swarm task 457.
+
+- New: `quorum_of_genesis_sums` (`Proofs/HonestCoreQuorumRiseFall.lean`): `quorum_of_genesis_top` with `subsetRises` and `F` read from window sums. `subsetRises_of_sums` and `falls_of_sums` give the two premises.
+- New: `processBlock_capChanged_le` (same file): from PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch to compounding, by at most its `flagCredit` and its whistleblower share.
+- New premises (same file): `PenaltiesWithin`, `PartialsWithin`, `CreditsWithin` and `BlockCreditWithin`, pending task 459, and `HonestUnslashed`, the honesty model.
+- New: `newlySlashed_card_add`, `newlySlashedStake_le`, `blockWhistleblower_mul_le` and `blockWhistleblower_le` (same file): a tail's whistleblower shares are at most one cap's reward per position in task 459's `newlySlashed`.
+- New: `FlagPaid`, `flagCredit_paid`, `blockFlagCredits_eq_stepSum`, `stepFlagCredit_flagPaid` and `flagCreditsWithin_of_orbit` (same file): `flagCredit` is the largest credit a block's flags pay. Its window sum is priced by task 459's `Run.stepSum_le_window_orbit`.
+- New: `penaltiesWithin_of_genesis` and its `_card` form `penaltiesWithin_card` (same file) give `PenaltiesWithin` from task 459's `Run.penalties_sum_le_of_room`, and `blockCreditWithin_of_window` takes its block-credit lemmas in their stated shapes.
+- New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry, and the bound gives no share at the carry bound.
+  `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.
+  `penHeadline` is the headline penalty price in Gwei, 975,289,095,954 (`penHeadline_eq`); both margin controls charge it in full.
+  `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
+  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, conditional on task 492: 97.1% at carry 0.
+
+
 ### A witness for the PQ honest-key premise
 
 pq-orbit-swarm task 434, part 2.
