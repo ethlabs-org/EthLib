@@ -225,7 +225,9 @@ Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
 
 There the counted branch's bookings after the split read the queues' carries at the split.
 
-Those carries follow from the carries at the first PQ state, since the queues drain from PQ.
+From PQ the queues drain, so those carries fit a churn and the finalized state's carry above it.
+
+The reserve charges that carry, `pinCarryExcess`, so no assumption on the carries is needed.
 
 The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
@@ -309,10 +311,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     (order : ExitChurnOrder config)
-    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
-    --
-    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
-    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -415,8 +413,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         simp only [UInt64.toNat_one] at this
         omega) genesis)
       (pinRunExitLaw_of_run genesis caps order stakeFits ringWindow.seedRoom
-        (by exact UInt64.lt_iff_toNat_lt.mp long)
-        (PinInheritedCarries.of_upgrade genesis caps order stakeFits carries)) deepBalance caller
+        (by exact UInt64.lt_iff_toNat_lt.mp long)) deepBalance caller
         events i with
     (pinned | slashedCore | deepSlashed) | collision
   rotate_left
@@ -475,7 +472,9 @@ Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
 
 There the counted branch's bookings after the split read the queues' carries at the split.
 
-Those carries follow from the carries at the first PQ state, since the queues drain from PQ.
+From PQ the queues drain, so those carries fit a churn and the finalized state's carry above it.
+
+The reserve charges that carry, `pinCarryExcess`, so no assumption on the carries is needed.
 
 The core ledger and the exit envelope of each branch follow from the run, at either depth.
 
@@ -560,10 +559,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     (order : ExitChurnOrder config)
-    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
-    --
-    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
-    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -621,7 +616,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room bounded roots
-    absent unslashed stakeFits scoreFits enough terminal transport deepBalance order carries
+    absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
@@ -714,10 +709,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
-    --
-    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
-    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -791,7 +782,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     checkpointStakeFits_mainnet
     scoreFits enough terminal transport deepBalance
     ⟨ExitChurnOrder.mainnet.1, ExitChurnOrder.mainnet.2, ExitChurnOrder.mainnet.3,
-      ExitChurnOrder.mainnet.4, ExitChurnOrder.mainnet.5⟩ carries byzantine
+      ExitChurnOrder.mainnet.4, ExitChurnOrder.mainnet.5⟩ byzantine
     included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
@@ -866,10 +857,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
-    --
-    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
-    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -928,7 +915,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal transport deepBalance carries byzantine included
+    unslashed scoreFits enough terminal transport deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller
@@ -1020,10 +1007,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
-    --
-    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
-    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -1097,7 +1080,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     checkpointStakeFits_minimal
     scoreFits enough terminal transport deepBalance
     ⟨ExitChurnOrder.minimal.1, ExitChurnOrder.minimal.2, ExitChurnOrder.minimal.3,
-      ExitChurnOrder.minimal.4, ExitChurnOrder.minimal.5⟩ carries byzantine
+      ExitChurnOrder.minimal.4, ExitChurnOrder.minimal.5⟩ byzantine
     included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
     slotOk nextOk followingOk
@@ -1172,10 +1155,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     --
     -- No theorem derives it from PQ.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
-    -- An assumption on the run: each queue at the first PQ state carries one `pinCoreTotal` churn.
-    --
-    -- From PQ the queues drain, so it gives the carries at each split (`of_upgrade`).
-    (carries : PinUpgradeCarries config .bls g)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -1234,7 +1213,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal transport deepBalance carries byzantine included
+    unslashed scoreFits enough terminal transport deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller

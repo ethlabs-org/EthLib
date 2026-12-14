@@ -7,6 +7,22 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The carries that PQ inherits are charged, not assumed
+
+pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it is removed, and each reader charges the inherited carry as a term read at a state.
+
+- Removed: `PinUpgradeCarries`, `PinInheritedCarries`, `PinInheritedCarries.of_upgrade` and `PinUpgradeCarries.of_inherited`.
+  At 34.8M ETH active a Heze booking can leave 1,036 ETH at the crossing against PQ's 512 ETH (`upgradeCarry_counterexample_queue`).
+- New (`QuorumReserve.lean`): `exitCarryExcess`, `consolidationCarryExcess`, `queueCarryExcess` and `pinCarryExcess`, what a state's queues carry above two caps where the carry still counts; `pinExitChurn` and `pinConsolidationChurn` move there from `PinInheritedCarries.lean`.
+- New: `Run.pinCarries_within`, `pinCarryExcess_eq_zero_of_moved`, `queueCarryExcess_eq_zero_of_past` and `Run.upgradeCarryExcess_le` (`PinCarriesDrain.lean`); `Run.upgradeCarries_le`, `DepartureQueueTrace.left_le_cap` and `trace_window_selected_carry_le` (`ExitReserveBound.lean`). `pinCoreTotal_bounds` moves to `PinCarriesDrain.lean`.
+- New controls: `upgradeCarry_counterexample_churns`, `upgradeCarry_counterexample_queue`, `upgradeCarry_counterexample_guard`, `upgradeCarry_counterexample_excess`, `upgradeCarryExcess_mainnet` and `upgradeCarry_counterexample_highCap`.
+- Changed: `pinPostEnvelope config preset depth carry` and `pinDeepCoreCharge config preset depth cohort carry` take the carry; `pinCoreReserve` passes `pinCarryExcess finalizedState`.
+- Changed: `PinRunExitLaw` bounds the bookings by `pinPostEnvelope … (pinCarryExcess fin)`; `pinRunExitLaw_of_run` drops `carries`; `Run.pinPostBookings_le` drops `carries`, takes `toFin` and `finToSplit`, and adds `pinCarryExcess fin`.
+- Changed: the six `Execution.confirmedWalk_end_on_honest_heads_pq*` theorems drop `carries`.
+- Changed: `CoreMembershipLaw` drops `PinUpgradeCarries` and adds `5 * pinCarryExcess x.state` to the budget; `AccountableDriftBoundPq` drops it and adds `10 * pinCarryExcess x.state`; `derivedDrift_le_coreDrift` drops `carries` and adds `5 * pinCarryExcess x.state`.
+  Task 374's restated budget moves the weight 5 to 2.
+- On mainnet the term is at most 825 ETH when every covered pre-PQ total is at most 34.8M ETH, 524 ETH at the counterexample (its exit part; the consolidation part is zero there), and 0 once the queues moved under PQ.
+
 ### A departure charge is exact across the upgrade for a validator active after it
 
 pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
