@@ -321,7 +321,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
                     Nat.le_of_not_lt early⟩
             · exact absurd sLate (Nat.not_le_of_lt start))
         ⟨Nat.le_refl _, fun early => ⟨rfl, fun heze =>
-          advanceSlot_pqKeysDistinct early advancedOk (registrations heze.1 early)⟩,
+          advanceSlot_pqKeysDistinct advancedOk (registrations heze.1 early)⟩,
           .inl (advancedDistinct distinct)⟩ upgraded
       rcases result with lastDistinct | ⟨collision, early, late⟩
       · exact .inl lastDistinct

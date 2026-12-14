@@ -2614,7 +2614,7 @@ private theorem step {x y : ForkedBeaconState preset}
     obtain ⟨advanced, slotOk, upgraded⟩ := bind_ok_iff.mp ok
     have initial := advance holds slotOk
     have rest := upgrades (forked := ⟨x.fork, advanced⟩) initial
-      (fun before _ heze => advanceSlot_registeredEligible before slotOk (eligible heze.1 before))
+      (fun before _ heze => advanceSlot_registeredEligible slotOk (eligible heze.1 before))
       (Nat.le_refl _)
       (fun before pq => let longer := delays before pq; ⟨longer, Nat.lt_of_lt_of_le delay longer⟩)
       upgraded
@@ -2911,7 +2911,7 @@ private theorem step {x y : ForkedBeaconState preset} (step : Step config checks
       intro before
       have kept := (PendingConsolidationsOrdered.advance ⟨ordered before, holds.1⟩ slotOk).1.1
       refine ⟨fun electra c member => ?_, fun heze =>
-        advanceSlot_registeredEligible before slotOk (eligible heze.1 before)⟩
+        advanceSlot_registeredEligible slotOk (eligible heze.1 before)⟩
       obtain ⟨v, found, -, -, assigned⟩ := (kept electra).2 c member
       exact ⟨v, found, assigned⟩
     exact (processUpgrades_induction (property := fun post => QueueInside post.state ∧

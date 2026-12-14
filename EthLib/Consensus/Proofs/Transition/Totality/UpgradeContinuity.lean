@@ -163,7 +163,7 @@ private theorem advanceSlotAcross_liveFrom {first after : ForkedBeaconState pres
       exact upgradeToPq_liveFrom upgradeOk
         (eligible (Nat.le_refl _) (show Fork.hegota < .pq by decide)).eligible
         (draws advanced slotOk _ pass due heze rfl))
-    ⟨.refl _, fun heze before => advanceSlot_registeredEligible before slotOk
+    ⟨.refl _, fun heze before => advanceSlot_registeredEligible slotOk
       (registered heze before), fun same => absurd same early⟩ upgrades
   exact held.2.2 pq
 

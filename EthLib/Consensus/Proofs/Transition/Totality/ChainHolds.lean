@@ -1407,7 +1407,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have queued := holds.queued.advanceSlot computed
   have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
       RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
-    advanceSlot_registeredEligible before computed (holds.registrations heze before)
+    advanceSlot_registeredEligible computed (holds.registrations heze before)
   have sets : AttestingSetsWellFormed advanced := by
     by_cases pq : .pq ≤ fork
     · exact holds.sets.of_advanceSlot run.ring.seedRoom pq computed
