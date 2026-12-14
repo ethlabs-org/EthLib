@@ -63,8 +63,8 @@ From 11f73efdd it skips a pair when the source's balance plus the target's curre
 Pairs run in the order of the dictionary, and a target's balance grows with each source applied before it, so the result depends on that order.
 Both sums are checked `Gwei` additions.
 Only applied targets count as targets in the registration pass, so only they take their rounded balance as their effective balance.
-A skipped source is not merged: the first loop moves no balance and writes no epochs for it, and the upgrade treats it as an unregistered validator.
-With distinct owners, it then exits at `min(old exit, F)`, so a far-future exit becomes `F`, and its withdrawable epoch follows the stale rule: the old epoch if slashed, else `min(old, F + delay)` (`Ranked.upgradeToPq_epochs_of_stale`).
+A skipped source is not merged: the first loop moves no balance and writes no epochs for it.
+With distinct owners, it is unregistered and exits at `min(old exit, F)`, so a far-future exit becomes `F`, and its withdrawable epoch follows the stale rule: the old epoch if slashed, else `min(old, F + delay)` (`Ranked.upgradeToPq_epochs_of_stale`).
 
 ### What the library mirrors
 
@@ -78,7 +78,7 @@ With distinct owners, it then exits at `min(old exit, F)`, so a far-future exit 
 | --- | --- | --- |
 | `mergeConsolidationRegistrations_ok` | `∃ targetOf first, getConsolidationTargets pre = targetOf ∧ targetOf.foldlM … ∧ … (targetOf.map (·.2)) …` → `∃ first, (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧ (appliedConsolidations pre).foldlM … ∧ … ((appliedConsolidations pre).map (·.2)) …` | Only the applied pairs move a balance and count as targets |
 | `MassConsolidation.balanceOf_mergeConsolidationRegistrations` | the fold of `move` over `getConsolidationTargets pre` → over `appliedConsolidations pre` | A skipped pair moves no balance |
-| `MassConsolidation.Ranked.movedAt` | the source of a pair of `getConsolidationTargets` → of `appliedConsolidations` | A skipped source is not moved, so the first loop does not set its epochs; it takes the unregistered rule instead |
+| `MassConsolidation.Ranked.movedAt` | the source of a pair of `getConsolidationTargets` → of `appliedConsolidations` | A skipped source is not moved, so the first loop does not set its epochs |
 | `Ranked.upgradeToPq_epochs_of_moved`, `upgradeToPq_exiting_of_moved` | `selected : (source, target) ∈ getConsolidationTargets …` → `∈ appliedConsolidations …` | As `movedAt` |
 | `Ranked.upgradeToPq_epochs_of_stale` | `unselected` over `getConsolidationTargets …` → over `appliedConsolidations …` | A weaker premise: it now also covers a source whose pair the cap skipped |
 
