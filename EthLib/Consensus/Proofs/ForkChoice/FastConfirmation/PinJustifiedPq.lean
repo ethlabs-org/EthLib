@@ -310,14 +310,15 @@ def PinRunLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeac
 
 /-- Keys whose exits a branch booked after the split, each at the price it booked.
 
-Each has a departure charge on a run from the split to the branch's end.
+Each has a departure charge on the given run from the split to the branch's end.
 
-Its booked price is the charge's amount: the effective balance before the booking step. -/
+Its booked price is the charge's amount: the effective balance before the booking step.
+
+The run is given, so the repricing reads the falls of the same run's epoch ends. -/
 def PinPostBooked (config : Config) (checks : SignatureChecks)
-    (split last : BeaconState preset fork) (post : Finset ValidatorIndex)
-    (booked : ValidatorIndex → ℕ) : Prop :=
-  ∀ v ∈ post, ∃ run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩,
-    ∃ charge ∈ run.departureCharges, charge.index = v.toNat ∧ charge.amount = booked v
+    {split last : BeaconState preset fork} (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
+    (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ) : Prop :=
+  ∀ v ∈ post, ∃ charge ∈ run.departureCharges, charge.index = v.toNat ∧ charge.amount = booked v
 
 /-- What leaves the core unslashed on a branch past depth 4, up to `pinDeepLimit`.
 
@@ -327,6 +328,8 @@ The cohort charge pays all but the bookings after the split, at `pinPrice`.
 
 Those bookings, `post`, fit `pinPostEnvelope` at their booked prices; the call's branch has none.
 
+No key of `post` is in the call's near-exit cohort: the cohort charge pays those.
+
 `pinRunExitLaw_of_run` (`CoreExitEnvelope.lean`) proves it. -/
 def PinRunExitLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeaconState preset) :
     Prop :=
@@ -334,13 +337,14 @@ def PinRunExitLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeacon
     Nonempty (Run config checks g ⟨fork, fin⟩) →
     Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) →
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) →
-    Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, last⟩) →
+    ∀ toLast : Run config checks ⟨fork, split⟩ ⟨fork, last⟩,
     pinDepth pulled fin ≤ pinDeepLimit preset →
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∀ departed : Finset ValidatorIndex,
       (∀ v ∈ departed, PinRunDeparted config checks pq split last v) →
       ∃ post ⊆ departed, ∃ booked : ValidatorIndex → ℕ,
-        PinPostBooked config checks split last post booked ∧ (last = pulled → post = ∅) ∧
+        PinPostBooked config checks toLast post booked ∧
+        (∀ v ∈ post, pinCohortMember pulled fin v.toNat = false) ∧ (last = pulled → post = ∅) ∧
         stake booked post ≤ pinPostEnvelope config preset (pinDepth pulled fin) ∧
         stake (pinPrice split pulled fin) (departed \ post) ≤ pinCohort pulled fin
 
@@ -989,9 +993,10 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
       PinBranchUpdates config checks pq split counted updatesB →
       PinRunCreditsClassified config checks pq split pulled updatesA departedA slashedA →
       PinRunCreditsClassified config checks pq split counted updatesB departedB slashedB →
-      -- The counted branch's bookings after the split, at the prices they booked.
+      -- The counted branch's bookings after the split, outside the cohort, at their booked prices.
       ∀ (postB : Finset ValidatorIndex) (bookedB : ValidatorIndex → ℕ), postB ⊆ departedB →
-      PinPostBooked config checks split counted postB bookedB →
+      (∀ v ∈ postB, pinCohortMember pulled fin v.toNat = false) →
+      PinPostBooked config checks toCounted postB bookedB →
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
           3 * stake (fun v => balanceAt pulled v.toNat) voters +
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
@@ -1023,19 +1028,23 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
   have departedA := creditsA.2.1
   have departedB := creditsB.2.1
   -- The call's branch books nothing after the split that its cohort does not pay.
-  obtain ⟨postA, -, -, -, emptyA, -, depLeA⟩ :=
-    exits pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩ guarded (by omega)
+  obtain ⟨postA, -, -, -, -, emptyA, -, depLeA⟩ :=
+    exits pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ toPulled guarded (by omega)
       depA departedA
   rw [emptyA rfl, Finset.sdiff_empty] at depLeA
   -- The counted branch's bookings after the split fit the envelope at their booked prices.
-  obtain ⟨postB, postSub, bookedB, bookedOk, -, postLe, cohortLeB⟩ :=
-    exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ guarded near
+  obtain ⟨postB, postSub, bookedB, bookedOk, outsideB, -, postLe, cohortLeB⟩ :=
+    exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ toCounted guarded near
       depB departedB
   have bridged := drift updatesA updatesB depA slA depB slB tieA tieB creditsA creditsB postB
-    bookedB postSub bookedOk
+    bookedB postSub outsideB bookedOk
   obtain ⟨-, -, slashedA⟩ := creditsA
   obtain ⟨-, -, slashedB⟩ := creditsB
   -- Repriced to the split, they cost their booked prices and the repricing term.
+  --
+  -- The rest, `depB \ postB`, holds every cohort key of `depB`, since `postB` has none.
+  --
+  -- The law's cohort bound `cohortLeB` charges the rest, so no stake leaves the bound.
   have depLeB : stake (pinPrice split pulled fin) depB ≤ pinCohort pulled fin +
       pinPostEnvelope config preset (pinDepth pulled fin) +
       (stake (pinPrice split pulled fin) postB - stake bookedB postB) := by
@@ -1254,7 +1263,7 @@ def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop
     Nonempty (Run config checks g ⟨fork, fin⟩) →
     Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) →
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) →
-    Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) →
+    ∀ (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
     anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch split →
     getCurrentEpoch pulled ≤ getCurrentEpoch counted →
     (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
@@ -1272,9 +1281,10 @@ def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop
     PinBranchUpdates config checks pq split counted updatesB →
     PinRunCreditsClassified config checks pq split pulled updatesA departedA slashedA →
     PinRunCreditsClassified config checks pq split counted updatesB departedB slashedB →
-    -- The counted branch's bookings after the split, at the prices they booked.
+    -- The counted branch's bookings after the split, outside the cohort, at their booked prices.
     ∀ (postB : Finset ValidatorIndex) (bookedB : ValidatorIndex → ℕ), postB ⊆ departedB →
-    PinPostBooked config checks split counted postB bookedB →
+    (∀ v ∈ postB, pinCohortMember pulled fin v.toNat = false) →
+    PinPostBooked config checks toCounted postB bookedB →
     ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
         3 * stake (fun v => balanceAt pulled v.toNat) voters +
         2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
@@ -1628,7 +1638,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
           ⟨w, receiver, k, high, .inr ⟨root, base, held, reach⟩⟩, member, by simpa using flagged⟩
       have drift := deepBalance pq u caller n node pulled anc fin target callTime nodeOk pulledOk
         targetOk ancOk finHeld finAnchor w receiver k root base state split high held reach
-        ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ finalizedS laterS nearPulled deep guarded voters
+        ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ toCounted finalizedS laterS nearPulled deep guarded voters
         voterFacts cleanA cleanB
       exact quorum_outside_lt_of_deep_pin window twoSlots pq genesis toFin fromFin toPulled
         toCounted laterS nearPulled deep guarded deepLedger deepExits cleanA cleanB votersCore
