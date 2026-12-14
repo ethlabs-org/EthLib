@@ -38,7 +38,7 @@ Branch A weighs it `2 * G + 4 * L`, branch B `3 * G + 2 * L`.
 
 These are the drift's weights; the bridge's extra weights stay in the call's allowance only.
 
-`_lastEpoch` is unused; it keeps the signature of the earlier weights, which `Step.pinEndExtras` reads.
+`_lastEpoch` is unused: it keeps the signature that `Step.pinEndExtras` reads.
 
 A step that ends no epoch, or that starts at another fork, adds `0`. -/
 def _root_.EthLib.Consensus.Step.pinEndReserve (config : Config)
