@@ -37,7 +37,9 @@ Each booking charges at most its amount over its own churn rate, plus one epoch.
 
 A PQ run then charges at most `blockCharge` per block and an epoch charge per elapsed epoch.
 
-The epoch charge is a hypothesis, `EpochCharged`, which lane C's per-epoch bound discharges.
+The epoch charge is a hypothesis, `EpochCharged`.
+
+`processEpoch_consolidation_charged` discharges it.
 
 A run that crosses from Heze to PQ starts its bound at the first PQ state.
 
@@ -673,13 +675,15 @@ theorem earliestLe_processBlock (pq : .pq ≤ fork)
 
 A run reads the per-epoch bound as a hypothesis, in the form `EpochCharged`.
 
-Lane C of workbench#2 owns that bound; the run bound composes it with the block bound. -/
+`processEpoch_consolidation_charged` (`Totality/EpochExits.lean`) proves that bound.
+
+The run bound composes it with the block bound. -/
 
 /-- The per-epoch interface: from Electra, an epoch charges the end of the queue at most `charge`.
 
 The first epoch is that of the state before the epoch, plus one plus `MAX_SEED_LOOKAHEAD`.
 
-Lane C's `processEpoch_consolidation_charged` states it with `epochConsolidationCharge`. -/
+`processEpoch_consolidation_charged` states it with `epochConsolidationCharge`. -/
 def EpochCharged (preset : Preset) (config : Config) (checks : SignatureChecks) (charge : Nat) :
     Prop :=
   ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
@@ -827,7 +831,7 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
 
 The merge writes only the registry and the queues of registrations, consolidations and partials.
 
-Since spec r808 the restart writes only the exit queue. -/
+Since spec 1747ff569 the upgrade restarts neither departure queue: it carries both. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
@@ -1011,7 +1015,7 @@ theorem Run.horizon_ne_far {epochCharge horizon : Nat}
   · rw [far] at now; omega
   · have := next t computed; rw [far] at this; omega
 
-/-- Lane C's per-epoch bound, stated on numbers, gives the per-epoch interface. -/
+/-- The per-epoch bound, stated on numbers, gives the per-epoch interface. -/
 theorem EpochCharged.of_bound {charge : Nat}
     (bound : ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
       processEpoch config checks s = .ok t →
