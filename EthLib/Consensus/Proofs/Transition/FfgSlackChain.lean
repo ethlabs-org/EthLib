@@ -406,11 +406,16 @@ structure SlackStepHypotheses (config : Config) (checks : SignatureChecks)
     where
   /-- The set holds each vote that the step casts, when the step is a block. -/
   applied : blockStepVotes config checks forked after ⊆ attested
-  /-- At the end of an epoch, the sets and weights match the state for both recent epochs.
+  /-- At the end of an epoch, the sets and weights match the state for the recent epochs.
 
-  The rules of finalization read both as justified, even when the step keeps neither. -/
+  Before PQ they match for both, since the rules of finalization read both as justified.
+
+  From PQ they need to match only for an epoch whose test passes (`StepJustifies`).
+
+  No rule reads an epoch as justified by this step unless its test passes. -/
   sets : after.state.slot ≠ forked.state.slot →
     (forked.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 → ∀ current : Bool,
+      (.pq ≤ forked.fork → StepJustifies forked.state current) →
       TargetSetsMatch V U W block forked.state
         (if current then getCurrentEpoch forked.state else getPreviousEpoch forked.state)
 
@@ -528,12 +533,20 @@ theorem SlackChainInvariant.of_chainStep (positive : 0 < preset.SLOTS_PER_EPOCH.
       holds.pendingVoted (hypotheses.large moved) block subset_rfl
       holds.invariant.settled
       holds.separated (fun ne => by
-        obtain ⟨recent | recent, -, boundary⟩ :=
+        obtain ⟨recent, -, boundary⟩ :=
           advanceSlot_getBlockRoot_currentJustified_of_ne window advancedOk ne
-        · rw [recent]
-          exact hypotheses.sets moved boundary false
-        · rw [recent]
-          exact hypotheses.sets moved boundary true)
+        by_cases pq : .pq ≤ forked.fork
+        · -- From PQ the new checkpoint's epoch passes its test.
+          obtain ⟨current, epoch, justifies⟩ := advanceSlot_stepJustifies_of_ne
+            (Nat.le_trans (by decide : Fork.altair ≤ .pq) pq) advancedOk ne
+          rw [epoch]
+          exact hypotheses.sets moved boundary current fun _ => justifies
+        · -- Before PQ the sets match for both recent epochs.
+          rcases recent with recent | recent
+          · rw [recent]
+            exact hypotheses.sets moved boundary false fun late => absurd late pq
+          · rw [recent]
+            exact hypotheses.sets moved boundary true fun late => absurd late pq)
       -- Each justified block is in the chain of the block of its recent epoch.
       (fun _ => holds.roots.le_of_getBlockRoot) holds.slack advancedOk
     refine ⟨invariant, early, separated, flags, pending,

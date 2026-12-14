@@ -32,7 +32,9 @@ If it is slashed, it is at least that delay after the exit.
 
 From PQ the new validator of a legacy deposit exits at once (spec e181c0d1e).
 
-The registry pass may still queue and activate it, after that exit (#13/7569543887).
+The registry pass may still queue and activate it, after that exit.
+
+PQ-FORK.md describes the case in "An exit before entry is a named PQ exception".
 
 This case names it until a spec fix makes such a validator skip the queue. -/
 def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=

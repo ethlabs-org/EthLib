@@ -101,7 +101,9 @@ structure PendingBalancesPqInputs (config : Config) (state : BeaconState preset 
   constants : PendingBalancesPqConstants preset config
   /-- The balances plus the amounts in the queue are below `2^63`.
 
-  That bounds each bid of the PQ deposits below `2^63` (#2/7508714652). -/
+  That bounds each bid of the PQ deposits below `2^63`.
+
+  PQ-FORK.md gives the bound in "Pending-balance totality at every fork". -/
   funded : balanceSum state + pendingDepositSum state < 2 ^ 63
   /-- The effective balances plus the amounts in the queue fit in 64 bits. -/
   summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64
