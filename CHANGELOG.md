@@ -9,7 +9,7 @@ Not yet released.
 
 ### The reserved replay of a slot's upgrades holds from PQ
 
-- **Statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
+- **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
   Upgrades that start at PQ are the identity, so both now also hold there; only upgrades that cross into PQ stay excluded.
 
   ```text
