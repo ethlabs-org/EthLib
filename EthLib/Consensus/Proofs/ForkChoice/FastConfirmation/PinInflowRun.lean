@@ -35,32 +35,6 @@ open Base Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- A validator's bound is its own cap.
-
-From PQ a compounding cap is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-theorem capBoundAt_eq {fork : Fork} (v : Validator) :
-    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v := by
-  unfold capBoundAt
-  split
-  · rename_i compounding
-    suffices h :
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ withdrawalMaxEffectiveBalance preset fork v by
-      rw [UInt64.max_def]
-      split
-      · exact UInt64.le_antisymm h ‹_›
-      · rfl
-    unfold withdrawalMaxEffectiveBalance
-    simp only [compounding.1, compounding.2, decide_true, Bool.and_self, ↓reduceIte]
-    split
-    · rename_i range
-      have fits : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64 :=
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
-      have size : UInt64.size = 2 ^ 64 := rfl
-      rw [UInt64.le_iff_toNat_le, Nat.toUInt64, UInt64.toNat_ofNat_of_lt' (by omega)]
-      exact range.1
-    · exact UInt64.le_refl _
-  · rfl
-
 /-- The inflow read of one step into a key `T`.
 
 A slot step that ends an epoch from PQ reads each queued entry into `T` at its gain.
@@ -210,7 +184,7 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
     have invM := histM.invariant genesis.invariant
     have cappedM : ∀ v ∈ middle.state.validators.data,
         v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset middle.fork v :=
-      fun v member => capBoundAt_eq (preset := preset) v ▸
+      fun v member => capBoundAt_eq_withdrawalMaxEffectiveBalance (preset := preset) v ▸
         histM.effectiveBalance_le_capBoundAt genesis caps v member
     have wellFormedM : AttestingSetsWellFormed middle.state :=
       Run.attestingSetsWellFormed lookahead histM (.of_lt (by rw [genesis.phase0]; decide) _)
