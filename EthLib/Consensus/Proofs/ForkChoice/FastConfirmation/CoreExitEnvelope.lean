@@ -189,8 +189,9 @@ The assigned exit then persists on the pulled branch.
 theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset)
     -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
-      preset.MAX_SEED_LOOKAHEAD.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (own : EffectiveWithinOwnCap preset config checks)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     PinExitEnvelopeLaw (fork := fork) config checks g := by
   intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ depth lastLe D departed

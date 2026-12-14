@@ -135,8 +135,9 @@ private theorem upgradeToPqMerged_pendingQueues {config : Config}
 
 /-- A successful upgrade maps each pending deposit through `depositAfter`, in queue order.
 
-It reads the registry of the Heze state `pre` and that of `post`, and drops the deposits it gives
-none for. -/
+It reads the registry of the Heze state `pre` and that of `post`.
+
+It drops each deposit that `depositAfter` gives none for. -/
 theorem upgradeToPq_pendingDeposits {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (post.pendingDeposits (by decide)).data =

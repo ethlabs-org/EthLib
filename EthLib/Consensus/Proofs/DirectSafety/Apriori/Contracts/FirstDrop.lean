@@ -364,6 +364,7 @@ theorem effectiveAt_le_withdrawalMax_of_lt_pq (shared : Run config checks g x)
 Before PQ it holds for every validator.
 
 From PQ it holds for a validator that has not exited, by `EffectiveWithinOwnCap`.
+
 At spec d6491af02 an unregistered validator can keep an effective balance above its stored cap. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
