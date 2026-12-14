@@ -727,7 +727,8 @@ private theorem reservedReplay_slotStep :
       (Step.balanceEvents_epoch_slot ok run.cachedOk nextOk last recordOk advanceOk crossingOk))
     subst advancedEq
     obtain rfl := upgradeBalanceReplay_electra_nil (config := config) (checks := checks)
-      (u := ⟨fork, run.result⟩) electra upgrades (Nat.lt_trans early (by decide)) crossingOk
+      (u := ⟨fork, run.result⟩) electra upgrades
+      (PqUncrossed.of_lt_pq (Nat.lt_trans early (by decide))) crossingOk
     rw [List.append_nil] at eventsEq
     subst eventsEq
     obtain ⟨queue', payments, allocations, owned', epochReplay, epochFrame, _,
@@ -741,9 +742,8 @@ private theorem reservedReplay_slotStep :
     obtain ⟨_, _, upgraded, upgradeReplay, _, upgradeRetired, upgradeCover, upgradeFuture⟩ :=
       reservedReplay_upgrades (eventPosition := eventPosition + events.length)
         (paymentPosition := paymentPosition + payments.length) (callPosition := callPosition)
-        upgrades electra (Nat.lt_trans early (by decide)) crossingOk epochFrame epochRetired
-        epochCover
-        epochFuture
+        upgrades electra (PqUncrossed.of_lt_pq (Nat.lt_trans early (by decide))) crossingOk
+        epochFrame epochRetired epochCover epochFuture
     cases upgradeReplay with
     | nil upgradeFrame =>
       obtain ⟨_, later, upgradeOwned, _, assignmentV, _, erasureV, _, reserveV⟩ := id upgradeFrame
