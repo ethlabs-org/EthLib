@@ -315,14 +315,14 @@ theorem processValidatorPqRegistrationRequest_entries {heze : .hegota ≤ fork �
       exact (Array.mem_or_eq_of_mem_set member).symm, fun _ => ?_⟩
     obtain ⟨r, member, found⟩ := Array.any_eq_true'.mp matched
     simp only [Bool.and_eq_true, beq_iff_eq] at found
-    exact ⟨r, member, found.1.1.1, found.1.1.2⟩
+    exact ⟨r, member, found.1, found.2⟩
   · rename_i matched _ _
     refine .inr ⟨_, fun r member => by
       dsimp only at member
       exact (Array.mem_push.mp member).symm, fun _ => ?_⟩
     obtain ⟨r, member, found⟩ := Array.any_eq_true'.mp matched
     simp only [Bool.and_eq_true, beq_iff_eq] at found
-    exact ⟨r, member, found.1.1.1, found.1.1.2⟩
+    exact ⟨r, member, found.1, found.2⟩
 
 /-- A builder PQ registration request keeps the registered data of builders distinct. -/
 theorem processBuilderPqRegistrationRequest_data_nodup {heze : .hegota ≤ fork ∧ fork < .pq}

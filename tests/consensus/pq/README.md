@@ -184,33 +184,35 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 The family `heze-registrations` runs them, on the Heze `BeaconState` of the minimal preset with the configuration of the tests, which puts every fork up to Heze at epoch 0.
 A case agrees when the operation gives exactly `post.ssz_snappy`, or leaves no state after when the case has no `post.ssz_snappy`.
 
-- `validator_pq_registration_request`: all 44 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_matches_stale_consolidation` of `test_heze_consolidation_kills.py`.
-  They pin the 190-byte request, the stored target index and sweep threshold, the uniqueness of the first 36 bytes among self-registrations, the matching self-registration that a consolidation needs, the pending-consolidation guard on the source, and overwriting the source's entry.
+- `validator_pq_registration_request`: all 46 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_after_target_update` of `test_heze_consolidation_kills.py`.
+  They pin the 190-byte request, the stored target index and sweep threshold, the uniqueness of the first 36 bytes among self-registrations, the zeroed data and the target self-registration that a consolidation needs, the pending-consolidation guard on the source, and overwriting the source's entry.
+  `consolidation_pq_data_of_target`, `consolidation_nonzero_first_part` and `consolidation_nonzero_second_part` reject a consolidation whose data is not zeroed, even when it repeats the target's data.
 - `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a target which registered a consolidation into another validator is ignored.
   It also holds the three consolidation request cases of `test_heze_consolidation_kills.py`.
 - `builder_pq_registration_request`: the 9 Heze cases of the builder registration request, whose rule #5987 keeps.
 
-They come from `ethlabs-org/consensus-specs` branch `pq-orbit-consolidations` at commit `d6491af02921f2c89d1a1b095c484b43927f93a3`, the drafts of #5987 and #5989, with:
+They come from `ethlabs-org/consensus-specs` branch `draft/pq-orbit-consolidations-5996` at commit `92a86d882d0c17d143f7c76dbf2c5a86388eb7a7` (pq-orbit-swarm task 388), with:
 
 ```text
-make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request"
+make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request or test_heze_consolidation_kills"
 ```
 
 The reference-test plugin writes the four cases of `test_heze_consolidation_kills.py` under a handler named after that file.
 They are placed under the operation that each one runs, `consolidation_request` or `validator_pq_registration_request`, which the family reads.
-`d6491af02` changes only tests over the previous pin, and the 95 earlier cases keep their bytes.
 
-The file `validator_pq_registration_request.ssz_snappy` of each of the 45 validator registration cases comes from branch `draft/pq-orbit-consolidations-5996` at `ce7e0875ade1a684c2c29e803dc3b2618b68037d` (pq-orbit-swarm task 388).
-That commit puts the PQ data before the target key in the request, as the predeploy contract writes its 190-byte record:
+Two changes of the Heze request reach these cases over the earlier pin `d6491af02`.
+First, the request holds the PQ data before the target key, as the predeploy contract writes its 190-byte record:
 
 ```text
 before:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
 after:   source_address 20 | source_pubkey 48 | pq_data 72 | target_pubkey 48 | sweep_threshold 2
 ```
 
-The same command as above, run at `ce7e0875a`, writes all 99 Heze cases.
-Only those 45 request files differ from the cases at `d6491af02`, each by the swap of its two fields; every state and every other case keeps its bytes.
-The Heze specification and its operations tests are the same at the two commits, apart from the field order.
+Second, a consolidation request carries zeroed PQ data, and needs only a self-registration of its target.
+So every request file and every state that holds a consolidation entry changes, and five cases replace three.
+`consolidation_different_first_part`, `consolidation_different_second_part` and `consolidation_matches_stale_consolidation` are gone.
+`consolidation_pq_data_of_target`, `consolidation_nonzero_first_part`, `consolidation_nonzero_second_part`, `consolidation_nonzero_pq_data_keeps_registration` and `consolidation_after_target_update` are new.
+The last commit of the pin changes only the upgrade to PQ, which none of these cases runs.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
@@ -247,7 +249,7 @@ The cases of `general/pq/xmss/sign` and `minimal/pq/signing` use `196f71028467b7
 Each expected signature is what the specification returned, and each test asserts that it verifies under the key that the state registers for its signer.
 
 The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
-Every case of `minimal/pq/fork/` comes from `d6491af02921f2c89d1a1b095c484b43927f93a3`, the pin of the Heze registration cases above.
+Every case of `minimal/pq/fork/` comes from `d6491af02921f2c89d1a1b095c484b43927f93a3`, the earlier pin of the Heze registration cases above.
 That commit changes only tests over the previous pin, and the 17 earlier cases keep their bytes.
 There the upgrade runs `process_validator_pq_registrations` in place of the earlier merge, and the Heze state gains the registrations' target indices.
 So every older fork case changes its `pre.ssz_snappy`, and the cases that register change their `post.ssz_snappy`.

@@ -8,7 +8,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
 **Consolidation pin:** the upgrade merge, the registrations and the caps follow `pq-orbit-consolidations` at [d6491af02](https://github.com/ethlabs-org/consensus-specs/tree/d6491af02921f2c89d1a1b095c484b43927f93a3/specs/_features/pq), which is not a descendant of the `pq-orbit` pin above; [three changes](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370) are ahead of it.
-The layout of `ValidatorPQRegistrationRequest` follows `draft/pq-orbit-consolidations-5996` at [ce7e0875a](https://github.com/ethlabs-org/consensus-specs/blob/ce7e0875ade1a684c2c29e803dc3b2618b68037d/specs/heze/beacon-chain.md), where the PQ data comes before the target key ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)); the pin line above moves with pq-orbit-swarm task 382.
+The Heze validator registration request follows `draft/pq-orbit-consolidations-5996` at [92a86d882](https://github.com/ethlabs-org/consensus-specs/blob/92a86d882d0c17d143f7c76dbf2c5a86388eb7a7/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zeroed data and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)); the pin line above moves with pq-orbit-swarm task 382.
 
 ## This branch is ahead of its consolidation pin (pq-orbit-swarm task 370)
 
@@ -58,8 +58,8 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 
 The predeploy contract of validator PQ registrations returns a 190-byte record, and the SSZ encoding of `ValidatorPQRegistrationRequest` must be that record.
 The record holds the PQ data before the target key, so consensus-specs `draft/pq-orbit-consolidations-5996` at [ce7e0875a](https://github.com/ethlabs-org/consensus-specs/blob/ce7e0875ade1a684c2c29e803dc3b2618b68037d/specs/heze/beacon-chain.md) (heze/beacon-chain.md:138–156) moves `pq_data` before `target_pubkey`.
-The commit changes no other rule: the Heze operations tests, the stored registrations and the upgrade are as at d6491af02.
-This port takes only the field order from ce7e0875a; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
+That commit changes no other rule.
+This port takes the field order from ce7e0875a and the [zero-data request](#a-consolidation-request-carries-zeroed-data-and-needs-only-a-target-self-registration) from 92a86d882; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
 
 ```text
 before:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
@@ -73,8 +73,31 @@ Its PQ data is then the target key followed by the first 24 bytes of the data, a
 - `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) declares its fields in the new order, and its SSZ instance reads and writes them in that order.
   Its `LawfulSszType` instance rebuilds unchanged, so the round trip still holds; `ValidatorPQRegistration`, the stored entry, keeps its layout.
 - No statement changes: every theorem reads the request by field name.
-- The 45 validator registration cases of the Heze known answers hold their requests in the new order, regenerated at ce7e0875a; their states keep their bytes ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)).
-- The Python test `test_validator_pq_registration_request_field_order` checks the root of the record of the spec's own unit test, `test_validator_pq_registration_predeploy_record`, against the root that pyspec computes at ce7e0875a.
+- The Heze known answers hold their requests in the new order, regenerated at 92a86d882 ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)).
+- The Python test `test_validator_pq_registration_request_field_order` checks the roots of the two records of the spec's own unit test, `test_validator_pq_registration_predeploy_record`, against the roots that pyspec computes at 92a86d882.
+
+### A consolidation request carries zeroed data and needs only a target self-registration
+
+`draft/pq-orbit-consolidations-5996` at 5d7981c42, and so at [92a86d882](https://github.com/ethlabs-org/consensus-specs/blob/92a86d882d0c17d143f7c76dbf2c5a86388eb7a7/specs/heze/beacon-chain.md) (heze/beacon-chain.md:725–794), changes the Heze request rule for a consolidation.
+A consolidation registers no PQ material, so its data must be zeroed, and its threshold is stored but read by no branch.
+Its target needs a self-registration, with no match on data or threshold.
+Only a self-registration carries a key, so only it needs the proof of possession that the predeploy contract checks; the library models no contract, and a comment above the key check says so.
+92a86d882 changes only the upgrade to PQ over 6f8de97e2, so the Heze side is the same at both.
+
+The upgrade side, `get_consolidation_targets` and the registration pass, still follows the consolidation pin; pq-orbit-swarm task 382 ports it.
+Its PQ fork cases keep their Heze states of d6491af02, whose consolidation entries repeat their target's data, a state that the new Heze rule cannot reach.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `processValidatorPqRegistrationRequest` | a consolidation needs the target's self-entry with the same data and threshold → it needs zeroed data and a target self-entry | `processValidatorPqRegistrationRequest_entries` keeps its statement, reproved |
+| `Ranked.admits` | the same change, on the stored entries | `request_eq` keeps its statement, reproved; `rankedRegistrations_step` and every RegistrationOrder and Queue statement keep theirs |
+| `Ranked.order` | the target and the consolidation send the same data and threshold → separate ones, with `zeroed` for the consolidation's | Proved |
+| `Ranked.matched` | a target self-entry with the entry's data and threshold → a target self-entry | `admits_eq_matched` gains `zeroed` |
+| `Ranked.store_stale`, `stale_then_restore` | a target self-write with other data or threshold makes an entry stale → a target's consolidation into another validator does | Under the new rule a self-write with other data keeps the entry matched (`store_restore`) |
+| `Ranked.store_restore`, `step_restore` | a self-write with the entry's data and threshold → with any data and threshold | Proved |
+
+The known answers of the Heze operations family run all 101 cases at 92a86d882, regenerated there ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)).
+`consolidation_pq_data_of_target` sends the target's data in a consolidation: the old rule accepts it, and the new one rejects it.
 
 ## The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382)
 
@@ -878,8 +901,9 @@ Until then the upgrade still classifies entries by the prefix, which the Heze si
   From [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388) the SSZ order is `source_address`, `source_pubkey`, `pq_data`, `target_pubkey`, `sweep_threshold`.
 - `ValidatorPQRegistration` holds `validator_index`, `target_index`, `pq_data`, `sweep_threshold` and `slot`, in that SSZ order, so the Heze state root changes.
 - `processValidatorPqRegistrationRequest` (`Transition/PqRegistrations.lean`, heze/beacon-chain.md:725–792) needs both keys in the registry and checks the source as before: no exit, execution credentials, and the request from their address.
-  A self-registration needs that no self-registration of another validator holds the first 36 bytes of its data; consolidation entries are skipped, since they repeat their target's data.
-  A consolidation needs that its source is not the target of a pending consolidation, and that the target holds a self-registration with the same data and the same raw threshold.
+  A self-registration needs that no self-registration of another validator holds the first 36 bytes of its data; consolidation entries are skipped.
+  A consolidation needs that its source is not the target of a pending consolidation, and that the target holds a self-registration.
+  From [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388) it also needs zeroed data, and no longer matches the target's data or threshold.
   An accepted request writes the source's entry with `state.slot`, also when it repeats the stored tuple exactly.
 - `isConsolidationEntry` classifies an entry by `target_index != validator_index` (heze/beacon-chain.md:160–162).
 - `processConsolidationRequest` (`Transition/Requests.lean`, heze/beacon-chain.md:680–687) ignores, from Heze until PQ, a request into a target that registered a consolidation into another validator.
@@ -1126,42 +1150,43 @@ The non-target gap is the accepted hysteresis exception of the `Hysteresis.upgra
 
 ## A registration request changes only its source (mass consolidation: Admission)
 
-`MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:725–792; the spec text is unchanged since 05eaf56ec).
+`MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `draft/pq-orbit-consolidations-5996` 92a86d882 (heze/beacon-chain.md:725–794), with the zero-data consolidation of [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388).
 Only the bridge from validator processing (`request_eq`, `request_rejected`, `request_accepted`) assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
 The statements on the stored entries (`mem_store`, `admits_slots`, `store_refresh`, `order`, `rankedRegistrations_step`) and `admitted_registrations` need no such check; `SourceChecked.admitted` keeps another request's checks once they hold.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
-| `admits`, `store`, `step`, `pendingTarget`, `SourceChecked`, `admitted` | none → new definitions | `admits` is the guard of the request on the stored entries; `store` writes the source's entry or appends it |
+| `admits`, `store`, `step`, `pendingTarget`, `SourceChecked`, `admitted` | none → new definitions | `admits` is the guard of the request on the stored entries: a consolidation needs zeroed data, no pending consolidation into its source, and a self-entry of its target; no branch reads the threshold. `store` writes the source's entry or appends it |
 | `request_eq` | none → after `SourceChecked`, the request returns `admitted`: `store` with the current slot when `admits`, else the state itself | Proved by unfolding the request |
 | `request_rejected` | none → a rejected request is the identity | From `request_eq` |
 | `request_accepted`, `mem_store`, `mem_store_of_mem`, `store_nodup` | none → with distinct owners, an accepted write keeps exactly the entries of other validators and adds the source's entry | Proved; distinct owners come from `Run.validatorPqOwnersDistinct` |
 | `admitted_registrations`, `SourceChecked.admitted` | none → a checked request writes only the registrations, so a later request's checks still pass | Proved |
 | `admits_slots` | none → acceptance reads no slot: rewriting every slot gives the same answer | Proved |
 | `store_refresh` | none → an identical accepted overwrite drops the entry with the older slot | Proved; it is the theorem behind "A late identical retry refreshes the slot" above |
-| `order`, `mem_store_self` | none → take a source with no entry that is no pending target, and a target with no self-entry matching the requested data and threshold. Then an admissible self-write by the target, followed by the consolidation, stores the source's entry. The reverse order leaves the target's self-entry and no entry for the source. A target that already holds a matching self-entry from an earlier payload needs no self-write in the same payload, and is outside `order` | Proved without distinct owners: `store` always holds its item (`mem_store_self`). A scratch instance on empty registrations checks that the premises hold together |
+| `order`, `mem_store_self` | none → take a source with no entry that is no pending target and sends zeroed data, and a target with no self-entry. Then an admissible self-write by the target, with any data, followed by the consolidation, stores the source's entry. The reverse order leaves the target's self-entry and no entry for the source. A target that already holds a self-entry from an earlier payload needs no self-write in the same payload, and is outside `order` | Proved without distinct owners: `store` always holds its item (`mem_store_self`). A scratch instance on empty registrations checks that the premises hold together |
 | `rankedRegistrations_step` | none → a write keeps distinct owners and the strict ranking of stored consolidations | Proved with `MassConsolidation.Ranked.write` and `Ranked.remove` (EthLib PR #36), the same argument as `rankedLaws` at the level of the stored entries |
 
 ## An overwrite, exit or slash cancels only its owner's entry (mass consolidation: Cancellation)
 
-`MassConsolidation/Cancellation.lean` (namespace `MassConsolidation.Ranked`) proves how the steps that drop a validator PQ registration act on the stored entries at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:315–400 and 725–792).
+`MassConsolidation/Cancellation.lean` (namespace `MassConsolidation.Ranked`) proves how the steps that drop a validator PQ registration act on the stored entries at consensus-specs `draft/pq-orbit-consolidations-5996` 92a86d882 (heze/beacon-chain.md:315–400 and 725–794).
 An overwrite replaces its owner's entry (`store`, Admission), and a queued consolidation swap-removes it (`cancel`).
 An exit or a slashing swap-removes it only when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry.
-Every entry of another owner stays, so an incoming consolidation entry goes stale when its target writes other data or leaves, and nothing marks it.
-A still-eligible target can restore the stored match, without a request from the entry's source, but only if its request with the old data and threshold is admitted. Another self-owner may have claimed its old key in the meantime, and a target that has started to exit fails the request's exit check.
-A stored match (`matched`) is the Heze consolidation guard, not the PQ merge test: the merge also drops a self-entry whose key is a legacy key, and with repeated self-entries it takes the last eligible one.
+Every entry of another owner stays, so an incoming consolidation entry goes stale when its target registers a consolidation itself or leaves, and nothing marks it.
+A target that writes other data or another threshold for itself keeps every incoming entry matched, since a consolidation reads neither.
+A still-eligible target can restore the stored match, without a request from the entry's source, but only if a self-registration of it is admitted. Another self-owner may have claimed the key it sends, and a target that has started to exit fails the request's exit check.
+A stored match (`matched`) is the Heze target guard, not the PQ merge test, which pq-orbit-swarm task 382 ports.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
-| `cancel`, `matched` | none → new definitions | `cancel` is the swap-remove of `remove_validator_pq_registration`; `matched` is the Heze consolidation guard's match on stored entries, not the PQ merge test |
+| `cancel`, `matched` | none → new definitions | `cancel` is the swap-remove of `remove_validator_pq_registration`; `matched` says that the entry's target holds a self-entry, the Heze target guard on stored entries, not the PQ merge test |
 | `mem_cancel`, `cancel_keeps`, `cancel_nodup` | none → with distinct owners, cancelling removes exactly the owner's entry; every entry of another owner stays even when owners repeat | Proved from the swap-remove lemmas of `PqRegistrations` |
 | `store_keeps`, `store_replaces` | none → an overwrite keeps every entry of another owner, even when owners repeat; with distinct owners it drops the owner's other entries | Proved |
 | `rankedRegistrations_cancel` | none → cancelling keeps distinct owners and the strict ranking | Proved with `MassConsolidation.Ranked.remove` (EthLib PR #36) |
-| `admits_eq_matched` | none → for a consolidation entry, the consolidation guard without a pending target is `matched` | Proved |
-| `store_stale`, `cancel_stale` | none → a target's self-write with other data or threshold, or the target's cancellation, keeps each incoming entry and leaves it unmatched | Proved |
-| `store_restore`, `step_restore`, `stale_then_restore` | none → a stored self-write by the target with the entry's data and threshold keeps the entry and makes it match again, after any earlier stale write. Only `step_restore` speaks of a request, and it needs that request admitted; `store_restore` and `stale_then_restore` compose stored writes, not accepted requests | Proved; the known answers `consolidation_target_changes_pq_data` and `consolidation_target_changes_sweep_threshold` pin the stale case |
+| `admits_eq_matched` | none → for a consolidation entry with zeroed data, the consolidation guard without a pending target is `matched` | Proved |
+| `store_stale`, `cancel_stale` | none → a target's write of a consolidation into another validator, or the target's cancellation, keeps each incoming entry and leaves it unmatched | Proved |
+| `store_restore`, `step_restore`, `stale_then_restore` | none → a stored self-write by the target, with any data and threshold, keeps the entry and makes it match, after any earlier stale write. Only `step_restore` speaks of a request, and it needs that request admitted; `store_restore` and `stale_then_restore` compose stored writes, not accepted requests | Proved; the known answer `consolidation_target_registers_consolidation` pins the stale case, and `consolidation_target_changes_pq_data` and `consolidation_target_changes_sweep_threshold` pin that other data or another threshold keeps the entry |
 | `removeValidatorPqRegistration_registrations`, `initiateValidatorExit_registrations`, `slashValidator_registrations`, `queueConsolidation_registrations` | none → before PQ, removal is `cancel`. An exit or a slashing cancels the validator's entry exactly when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry. A queued consolidation cancels the source's entry | Proved from the steps of each call |
 
 ## Positions in the registration list (mass consolidation: RegistrationOrder)

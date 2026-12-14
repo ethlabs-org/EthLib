@@ -7,7 +7,7 @@ import Mathlib.Data.List.Nodup
 /-!
 # Admission of a registration request, from Heze until PQ
 
-See `process_validator_pq_registration_request` (heze/beacon-chain.md:725–792 at d6491af02).
+See `process_validator_pq_registration_request` (heze/beacon-chain.md:725–794 at 92a86d882).
 
 Once the source passes the checks that read the validators, the stored registrations decide.
 
@@ -15,11 +15,11 @@ An accepted request writes the entry of its source (`store`), and a rejected one
 
 With distinct owners, that write changes no entry of another validator (`mem_store`).
 
-Acceptance (`admits`) compares the target's self-registration by its data and threshold only.
+Acceptance (`admits`) asks a consolidation for zeroed data and a self-registration of its target.
 
 It never reads a slot, and every accepted write takes the current slot, even over an equal entry.
 
-So order within a payload matters when the target holds no matching self-entry yet.
+So order within a payload matters when the target holds no self-entry yet.
 
 Then a consolidation is stored only after the target's self-registration (`order`).
 -/
@@ -36,17 +36,17 @@ variable {preset : Preset} {fork : Fork}
 
 A self-registration needs data whose first 36 bytes no other self-registration holds.
 
-A consolidation needs a source that is not the target of a pending consolidation (`pending`).
+A consolidation needs zeroed data, no pending consolidation into `source`, and a target self-entry.
 
-It also needs a self-registration of the target with the same data and sweep threshold. -/
+No branch reads the threshold, which an admitted request stores. -/
 def admits (entries : Array ValidatorPQRegistration) (pending : Bool)
-    (source target : ValidatorIndex) (pqData : Vector UInt8 72) (threshold : UInt16) : Bool :=
+    (source target : ValidatorIndex) (pqData : Vector UInt8 72) (_threshold : UInt16) : Bool :=
   if source == target then
     !entries.any fun r => r.validatorIndex != source && !isConsolidationEntry r &&
       pqKey r.pqData == pqKey pqData
   else
-    !pending && entries.any fun r => r.validatorIndex == target && r.targetIndex == target &&
-      r.pqData == pqData && r.sweepThreshold == threshold
+    pqData == Vector.replicate 72 0 && !pending &&
+      entries.any fun r => r.validatorIndex == target && r.targetIndex == target
 
 /-- Write `item` over the entry of its owner, or append it when the owner has none. -/
 def store (entries : Array ValidatorPQRegistration) (item : ValidatorPQRegistration) :
@@ -122,13 +122,14 @@ theorem request_eq (checked : SourceChecked state request source target) :
           pqKey r.pqData == pqKey request.pqData
       <;> rfl
   · simp only [same]
-    cases (state.pendingConsolidations (Nat.le_trans (by decide) heze.1)).data.any
-        (·.targetIndex == source)
-    · cases (state.validatorPqRegistrations heze).data.any fun r =>
-          r.validatorIndex == target && r.targetIndex == target && r.pqData == request.pqData &&
-            r.sweepThreshold == request.sweepThreshold
-        <;> rfl
+    cases request.pqData == Vector.replicate 72 0
     · rfl
+    · cases (state.pendingConsolidations (Nat.le_trans (by decide) heze.1)).data.any
+          (·.targetIndex == source)
+      · cases (state.validatorPqRegistrations heze).data.any fun r =>
+            r.validatorIndex == target && r.targetIndex == target
+          <;> rfl
+      · rfl
 
 /-- A checked request writes the registrations of `step`, and no other field. -/
 theorem admitted_registrations :
@@ -292,30 +293,28 @@ theorem mem_store_self : item ∈ store entries item := by
 
 /-- A source with no entry gets one only when its target self-registers first.
 
-The source has no entry and is no pending target.
+The source has no entry, is no pending target, and sends zeroed data; the target has no self-entry.
 
-No self-entry of the target yet matches the requested data and threshold (`unmatched`).
+Target first: the target's self-registration is admitted, so the consolidation then finds it.
 
-Target first: the target's self-registration is admitted, so the consolidation then matches it.
-
-Reverse order: the consolidation finds no matching self-entry and changes nothing.
-
-The target's self-write then stores its own entry, and the source still has none. -/
+Reverse order: the consolidation finds no self-entry and changes nothing, so the source has none. -/
 theorem order {source target : ValidatorIndex} (apart : source ≠ target)
     (fresh : ∀ r ∈ entries, r.validatorIndex ≠ source)
-    {pending : Bool} {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    {pending : Bool} {pqData data : Vector UInt8 72} {threshold level : UInt16} {slot : Slot}
+    (zeroed : pqData = Vector.replicate 72 0)
     (unmatched : admits entries false source target pqData threshold = false)
-    (selfAdmitted : admits entries pending target target pqData threshold = true) (p : Bool) :
-    (∃ r ∈ step (step entries pending target target pqData threshold slot) false source target
+    (selfAdmitted : admits entries pending target target data level = true) (p : Bool) :
+    (∃ r ∈ step (step entries pending target target data level slot) false source target
         pqData threshold slot, r.validatorIndex = source) ∧
       ¬∃ r ∈ step (step entries false source target pqData threshold slot) p target target
-        pqData threshold slot, r.validatorIndex = source := by
+        data level slot, r.validatorIndex = source := by
   constructor
-  · let self : ValidatorPQRegistration := ⟨target, target, pqData, threshold, slot⟩
-    have first : step entries pending target target pqData threshold slot = store entries self := by
+  · let self : ValidatorPQRegistration := ⟨target, target, data, level, slot⟩
+    have first : step entries pending target target data level slot = store entries self := by
       simp [step, selfAdmitted, self]
     have matched : admits (store entries self) false source target pqData threshold = true := by
-      simp only [admits, beq_iff_eq, apart, ↓reduceIte, Bool.not_false, Bool.true_and]
+      simp only [admits, beq_iff_eq, apart, ↓reduceIte, zeroed, beq_self_eq_true,
+        Bool.not_false, Bool.true_and]
       exact Array.any_eq_true'.mpr ⟨self, mem_store_self, by simp [self]⟩
     refine ⟨⟨source, target, pqData, threshold, slot⟩, ?_, rfl⟩
     rw [first]
@@ -356,7 +355,7 @@ theorem rankedRegistrations_step (held : RankedRegistrations entries) (pending :
   · have found : ∃ r ∈ entries, r.validatorIndex = target ∧ r.targetIndex = target := by
       simp only [admits, beq_iff_eq, same, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
         Array.any_eq_true'] at accepted
-      obtain ⟨_, r, member, ⟨⟨⟨owner, aim⟩, _⟩, _⟩⟩ := accepted
+      obtain ⟨_, r, member, owner, aim⟩ := accepted
       exact ⟨r, member, by simpa using owner, by simpa using aim⟩
     obtain ⟨self, selfMember, selfOwner, selfAim⟩ := found
     refine ranked.write same ?_ ?_
