@@ -312,6 +312,8 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
   The upgrades reach a Heze state by silent frame steps, its upgrade to PQ ends them, and the replay lists exactly one crossing, from that Heze state to the PQ state, with limit `mergeLimit`.
   `upgradeBalanceReplay_electra_nil` and `reservedReplay_upgrades` keep their statements and their `within : PqUncrossed u.fork v.fork`.
   The control `review/pq-ring/PqRing/ReservedCrossingControl.lean` shows that both need it: on two constructed Heze states every other premise of `reservedReplay_upgrades` holds and its conclusion fails.
+  On the consolidations line (pq-orbit-swarm task 394) the consolidation entries repeat their target's PQ data and sweep threshold.
+  There the stored-cap state fails through the cap that the upgrade raises to the balance of 2,100 ETH, not through the 8,192 ETH stored before the fork.
 
   ```text
   new: upgradeBalanceReplay_electra_crossing electra ok (crosses : ¬ PqUncrossed u.fork v.fork) replayed :

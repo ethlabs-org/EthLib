@@ -9177,11 +9177,21 @@ This section records the earlier seat-based frozen cap and its controls, not the
   Two constructed Heze states at slot 80, epoch 10, on the minimal preset, with `PQ_FORK_EPOCH = 10`; `upgrade_ok` shows that the upgrade from each succeeds.
   `reservedReplay_upgrades_merge_fails` uses a merge target, with no cap stored in any credentials: target 0 holds 2,100 ETH, takes 6,092 ETH from its source and settles at 8,192 ETH.
   Its potential bound then needs 8,192 ETH, where it held 2,048 ETH and the merge credit adds at most its balance rise of 6,092 ETH: 8,140 ETH, 52 ETH short.
-  `reservedReplay_upgrades_storedCap_fails` uses a registered key still to activate whose credentials store a cap of 8,192 ETH: with an unchanged balance of 2,100 ETH, clause 8 of the cut goes from 2,048 ETH to 2,100 ETH, and no token can be minted for it.
-  Where the bytes come from: at pq-ring's pin, pq-orbit abe21137e, the upgrade rewrites bytes 1 and 2 only for merge targets, which are registered too (`settle_consolidation_target`, `_features/pq/fork.md` around lines 150 to 165), so a registered non-target keeps the bytes its owner set before the fork.
-  On the consolidations draft 11f73efdd, the owner supplies a sweep threshold, which is not always the final cap.
-  There `get_upgrade_max_effective_balance` (fork.md:145-165) falls back to the Heze cap for a threshold out of range, and raises it to the rounded balance after the merge, up to 8,192 ETH, when it is more than one increment below that balance; `process_validator_pq_registrations` (fork.md:226-236) writes that computed maximum through `set_max_effective_balance`.
-  For example, at that draft a threshold of 2,048 ETH with a balance of 2,100 ETH gives a cap of 2,100 ETH.
+  `reservedReplay_upgrades_storedCap_fails` uses a registered key still to activate, with a balance of 2,100 ETH and a sweep threshold of 0.
+  With that balance unchanged, clause 8 of the cut goes from 2,048 ETH to 2,100 ETH, and no token can be minted for it.
+  Both failures need the premise `within : PqUncrossed u.fork v.fork` to be dropped: the upgrades cross into PQ, and every other premise of `reservedReplay_upgrades` holds.
+- **Control on the consolidations line (pq-orbit-swarm task 394):** the upgrade follows `get_upgrade_max_effective_balance` of consolidations draft d6491af02 (fork.md:143-163).
+  A consolidation applies only when the target's own registration has the same PQ data and sweep threshold (`consolidationTargetStep`).
+  The merge half keeps its states and conclusion.
+  Old → new: `consolidation (source : Nat) (key : UInt8)`, a 3-field entry into the validator with that key → `consolidation (source target : Nat)`, a 5-field entry that repeats the target's PQ data and threshold.
+  `MergedFacts` and `TargetFacts` no longer hold `pqRegisteredIndices`; `upgrade_ok` takes `registered`, proved through `upgradeValidatorRegistrations_eq_filter` (`kept_of_bytes`, `registered_of_merge`).
+  `target_upgraded` reads the effective balance through `computeValidators_kept`, since this line has no `upgradeToPq_effectiveBalance_rounded`.
+  The stored-cap half fails through the raised cap, not through the bytes the owner set.
+  The threshold of 0 is out of range, so the cap falls back to the Heze cap of 2,048 ETH.
+  The balance of 2,100 ETH is more than one increment above it, so the cap rises to 2,100 ETH.
+  The upgrade stores that cap in bytes 1 and 2, over the 8,192 increments the owner set.
+  Old → new: `pending_caps : withdrawalMaxEffectiveBalance .pq pending = 8192000000000 ∧ …` → `pending_caps : withdrawalMaxEffectiveBalance .pq raised = 2100000000000 ∧ withdrawalMaxEffectiveBalance .hegota pending = 2048000000000`; `pending_upgraded … withdrawalMaxEffectiveBalance .pq w = 8192000000000 …` → `… = 2100000000000 …`, where `raised` is `pending` with 2,100 increments stored; `PendingFacts` states `m.validators.data[16]? = some raised` in place of `some pending`.
+  The kernel checks the merged state (`pendingFacts_hezePending`), so the raise is evaluated, not assumed.
   `upgradeBalanceReplay_crossing_nonempty` reads `upgradeBalanceReplay_electra_crossing` on the merge-target state: the replay is not empty.
   What the states are not: they carry no run premise and are not shown reachable from genesis.
   Every effective balance in both Heze input states is at most the Heze cap of 2,048 ETH; some balances are above it, as Heze allows until the sweep.
