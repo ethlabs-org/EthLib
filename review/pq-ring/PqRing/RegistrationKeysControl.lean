@@ -1,9 +1,17 @@
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
-# From spec d296c473b two consolidation entries repeat a key in Heze
+# In Heze two consolidation entries repeat a key
 
-Arbitrary-state control for the restated `PqRegistrationsDistinct` (workbench#13 r444 (D), r448).
+This is the registration keys control, ported to the current library for pq-orbit-swarm task 351.
+
+It checks that the old form of `PqRegistrationsDistinct` fails on the current Heze rules.
+
+The old form had the key of every validator registration distinct, consolidation entries included.
+
+The current form reads the keys through `validatorPqKeys`, which skips consolidation entries.
+
+The key of a registration is `pqKey`, the first 36 bytes of its 72 bytes of PQ data.
 
 The state `heze` is a constructed minimal Heze state at slot 80, not a run from genesis.
 
@@ -14,15 +22,18 @@ It holds three active validators with no exit, whose credentials name one addres
 
 Each source sends a registration request.
 
-Its PQ data is `PQ_CONSOLIDATION_PREFIX` followed by the public key of `target`.
+Its PQ data is `PQ_CONSOLIDATION_PREFIX`, 24 zero bytes, followed by the public key of `target`.
 
-The rule is heze/beacon-chain.md:646–661 at d296c473b.
+The rule is `processValidatorPqRegistrationRequest`.
+
+Consolidation data skips the key check there, and needs a target whose registration holds a key.
 
 - `requests_register`: both requests succeed, and the registrations are of 0, 1 and 2.
-- `keys_repeat`: the two new entries have the same first 32 bytes.
-  So the old form of `PqRegistrationsDistinct`, with every key distinct, fails after them.
-- `distinct_before` and `distinct_after`: the restated form holds before and after.
-  That form has keys distinct over the entries that hold a key, and owners distinct.
+- `keys_repeat`: the two new entries have the same key.
+  So the old form, with the key of every entry distinct, fails after them.
+- `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds.
+  It holds before the requests and after them.
+  It has keys distinct over the entries that hold a key, and owners distinct.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
@@ -41,7 +52,7 @@ def credentials (kind : UInt8) : Bytes32 :=
 /-- An active validator with the given key and credentials, and no exit. -/
 def validatorWith (key : UInt8) (kind : UInt8) (balance : Gwei) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, credentials kind, balance, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 /-- The validator that the others consolidate into, with compounding credentials. -/
 def target : Validator := validatorWith 9 2 64000000000
@@ -52,8 +63,8 @@ def sourceA : Validator := validatorWith 8 1 32000000000
 /-- Another validator with `0x01` credentials and the address of `target`. -/
 def sourceB : Validator := validatorWith 7 1 32000000000
 
-/-- The key registration of `target`. -/
-def keyData : Vector UInt8 64 := Vector.replicate 64 3
+/-- The key registration of `target`, which is not consolidation data. -/
+def keyData : Vector UInt8 72 := Vector.replicate 72 3
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -122,14 +133,16 @@ def heze : BeaconState Preset.minimal .hegota where
   latestExecutionPayloadBid := fun _ => anyBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[⟨0, keyData⟩]⟩
+  validatorPqRegistrations := fun _ => ⟨#[⟨0, keyData, 70⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
-  attesterRecords := fun h => absurd h (by decide)
+  builderPreregistrations := fun h => absurd h (by decide)
+  attestingSets := fun h => absurd h (by decide)
+  coreEntryBalance := fun h => absurd h (by decide)
 
-/-- Consolidation PQ data that names `target`. -/
-def consolidationData : Vector UInt8 64 :=
-  Vector.ofFn fun i : Fin 64 => if i.val < 16 then 0 else 9
+/-- Consolidation PQ data that names `target`: `PQ_CONSOLIDATION_PREFIX`, then its key. -/
+def consolidationData : Vector UInt8 72 :=
+  Vector.ofFn fun i : Fin 72 => if i.val < 24 then 0 else 9
 
 /-- The consolidation request of a source, from the shared address. -/
 def requestOf (source : Validator) : ValidatorPQRegistrationRequest :=
@@ -140,60 +153,89 @@ def both : Except TransitionError (BeaconState Preset.minimal .hegota) := do
   let middle ← processValidatorPqRegistrationRequest heze (by decide) (requestOf sourceA)
   processValidatorPqRegistrationRequest middle (by decide) (requestOf sourceB)
 
-/-- The keys of every registration, consolidation entries included. -/
-def allKeys (state : BeaconState Preset.minimal .hegota) : List Bytes32 :=
+/-- The keys of every registration, consolidation entries included.
+
+The old form of `PqRegistrationsDistinct` had these distinct. -/
+def allKeys (state : BeaconState Preset.minimal .hegota) : List (Vector UInt8 36) :=
   (state.validatorPqRegistrations (by decide)).data.toList.map (pqKey ·.pqData)
 
 /-- The owners of the registrations. -/
 def owners (state : BeaconState Preset.minimal .hegota) : List ValidatorIndex :=
   (state.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)
 
-/-- What the control reads of the result. -/
+/-- The consolidation data of the requests opens with `PQ_CONSOLIDATION_PREFIX`.
+
+`keyData` does not. -/
+theorem consolidation_data :
+    isPqConsolidation consolidationData = true ∧ isPqConsolidation keyData = false ∧
+      pqConsolidationTarget consolidationData = target.pubkey := by
+  decide +kernel
+
+#print axioms consolidation_data
+
+/-- The current form is a conjunction of four `Nodup` facts, so the kernel can decide it. -/
+instance (state : BeaconState Preset.minimal .hegota) :
+    Decidable (PqRegistrationsDistinct state (by decide)) :=
+  inferInstanceAs (Decidable ((validatorPqKeys state (by decide)).Nodup ∧
+    ((state.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)).Nodup ∧
+    ((state.builderPqRegistrations (by decide)).data.toList.map (·.pqData)).Nodup ∧
+    ((state.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)).Nodup))
+
+/-- Heze lies in the forks that hold the registrations. -/
+theorem hezeFork : Fork.hegota ≤ .hegota ∧ Fork.hegota < .pq := by decide
+
+/-- What the control reads of the result.
+
+The registrations are of 0, 1 and 2, the old form fails, and the current form holds. -/
 def reads (result : Except TransitionError (BeaconState Preset.minimal .hegota)) : Bool :=
   match result with
   | .ok after =>
     owners after == [0, 1, 2] && !decide (allKeys after).Nodup &&
-      decide (validatorPqKeys after (by decide)).Nodup && decide (owners after).Nodup
+      decide (PqRegistrationsDistinct after hezeFork)
   | .error _ => false
 
-/-- Both requests register their source, and the old form fails while the new one holds. -/
+/-- Both requests register their source, and the old form fails while the current one holds. -/
 theorem requests_register : reads both = true := by
+  unfold reads
   decide +kernel
 
 #print axioms requests_register
 
-/-- Before the requests the restated form holds, and so does the old one. -/
+/-- Before the requests the current form holds, and so does the old one. -/
 theorem distinct_before :
     PqRegistrationsDistinct heze (by decide) ∧ (allKeys heze).Nodup := by
-  unfold PqRegistrationsDistinct
   decide +kernel
 
 #print axioms distinct_before
 
-/-- The requests succeed. After them two entries repeat a key, so the old form fails. -/
+/-- The requests succeed and register the two sources.
+
+After them two entries repeat a key, so the old form fails. -/
 theorem keys_repeat :
-    ∃ after, both = .ok after ∧ ¬ (allKeys after).Nodup := by
+    ∃ after, both = .ok after ∧ owners after = [0, 1, 2] ∧ ¬ (allKeys after).Nodup := by
   have read := requests_register
   cases result : both with
   | error => rw [result] at read; simp [reads] at read
   | ok after =>
     rw [result] at read
-    simp only [reads, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at read
-    exact ⟨after, rfl, read.1.1.2⟩
+    simp only [reads, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
+      decide_eq_false_iff_not] at read
+    exact ⟨after, rfl, read.1.1, read.1.2⟩
 
 #print axioms keys_repeat
 
-/-- After the requests the restated form holds: keys distinct over key entries, owners distinct. -/
+/-- After the requests the current `PqRegistrationsDistinct` holds.
+
+Keys are distinct over the entries that hold a key, and owners are distinct. -/
 theorem distinct_after :
-    ∃ after, both = .ok after ∧ (validatorPqKeys after (by decide)).Nodup ∧
-      (owners after).Nodup := by
+    ∃ after, both = .ok after ∧ PqRegistrationsDistinct after (by decide) := by
   have read := requests_register
   cases result : both with
   | error => rw [result] at read; simp [reads] at read
   | ok after =>
     rw [result] at read
     simp only [reads, Bool.and_eq_true, decide_eq_true_eq] at read
-    exact ⟨after, rfl, read.1.2, read.2⟩
+    exact ⟨after, rfl, read.2⟩
 
 #print axioms distinct_after
 

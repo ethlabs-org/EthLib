@@ -1,12 +1,17 @@
+import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Transition.UpgradeMerge
 
 /-!
 # The PQ merge can retarget a pending consolidation onto its own source
 
-Arbitrary-state control for `PendingApart` across `mergeConsolidationRegistrations`.
+This is the arbitrary-state control for `PendingApart` across `mergeConsolidationRegistrations`.
 
-That merge is fork.md :145–206 at fa80959a1, the first step of `upgradeToPq`.
+It is ported to the current library for pq-orbit-swarm task 352.
+
+That merge is `merge_consolidation_registrations` (fork.md :188–212 at 3d396fa7a).
+
+`upgradeToPq` runs it on the Heze state before it upgrades the merged state.
 
 The state `heze` is a constructed minimal Heze state at slot 80, not a run from genesis.
 
@@ -22,6 +27,7 @@ The merge consolidates 1 into 0, so `target_of[1] = 0`.
 
 It moves the pending consolidation `(0, 1)` to the target of 1: it becomes `(0, 0)`.
 
+- `apart_before`: `heze` keeps its pending consolidation apart, and its source has an exit.
 - `merge_self`: the merged queue is exactly `[(0, 0)]`, so `PendingApart` fails after the merge.
 - `not_eligible`: `heze` breaks `RegisteredValidatorsEligible`.
   The reason is that validator 0 is registered with an exit.
@@ -31,8 +37,6 @@ So the (x, x) entry needs a registered validator with an exit.
 On a reached run, `RegisteredValidatorsEligible` holds and every pending source has an exit.
 
 So on a reached run no pending source is a merge target, and the retarget cannot produce (x, x).
-
-That reached-run side is a proof obligation of the port, not part of this control.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
@@ -47,19 +51,20 @@ def credentials : Bytes32 :=
 
 /-- The source of the pending consolidation: active, with an exit at epoch 20. -/
 def pendingSource : Validator :=
-  ⟨⟨Vector.replicate 48 9⟩, credentials, 32000000000, false, 0, 0, 20, 276⟩
+  ⟨⟨Vector.replicate 48 9⟩, credentials, 32000000000, false, 0, 0, 20, 276,
+    Validator.zeroKey, Validator.zeroKey⟩
 
 /-- The target of the pending consolidation: active, with no exit. -/
 def pendingTarget : Validator :=
   ⟨⟨Vector.replicate 48 8⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
-/-- The key registration of validator 0. -/
-def keyData : Vector UInt8 64 := Vector.replicate 64 3
+/-- The key registration of validator 0: its first byte is not zero, so it is no consolidation. -/
+def keyData : Vector UInt8 72 := Vector.replicate 72 3
 
-/-- Consolidation PQ data that names the key of validator 0. -/
-def consolidationData : Vector UInt8 64 :=
-  Vector.ofFn fun i : Fin 64 => if i.val < 16 then 0 else 9
+/-- Consolidation PQ data: the zero prefix of 24 bytes, then the BLS key of validator 0. -/
+def consolidationData : Vector UInt8 72 :=
+  Vector.ofFn fun i : Fin 72 => if i.val < 24 then 0 else 9
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -75,6 +80,10 @@ def anyBid : ExecutionPayloadBid Preset.minimal .hegota where
   executionPayment := 0
   blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
   executionRequestsRoot := Vector.replicate 32 0
+
+/-- A sync committee with one repeated key. -/
+def committee : SyncCommittee Preset.minimal :=
+  ⟨Vector.replicate _ ⟨Vector.replicate 48 3⟩, ⟨Vector.replicate 48 3⟩⟩
 
 /-- A closed Heze state at slot 80 with the pending consolidation `(0, 1)`. -/
 def heze : BeaconState Preset.minimal .hegota where
@@ -103,8 +112,8 @@ def heze : BeaconState Preset.minimal .hegota where
   currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   finalizedCheckpoint := ⟨0, Vector.replicate 32 0⟩
   inactivityScores := fun _ => ⟨#[0, 0], fun h => absurd h (by decide)⟩
-  currentSyncCommittee := fun _ => .of (SyncCommittee.empty Preset.minimal)
-  nextSyncCommittee := fun _ => .of (SyncCommittee.empty Preset.minimal)
+  currentSyncCommittee := fun _ => .of committee
+  nextSyncCommittee := fun _ => .of committee
   latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
   latestBlockHash := fun _ => Vector.replicate 32 9
   nextWithdrawalIndex := fun _ => 0
@@ -128,25 +137,67 @@ def heze : BeaconState Preset.minimal .hegota where
   latestExecutionPayloadBid := fun _ => anyBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[⟨0, keyData⟩, ⟨1, consolidationData⟩]⟩
+  -- Both registrations were written at slot 0, the finalized slot, so the upgrade keeps them.
+  validatorPqRegistrations := fun _ => ⟨#[⟨0, keyData, 0⟩, ⟨1, consolidationData, 0⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
+  builderPreregistrations := fun h => absurd h (by decide)
   attestingSets := fun h => absurd h (by decide)
   coreEntryBalance := fun h => absurd h (by decide)
 
-/-- The merge moves the pending consolidation `(0, 1)` to `(0, 0)`. -/
+/-- The pending consolidations of `heze`. -/
+theorem queue_heze : (heze.pendingConsolidations (by decide)).data.toList = [⟨0, 1⟩] := rfl
+
+/-- `heze` keeps its pending consolidation apart, and the source of that consolidation has an exit.
+
+So `PendingApart` holds before the merge, and every pending source has an exit. -/
+theorem apart_before :
+    PendingApart heze ∧ heze.validators.data[0]? = some pendingSource ∧
+      pendingSource.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  refine ⟨fun electra c member => ?_, rfl, by decide⟩
+  rw [queue_heze, List.mem_singleton] at member
+  subst member
+  exact ⟨by decide, by decide⟩
+
+#print axioms apart_before
+
+/-- The state after the merge, or `heze` if the merge fails.
+
+`merged_ok` shows that it does not fail. -/
+def merged : BeaconState Preset.minimal .hegota :=
+  match mergeConsolidationRegistrations heze with
+  | .ok state => state
+  | .error _ => heze
+
+/-- The merge of `heze` succeeds and gives `merged`. -/
+theorem merged_ok : mergeConsolidationRegistrations heze = .ok merged := by
+  -- `Except` here has no `DecidableEq`, so the kernel decides that the result is `ok`.
+  have h : (match mergeConsolidationRegistrations heze with
+      | .ok _ => true | .error _ => false) = true := by
+    decide +kernel
+  unfold merged
+  revert h
+  cases mergeConsolidationRegistrations heze <;> simp
+
+/-- The merge moves the pending consolidation `(0, 1)` to `(0, 0)`, so it breaks `PendingApart`. -/
 theorem merge_self :
-    (mergeConsolidationRegistrations heze).map
-        (fun merged => (merged.pendingConsolidations (by decide)).data) =
-      .ok #[⟨0, 0⟩] := by
-  decide +kernel
+    mergeConsolidationRegistrations heze = .ok merged ∧
+      (merged.pendingConsolidations (by decide)).data = #[⟨0, 0⟩] ∧ ¬ PendingApart merged := by
+  have queue : (merged.pendingConsolidations (by decide)).data = #[⟨0, 0⟩] := by
+    decide +kernel
+  refine ⟨merged_ok, queue, fun apart => ?_⟩
+  have member : (⟨0, 0⟩ : PendingConsolidation) ∈
+      (merged.pendingConsolidations (by decide)).data.toList := by
+    rw [queue]
+    simp
+  exact (apart (by decide) _ member).1 rfl
 
 #print axioms merge_self
 
 /-- `heze` breaks `RegisteredValidatorsEligible`: validator 0 is registered with an exit. -/
 theorem not_eligible : ¬ RegisteredValidatorsEligible heze (by decide) := by
   intro eligible
-  obtain ⟨v, found, stays, -⟩ := eligible ⟨0, keyData⟩ (by decide +kernel)
+  obtain ⟨v, found, stays, -⟩ := eligible.eligible ⟨0, keyData, 0⟩ (by decide +kernel)
   have : v = pendingSource := by
     simpa [heze] using found.symm
   subst this

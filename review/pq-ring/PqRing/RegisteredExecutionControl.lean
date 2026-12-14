@@ -1,9 +1,13 @@
 import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
-# From spec 43baf66f3 a validator with `0x01` credentials registers a PQ key
+# In Heze a validator with `0x01` credentials registers a PQ key
 
-Arbitrary-state control for the #5975 change to `RegisteredValidatorsEligible` (workbench#13 r425).
+This is the registered execution control, ported to the current library for pq-orbit-swarm task 351.
+
+It checks that the compounding form of `RegisteredValidatorsEligible` fails on the current rules.
+
+That form had each registration name an unexited validator with compounding credentials.
 
 The state `heze` is a constructed Heze state at slot 80 on the minimal preset.
 
@@ -14,10 +18,11 @@ Its one validator is active from epoch 0 and does not exit.
 It has `0x01` credentials with address `0x0a…0a`, and no registration.
 
 - `register_ok`: the request from that address registers validator 0.
-  heze/beacon-chain.md:622–624 at 43baf66f3 checks only execution credentials.
+  `processValidatorPqRegistrationRequest` checks only execution credentials.
 - `compoundingForm_fails`: the request succeeds.
   After it, the old form with compounding credentials fails.
-- `registered_eligible`: after any success, the form with execution credentials holds.
+- `registered_eligible`: after the request, the current `RegisteredValidatorsEligible` holds.
+  It asks for execution credentials, and for owners that are distinct.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
@@ -33,7 +38,8 @@ def address : ExecutionAddress := Vector.replicate 20 10
 def eth1 : Validator :=
   ⟨⟨Vector.replicate 48 9⟩,
     Vector.ofFn fun i : Fin 32 => if i.val = 0 then (1 : UInt8) else if i.val < 12 then 0 else 10,
-    32000000000, false, 0, 0, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH⟩
+    32000000000, false, 0, 0, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey,
+    Validator.zeroKey⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -47,7 +53,7 @@ def anyBid : ExecutionPayloadBid Preset.minimal .hegota where
   slot := 79
   value := 0
   executionPayment := 0
-  blobKzgCommitments := ⟨#[], fun h => absurd h (by decide)⟩
+  blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
   executionRequestsRoot := Vector.replicate 32 0
 
 /-- A closed Heze state at slot 80 whose one validator has `0x01` credentials. -/
@@ -100,18 +106,22 @@ def heze : BeaconState Preset.minimal .hegota where
   builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ => anyBid
-  payloadExpectedWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ => ⟨#[]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
-  attesterRecords := fun h => absurd h (by decide)
+  builderPreregistrations := fun h => absurd h (by decide)
+  attestingSets := fun h => absurd h (by decide)
+  coreEntryBalance := fun h => absurd h (by decide)
 
-/-- The PQ registration request of the validator, from its withdrawal address. -/
-def request : ValidatorPQRegistrationRequest := ⟨address, ⟨Vector.replicate 48 9⟩,
-  Vector.replicate 64 3⟩
+/-- The PQ registration request of the validator, from its withdrawal address.
 
-/-- The form before #5975: each registration names an unexited compounding validator. -/
+Its data holds a key: it does not open with `PQ_CONSOLIDATION_PREFIX`. -/
+def request : ValidatorPQRegistrationRequest :=
+  ⟨address, ⟨Vector.replicate 48 9⟩, Vector.replicate 72 3⟩
+
+/-- The form before upstream #5975: each registration names an unexited compounding validator. -/
 def CompoundingForm (state : BeaconState Preset.minimal .hegota) : Prop :=
   ∀ r ∈ (state.validatorPqRegistrations (by decide)).data, ∃ v,
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
@@ -129,7 +139,7 @@ theorem eth1_credentials :
 
 The request succeeds and the registry is unchanged.
 
-The one registration is of validator 0, with the request's data. -/
+The one registration is of validator 0. -/
 def registers (result : Except TransitionError (BeaconState Preset.minimal .hegota)) : Bool :=
   match result with
   | .ok after =>
@@ -147,19 +157,29 @@ theorem register_ok :
 /-- After the request, every registration is of validator 0, which has `0x01` credentials. -/
 private theorem registered_eth1 {after : BeaconState Preset.minimal .hegota}
     (ok : processValidatorPqRegistrationRequest heze (by decide) request = .ok after) :
-    (∀ r ∈ (after.validatorPqRegistrations (by decide)).data, r.validatorIndex = 0) ∧
-      ((after.validatorPqRegistrations (by decide)).data.size = 1) ∧
+    (after.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex) = [0] ∧
       after.validators.data[0]? = some eth1 := by
   have read := register_ok
   rw [ok] at read
   simp only [registers, Bool.and_eq_true, beq_iff_eq] at read
   obtain ⟨validators, named⟩ := read
-  refine ⟨fun r member => ?_, by simpa using congrArg Array.size named, ?_⟩
-  · have := Array.mem_map_of_mem (f := (·.validatorIndex)) member
+  refine ⟨by simpa using congrArg Array.toList named, ?_⟩
+  rw [validators]
+  rfl
+
+/-- Every registration after the request is of validator 0, and there is one. -/
+private theorem registered_zero {after : BeaconState Preset.minimal .hegota}
+    (ok : processValidatorPqRegistrationRequest heze (by decide) request = .ok after) :
+    (∀ r ∈ (after.validatorPqRegistrations (by decide)).data, r.validatorIndex = 0) ∧
+      ∃ r, r ∈ (after.validatorPqRegistrations (by decide)).data := by
+  have named := (registered_eth1 ok).1
+  refine ⟨fun r member => ?_, ?_⟩
+  · have := List.mem_map_of_mem (f := (·.validatorIndex)) (Array.mem_toList_iff.mpr member)
     rw [named] at this
     simpa using this
-  · rw [validators]
-    rfl
+  · obtain ⟨r, member, -⟩ := List.exists_of_mem_map (show (0 : ValidatorIndex) ∈ _ by
+      rw [named]; exact List.mem_singleton_self 0)
+    exact ⟨r, Array.mem_toList_iff.mp member⟩
 
 /-- The request succeeds, and after it the old form with compounding credentials fails. -/
 theorem compoundingForm_fails :
@@ -170,25 +190,25 @@ theorem compoundingForm_fails :
   | error => rw [result] at read; simp [registers] at read
   | ok after =>
     refine ⟨after, rfl, fun old => ?_⟩
-    obtain ⟨each, one, found⟩ := registered_eth1 result
-    obtain ⟨r, member⟩ : ∃ r, r ∈ (after.validatorPqRegistrations (by decide)).data :=
-      ⟨_, Array.getElem_mem (show 0 < _ by rw [one]; decide)⟩
+    obtain ⟨each, r, member⟩ := registered_zero result
     obtain ⟨v, at0, -, compound⟩ := old r member
     rw [each r member] at at0
-    obtain rfl := Option.some.inj (at0.symm.trans found)
+    obtain rfl := Option.some.inj (at0.symm.trans (registered_eth1 result).2)
     rw [eth1_credentials.2] at compound
     contradiction
 
 #print axioms compoundingForm_fails
 
-/-- After the request the form with execution credentials holds. -/
+/-- After the request the current form, with execution credentials, holds. -/
 theorem registered_eligible {after : BeaconState Preset.minimal .hegota}
     (ok : processValidatorPqRegistrationRequest heze (by decide) request = .ok after) :
     RegisteredValidatorsEligible after (by decide) := by
-  obtain ⟨each, -, found⟩ := registered_eth1 ok
-  intro r member
-  rw [each r member]
-  exact ⟨eth1, found, by decide +kernel, eth1_credentials.1⟩
+  obtain ⟨named, found⟩ := registered_eth1 ok
+  refine ⟨fun r member => ?_, ?_⟩
+  · rw [(registered_zero ok).1 r member]
+    exact ⟨eth1, found, by decide +kernel, eth1_credentials.1⟩
+  · rw [named]
+    exact List.nodup_singleton 0
 
 #print axioms registered_eligible
 

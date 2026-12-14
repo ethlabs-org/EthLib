@@ -1,11 +1,13 @@
-import EthLib.Consensus.AttestingSets
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
 
 /-!
 # From PQ a member of an attesting set need not be active
 
-Arbitrary-state control for ExitReserveBound on pq-ring.
+This is L7's arbitrary-state control, ported to the current library for pq-orbit-swarm task 352.
 
-It reuses the state of `review/pq-ring-receiver-exits/OrbitRedrawControl.lean`.
+It shows why `Run.activated_of_source` takes the activation at the source as a premise.
+
+It also shows why `mem_exitWindow_activated` takes `AttestingSetsActive`.
 
 `source` is a constructed minimal PQ state at slot 80, epoch 10, not a run from genesis.
 
@@ -14,34 +16,39 @@ Its ring holds the set of epoch 10 with core `[0]` and orbit `[1]`.
 Validator 1 activates at epoch 11 and exits at epoch 12.
 
 - `attesting_not_active`: validator 1 attests at epoch 10 and is not active there.
-  This refuted `active_of_attestingAtFork`, which r936 drops.
+- `activated_premise_fails`: validator 1 is a voter of `source`.
+  It is not activated by the source's epoch.
+  So the premise `activated` of `Run.activated_of_source` fails for the set `{1}` of voters.
+- `not_attestingSetsActive`: `source` breaks `AttestingSetsActive`.
 - `window_not_activated`: validator 1 exits at 12, in the window `10 < 12 ≤ 10 + 2`.
   So it is in `exitWindow source 2`, but it activates at 11, after the epoch 10.
-  This refuted the old activation conjunct of `mem_exitWindow`.
-  r936 moves it to `mem_exitWindow_activated`, which takes `AttestingSetsActive`.
+  That is the conclusion of `mem_exitWindow_activated` failing at `source`.
 
 A run keeps the members of its attesting sets active only under a lookahead bound.
 
 That bound is `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` (`Run.attestingSetsWellFormed`).
 
-So this control does not refute the two statements on a reached run with such a preset.
+So this control does not refute either statement on a reached run with such a preset.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
 
 namespace EthLib.Consensus.AttesterActivityControl
 
-open Base Uint64 Serialization.Ssz
+open Base Uint64 Serialization.Ssz Models.Network
 
-/-- An attesting set of `epoch` with the given core and orbit, drawn from one candidate. -/
-def setOf (epoch : Epoch) (core orbit : List ValidatorIndex) : AttestingSet Preset.minimal :=
-  ⟨epoch, ⟨core.toArray.extract 0 1, by simp; exact Nat.le_trans (Nat.min_le_left _ _) (by decide)⟩,
-    ⟨orbit.toArray.extract 0 1, by simp; exact Nat.le_trans (Nat.min_le_left _ _) (by decide)⟩, 1⟩
+/-- The attesting set of epoch 10: core `[0]` and orbit `[1]`. -/
+def set10 : AttestingSet Preset.minimal :=
+  ⟨10, ⟨#[0], by decide⟩, ⟨#[1], by decide⟩, 1⟩
+
+/-- The attesting set of epoch 11: core `[0]` and orbit `[2]`. -/
+def set11 : AttestingSet Preset.minimal :=
+  ⟨11, ⟨#[0], by decide⟩, ⟨#[2], by decide⟩, 1⟩
 
 /-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
 def validatorWith (key : UInt8) (b : Gwei) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -60,7 +67,8 @@ def anyBid : ExecutionPayloadBid Preset.minimal .pq where
 
 /-- Validator 1: activated at epoch 11, after the source's epoch 10, with its exit at epoch 12. -/
 def entrant : Validator :=
-  ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 2, 32000000000, false, 0, 11, 12, 20⟩
+  ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 2, 32000000000, false, 0, 11, 12, 20,
+    Validator.zeroKey, Validator.zeroKey⟩
 
 /-- The source: a PQ state at slot 80, epoch 10, whose epoch-10 orbit holds validator 1. -/
 def source : BeaconState Preset.minimal .pq where
@@ -115,19 +123,40 @@ def source : BeaconState Preset.minimal .pq where
   latestExecutionPayloadBid := fun _ => anyBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ =>
-    ⟨#[⟨0, Vector.replicate 64 1⟩, ⟨1, Vector.replicate 64 2⟩, ⟨2, Vector.replicate 64 3⟩]⟩
-  builderPqRegistrations := fun _ => ⟨#[]⟩
+  validatorPqRegistrations := fun h => absurd h.2 (by decide)
+  builderPqRegistrations := fun h => absurd h.2 (by decide)
   validatorPreregistrations := fun _ => ⟨#[]⟩
-  attestingSets := fun _ => #v[setOf 12 [] [], setOf 10 [0] [1], setOf 11 [0] [2]]
+  builderPreregistrations := fun _ => ⟨#[]⟩
+  -- Each set sits at its epoch modulo 3: epoch 12 at 0, epoch 10 at 1, epoch 11 at 2.
+  attestingSets := fun _ => #v[.empty 12, set10, set11]
   coreEntryBalance := fun _ => 0
 
+/-- The source is at epoch 10. -/
+theorem epoch_source : getCurrentEpoch source = 10 := by
+  decide +kernel
+
 /-- The source holds the set of epoch 10. -/
-theorem reads : getAttestingSet source (by decide) 10 = .ok (setOf 10 [0] [1]) := by
-  have one : (getAttestingSet source (by decide) 10).toOption = some (setOf 10 [0] [1]) := by
+theorem reads : getAttestingSet source (by decide) 10 = .ok set10 := by
+  -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
+  have one : (getAttestingSet source (by decide) 10).toOption = some set10 := by
     decide +kernel
   revert one
   cases getAttestingSet source (by decide) 10 <;> simp [Except.toOption]
+
+/-- Validator 1 is in the registry of the source as `entrant`. -/
+theorem found_entrant : source.validators.data[(1 : ValidatorIndex).toNat]? = some entrant := by
+  decide +kernel
+
+/-- Validator 1 is a member of the set of epoch 10. -/
+theorem member_set10 : (1 : ValidatorIndex) ∈ set10.members := by
+  simp only [AttestingSet.members, List.mem_mergeSort, set10]
+  decide
+
+/-- Validator 1 is among the active indices of the source at epoch 10. -/
+theorem member_active : (1 : ValidatorIndex) ∈ getActiveValidatorIndices source 10 := by
+  have pq : Fork.pq ≤ Fork.pq := by decide
+  simp only [getActiveValidatorIndices, pq, ↓reduceDIte, reads]
+  exact member_set10
 
 /-- Validator 1 attests at epoch 10 and is not active there. -/
 theorem attesting_not_active :
@@ -136,23 +165,55 @@ theorem attesting_not_active :
       isAttestingAtFork source 1 entrant 10 = true ∧
       isActiveValidator entrant 10 = false := by
   have pq : Fork.pq ≤ Fork.pq := by decide
-  have member : (1 : ValidatorIndex) ∈ getActiveValidatorIndices source 10 := by
-    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, reads, AttestingSet.members,
-      List.mem_mergeSort, setOf]
-    decide
-  refine ⟨by decide +kernel, member, ?_, by decide +kernel⟩
+  refine ⟨found_entrant, member_active, ?_, by decide +kernel⟩
   simp only [isAttestingAtFork, pq, ↓reduceDIte]
-  exact List.elem_eq_true_of_mem member
+  exact List.elem_eq_true_of_mem member_active
 
 #print axioms attesting_not_active
 
-/-- Validator 1 exits in the two epochs after the source's epoch 10, and activates after it. -/
+/-- Validator 1 is a voter of the source, and it is not activated by the source's epoch.
+
+So the premise `activated` of `Run.activated_of_source` fails for the voters `{1}`. -/
+theorem activated_premise_fails :
+    ({1} : Finset ValidatorIndex) ⊆ activeVoters source ∧
+      ¬ ∀ v ∈ ({1} : Finset ValidatorIndex), ∃ validator,
+        source.validators.data[v.toNat]? = some validator ∧
+          validator.activationEpoch ≤ getCurrentEpoch source := by
+  refine ⟨?_, fun activated => ?_⟩
+  · intro v member
+    rw [Finset.mem_singleton.mp member]
+    unfold activeVoters
+    rw [epoch_source]
+    exact List.mem_toFinset.mpr member_active
+  · obtain ⟨validator, found, early⟩ := activated 1 (Finset.mem_singleton_self 1)
+    rw [found_entrant] at found
+    cases found
+    rw [epoch_source] at early
+    exact absurd early (by decide)
+
+#print axioms activated_premise_fails
+
+/-- The source breaks `AttestingSetsActive`: validator 1 is in the set of epoch 10, not active. -/
+theorem not_attestingSetsActive : ¬ AttestingSetsActive source := by
+  intro active
+  have := active (by decide) 10 set10 reads 1 member_set10 entrant found_entrant
+  exact absurd this (by decide)
+
+#print axioms not_attestingSetsActive
+
+/-- Validator 1 exits within two epochs of the source's epoch 10, and activates after it.
+
+So it is in `exitWindow source 2`, and it is not activated by the source's epoch. -/
 theorem window_not_activated :
-    getCurrentEpoch source = 10 ∧ entrant.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (getCurrentEpoch source).toNat < entrant.exitEpoch.toNat ∧
-      entrant.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 2 ∧
-      ¬ entrant.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat := by
-  decide +kernel
+    (1 : ValidatorIndex) ∈ exitWindow source 2 ∧
+      ¬ ∃ validator, source.validators.data[(1 : ValidatorIndex).toNat]? = some validator ∧
+        validator.activationEpoch.toNat ≤ (getCurrentEpoch source).toNat := by
+  refine ⟨Finset.mem_filter.mpr ⟨(activated_premise_fails.1 (Finset.mem_singleton_self 1)),
+    by rw [found_entrant, epoch_source]; decide⟩, fun ⟨validator, found, early⟩ => ?_⟩
+  rw [found_entrant] at found
+  cases found
+  rw [epoch_source] at early
+  exact absurd early (by decide)
 
 #print axioms window_not_activated
 

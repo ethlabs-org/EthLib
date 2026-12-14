@@ -38,6 +38,8 @@ Branch A weighs it `2 * G + 4 * L`, branch B `3 * G + 2 * L`.
 
 These are the drift's weights; the bridge's extra weights stay in the call's allowance only.
 
+`_lastEpoch` is unused: it keeps the signature that `Step.pinEndExtras` reads.
+
 A step that ends no epoch, or that starts at another fork, adds `0`. -/
 def _root_.EthLib.Consensus.Step.pinEndReserve (config : Config)
     (finalizedState : BeaconState preset fork) (onA : Bool) (_lastEpoch : ℕ) (windowEnd : Epoch) :
@@ -369,11 +371,7 @@ theorem BridgeFits.of_joint {g : ForkedBeaconState preset} {last : ℕ}
     finHeld finAnchor w receiver k root base counted split timeK held reach toFin fromFin toPulled
     toCounted finalized later near shallow cleanA cleanB updatesA updatesB departedA slashedA
     departedB slashedB tieA tieB creditsA creditsB
-  have coeff : 5 ≤ pinCohortCoeff (pinDepth pulled fin) := by
-    unfold pinCohortCoeff
-    split
-    · exact le_rfl
-    · split <;> omega
+  have coeff := five_le_pinCohortCoeff (pinDepth pulled fin)
   have uplift : 5 * pinUplift split pulled fin ≤
       pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin :=
     Nat.mul_le_mul_right _ coeff
