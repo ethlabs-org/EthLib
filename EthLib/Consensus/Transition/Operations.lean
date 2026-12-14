@@ -402,15 +402,9 @@ def processAttestation (config : Config) (checks : SignatureChecks)
 
 From Electra the largest effective balance depends on its credentials, as [EIP-7251] specifies.
 
-From PQ it holds the XMSS key and VRF root that its deposit names.
+From PQ it holds the XMSS key and VRF root that its deposit names (1747ff569).
 
-That is 1747ff569 `get_validator_from_deposit`.
-
-From PQ its sweep threshold is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-That is `get_validator_from_deposit` at pq/beacon-chain.md:2659 at 60f972c2b.
-
-Before PQ the keys are the zero keys and the sweep threshold is zero, which no layout reads.
+Its sweep threshold is `MAX_EFFECTIVE_BALANCE_ELECTRA` (pq/beacon-chain.md:2659 at 60f972c2b).
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 -/
@@ -423,6 +417,8 @@ def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPu
   -- Its eligibility, activation, exit and withdrawable epochs are `FAR_FUTURE_EPOCH`.
   --
   -- From PQ its sweep threshold is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  --
+  -- Before PQ its keys are the zero keys and its threshold is zero, which no layout reads.
   let validator : Validator :=
     { pubkey, withdrawalCredentials, effectiveBalance := 0, slashed := false
       activationEligibilityEpoch := FAR_FUTURE_EPOCH, activationEpoch := FAR_FUTURE_EPOCH

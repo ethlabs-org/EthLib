@@ -22,19 +22,11 @@ import Std.Data.TreeMap.Lemmas
 /-!
 # Proofs: from PQ, every sweep threshold is a whole number of increments in range
 
-From PQ the sweep threshold of a compounding validator is its largest effective balance.
+From PQ every validator's threshold is in range, as pq/beacon-chain.md:1256–1262 says.
 
-The note of `get_max_effective_balance` says how it is bounded (pq/beacon-chain.md:1256–1262).
+The upgrade writes those of its map, and a new validator takes `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
-It is a whole number of increments, from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`.
-
-Every validator holds such a threshold from PQ, whatever its credentials.
-
-The upgrade to PQ writes the thresholds of its map, and `MAX_EFFECTIVE_BALANCE_ELECTRA` elsewhere.
-
-A new validator takes `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-Every other write keeps the threshold of the record it changes, as it keeps its key fields.
+Every other write keeps the key fields, the threshold among them.
 -/
 
 @[expose] public section
