@@ -85,7 +85,7 @@ private theorem merge_pendingQueues {s merged : BeaconState preset .hegota}
     (b.pendingPartialWithdrawals (by decide)).data =
         (s.pendingPartialWithdrawals (by decide)).data ∧
       (b.pendingConsolidations (by decide)).data = (s.pendingConsolidations (by decide)).data
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   -- A transfer writes two balances and one validator.
   have one : Q first := (applyUpgradeConsolidations_invariant Q
     (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by

@@ -9450,6 +9450,7 @@ touched fusaka EthLib.Consensus.applyAllDeltas
 touched glamsterdam EthLib.Consensus.applyAllDeltas
 touched hegota EthLib.Consensus.applyAllDeltas
 touched pq EthLib.Consensus.applyAllDeltas
+touched hegota EthLib.Consensus.applyCappedConsolidation
 touched phase0 EthLib.Consensus.applyDeltas
 touched altair EthLib.Consensus.applyDeltas
 touched bellatrix EthLib.Consensus.applyDeltas

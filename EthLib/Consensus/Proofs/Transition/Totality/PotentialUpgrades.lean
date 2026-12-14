@@ -749,7 +749,7 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
       isConsolidationEntry r = true →
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) : shares merged epoch ≤ shares pre epoch := by
-  obtain ⟨targetOf, first, targets, firstFold, secondFold⟩ :=
+  obtain ⟨first, sub, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
   have start : MergeShares pre pre epoch := ⟨fun _ => rfl, Nat.le_refl _⟩
   have one : MergeShares pre first epoch := by
@@ -757,7 +757,7 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
       firstFold).1
     intro b source target d b1 b2 sv b' member _ held balance inc zero found set
     -- The source's consolidation entry names it, so it is unslashed.
-    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem targets _ member
+    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
     have source := unslashed r rIn entry
     dsimp only at named
     rw [named] at source
