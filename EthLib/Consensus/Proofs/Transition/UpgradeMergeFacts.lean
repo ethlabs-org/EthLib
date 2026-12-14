@@ -298,7 +298,7 @@ private theorem MergePositions.registration {e : Epoch} {targets : List Validato
 theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergePositions (getCurrentEpoch pre) pre merged := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : MergePositions (getCurrentEpoch pre) pre first :=
     (applyUpgradeConsolidations_invariant (MergePositions (getCurrentEpoch pre) pre)
       (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set =>
@@ -343,7 +343,7 @@ private theorem MergeShape.source_step {b b1 b2 b3 : BeaconState preset .hegota}
 /-- The merge writes the validators and the balances only. -/
 private theorem MergeShape.merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeShape pre merged := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : MergeShape pre first :=
     (applyUpgradeConsolidations_invariant (MergeShape pre)
       (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => held.trans (.source_step inc zero set))
@@ -585,7 +585,7 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
     (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ ExitsFromFar (getCurrentEpoch pre) v w := by
-  obtain ⟨targetOf, first, targets, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, sub, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have refl : ExitsAt (getCurrentEpoch pre) pre pre :=
     fun _ v found => ⟨v, found, .inl ⟨rfl, rfl⟩⟩
   have one : ExitsAt (getCurrentEpoch pre) pre first := by
@@ -593,7 +593,7 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
       firstFold).1
     intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
     -- The source holds a registration, so it had no exit.
-    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem targets _ member
+    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
     obtain ⟨u, uFound, far, -⟩ := registered r rIn
     dsimp only at named
     rw [named] at uFound
@@ -620,7 +620,7 @@ theorem mergeConsolidationRegistrations_exit_of_keyOnly {pre merged : BeaconStat
       r.validatorIndex.toNat = i → isConsolidationEntry r = false) :
     ∀ v, pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch := by
-  obtain ⟨targetOf, first, targets, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, sub, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   let Kept (b : BeaconState preset .hegota) : Prop := ∀ v, pre.validators.data[i]? = some v →
     ∃ w, b.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch
   have one : Kept first := by
@@ -628,7 +628,7 @@ theorem mergeConsolidationRegistrations_exit_of_keyOnly {pre merged : BeaconStat
       firstFold).1
     intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
     -- The source registered a consolidation, so it is not `i`.
-    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem targets _ member
+    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
     have same : source.toNat ≠ i := by
       intro same
       have key := keyOnly r rIn (by rw [named]; exact same)
@@ -712,7 +712,7 @@ private theorem ebAt_mergeConsolidationRegistrations
     (ok : mergeConsolidationRegistrations pre = .ok merged) (i : Nat) :
     ebAt merged i = ebAt pre i ∨ ebAt merged i = 0 ∨ ebAt merged i ≤ balAt merged i ∨
       ebAt merged i ≤ ebAt pre i := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   -- The moves keep each effective balance, or clear that of a source.
   have one : ebAt first i = ebAt pre i ∨ ebAt first i = 0 := by
     refine (applyUpgradeConsolidations_invariant

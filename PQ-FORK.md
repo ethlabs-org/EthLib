@@ -7,13 +7,13 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-**Consolidation pin:** the upgrade merge, the registrations and the caps follow `pq-orbit-consolidations` at [d6491af02](https://github.com/ethlabs-org/consensus-specs/tree/d6491af02921f2c89d1a1b095c484b43927f93a3/specs/_features/pq), which is not a descendant of the `pq-orbit` pin above; [two changes](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370) are ahead of it.
+**Consolidation pin:** the upgrade merge, the registrations and the caps follow `pq-orbit-consolidations` at [d6491af02](https://github.com/ethlabs-org/consensus-specs/tree/d6491af02921f2c89d1a1b095c484b43927f93a3/specs/_features/pq), which is not a descendant of the `pq-orbit` pin above; [three changes](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370) are ahead of it.
 
 ## This branch is ahead of its consolidation pin (pq-orbit-swarm task 370)
 
 **Status: ruled by the integrator on pq-orbit-swarm task 370; it ends when the pin moves to 11f73efdd (pq-orbit-swarm tasks 371–373), which has both changes and the consolidation design.**
 
-The merge of pq-ring keeps two `pq-orbit` changes that d6491af02 lacks.
+The merge of pq-ring keeps two `pq-orbit` changes that d6491af02 lacks, and pq-orbit-swarm task 382 ports a third change from the consolidation design.
 
 1. The upgrade redraws the PTC of the upgrade epoch and the next ([196f71028](#the-upgrade-redraws-the-ptc-of-the-upgrade-epoch-and-the-next-pq-orbit-196f71028)).
 2. The deposit-key binding of 9b46ad6ce ([pq-orbit-swarm task 366](#from-pq-a-legacy-validator-deposit-reaches-a-key-bound-to-its-withdrawal-credentials-pq-orbit-swarm-task-366)), with three behaviours d6491af02 does not have:
@@ -24,6 +24,7 @@ The merge of pq-ring keeps two `pq-orbit` changes that d6491af02 lacks.
 The binding does not interact with the consolidation pass.
 That pass reads no deposit by key, and `computePendingDeposits` takes each validator's key from the Heze registrations, which a consolidation leaves unchanged.
 A deposit pending for a consolidated source is renamed to that source's key and reaches the source, as d6491af02 says.
+3. The upgrade skips a consolidation above the PQ cap ([pq-orbit-swarm task 382](#the-upgrade-skips-a-consolidation-above-the-pq-cap-pq-orbit-swarm-task-382)), the first loop of `process_validator_pq_registrations` at 11f73efdd and ad64fb622.
 
 ### Where this branch differs from pq-ring
 
@@ -51,6 +52,42 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 - `fork_ptc_redrawn_without_merged_sources`, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations` come from pq-ring at 196f71028; their Heze states predate the registration target and threshold, so they do not decode here.
 - No case is pending for the deposit binding: in each of the 24 cases whose state decodes, the pending deposits after the upgrade equal the expected ones, `fork_deposit_to_merged_validator` included.
 - Every other family runs in full, and no case is regenerated from the code.
+
+## The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382)
+
+**Status: ported ahead of the pin.
+The first loop of `process_validator_pq_registrations` follows ad64fb622 (fork.md:188–194), which has the loop of 11f73efdd unchanged; the registration pass after it stays at d6491af02.**
+
+At d6491af02 the upgrade applies every pair of `get_consolidation_targets`.
+From 11f73efdd it skips a pair when the source's balance plus the target's current balance is more than `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`, so 8,193 ETH on mainnet is accepted and 8,193.000000001 ETH is not.
+Pairs run in the order of the dictionary, and a target's balance grows with each source applied before it, so the result depends on that order.
+Both sums are checked `Gwei` additions.
+Only applied targets count as targets in the registration pass, so only they take their rounded balance as their effective balance.
+A skipped source is not merged: the first loop moves no balance and writes no epochs for it.
+With distinct owners, it is unregistered and exits at `min(old exit, F)`, so a far-future exit becomes `F`, and its withdrawable epoch follows the stale rule: the old epoch if slashed, else `min(old, F + delay)` (`Ranked.upgradeToPq_epochs_of_stale`).
+
+### What the library mirrors
+
+- `applyCappedConsolidation` (`Transition/UpgradeMerge.lean`) is one pass of the loop: two checked sums, then skip, or apply and append the pair.
+- `mergeConsolidationRegistrations` folds it from an empty list, and passes the targets of the applied pairs to the registration pass.
+- `appliedConsolidations pre` (`Proofs/Transition/UpgradePq.lean`) names the applied pairs, and `appliedConsolidations_sublist` proves that they are a sublist of `getConsolidationTargets pre`, with no premise.
+
+### Statements that change
+
+| Public statement | Old → new | Why |
+| --- | --- | --- |
+| `mergeConsolidationRegistrations_ok` | `∃ targetOf first, getConsolidationTargets pre = targetOf ∧ targetOf.foldlM … ∧ … (targetOf.map (·.2)) …` → `∃ first, (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧ (appliedConsolidations pre).foldlM … ∧ … ((appliedConsolidations pre).map (·.2)) …` | Only the applied pairs move a balance and count as targets |
+| `MassConsolidation.balanceOf_mergeConsolidationRegistrations` | the fold of `move` over `getConsolidationTargets pre` → over `appliedConsolidations pre` | A skipped pair moves no balance |
+| `MassConsolidation.Ranked.movedAt` | the source of a pair of `getConsolidationTargets` → of `appliedConsolidations` | A skipped source is not moved, so the first loop does not set its epochs |
+| `Ranked.upgradeToPq_epochs_of_moved`, `upgradeToPq_exiting_of_moved` | `selected : (source, target) ∈ getConsolidationTargets …` → `∈ appliedConsolidations …` | As `movedAt` |
+| `Ranked.upgradeToPq_epochs_of_stale` | `unselected` over `getConsolidationTargets …` → over `appliedConsolidations …` | A weaker premise: it now also covers a source whose pair the cap skipped |
+
+Every other reader keeps its statement and reads the applied pairs through `appliedConsolidations_sublist`.
+`mergeConsolidationRegistrations_exists_ok` and `PqUpgradeTotal` keep theirs: `supply` keeps the first sum below `2^64`, and `stored` with `room` keep `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT` there.
+`mergeConsolidationRegistrations_exits`, `mergeConsolidationRegistrations_positions` and `upgradeToPq_effectiveBalance_cases` also keep theirs, since the first loop writes no validator for a skipped pair.
+`MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` keep their statements, which are about the uncapped fold over every pair of `getConsolidationTargets`.
+The upgrade no longer runs that fold: `balanceOf_mergeConsolidationRegistrations` folds `appliedConsolidations`.
+pq-orbit-swarm task 372 restates the transfer lemmas, and the other MassConsolidation readers, on the applied pairs.
 
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
@@ -990,8 +1027,8 @@ The transfer and merge results assume success; none proves that a call succeeds,
 | `balanceOf_applyUpgradeConsolidation` | A successful transfer is `move` on the balances. The checked addition succeeded, so no sum wraps. It takes no premise on the endpoints: when they are equal, both give that balance zero |
 | `balanceOf_foldlM_applyUpgradeConsolidation` | A successful fold of transfers is the fold of `move`, in the same order |
 | `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` | Accounting's `credit`, `conserved` and `orderIndependent` for successful folds, under their premises |
-| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for the pairs that the upgrade selects after the finality filter. `getConsolidationTargets_removeUnfinalizedRegistrations_valid` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise |
-| `balanceOf_mergeConsolidationRegistrations` | After a successful `process_validator_pq_registrations`, the balances are the fold of `move` over `getConsolidationTargets`, since its threshold pass writes only validators |
+| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for the uncapped fold over every pair that `getConsolidationTargets` selects after the finality filter. `getConsolidationTargets_removeUnfinalizedRegistrations_valid` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise. From ad64fb622 the upgrade folds only the applied pairs, so these describe it only when no pair is skipped; pq-orbit-swarm task 372 restates them on `appliedConsolidations` |
+| `balanceOf_mergeConsolidationRegistrations` | After a successful `process_validator_pq_registrations`, the balances are the fold of `move` over `appliedConsolidations`, since its threshold pass writes only validators |
 | `balanceOf_removeUnfinalizedRegistrations` | The finality filter keeps every balance |
 
 The checked cases of the Selection subsection also exercise these transfers: in `fork_consolidation_into_consolidating_validator_not_applied` validator 0 ends with its balance plus 1's, and 1 with zero.
@@ -1016,13 +1053,13 @@ A successful call therefore computed the sum without wrapping, but only the resu
 | New public statement | What it says |
 | --- | --- |
 | `withdrawableAfter` | The withdrawable epoch after the upgrade: `F` for a moved source, even a slashed or registered one; else the old epoch for a registered or slashed validator; else `min(old, F + delay)` |
-| `registeredAt`, `movedAt` | Whether an index keeps a self-registration after the finality and key filters, and whether it is the source of a selected pair |
+| `registeredAt`, `movedAt` | Whether an index keeps a self-registration after the finality and key filters, and whether it is the source of an applied pair |
 | `upgradePqValidator_epochs` | `compute_validators` on one validator, in `Nat`: it keeps the slashed flag, and gives the exit and withdrawable epochs of the rule |
 | `upgradeToPq_epochs` | At every index of the registry, the exit epoch is `exitAfter F old registered moved` and the withdrawable epoch is `withdrawableAfter F delay old slashed registered moved`. It needs no distinct owners: a moved source that also holds a self-registration keeps the epochs that the transfer wrote, which are `F` |
-| `upgradeToPq_epochs_of_moved` | Moved: a selected source has both epochs `F`, with no premise on owners, slashing or activation, and no range premise, since the transfer read its record |
-| `upgradeToPq_epochs_of_unregistered` | Unregistered: an index that is no selected source exits at `min(old, F)`, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` |
-| `upgradeToPq_epochs_of_stale` | With `OwnersDistinct`, a stored consolidation entry that the upgrade does not apply leaves its validator unregistered and unmoved, so it takes those epochs |
-| `upgradeToPq_epochs_of_registered` | Self: with `OwnersDistinct`, an index that keeps a self-registration is no selected source, so unless moved, which `OwnersDistinct` rules out, it keeps both epochs. It needs no range premise, and reads both validators by lookup |
+| `upgradeToPq_epochs_of_moved` | Moved: an applied source has both epochs `F`, with no premise on owners, slashing or activation, and no range premise, since the transfer read its record |
+| `upgradeToPq_epochs_of_unregistered` | Unregistered: an index that is no applied source exits at `min(old, F)`, and is withdrawable at its old epoch if slashed, else at `min(old, F + delay)` |
+| `upgradeToPq_epochs_of_stale` | With `OwnersDistinct`, a stored consolidation entry that the upgrade does not apply, because it was not selected or because the cap skipped it, leaves its validator unregistered and unmoved, so it takes those epochs |
+| `upgradeToPq_epochs_of_registered` | Self: with `OwnersDistinct`, an index that keeps a self-registration is no applied source, so unless moved, which `OwnersDistinct` rules out, it keeps both epochs. It needs no range premise, and reads both validators by lookup |
 
 Checked cases at the pin, already in `pq-reftests`: `fork_merges_into_target` asserts both epochs `F` for each merged source, `fork_drops_unfinalized_registrations` an exit at `F` for the validator whose registration is too late, and `fork_unregistered_exited_validator_keeps_exit` the epochs `min(old, F)` and `min(old, F + delay)`.
 A scratch state run through pyspec at the pin (minimal, `F = 10`, `delay = 16384`) gives the same epochs as `upgradeToPq` at all eight indices: a self-registered target, two moved sources (one slashed), an unregistered validator that never activated, an unregistered slashed one, one that exited before `F`, a source whose threshold differs from its target's, and a self-registered validator whose exit is after `F`.
@@ -1424,7 +1461,7 @@ All statements are new, so none changes an old one.
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
 | `getPendingPartialWithdrawals_ne_of_exiting` | none → from Electra, no queued partial withdrawal of a successful call names an exiting validator | Proved from `getPendingPartialWithdrawals_pays`: an exit epoch other than `FAR_FUTURE_EPOCH` fails the eligibility at every balance |
-| `upgradeToPq_exiting_of_moved` | none → a selected source after the upgrade has exit and withdrawable epoch `F`, exit epoch not `FAR_FUTURE_EPOCH`, and is eligible at no balance | Proved from `upgradeToPq_epochs_of_moved` and `upgradeToPq_epoch_lt` |
+| `upgradeToPq_exiting_of_moved` | none → an applied source after the upgrade has exit and withdrawable epoch `F`, exit epoch not `FAR_FUTURE_EPOCH`, and is eligible at no balance | Proved from `upgradeToPq_epochs_of_moved` and `upgradeToPq_epoch_lt` |
 | `upgradeToPq_credentialAddress` | none → each validator in range keeps `credentialAddress` of its credentials through the upgrade | Proved from `mergeConsolidationRegistrations_credentials` and `compute_validators` |
 | `sweepPayment` | none → new definition | One visit of `get_validators_sweep_withdrawals` (electra:1426–1478) |
 | `sweepPayment_eq_some_of_withdrawable` | none → a withdrawable validator with an address and a positive balance left takes all of it | Proved from the definition |

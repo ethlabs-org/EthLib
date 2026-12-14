@@ -2573,14 +2573,14 @@ private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hego
 /-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises. -/
 private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeDrop pre merged := by
-  obtain ⟨targetOf, first, targets, firstFold, secondFold⟩ :=
+  obtain ⟨first, sub, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
   have start : MergeDrop pre pre := ⟨rfl, fun _ less => absurd less (lt_irrefl _), le_rfl⟩
   have one : MergeDrop pre first := by
     refine (applyUpgradeConsolidations_invariant (MergeDrop pre) ?_ start firstFold).1
     intro b source target d b1 b2 sv b' member _ held balance inc zero _ set
     -- The source's consolidation entry names it.
-    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem targets _ member
+    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
     have sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
       rw [mergeSources, dite_eq_left (show Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq from
         ⟨Nat.le_refl _, by decide⟩)]

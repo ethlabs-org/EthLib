@@ -652,20 +652,88 @@ private theorem mergeFrame_increaseBalance {s t : BeaconState preset .hegota} {i
 
 /-! ### The steps of the merge -/
 
-/-- A successful `process_validator_pq_registrations` finds the targets on `pre`.
+/-- The pairs that the first loop of `process_validator_pq_registrations` applies, in order.
 
-It moves each source's balance, then writes each self-registration in turn. -/
+They are the pairs of `getConsolidationTargets` that pass the cap check (ad64fb622, fork.md :190).
+
+The list is empty when the loop fails. -/
+def appliedConsolidations (pre : BeaconState preset .hegota) :
+    List (ValidatorIndex × ValidatorIndex) :=
+  match (getConsolidationTargets pre).foldlM applyCappedConsolidation (pre, []) with
+  | .ok (_, applied) => applied
+  | .error _ => []
+
+/-- One pass of the first loop skips its pair, or applies it and appends it. -/
+theorem applyCappedConsolidation_ok {s s' : BeaconState preset .hegota}
+    {acc acc' : List (ValidatorIndex × ValidatorIndex)} {p : ValidatorIndex × ValidatorIndex}
+    (ok : applyCappedConsolidation (s, acc) p = .ok (s', acc')) :
+    (s' = s ∧ acc' = acc) ∨
+      (applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧ acc' = acc ++ [p]) := by
+  unfold applyCappedConsolidation at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨_, -, _, -, _, -, _, -, ok⟩ := ok
+  split at ok
+  · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+    exact .inl ⟨ok.1.symm, ok.2.symm⟩
+  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+    obtain ⟨_, applied, rfl, rfl⟩ := ok
+    exact .inr ⟨applied, rfl⟩
+
+/-- The first loop applies a sublist of its pairs, in order, and appends exactly those. -/
+theorem foldlM_applyCappedConsolidation_ok :
+    ∀ {l : List (ValidatorIndex × ValidatorIndex)} {s s' : BeaconState preset .hegota}
+      {acc acc' : List (ValidatorIndex × ValidatorIndex)},
+      l.foldlM applyCappedConsolidation (s, acc) = .ok (s', acc') →
+      ∃ applied, applied.Sublist l ∧ acc' = acc ++ applied ∧
+        applied.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) s = .ok s'
+  | [], s, s', acc, acc', ok => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
+    obtain ⟨rfl, rfl⟩ := ok
+    exact ⟨[], .slnil, by simp, rfl⟩
+  | p :: l, s, s', acc, acc', ok => by
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨⟨m, macc⟩, step, rest⟩ := ok
+    obtain ⟨applied, sub, rfl, fold⟩ := foldlM_applyCappedConsolidation_ok rest
+    rcases applyCappedConsolidation_ok step with ⟨rfl, rfl⟩ | ⟨moved, rfl⟩
+    · exact ⟨applied, sub.cons p, rfl, fold⟩
+    · refine ⟨p :: applied, sub.cons_cons p, by simp, ?_⟩
+      rw [List.foldlM_cons, moved]
+      exact fold
+
+/-- The applied pairs are a sublist of the pairs of `getConsolidationTargets`. -/
+theorem appliedConsolidations_sublist (pre : BeaconState preset .hegota) :
+    (appliedConsolidations pre).Sublist (getConsolidationTargets pre) := by
+  unfold appliedConsolidations
+  split
+  · rename_i fold
+    obtain ⟨applied, sub, rfl, -⟩ := foldlM_applyCappedConsolidation_ok fold
+    simpa using sub
+  · exact List.nil_sublist _
+
+/-- A successful `process_validator_pq_registrations` applies `appliedConsolidations pre`.
+
+They are a sublist of the pairs of `getConsolidationTargets pre`.
+
+It moves each applied source's balance, then writes each self-registration in turn.
+
+Only the applied targets count as targets. -/
 theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    ∃ targetOf first,
-      getConsolidationTargets pre = targetOf ∧
-      targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first ∧
+    ∃ first,
+      (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧
+      (appliedConsolidations pre).foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre =
+        .ok first ∧
       (upgradeValidatorRegistrations first).toList.foldlM
-        (upgradeRegistrationStep (targetOf.map (·.2))) first = .ok merged := by
+        (upgradeRegistrationStep ((appliedConsolidations pre).map (·.2))) first = .ok merged := by
   unfold mergeConsolidationRegistrations at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨first, firstFold, secondFold⟩ := ok
-  exact ⟨_, first, rfl, firstFold, by rw [Array.foldlM_toList]; exact secondFold⟩
+  obtain ⟨⟨first, applied⟩, firstFold, secondFold⟩ := ok
+  have named : appliedConsolidations pre = applied := by
+    simp only [appliedConsolidations, firstFold]
+  obtain ⟨applied', sub, rfl, moved⟩ := foldlM_applyCappedConsolidation_ok firstFold
+  rw [named]
+  exact ⟨first, by simpa using sub, by simpa using moved, by
+    rw [Array.foldlM_toList]; simpa using secondFold⟩
 
 /-- A successful move of one source: the target takes the source's balance.
 
@@ -988,7 +1056,7 @@ theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
 It also keeps the builders and their payments and withdrawals. -/
 theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeFrame merged pre := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : MergeFrame first pre := by
     refine (applyUpgradeConsolidations_invariant (fun b => MergeFrame b pre) ?_
       ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ firstFold).1
