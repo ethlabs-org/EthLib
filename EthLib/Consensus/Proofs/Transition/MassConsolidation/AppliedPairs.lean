@@ -559,7 +559,8 @@ theorem appliedConsolidations_eq_cappedSelect {pre merged creds : BeaconState pr
     appliedConsolidations pre =
       cappedSelect (balanceOf pre) (fun t => thresholds.contains t.toNat) (mergeLimit preset) []
         (getConsolidationTargets pre) := by
-  unfold mergeConsolidationRegistrations at ok
+  obtain ⟨out, ok⟩ := mergeConsolidationRegistrations_eq_ok.mp ok
+  unfold processValidatorPqRegistrations at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨⟨creds', thresholds'⟩, credsOk', ⟨first, applied⟩, fold, -⟩ := ok
   rw [credsOk] at credsOk'
