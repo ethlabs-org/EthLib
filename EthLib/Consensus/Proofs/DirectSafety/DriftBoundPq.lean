@@ -211,7 +211,7 @@ noncomputable def inheritedExitStake {g x : ForkedBeaconState preset}
 
 /-- The stake at `x` of the slashed members of its current and next cores.
 
-Their seats refill when they leave, outside the core entry churn. -/
+Their seats refill when they leave, outside the core entry churn, and pay for displacements. -/
 noncomputable def slashedCoreStake (x : ForkedBeaconState preset) : Nat := by
   classical
   exact Models.stake (effectiveWeight x.state)
@@ -233,7 +233,9 @@ noncomputable def coreMembershipBudget {g x : ForkedBeaconState preset}
 
 /-- The caps of the validators at `y` that are slashed there but whose keys are unslashed at `x`.
 
-It bounds the seats freed by slashing in a tail, which refill outside the core entry churn. -/
+It bounds the seats freed by slashing in a tail.
+
+They refill outside the core entry churn, and pay for displacements. -/
 noncomputable def refillsAt (x y : ForkedBeaconState preset) : Nat := by
   classical
   exact ((y.state.validators.data.toList.filter fun v =>
