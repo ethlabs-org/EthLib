@@ -49,19 +49,19 @@ structure PendingDepositsPass (preset : Preset) (fork : Base.Fork) where
   /-- Whether the pass stopped at a deposit beyond the churn. -/
   churnReached : Bool
 
-/-- From Electra: whether a validator with a key exits, and whether it is withdrawn.
+/-- From Electra: whether the validator that a deposit reaches exits, and whether it is withdrawn.
 
-The validator is the one that a deposit to the key reaches (`depositTargetPosition`).
+The deposit names a key and withdrawal credentials (`depositTargetPosition`).
 
-A key that reaches no validator is neither.
+A deposit that reaches no validator is neither.
 
 A known key at a position of `2^64` or more has no validator index, an overflow.
 
 The read at that index then always finds the validator. -/
 def depositTargetStatus (state : BeaconState preset fork) (nextEpoch : Epoch)
-    (pubkey : BLSPubkey) : Except AccessorError (Bool × Bool) :=
-  -- The validator that a deposit to the key reaches, if any.
-  match depositTargetPosition state pubkey with
+    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) : Except AccessorError (Bool × Bool) :=
+  -- The validator that the deposit reaches, if any.
+  match depositTargetPosition state pubkey withdrawalCredentials with
   | some position => do
     let index ← liftArith (ofNatChecked position)
     let validator ← getValidator state index
@@ -94,7 +94,8 @@ def passPendingDeposits (config : Config) (checks : SignatureChecks)
     -- The pass stops at a deposit that waits, or once `MAX_PENDING_DEPOSITS_PER_EPOCH` are read.
     if stop deposit || preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ≤ count then
       return ⟨⟨state, deposit :: rest, postponed, processed, false⟩, Nat.le_refl _⟩
-    let (exited, withdrawn) ← liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey)
+    let (exited, withdrawn) ← liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey
+      deposit.withdrawalCredentials)
     -- A deposit to a withdrawn validator never becomes active: it is credited outside the churn.
     if withdrawn then
       let state ← applyOne state deposit

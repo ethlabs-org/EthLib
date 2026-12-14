@@ -75,22 +75,24 @@ theorem passPendingDeposits_processed_le {stop : PendingDeposit → Bool} {nextE
     exact passPendingDeposits_processed_le (deposits := rest) ‹_›
       (UInt64.not_lt.mp fits)
 
-/-- A validator appended to a registry below `2^64` keeps the two tests of each key.
+/-- A validator appended to a registry below `2^64` keeps the two tests of each deposit target.
 
-The key may reach the new validator only when it reached no validator before.
+A deposit may reach the new validator only when it reached no validator before.
 
-Then the new validator must neither exit nor be withdrawable, or must not match the key. -/
+Then the new validator must neither exit nor be withdrawable, or must not match the deposit. -/
 private theorem depositTargetStatus_push {s t : BeaconState preset fork} {v : Validator}
     (pushed : t.validators.data = s.validators.data.push v)
     (small : s.validators.data.size < 2 ^ 64) (nextEpoch : Epoch)
-    (pubkey : Cryptography.Bls.BLSPubkey)
-    (fresh : depositTargetPosition s pubkey = none →
+    (pubkey : Cryptography.Bls.BLSPubkey) (withdrawalCredentials : Bytes32)
+    (fresh : depositTargetPosition s pubkey withdrawalCredentials = none →
       v.exitEpoch = FAR_FUTURE_EPOCH ∧ v.withdrawableEpoch = FAR_FUTURE_EPOCH ∨
-        (v.pubkey == depositRecordPubkey fork pubkey) = false) :
-    depositTargetStatus t nextEpoch pubkey = depositTargetStatus s nextEpoch pubkey := by
+        (v.pubkey == validatorDepositRecordPubkey fork pubkey withdrawalCredentials) = false) :
+    depositTargetStatus t nextEpoch pubkey withdrawalCredentials =
+      depositTargetStatus s nextEpoch pubkey withdrawalCredentials := by
   unfold depositTargetStatus depositTargetPosition at *
   simp only [getValidator, pushed, Array.findIdx?_push]
-  cases found : s.validators.data.findIdx? (·.pubkey == depositRecordPubkey fork pubkey) with
+  cases found : s.validators.data.findIdx?
+      (·.pubkey == validatorDepositRecordPubkey fork pubkey withdrawalCredentials) with
   | some position =>
     -- The validator found before keeps its position, below the new one.
     obtain ⟨below, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
@@ -109,29 +111,32 @@ private theorem depositTargetStatus_push {s t : BeaconState preset fork} {v : Va
         have := nextEpoch.toNat_lt
         have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
         omega
-      by_cases key : (v.pubkey == depositRecordPubkey fork pubkey) = true
+      by_cases key : (v.pubkey == validatorDepositRecordPubkey fork pubkey withdrawalCredentials)
+          = true
       · simp [key, far, exitFar, withdrawableFar, ofNatChecked_of_lt small, liftArith,
           Except.mapError, bind, Except.bind, pure, Except.pure, Nat.mod_eq_of_lt small]
       · simp [key]
     · simp [other]
 
-/-- A deposit keeps, at each epoch and key, the two tests of the validator that the key reaches.
+/-- A deposit keeps, at each epoch and target, the two tests of the validator that it reaches.
 
 They ask whether it exits and whether it is withdrawn.
 
-A new validator neither exits nor is withdrawn, as for a key that reaches no validator.
+A new validator neither exits nor is withdrawn, as for a deposit that reaches no validator.
 
-From PQ a new validator may exit at once (1747ff569 `apply_pending_deposit`).
+From PQ a new validator may exit at once (9b46ad6ce `apply_pending_deposit`).
 
-So the tests of a key may change only from PQ, when the key reached no validator.
+So the tests of a target may change only from PQ, when the target reached no validator.
 
 Its record key is then the record key of the deposit, the key of the new validator. -/
 theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after)
-    (nextEpoch : Epoch) (pubkey : Cryptography.Bls.BLSPubkey) :
-    depositTargetStatus after nextEpoch pubkey = depositTargetStatus state nextEpoch pubkey ∨
-      (.pq ≤ fork ∧ depositTargetPosition state pubkey = none ∧
-        depositRecordPubkey fork pubkey = depositRecordPubkey fork deposit.pubkey) := by
+    (nextEpoch : Epoch) (pubkey : Cryptography.Bls.BLSPubkey) (withdrawalCredentials : Bytes32) :
+    depositTargetStatus after nextEpoch pubkey withdrawalCredentials =
+        depositTargetStatus state nextEpoch pubkey withdrawalCredentials ∨
+      (.pq ≤ fork ∧ depositTargetPosition state pubkey withdrawalCredentials = none ∧
+        validatorDepositRecordPubkey fork pubkey withdrawalCredentials =
+          validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials) := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
     ⟨-, added, addedOk, same | ⟨index, validator, withdrawable, pq, position, read, -, written⟩⟩
   · exact .inl rfl
@@ -140,35 +145,43 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
   · -- The new validator neither exits nor is withdrawn.
     subst same
     exact .inl (depositTargetStatus_push (addValidatorToRegistry_validators_eq_push addedOk)
-      (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey fun _ => .inl ⟨rfl, rfl⟩)
-  · -- The validator that exits at once is new, so a key that reached a validator keeps it.
-    by_cases found : depositTargetPosition state pubkey = none
-    · by_cases key : depositRecordPubkey fork pubkey = depositRecordPubkey fork deposit.pubkey
+      (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey withdrawalCredentials
+      fun _ => .inl ⟨rfl, rfl⟩)
+  · -- The validator that exits at once is new, so a target that reached a validator keeps it.
+    by_cases found : depositTargetPosition state pubkey withdrawalCredentials = none
+    · by_cases key : validatorDepositRecordPubkey fork pubkey withdrawalCredentials =
+          validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials
       · exact .inr ⟨pq, found, key⟩
-      -- The key reaches no validator before, and the new validator holds another key.
+      -- The target reaches no validator before, and the new validator holds another key.
       refine .inl (depositTargetStatus_push (exitAtOnce_spec addedOk position read written).1
-        (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey fun _ => .inr ?_)
-      change (depositRecordPubkey fork deposit.pubkey == depositRecordPubkey fork pubkey) = false
+        (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey withdrawalCredentials
+        fun _ => .inr ?_)
+      change (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ==
+        validatorDepositRecordPubkey fork pubkey withdrawalCredentials) = false
       exact beq_eq_false_iff_ne.mpr (Ne.symm key)
     exact .inl (depositTargetStatus_push (exitAtOnce_spec addedOk position read written).1
-      (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey fun none => absurd none found)
+      (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey withdrawalCredentials
+      fun none => absurd none found)
 
 /-- Before PQ, a deposit keeps the two tests of the validator with each key, at each epoch. -/
 theorem depositTargetStatus_applyPendingDeposit_of_lt_pq {deposit : PendingDeposit}
     (before : fork < .pq)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     depositTargetStatus after = depositTargetStatus state := by
-  funext nextEpoch pubkey
-  rcases depositTargetStatus_applyPendingDeposit computed nextEpoch pubkey with same | ⟨pq, -, -⟩
+  funext nextEpoch pubkey withdrawalCredentials
+  rcases depositTargetStatus_applyPendingDeposit computed nextEpoch pubkey withdrawalCredentials
+    with same | ⟨pq, -, -⟩
   · exact same
   · exact absurd pq (Nat.not_le_of_lt before)
 
 /-- The status of a deposit target never fails on an index.
 
-The validator found with the key is the one that the read at its converted index finds. -/
+The validator found with the record key is the one that the read at its converted index finds. -/
 theorem depositTargetStatus_ne_indexOutOfRange (state : BeaconState preset fork)
-    (nextEpoch : Epoch) (pubkey : Cryptography.Bls.BLSPubkey) (index : ValidatorIndex) :
-    depositTargetStatus state nextEpoch pubkey ≠ .error (.indexOutOfRange index) := by
+    (nextEpoch : Epoch) (pubkey : Cryptography.Bls.BLSPubkey) (withdrawalCredentials : Bytes32)
+    (index : ValidatorIndex) :
+    depositTargetStatus state nextEpoch pubkey withdrawalCredentials ≠
+      .error (.indexOutOfRange index) := by
   unfold depositTargetStatus depositTargetPosition getValidator
   split
   · rename_i position found
@@ -181,23 +194,26 @@ theorem depositTargetStatus_ne_indexOutOfRange (state : BeaconState preset fork)
         Except.pure]
   · simp [pure, Except.pure]
 
-/-- In a registry of fewer than `2^64` validators, the two tests read the first with the key.
+/-- In a registry of fewer than `2^64` validators, the two tests read the first with the record key.
 
 It exits when its exit epoch is below `2^64 - 1`, the far future.
 
 It is withdrawn when its withdrawable epoch is below the next epoch.
 
-A key that no validator has gives two false tests. -/
+A record key that no validator has gives two false tests. -/
 theorem depositTargetStatus_eq {state : BeaconState preset fork} {nextEpoch : Epoch}
-    {pubkey : Cryptography.Bls.BLSPubkey} (small : state.validators.data.size < 2 ^ 64) :
-    depositTargetStatus state nextEpoch pubkey =
-      .ok (match state.validators.data.find? (·.pubkey == depositRecordPubkey fork pubkey) with
+    {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
+    (small : state.validators.data.size < 2 ^ 64) :
+    depositTargetStatus state nextEpoch pubkey withdrawalCredentials =
+      .ok (match state.validators.data.find?
+          (·.pubkey == validatorDepositRecordPubkey fork pubkey withdrawalCredentials) with
         | some validator => (decide (validator.exitEpoch.toNat < 2 ^ 64 - 1),
             decide (validator.withdrawableEpoch.toNat < nextEpoch.toNat))
         | none => (false, false)) := by
   rw [Array.find?_eq_bind_findIdx?_getElem?]
   unfold depositTargetStatus depositTargetPosition getValidator
-  cases found : state.validators.data.findIdx? (·.pubkey == depositRecordPubkey fork pubkey) with
+  cases found : state.validators.data.findIdx?
+      (·.pubkey == validatorDepositRecordPubkey fork pubkey withdrawalCredentials) with
   | none => rfl
   | some position =>
     obtain ⟨inside, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
@@ -207,23 +223,26 @@ theorem depositTargetStatus_eq {state : BeaconState preset fork} {nextEpoch : Ep
       getElem?_toNat_eq_of_ofNatChecked converted, Array.getElem?_eq_getElem inside,
       Option.bind_some, pure, Except.pure, UInt64.lt_iff_toNat_lt, far]
 
-/-- A status that succeeds is the two tests on the first validator with the key.
+/-- A status that succeeds is the two tests on the first validator with the record key.
 
 It exits when its exit epoch is below `2^64 - 1`, the far future.
 
 It is withdrawn when its withdrawable epoch is below the next epoch.
 
-A key that no validator has gives two false tests. -/
+A record key that no validator has gives two false tests. -/
 theorem depositTargetStatus_of_ok {state : BeaconState preset fork} {nextEpoch : Epoch}
-    {pubkey : Cryptography.Bls.BLSPubkey} {status : Bool × Bool}
-    (ok : depositTargetStatus state nextEpoch pubkey = .ok status) :
-    status = (match state.validators.data.find? (·.pubkey == depositRecordPubkey fork pubkey) with
+    {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
+    {status : Bool × Bool}
+    (ok : depositTargetStatus state nextEpoch pubkey withdrawalCredentials = .ok status) :
+    status = (match state.validators.data.find?
+          (·.pubkey == validatorDepositRecordPubkey fork pubkey withdrawalCredentials) with
         | some validator => (decide (validator.exitEpoch.toNat < 2 ^ 64 - 1),
             decide (validator.withdrawableEpoch.toNat < nextEpoch.toNat))
         | none => (false, false)) := by
   rw [Array.find?_eq_bind_findIdx?_getElem?]
   unfold depositTargetStatus depositTargetPosition getValidator at ok
-  cases found : state.validators.data.findIdx? (·.pubkey == depositRecordPubkey fork pubkey) with
+  cases found : state.validators.data.findIdx?
+      (·.pubkey == validatorDepositRecordPubkey fork pubkey withdrawalCredentials) with
   | none =>
     rw [found] at ok
     simp only [pure, Except.pure, Except.ok.injEq] at ok
@@ -332,19 +351,21 @@ private theorem some_beq_true_false {status : Bool × Bool} :
   cases status with
   | mk exited withdrawn => cases exited <;> cases withdrawn <;> rfl
 
-/-- A key that reaches no validator reads as neither exiting nor withdrawn. -/
+/-- A deposit that reaches no validator reads as neither exiting nor withdrawn. -/
 theorem depositTargetStatus_of_not_mem {state : BeaconState preset fork} {nextEpoch : Epoch}
-    {pubkey : Cryptography.Bls.BLSPubkey} (unknown : depositTargetPosition state pubkey = none) :
-    depositTargetStatus state nextEpoch pubkey = .ok (false, false) := by
+    {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
+    (unknown : depositTargetPosition state pubkey withdrawalCredentials = none) :
+    depositTargetStatus state nextEpoch pubkey withdrawalCredentials = .ok (false, false) := by
   simp [depositTargetStatus, unknown, pure, Except.pure]
 
-/-- A key that reaches no validator after a deposit reached none before it.
+/-- A deposit target that reaches no validator after a deposit reached none before it.
 
 The deposit keeps every validator. -/
 theorem depositTargetPosition_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after)
-    {pubkey : Cryptography.Bls.BLSPubkey} (unknown : depositTargetPosition after pubkey = none) :
-    depositTargetPosition state pubkey = none := by
+    {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
+    (unknown : depositTargetPosition after pubkey withdrawalCredentials = none) :
+    depositTargetPosition state pubkey withdrawalCredentials = none := by
   unfold depositTargetPosition at unknown ⊢
   exact Array.findIdx?_eq_none_iff.mpr fun validator member =>
     Array.findIdx?_eq_none_iff.mp unknown validator
@@ -430,7 +451,8 @@ structure PassPendingDepositsFacts (config : Config) (checks : SignatureChecks)
   -- The pass records that it reached the churn.
   stops : ∀ deposit tail, pass.rest = deposit :: tail →
     stop deposit = true ∨ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ≤ count + read.length ∨
-      (depositTargetStatus pass.state nextEpoch deposit.pubkey = .ok (false, false) ∧
+      (depositTargetStatus pass.state nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok
+          (false, false) ∧
         available.toNat < pass.processed.toNat + deposit.amount.toNat ∧ pass.churnReached = true)
   -- In every other case it records that it did not reach the churn.
   reached : pass.churnReached = true →
@@ -442,11 +464,12 @@ structure PassPendingDepositsFacts (config : Config) (checks : SignatureChecks)
   statusesAt : ∀ (i : Nat) (h : i < read.length) (hs : i < statuses.length), ∃ mid,
     (selectByStatus (· != (true, false)) (read.take i) (statuses.take i)).foldlM
         (applyPendingDeposit config checks) state = .ok mid ∧
-      depositTargetStatus mid nextEpoch read[i].pubkey = .ok statuses[i]
+      depositTargetStatus mid nextEpoch read[i].pubkey read[i].withdrawalCredentials = .ok
+          statuses[i]
   -- The tests are those at the start of the pass, unless from PQ no validator had the key then.
   statusStart : ∀ p ∈ read.zip statuses,
-    depositTargetStatus state nextEpoch p.1.pubkey = .ok p.2 ∨
-      (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none)
+    depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
+      (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)
   -- The churn that it uses grows by the amount of each deposit it reads that takes churn.
   --
   -- Those are the deposits whose validator neither exits nor is withdrawn.
@@ -460,7 +483,7 @@ structure PassPendingDepositsFacts (config : Config) (checks : SignatureChecks)
   movedFilter : moved = selectByStatus (· == (true, false)) read statuses
   -- The tests of each deposit read succeed at the start of the pass.
   statusOk : ∀ deposit ∈ read, ∃ status,
-    depositTargetStatus state nextEpoch deposit.pubkey = .ok status
+    depositTargetStatus state nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok status
 
 /-- The tests that a pass reads before a deposit it applies, followed by those of the rest.
 
@@ -468,27 +491,32 @@ The rest of the pass starts on the state after that deposit. -/
 private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState preset fork}
     {nextEpoch : Epoch} {status : Bool × Bool} {read : List PendingDeposit}
     {statuses : List (Bool × Bool)}
-    (found : depositTargetStatus state nextEpoch deposit.pubkey = .ok status)
+    (found : depositTargetStatus state nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok
+        status)
     (step : applyPendingDeposit config checks state deposit = .ok next)
     (keep : (status != (true, false)) = true)
     (statusesAt : ∀ (i : Nat) (h : i < read.length) (hs : i < statuses.length), ∃ mid,
       (selectByStatus (· != (true, false)) (read.take i) (statuses.take i)).foldlM
           (applyPendingDeposit config checks) next = .ok mid ∧
-        depositTargetStatus mid nextEpoch read[i].pubkey = .ok statuses[i])
+        depositTargetStatus mid nextEpoch read[i].pubkey read[i].withdrawalCredentials = .ok
+            statuses[i])
     (statusStart : ∀ p ∈ read.zip statuses,
-      depositTargetStatus next nextEpoch p.1.pubkey = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition next p.1.pubkey = none))
-    (statusOk : ∀ d ∈ read, ∃ s, depositTargetStatus next nextEpoch d.pubkey = .ok s) :
+      depositTargetStatus next nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
+        (.pq ≤ fork ∧ depositTargetPosition next p.1.pubkey p.1.withdrawalCredentials = none))
+    (statusOk : ∀ d ∈ read, ∃ s, depositTargetStatus next nextEpoch d.pubkey d.withdrawalCredentials
+        = .ok s) :
     (∀ (i : Nat) (h : i < (deposit :: read).length) (hs : i < (status :: statuses).length),
       ∃ mid, (selectByStatus (· != (true, false)) ((deposit :: read).take i)
           ((status :: statuses).take i)).foldlM (applyPendingDeposit config checks) state =
             .ok mid ∧
-        depositTargetStatus mid nextEpoch (deposit :: read)[i].pubkey =
+        depositTargetStatus mid nextEpoch (deposit :: read)[i].pubkey (deposit ::
+            read)[i].withdrawalCredentials =
           .ok (status :: statuses)[i]) ∧
     (∀ p ∈ (deposit :: read).zip (status :: statuses),
-      depositTargetStatus state nextEpoch p.1.pubkey = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none)) ∧
-    (∀ d ∈ deposit :: read, ∃ s, depositTargetStatus state nextEpoch d.pubkey = .ok s) := by
+      depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
+        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) ∧
+    (∀ d ∈ deposit :: read, ∃ s, depositTargetStatus state nextEpoch d.pubkey
+        d.withdrawalCredentials = .ok s) := by
   refine ⟨fun i h hs => ?_, fun p member => ?_, fun d member => ?_⟩
   · cases i with
     | zero => exact ⟨state, rfl, found⟩
@@ -503,7 +531,8 @@ private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState 
     · exact .inl found
     rcases statusStart p member with same | ⟨pq, unknown⟩
     · -- The deposit keeps the tests of every key, except a key that no validator had.
-      rcases depositTargetStatus_applyPendingDeposit step nextEpoch p.1.pubkey with
+      rcases depositTargetStatus_applyPendingDeposit step nextEpoch p.1.pubkey
+          p.1.withdrawalCredentials with
         kept | ⟨pq, unknown, -⟩
       · exact .inl (kept.symm.trans same)
       · exact .inr ⟨pq, unknown⟩
@@ -511,7 +540,8 @@ private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState 
   · rcases List.mem_cons.mp member with rfl | member
     · exact ⟨_, found⟩
     obtain ⟨s, okS⟩ := statusOk d member
-    rcases depositTargetStatus_applyPendingDeposit step nextEpoch d.pubkey with
+    rcases depositTargetStatus_applyPendingDeposit step nextEpoch d.pubkey d.withdrawalCredentials
+      with
       kept | ⟨-, unknown, -⟩
     · exact ⟨s, kept.symm.trans okS⟩
     · exact ⟨_, depositTargetStatus_of_not_mem unknown⟩
@@ -521,24 +551,28 @@ private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState 
 The rest of the pass starts on the same state. -/
 private theorem statuses_postponed {deposit : PendingDeposit} {nextEpoch : Epoch}
     {status : Bool × Bool} {read : List PendingDeposit} {statuses : List (Bool × Bool)}
-    (found : depositTargetStatus state nextEpoch deposit.pubkey = .ok status)
+    (found : depositTargetStatus state nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok
+        status)
     (skip : (status != (true, false)) = false)
     (statusesAt : ∀ (i : Nat) (h : i < read.length) (hs : i < statuses.length), ∃ mid,
       (selectByStatus (· != (true, false)) (read.take i) (statuses.take i)).foldlM
           (applyPendingDeposit config checks) state = .ok mid ∧
-        depositTargetStatus mid nextEpoch read[i].pubkey = .ok statuses[i])
+        depositTargetStatus mid nextEpoch read[i].pubkey read[i].withdrawalCredentials = .ok
+            statuses[i])
     (statusStart : ∀ p ∈ read.zip statuses,
-      depositTargetStatus state nextEpoch p.1.pubkey = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none)) :
+      depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
+        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) :
     (∀ (i : Nat) (h : i < (deposit :: read).length) (hs : i < (status :: statuses).length),
       ∃ mid, (selectByStatus (· != (true, false)) ((deposit :: read).take i)
           ((status :: statuses).take i)).foldlM (applyPendingDeposit config checks) state =
             .ok mid ∧
-        depositTargetStatus mid nextEpoch (deposit :: read)[i].pubkey =
+        depositTargetStatus mid nextEpoch (deposit :: read)[i].pubkey (deposit ::
+            read)[i].withdrawalCredentials =
           .ok (status :: statuses)[i]) ∧
     (∀ p ∈ (deposit :: read).zip (status :: statuses),
-      depositTargetStatus state nextEpoch p.1.pubkey = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none)) := by
+      depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
+        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) :=
+            by
   refine ⟨fun i h hs => ?_, fun p member => ?_⟩
   · cases i with
     | zero => exact ⟨state, rfl, found⟩
@@ -561,7 +595,8 @@ private theorem facts_nil {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {
     (same : pass.state = state) (processedSame : pass.processed = processed)
     (stops : ∀ deposit tail, pass.rest = deposit :: tail →
       stop deposit = true ∨ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ≤ count + 0 ∨
-        (depositTargetStatus pass.state nextEpoch deposit.pubkey = .ok (false, false) ∧
+        (depositTargetStatus pass.state nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok
+            (false, false) ∧
           available.toNat < pass.processed.toNat + deposit.amount.toNat ∧
             pass.churnReached = true))
     (reached : pass.churnReached = true →
@@ -1198,20 +1233,25 @@ theorem PassPendingDepositsFacts.filters_of_lt_pq (before : fork < .pq)
     (facts : PassPendingDepositsFacts config checks stop nextEpoch available state processed
       count postponed deposits pass read applied moved statuses) :
     pass.processed.toNat = processed.toNat + pendingAmount (read.filter fun deposit =>
-        (depositTargetStatus state nextEpoch deposit.pubkey).toOption == some (false, false)) ∧
+        (depositTargetStatus state nextEpoch deposit.pubkey deposit.withdrawalCredentials).toOption
+            == some (false, false)) ∧
       applied = read.filter (fun deposit =>
-        (depositTargetStatus state nextEpoch deposit.pubkey).toOption != some (true, false)) ∧
+        (depositTargetStatus state nextEpoch deposit.pubkey deposit.withdrawalCredentials).toOption
+            != some (true, false)) ∧
       moved = read.filter fun deposit =>
-        (depositTargetStatus state nextEpoch deposit.pubkey).toOption == some (true, false) := by
+        (depositTargetStatus state nextEpoch deposit.pubkey deposit.withdrawalCredentials).toOption
+            == some (true, false) := by
   have start : ∀ p ∈ read.zip statuses,
-      depositTargetStatus state nextEpoch p.1.pubkey = .ok p.2 := fun p member =>
+      depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 := fun p
+          member =>
     (facts.statusStart p member).resolve_right fun ⟨pq, _⟩ => Nat.not_le_of_lt before pq
   -- Each test reads the status at the start, which the facts give.
   have agree : ∀ (test : Bool × Bool → Bool) (g : Option (Bool × Bool) → Bool),
       (∀ status, g (some status) = test status) →
       selectByStatus test read statuses =
         read.filter fun deposit =>
-          g (depositTargetStatus state nextEpoch deposit.pubkey).toOption :=
+          g (depositTargetStatus state nextEpoch deposit.pubkey
+              deposit.withdrawalCredentials).toOption :=
     fun test g same => selectByStatus_eq_filter facts.statusesLength fun p member => by
       simp only [start p member, Except.toOption, same]
   refine ⟨?_, ?_, ?_⟩
@@ -1236,13 +1276,16 @@ theorem processPendingDeposits_postponed {electra : .pectra ≤ fork}
         -- The two tests of each deposit read, against those at the start.
         statuses.length = read.length ∧
         (∀ p ∈ read.zip statuses,
-          depositTargetStatus state (getCurrentEpoch state + 1) p.1.pubkey = .ok p.2 ∨
-            (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey = none)) ∧
+          depositTargetStatus state (getCurrentEpoch state + 1) p.1.pubkey p.1.withdrawalCredentials
+              = .ok p.2 ∨
+            (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none))
+                ∧
         -- Each test is read on the state after the deposits applied before it.
         (∀ (i : Nat) (h : i < read.length) (hs : i < statuses.length), ∃ mid,
           (selectByStatus (· != (true, false)) (read.take i) (statuses.take i)).foldlM
               (applyPendingDeposit config checks) state = .ok mid ∧
-            depositTargetStatus mid (getCurrentEpoch state + 1) read[i].pubkey =
+            depositTargetStatus mid (getCurrentEpoch state + 1) read[i].pubkey
+                read[i].withdrawalCredentials =
               .ok statuses[i]) ∧
         -- They apply the others in order.
         (selectByStatus (· != (true, false)) read statuses).foldlM
@@ -1279,15 +1322,18 @@ theorem processPendingDeposits_postponed_of_lt_pq {electra : .pectra ≤ fork}
         --
         -- Withdrawn means withdrawable before the next epoch.
         pending.data.toList = rest ++ read.filter (fun deposit =>
-          (depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey).toOption ==
+          (depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey
+              deposit.withdrawalCredentials).toOption ==
             some (true, false)) ∧
         read.length ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
         -- The two tests of each deposit read succeed.
         (∀ deposit ∈ read, ∃ status,
-          depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey = .ok status) ∧
+          depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey
+              deposit.withdrawalCredentials = .ok status) ∧
         -- They apply the others in order.
         (read.filter fun deposit =>
-            (depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey).toOption !=
+            (depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey
+                deposit.withdrawalCredentials).toOption !=
               some (true, false)).foldlM (applyPendingDeposit config checks) state = .ok next ∧
         -- The state after is the state of those applied, with a new queue and new churn left over.
         after = { next with
@@ -1327,7 +1373,8 @@ theorem processPendingDeposits_postponed_epochs {electra : .pectra ≤ fork}
         --
         -- Its withdrawable epoch is above the current epoch.
         pending.data.toList = rest ++ read.filter (fun deposit =>
-          (state.validators.data.find? (·.pubkey == depositRecordPubkey fork deposit.pubkey)).any
+          (state.validators.data.find? (·.pubkey == validatorDepositRecordPubkey fork deposit.pubkey
+              deposit.withdrawalCredentials)).any
             fun validator =>
             validator.exitEpoch.toNat < 2 ^ 64 - 1 &&
               (getCurrentEpoch state).toNat < validator.withdrawableEpoch.toNat) ∧
@@ -1335,8 +1382,8 @@ theorem processPendingDeposits_postponed_epochs {electra : .pectra ≤ fork}
         read.length ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
         -- It applies the others in order.
         (read.filter fun deposit =>
-            !(state.validators.data.find? (·.pubkey == depositRecordPubkey fork
-              deposit.pubkey)).any fun validator =>
+            !(state.validators.data.find? (·.pubkey == validatorDepositRecordPubkey fork
+              deposit.pubkey deposit.withdrawalCredentials)).any fun validator =>
               validator.exitEpoch.toNat < 2 ^ 64 - 1 &&
                 (getCurrentEpoch state).toNat < validator.withdrawableEpoch.toNat).foldlM
           (applyPendingDeposit config checks) state = .ok next ∧
@@ -1353,16 +1400,19 @@ theorem processPendingDeposits_postponed_epochs {electra : .pectra ≤ fork}
     processPendingDeposits_postponed_of_lt_pq before computed
   -- Each filter reads the two tests of a deposit read, which succeed and give them in epochs.
   have tests : ∀ deposit ∈ read,
-      ((depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey).toOption ==
+      ((depositTargetStatus state (getCurrentEpoch state + 1) deposit.pubkey
+          deposit.withdrawalCredentials).toOption ==
         some (true, false)) =
-      ((state.validators.data.find? (·.pubkey == depositRecordPubkey fork deposit.pubkey)).any fun
+      ((state.validators.data.find? (·.pubkey == validatorDepositRecordPubkey fork deposit.pubkey
+          deposit.withdrawalCredentials)).any fun
         validator =>
         validator.exitEpoch.toNat < 2 ^ 64 - 1 &&
           (getCurrentEpoch state).toNat < validator.withdrawableEpoch.toNat) := by
     intro deposit member
     obtain ⟨status, ok⟩ := statusOk deposit member
     rw [ok, depositTargetStatus_of_ok ok, plusOne]
-    cases state.validators.data.find? (·.pubkey == depositRecordPubkey fork deposit.pubkey) with
+    cases state.validators.data.find? (·.pubkey == validatorDepositRecordPubkey fork deposit.pubkey
+        deposit.withdrawalCredentials) with
     | none => rfl
     | some validator =>
       rw [Bool.eq_iff_iff]

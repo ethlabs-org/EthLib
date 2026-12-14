@@ -28,16 +28,6 @@ open Base Cryptography.Bls
 
 variable {preset : Preset} {fork : Fork} {config : Config} {state after : BeaconState preset fork}
 
-/-- The request form of an XMSS key is not legacy: its first 12 bytes are the XMSS prefix. -/
-theorem isLegacyPubkey_requestPubkey (key : Vector UInt8 36) :
-    isLegacyPubkey (requestPubkey key).bytes = false := by
-  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
-  have front : (requestPubkey key).bytes.extract 0 12 = XMSS_DEPOSIT_PREFIX := by
-    apply Vector.toList_inj.mp
-    simp only [requestPubkey, Vector.toList_extract, Vector.toList_append, List.drop_zero]
-    exact List.take_left' prefixLength
-  simp only [isLegacyPubkey, front, bne_self_eq_false]
-
 /-- A key that is not legacy is the request form of its last 36 bytes, `pubkey[12:]`. -/
 theorem requestPubkey_requestXmssPubkey {key : BLSPubkey}
     (current : isLegacyPubkey key.bytes = false) :

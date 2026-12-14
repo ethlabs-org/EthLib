@@ -155,17 +155,19 @@ end ValidatorKeysKept
 
 /-- A pending deposit to a new key at PQ gives a validator in request form.
 
-Its XMSS key is `compute_deposit_pubkey` of the deposit.
+Its XMSS key is `compute_validator_deposit_pubkey` of the deposit.
 
 Its 48-byte key is the request form of that XMSS key. -/
 private theorem keysAt_getValidatorFromDeposit (pq : .pq ≤ fork) (deposit : PendingDeposit)
     (credentials : Bytes32) (amount : Gwei) :
-    (getValidatorFromDeposit preset fork (depositRecordPubkey fork deposit.pubkey) credentials
+    (getValidatorFromDeposit preset fork
+      (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials) credentials
       amount (depositRecordKeys fork deposit).1
       (depositRecordKeys fork deposit).2).KeysAt fork := by
   simp only [Validator.KeysAt, pq, ↓reduceIte]
-  show depositRecordPubkey fork deposit.pubkey = requestPubkey (depositRecordKeys fork deposit).1
-  simp only [depositRecordPubkey, depositRecordKeys, pq, ↓reduceIte]
+  show validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials =
+    requestPubkey (depositRecordKeys fork deposit).1
+  simp only [validatorDepositRecordPubkey, depositRecordKeys, pq, ↓reduceIte]
 
 /-- From PQ, a pending deposit keeps each validator in request form. -/
 private theorem validatorKeysKept_applyPendingDeposit (pq : .pq ≤ fork)

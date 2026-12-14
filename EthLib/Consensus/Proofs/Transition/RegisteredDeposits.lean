@@ -270,7 +270,7 @@ private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
     --
     -- So the source of the deposit is its data among the inputs.
     refine (Kept.addValidator addedOk fun early => ?_).trans tail.2
-    rw [depositRecordPubkey_of_lt_pq early] at fresh ⊢
+    rw [validatorDepositRecordPubkey_of_lt_pq early] at fresh ⊢
     exact ⟨deposit.depositData, source.resolve_right fresh, rfl,
       accepted.elim And.right fun ⟨pq, _⟩ => absurd pq (Nat.not_le_of_lt early)⟩
 
