@@ -72,7 +72,7 @@ directories = ["tests/consensus/pq"]
 # Every other Heze operations case of registration consolidations, from the branch's own tests:
 # the request wire order and the zero consolidation request (pq-orbit-swarm task 388).
 [repositories."ethlabs-org/consensus-specs (Heze registration requests, upstream-ready)"]
-commit = "89dee62f9b649d79996330c4777ddcd0f22e7f4b"
+commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
 directories = ["tests/consensus/pq"]
 
 # The roots of PQ attestations whose signature is a list of XMSS signatures,

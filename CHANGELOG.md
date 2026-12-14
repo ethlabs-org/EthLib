@@ -20,14 +20,14 @@ Not yet released.
   Callers that build or parse the request, alone or in `ExecutionRequests`, write and read the new order.
   In Lean the structure declares its fields in the new order, so the anonymous constructor `⟨address, source, data, target, threshold⟩` takes the PQ data third.
 - The stored `ValidatorPQRegistration` keeps its layout, and the upgrade to PQ does not change.
-- **Behaviour change:** from Heze until PQ, `processValidatorPqRegistrationRequest` accepts a consolidation only with zeroed PQ data and a zero sweep threshold, and needs only a self-registration of its target, with no match on data or threshold (consensus-specs `work/pq-orbit-upstream-ready` 89dee62f9).
+- **Behaviour change:** from Heze until PQ, `processValidatorPqRegistrationRequest` accepts a consolidation only with zeroed PQ data and a zero sweep threshold, and needs only a self-registration of its target, with no match on data or threshold (consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b).
   A consolidation request with nonzero data or a nonzero threshold changes no state.
 - **BREAKING CHANGE, statement change:** `MassConsolidation.Ranked.admits` and `matched` follow that rule.
   `order` takes separate data and thresholds for the target and the consolidation, and `zeroed` and `unset` for the consolidation's; `admits_eq_matched` takes `zeroed` and `unset`.
   `store_stale` and `stale_then_restore` make an entry stale by the target's consolidation into another validator, with `away : next ≠ r.targetIndex`, in place of other data or another threshold.
   `store_restore` and `step_restore` take any data and threshold for the target's self-write.
 - **New:** `MassConsolidation.Ranked.admits_of_threshold_ne_zero` and `request_rejected_of_threshold_ne_zero`: a consolidation with a nonzero threshold is not admitted, and a checked request of one is the identity.
-- The Heze operations known answers are regenerated at 89dee62f9, except the builder registration cases and `pq_data_registered_by_builder`, which stay at 92a86d882 until this branch has the builder registration `slot`; `PQ-FORK.md` records the changes.
+- The Heze operations known answers are regenerated at 60f972c2b, except the builder registration cases and `pq_data_registered_by_builder`, which stay at 92a86d882 until this branch has the builder registration `slot`; `PQ-FORK.md` records the changes.
 
 ### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
 

@@ -88,7 +88,7 @@ source = "tests/consensus/pq/README.md"
 
 [generators."heze pyspec reftests, registration consolidations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own Heze operations tests"
-version = "ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 89dee62f9; the builder registration cases and pq_data_registered_by_builder at draft/pq-orbit-consolidations-5996 92a86d882; with the libraries of each uv.lock"
+version = "ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 60f972c2b; the builder registration cases and pq_data_registered_by_builder at draft/pq-orbit-consolidations-5996 92a86d882; with the libraries of each uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]

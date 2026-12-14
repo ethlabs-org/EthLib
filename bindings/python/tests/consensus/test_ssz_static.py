@@ -149,7 +149,7 @@ def test_pq_registration_request_size(container, size):
 # The two predeploy records of the Heze unit test of the validator PQ registration request.
 # Each holds the source address, the source key, the PQ data, the target key and the threshold.
 # The first is a self-registration, and the second a consolidation into it, with zeroed data.
-# Their roots come from the Heze specification at 89dee62f9b649d79996330c4777ddcd0f22e7f4b.
+# Their roots come from the Heze specification at 60f972c2b8e665803bb1b94b4a350044bfcbf7d2.
 PREDEPLOY_RECORDS = [
     (
         b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 72 + b"\x22" * 48 + b"\x34\x12",

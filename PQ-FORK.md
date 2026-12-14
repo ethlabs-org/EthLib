@@ -8,7 +8,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
 **Consolidation pin:** the upgrade merge, the registrations and the caps follow `pq-orbit-consolidations` at [d6491af02](https://github.com/ethlabs-org/consensus-specs/tree/d6491af02921f2c89d1a1b095c484b43927f93a3/specs/_features/pq), which is not a descendant of the `pq-orbit` pin above; [three changes](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370) are ahead of it.
-The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [89dee62f9](https://github.com/ethlabs-org/consensus-specs/blob/89dee62f9b649d79996330c4777ddcd0f22e7f4b/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)); the pin line above moves with pq-orbit-swarm task 382.
+The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)); the pin line above moves with pq-orbit-swarm task 382.
 
 ## This branch is ahead of its consolidation pin (pq-orbit-swarm task 370)
 
@@ -59,7 +59,7 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 The predeploy contract of validator PQ registrations returns a 190-byte record, and the SSZ encoding of `ValidatorPQRegistrationRequest` must be that record.
 The record holds the PQ data before the target key, so consensus-specs `draft/pq-orbit-consolidations-5996` at [ce7e0875a](https://github.com/ethlabs-org/consensus-specs/blob/ce7e0875ade1a684c2c29e803dc3b2618b68037d/specs/heze/beacon-chain.md) (heze/beacon-chain.md:138–156) moves `pq_data` before `target_pubkey`.
 That commit changes no other rule.
-This port takes the field order from ce7e0875a and the [zero consolidation request](#a-consolidation-request-carries-zero-data-and-a-zero-threshold-and-needs-only-a-target-self-registration) from 89dee62f9; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
+This port takes the field order from ce7e0875a and the [zero consolidation request](#a-consolidation-request-carries-zero-data-and-a-zero-threshold-and-needs-only-a-target-self-registration) from 60f972c2b; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
 
 ```text
 before:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
@@ -78,11 +78,13 @@ Its PQ data is then the target key followed by the first 24 bytes of the data, a
 
 ### A consolidation request carries zero data and a zero threshold, and needs only a target self-registration
 
-consensus-specs `work/pq-orbit-upstream-ready` at [89dee62f9](https://github.com/ethlabs-org/consensus-specs/blob/89dee62f9b649d79996330c4777ddcd0f22e7f4b/specs/heze/beacon-chain.md) (heze/beacon-chain.md:726–799) changes the Heze request rule for a consolidation, through two upstream changes.
+consensus-specs `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md) (heze/beacon-chain.md:726–799) changes the Heze request rule for a consolidation, through two upstream changes.
 A consolidation registers no PQ material and no threshold, so its data and its threshold must both be zero; otherwise the request changes no state.
 Its target needs a self-registration, with no match on data or threshold.
 Only a self-registration carries a key, so only it needs the proof of possession that the predeploy contract checks; the library models no contract, and a comment above the key check says so.
-89dee62f9 also adds `slot` to the builder registration; this branch does not have it yet, and pq-orbit-swarm task 394 brings it from pq-ring.
+60f972c2b also adds `slot` to the builder registration; this branch does not have it yet, and pq-orbit-swarm task 394 brings it from pq-ring.
+The Heze specification and its tests are the same at 89dee62f9, where the threshold check came in, and at 60f972c2b; the Lean comments cite 89dee62f9.
+60f972c2b also gives the PQ `Validator` a sweep threshold field, which pq-orbit-swarm task 395 ports; this port reads no PQ state.
 
 The upgrade side, `get_consolidation_targets` and the registration pass, still follows the consolidation pin; pq-orbit-swarm task 382 ports it.
 Its PQ fork cases keep their Heze states of d6491af02, whose consolidation entries repeat their target's data and threshold, a state that the new Heze rule cannot reach.
@@ -98,7 +100,7 @@ Its PQ fork cases keep their Heze states of d6491af02, whose consolidation entri
 | `Ranked.store_restore`, `step_restore` | a self-write with the entry's data and threshold → with any data and threshold | Proved |
 
 The known answers of the Heze operations family run all 105 cases ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)).
-95 come from 89dee62f9; the 9 builder registration cases and `pq_data_registered_by_builder` stay at 92a86d882 until this branch has the builder `slot`, and their rule is the same at both pins apart from that field.
+95 come from 60f972c2b; the 9 builder registration cases and `pq_data_registered_by_builder` stay at 92a86d882 until this branch has the builder `slot`, and their rule is the same at both pins apart from that field.
 `consolidation_pq_data_of_target` sends the target's data in a consolidation: the old rule accepts it, and the new one rejects it.
 `consolidation_nonzero_sweep_threshold` sends zero data and threshold 64 into a self-registered target, and the Python test `test_consolidation_request_needs_zero_threshold` sends the same request with threshold 1: each is rejected only by the threshold check.
 
@@ -1166,7 +1168,7 @@ The non-target gap is the accepted hysteresis exception of the `Hysteresis.upgra
 
 ## A registration request changes only its source (mass consolidation: Admission)
 
-`MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `work/pq-orbit-upstream-ready` 89dee62f9 (heze/beacon-chain.md:726–799), with the zero consolidation request of [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388).
+`MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b (heze/beacon-chain.md:726–799), with the zero consolidation request of [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388).
 Only the bridge from validator processing (`request_eq`, `request_rejected`, `request_accepted`) assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
 The statements on the stored entries (`mem_store`, `admits_slots`, `store_refresh`, `order`, `rankedRegistrations_step`) and `admitted_registrations` need no such check; `SourceChecked.admitted` keeps another request's checks once they hold.
 All statements are new, so none changes an old one.
@@ -1185,7 +1187,7 @@ All statements are new, so none changes an old one.
 
 ## An overwrite, exit or slash cancels only its owner's entry (mass consolidation: Cancellation)
 
-`MassConsolidation/Cancellation.lean` (namespace `MassConsolidation.Ranked`) proves how the steps that drop a validator PQ registration act on the stored entries at consensus-specs `work/pq-orbit-upstream-ready` 89dee62f9 (heze/beacon-chain.md:317–402 and 726–799).
+`MassConsolidation/Cancellation.lean` (namespace `MassConsolidation.Ranked`) proves how the steps that drop a validator PQ registration act on the stored entries at consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b (heze/beacon-chain.md:317–402 and 726–799).
 An overwrite replaces its owner's entry (`store`, Admission), and a queued consolidation swap-removes it (`cancel`).
 An exit or a slashing swap-removes it only when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry.
 Every entry of another owner stays, so an incoming consolidation entry goes stale when its target registers a consolidation itself or leaves, and nothing marks it.

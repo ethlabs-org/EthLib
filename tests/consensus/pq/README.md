@@ -192,14 +192,14 @@ A case agrees when the operation gives exactly `post.ssz_snappy`, or leaves no s
   It also holds the three consolidation request cases of `test_heze_consolidation_kills.py`.
 - `builder_pq_registration_request`: the 9 Heze cases of the builder registration request at the earlier pin, whose rule #5987 keeps.
 
-They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-ready` at commit `89dee62f9b649d79996330c4777ddcd0f22e7f4b` (pq-orbit-swarm task 388), with:
+They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-ready` at commit `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` (pq-orbit-swarm task 388), with:
 
 ```text
 make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request or test_heze_consolidation_kills"
 ```
 
 Ten cases stay at the earlier pin, `draft/pq-orbit-consolidations-5996` at `92a86d882d0c17d143f7c76dbf2c5a86388eb7a7`, written by the same command there: the 9 builder registration cases and `process_validator_pq_registration_request__pq_data_registered_by_builder`.
-At `89dee62f9b649d79996330c4777ddcd0f22e7f4b` a builder registration also holds its `slot`, which this branch's Heze state lacks, so those states do not decode here.
+At `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` a builder registration also holds its `slot`, which this branch's Heze state lacks, so those states do not decode here.
 They move to that pin, with the 3 builder cases it adds for the slot, once this branch has the field (pq-orbit-swarm task 394).
 Their rule is the same at both pins, apart from that slot.
 
