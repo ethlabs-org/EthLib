@@ -10,7 +10,7 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Tactic.Ring
 
 /-!
-# From PQ, the flag deltas under the orbit scaling (r658, r659)
+# From PQ, the flag deltas under the orbit scaling
 
 From PQ, `processRewardsAndPenalties` scales the flag deltas of the previous orbit by `C / K`.
 
@@ -345,7 +345,7 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
   · exact Nat.le_trans bounded (Nat.le_max_left _ _)
 
 
-/-! ## The measure from PQ (r659) -/
+/-! ## The measure from PQ -/
 
 /-- Over the registry, the scaled rewards are at most the raw ones plus the orbit's scaled ones. -/
 theorem sum_scaledAt_le (set : AttestingSet preset) {deltas : Array Gwei} {n : Nat}

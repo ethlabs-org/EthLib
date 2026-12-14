@@ -117,11 +117,12 @@ private theorem pendingDeposits_pass {f : Fork} {s t : BeaconState preset f}
   exact ⟨_, _, _, _, read, applied, moved, churned, avail.2, statuses, facts,
     passPendingDeposits_processed_le passed UInt64.zero_le, balances⟩
 
-/-- The status that the pending deposits read of a key is that of its first validator. -/
+/-- The status that the pending deposits read of a target is that of its first validator. -/
 private theorem depositTargetStatus_of_found {f : Fork} {s : BeaconState preset f} {next : Epoch}
-    {pubkey : Cryptography.Bls.BLSPubkey} {i : ℕ} {status : Bool × Bool}
-    (found : depositTargetPosition s pubkey = some i)
-    (ok : depositTargetStatus s next pubkey = .ok status) :
+    {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32} {i : ℕ}
+    {status : Bool × Bool}
+    (found : depositTargetPosition s pubkey withdrawalCredentials = some i)
+    (ok : depositTargetStatus s next pubkey withdrawalCredentials = .ok status) :
     ∃ v, s.validators.data[i]? = some v ∧
       status = (decide (v.exitEpoch < FAR_FUTURE_EPOCH), decide (v.withdrawableEpoch < next)) := by
   unfold depositTargetStatus at ok
@@ -151,7 +152,7 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
       A.foldlM (applyPendingDeposit config checks) u = .ok w →
       ∀ i < s.validators.data.size, actualBalanceAt ⟨f, w⟩ i ≤ actualBalanceAt ⟨f, u⟩ i +
         pendingAmount (A.filter fun d =>
-          depositTargetPosition s d.pubkey == some i)
+          depositTargetPosition s d.pubkey d.withdrawalCredentials == some i)
   | [], u, w, _, _, _, ok, i, _ => by
     cases ok
     simp [pendingAmount]
@@ -162,9 +163,9 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
     have one : (s.validators.data.size ≤ u1.validators.data.size ∧
         ∀ j < s.validators.data.size, u1.validators.data[j]? = s.validators.data[j]?) ∧
         actualBalanceAt ⟨f, u1⟩ i ≤ actualBalanceAt ⟨f, u⟩ i +
-          (if (depositTargetPosition s d.pubkey == some i) = true then
+          (if (depositTargetPosition s d.pubkey d.withdrawalCredentials == some i) = true then
             d.amount.toNat else 0) := by
-      cases known : depositTargetPosition u d.pubkey with
+      cases known : depositTargetPosition u d.pubkey d.withdrawalCredentials with
       | some k =>
         obtain ⟨⟨balance, raised, before, after, value⟩, others⟩ :=
           applyPendingDeposit_known_balances known step
@@ -173,7 +174,7 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
           ?_⟩
         by_cases here : k = i
         · subst here
-          have first : depositTargetPosition s d.pubkey = some k := by
+          have first : depositTargetPosition s d.pubkey d.withdrawalCredentials = some k := by
             unfold depositTargetPosition at known ⊢
             exact Array.findIdx?_of_prefix inside same known
           simp only [first, beq_self_eq_true, ↓reduceIte]
@@ -266,7 +267,7 @@ theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
         ∑ i ∈ U, credit i ≤ (s.depositBalanceToConsume electra).toNat + churn.toNat := by
   obtain ⟨churn, available, stop, pass, read, applied, moved, churned, avail, statuses, facts,
     within, balances⟩ := pendingDeposits_pass ok
-  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey
+  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey d.withdrawalCredentials
   refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i),
     (applied.filterMap tgt).toFinset, ?_, ?_, ?_, ?_⟩
   · refine (List.toFinset_card_le _).trans ((List.length_filterMap_le _ _).trans
@@ -345,7 +346,8 @@ theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
             · rfl
             · rw [h] at applies
               exact absurd rfl applies
-          · rw [show tgt d = depositTargetPosition s d.pubkey from rfl, absent] at hd
+          · rw [show tgt d = depositTargetPosition s d.pubkey d.withdrawalCredentials from rfl,
+              absent] at hd
             cases hd)
     have used := facts.used
     have availLe := UInt64.le_iff_toNat_le.mp within
@@ -768,7 +770,7 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤
 
 /-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ.
 
-It is the read after the upgrades, less the read after the slot's own transition (r829 (ii)).
+It is the read after the upgrades, less the read after the slot's own transition (the merge's gain).
 
 The PQ upgrade merges consolidation registrations, so a target can rise by a source's balance.
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
@@ -867,7 +869,7 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- A PQ merge at the slot adds its actual gain on top (r829 (ii)).
+      -- A PQ merge at the slot adds its actual gain on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -1514,7 +1516,7 @@ theorem effectiveRise_le_pq_risers_inside
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (r829 (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -2694,7 +2696,7 @@ theorem effectiveRise_le_pq_risers
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (r829 (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -2864,7 +2866,7 @@ theorem effectiveRise_le_pq
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (r829 (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -3012,7 +3014,7 @@ theorem effectiveRise_le
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (r829 (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +

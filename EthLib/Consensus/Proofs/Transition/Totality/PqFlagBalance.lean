@@ -13,7 +13,7 @@ open Base Models
 
 /-- At a cached PQ epoch end, previous signers can outweigh current active stake by `slack` Gwei.
 
-This applies per flag and is a scenario assumption (r1025a). -/
+This applies per flag and is a scenario assumption. -/
 def PreviousActiveWithin (config : Config) (state : BeaconState preset fork) (slack : Nat) : Prop :=
   ∀ (altair : .altair ≤ fork) (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) {indices p t},
     getUnslashedParticipatingIndices state altair flag.val.toUInt64 (getPreviousEpoch state) =
@@ -39,7 +39,7 @@ theorem participating_le_flagRewardBalance {state : BeaconState preset fork} (pq
   exact stake_mono fun i hi => List.mem_toFinset.mpr
     (mem_getUnslashedParticipatingIndices listed i (List.mem_toFinset.mp hi)).1
 
-/-- The cached PQ epoch-end scenario puts a 13 ETH floor on the base reward total (r1022d).
+/-- The cached PQ epoch-end scenario puts a 13 ETH floor on the base reward total.
 
 At the 2^57 Gwei registry budget the 26-weight target has the largest pre-division product. -/
 theorem flagNumerator_le_pqEpochEnd_mainnet {total increments weight participants : Nat}

@@ -52,7 +52,7 @@ private theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState pre
   obtain ⟨read, applied, moved, statuses, facts⟩ := passPendingDeposits_applied passed
   have within := passPendingDeposits_processed_le passed UInt64.zero_le
   have availNat := avail.2
-  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey
+  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey d.withdrawalCredentials
   refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i),
     (applied.filterMap tgt).toFinset, ?_, ?_, ?_, ?_⟩
   · refine (List.toFinset_card_le _).trans ((List.length_filterMap_le _ _).trans
@@ -134,7 +134,8 @@ private theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState pre
               · rfl
               · rw [h] at applies
                 exact absurd rfl applies
-            · rw [show tgt d = depositTargetPosition s d.pubkey from rfl, absent] at hd
+            · rw [show tgt d = depositTargetPosition s d.pubkey d.withdrawalCredentials from rfl,
+                absent] at hd
               cases hd)
       have used := facts.used
       simp only [UInt64.toNat_zero, Nat.zero_add] at used
@@ -397,7 +398,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- A PQ merge at the slot adds its actual gain on top (r829 (ii)).
+      -- A PQ merge at the slot adds its actual gain on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -650,7 +651,7 @@ theorem effectiveRise_le_pq_credits
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (r829 (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∃ processed : ℕ,
       (∀ (electra : .pectra ≤ P.fork) (electraY : .pectra ≤ y.fork),
         processed + (y.state.depositBalanceToConsume electraY).toNat ≤

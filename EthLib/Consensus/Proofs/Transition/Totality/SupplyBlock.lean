@@ -3665,7 +3665,7 @@ High enough means at or above the ejection balance.
 
 An ejected validator stays an active, unslashed candidate until its exit epoch.
 
-See PQ-FORK, r980, r981, r987. -/
+PQ-FORK.md records the scenario rulings it follows. -/
 def TotalActiveFloor (config : Config) (state : BeaconState preset fork) : Prop :=
   ∀ (pq : .pq ≤ fork) (epoch : Epoch), epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state →
     ∀ (attestingSet : AttestingSet preset) (total : Gwei),
