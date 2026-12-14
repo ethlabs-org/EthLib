@@ -37,6 +37,7 @@ The five properties, proved on this port (`Proofs/Transition/DepositBinding.lean
    `applyPendingDeposit_legacy_refund`: when no validator holds its bound key, it appends a validator with its credentials, its bound key and its amount, exited at the current epoch and withdrawable after the delay; a later deposit with the same BLS key and credentials reaches that validator and adds its amount there.
 3. `applyPendingDeposit_zeroFilled_lost`: from PQ a deposit with all-zero credentials whose bound key no validator holds changes nothing, so the pass drops it and its amount is lost.
    Its scope is exactly that: a zero-filled follow-on to a validator not yet created under its own bound key.
+   "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 12 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
    `validatorDepositRecordPubkey_legacy_eq` shows why it does not join the validator of a deposit with other credentials: two legacy deposits with one bound key have one BLS key and one set of credentials, or SHAKE256 collides (`Shake256Collision`).
 4. `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers keep their statements: a deposit still creates a validator only under the key it searched and found absent.
 5. `upgradeToPq_pendingAmount`: the pending amounts after the upgrade plus those of the removed deposits are the amounts before; `keptAtPqUpgrade_eq_false_iff` names the removed ones (XMSS-named, no validator), which the upstream note calls not valid before the upgrade.
@@ -48,9 +49,19 @@ Each property was re-checked at 9b46ad6ce, with the guard in place.
 Properties 1, 4 and 5 read the upgrade, `applyPendingDeposit` and the registry, and the guard changes none of them.
 A follow-on in property 2 and a zero-filled follow-on in property 3 are therefore deposits pending at the upgrade: a BLS-named request after it never reaches the queue.
 The theorems of properties 2, 3 and 5 hold for any deposit that `applyPendingDeposit` reads, so their statements cover those deposits without change.
-Property 2 takes the absence of the bound key as a premise.
-Under the guard, a deposit pending at the upgrade is read before every request queued after it, so only a deposit ahead of it, or a SHAKE256 collision with an upgraded key, can create that validator first; a run-level proof of that order is not given here.
-`depositTargetPosition_refund_credentials` assumes the validator was created by a legacy deposit.
+
+**Open: property 2 takes the absence of the bound key as a premise (follow-up needed).**
+`applyPendingDeposit_legacy_refund` assumes `depositTargetPosition state d.pubkey d.withdrawalCredentials = none` when the deposit `d` is applied.
+No run-level proof discharges it yet, so the refund to its own address is proved only when that premise holds.
+If the bound key is already held, `applyPendingDeposit_pq_accounting` still credits the holder, and `depositTargetPosition_refund_credentials` gives the deposit's credentials only when the holder was itself created for a legacy deposit.
+The argument that would discharge it, under the guard:
+- After the upgrade no BLS-named deposit joins the queue (`processDepositRequest_of_legacy`), so every legacy deposit is one pending at the upgrade, and every later request names an XMSS key and queues behind them.
+- The pass of `processPendingDeposits` applies deposits in queue order: it stops at the first that exceeds the churn, and moves to the back only deposits to a validator that exits, which exists already.
+- So before `d` is applied, only deposits ahead of `d` can create a validator: renamed ones reach existing keys, and a legacy one has the bound key of `d` only with the same BLS key and credentials, or on a SHAKE256 collision (`validatorDepositRecordPubkey_legacy_eq`).
+- At the upgrade the bound key of `d` is held only on a SHAKE256 collision with a derived or registered key.
+The lemma that would close it is a run invariant from the first PQ state, `BoundKeyProvenance`: each validator whose key is `validatorDepositRecordPubkey .pq pk wc` for a legacy `pk` was created by `applyPendingDeposit` of a deposit naming `pk` with credentials `wc`, or SHAKE256 collides.
+It needs a queue-order lemma for `passPendingDeposits` (the deposits it applies are a prefix of the queue, less the postponed ones) and the guard.
+The holder's credentials stay `wc` except through the switch from 0x01 to compounding credentials, which rewrites only the prefix byte, so its address (bytes 12 to 31) stays that of `wc`.
 
 ## PinDriftBound drops `within` on `fresh_unslashed` and `range` on `cap_le_cap_of_run` (pq-orbit-swarm task 362)
 
