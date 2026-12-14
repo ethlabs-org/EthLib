@@ -26,6 +26,24 @@ These review controls change statements:
        registered_merged : merge = .ok m → validators kept → ∀ i < 8, (pqRegisteredIndices m).contains i
   ```
 
+- The ring modules `Upgrade` and `HezeKeys` follow the registrations of the pin.
+
+  ```text
+  Upgrade.mergeConsolidationRegistrations_spec, registrations:
+    old: (merged.validatorPqRegistrations _).data = (pre.validatorPqRegistrations _).data.filter (!isPqConsolidation ·.pqData)
+    new: (merged.validatorPqRegistrations _).data = (pre.validatorPqRegistrations _).data
+  Upgrade.hezePqData (definition):
+    old: last of ((upgradeValidatorRegistrations pre).filter (!isPqConsolidation ·.pqData)).filter (·.validatorIndex == i)
+    new: last of (upgradeValidatorRegistrations pre).filter (·.validatorIndex == i)
+  HezeKeys.hezePqData_eq_regsNaming, filter:
+    old: … && !isPqConsolidation r.pqData
+    new: … && !isConsolidationEntry r
+  HezeKeys.processValidatorPqRegistrationRequest_regsNaming, processParentPqRegistrations_regsNaming,
+  HezeKeys.hezeKeyOf_processParentPqRegistrations, premise:
+    old: ¬ NamesValidator state request.validatorPubkey i
+    new: ¬ NamesValidator state request.sourcePubkey i
+  ```
+
 ### From PQ, a request that resolves to an exiting validator changes nothing (pq-orbit-swarm task 385, generic part)
 
 - **New:** `Proofs/Transition/ExitedRequests.lean`.

@@ -34,7 +34,7 @@ So each consolidation entry repeats the target's key.
 
 - `entries_consolidate`: after both requests, the entries of 1 and 2 consolidate into 0.
 - `requests_register`: both requests succeed, and the registrations are of 0, 1 and 2.
-- `keys_repeat`: the two new entries have the key of the target's entry.
+- `keys_repeat`: the entries repeat a key.
   So the old form, with the key of every entry distinct, fails after them.
 - `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds.
   It holds before the requests and after them.

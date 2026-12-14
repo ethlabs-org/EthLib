@@ -58,60 +58,6 @@ variable {preset : Preset}
 
 /-! ## The registration pass (fork.md:206–233 at d6491af02, `mergeConsolidationRegistrations`) -/
 
-/-- What the merge's balance and validator writes keep of a Heze state. -/
-def MergeKept (pre a : BeaconState preset .hegota) : Prop :=
-  (a.validatorPqRegistrations (by decide)).data = (pre.validatorPqRegistrations (by decide)).data ∧
-    a.finalizedCheckpoint = pre.finalizedCheckpoint ∧ a.slot = pre.slot ∧
-    a.validators.data.size = pre.validators.data.size ∧
-    ∀ i : Nat, a.validators.data[i]?.map (·.activationEligibilityEpoch) =
-      pre.validators.data[i]?.map (·.activationEligibilityEpoch)
-
-theorem MergeKept.refl (pre : BeaconState preset .hegota) : MergeKept pre pre :=
-  ⟨rfl, rfl, rfl, rfl, fun _ => rfl⟩
-
-/-- A balance write keeps what `MergeKept` reads. -/
-theorem MergeKept.setBalance {pre a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {balance : Gwei} (kept : MergeKept pre a) (ok : a.setBalance index balance = .ok b) :
-    MergeKept pre b := by
-  obtain ⟨_, rfl⟩ := setBalance_ok ok
-  exact kept
-
-/-- An increase of a balance keeps what `MergeKept` reads. -/
-theorem MergeKept.increaseBalance {pre a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {delta : Gwei} (kept : MergeKept pre a) (ok : increaseBalance a index delta = .ok b) :
-    MergeKept pre b := by
-  obtain ⟨_, set⟩ := increaseBalance_ok ok
-  exact kept.setBalance set
-
-/-- A validator write that keeps the eligibility epoch at its index keeps what `MergeKept` reads. -/
-theorem MergeKept.setValidator {pre a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {old new : Validator} (kept : MergeKept pre a) (found : a.validators.data[index.toNat]? = some old)
-    (same : new.activationEligibilityEpoch = old.activationEligibilityEpoch)
-    (ok : a.setValidator index new = .ok b) : MergeKept pre b := by
-  obtain ⟨inside, rfl⟩ := setValidator_ok ok
-  obtain ⟨regs, finalized, slot, size, eligible⟩ := kept
-  refine ⟨regs, finalized, slot, by simpa [BeaconState.putValidator] using size, fun i => ?_⟩
-  rw [← eligible i]
-  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.set, Array.getElem?_set]
-  split
-  · next hit =>
-    subst hit
-    rw [found]
-    simp [same]
-  · rfl
-
-/-- The validators a balance write reads stay. -/
-theorem setBalance_validators {a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {balance : Gwei} (ok : a.setBalance index balance = .ok b) : b.validators = a.validators := by
-  obtain ⟨_, rfl⟩ := setBalance_ok ok
-  rfl
-
-/-- The validators an increase of a balance reads stay. -/
-theorem increaseBalance_validators {a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {delta : Gwei} (ok : increaseBalance a index delta = .ok b) : b.validators = a.validators := by
-  obtain ⟨_, set⟩ := increaseBalance_ok ok
-  exact setBalance_validators set
-
 /-- **The registration pass keeps every registration, and writes no eligibility epoch.**
 
 At d6491af02 `process_validator_pq_registrations` leaves `validator_pq_registrations` as it is. -/

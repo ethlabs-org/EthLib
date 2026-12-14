@@ -881,6 +881,13 @@ Each control keeps what it shows:
   Its kernel proof reads the registrations in the scan form `upgradeValidatorRegistrations_eq_filter`, since the search tree of derived keys is too large for the kernel.
 - In `RegistrationKeysControl` a consolidation request names its target and repeats that target's data and threshold, so the entries repeat the target's key.
 
+Statement changes, old → new (CHANGELOG lists them in full):
+- `Upgrade.mergeConsolidationRegistrations_spec`: the registrations are `pre.filter (!isPqConsolidation ·.pqData)` → `pre`, since the pass keeps every registration.
+- `Upgrade.hezePqData` (definition): drops the `!isPqConsolidation` filter, since `upgradeValidatorRegistrations` already keeps only self-registrations.
+- `HezeKeys.hezePqData_eq_regsNaming`: `isPqConsolidation r.pqData` → `isConsolidationEntry r`.
+- `HezeKeys.processValidatorPqRegistrationRequest_regsNaming`, `processParentPqRegistrations_regsNaming` and `hezeKeyOf_processParentPqRegistrations`: `validatorPubkey` → `sourcePubkey`.
+- `RegistrationKeysControl.consolidation_data` → `entries_consolidate`, and `BoundaryControl.MergedFacts` loses its registration conjunct to `registered_merged`.
+
 ### What the library mirrors
 
 - `upgradeToPq` (`Transition/UpgradePq.lean`) removes the unfinalized registrations, then runs `process_validator_pq_registrations` (`mergeConsolidationRegistrations`, `Transition/UpgradeMerge.lean`, fork.md :206–233). The Lean name stays from the earlier merge.
@@ -8498,7 +8505,7 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 
 - **Declarations:** in `Proofs/Transition/PqRegistrations`, new `validatorPqKeys`, the keys of the validator registrations that are not consolidation entries; `PqRegistrationsDistinct` and `processValidatorPqRegistrationRequest_keys_nodup` read it.
 - **Before:** the first 32 bytes of every validator registration were distinct.
-- **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX`; the owners stay distinct over every entry.
+- **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX` (at d296c473b); the owners stay distinct over every entry.
   `processParentPqRegistrations_distinct` keeps its statement over the new definition.
 - **Reason:** spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request), heze/beacon-chain.md:646–661: consolidation PQ data skips the key check, since many validators may consolidate into one (:617–622).
 - **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegistrationKeysControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
@@ -8507,7 +8514,7 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
   `keys_repeat`: both requests succeed and register the two sources, and their entries repeat a key (`pqKey`, the first 36 bytes), so the old form, every key distinct, fails.
   `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds before and after.
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
-- From PQ the upgrade's merge removes every consolidation entry, so every key is distinct again; that lemma lands with the merge.
+- At d6491af02 the upgrade keeps every registration (`mergeConsolidationRegistrations_spec`); `validatorPqKeys` leaves the consolidation entries out.
 
 ## A validator's registration request keeps distinct keys only with distinct owners
 
