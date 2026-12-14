@@ -22,6 +22,37 @@ Not yet released.
 - The stored `ValidatorPQRegistration`, the Heze state and the upgrade to PQ do not change, and no theorem statement changes.
 - The 45 Heze validator registration known answers hold their requests in the new order, regenerated at ce7e0875a; `PQ-FORK.md` records the change.
 
+### The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382, first part)
+
+The first loop of `process_validator_pq_registrations` follows ad64fb622 (fork.md:188–194), ahead of the consolidation pin d6491af02.
+It skips a pair whose source and target balances add up to more than `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`, and only applied targets count as targets.
+
+- **New:** `applyCappedConsolidation` (`Transition/UpgradeMerge.lean`), one pass of that loop.
+  `appliedConsolidations`, `appliedConsolidations_sublist`, `applyCappedConsolidation_ok` and `foldlM_applyCappedConsolidation_ok` (`Proofs/Transition/UpgradePq.lean`): the applied pairs, a sublist of `getConsolidationTargets`.
+- **BREAKING CHANGE, statement change:** `mergeConsolidationRegistrations_ok` exposes the applied pairs.
+
+  ```text
+  old: ∃ targetOf first, getConsolidationTargets pre = targetOf ∧
+         targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first ∧
+         (upgradeValidatorRegistrations first).toList.foldlM
+           (upgradeRegistrationStep (targetOf.map (·.2))) first = .ok merged
+  new: ∃ first, (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧
+         (appliedConsolidations pre).foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre =
+           .ok first ∧
+         (upgradeValidatorRegistrations first).toList.foldlM
+           (upgradeRegistrationStep ((appliedConsolidations pre).map (·.2))) first = .ok merged
+  ```
+
+- **BREAKING CHANGE, statement change:** these MassConsolidation statements read `appliedConsolidations` where they read `getConsolidationTargets`.
+
+  ```text
+  old: balanceOf merged = (getConsolidationTargets pre).foldl move (balanceOf pre)
+  new: balanceOf merged = (appliedConsolidations pre).foldl move (balanceOf pre)
+  ```
+
+  They are `balanceOf_mergeConsolidationRegistrations`, `Ranked.movedAt`, and the `selected` premise of `Ranked.upgradeToPq_epochs_of_moved` and `upgradeToPq_exiting_of_moved`.
+  The `unselected` premise of `Ranked.upgradeToPq_epochs_of_stale` is weaker: it ranges over the applied pairs, so it also covers a source skipped at the cap.
+
 ### From PQ, a request that resolves to an exiting validator changes nothing (pq-orbit-swarm task 385, generic part)
 
 - **New:** `Proofs/Transition/ExitedRequests.lean`.

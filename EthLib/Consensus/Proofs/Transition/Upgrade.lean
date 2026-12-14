@@ -1449,11 +1449,12 @@ private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
           merged.balances.data[i]? = pre.balances.data[i]?) ∨
         ∃ w, merged.validators.data[i]? = some w ∧ w.effectiveBalance = 0 ∧
           merged.balances.data[i]? = some 0 := by
-  obtain ⟨targetOf, first, targetsOk, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  have one : (∀ i, MovedAt pre first (targetOf.map (·.2)) i) ∧ ∀ i, DownAt first i :=
+  obtain ⟨first, sub, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  have one : (∀ i, MovedAt pre first ((appliedConsolidations pre).map (·.2)) i) ∧
+      ∀ i, DownAt first i :=
     (applyUpgradeConsolidations_invariant
-      (fun b => (∀ i, MovedAt pre b (targetOf.map (·.2)) i) ∧ ∀ i, DownAt b i)
+      (fun b => (∀ i, MovedAt pre b ((appliedConsolidations pre).map (·.2)) i) ∧
+        ∀ i, DownAt b i)
       (fun _ source target _ _ _ _ _ member _ held _ inc zero _ set =>
         moved_move held (List.mem_map.mpr ⟨(source, target), member, rfl⟩) inc zero set)
       ⟨fun _ _ => .inl ⟨rfl, rfl⟩, down⟩ firstFold).1
@@ -1504,10 +1505,10 @@ private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
   · exact .inl registered
   refine .inr ?_
   -- A target holds a registration for itself, so position `i` is none.
-  have notTarget : ∀ t ∈ targetOf.map (·.2), t.toNat ≠ i := by
+  have notTarget : ∀ t ∈ (appliedConsolidations pre).map (·.2), t.toNat ≠ i := by
     intro t member same
     obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp member
-    obtain ⟨-, -, -, -, -, u, uIn, uIndex, -⟩ := getConsolidationTargets_mem targetsOk p pIn
+    obtain ⟨-, -, -, -, -, u, uIn, uIndex, -⟩ := getConsolidationTargets_mem rfl p (sub.subset pIn)
     exact registered ⟨u, uIn, by rw [uIndex]; exact same⟩
   have skipped : ∀ r ∈ (upgradeValidatorRegistrations first).toList,
       r.validatorIndex.toNat ≠ i := by

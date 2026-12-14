@@ -68,9 +68,9 @@ private theorem mergeConsolidationRegistrations_validator {pre merged : BeaconSt
     {x : ValidatorIndex}
     (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x) :
     merged.validators.data[x.toNat]? = pre.validators.data[x.toNat]? := by
-  obtain ⟨targetOf, first, named, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
-  have outside := not_mem_getConsolidationTargets unregistered
-  rw [named] at outside
+  obtain ⟨first, sub, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
+  have outside := fun e member =>
+    not_mem_getConsolidationTargets unregistered e (sub.subset member)
   -- Each transfer writes its source's record, which is not `x`.
   have moved := (applyUpgradeConsolidations_invariant (pre := removeUnfinalizedRegistrations pre)
     (fun b => b.validators.data[x.toNat]? = pre.validators.data[x.toNat]?)
@@ -119,7 +119,8 @@ private theorem registeredAt_movedAt_of_unregistered {pre : BeaconState preset .
   · rw [movedAt, List.any_eq_false]
     intro e member hit
     have same : e.1 = x := UInt64.toNat_inj.mp (by simpa using hit)
-    exact (not_mem_getConsolidationTargets unregistered e member).1 same.symm
+    exact (not_mem_getConsolidationTargets unregistered e
+      ((appliedConsolidations_sublist _).subset member)).1 same.symm
 
 /-- The upgrade keeps an unregistered validator's effective balance, slashed flag and balance.
 
@@ -165,7 +166,9 @@ theorem upgradeToPq_source_of_unregistered {config : Config} {pre : BeaconState 
   have balances := upgradeToPq_balances ok merge
   have moved := balanceOf_mergeConsolidationRegistrations merge
   have kept : balanceOf merged x = balanceOf pre x := by
-    rw [moved, unrelatedBalance (not_mem_getConsolidationTargets unregistered)]
+    rw [moved, unrelatedBalance fun e member =>
+      not_mem_getConsolidationTargets unregistered e
+        ((appliedConsolidations_sublist _).subset member)]
     rfl
   simpa [balanceAt, balanceOf, balances] using kept
 

@@ -296,7 +296,7 @@ private theorem MergeBound.registration {e : Epoch} {targets : List ValidatorInd
 private theorem mergeBound_of {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeBound (getCurrentEpoch pre) pre merged := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ :=
+  obtain ⟨first, -, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
   have one : MergeBound (getCurrentEpoch pre) pre first :=
     (applyUpgradeConsolidations_invariant (MergeBound (getCurrentEpoch pre) pre)

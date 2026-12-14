@@ -146,7 +146,7 @@ private theorem mergeConsolidationRegistrations_partials {pre merged : BeaconSta
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (merged.pendingPartialWithdrawals (by decide)).data.size =
       (pre.pendingPartialWithdrawals (by decide)).data.size := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   -- The consolidations write balances and validators, and the threshold pass writes validators.
   have one : first.pendingPartialWithdrawals = pre.pendingPartialWithdrawals :=
     (applyUpgradeConsolidations_invariant (fun b => b.pendingPartialWithdrawals =
@@ -476,14 +476,14 @@ theorem mergeConsolidationRegistrations_effective_le {pre merged : BeaconState p
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isConsolidationEntry r = false) :
     effectiveBalanceSum merged ≤ effectiveBalanceSum pre := by
-  obtain ⟨targetOf, first, targets, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, sub, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   -- Each pair names a consolidation entry, so there is none.
-  have empty : targetOf = [] := List.eq_nil_iff_forall_not_mem.mpr fun p member => by
-    obtain ⟨r, rIn, entry, -⟩ := getConsolidationTargets_mem targets p member
-    rw [keys r rIn] at entry
-    cases entry
-  subst empty
+  have empty : appliedConsolidations pre = [] :=
+    List.eq_nil_iff_forall_not_mem.mpr fun p member => by
+      obtain ⟨r, rIn, entry, -⟩ := getConsolidationTargets_mem rfl p (sub.subset member)
+      rw [keys r rIn] at entry
+      cases entry
+  rw [empty] at firstFold secondFold
   simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at firstFold
   subst firstFold
   exact foldlM_ok_invariant (fun b => effectiveBalanceSum b ≤ effectiveBalanceSum pre)
@@ -495,7 +495,7 @@ theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset 
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (EffectiveWithinBalances pre → EffectiveWithinBalances merged) ∧
       balanceSum merged ≤ balanceSum pre := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ :=
+  obtain ⟨first, -, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
   have one : (EffectiveWithinBalances pre → EffectiveWithinBalances first) ∧
       balanceSum first ≤ balanceSum pre :=
