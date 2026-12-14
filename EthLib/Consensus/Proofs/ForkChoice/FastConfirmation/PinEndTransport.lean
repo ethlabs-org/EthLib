@@ -19,7 +19,7 @@ This file proves the facts about that window that the transport from the ends to
 
 `PinEndsTransport` is the premise that each end's kept rise and falls are at most the call's.
 
-The upgrade's merge rise is not read here: `Run.mergeGain_eq_zero_of_pq` drops it from PQ on.
+The upgrade's merge rise is not read here: `PinUpgradeWindow.mergeGain_eq_zero_of_window` drops it.
 -/
 
 @[expose] public section
