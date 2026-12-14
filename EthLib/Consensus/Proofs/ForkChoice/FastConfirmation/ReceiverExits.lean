@@ -39,7 +39,7 @@ It counts each voter active at the current epoch `c` whose exit is assigned, not
 
 The exit must satisfy `c < exit ≤ c + epochs`, and each voter counts its effective balance.
 
-From PQ a voter is a member of the attesting set of `c` (r832).
+From PQ a voter is a member of the attesting set of `c`.
 
 Take a validator active at the source, and a run from the source that keeps its active indices.
 
@@ -53,7 +53,13 @@ So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator exits
 
 From PQ a voter can also leave a later attesting set with no exit, when the orbit is redrawn.
 
-The control `review/pq-ring-receiver-exits` shows it (form #13/7570172559, r830, r832). -/
+The control `review/pq-ring-receiver-exits/OrbitRedrawControl.lean` showed it.
+
+PQ-FORK.md records it under "Orbit redraw".
+
+It was kernel-checked at `c336f5f19` against an older library.
+
+Its re-check is pending (pq-orbit-swarm task 355). -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
