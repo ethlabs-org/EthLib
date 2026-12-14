@@ -133,6 +133,98 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
+## The attesting candidates fall only as fast as the departure queues and slashings allow (pq-orbit-swarm task 422)
+
+**Status: proved; cross-family review done; premises not yet witnessed (pq-orbit-swarm task 438).**
+Spec: pq-orbit b4a00e5ab; no spec change and no new fixture.
+`Proofs/Transition/CandidateDecay.lean` (new) bounds how fast the attesting candidates of a run from PQ fall.
+From PQ, `get_attesting_candidates` returns the active, unslashed validators, and the proposer draws read them.
+A candidate stops being one only when it reaches its exit epoch or is slashed.
+Its exit epoch comes from the exit queue (voluntary exits, full withdrawal requests, ejection, slashing) or from the consolidation queue.
+
+### The bound
+
+Take a run from a PQ state `x`, whose current epoch is at least `PQ_FORK_EPOCH`, to `y`.
+An open candidate is a candidate with no exit assigned.
+`Run.candidates_decay`: the open candidates of `x` that are not candidates of an epoch `high` at `y` number at most the sum of three terms.
+
+- The candidates of `x` that are slashed at `y` (`slashedCandidates`).
+- The departures of the run by `high` booked at a price below `p` (`cheapDepartures`), where the price is the effective balance before the booking step.
+- The two queue budgets through `high`, divided by `p` (`queueBudget`): each queue's carry at `x`, plus its churn cap for each of the `high - earliest(x)` epochs from its stored epoch `earliest(x)` to `high`.
+
+The churn caps `exitCap` and `cap` are parameters, as in the departure-window theorems before PQ.
+From PQ the total active balance is the attesting set's, at most `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_ELECTRA` (`pinCoreTotal_bounds`).
+So `pinExitChurn` and `pinConsolidationChurn` serve as the caps on a run from genesis: 512 and 256 ETH per epoch on mainnet (`pinExitChurn_mainnet`, `pinConsolidationChurn_mainnet`).
+The proof matches each dropped, unslashed candidate to its departure charge (`departure_charge_of_assigned_lowered`), and the charge to its queue call (`Run.departureCallTraces_seatsLowered`).
+Distinct validators have distinct calls, and the calls of each queue fit its trace (`trace_window_envelope_from`).
+
+### No price floor holds; the cheap bookings are a term
+
+The registry pass ejects a validator only once its effective balance is at most `EJECTION_BALANCE`.
+The effective balance update later in the same epoch can lower it further.
+Before the next pass, a voluntary exit, a full withdrawal request, a consolidation source or the ejection itself books the exit at that lower price, even at 0.
+That one-epoch lag is why no floor near `EJECTION_BALANCE` holds, and a booking at price 0 spends no churn at all.
+The theorem starts at an arbitrary PQ state and assumes no balance history, so a candidate may already hold less than 16 ETH at `x` and book its exit cheaply with no loss in the run.
+`cheap_bookings_spend_no_churn` (below) is a queue witness: bookings at price 0 leave the exit queue unchanged, so no queue budget can price them.
+The theorem therefore takes `p` as a parameter and counts the cheaper bookings; `p = EJECTION_BALANCE` is the natural choice.
+
+### The lookahead
+
+`activeKept_of_chainSteps_of_pq` keeps each open candidate of `x` active through `current(x) + MAX_SEED_LOOKAHEAD`.
+A candidate whose exit is already scheduled at `x` can reach it inside the lookahead, so the statement counts open candidates only.
+`Run.candidates_kept_lookahead`: up to that epoch, only slashed open candidates drop.
+The same law places every exit that a dropped candidate reached after the current epoch of `x`, hence after `PQ_FORK_EPOCH`, so none comes from the upgrade.
+The queue window counts from each queue's stored epoch at `x`, not from `current(x) + MAX_SEED_LOOKAHEAD + 1`.
+The PQ seat traces record each call's first epoch, but the seats theorem gives no lower bound tying it to `x`, so the proof passes the lower bound 0.
+A stored epoch can lie far before the current epoch, and then the budget counts those epochs too: with `current(x) = 100`, a stored epoch of 10 and `high = 105`, it counts 95 caps (`stale_queue_counts_more`).
+`Run.candidates_decay_elapsed` counts from the current epoch instead, under the named premise that both stored epochs of `x` are at least `current(x)` (`queueBudget_le_elapsed`).
+It takes two such premises, one per cap: `current(x) ≤ earliest_exit_epoch(x)` for the exit cap and `current(x) ≤ earliest_consolidation_epoch(x)` for the consolidation cap.
+A sharper bound from the first epoch of each booking would need the seat traces to carry those epochs; it is not proved.
+
+### Slashing stays a term
+
+A block slashes at most `MAX_PROPOSER_SLASHINGS = 16` proposers, plus at most 64 validators through attester slashings.
+Each validator that an attester slashing slashes signs both of its indexed attestations, and `has_valid_signature_counts` allows `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK = 128` signatures of attester slashings per block.
+So a block slashes at most 80 validators.
+Slashings can still empty the draws at small counts, as the pyspec trace with eight registered validators of the [task 335 entry](#without-blocks-the-floor-follows-up-to-f--4-after-that-and-with-blocks-it-is-a-named-liveness-assumption) shows.
+This theorem bounds how fast, and does not exclude it.
+
+### The draws and core entry
+
+`Run.candidatesFill_of_decay`: if `x` has at least `SLOTS_PER_EPOCH` plus the bound open candidates, then `CandidatesFill y high` holds.
+With `high = current(y) + MIN_SEED_LOOKAHEAD + 1` it is the floor that `CandidatesFillAtEnds` asks at an epoch end `y`.
+Discharging the premises of tasks 413 and 414 from it is a follow-up.
+
+Let `n` bound each `high - earliest(x)`, or, under the premise of `Run.candidates_decay_elapsed`, `high - current(x)`.
+With no slashing, no cheap booking and no carry, at `p = 16 ETH`, the draws fill while `n ≤ (N - SLOTS_PER_EPOCH) * p / (exitCap + consolidation cap)`, for `N` open candidates at `x`:
+
+| Caps per epoch | Validators per epoch | N = 8,192 | N = 100,000 |
+|---|---|---|---|
+| 512 + 256 ETH (this base, Electra's maximum effective balance of 2,048 ETH) | 48 | 170 epochs (about 18 hours) | 2,082 epochs (about 9.3 days) |
+
+These are worst cases, when the attesting set holds its maximum total; each block's slashings remove at most 80 more.
+`candidateHorizon_mainnet` checks the figures from `pinExitChurn` and `pinConsolidationChurn`, so a cap change breaks it.
+
+The core admits only candidates with no exit assigned (`compute_core_indices_and_update_churn`).
+`Run.openCandidates_decay` bounds the open candidates of `x` that close by `y`, slashed or given an exit at any epoch, through the later of the two queue epochs at `y`.
+`Run.coreEntrant_of_decay`: while the open candidates of `x` exceed `CORE_SIZE` plus that bound, any core of at most `CORE_SIZE` misses an open candidate of `y`, so the entry progress of task 411 has an entrant whenever a seat is free.
+
+### Controls
+
+`review/pq-ring/PqRing/CandidateDecayControl.lean` checks both terms in the kernel, on states at the PQ rules, minimal preset.
+Both start from `p0` of `TargetExitControl`, at epoch 10, whose exit churn is 64 ETH and consolidation churn is 0.
+`stale_queue_counts_more` checks by `decide` that `queueBudget_le_elapsed` needs its premise.
+
+- `cheap_bookings_spend_no_churn`: two open candidates with no effective balance book their exits at epoch 20, and the exit queue stays at epoch 20 with nothing left.
+  Both queue budgets through epoch 20 are 0, and neither validator is slashed, so only the cheap term counts the two.
+- `slashing_drops_within_lookahead`: `slash_validator` removes an open candidate from the candidates of epoch 14, which is `10 + MAX_SEED_LOOKAHEAD`, and books its exit at 21.
+  Both queue budgets through epoch 14 are 0, so only the slashing term counts it.
+
+The controls apply the spec functions to one state each, not a run of blocks.
+The task 335 trace shows, in pyspec, that slashings can also empty the draws.
+
+Old → new: no existing statement changes.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Premises:** `upgradeToPq_depositLedger` witnessed by `BoundaryControl.upgradeToPq_heze_ok`; the other declarations not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
