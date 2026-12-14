@@ -92,7 +92,8 @@ No orbit member is assumed honest.
 
   `double_vote` proves that premise for two different checkpoints of one epoch.
 - **The span.** The intended application is one epoch or two consecutive epochs.
-  Commit 9c6061a83 on ethlabs-org/EthLib records that ruling, after a cross-family recheck.
+  Commit 9c6061a83 (on branch work/pari/pq-ring-accountable) records that ruling.
+  It wrote the wording after a cross-family recheck.
 
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
