@@ -1299,6 +1299,70 @@ theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
     cases replayed
     rfl
 
+/-- From Electra, upgrades that cross into PQ record exactly the merge crossing.
+
+The upgrades reach a Heze state by silent frame steps, and its upgrade to PQ ends them.
+
+The replay lists one crossing, from that Heze state to the PQ state, with limit `mergeLimit`.
+
+It is listed even when the merge moves nothing. -/
+theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
+    {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
+    (ok : processUpgrades config checks u = .ok v) (crosses : ¬ PqUncrossed u.fork v.fork)
+    (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
+    ∃ (heze : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
+      FramePath config checks u ⟨.hegota, heze⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
+        v = ⟨.pq, upgraded⟩ ∧
+        crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, mergeLimit ⟨.hegota, heze⟩,
+          mergeLimit ⟨.hegota, heze⟩⟩] := by
+  fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
+    generalizing crossings with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp replayed
+    obtain ⟨prior, priorOk, last⟩ := bind_ok_iff.mp rest
+    rw [processUpgrades] at ok
+    simp only [due, ↓reduceIte, nextOk] at ok
+    have upgraded : processUpgrades config checks next.val = .ok v := ok
+    have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
+    have notDencun : s.fork ≠ .dencun := by
+      intro dencun
+      rw [dencun] at electra
+      exact absurd electra (by decide)
+    by_cases reach : .pq ≤ next.val.fork
+    · -- This upgrade is the one to PQ, so it starts at Heze and no upgrade follows.
+      obtain ⟨heze, post, rfl, nextEq, upgradeOk⟩ := upgradeNext_toPq nextOk reach
+      have same : v = next.val := processUpgrades_eq_of_pq reach upgraded
+      have empty := upgradeBalanceReplay_electra_nil nextElectra upgraded
+        (by rw [same]; exact PqUncrossed.refl _) priorOk
+      subst empty
+      simp only [reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+      rw [← same] at last
+      exact ⟨heze, post, .nil, upgradeOk, same.trans nextEq, last.symm⟩
+    · -- This upgrade stays before PQ, so it is not the one from Heze and records nothing.
+      have nextBefore : next.val.fork < .pq := Nat.lt_of_not_le reach
+      have notHegota : s.fork ≠ .hegota := by
+        intro hegota
+        have later : s.fork.ctorIdx < next.val.fork.ctorIdx := next.property
+        have start : s.fork.ctorIdx = Fork.hegota.ctorIdx := by rw [hegota]
+        rw [start] at later
+        revert later nextBefore
+        generalize next.val.fork = f
+        cases f <;> decide
+      have crossesNext : ¬ PqUncrossed next.val.fork v.fork := by
+        rintro (early | late)
+        · exact crosses (.inl early)
+        · exact absurd late (Nat.not_le_of_lt nextBefore)
+      obtain ⟨heze, post, path, upgradeOk, vEq, list⟩ :=
+        ih next nextElectra upgraded crossesNext priorOk
+      simp only [notDencun, notHegota, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
+      exact ⟨heze, post, .cons (.upgrade nextOk notDencun) path, upgradeOk, vEq, last ▸ list⟩
+  | case2 s notDue =>
+    rw [processUpgrades] at ok
+    simp only [notDue, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
+      Except.ok.injEq] at ok
+    subst ok
+    exact absurd (PqUncrossed.refl _) crosses
+
 /-- From Electra the upgrades of a slot are silent frame steps. -/
 private theorem upgrades_framePath_electra {u v : ForkedBeaconState preset}
     (electra : .pectra ≤ u.fork) (ok : processUpgrades config checks u = .ok v) :

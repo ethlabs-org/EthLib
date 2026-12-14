@@ -160,6 +160,8 @@ instance : SszType ValidatorPQRegistrationRequest :=
 
 From spec cf754297d it also holds the slot in which it was last written.
 
+Spec 621f48f1c gives that slot upstream's note (heze/beacon-chain.md:159–161).
+
 The upgrade to PQ applies only finalized registrations, as pending deposits wait for finality. -/
 structure ValidatorPQRegistration where
   /-- The validator. -/
@@ -194,17 +196,22 @@ instance : SszType BuilderPQRegistrationRequest :=
 
 /-- From Heze: the PQ data that the state holds for a builder.
 
-It names the builder by its key, since a later builder can take the index of one that left. -/
+It names the builder by its key, since a later builder can take the index of one that left.
+
+From spec 621f48f1c it also holds the slot of its last write (heze/beacon-chain.md:184–195).
+-/
 structure BuilderPQRegistration where
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The registered PQ data. -/
   pqData : Vector UInt8 36
+  /-- The slot in which the registration was last written. -/
+  slot : Slot
   deriving DecidableEq, Repr
 
 instance : SszType BuilderPQRegistration :=
-  .container ["builder_pubkey", "pq_data"] (fun r => (r.builderPubkey, r.pqData))
-    (fun (builderPubkey, pqData) => ⟨builderPubkey, pqData⟩)
+  .container ["builder_pubkey", "pq_data", "slot"] (fun r => (r.builderPubkey, r.pqData, r.slot))
+    (fun (builderPubkey, pqData, slot) => ⟨builderPubkey, pqData, slot⟩)
 
 /-- From Heze: the validator PQ registration requests of one execution payload. -/
 abbrev ValidatorPQRegistrationRequests (preset : Preset) :=

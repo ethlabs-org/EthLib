@@ -1,11 +1,24 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [c57245f6f](https://github.com/ethlabs-org/consensus-specs/tree/c57245f6f315607c6e63457f8f746d89309bb3e2/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+Its ancestor `f48ccf95a` limits the orbit attestation signatures of a block; EthLib does not model that limit yet, and pq-orbit-swarm task 365 ports it.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## A Heze builder PQ registration records the slot of its last write (pq-orbit-swarm task 377)
+
+**Status: OPEN for review.**
+`pq-orbit` 621f48f1c merges upstream consensus-specs PR 5990 (`cc381baf1`), which changes Heze only.
+
+- `BuilderPQRegistration` gains `slot : Slot` as its third SSZ field (`heze/beacon-chain.md:184–195`), so the Heze state root changes wherever a builder registration is held.
+- `processBuilderPqRegistrationRequest` writes `state.slot` into the entry, both where it overwrites the entry of the builder's key and where it appends a new one (`:686–729`).
+  `processBuilderPqRegistrationRequest_written` states the two writes, and `processBuilderPqRegistrationRequest_slot` that each entry the request writes holds the slot of the state.
+- `ValidatorPQRegistration` already held its slot (`cf754297d`); its docstring now cites upstream's note (`:157–168`).
+- The upgrade to PQ still drops the builder registrations with the state, and filters only the validator registrations by finality, so no PQ text changes.
+- Known answers: `minimal/heze/operations/builder_pq_registration_request/` holds three reference cases of `test_process_builder_pq_registration_request.py` at 621f48f1c (`tests/consensus/pq/README.md`).
 
 ## From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials (pq-orbit-swarm task 366)
 
@@ -37,6 +50,7 @@ The five properties, proved on this port (`Proofs/Transition/DepositBinding.lean
 2. `upgradeToPq_legacyPendingDeposit_kept`: a BLS-named deposit pending at the upgrade for a key of no validator stays queued, unchanged.
    `applyPendingDeposit_legacy_refund`: when no validator holds its bound key, it appends a refund record: a validator with its credentials, its bound key and its amount, exited at the current epoch and withdrawable after the delay; a later deposit with the same BLS key and credentials reaches that validator and adds its amount there.
    The theorem gives the record, not a payout: an actual withdrawal needs eligible execution credentials.
+   `Run.carriedLegacyDeposit_refund_of_genesis` (`BoundKeyProvenance.lean`) drops that premise on a run from genesis, under `RegisteredKeysSeparated` and up to a SHAKE256 collision (below).
 3. `applyPendingDeposit_zeroFilled_lost`: from PQ a deposit with all-zero credentials whose bound key no validator holds changes nothing, so the pass drops it and its amount is lost.
    Its scope is exactly that: a zero-filled follow-on (all 32 credential bytes zero) to a validator not yet created under its own bound key.
    The carried follow-on in this example is BLS-named; the theorem also applies to an XMSS-named pending deposit satisfying the same premises.
@@ -54,25 +68,46 @@ Properties 1, 4 and 5 read the upgrade, `applyPendingDeposit` and the registry, 
 A follow-on in property 2 and a BLS-named zero-filled follow-on in property 3 are therefore deposits pending at the upgrade: a BLS-named request after it never reaches the queue.
 The theorems of properties 2, 3 and 5 hold for any deposit that `applyPendingDeposit` reads, so their statements cover those deposits without change.
 
-**Open: property 2 takes the absence of the bound key as a premise (pq-orbit-swarm task 375).**
-`applyPendingDeposit_legacy_refund` assumes `depositTargetPosition state d.pubkey d.withdrawalCredentials = none` when the deposit `d` is applied.
-No proof discharges it yet, so the refund record is proved only when that premise holds.
-This is a gap in the proof, not a shown reachable loss.
-If the bound key is already held, `applyPendingDeposit_pq_accounting` still credits the holder.
-Given the holder's record key and credentials from the first legacy deposit, a later legacy deposit that reaches it has matching credentials or the two hash inputs collide in SHAKE256 (`depositTargetPosition_refund_credentials`).
-Holder provenance is the premise; a hash collision is an alternative conclusion, not an alternative to provenance.
+**Property 2 without its premise (pq-orbit-swarm task 375): proved under `RegisteredKeysSeparated`, and up to a SHAKE256 collision.**
+The run theorems remove task 366's no-holder assumption by handling both an absent key and an existing holder, under `RegisteredKeysSeparated` and up to a SHAKE256 collision.
+`applyPendingDeposit_legacy_refund` keeps its statement and that premise; it is the lemma for the first case below.
+Both headline theorems (`Proofs/Transition/BoundKeyProvenance.lean`) take a BLS-named deposit `d` pending at the first PQ state `p`, with credentials other than 0x00 (`CarriedLegacyDeposit`), and the state `u` on which the pass of a slot from the run's last state applies it (`PassPendingDepositsFacts`).
+They take a run that contains its step to `p`, and any Heze state `pre` with `upgradeToPq config pre = .ok p`; the run's step to PQ upgrades such a state (`Step.upgradeToPq_of_lt_pq`), so that hypothesis is satisfiable.
 
-Why queue order alone does not discharge it:
-- A registered key comes straight from the registration's `pqData` (`upgradePqKeys`); only the unregistered arm hashes.
-  A registered byte string equal to a deposit's bound key is not two SHAKE256 inputs with one output, so no collision argument excludes it.
-  The Heze predeploy proof of possession of the registered key is a separate obligation, which the Lean transition does not supply.
-- Of two matching legacy deposits, the first may already have created the refund record when the second applies, so the bound key is not absent for the second.
+`Run.carriedLegacyDeposit_cases_of_contains`, on any such run, classifies the lookup of the bound key of `d` at `u`:
+- no validator holds the bound key of `d`;
+- the first holder has credentials that follow from those of `d`: bytes 1 to 31 kept, and the prefix kept or moved from 0x01 to 0x02 (`CredentialsFrom`);
+- SHAKE256 collides, on the hash input of the bound key and another input.
 
-Task 375 takes the narrower scope: one outstanding carried legacy deposit.
-It is to prove which of three cases holds when that deposit applies: the bound key is absent; an earlier matching deposit created a refund record; or a holder registered before the upgrade holds it.
-It is to restate `applyPendingDeposit_legacy_refund` to cover the first two cases without the premise, and to keep the third, the separation of registered keys from bound keys, as an explicit premise unless it is proved.
-Its tools are a queue-order lemma for `passPendingDeposits` and the guard `processDepositRequest_of_legacy`.
-A record's credentials keep their address (bytes 12 to 31) across the switch from 0x01 to compounding credentials, which rewrites only the prefix byte.
+Outside the collision arm, the provenance proof (`BoundKeyProvenance`, below) shows that such a holder was created by a BLS-named deposit pending at `p` with the same BLS key and credentials as `d`; equal credentials alone do not establish that origin.
+
+`Run.carriedLegacyDeposit_refund_of_genesis`, on a run from genesis, concludes what a successful application of `d` does.
+It creates its refund record, with the conclusion of `applyPendingDeposit_legacy_refund`; or it adds its amount to that first holder; or SHAKE256 collides.
+It reads one balance for each validator at `p` from genesis (`reachable_balancesMatch`).
+It is still a refund record, not a payout: an actual withdrawal needs eligible execution credentials.
+
+Their engines, `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`, take the upgrade `upgradeToPq config pre = .ok p` and a run from `p` (`PendingDepositsInput`).
+
+The run invariant is `BoundKeyProvenance`, at the first PQ state (`upgradeToPq_boundKeyProvenance`) and along any run from it (`Run.boundKeyProvenance`).
+While `d` waits, each holder of its bound key comes from the upgrade, or was created by a BLS-named deposit pending at `p` with the same record key, whose credentials it keeps up to the switch to compounding.
+While no validator holds that key, each deposit ahead of `d` in the queue names a BLS key or reaches a validator.
+So a deposit request that names the bound key in XMSS form joins the queue after `d` and cannot take the key first; the guard `processDepositRequest_of_legacy` keeps BLS-named requests out of the queue.
+The holder clause is tracked only for the bound key of `d`, and only while `d` is queued.
+A post-PQ XMSS-named deposit request needs no matching preregistration to join the queue, so it can create a holder of the bound key of a pair of BLS key and credentials that was never deposited.
+The queue-order argument protects `d` while it is queued, not such arbitrary pairs.
+The frames are in `Proofs/Transition/BoundKeySteps.lean`.
+From PQ a block and each epoch stage other than the pending deposits keep every validator's position and key, and only append to the queue (`RecordsKept`).
+They keep each validator's credentials up to the switch to compounding, or rewrite BLS ones (`CredentialsReach`).
+The pass applies or postpones the queue in order (`PassPendingDepositsFacts.walk`).
+Only an applied deposit adds a validator, at the end of the registry, under the key it searched and found absent (`applyPendingDeposit_registry_pq`).
+
+A holder from the upgrade holds a derived key or a registered key (`upgradePqKeys`).
+A derived key is SHAKE256 of 49 bytes and the bound key SHAKE256 of 81, so that arm is a proved collision (`BoundKeyHolder.credentialsFrom`).
+The registered arm is the one premise, `RegisteredKeysSeparated pre d`: no registration of `removeUnfinalizedRegistrations pre` that registers a key, rather than a consolidation target, registers the bound key of `d`.
+Why it matters: a registration's `pqKey` is chosen by its registrant, while the bound key is SHAKE256 of public inputs, the BLS key, the credentials and the domain byte.
+A registrant that could register the bound key of someone else's legacy deposit would have that deposit top up the registrant's validator.
+The Heze predeploy checks a proof of possession of a registered key, so a registrant cannot register it by copying the public bytes alone ([heze/beacon-chain.md:613–618 at `9b46ad6ce`](https://github.com/ethlabs-org/consensus-specs/blob/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8/specs/heze/beacon-chain.md#L613-L618)).
+`RegisteredKeysSeparated` remains an explicit assumption: it is not a consequence proved from that check, which the Lean does not model.
 
 ## PinDriftBound drops `within` on `fresh_unslashed` and `range` on `cap_le_cap_of_run` (pq-orbit-swarm task 362)
 
@@ -4992,7 +5027,7 @@ Whether to port the model's total to the core balance is a separate decision.
   - Recorded false at PQ: corrected, or cut (lead's scoping on pq-orbit-swarm task 122):
     - `Contracts.FirstDrop.effectiveAt_le_withdrawalMax` **holds at every fork** (pq-orbit-swarm task 337). Old → new: "false as stated at PQ: from PQ a stored compounding cap can sit below the effective balance; only `capBoundAt` bounds it" → "true at every fork, by `capBoundAt_eq_withdrawalMaxEffectiveBalance`". This record conflated it with the private `withdrawalMax_le` below, which compares the caps of two records and stays false at PQ with its 8,192 / 2,048 ETH separator. A key's own cap does bound its effective balance: from PQ a stored compounding cap outside its range reads back as `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the cap is never below Electra's and `capBoundAt` equals it. Its readers keep reading the cap; no reroute to `capBoundAt` is needed. The rows are in the task 337 entry below.
     - `Contracts.FirstDrop.step_decrease_of_regime` (`early : n.fork < .pq`): **cut.** The merge at the PQ upgrade moves effective balances, so `effectiveAt_upgradeToPq_of_ok` was false and is removed. That failure is at the merge crossing only: from PQ no upgrade is due, so the upgrades of a slot keep the state (`processUpgrades_eq_of_pq`, ActiveKept), and a tail wholly at PQ does not meet it. A form for such tails is not stated (pq-orbit-swarm task 359).
-    - `Assembly.upgradeBalanceReplay_electra_nil` (`ok`, `within : PqUncrossed u.fork v.fork`): **cut at the crossing only** (pq-orbit-swarm task 369). Old → new: `beforePq : v.fork < .pq` → `within : PqUncrossed u.fork v.fork`. From PQ no upgrade is due, so upgrades that start at PQ record nothing. On upgrades that cross into PQ, when they and their replay succeed, the conclusion `crossings = []` fails: the replay of the Hegota upgrade lists the merge crossing (`upgradeBalanceReplay`, `IntervalFunding`).
+    - `Assembly.upgradeBalanceReplay_electra_nil` (`ok`, `within : PqUncrossed u.fork v.fork`): **cut at the crossing only** (pq-orbit-swarm task 369). Old → new: `beforePq : v.fork < .pq` → `within : PqUncrossed u.fork v.fork`. From PQ no upgrade is due, so upgrades that start at PQ record nothing. On upgrades that cross into PQ, when they and their replay succeed, the conclusion `crossings = []` fails: the replay of the Hegota upgrade lists the merge crossing (`upgradeBalanceReplay`, `IntervalFunding`). The crossing case is stated exactly by `Assembly.upgradeBalanceReplay_electra_crossing` (new, pq-orbit-swarm task 376): one crossing, from the Heze state that the upgrades reach to the PQ state, with limit `mergeLimit`. `ReservedCrossingControl.upgradeBalanceReplay_crossing_nonempty` checks a successful crossing in the kernel ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)).
   - Dropped, or proved in a PQ form (task 122). The statements of the public readers do not change:
     - Penalties' private `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing`: `before : x.fork < .pq` → `sets : AttestingSetsWellFormed x.state`. The proofs read the current indices through `sets.inRange` and `sets.nodup`, and a current member is active by `sets.active` (`isActiveValidator_of_isAttestingAtFork`). The readers, all before Gloas, pass `AttestingSetsWellFormed.of_lt`; on runs `Run.attestingSetsWellFormed` gives `sets` under the seed-lookahead fit.
     - Ceiling's private `replayRewards_unscaled_credits_zero`: `before : fork < .pq` is dropped. It reads `replayRewards_credit_sum_orbit` in place of `replayRewards_credit_sum`. From PQ each flag credit is `orbitScaleAt` of the raw entry, and `orbitScaleAt_zero` keeps a zero entry zero. From Altair the base reward is the same at every fork, so an overflowing reward factor still leaves every raw entry zero.
@@ -5781,7 +5816,11 @@ At the audit head, the [forced rows](#forced-rows-the-evidence-for-each) listed 
 - Not forced: `reservedReplay_upgrades` and `getSignedProposerPreferences_ok`, the BLS duty, whose PQ duty is `getSignedProposerPreferencesXmss`.
   `reservedReplay_upgrades` is widened (pq-orbit-swarm task 369; confirmed by the integrator's batch 1 ruling on pq-orbit-swarm task 367, as the PQ-FORK text of `d195f4940` records): it takes `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq`, so it holds for upgrades that start at PQ too ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)).
   The PQ-start case is implemented by this widening (EthLib PR 157).
-  Upgrades that cross into PQ stay cut, with a cited reason and no kernel control yet, pending under pq-orbit-swarm task 376.
+  Upgrades that cross into PQ stay cut, with a kernel counterexample (next item).
+- Breaks at the crossing, behaviour intended, no loss: `reservedReplay_upgrades` on upgrades that cross into PQ (pq-orbit-swarm task 376).
+  From PQ a cap can rise above the effective balance with no tokens minted, so `ReserveCut` clause 8 fails across the upgrade, and so does its potential bound for a merge target.
+  The rise is the validator's own balance, which Heze would otherwise have swept; the reserve cut's ledger does not account for it.
+  `ReservedCrossingControl` checks both failures in the kernel ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)).
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
 
 ### Mainnet figures
@@ -8270,7 +8309,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
 - **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
   This cut is broader than forced and was ruled to be widened (the widening ruled, pq-orbit-swarm task 369, as the integrator's batch 1 ruling on pq-orbit-swarm task 367 confirms and the PQ-FORK text of `e7f347c4b` records; cross-family review REJECT as forced, record not public, upheld by item 29 of the cross-family verdicts on pq-orbit-swarm task 367): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity.
-  The PQ-start case is now implemented (EthLib PR 157, below); crossings stay pending under pq-orbit-swarm task 376.
+  The PQ-start case is now implemented (EthLib PR 157, below); crossings stay cut with a kernel counterexample (pq-orbit-swarm task 376, below).
   Only a run that crosses the upgrade may stay cut, with a real counterexample or a crossing proof.
   `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
   `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
@@ -8279,15 +8318,34 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The new case is upgrades that start at PQ: no upgrade is due there, so `processUpgrades_eq_of_pq` keeps the state, the replay records nothing, and the reserve cut, the queue and the covers carry over unchanged.
   Upgrades that end before PQ keep the proof and the statement they had.
 - **What stays cut:** upgrades that cross into PQ, from Hegota or through a chain of upgrades due at the same slot that ends at PQ (`processUpgrades`).
-  On them the conclusion `crossings = []` of `upgradeBalanceReplay_electra_nil` fails whenever the upgrades and their replay succeed: the replay of the Hegota upgrade always lists the merge crossing, even with a zero merge limit (`upgradeBalanceReplay`, `IntervalFunding`).
-  This refutes `crossings = []`, not `reservedReplay_upgrades` itself.
-  `reservedReplay_upgrades` then has to pass that event as a `ReservedEvent` that is not a consolidation pass, so it needs the reserve cut at the first PQ state, with tokens issued only for balance rises (`OwnedCredit`).
-  The proof keeps the cut by keeping every field that the cut reads, and the crossing can change three: the merge can move balances, the exits and withdrawable epochs of unregistered validators can fall, and the cap of a compounding key can rise.
-  A cap rise is one that no token pays: from PQ `withdrawalMaxEffectiveBalance` reads the increments stored in the credentials, up to 8,192 ETH, where Heze caps the key at 2,048 ETH (the `withdrawalMax_le` record in the Apriori readers entry checks a key with both caps, by `decide` outside the tree).
-  The cut bounds `min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v)` by held tokens, alone or added to `effectiveAt x i`, so that bound can rise at the crossing without a balance rise.
-  For example, a key with an unchanged balance of 2,100 ETH and a stored cap of 8,192 ETH takes the bound from 2,048 ETH to 2,100 ETH, and `OwnedCredit` can mint nothing for it; a key whose stored cap is 2,048 ETH keeps its bound.
-  So a crossing proof needs a reserve cut that carries the cap rise, and a counterexample needs a Heze state whose upgrade to PQ succeeds; neither is done, and no kernel control checks the failure.
-  The integrator ruled the follow-up, a crossing proof or a successful-upgrade witness, as pq-orbit-swarm task 376.
+  `upgradeBalanceReplay_electra_crossing` (new, pq-orbit-swarm task 376) states their replay exactly: the upgrades reach a Heze state by silent frame steps, and the replay lists one crossing from it to the PQ state, with limit `mergeLimit`, even when the merge moves nothing.
+  So the conclusion `crossings = []` of `upgradeBalanceReplay_electra_nil` fails on them.
+  `reservedReplay_upgrades` fails on them too, and its cut stays with a kernel counterexample.
+  The crossing event is not a consolidation pass, so the replay needs the reserve cut at the first PQ state, and there only `OwnedCredit` adds tokens, each for a balance rise of its key.
+  From PQ `withdrawalMaxEffectiveBalance` reads the cap of a compounding key from bytes 1 and 2 of its credentials, up to 8,192 ETH, where Heze caps the key at 2,048 ETH.
+  The cut bounds the capped balance `min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v)`, and the potential, by held tokens, so these bounds can rise by more than the balance.
+  The behaviour is intended: the rise is the validator's own balance, which Heze would otherwise have swept, and nothing is minted.
+  In the stored-cap example below the effective balance goes from 2,048 to 2,100 ETH at the next effective-balance update if its balance stays 2,100 ETH until then, and those 52 ETH were already its balance; the control proves the capped balance right after the upgrade, not that later update.
+  The reserve cut's ledger does not account for this rise, so the statement breaks, with no loss.
+- **Control:** `review/pq-ring/PqRing/ReservedCrossingControl.lean` (pq-orbit-swarm task 376), built by `lake build PqRing`.
+  Two constructed Heze states at slot 80, epoch 10, on the minimal preset, with `PQ_FORK_EPOCH = 10`; `upgrade_ok` shows that the upgrade from each succeeds.
+  `reservedReplay_upgrades_merge_fails` uses a merge target, with no cap stored in any credentials: target 0 holds 2,100 ETH, takes 6,092 ETH from its source and settles at 8,192 ETH.
+  Its potential bound then needs 8,192 ETH, where it held 2,048 ETH and the merge credit adds at most its balance rise of 6,092 ETH: 8,140 ETH, 52 ETH short.
+  `reservedReplay_upgrades_storedCap_fails` uses a registered key still to activate whose credentials store a cap of 8,192 ETH: with an unchanged balance of 2,100 ETH, clause 8 of the cut goes from 2,048 ETH to 2,100 ETH, and no token can be minted for it.
+  Where the bytes come from: at pq-ring's pin, pq-orbit abe21137e, the upgrade rewrites bytes 1 and 2 only for merge targets, which are registered too (`settle_consolidation_target`, `_features/pq/fork.md` around lines 150 to 165), so a registered non-target keeps the bytes its owner set before the fork.
+  On the consolidations draft 11f73efdd, the owner supplies a sweep threshold, which is not always the final cap.
+  There `get_upgrade_max_effective_balance` (fork.md:145-165) falls back to the Heze cap for a threshold out of range, and raises it to the rounded balance after the merge, up to 8,192 ETH, when it is more than one increment below that balance; `process_validator_pq_registrations` (fork.md:226-236) writes that computed maximum through `set_max_effective_balance`.
+  For example, at that draft a threshold of 2,048 ETH with a balance of 2,100 ETH gives a cap of 2,100 ETH.
+  `upgradeBalanceReplay_crossing_nonempty` reads `upgradeBalanceReplay_electra_crossing` on the merge-target state: the replay is not empty.
+  What the states are not: they carry no run premise and are not shown reachable from genesis.
+  Every effective balance in both Heze input states is at most the Heze cap of 2,048 ETH; some balances are above it, as Heze allows until the sweep.
+  The ceiling is for the input states only: after the merge each target is at 8,192 ETH.
+  After the merge the eight targets are the only active validators, all at the PQ draw cap of 8,192 ETH, so every draw of the upgrade accepts the candidate it reads and the kernel evaluates no hash.
+- **Lifting the cut (recorded, not built):** a crossing credit from the validator's own balance above its Heze effective balance.
+  At the fork each registered validator's effective balance may rise toward `min (balance at the fork, cap)`, paid from its balance minus its effective balance at the fork.
+  A merge target adds the merge's inflow, which the merge cap bounds.
+  In the ledger this raises the crossing event's credit limit, now `mergeLimit` (`upgradeBalanceReplay`), by that excess, lets `OwnedCredit` mint tokens for a capped-balance rise up to it, and adds it to every bound that sums crossing credits (`fundingCredit` of a crossing).
+  It is the way to lift the Apriori readers past Gloas; today every reader of both theorems sits under `_ < .glamsterdam` and passes `PqUncrossed.of_lt_pq`, so no reader loses coverage.
 - **Reason:** the upgrade to PQ rewrites the registry (`upgradePqValidator` lowers exits), so `processUpgrades_retained_data` keeps the registry, balances and queue only for upgrades that end before PQ.
   `Run.pendingConsolidation_invariant` reads `delays` from PQ.
   `ProposerSlashing` is indexed by the fork.
@@ -8794,7 +8852,7 @@ The review column gives the verdict for each row; no public record holds these v
 | `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | cross-family review ACCEPT |
 | `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
 | `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
-| `reservedReplay_upgrades` | narrowed to the crossing (pq-orbit-swarm task 369; the integrator's batch 1 ruling on pq-orbit-swarm task 367): the PQ-start case is implemented by EthLib PR 157, which takes `within : PqUncrossed u.fork v.fork`, and upgrades that start at PQ keep the state (`processUpgrades_eq_of_pq`); a crossing can raise a compounding key's cap, which the reserve cut reads and no credit token pays; no kernel control yet, crossings pending under pq-orbit-swarm task 376 ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)). Before: cut broader than forced, being widened (ruling, as the PQ-FORK text of `e7f347c4b` records): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | cross-family review REJECT as forced, of the `beforePq` form; the narrowed form: cross-family review CHANGE, documentation only, Lean accepted (pq-orbit-swarm task 369, comment 7694972478), recheck pending |
+| `reservedReplay_upgrades` | narrowed to the crossing (pq-orbit-swarm task 369; the integrator's batch 1 ruling on pq-orbit-swarm task 367): the PQ-start case is implemented by EthLib PR 157, which takes `within : PqUncrossed u.fork v.fork`, and upgrades that start at PQ keep the state (`processUpgrades_eq_of_pq`); on a crossing the statement breaks, behaviour intended and no loss: a capped balance can rise above the Heze cap with no token minted, which the reserve cut's ledger does not account for; kernel counterexamples `ReservedCrossingControl.reservedReplay_upgrades_merge_fails` and `reservedReplay_upgrades_storedCap_fails` (pq-orbit-swarm task 376; [entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)). Before: cut broader than forced, being widened (ruling, as the PQ-FORK text of `e7f347c4b` records): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | cross-family review REJECT as forced, of the `beforePq` form; the narrowed form: cross-family review CHANGE, documentation only, Lean accepted (pq-orbit-swarm task 369, comment 7694972478), recheck pending; the crossing control: pending review (pq-orbit-swarm task 376) |
 | `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | cross-family review ACCEPT |
 | `Step.balanceEvents_no_reserve` | now all-fork: no step records a reserve event (`Proofs/DirectSafety/IntervalFunding.lean`) | `8af1dc0ca` | cross-family review ACCEPT |
 | `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | cross-family review ACCEPT |
