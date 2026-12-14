@@ -423,7 +423,7 @@ def pqReftests (root : System.FilePath) : IO Tally := do
 
 /-- The Heze cases set aside, each with its reason.
 
-None waits: pq-orbit-swarm task 388 regenerated the cases whose state holds a builder registration. -/
+None waits: pq-orbit-swarm task 388 regenerated the cases that hold a builder registration. -/
 def hezePending : List (String × String) := []
 
 /-- The Heze reference tests of registration consolidations, at their pin in the README.
