@@ -194,7 +194,7 @@ private theorem CohortsKept.append {v : Validator}
   exact ⟨counts _ activation⟩
 
 private theorem cohorts_admit {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {amount : Gwei} (ok : addValidatorToRegistry state key credentials amount xmssPubkey vrfRoot =
       .ok after) :
     CohortsKept state after := by

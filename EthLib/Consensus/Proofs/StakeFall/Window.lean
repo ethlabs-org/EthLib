@@ -474,11 +474,11 @@ theorem window_witness_tight :
     63750000000 - 1500000000 + 1000000000 = 63250000000 := by
   decide
 
-/-- The mainnet one-time term of a core: 6,144 validators at 1.5 ETH, 9,216 ETH.
+/-- The mainnet one-time term of a core: 7,168 validators at 1.5 ETH, 10,752 ETH.
 
 It replaces the per-epoch residual of up to 10,559.999991552 ETH (`residualPerEpoch_mainnet`). -/
 theorem windowTerm_core_mainnet :
-    windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat = 9216000000000 := by
+    windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat = 10752000000000 := by
   decide
 
 end EthLib.Consensus.StakeFall

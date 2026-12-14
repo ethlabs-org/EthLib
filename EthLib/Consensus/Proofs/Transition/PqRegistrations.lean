@@ -166,7 +166,7 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
 
 From pq-orbit dcf80de99 every registration holds a key. -/
 def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) :
-    List (Vector UInt8 36) :=
+    List (XMSSPubkey) :=
   (state.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)
 
 /-- No entry of another owner has the key of an item. -/

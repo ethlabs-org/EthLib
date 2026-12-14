@@ -7,6 +7,38 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ known answers at 160-bit leanXMSS
+
+pq-orbit-swarm task 452. The spec pin moves to pq-orbit eda0e51e7, which carries e956b70f8, fb56b74f1 and the orbit signature cap.
+
+- Changed: every case of `tests/consensus/pq`, PQ and Heze, is regenerated at pq-orbit eda0e51e7 with py-lean-pq 0.24.0b1: 40-byte keys and messages, 2,264-byte signatures, `CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024 and an orbit signature cap of 16 on minimal. The set of cases is unchanged; `xmss_verify_invalid_wrong_length` now gives 2,263 bytes. A caller that reads these fixtures needs the 160-bit widths.
+
+### CORE_SIZE 7,168, ORBIT_SIZE 1,024 and an orbit signature cap of 128
+
+pq-orbit-swarm task 453 ports pq-orbit fb56b74f1 and eda0e51e7.
+
+- Changed: `Config.mainnet` and `Config.minimal` set `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, from 6,144 and 2,048; `Preset.mainnet` and `Preset.minimal` set `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` 128 and 16, from 256 and 32.
+- Re-decided, numbers only: `heavyOrbit_mainnet` (1,075 / 1,076 ETH), `orbitVoters_mainnet` (4,438 core seats), `epochConsolidationChargeCapped_mainnet` (459,776), `windowTerm_core_mainnet` (10,752 ETH), `fullCore_mainnet` (14,680,064 ETH), and `ChainHolds.scoredHead_pqMainnet` (`OrbitScaleFit` at scale 20,512, from 10,256).
+- Changed form: thirds of the core use the ceiling. `SlashedThird.thirdStake` reads `CORE_SIZE / 3 + 1` (2,390 members) and `third_eq` states `coreStake < thirdStake · multiplier`; `charge_heavyOrbit_heavyChurn_unrefilled` states the whole charge; `slashedThird_votes_suffice` states both the floor and the ceiling third. `CoreSpend.displacementThird_*` read `CORE_SIZE / 3 + 1` and `displacementTwoThirds_*` read `(2 · CORE_SIZE + 2) / 3`.
+  With the third at 2,390 members and the light-orbit churn at 449 ETH, `SlashedThird`'s `exitChurn`, `freshQueue`, `third_retained_iff`, `stakeAhead`, `foldControls` and charges are re-decided.
+  ```text
+  old: displacementThird_386_mainnet … (spent : CORE_SIZE / 3 * (3 * B) ≤ carry + d * 386 ETH) : 32583 ≤ d
+  new: displacementThird_386_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 386 ETH) : 38026 ≤ d
+  ```
+- Changed: `pinCoreCharge_mainnet_stress` states the stress core at 7,168 members below the margin at depth 4 and above it at depth 5, from 6,144 members at depths 0 and 4.
+- Changed: the control `honestCoreMargin_mainnet` (task 429) states the sizes it reads; old `c = 6144 ∧ o = 2048`, new `c = 7168 ∧ o = 1024`, with `N` = 256, 1,586,176 ETH and 1,572,864 ETH unchanged.
+
+### PQ keys and registration data are 40 and 80 bytes, with an 8-byte deposit prefix
+
+pq-orbit-swarm task 451 ports the containers and handlers of pq-orbit e956b70f8 (upstream: consensus-specs PR 6005, 03107a1c5), on top of task 450's 160-bit leanXMSS.
+
+- Breaking, wire format: `ValidatorPQRegistrationRequest` is 148 bytes (`pq_data` 80, was 72 in a 140-byte record), and `BuilderPQRegistrationRequest` is 108 bytes (`pq_data` 40, was 36 in a 104-byte record). `ValidatorPQRegistration` and `BuilderPQRegistration` hold the same widths.
+- Changed: requests read an XMSS key as `pubkey[8:]`, the VRF root of a deposit with a key that is not legacy is `signature[:40]` (a legacy key still derives its root from the key), uniqueness compares 40 bytes, and the upgrade splits registration data at byte 40.
+- Changed, same logical shape, new widths in binders, literals or the definitions read (PQ-FORK lists each with its old → new row), among them: `requestPubkey_injective`, `isLegacyPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey`, `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some`, `requestPubkey_requestXmssPubkey`, `Validator.pubkey_beq_of_keysAt`, `Run.pubkey_beq_of_keysAt`, `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `requestVrfRoot`, `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` and `skToPk_ne_requestPubkey`.
+- Changed: `lake exe known-answers` reads 40-byte keys and messages in `pq-xmss-verify` and `pq-xmss-sign`. pq-orbit-swarm task 452 regenerates the PQ vectors at these widths in the same batch.
+- Python: `consensus.ssz_static` and `consensus.get_execution_requests` take the new record sizes.
+- Action: re-encode PQ registration requests at 148 and 108 bytes, and regenerate PQ fixtures written at the old widths; do not pad old keys or signatures, since a 1,894-byte signature does not verify under the 2,264-byte scheme.
+
 ### The honest core quorum of plausible liveness from one margin
 
 pq-orbit-swarm task 429 adds `Proofs/HonestCoreQuorum.lean`.
@@ -1460,7 +1492,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - In Lean, `SingleTree.verify_sign` and `SingleTree.sign_leafIndex` state the correctness of the translated signer for a key over any range; the proofs-side model of the full key (`SingleTree.keyGen`, the model's `SingleTree.sign` and `honestSignerBlockSignature`) is removed.
   `honestXmssBlockSignature_of_honestSigner` becomes `honestXmssBlockSignature_of_getBlockXmssSignature`, and the `xmssSigns` premise of `exists_honestBlock_gathersVotesPq` takes a seed, key leaves and a `UInt64` leaf index of `getBlockXmssSignature`.
 - In Python, `consensus.get_validator_signature` accepts the fork `pq` and two keyword arguments, `leaf_index` and `key_leaves`, both `None` by default.
-  From PQ it returns the 1894-byte leanXMSS signature of `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` by the key of a 32-byte seed; other duties have code 0 there.
+  From PQ it returns the 2,264-byte leanXMSS signature of `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` by the key of a 32-byte seed; other duties have code 0 there.
   Before PQ a call without the new arguments gives the same result, and a leaf index has code 0.
   The native `consensus_get_validator_signature` takes 9 arguments in place of 7.
 
@@ -1483,7 +1515,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 ### The key premise of the draws holds only before PQ
 
 - In Lean, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Consensus/Proofs/Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Totality/CandidateDraws.lean`) asks `.altair ≤ fork ∧ fork < .pq` in place of `.altair ≤ fork`.
-  From PQ the upgrade and PQ deposits write 12 zero bytes and an XMSS key into the key field, which BLS key validation rejects.
+  From PQ the upgrade and PQ deposits write 8 zero bytes and an XMSS key into the key field, which BLS key validation rejects.
   So the old arm failed at a reached sync-period end whose ready stages succeed and whose registry holds such a key.
   `processEpoch_exists_ok_of_run`, `PqRunInputs.epochInputs`, `ChainHolds.advanceSlotAcross_exists_ok`, `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain`, `_of_chain_pqMainnet` and `HeldHeadAdvanceInputs.advance` held only vacuously there; the theorems of `Totality/Run.lean` and `_of_chain_mainnet` stop before PQ by `EpochsBeforePq`.
   The premise is weaker; a producer that refuted the guard with `.altair ≤ fork` alone takes its first half, and the statements of the readers do not change.

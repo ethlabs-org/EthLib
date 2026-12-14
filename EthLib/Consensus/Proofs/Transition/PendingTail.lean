@@ -297,7 +297,7 @@ private theorem pendingTail_processRegistryUpdates {config : Config}
 
 /-- A newly deposited validator is pending beyond every finite boundary epoch. -/
 private theorem pendingTail_addValidator {state after : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {count : Nat} {epoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (run : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after)
