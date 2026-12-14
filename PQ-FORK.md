@@ -8868,9 +8868,9 @@ Ring spec `f7f5bf997` drops `XMSS_RESERVED_LEAVES`, so `xmss_verify` accepts a s
 The `XMSSLeafCounter` example in validator.md is guidance for a signer, so it is not an apply-time rule and Lean does not model it.
 The guide's leaf 0 for the proof of possession of EIP-8483 stays a signer convention, not a check.
 
-Statement changes (cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task 130, for the statements at that head; **cross-family (GPT) review pending** for the later statement changes to `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotesPq` in `e67e270d2` and `144c3cbbe`, for `b8b05ed6c`'s proof change to the second, and for the known-answer bullets):
+Statement changes (cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task 130, for the statements at that head; **cross-family (GPT) review pending** for the replacement theorem's statement in `e67e270d2`, the later statement changes to `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotesPq` in `e67e270d2` and `144c3cbbe`, for `b8b05ed6c`'s proof change to the second, and for the known-answer bullets):
 
-- `honestXmssBlockSignature_of_honestSigner` (now `honestXmssBlockSignature_of_getBlockXmssSignature`, renamed in `e67e270d2`) drops its premise `XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
+- `honestXmssBlockSignature_of_honestSigner` (replaced in `e67e270d2` by `honestXmssBlockSignature_of_getBlockXmssSignature`, which reads `getBlockXmssSignature`) drops its premise `XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
   The premise was needed while the verifier rejected leaves below `2^15`: a block signed at leaf 0 did not verify.
   The theorem now holds at every leaf, as `verify_sign` gives, and the proof reads no leaf.
 - The `xmssSigns` premises of `exists_signed_of_processBlock`'s PQ arm and of `exists_honestBlock_gathersVotesPq` drop the same conjunct.
