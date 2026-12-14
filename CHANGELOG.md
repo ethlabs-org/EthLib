@@ -43,7 +43,13 @@ Not yet released.
 
 - New: `BlockCredits.MembersActive` and `BlockCredits.MembersActive.of_wellFormed`.
   `isActiveAt_of_getAttestingIndices_of` (`Proofs/Transition/Totality/FlagsActive.lean`) is now public.
-- `processOperations_floor_of_lt` keeps its statement; its `fork < .pq` premise is now unused, since `processOperations_floor` covers every fork from Electra.
+- **BREAKING CHANGE, removed:** `processOperations_floor_of_lt` (`Proofs/Transition/BlockCredits.lean`) is retired, with no alias.
+  `processOperations_floor` now holds at every fork from Electra, so the `fork < .pq` premise was unused. No caller in EthLib read it.
+
+  ```text
+  old: processOperations_floor_of_lt (electra) (before : fork < .pq) (matched) (computed) (found) (capped) (unslashed)
+  new: processOperations_floor (electra) (matched) (computed) (found) (capped) (unslashed)
+  ```
 
 ### The PQ registration removals have no PQ arm
 

@@ -1189,24 +1189,6 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     simp only [Pi.zero_apply, noSlash] at down
     omega
 
-/-- From Electra and before PQ, the operations keep an unslashed balance at least a floor.
-
-The floor is the smaller of its balance and its effective balance before them.
-
-`processOperations_floor` states it at every fork from Electra. -/
-theorem _root_.EthLib.Consensus.processOperations_floor_of_lt {fork : Fork}
-    {s t : BeaconState preset fork}
-    {body : BeaconBlockBody preset fork} {parentSlot : Slot}
-    (electra : .pectra ≤ fork) (_before : fork < .pq) (matched : BalancesMatch s)
-    (computed : processOperations config checks s body parentSlot = .ok t)
-    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
-    -- Its effective balance is within its largest.
-    (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val)
-    (unslashed : ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) :
-    min (actualBalanceAt ⟨fork, s⟩ v.toNat) val.effectiveBalance.toNat ≤
-      actualBalanceAt ⟨fork, t⟩ v.toNat :=
-  processOperations_floor electra matched computed found capped unslashed
-
 /-! ### One block -/
 
 section Block
