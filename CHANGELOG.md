@@ -7,6 +7,63 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials
+
+This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-org/consensus-specs/commit/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8): upstream consensus-specs PR 5996 (https://github.com/ethereum/consensus-specs/pull/5996) commits 4ad2235af and be326ce4a, and one guard on deposit requests (pq-orbit-swarm task 366).
+
+- **BREAKING CHANGE, behaviour change:** from PQ `processDepositRequest` ignores a request that names a legacy (BLS) key: the state is unchanged and its amount is not credited.
+  `processDepositRequest_of_legacy` (new, `PqRegistrations.lean`) states it.
+
+- **BREAKING CHANGE, behaviour change:** from PQ a validator deposit reaches `computeValidatorDepositPubkey key withdrawalCredentials` (new, `DepositPubkey.lean`).
+  A BLS-named key gives SHAKE256 of the key, the credentials and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02` (new); an XMSS-named key gives `key[12:]`.
+  `applyPendingDeposit`, the pass of `processPendingDeposits` (through `depositTargetStatus`), `processDepositRequest` and `processValidatorPreregistrationRequest` read it.
+  `validatorDepositRecordPubkey` (new) is its 48-byte request form.
+  Builder deposits keep `computeDepositPubkey` and `depositRecordPubkey`.
+- **BREAKING CHANGE, behaviour change:** `computePendingDeposits` (and `computePendingDepositsWith`) removes a pending deposit that names an XMSS key of no validator; it is a `filterMap`, no longer a `map`.
+- **BREAKING CHANGE, definition change:** the two lookups take the credentials of the deposit.
+
+  ```text
+  old: depositTargetPosition state pubkey                 depositTargetStatus state nextEpoch pubkey
+  new: depositTargetPosition state pubkey credentials     depositTargetStatus state nextEpoch pubkey credentials
+  ```
+
+  `depositRecordKeys` reads `computeValidatorDepositPubkey`, and the fields of `PassPendingDepositsFacts` and the definition `DepositDroppable` read the lookups with each deposit's credentials.
+- **Statement change, mechanical:** these theorems read `depositTargetPosition s d.pubkey d.withdrawalCredentials`, `depositTargetStatus s e d.pubkey d.withdrawalCredentials` and `validatorDepositRecordPubkey fork d.pubkey d.withdrawalCredentials` where they read `depositTargetPosition s d.pubkey`, `depositTargetStatus s e d.pubkey` and `depositRecordPubkey fork d.pubkey`; nothing else changes:
+  `applyPendingDeposit_cases`, `applyPendingDeposit_known`, `applyPendingDeposit_known_balances`, `applyPendingDeposit_known_increase`, `applyPendingDeposit_new_arms`, `applyPendingDeposit_new_cases`, `applyPendingDeposit_new_pq`, `applyPendingDeposit_new_valid`, `applyPendingDeposit_of_blsCredentials` (`Proofs/Transition/Operations.lean`);
+  `PassPendingDepositsFacts.filters_of_lt_pq`, `processPendingDeposits_postponed`, `processPendingDeposits_postponed_epochs`, `processPendingDeposits_postponed_of_lt_pq` (`EpochPending.lean`);
+  `balanceNotRaised_processEpochAltair`, `balanceNotRaised_processPendingDeposits` (`BalanceNotRaised.lean`);
+  `effectiveBalance_le_of_leakRun`, `twoThirds_of_leakRun`, `leakEpoch_advanceSlot`, `leakEpoch_processEpoch`, `twoThirds_of_leakRun_start` (`InactivityLeak*.lean`);
+  `applyPendingDeposit_absent_balances` (`Apriori/Reserved/Operations.lean`);
+  `PqRing.applyPendingDeposit_newKey`, `PqRing.applyPendingDeposit_knownKey`, `PqRing.applyPendingDeposit_newKey_not_candidate`, `xmssDeposit_shape` (`review/pq-ring`).
+- **Statement change:** the lemmas over any key take the credentials too.
+  `depositTargetStatus_applyPendingDeposit (computed) (nextEpoch) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`, and its PQ alternative compares `validatorDepositRecordPubkey` of the two.
+  `depositTargetStatus_ne_indexOutOfRange (state) (nextEpoch) (pubkey) (index)` becomes `… (pubkey) (withdrawalCredentials) (index)`, and `depositTargetPosition_of_lt_pq (before) (state) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`.
+  `depositTargetStatus_eq`, `depositTargetStatus_of_ok`, `depositTargetStatus_of_not_mem` and `depositTargetPosition_applyPendingDeposit` take an implicit `{withdrawalCredentials}`.
+- **Statement change:** `processDepositRequest_success_iff` looks up the preregistration of `computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials`, where it read `computeDepositPubkey request.pubkey.bytes`, and from PQ its right side first reads `if isLegacyPubkey request.pubkey.bytes then state = after else …`.
+- **Statement change, the upgrade removes deposits:**
+
+  ```text
+  computePendingDepositsWith_eq_scan:  old: pending.map (match … | some i => {d with pubkey := …} | none => d)
+                                       new: pending.filterMap (match … | some i => some {d with pubkey := …}
+                                                                 | none => if isLegacyPubkey d.pubkey.bytes then some d else none)
+  computePendingDeposits_size (=)  ->  computePendingDeposits_size_le (≤)
+  upgradeToPqMerged_pendingAmounts:    old: post.data.map (·.amount) = pre.data.map (·.amount)
+                                       new: post.data.toList.map (·.amount) = (pre.data.toList.filter (keptAtPqUpgrade pre)).map (·.amount)
+  upgradeToPqMerged_pendingDeposit_topUp, upgradeToPq_pendingDeposit_topUp:
+    old: (queued : pre.data[index]? = some d) … ∃ after, post.data[index]? = some after ∧ after.amount = d.amount ∧ …
+    new: (queued : d ∈ pre.data) … ∃ after ∈ post.data, {after with pubkey := d.pubkey} = d ∧ …
+         upgradeToPq_pendingDeposit_topUp also gives ∀ credentials, depositTargetPosition post after.pubkey credentials = some position
+  ```
+
+  The index form no longer holds: a removed deposit shifts the later ones.
+  `computePendingDepositsWith_kept` (new) gives the order: the kept deposits, with only their keys changed.
+- **BREAKING CHANGE, renamed:** `depositRecordPubkey_not_mem` becomes `validatorDepositRecordPubkey_not_mem`, about `validatorDepositRecordPubkey`.
+  `isLegacyPubkey_requestPubkey` moves from `LegacyRequests.lean` to `ValidatorKeysPq.lean`, with the same statement.
+- **Private statement change:** `upgradeToPq_carried` (`Totality/RunUpgrades.lean`) bounds the pending amounts after the upgrade by those before (`≤`, was `=`); its public readers keep their statements.
+- Kept statements: `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers.
+- New: `LEGACY_DEPOSIT_PUBKEY_DOMAIN`, `computeValidatorDepositPubkey`, `validatorDepositRecordPubkey`, `keptAtPqUpgrade`, `computePendingDepositsWith_kept`, `computeValidatorDepositPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `validatorDepositRecordPubkey_of_lt_pq`, `depositRecordPubkey_of_pq`, `pendingAmount_filter_le_self`, `pendingAmount_le_of_amounts`.
+  `Proofs/Transition/DepositBinding.lean` (new) holds `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `validatorDepositRecordPubkey_legacy_eq`, `keptAtPqUpgrade_eq_false_iff`, `upgradeToPq_legacyPendingDeposit_kept`, `upgradeToPq_pendingAmount`, `applyPendingDeposit_legacy_refund`, `applyPendingDeposit_zeroFilled_lost`, `applyPendingDeposit_pq_accounting` and `depositTargetPosition_refund_credentials`.
+
 ### Three FirstDrop replay lemmas hold at every fork
 
 - **Private statement change, no caller outside `FirstDrop.lean`:** three private theorems of `Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean` no longer take `early : fork < .pq` (pq-orbit-swarm task 359).
