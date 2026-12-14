@@ -98,13 +98,15 @@ From PQ, processing that state to the epoch's start succeeds.
 
 From PQ its registry also stays within the limit.
 
-This is the one premise left for reading a window.
+`HeldHeadAdvanceInputs.shufflingSourcesAdvance` proves it from PQ, given `forkWindow`.
 
-Its route is the run-level epoch totality (`processEpoch_exists_ok_of_run`).
+It covers an honest store held at a time up to the limit, on a window within the horizon.
 
-The route goes through `processSlots_exists_ok`.
+That proof is conditional on the open fields of `HeldHeadAdvanceInputs`.
 
-That needs every held block state to be a bounded run state. -/
+They are `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen`.
+
+It also rests on `conditions`, proved only on mainnet for one choice of the chain's parameters. -/
 def ShufflingSourcesAdvance (store : Store preset fork) (config : Config) (head : Root)
     (first last : Slot) : Prop :=
   ∀ slot, first ≤ slot → slot ≤ last → ∀ (ancestor : ForkChoiceNode) source start,
