@@ -6,7 +6,7 @@ import Mathlib.Data.List.Nodup
 /-!
 # Positions in the validator PQ registration list, from Heze until PQ
 
-See heze/beacon-chain.md:318–325 and 725–792 at consensus-specs ad64fb622.
+See heze/beacon-chain.md:318–325 and 725–792 at ad64fb622.
 
 Admission and Cancellation give membership only; this file gives positions.
 
