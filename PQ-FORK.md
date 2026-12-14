@@ -23,21 +23,19 @@ Heze's `process_validator_pq_registration_request` returns to its upstream form:
 - `processValidatorPqRegistrationRequest` has no consolidation branch, and `validatorPqKeys` reads the key of every registration.
 - In the ring model, `upgradeToPqRing` and `hezePqData` read the Heze state directly.
 
-### What now holds outright
+### What holds without the merge
 
 - **The upgrade keeps every effective balance** (`upgradeToPq_effectiveBalance`, `Proofs/Transition/UpgradeFilterFacts.lean`).
-  `MergeKeepsAt pre i` now compares the reads across the filter, and `mergeKeepsAt_always` proves it for every state and position.
-  The statements that took it as a premise keep it, so their callers change nothing.
-- **No run is in the merge exception:** `Run.not_reserveOn` (`EffectiveKept.lean`) refutes `Run.ReserveOn` on every run.
-  The two lower-side run results and the floor family keep their `∨ tail.ReserveOn i` disjunct; with `Run.not_reserveOn` it is always false.
-- **No upgrade raises an effective balance:** `processUpgrades_effectiveAt_le` (`EffectiveKept.lean`).
-  So `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`) prove the rise estimate's merge term zero.
-  Removing the term from `effectiveRise_le` is pq-orbit-swarm task 393.
-- **No step loses effective balance at its upgrades:** `Step.mergeLoss_eq_zero` and `Run.mergeLoss_eq_zero_always` (`EffectiveFall.lean`) prove the fall estimate's merge term zero.
+  `balanceDrift_upgrades_active` keeps an activated validator's effective balance across the upgrades of a slot, with no premise on the upgrade.
+- **The lower-side run results have no merge case** (pq-orbit-swarm task 393): `Run.effectiveAt_eq_of_balanceBand` keeps the effective balance, `Run.effectiveAt_ge_of_noEscape` and the floor family (`Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor`) bound it below or by a cap on the path.
+  `Run.ReserveOn`, `UpgradesMerge`, `UpgradesReach` and `MergeKeepsAt` are gone.
+- **No upgrade raises an effective balance** (`processUpgrades_effectiveAt_le`, `EffectiveKept.lean`), so `effectiveRise_le` and its PQ forms bound the rise with no upgrade term.
+- **No step loses effective balance at its upgrades,** so `effectiveFall_le` and its scaled forms bound the fall with no upgrade term.
   A slot whose upgrades reach PQ either starts at Heze, and then runs only the upgrade to PQ, which keeps every effective balance.
   Or it starts earlier and runs the upgrade to Heze first, which leaves no validator registration.
   The upgrade to PQ then has no registered candidate to draw and fails (`upgradeToPq_ne_ok_of_no_candidate`), so no such step exists.
-  Removing both merge terms from `effectiveFall_le` and `effectiveRise_le` is pq-orbit-swarm task 393.
+  The proofs still account for the term through `Step.mergeLoss` and `Step.mergeGain`, which `Run.mergeLoss_eq_zero_always` and `Run.mergeGain_eq_zero_always` set to 0.
+- **The cap lemmas take no registration premise** (task 393): `CapStep.run`, `CapStep.upgrade` and `CapStep.processUpgrades` read none since the merge went.
 - **Exceptions to keys and owners:** `RegisteredKeysSeparated` loses its consolidation guard, and the registration keys are distinct over every registration.
 
 ### Statements that change
@@ -5948,7 +5946,7 @@ In it the exit comes before the activation and the eligibility, and the withdraw
 
 ## The per-validator fall and rise estimates break at the crossing for a merged validator
 
-**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `Run.mergeGain_eq_zero_always` and `Run.mergeLoss_eq_zero_always` prove both terms zero, and pq-orbit-swarm task 393 removes them.
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `effectiveFall_le` and `effectiveRise_le` carry no upgrade term since pq-orbit-swarm task 393.
 
 - **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append` and `_eq_zero` lemmas.
 - **Before:** each validator falls by at most its computed fall, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
@@ -5968,7 +5966,7 @@ Integrator ruling and cross-family review pending.
 
 ## The consolidation merge can move an effective balance at the PQ upgrade
 
-**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade keeps every effective balance; `mergeKeepsAt_always` and `Run.not_reserveOn` prove the exceptions below empty.
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade keeps every effective balance, and since pq-orbit-swarm task 393 the results below carry no `ReserveOn` case.
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`: `balanceDrift_upgrades_upper`, `balanceDrift_upgrades_active`, `UpgradesReach`, `UpgradesMerge`, `Run.ReserveOn`, `Run.not_reserveOn_of_lt`, `Run.outsideAll_of_invariant`, the floor family (`Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor`), and the gain and admission results (`effective_gain_from_balance`, `joining_growth_from_admission`, `Run.effective_origin`). In `Proofs/Transition/UpgradeMergeFacts`: `MergeKeepsAt`, `upgradeToPq_effectiveBalance_cases`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `mergedEffective_toNat`, `mergeConsolidationRegistrations_rounded` and `upgradeToPq_effectiveBalance_rounded`.
 - **Why:** the merge sets an activated source's effective balance to 0 and recounts a target's from its merged balance. A source and a compounding target, each with 32 ETH of balance and effective balance, end at 0 and 64 (UpgradeMerge:42–51, 59–70). Heze registration checks an unexited validator and its credentials, not inactivity, so activation does not prevent it. Amendment 2 was ruled and then refined (confirmed by the integrator's batch 1 ruling on pq-orbit-swarm task 367).
