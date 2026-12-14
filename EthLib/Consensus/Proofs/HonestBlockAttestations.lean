@@ -770,9 +770,11 @@ theorem orbit_skip_absurd {config : Config} {checks : SignatureChecks}
 
 /-- A successful loop ends in groups that keep the invariant over some prefix of the input.
 
-When the eligible pairs of a prefix `pre` fit both limits, the groups hold the pair of each of them.
+When the eligible pairs of a prefix `pre` fit three limits, the groups hold the pair of each.
 
-The limits are the signature budget and the group cap.
+The limits are the signature budget, the group cap and the orbit cap.
+
+The orbit limit counts the prefix's raw orbit singles, not its distinct eligible pairs.
 
 Those are the pairs of the eligible singles of `pre`. -/
 theorem collect_loop {config : Config} {checks : SignatureChecks}
@@ -1180,15 +1182,37 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
   exact ⟨⟨committee, rfl, by simpa using absent⟩,
     ⟨domain, root, rfl, rootOk, by simpa using bad⟩, rfl⟩
 
+/-- The orbit read of a single succeeds when its checks read.
+
+The checks first count the committees of the single's slot epoch, which reads its attesting set. -/
+theorem collectOrbit_ok_of_collectCheck {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {s : SingleAttestationPq} {result : Option Root}
+    (checked : collectCheck config checks state s = .ok result) :
+    ∃ orbit, collectOrbit state s = .ok orbit := by
+  unfold collectCheck at checked
+  -- The checks read the count of committees first, so that read succeeds.
+  obtain ⟨count, counted⟩ : ∃ count, getCommitteeCountPerSlotChecked state
+      (computeEpochAtSlot preset s.data.slot) = .ok count := by
+    cases h : getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset s.data.slot) with
+    | error e => simp [h, Except.mapError, bind, Except.bind] at checked
+    | ok n => exact ⟨n, rfl⟩
+  -- From PQ the count reads the attesting set of the epoch.
+  cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
+  | error e =>
+    simp [getCommitteeCountPerSlotChecked, getActiveValidatorIndicesChecked, setOk,
+      bind, Except.bind] at counted
+  | ok set =>
+    exact ⟨set.orbit.data.contains s.attesterIndex, by
+      simp [collectOrbit, setOk, Except.mapError, bind, Except.bind, pure, Except.pure]⟩
+
 /-- A step of the loop succeeds when every read of the checks of its single succeeds. -/
 theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq}
     (reads : ∃ result, collectCheck config checks state s = .ok result)
-    (orbitReads : ∃ orbit, collectOrbit state s = .ok orbit)
     (signatureBudget : Nat) (acc : Array CollectorGroup × Nat × Nat) :
     ∃ step, collectBody config checks state signatureBudget s acc = .ok step := by
   obtain ⟨result, checked⟩ := reads
-  obtain ⟨orbit, orbitOk⟩ := orbitReads
+  obtain ⟨orbit, orbitOk⟩ := collectOrbit_ok_of_collectCheck checked
   obtain ⟨groups, count, orbitCount⟩ := acc
   unfold collectBody
   unfold collectCheck at checked
@@ -1370,6 +1394,8 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
     (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
       preset.MAX_ATTESTATIONS_PQ.toNat)
     -- At most the orbit cap of the prefix's singles are orbit singles.
+    --
+    -- It counts raw singles, not distinct eligible pairs.
     (orbitLimit : (pre.filter (isOrbitSingle state)).length ≤
       preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (sameData : SameDataAtRoot config checks state (pre ++ suf)) :
@@ -1834,7 +1860,9 @@ theorem collected_group_members {config : Config} {checks : SignatureChecks}
     (sameData m (readPrefix.subset (eligible m mIn).1) w (readPrefix.subset (eligible w wIn).1)
       key (eligible m mIn).2 (eligible w wIn).2).trans wData, (eligible m mIn).2⟩
 
-/-- The collector succeeds when every read of its checks succeeds, its orbit read among them.
+/-- The collector succeeds when every read of its checks succeeds.
+
+Those reads include the attesting set of each single's slot epoch, which the orbit read takes.
 
 Eligible singles with one data root must have one data.
 
@@ -1849,7 +1877,6 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     {attesterSlashings : List (AttesterSlashing preset .pq)}
     (reads : ∀ s ∈ singles, ∃ result, collectCheck config checks state s = .ok result)
-    (orbitReads : ∀ s ∈ singles, ∃ orbit, collectOrbit state s = .ok orbit)
     (sameData : SameDataAtRoot config checks state singles)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
@@ -1864,7 +1891,7 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
       (committees.map Array.size).sum ≤ maxAttesters preset .pq) :
     ∃ out, computeBlockAttestations config checks state singles attesterSlashings = .ok out := by
   obtain ⟨st, looped⟩ := forIn_exists_ok ((#[] : Array CollectorGroup), 0, 0)
-    fun s mem acc => collectBody_exists_ok (reads s mem) (orbitReads s mem)
+    fun s mem acc => collectBody_exists_ok (reads s mem)
       (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
         slashingSignatureCount attesterSlashings) acc
   obtain ⟨⟨read, readPrefix, inv⟩, -⟩ := collect_loop (pre := []) (suf := singles) looped

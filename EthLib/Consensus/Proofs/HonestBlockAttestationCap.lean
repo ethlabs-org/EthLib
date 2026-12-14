@@ -250,7 +250,6 @@ theorem computeBlockAttestations_ok_of_processBlock {config config' : Config}
     {singles : List SingleAttestationPq}
     (accepted : processBlock config' checks' engine accepting block = .ok after)
     (reads : ∀ s ∈ singles, ∃ result, collectCheck config checks state s = .ok result)
-    (orbitReads : ∀ s ∈ singles, ∃ orbit, collectOrbit state s = .ok orbit)
     (sameData : SameDataAtRoot config checks state singles)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
@@ -263,7 +262,7 @@ theorem computeBlockAttestations_ok_of_processBlock {config config' : Config}
       (committees.map Array.size).sum ≤ maxAttesters preset .pq) :
     ∃ out, computeBlockAttestations config checks state singles
       block.body.attesterSlashings.data.toList = .ok out :=
-  computeBlockAttestations_ok reads orbitReads sameData budget
+  computeBlockAttestations_ok reads sameData budget
     ((slashingSignatureCount_le_min_of_processBlock (Nat.le_refl _) accepted).trans
       (Nat.min_le_right _ _)) committeesFit
 

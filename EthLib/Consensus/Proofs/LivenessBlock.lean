@@ -1361,10 +1361,6 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      (fun s sIn => by
-        rw [← split] at sIn
-        obtain ⟨v, voter, rfl⟩ := singleOf s sIn
-        exact ⟨_, orbitRead v voter⟩)
       sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn
@@ -1379,10 +1375,6 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
         rw [← split] at sIn
         obtain ⟨v, voter, rfl⟩ := singleOf s sIn
         exact ⟨_, eligible v voter⟩)
-      (fun s sIn => by
-        rw [← split] at sIn
-        obtain ⟨v, voter, rfl⟩ := singleOf s sIn
-        exact ⟨_, orbitRead v voter⟩)
       sameData signatureBudget (Nat.zero_le _) fun _ looped _ data members gIn =>
         committeesFit data members fun m mIn =>
           let facts := collected_group_members looped sameData gIn m mIn

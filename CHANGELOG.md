@@ -27,8 +27,9 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 - New: `coreDemand` and `orbitDemand`, the eligible pairs of a list's core and orbit singles, with `coreDemand_add_orbitDemand_le`, `isOrbitSingle_congr`, `collect_loop_demand` and `computeBlockAttestations_covers_demand`.
   The last covers a sublist of a prefix whose demand is at least `min(budget, |core demand| + min(orbit cap, |orbit demand|))`, with no premise on the orbit singles.
 - **Statement change:** `collectBody_ok` has a fourth case, the orbit skip, and its admission case reads the orbit.
-- **Statement change:** `collectBody_exists_ok`, `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` take `orbitReads`, the orbit read of each single succeeds.
+- `collectBody_exists_ok`, `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` keep their statements: the new `collectOrbit_ok_of_collectCheck` derives the orbit read from the checks, whose committee count reads the same attesting set.
 - **Statement change:** `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
+  It counts raw singles, not distinct eligible pairs.
   Their reader `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
 
   ```text

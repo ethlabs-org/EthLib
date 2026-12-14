@@ -28,7 +28,7 @@ That is the singles still timely for the source flag.
   Or they number the timely core pairs and up to the orbit cap of timely orbit pairs.
   The budget is the signature cap less the signatures of the block's attester slashings.
 * `computeBlockAttestations_covers_timely_or_collision`: the same cover, or a data root collision.
-* `processBlock_honestBlock_gathersTimely`: the covered timely prefix is flagged, or a collision.
+* `processBlock_honestBlock_gathersTimely`: the covered timely sublist is flagged, or a collision.
 -/
 
 @[expose] public section
