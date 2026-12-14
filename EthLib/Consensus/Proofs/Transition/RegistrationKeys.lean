@@ -167,7 +167,7 @@ private theorem pqKeys_withdrawalRequest {electra : .pectra ≤ fork} {request :
   · cases rest
     exact held
 
-private theorem pqKeys_consolidationRequest {electra : .pectra ≤ fork} (_before : fork < .pq)
+private theorem pqKeys_consolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (ok : processConsolidationRequest config state electra request = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
@@ -200,9 +200,10 @@ private theorem pqKeys_parentPqRegistrations {requests : ExecutionRequests prese
     exact old) first builders
 
 private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
-    (before : fork < .pq) {body : BeaconBlockBody preset fork}
+    {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
+  have before : fork < .pq := heze.2
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
     ⟨_, -, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩ | ⟨-, pq, -⟩
@@ -218,7 +219,7 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
   have two := foldlM_ok_invariant (PqKeysDistinct · heze)
     (fun _ _ _ h ok => pqKeys_withdrawalRequest ok h) one withdrawals
   have three := foldlM_ok_invariant (PqKeysDistinct · heze)
-    (fun _ _ _ h ok => pqKeys_consolidationRequest before ok h) two consolidations
+    (fun _ _ _ h ok => pqKeys_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
     obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq before ok
     exact h) three builders
@@ -229,14 +230,14 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
   exact preserved
 
 /-- A Heze block keeps the owners distinct. -/
-theorem processBlock_pqKeysDistinct {engine : ExecutionEngine preset fork} (before : fork < .pq)
+theorem processBlock_pqKeysDistinct {engine : ExecutionEngine preset fork}
     {checks : SignatureChecks} {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   let R := fun s t : BeaconState preset fork => PqKeysDistinct s heze → PqKeysDistinct t heze
   obtain ⟨_, _, started, operated, _, synced⟩ := processBlock_operationsInput ok
   have input := started.step_of R (fun _ => id) (fun a b => b ∘ a)
-    (fun _ paid => pqKeys_parent before paid)
+    (fun _ paid => pqKeys_parent paid)
     (fun headed => by obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed; exact id)
     (fun _ exec => processBlockExecution_of_writes R id (fun a b => b ∘ a)
       (fun withdrew => processWithdrawals_of R id (fun _ applied =>
@@ -247,13 +248,13 @@ theorem processBlock_pqKeysDistinct {engine : ExecutionEngine preset fork} (befo
     (fun revealed => by obtain ⟨_, rfl⟩ := processRandao_eq revealed; exact id)
     (fun early _ => (Nat.not_lt_of_ge heze.1 early).elim)
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
-  rw [dite_eq_left ⟨altair, before⟩] at synced
+  rw [dite_eq_left ⟨altair, heze.2⟩] at synced
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
   have preserved := pqKeys_operations operated (input held)
   exact preserved
 
 /-- Ejection removes the registration; the other registry writes keep them. -/
-theorem processRegistryUpdates_pqKeysDistinct (_before : fork < .pq)
+theorem processRegistryUpdates_pqKeysDistinct
     (ok : processRegistryUpdates config state = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze.1)
@@ -276,14 +277,14 @@ theorem processRegistryUpdates_pqKeysDistinct (_before : fork < .pq)
 
 /-- Before PQ a pending deposit writes no registration. -/
 private theorem pqKeys_pendingDeposit {checks : SignatureChecks} {d : PendingDeposit}
-    (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
+    (ok : applyPendingDeposit config checks state d = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
     ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
   rotate_left
-  · exact absurd pq (Nat.not_le_of_lt before)
+  · exact absurd pq (Nat.not_le_of_lt heze.2)
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
@@ -304,9 +305,10 @@ private theorem pqKeys_pendingConsolidations {electra : .pectra ≤ fork}
       exact id)
     (fun _ _ => trivial) passed).2 held
 
-private theorem pqKeys_epoch {checks : SignatureChecks} (before : fork < .pq)
+private theorem pqKeys_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
+  have before : fork < .pq := heze.2
   let R := fun s t : BeaconState preset fork => PqKeysDistinct s heze → PqKeysDistinct t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
   intro stage _ s t action h
@@ -322,7 +324,7 @@ private theorem pqKeys_epoch {checks : SignatureChecks} (before : fork < .pq)
   case justification => rw [processJustificationAndFinalization_eq edge]; exact h
   case inactivity => rw [processInactivityUpdates_frame edge]; exact h
   case rewards => rw [processRewardsAndPenalties_frame edge]; exact h
-  case registry => exact processRegistryUpdates_pqKeysDistinct before edge h
+  case registry => exact processRegistryUpdates_pqKeysDistinct edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
   case preregistrationExpiry =>
@@ -338,7 +340,7 @@ private theorem pqKeys_epoch {checks : SignatureChecks} (before : fork < .pq)
   case pendingDeposits =>
     rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
-      (fun step => pqKeys_pendingDeposit before step) (fun _ _ _ => id) edge h
+      (fun step => pqKeys_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact pqKeys_pendingConsolidations edge h
   case payments => rw [processBuilderPendingPayments_eq edge]; exact h
   case effectiveBalances =>
@@ -372,7 +374,7 @@ private theorem pqKeys_epoch {checks : SignatureChecks} (before : fork < .pq)
     exact h
 
 /-- Before PQ a slot keeps the owners distinct. -/
-theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks} (before : fork < .pq)
+theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks}
     (ok : advanceSlot config checks state = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
@@ -382,7 +384,7 @@ theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks} (before : fork < .
     exact held
   change PqKeysDistinct run.epoched heze
   rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
-  · exact pqKeys_epoch before epoch cached
+  · exact pqKeys_epoch epoch cached
   · exact same ▸ cached
 
 /-- An upgrade into Heze starts with no registration. -/
@@ -419,10 +421,10 @@ theorem Run.validatorPqKeysDistinct {g x : ForkedBeaconState preset} {checks : S
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
         ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq), PqKeysDistinct z.state ⟨h, early⟩)
         (fun {_ post} _ step h early => upgradeNext_pqKeysDistinct step h early)
-        (fun h early => advanceSlot_pqKeysDistinct early slot (ih h middle)) upgrades
+        (fun h _ => advanceSlot_pqKeysDistinct slot (ih h middle)) upgrades
         late before
     | block _ _ _ ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      exact processBlock_pqKeysDistinct before blockRun.processedOk (ih late middle)
+      exact processBlock_pqKeysDistinct blockRun.processedOk (ih late middle)
 
 end EthLib.Consensus

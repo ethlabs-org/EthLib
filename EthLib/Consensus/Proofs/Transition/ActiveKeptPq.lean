@@ -248,7 +248,7 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
         · exact (upTo.trans (epoch ▸ activeKept_upgradeNext stepOk
             (Nat.lt_of_not_le late))).activeKeptTo _)
       ⟨fun _ => ActiveKept.refl _ _, (ActiveKept.refl _ _).activeKeptTo _,
-        fun heze before => advanceSlot_registeredEligible before slotOk (registered heze before),
+        fun heze before => advanceSlot_registeredEligible slotOk (registered heze before),
         rfl⟩ upgrades
     -- The slot moves on by one, so the fixed epoch of the slot step is at least that of its start.
     have fixed : activityFixedEpoch first.state ≤ activityFixedEpoch advanced := by
