@@ -276,12 +276,15 @@ theorem derivedRefills_le_snoc {x m n : ForkedBeaconState preset} (high : Nat)
 
 The budget is the a priori membership budget, plus three times the refills observed at its end.
 
+It adds three times the boundary stake at `x`, observed: the opening rotation that `x` inherits.
+
 The run to `x` starts at genesis, the caps are ordered and the ring window holds. -/
 def CoreMembershipLaw : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
   Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
-    coreMembershipDrift tail ≤ coreMembershipBudget shared high + 3 * refillsAt x u
+    coreMembershipDrift tail ≤
+      coreMembershipBudget shared high + 3 * boundaryStake x + 3 * refillsAt x u
 
 /-- An open law on every prefix of a tail from PQ: the balance drift fits `balance x high`.
 
@@ -300,9 +303,11 @@ noncomputable def coreDrift (balance : ForkedBeaconState preset → Nat → Nat)
 
 /-- The a priori accountable-safety statement from PQ, for a balance budget.
 
-The unslashed core stake at `x` is at most three times the accountable stake, plus two terms.
+The unslashed core stake at `x` is at most three times the accountable stake, plus three terms.
 
-They are twice the core drift and six times the larger refills that the two tails observe. -/
+They are twice the core drift, six times the boundary stake at `x` and six times the refills.
+
+The last two are observed: the opening rotation at `x`, and the refills the two tails observe. -/
 def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x a b : ForkedBeaconState preset}
   -- Two runs extend a common run from a genesis state `g` to `x`.
@@ -310,7 +315,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
   -- The preset meets the parameters of the source bound, and `g` is a genesis state.
   Parameters preset → Genesis (config := config) (checks := checks) g →
   -- The preset orders its caps, and from PQ its ring window holds.
-  CapOrder preset → (.pq ≤ x.fork → RingWindow preset) →
+  CapOrder preset → RingWindow preset →
   -- The upgrade to PQ is in the shared prefix.
   PqInSharedPrefix x →
   -- `x` is at most one epoch past the finalized epoch of `b`.
@@ -325,6 +330,8 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
     (Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
         3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
           2 * coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat +
+          -- The opening rotation at `x` is observed: slashings before `x` can fund it.
+          6 * boundaryStake x +
           -- The refills of seats slashed in a tail are observed, not bounded a priori.
           --
           -- Each refill pays for an entrant and for its displacements, so it counts three times.
@@ -335,7 +342,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
     -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision shared.legacyKeys
 
-/-- The observed drift of a tail from PQ is at most the core drift plus three times its refills. -/
+/-- A tail's observed drift is at most the core drift plus three times its opening and refills. -/
 theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat → Nat}
     (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks))
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance)
@@ -344,9 +351,10 @@ theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat �
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (ring : RingWindow preset) (upgraded : PqInSharedPrefix x)
     (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
-    derivedDrift high tail ≤ coreDrift balance shared high + 3 * derivedRefills high tail := by
+    derivedDrift high tail ≤
+      coreDrift balance shared high + 3 * boundaryStake x + 3 * derivedRefills high tail := by
   refine derivedDrift_le_of_prefixes high start
-    (fun pre => coreDrift balance shared high + 3 * derivedRefills high pre)
+    (fun pre => coreDrift balance shared high + 3 * boundaryStake x + 3 * derivedRefills high pre)
     (fun pre step _ => Nat.add_le_add_left
       (Nat.mul_le_mul_left 3 (derivedRefills_le_snoc high pre step)) _)
     (fun pre _ within => ?_) tail
@@ -370,12 +378,12 @@ theorem accountableDriftBoundPq_of_laws {balance : ForkedBeaconState preset → 
   · rcases evidence with bound | hashes
     · -- Each tail's observed drift fits the core drift plus three times that tail's refills.
       have onLeft := derivedDrift_le_coreDrift membership balances shared left _ genesis caps
-        (window upgraded) upgraded start
+        window upgraded start
       have onRight := derivedDrift_le_coreDrift membership balances shared right _ genesis caps
-        (window upgraded) upgraded start
+        window upgraded start
       have larger : max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
           (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ≤
-          coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat +
+          coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat + 3 * boundaryStake x +
             3 * max (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
               (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) :=
         max_le (onLeft.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (le_max_left _ _)) _))
