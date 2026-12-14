@@ -195,7 +195,7 @@ Not yet released.
 
 ### The deep pin's deposit carry, measured on mainnet
 
-- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured by the pq-cl lead (pq-orbit-swarm task 338): 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.36% on the parts allowance at the maximum (98.91% on the former interim form). No statement changes.
+- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured on pq-orbit-swarm task 338: 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.36% on the parts allowance at the maximum (98.91% on the former interim form). No statement changes.
 
 ### The deep PQ pin reaches depth 40
 

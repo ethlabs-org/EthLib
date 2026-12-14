@@ -117,7 +117,7 @@ A candidate is any validator active at the epoch and not slashed, in index order
 
   The binding protects only a key whose binding is stored before any deposit names it.
 
-  See pq-cl investigations/reviews/deposit-path-recheck.md for the front-running and griefing cases.
+  A review outside this repository records the front-running and griefing cases.
 
 ## Premises, named
 

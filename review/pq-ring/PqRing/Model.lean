@@ -14,7 +14,7 @@ This file translates the ring of consensus-specs `pq-fast/gloas-min-ring` at [48
 
 It does so line for line, on the PQ state of this branch.
 
-It began as a sketch of pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b.
+It began as a sketch of the core and orbit ring design, which is not public.
 
 Below, `beacon-chain.md`, `fork.md`, `fork-choice.md` and `weak-subjectivity.md` name files.
 

@@ -129,7 +129,7 @@ Phase0 beacon-chain.md :1974–2002 finalizes older checkpoints through the just
 
 So the certificate's supermajority of its own core is not the spec's test.
 
-A cross-family reviewer's separation over cores: previous target 60 of total 120, current total 90.
+A GPT reviewer's separation over cores: previous target 60 of total 120, current total 90.
 
 It passes the spec and fails the certificate.
 
@@ -157,7 +157,7 @@ Two usable keys remain when one branch's pre-upgrade finalized checkpoint is not
 
 Two finalized checkpoints that both lie in the shared prefix give no second usable key.
 
-Form (ii) applies when the last shared finalized checkpoint is at or after the fork.
+The statements here need the last shared finalized checkpoint at or after the fork.
 
 A common PQ state alone does not establish that.
 

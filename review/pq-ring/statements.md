@@ -1,8 +1,8 @@
 # PQ ring: statement sets
 
-This is the list of properties EthLib states for the core + orbit ring. The design is pq-cl `investigations/uniform-dynasties/orbit-structure.md` at a28d10b ("the sketch"; `:N` is a line of that file). The model is `PqRing.Model` ([`PqRing/Model.lean`](PqRing/Model.lean)), on `work/fradamt/pq-ring-model`.
+This is the list of properties EthLib states for the core + orbit ring. The design is an earlier sketch of the ring that is not public ("the sketch"). Its line numbers, cited as `:N` and in the Sketch columns, are historical: the sketch is unavailable, so they are not public evidence. Each row's claim stands on the spec and model it names. The model is `PqRing.Model` ([`PqRing/Model.lean`](PqRing/Model.lean)), on `work/fradamt/pq-ring-model`.
 
-The model `PqRing.Model` translates consensus-specs `pq-fast/gloas-min-ring` at 48c8fb1c7 (on b002504af) line for line. Rows still cite the sketch's lines; the model name column names the translated spec function.
+The model `PqRing.Model` translates consensus-specs `pq-fast/gloas-min-ring` at 48c8fb1c7 (on b002504af) line for line. Rows still cite the sketch's historical line numbers; the model name column names the translated spec function.
 
 **What changed from b46f3d41e to 48c8fb1c7.**
 - **The upgrade writes F−1 (48c8fb1c7).** `upgrade_to_pq` writes an empty attesting set for the epoch before the upgrade, when the upgrade epoch is past genesis, and `get_attesting_set` drops its pre-fork branch: a read of an epoch before F−1 fails with `staleAttestingSet` like any read outside the ring. Model: `getAttestingSet` (no pre-fork branch) and `upgradeAttestingSets` (the F−1 write first).
@@ -43,12 +43,12 @@ The model `PqRing.Model` translates consensus-specs `pq-fast/gloas-min-ring` at 
 **The snapshot rule is false on the current model, so this port comes first.**
 - **The spec:** at b002504af (pq/beacon-chain.md:2685–2713), a PQ late registration skips consolidation entries, checks the key against registrations, preregistrations and deposits, and sets `activation_eligibility_epoch = current_epoch + 1`. `has_finalized_registration` (:128–135) relies on that write: "a late registration sets the eligibility epoch to the epoch after it".
 - **The model:** EthLib applies the Heze rule `processValidatorPqRegistrationRequest` at PQ (ParentPayload.lean:152), and it writes no eligibility epoch.
-- **The consequence:** a validator active since long before the fork can late-register on one branch and be a candidate in the same epoch, with an unfinalized key. That is the orbit-v2 gap (:23) that the snapshot rule exists to close.
+- **The consequence:** a validator active since long before the fork can late-register on one branch and be a candidate in the same epoch, with an unfinalized key. That is the orbit-v2 gap (historical sketch line 23) that the snapshot rule exists to close.
 - **Routing:** R2 translates the spec's PQ late registration line for line in `PqRing.Registration` (pq-ring-finality 50eacdfd1) and states the snapshot law over it. L8 ports it into EthLib proper (ParentPayload.lean:152), queued; it is the pending late-registration disjunct of `RegistrationsAppend`.
 
 ## Removed from the current pin
 
-The ring removes these (sketch :27–40, :322). Their rows on pin-b002504 are not ported to the ring; each one's theorems go when the spec branch lands.
+The ring removes these (historical sketch lines 27–40 and 322). Their rows on pin-b002504 are not ported to the ring; each one's theorems go when the spec branch lands.
 
 | Removed | Pin objects and rows that go |
 | --- | --- |
@@ -84,19 +84,19 @@ The ring removes these (sketch :27–40, :322). Their rows on pin-b002504 are no
 
 Each family keeps its statement. The column "Ring change" says what reads differently.
 
-| Family | Statement, informally | Sketch | Ring change | Owner |
+| Family | Statement, informally | Sketch (historical) | Ring change | Owner |
 | --- | --- | --- | --- | --- |
 | Deposits | the D port: a deposit credits the balance; `applyPendingDeposit_*` at every fork | :36, :331 | the seat-replacement arms go, and an XMSS deposit registers if its key is new, whatever its balance; a new validator without a key is exited at once (e181c0d1e `apply_pending_deposit`, as in EIP-8530). EthLib's `applyPendingDeposit` has neither change; the code mirror R5 adds them. Activations revert to Heze's Electra pass with no limit, so the PQ branch of `processRegistryUpdates` (spec :1852, "no activations") is restored, and Q (an activation needs an eligibility epoch) holds again by the Electra rule. Model: `processRegistryUpdates`, with `initiateValidatorExit` booking exit churn of the attesting set | R3, over `processRegistryUpdates` and EthLib's `applyPendingDeposit` on `s.beacon` |
 | Queue carry | the upgrade carries the exit and consolidation queues (`upgradeToPq_departureQueues`) | fork.md `upgrade_to_pq` at 1747ff569 | `upgradeToPqRing` no longer resets them | done in cut 3b |
 | Caps and switch | EB ≤ `capBoundAt`; `capMaxAt`; the switch raises the stored cap; `capRiseExcess` | :37, :331 | the freeze goes, so the sweep, EB updates and consolidations are Heze's with key merge's `get_max_effective_balance`. The "EB above the cap is unswept" finding stays: it comes from option (g)'s stored cap (:37) | pin rows (L6); no ring work until the spec branch |
 | Records from F | the upgrade's selection is the only counted set from F | :82, :303–313 | records from F become sets from F: the upgrade writes the sets of F and F+1, and an empty set for F−1 (48c8fb1c7). **Law:** every index in `core ∪ orbit` of a set from F is a candidate at that epoch (active and unslashed, hence registered) | membership lane |
 | FFG boundary | F−1 is justified only by Heze's processing | :82, :120–121 | the same link: the upgrade writes an empty set for F−1 (48c8fb1c7); there is no pre-fork branch in `getAttestingSet` any more, so earlier epochs fail with `staleAttestingSet` | L5, `PqRing.BoundaryLink`, `work/caspar/pq-ring-boundary` off 7c6934c78 |
-| Rewards cut | the PQ arm of run-level rewards totality is cut | :282–300 | the reserve-issuance rework stops. **New totality premise:** `scaleOrbitDeltas` multiplies, so it is total when `delta · orbitCandidateCount < 2^64` for each orbit delta (sketch :94: below about 10^14 Gwei) | group 1, `PqRing.OrbitScale` on `work/caspar/pq-ring-g1` off 1dfbeafa7: the `scaleOrbitDeltas` totality discharge, `delta · orbitCandidateCount < 2^64` from `C < 2^31` and the largest orbit delta. C is bounded by registry growth. The reward half takes `PrevSetStakeWithin` (previous-set stake ≤ 2 × current), to be discharged from R4's departure bound. L6 keeps issuance |
+| Rewards cut | the PQ arm of run-level rewards totality is cut | :282–300 | the reserve-issuance rework stops. **New totality premise:** `scaleOrbitDeltas` multiplies, so it is total when `delta · orbitCandidateCount < 2^64` for each orbit delta (historical sketch line 94: below about 10^14 Gwei) | group 1, `PqRing.OrbitScale` on `work/caspar/pq-ring-g1` off 1dfbeafa7: the `scaleOrbitDeltas` totality discharge, `delta · orbitCandidateCount < 2^64` from `C < 2^31` and the largest orbit delta. C is bounded by registry growth. The reward half takes `PrevSetStakeWithin` (previous-set stake ≤ 2 × current), to be discharged from R4's departure bound. L6 keeps issuance |
 | Finality laws | a candidate's eligibility epoch is finalized (`finalized ≠ FAR` premises) | :128–146 | gone at e181c0d1e: candidates and proposers are active and unslashed, with no finality gate, since registration ends at the upgrade | R2 |
 
 ## New with the ring
 
-| Statement, informally | Sketch | Model name | Owner |
+| Statement, informally | Sketch (historical) | Model name | Owner |
 | --- | --- | --- | --- |
 | **Membership** (`PqRing.Membership` M1–M4, `work/caspar/pq-ring-membership` off 36e2ed433). The core ⊆ attesting candidates (active and unslashed), with no duplicates; `orbit ⊆ pool = candidates \ core`, so `core ∩ orbit = ∅`; `orbit.length = min(ORBIT_SIZE, pool.length)` ≤ `ORBIT_SIZE`; `orbitCandidateCount = pool.length` | :10–14, :228–243, :330 | `updateCore`, `computeOrbit`, `computeAttestingSet`, `processAttestingSetUpdate` | membership lane; R3 (slots and windows) |
 | **Orbit has no duplicates.** It needs `compute_shuffled_index` to be a permutation (the lemma L8 reuses for U2) and the candidates to be unique. Since 53bf6bfad the candidates are registry positions in increasing order, so they are unique by construction and the run-level Nodup discharge from `RegistrationsAppend` is no longer needed. **Proved** in `PqRing.OrbitNodup` (`processAttestingSetUpdate_orbit_nodup`, `computeUpgradeAttestingSet_orbit_nodup`) with no registration premise. The model's `Nat.toUInt64` wraps a position at `2^64`, so `getAttestingCandidates_nodup` takes `RegistryIndexable` (`size ≤ 2^64`), with `_of_within` forms through `RegistryWithinLimit.indexable`; EthLib's checked conversion needs none | :260–268 | `computeOrbit`, `getAttestingCandidates` | L8, M5 |
