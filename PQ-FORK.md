@@ -3302,10 +3302,10 @@ So each key carries at most its largest joint weight on A's ends before the call
 The charge is 6 times the measure of the consolidation sources in `fin`'s queue that are due by the call, at depths 3 and 4.
 At mainnet slot 15,862,059 (epoch 495,689) the design lead measured it at 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest (integrator's comment on task 349); no source sat at a cap.
 The charge flips no modelled row (the design lead's ruling on task 349).
-The threshold rows' smallest margin is +4.45M ETH before the charge and about +4.43M ETH after it (4.45M ETH less at most 15,382 ETH), so they still confirm.
-The free seat at depth 4 and 80% does not confirm, which was already true before this charge.
+The threshold rows' smallest margin, at 34.8M ETH, is +4.45M ETH before the charge and at least +4,434,618 ETH after it (4,450,000 less at most 15,382 ETH); no row changes sign.
+**The free seat does not confirm**, which was already true on pq-orbit before this charge.
 With Electra's whistleblower reward it is at −153,185 ETH at 34.8M ETH before any inflow charge, with a crossover near 4.39M ETH of attesting-set stake, and the same holds on the 2,048 ETH capped ring.
-The 34.8M ETH row at zero whistleblower reward assumed the rejected improvement 17; its margin change from +8,215 to −7,167 ETH in the lumpiest window is not a new failure.
+In the lumpiest window at slot 15,862,059 the charge (15,382 ETH) takes the modelled margin to −7,167 ETH, which is the same "does not confirm"; that row, at zero whistleblower reward, assumed the rejected improvement 17.
 The charges carry over unchanged to the 2,048 ETH basis, since mainnet's queue already runs under Electra's cap.
 The safety theorem is unaffected: a larger allowance only means that fewer states confirm.
 The allowance and margin at the slot itself are not yet measured; task 349 owes that measurement, priced under the current core churn rule.
