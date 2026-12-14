@@ -1,7 +1,7 @@
 # Minimal PQ fork
 
 **Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
-Its ancestor `f48ccf95a` limits the orbit attestation signatures of a block; pq-orbit-swarm task 365 ports that change.
+Its ancestor `f48ccf95a` limits the orbit attestation signatures of a block; EthLib does not model that limit yet, and pq-orbit-swarm task 365 ports it.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
