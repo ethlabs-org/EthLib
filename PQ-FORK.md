@@ -6192,7 +6192,7 @@ Nothing in the tree calls these declarations; `Models.Network.Execution.Static` 
 ### Fork-aware draw contracts
 
 The sync witnesses distinguish empty candidates from arithmetic room; `review/pq-ring/PqRing/DrawSyncControl.lean` shows it on the current tree.
-There, at PQ, the candidates are the empty attesting set and the draw throws `noCandidates`, while at Heze the same registry draws (`sync_pq_empty`).
+There, on a constructed mainnet state, not one reached from genesis, at PQ the candidates are the empty attesting set and the draw throws `noCandidates`, while at Heze the same registry draws (`sync_pq_empty`).
 The proposer and PTC witnesses: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
 An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
 **Superseded:** that validator was inactive at PQ through the handover arm of `isActiveValidatorAtFork`, which `f1c690a5d` dropped, since spec 488ade24c keeps the base `is_active_validator`.
