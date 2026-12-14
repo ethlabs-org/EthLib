@@ -3,7 +3,7 @@ import PqRing.Upgrade
 /-!
 # Heze registrations: changed only by a request naming the validator
 
-Ring lane R2 (#13, the Heze-run lift). A Heze-side fact that the ring's upgrade reads.
+Ring lane R2, the Heze-run lift. A Heze-side fact that the ring's upgrade reads.
 
 - The port of upstream ethereum/EthLib #5852 (registration payload provenance) to our Heze rule.
 
@@ -21,7 +21,7 @@ Ring lane R2 (#13, the Heze-run lift). A Heze-side fact that the ring's upgrade 
 
   This is the payload step of U4.5's Heze premise.
 
-  b306's Heze arm of RegistrationsKept can reuse the same lemmas.
+  Pari's Heze arm of RegistrationsKept can reuse the same lemmas.
 
   Lifting it over a Heze run is open: the exits and consolidations, and every other step.
 

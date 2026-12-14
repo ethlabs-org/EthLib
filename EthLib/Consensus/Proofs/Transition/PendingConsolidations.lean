@@ -1786,7 +1786,9 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
   · subst midPost
     exact slot
 
-/-- The PQ upgrade carries the earliest consolidation epoch (r808): only the exit queue restarts.
+/-- The PQ upgrade carries the earliest consolidation epoch.
+
+Since spec 1747ff569 it carries both departure queues, and restarts neither.
 
 The merge writes neither queue epoch. -/
 private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .hegota}

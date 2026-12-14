@@ -2399,7 +2399,7 @@ The saved per-epoch and rolling-window reports reproduce the figures, independen
 
 **Before the envelope change: the eight-validator trace of task 270**, eight 2,048 ETH validators each with 1,984 ETH due at `fin`, labelled as a trace, not an allowance.
 Under EthLib PR 77's definition, `pinBridgeBound` was `3 · 8 · 1,984` = 47,616 ETH, the trace's admission contributions before offsets, and `pinSeparatorTerm` was `6 · 8 · 2,048` = 98,304 ETH.
-At depth 4 the branch side of `BridgeFits` rises by 150,528 ETH: the bridge 47,616, two first-end falls of 49,152 and three later ends of 1,536.
+At depth 4 the branch side of `BridgeFits` rose by 150,528 ETH: the bridge 47,616, two first-end falls of 49,152 and three later ends of 1,536 (historical: PR 77's statement, before task 331's weights and task 349's branch side).
 The allowance rises by 153,600 ETH: 47,616 + 98,304 + the call's five full-epoch reserves of `3 · 8 · 64` = 1,536 each.
 `pinSeparatorTerm` charges the whole balance at `fin`, as the integrator ruled on task 319: it is 3,072 ETH above the trace's need, because it also counts the 64 ETH that the call's reserves already read.
 Counting it twice is sound; subtracting it, `6 · Σ (balanceAt fin − effective at the call)`, needs a proof that each first end's `quorumReserve` counts those validators, the per-key decomposition of task 324, and may follow it with a PQ-FORK row.
@@ -2444,6 +2444,7 @@ A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have
 
 **Status: pq-orbit-swarm task 331, the joint allocation; integrator rulings on task 331 (r1600 and the cohort and due-class rulings), the shared definition agreed on task 324; cross-family review pending.
 The per-key coefficients are proved; the definition that charges them, `pinCallAllowance`, and the branch side of `BridgeFits` are task 324's change, which reads them.
+Task 349 moves the extras and the cohort's coefficient above 5 off the branch side of `BridgeFits`; see [the entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only).
 `price ≤ effective` for uncharged keys stays OPEN by name.**
 
 The bridge reprices a key at the input of a core update, after that epoch end's effective-balance update.
@@ -2484,6 +2485,8 @@ extra per-end weights (task 331)
 old: none
 new: d4  A end S: +F;  B end S: +3·F + 3·R;  B end S+1: +F + 3·R      d3  B end S: +F + 3·R
 ```
+
+Task 349 moves the branch side of both blocks: the extra per-end weights and the cohort's coefficient above 5 now stay in `pinCallAllowance` only, as the bridge's budget; see [the entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only).
 
 **The separator for the old cohort charge.** A 32 ETH cohort key with an 8,192 ETH cap has `u` = 8,160 ETH; at d4 it needs `8 · 8,160 = 65,280` ETH against the old `6 · 8,192 = 49,152` ETH.
 A 2,048 ETH member with the same cap needs `8 · 6,144 = 49,152` ETH, exactly the old charge; the new charge is `8 · 8,192 = 65,536` ETH.
@@ -2859,9 +2862,58 @@ drift_le_of_ends                               (PinBranchDrift.lean; new)
 - **The per-key sums go back to the ends' reserves.** `branch_ends` walks each branch from the split and sums each key's rises into the ends' kept rises and its falls into their falls. `runEndPart_le_pinEndReserve` bounds the weighted parts, 2 and 4 on A and 3 and 2 on B, by `Run.pinEndReserve`. No end's bound is a total that fails to split per key, so the stop condition is not hit.
 - **The window ends at `epoch(pulled) + 1`.** Within depth 4 that is at most `epoch(fin) + 3`, so `SeedLookaheadAtLeastThree` keeps it inside each boundary state's fixed epoch.
 - **Depth 5 is not proved here.** The rise window alone needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, so depth 5 would fit the presets' lookahead of 4, but this producer reads `PinBranchDriftWithin`'s depth bound of 4 and proves nothing past it.
-- **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `five_le_pinCohortCoeff` puts `5 · Σ uplift` within `pinCohortCoeff · pinUplift`, part of `pinUpliftCharge`.
+- **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `5 · Σ uplift ≤ 5 · pinUplift = pinUpliftCharge` (task 349).
 - **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term and needs no `pinDueRise_le_pinDueUplift` (accepted by the integrator). pq-orbit-swarm task 333 drops the due summand from the branch side and from `pinCallAllowance` (d ≤ 4).
 - No figure moves in this final producer step: it changes no allowance or `BridgeFits` statement. Earlier steps of the same branch do move figures, such as the `creditMax` change's threshold-row delta [above](#a-pin-risers-rise-at-a-branch-end-stays-within-the-ends-kept-rise).
+
+### From PQ the branch side of `BridgeFits` charges the drift's weights only
+
+**Status: pq-orbit-swarm task 349, part 2 of the route note, accepted by the integrator's ruling on task 349; cross-family review pending.**
+
+**`BridgeFits` charged the bridge's budget on both of its sides.**
+Task 331's extra end weights went into `Step.pinEndReserve`, on the left of `BridgeFits`, and into `pinWeightedEnds`, on the right.
+The cohort's joint coefficient `pinCohortCoeff d` went into `pinUpliftCharge` on the left and into `pinCallAllowance` on the right.
+`pinBranchDriftWithin_of_run` reads neither on the left: it uses `2 · R + 4 · F` per end of branch A and `3 · R + 2 · F` per end of branch B (`runEndPart_le_pinEndReserve`), and `5 · uplift`.
+So when the ends' parts equal the call's, as on every steady row at the maximum count of ends, the two copies of the extras cancel, and the bridge got none of the `5 · F + 6 · R` at d4 that task 331 sized for it.
+The left side also charged the cohort's uplift at `pinCohortCoeff d`, which is `(pinCohortCoeff d − 5) · pinUplift` more than the drift's `5 · pinUplift`.
+
+**Separator (task 322's, conditional).** A non-cohort 8,192 ETH key with nothing due is debited 250,000,001 Gwei, reprices to 8,191 ETH, and is admitted at the first update on both branches.
+The bridge is `2 · 1 + 1 · 1` = 3 ETH, and the envelope `pinBridgeBound` charges 0.
+On a steady row at the maximum count, the old `BridgeFits` fails by 3 ETH; the extras it charged on both sides are 7,057.865 ETH on the light-orbit free seat at d4.
+The new `BridgeFits` leaves those 7,057.865 ETH to the bridge, so the 3 ETH fit.
+This compares the two sides on a steady model; it is not a reached run.
+
+```text
+Step.pinEndReserve                                   (PinBalanceDrift.lean)
+old: A: 2·G + 4·L + n·F        B: 3·G + 2·L + (2n − 1)·F + (1 ≤ n ? 3·R : 0)
+new: A: 2·G + 4·L              B: 3·G + 2·L
+     -- the dropped terms are Step.pinEndExtras, summed by Run.pinEndExtras and pinBranchExtras
+
+pinUpliftCharge split pulled fin
+old: pinCohortCoeff (pinDepth pulled fin) · pinUplift split pulled fin
+new: 5 · pinUplift split pulled fin
+
+BridgeFits: statement text unchanged; it reads the two definitions above, so it gets weaker
+BridgeFitsJoint (new): BridgeFits as stated before, with pinBranchExtras and pinCohortCoeff d · pinUplift
+BridgeFits.of_joint (new): BridgeFitsJoint g last → BridgeFits g last
+PinBranchDriftWithin: statement text unchanged; it gets stronger, and pinBranchDriftWithin_of_run
+  still proves it with the same hypotheses
+pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
+```
+
+- **Old ⇒ new is proved.** `BridgeFits.of_joint`: the dropped terms are nonnegative, and `5 ≤ pinCohortCoeff d`.
+- **No new premise.** `pinBranchDriftWithin_of_run` keeps its hypotheses; `runEndPart_le_pinEndReserve` keeps its statement and needs only `keptRise ≤ gain` and `falls ≤ loss`.
+- **No row moves.** The allowance and the vote margin do not change, so every row's slack against the margin is the same.
+  The slack of `BridgeFits` itself grows by the dropped terms, `pinBranchExtras` plus `(pinCohortCoeff d − 5) · pinUplift`.
+  On a steady row at the maximum count these are at d4 the extras `5 · F + 6 · R` plus `3 · pinUplift`, at d3 `F + 3 · R` plus `1 · pinUplift`, and at d2 nothing.
+  With no cohort and no other slack the old slack on such a row is 0, so the new slack is the extras: light-orbit free seat 7,057.865 ETH, the 34.8M ETH row 56,496.557 ETH, the 34.8M ETH row at zero whistleblower reward 5,528.104 ETH; F is 0 on each.
+  With a cohort the old slack need not be 0, since the right side charges `pinCohortCoeff d · pinCohort` at the caps and the left charged the uplift only.
+  For example, a member with cap 32 ETH and split balance 32 ETH has uplift 0 and adds 256 ETH to the right side at d4.
+  Inputs: the shared split of `review/pq-ring-fcr-p-allowance/pin_allowance.py` through `review/pq-ring-fcr-p-joint/joint.py`'s rows, unchanged.
+- **Still open.** `BridgeFits` stays an assumption. Producing the bridge from the per-end laws (the per-key price-path composition) and the transport from the branches' end states to the call's parts are the next steps of task 349.
+- **The route after this change is (J).** The integrator ruled on task 349 that the headline takes a transport premise in place of `BridgeFits`, and that `PinBalanceDriftWithin` is proved jointly, drift and bridge per key and per end, through the `PinJoint` coefficients; `BridgeFits` stays an alternative certificate.
+  The bridge's own coefficients exceed the extras at some ends (`7·F + 8·R` against `5·F + 6·R` at d4, `2·F + 3·R` against `F + 3·R` at d3). That is a formal gap in the end weights, not a checked lower bound on `pinCallAllowance`.
+  A separated certificate, if it were ever used, would add `2·F + 2·R` at d4 and `F` at d3: 2,352.621708344 ETH on the light-orbit free seat at d4 (R = 1,176.310854172 ETH, F = 0). That is the cost of that certificate, not a necessary price.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -4470,7 +4522,7 @@ Both proofs keep the pre-PQ reads.
 `accountable_safety_of_weakSubjectivityPeriod` keeps its stake bound under its stated set-change premise: the smaller numerator permits no more churn.
 `source_safety_of_weakSubjectivityPeriod` applies before Gloas, so its numerator remains the active balance.
 
-The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. The separate agreement premise at the epoch before the PQ upgrade is unchanged.
+The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. At the epoch before the PQ upgrade the two reads differ and no premise is needed: the PQ step's test of that epoch fails (`not_stepJustifies_beforePq`), so only the Heze read counts ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)).
 
 ### Core entry credit and the weak subjectivity window
 
@@ -5424,7 +5476,6 @@ This summary repeats, in short, what the entries below record; each item links t
 
 | Premise | Mainnet value or reason | Discharge, or open | Review |
 |---|---|---|---|
-| `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | false on every run past the first PQ epoch boundary with a validator active at `PQ_FORK_EPOCH - 1`: the Heze read of that epoch holds its active validators, and the upgrade writes an empty attesting set for it, so the PQ read is empty ([entry](#the-ffg-chain-theorems-read-the-justifying-sets); control `boundary_sets_differ`, `review/pq-ring/PqRing/BoundaryControl.lean`) | open; the run-indexed theorems hold up to the first PQ epoch boundary; pq-orbit-swarm task 354 replaces the premise with a proved fact | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE, docs fixed in `de6d6aab6` (attester-record model); current control: cross-family review pending |
 | `separated : ForkEpochsSeparated` | excludes one slot that upgrades to both Electra and PQ; no planned network does ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | none needed on mainnet; minimal never starts Electra | aea8 ACCEPT on F2's receiver bound |
 | `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_getBlockXmssSignature` under Model A, for the signature that `getBlockXmssSignature` returns, given the registered key and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE, docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142`, re-checked at `c701bc5b8` |
 | `xmssVotes` (PQ GathersVotes arm) | the attester analogue of Model B: the leanXMSS signature of each honest gap voter on its vote root verifies under `getValidatorXmssPubkey` | open; pending row (Q-mono's PQ GathersVotes arm) | pending |
@@ -5844,7 +5895,7 @@ That port is the follow-up row (r602, after the gate): runs ending before PQ the
 The old premises require a nonzero exit churn quotient, not a nonzero consolidation churn quotient.
 At slot 0 with an empty mainnet-preset PQ registry and ceiling 5, every old premise holds when only `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` is changed to zero.
 The PQ update cannot return a state because computing consolidation churn divides by zero.
-The [Lean witness](https://ampcode.com/artifacts/pq-registryelectra-totality-concrete-counterexample-lean-d228ccee-cff1-4358-9ea5-14bd9b00effd) also proves the same state succeeds under the unmodified mainnet configuration.
+A Lean witness also proves the same state succeeds under the unmodified mainnet configuration: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
 Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
 At PQ, the public `processRegistryUpdates_total_of_pq` (RegistryPq) proves success under the PQ quotient, record, balance and cursor-room hypotheses: the slot, balances and effective balances stay, and consolidation-cursor room remains.
 It does not export the Electra exit-cost and carry inequalities.
@@ -6030,7 +6081,7 @@ Nothing in the tree calls these declarations; `Models.Network.Execution.Static` 
 
 ### Fork-aware draw contracts
 
-The [sync witnesses](https://ampcode.com/artifacts/pq-synccommittee-totality-unconditional-counterexamples-lean-968c9f13-26e1-44de-bda0-f2359105e8eb) and [proposer and PTC witnesses](https://ampcode.com/artifacts/pq-lookahead-ptc-totality-decision-record-lean-witnesses-16a02612-9329-4584-b4d6-aa3ebf435a4d) distinguish empty candidates from arithmetic room.
+The sync witnesses and the proposer and PTC witnesses distinguish empty candidates from arithmetic room: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
 An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
 The Opus proof owners and independent Astra reviewer agree on these changes; agreement does not imply a downstream build.
 
@@ -8040,7 +8091,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The first PQ step reads the same epoch as its previous epoch, through the core of the attesting set that the upgrade writes for it.
   The upgrade writes that set empty (`writeUpgradePreviousSet`; [fork.md:480-493](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/fork.md#L480-L493)).
   So the two reads differ when any validator is active at that epoch.
-  `boundary_sets_differ` in `review/pq-ring/PqRing/BoundaryControl.lean` checks the two reads on a constructed successful upgrade (see `boundary` below).
+  `boundary_sets_differ` in `review/pq-ring/PqRing/BoundaryControl.lean` checks the two reads on a constructed successful upgrade (see the entry on `boundary` below).
   So the single-chain corollary excludes the crossing.
 - **Single-chain corollary: `JustifyingSetsAgreeOn.of_noCrossing`.** `JustifyingSetsAgreeOn block tail` is `agree` restricted to the justifying steps of one run `tail`, through `JustifyingAtOn`.
   It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
@@ -8050,24 +8101,30 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Run-indexed core, the form readers use**.
   On one run from the Phase 0 genesis, readers use `slackJustifiedCheckpoints_justifyingSet_on` and `slackFinalized_justifyingSet_on`.
   Their sets are `justifyingSetOn` and `justifyingNextSetOn`, read at the justifying steps of the run; the weights and votes stay path-based.
-  They take `separated : config.ForkEpochsSeparated` and `boundary`, the agreement at the epoch `e` with `e + 1 = PQ_FORK_EPOCH` only.
-  `JustifyingSetsAgreeOnAt.of_genesis` discharges every other epoch through `JustifyingSetsAgreeOnAt.of_ne_upgrade`.
+  They take `separated : config.ForkEpochsSeparated` and no premise at the epoch before PQ.
+  `JustifyingSetsCoverOn.of_genesis` gives `JustifyingSetsCoverOn`: a justifying step whose test passes (`StepJustifies`) reads what every justifying step of its checkpoint reads, which `SlackStepHypotheses.of_justifyingSetOn` needs.
+  Away from the epoch `e` with `e + 1 = PQ_FORK_EPOCH` the justifying steps read one set, by `JustifyingSetsAgreeOnAt.of_ne_upgrade`.
   If `e + 1 < PQ_FORK_EPOCH`, both justifying states are before PQ; from `PQ_FORK_EPOCH` on both are PQ states, by the schedule.
-  So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
-- **`boundary` at `e = PQ_FORK_EPOCH - 1`: the PQ FFG theorems, and so PQ fast confirmation, assume FFG agreement there, and the specification breaks it on every run past the first PQ epoch boundary with a validator active at `e`.**
+  At `e = PQ_FORK_EPOCH - 1` one justifying step can be Heze and the other PQ, and their reads differ; the next entry gives the case.
+- **`boundary` removed (pq-orbit-swarm task 354): at `e = PQ_FORK_EPOCH - 1` the PQ step's test fails, so its read need not match.**
   `JustifyingAtOn` counts every epoch-ending step, so a run past the end of `e + 1` has two justifying steps for the checkpoint of `e`.
   The Heze step at the end of `e` reads every validator active at `e`.
   The PQ step at the end of `e + 1` reads `e` through the core of the attesting set of `e`.
   The upgrade sets that set empty: `initialize_attesting_sets` "set[s] an empty attesting set for the epoch before the upgrade" ([fork.md:480-493](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/fork.md#L480-L493); `writeUpgradePreviousSet`, UpgradePq:264-278).
   The upgrade epoch's write and the next go to the other two positions of the ring of three.
   The next write at the position of `e` is `process_attesting_set_update` at the end of `e + 1`, after `process_justification_and_finalization` has read `e` ([beacon-chain.md:1850-1868](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/beacon-chain.md#L1850-L1868)).
-  So the PQ read of `e` is empty, and on a run past the end of `e + 1` with a validator active at `e` the two reads differ and `boundary` fails.
-  A run that ends before that PQ step has at most the Heze step for the checkpoint of `e`, and `boundary` holds on it.
-  These run-level steps are argued from the definitions; the control below checks the two reads on a constructed upgrade.
+  So the PQ read of `e` is empty, and on a run past the end of `e + 1` with a validator active at `e` the two reads differ.
+  The former premise `boundary` asked them to agree, so it was false on every such run, and the run-indexed theorems held only up to the first PQ epoch boundary.
+  The reads need not agree: `SlackStepHypotheses.sets` asks from PQ for the sets of an epoch only when its test passes (`StepJustifies`), and every consumer reads them only there.
+  The PQ step's test of `e` fails: its target balance is `get_total_balance` of an empty set, one increment, and `meets` gives a current core stake above one and a half increments, so `2·total > 3·INC` ([beacon-chain.md:1882-1900](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/beacon-chain.md#L1882-L1900)).
+  From the end of `e + 2` on the previous epoch is `PQ_FORK_EPOCH` or later, so no later step weighs `e`.
+  `not_stepJustifies_beforePq` proves both on a run from genesis: PQ justification starts fresh at `PQ_FORK_EPOCH`.
+  `upgradeToPq_previousSet` (`Proofs/UpgradeAttestingSets.lean`) proves the empty set for every length of the ring: a successful read of the epoch before the upgrade is the empty set, and a read that a later write displaced fails, which reads as `[]`.
+  So the Heze step's read covers the PQ step's read, and the three theorems keep their conclusions with no premise at that epoch.
   The earlier wording of this entry gave a different mechanism: the upgrade gave attester records only to its signers, and an unregistered validator in the reserve split the reads ([fork.md:36-38](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L36-L38), [fork.md:42-44](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L42-L44) at 488ade24c).
   The specification and the library no longer have attester records or a reserve.
   - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/BoundaryControl.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 354).
-    `upgradeToPq_previousSet_empty`: on a ring of three sets, every successful upgrade after epoch 0 leaves the attesting set of the epoch before it empty.
+    It cites `upgradeToPq_previousSet` from the library, for every successful upgrade and every length of the ring.
     A Heze state at the first slot of epoch 10, with `PQ_FORK_EPOCH = 10`, has eight registered validators, active and not exiting, each at 8192 ETH.
     The upgrade succeeds there (`upgradeToPq_heze_ok`).
     The Heze read at epoch 9 holds all eight (`heze_reads_all`), and after any successful upgrade the PQ read at epoch 9 is empty (`pq_reads_empty`).
@@ -8076,11 +8133,10 @@ This section records the earlier seat-based frozen cap and its controls, not the
     The control checks the two reads on a constructed successful upgrade; it does not construct the steps at slots 79 and 87 or a run from genesis.
   - **Earlier control:** `boundary_sets_differ` in `review/pq-unit3-ffg-boundary/BoundaryControl.lean`, on `work/caspar/pq-unit3-ffg-boundary-control` at `f17197249`, checked the attester-record split with `lake env lean` against an older library, standard axioms only.
     An earlier constructed example, argued from the definitions and not kernel-checked, describes the same attester-record split.
-  - **Status:** the premise is open; pq-orbit-swarm task 354 replaces it with a proved fact about the PQ side at that epoch, and the statements are unchanged until then.
+  - **History:** `boundary` was a premise of the three run-indexed theorems until pq-orbit-swarm task 354; its row in the table of assumptions is removed.
   The path-based theorems keep their statements, for readers with an `agree` of their own.
 - **Headline FFG theorems at PQ**.
-  Three theorems now hold on a run from the Phase 0 genesis up to the first PQ epoch boundary, with `separated` and `boundary` as the only fork premises.
-  Past that boundary `boundary` fails on any run with a validator active at `PQ_FORK_EPOCH - 1`, as the previous bullet shows.
+  Three theorems hold on a run from the Phase 0 genesis, through the upgrade and after it, with `separated` as the only fork premise.
   They are `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on`, and `slackFinalized_justifyingSet_on_of_subset` (`FfgFinalityMonotonicity.lean`), which puts the finalized checkpoint in larger vote and weight sets.
   The path-based `slackFinalized_activeSetAt_of_chainSteps_of_subset` keeps `beforePq`.
 - **Callers:** `slackFinalized_justifyingSet_on_of_subset` is the only reader of the cores.
