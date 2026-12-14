@@ -10,7 +10,9 @@ Not yet released.
 ### PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
 
 **BREAKING CHANGE:** the PQ `Validator` gains `sweep_threshold: Gwei` after `withdrawable_epoch` (consensus-specs `work/pq-orbit-upstream-ready` 5656a35e2, pin 60f972c2b).
-Every PQ state root and block root changes; no existing leaf moves.
+A validator with a nonzero threshold has a new root, and so does every state that holds one and every block that commits to such a state; the block schema is unchanged.
+A zero threshold at generalized index 25 hashes like the zero padding, so a validator with threshold zero keeps its root, and no existing leaf moves.
+From PQ every validator holds a nonzero threshold (`Run.sweepThresholdsWithin`), so every PQ state reached from genesis has a new root.
 - `Validator` has the new field `sweepThreshold`; `Validator.sszPq` encodes ten fields, the last `sweep_threshold`.
 - Before PQ the field is zero, and `Validator.KeysAt` says so for the layout of Phase 0.
 - `getValidatorFromDeposit` sets it to `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ, and to zero before.
@@ -29,6 +31,10 @@ Every PQ state root and block root changes; no existing leaf moves.
     old: upgradePqValidator … (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]) = .ok out[i]
     new: upgradePqValidator … (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) pre.validators.data[i])) = .ok out[i]
   computeValidators_exists_ok_iff, computeValidators_exists_ok_of_lt: hold for every map of sweep thresholds
+  Specialized to the empty map that the upgrade passes until pq-orbit-swarm task 382 part b:
+  upgradeToPqMergedLookahead_steps, upgradeToPqMerged_steps, upgradeToPqMerged_validators, upgradeToPq_validators, upgradeNext_validators_of_pq, UpgradeDraws, UpgradeDrawsEnd, PqUpgradeObligations, upgradeToPqMerged_exists_ok (drawable), upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead, PqUpgradeTotal, UpgradeReady, PqUpgradeDrawsEnd, mergedDraws
+    old: computeValidators delay pre = .ok out
+    new: computeValidators delay pre {} = .ok out
   computeValidators_registered:
     old: (ok : computeValidators delay pre = .ok out) … out[i]? = some (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v))
     new: (ok : computeValidators delay pre sweepThresholds = .ok out) … out[i]? = some (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v)))
@@ -44,7 +50,8 @@ Every PQ state root and block root changes; no existing leaf moves.
   ```
 
 - **New:** `Run.sweepThresholdsWithin (run : Run config checks g x) (genesis : Genesis config checks g) (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset) (pq : .pq ≤ x.fork) : SweepThresholdsWithin x.state` (`Proofs/Transition/SweepThresholds.lean`): from PQ, every validator's sweep threshold is a whole number of increments from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`.
-  Its steps are public: `advanceSlot_sweepThresholdsWithin`, `processBlock_sweepThresholdsWithin`, `upgradeToPq_sweepThresholdsWithin` and `computeValidators_sweepThresholdsWithin`, which takes a map whose thresholds are in range.
+  Its steps are public: `advanceSlot_sweepThresholdsWithin`, `processBlock_sweepThresholdsWithin`, `upgradeToPq_sweepThresholdsWithin` and `computeValidators_sweepThresholdsWithin`, which takes as its premise that each threshold of the map is in range.
+  pq-orbit-swarm task 382 part b owes that premise for its map; at 60f972c2b it holds when the Heze effective balances are whole increments and capped, as on every reachable state.
 
 ### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
 

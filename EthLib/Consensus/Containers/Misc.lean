@@ -86,7 +86,9 @@ structure Validator where
   vrfRoot : Vector UInt8 36
   /-- From PQ: the sweep threshold, `sweep_threshold` (pq/beacon-chain.md:841 at 60f972c2b).
 
-  With compounding credentials it is the largest effective balance of the validator. -/
+  In the spec it is the largest effective balance of a validator with compounding credentials.
+
+  `withdrawalMaxEffectiveBalance` still reads that cap from bytes 1 and 2 of the credentials. -/
   sweepThreshold : Gwei
   deriving DecidableEq, Repr
 

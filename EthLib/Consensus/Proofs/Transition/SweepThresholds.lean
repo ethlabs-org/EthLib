@@ -257,6 +257,8 @@ theorem processBlock_sweepThresholdsWithin (pq : .pq ≤ fork)
 
 /-- `compute_validators` gives each validator a threshold in range when its map holds only such.
 
+The range of each threshold of the map is the premise `within`, which the caller's map must prove.
+
 An index absent from the map takes `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 theorem computeValidators_sweepThresholdsWithin (caps : CapOrder preset)
     (aligned : MaxEffectiveBalancesAligned preset) {delay : Epoch}
