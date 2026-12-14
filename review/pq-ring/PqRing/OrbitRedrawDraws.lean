@@ -9,6 +9,8 @@ It checks that each set in the source's ring is the set that the orbit draw give
 
 It also runs the PQ attesting-set update of epoch 11 on the source.
 
+The configuration is the minimal one with an orbit of one validator, and the minimal core size.
+
 `OrbitRedrawControl` states what the control shows and what it does not.
 
 Each kernel evaluation of a draw needs about 2 GB of memory.
@@ -60,9 +62,11 @@ Validator 1 has no exit; validators 0 and 2 have exit epoch 1000.
 
 The finalized epoch is 9, so epoch 11 is not in an inactivity leak.
 
+Every RANDAO mix is the same, so the seeds of two epochs differ only by the epoch.
+
 Its ring holds the sets of epochs 10, 11 and 12, each at the position of its epoch modulo 3.
 
-Each has an empty core and the orbit that `ring_is_drawn` checks. -/
+Each has an empty core and the orbit that `drawn_10` to `drawn_12` check. -/
 def source : BeaconState Preset.minimal .pq where
   genesisTime := 0
   genesisValidatorsRoot := Vector.replicate 32 0
@@ -122,10 +126,14 @@ def source : BeaconState Preset.minimal .pq where
   attestingSets := fun _ => #v[setOf 12 [] [0] 3, setOf 10 [] [2] 3, setOf 11 [] [1] 3]
   coreEntryBalance := fun _ => 0
 
-/-- The minimal configuration with no core and an orbit of one validator.
+/-- The minimal configuration with an orbit of one validator.
 
-The core is empty, so every set is its orbit alone. -/
-def small : Config := { Config.minimal with CORE_SIZE := 0, ORBIT_SIZE := 1 }
+`CORE_SIZE` stays the minimal 6144.
+
+The core stays empty all the same: validator 1, the only candidate with no exit, is never funded.
+
+Its 32 ETH exceeds the entry budget, which `entrant_unfunded` checks. -/
+def small : Config := { Config.minimal with ORBIT_SIZE := 1 }
 
 /-- The set of epoch 10 in the source's ring is the set the draw gives for that epoch.
 
@@ -181,6 +189,11 @@ def readRing (state : BeaconState Preset.minimal .pq) :
     getActiveValidatorIndices state 12, getActiveValidatorIndices state 13,
     state.validators.data[1]?.map (·.exitEpoch))
 
+/-- The core of the set of epoch 13 in a state, and the entry budget the state keeps. -/
+def readCore (state : BeaconState Preset.minimal .pq) : Option (List ValidatorIndex) × Gwei :=
+  ((getAttestingSet state (by decide) 13).toOption.map (·.core.data.toList),
+    state.coreEntryBalance (by decide))
+
 /-- The update writes the set of epoch 13 over the set of epoch 10, at position 13 modulo 3.
 
 That set is the drawn orbit `[0]`, without validator 1.
@@ -198,5 +211,29 @@ theorem redrawn_ring :
   cases processAttestingSetUpdate small source (by decide) <;> simp [Except.map]
 
 #print axioms redrawn_ring
+
+/-- The core of epoch 13 is empty, and the update keeps the unspent entry budget of 0.5 ETH. -/
+theorem redrawn_core : readCore redrawn = (some [], 500000000) := by
+  -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
+  have h : (match (processAttestingSetUpdate small source (by decide)).map readCore with
+      | .ok x => decide (x = (some [], 500000000))
+      | .error _ => false) = true := by
+    decide +kernel
+  unfold redrawn
+  revert h
+  cases processAttestingSetUpdate small source (by decide) <;> simp [Except.map]
+
+#print axioms redrawn_core
+
+
+/-- The core entry budget of epoch 11 is 0.5 ETH, below validator 1's 32 ETH.
+
+So the core update admits no entrant, and the core stays empty at the minimal `CORE_SIZE`. -/
+theorem entrant_unfunded :
+    (getCoreEntryChurnLimit small source).toOption = some 500000000 ∧
+      source.validators.data[1]?.map (·.effectiveBalance) = some 32000000000 := by
+  decide +kernel
+
+#print axioms entrant_unfunded
 
 end EthLib.Consensus.OrbitRedrawControl

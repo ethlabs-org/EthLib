@@ -57,13 +57,17 @@ The control `review/pq-ring/PqRing/OrbitRedrawControl.lean` shows it on a constr
 
 That state is not shown to be reached from genesis.
 
-It is on the minimal preset, with `CORE_SIZE = 0`, `ORBIT_SIZE = 1` and the candidates `[0, 1, 2]`.
+It uses the minimal preset and configuration with `ORBIT_SIZE = 1`, and the candidates `[0, 1, 2]`.
+
+Its RANDAO mixes are all equal.
 
 There `omitted_exceeds_reserve` omits 32 ETH at a window epoch while this reserve is 0.
 
 Not shown: that a run state at that epoch holds the set the update wrote.
 
-Not shown either: the same redraw at the minimal and mainnet core and orbit sizes.
+Not shown either: the same redraw at the minimal and mainnet orbit size of 2048.
+
+A redraw drops an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`.
 
 `dropped_voter_unreserved` there holds at every core size.
 

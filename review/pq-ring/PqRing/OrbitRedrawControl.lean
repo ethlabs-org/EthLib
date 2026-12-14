@@ -17,43 +17,40 @@ A source attester can leave a later set with no exit.
 **What is kernel-checked, on a constructed state that no run from genesis is shown to reach:**
 
 - `source` is a minimal PQ state at slot 88, the first slot of epoch 11 (`OrbitRedrawDraws`).
-  It has three validators of 32 ETH, all active.
+  It has three validators of 32 ETH, all active, and every RANDAO mix is the same.
   Validator 1 has no exit; validators 0 and 2 have exit epoch 1000.
-- The configuration `small` is the minimal one with `CORE_SIZE = 0` and `ORBIT_SIZE = 1`.
-  So each set is an orbit of one validator, drawn from the candidates `[0, 1, 2]`.
+- The configuration `small` is the minimal one with `ORBIT_SIZE = 1`.
+  `CORE_SIZE` stays the minimal 6144, and the candidates are `[0, 1, 2]`.
+- The core stays empty: validator 1, the only candidate with no exit, is never funded.
+  The entry budget of 0.5 ETH is below its 32 ETH (`entrant_unfunded`).
+  So each set is an orbit of one validator, drawn from the three candidates.
 - The ring holds the sets of epochs 10, 11 and 12, each tagged with its epoch.
   Each is the set that `computeAttestingSet` gives for its epoch (`drawn_10` to `drawn_12`).
   Only the epoch's seed differs between the draws.
 - `processAttestingSetUpdate`, the PQ epoch step, succeeds on `source` (`redrawn_ok`).
   It writes the set of epoch 13 over that of epoch 10 (`redrawn_ring`).
+  That set has an empty core (`redrawn_core`).
 - `redraw_drops`: validator 1 is the set of the source's epoch 11.
   The sets of epochs 12 and 13 hold validator 0 instead, and validator 1 has no exit.
 - `omitted_exceeds_reserve`: over a window of two epochs, epoch 13 omits 32 ETH of source stake.
   The near exit reserve of that window is 0.
+- `dropped_voter_unreserved` holds at every fork, configuration and core size.
+  A source voter that a later read omits, and that has no exit, adds its stake to the omitted stake.
+  It adds nothing to the near exit reserve.
+  The control is its instance (`redraw_instance`).
 
 **Not shown:**
 
 - That a run from genesis reaches such a state.
   The control does not run the other steps of the epoch transition, nor the slots between epochs.
+  Its inputs are simplified: equal RANDAO mixes and a finalized epoch of 9.
 - That a run state at epoch 13 holds the set that the update of epoch 11 wrote.
   The ring keeps a set until the update two epochs later overwrites its position.
   No run is checked.
-- The same redraw at the minimal and mainnet core and orbit sizes, 6144 and 2048 on both.
-  An empty core keeps every sort in the kernel to one element.
-  The kernel does not reduce `List.mergeSort` on more.
-
-**Why an empty core does not empty the claim:**
-
-- The spec at 196f71028 sets `CORE_SIZE` as a configuration value.
-  It states only `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`, which 0 meets.
-- The library's `Config` has no lower bound either.
-  Neither shipped configuration uses 0, and some library lemmas assume `CORE_SIZE ≠ 0`.
-- The mechanism does not read the core.
-  `dropped_voter_unreserved` holds at every fork, configuration and core size.
-  A source voter that a later read omits, and that has no exit, adds its stake to the omitted stake.
-  It adds nothing to the near exit reserve.
-  The control is its instance (`redraw_instance`).
-  A core only changes which validators the orbit is drawn from.
+- The same redraw at the minimal and mainnet orbit size, 2048 on both.
+  A redraw drops an orbit member only when the candidates outside the core outnumber the orbit.
+  At an orbit of 2048 with three candidates, nothing drops.
+  On mainnet the candidates outside the core of 6144 far exceed 2048.
 -/
 
 namespace EthLib.Consensus.OrbitRedrawControl
