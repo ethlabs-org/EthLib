@@ -142,7 +142,7 @@ theorem old_atCap_false :
       DrawFits Preset.mainnet .pq →
       (∀ validator ∈ state.validators.data,
         validator.effectiveBalance.toNat ≤ drawCap Preset.mainnet .pq) →
-      (∃ validator ∈ state.validators.data, isActiveValidator validator epoch ∧
+      (∃ validator ∈ state.validators.data, isActiveValidatorAtFork .pq validator epoch ∧
         validator.effectiveBalance.toNat = drawCap Preset.mainnet .pq) →
       state.validators.data.size ≤ 2 ^ 40 →
       Preset.mainnet.SYNC_COMMITTEE_SIZE.toNat * state.validators.data.size < 2 ^ 64 →

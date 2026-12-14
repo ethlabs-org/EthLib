@@ -6192,7 +6192,7 @@ Nothing in the tree calls these declarations; `Models.Network.Execution.Static` 
 ### Fork-aware draw contracts
 
 The sync witnesses distinguish empty candidates from arithmetic room; `review/pq-ring/PqRing/DrawSyncControl.lean` shows it on the current tree.
-There, at PQ, the candidates are the empty attesting set and the draw throws `noCandidates`, while at Heze the same registry draws (`sync_pq_empty`).
+There, on a constructed mainnet state, not one reached from genesis, at PQ the candidates are the empty attesting set and the draw throws `noCandidates`, while at Heze the same registry draws (`sync_pq_empty`).
 The PTC witnesses do the same: `review/pq-ring/PqRing/DrawPtcControl.lean` shows that at PQ the committee members of slot 160 are empty, so the PTC draw fails, while at Heze the same registry draws (`ptc_pq_empty`).
 The proposer witnesses showed the old `ProposersDrawEnd.of_atCap` and `ProposersDrawEnd.of_eq` false at PQ; **superseded**.
 Since `dd2b0acf1` (spec e181c0d1e) the PQ proposer candidates are every active unslashed validator, not the attesting set.
