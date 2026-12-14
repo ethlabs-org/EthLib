@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The active count needs distinct keys only among the active validators
+
+- **No statement change:** `activeCount_le_refCount`, `activeCount_le_refCount_of_lookahead`, `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` keep `keys : NoLegacyKeyCollision shared` (pq-orbit-swarm task 360).
+  They now follow from the new lemmas below.
+- New: `ActiveKeysDistinct state` (`DirectSafety/CountPath.lean`): two indices active at the current epoch with one key are one index.
+  `ActiveKeysDistinct.of_pubkeysDistinct` derives it from `PubkeysDistinct` when every active index lies in the registry.
+- New: `activeCount_le_activeKeys_card`: for any state, `activeCount state ≤ (activeKeys state).card`, given active indices that do not repeat, lie in the registry, and satisfy `ActiveKeysDistinct`.
+- New: `activeCount_le_refCount_of_activeKeysDistinct`: the bound of `activeCount_le_refCount` on a run from genesis, with `keys : ActiveKeysDistinct x.state` in place of `keys : NoLegacyKeyCollision shared`.
+
+  ```text
+  activeCount_le_refCount                      (shared) (genesis) (sets) (keys : NoLegacyKeyCollision shared)
+  activeCount_le_refCount_of_activeKeysDistinct (shared) (genesis) (sets) (keys : ActiveKeysDistinct x.state)
+    : activeCount x.state ≤ referenceCount x
+  ```
+
 ### The PQ registration removals have no PQ arm
 
 - **Definition change, no statement change:** `removeValidatorPqRegistration` loses its `if .pq ≤ fork` arm, which could never run, since `validatorPqRegistrations` is `During .hegota .pq` (pq-orbit-swarm task 357).
