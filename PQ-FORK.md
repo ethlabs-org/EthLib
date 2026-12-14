@@ -9,6 +9,48 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The Beacon API names PQ validators and builders by their 40-byte key (pq-orbit-swarm task 498)
+
+**Breaking change, decided by the design lead: from PQ the Beacon API names a validator or a builder by its 40-byte XMSS key.**
+At pq-orbit ca2ef0242 the state's `Validator.pubkey` and `Builder.pubkey` are `XMSSPubkey`, so that is what the validators endpoint returns and what a client looks a validator up by.
+The draft Beacon API for PQ (ethereum/beacon-APIs PR 684) also names a PQ validator by the bare XMSS key; it still says bytes32, from older parameters.
+The 48-byte form, 8 zero bytes then the XMSS key, exists only so that execution-layer requests can tell an XMSS key from a BLS key in one 48-byte field (`is_legacy_pubkey`). The API has no such field, so it needs no prefix.
+EthLib keeps the 48-byte `pubkey` field where requests are decoded; `Validator.apiKey` and `Builder.apiKey` give the name the API uses.
+
+```text
+ValidatorId.pubkey:
+  old: pubkey (key : BLSPubkey), 48 bytes at every fork
+  new: pubkey (key : ValidatorKey), .bls (48 bytes) or .xmss (40 bytes)
+parseValidatorId, readValidatorIds, readBuilderIds
+  old: a key is 48 bytes; any other width gets code 400
+  new: they take the state's fork; before PQ as old; from PQ a 40-byte or a 48-byte key reads
+resolveValidatorId, resolveBuilderId (.pubkey key):
+  old: the first validator (builder) whose 48-byte pubkey is key
+  new: the first validator (builder) whose apiKey fork is key: the XMSS key from PQ, the BLS key before;
+       from PQ a 48-byte key names none (resolveValidatorId_bls_of_pq, resolveBuilderId_bls_of_pq)
+AttesterDuty, ProposerDuty (both versions), PtcDuty .pubkey:
+  old: validator.pubkey (48 bytes)
+  new: validator.apiKey fork (40 bytes from PQ)
+ValidatorIdentityResponse.pubkey, and its SSZ body:
+  old: validator.pubkey, 48 bytes
+  new: validator.apiKey fork; from PQ the SSZ entry is index 8 | key 40 | activation epoch 8
+resolveValidatorId_pubkey, resolveValidatorId_pubkey_isSome, resolveBuilderId_pubkey:
+  old: … validator.pubkey = pubkey …   (pubkey : BLSPubkey)
+  new: … validator.apiKey fork = pubkey …   (pubkey : ValidatorKey)
+stateIdentities_mem:
+  old: … entry.pubkey = validator.pubkey …
+  new: … entry.pubkey = validator.apiKey fork …
+epochSyncCommittees_validators:
+  old: answer.validators[seat]? = resolveValidatorId state (.pubkey committee.pubkeys[seat])
+  new: answer.validators[seat]? = resolveValidatorId state (.pubkey (.bls committee.pubkeys[seat]))
+```
+
+- **`SyncDuty` stays at 48 bytes.** Sync committees are held only from Altair to before PQ (`During .altair .pq`), so no sync duty exists at PQ, and its key is always the BLS key.
+- **A duty's key looks up its own validator, at PQ and before.** `attesterDuties_lookup`, `proposerDuties_lookup` and `ptcDuties_lookup` take `PubkeysDistinct` and `ValidatorsKeysAt`, both proved on runs. From PQ, `KeysAt` makes the 48-byte key the request form of the XMSS key, so equal XMSS keys are equal 48-byte keys (`resolveValidatorId_apiKey`). No new premise.
+- Before PQ nothing changes: there `apiKey` is the 48-byte BLS key, and a 40-byte key gets code 400, as any width other than 48 bytes does.
+- **From PQ the two widths are not symmetric, as the design lead ruled.** A 40-byte key names a validator. A 48-byte key still reads and names nothing, not code 400, so a client sees that the name is gone, not that it is malformed: the single-validator endpoint returns code 404, and a list filter (`readValidatorIds`, `readBuilderIds`) matches no entry and returns an empty list, not an error. `parseValidatorId_xmss_of_lt_pq` proves the code 400 before PQ.
+- The Python bindings do not serve PQ yet (`forkUpTo`), so `PqRing.ApiRegistryKeyControl` checks the PQ behaviour in Lean: a validator's 40-byte key names it, its 48-byte form reads and names none, a 40-byte key is malformed at Gloas, and an identity entry holds 8 + 40 + 8 bytes.
+
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
 **Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is not covered at its own 1,036 candidates a seat. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
@@ -67,7 +109,6 @@ Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that
 ### Changed statement
 
 - `rise_pendingDeposits_processed`: before, it ended with `∀ U, notWithdrawn U → ∑ i ∈ U, credit i ≤ processed`; now it ends with that conjunct and `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY → ∀ U, notWithdrawn U → ∑ i ∈ U, credit i + balancesFrom s.validators.data.size t ≤ processed`. The delay premise enters only the new conjunct.
-
 
 ## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
 

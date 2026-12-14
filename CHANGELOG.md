@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The Beacon API names PQ validators and builders by their 40-byte key
+
+pq-orbit-swarm task 498, decided by the design lead.
+
+- **BREAKING CHANGE:** from PQ, the Beacon API names a validator or a builder by its 40-byte XMSS key (`xmssPubkey`), the key the state stores, not by the 48-byte request form (8 zero bytes, then the XMSS key). Attester, proposer (both versions) and PTC duties give the 40-byte key; the identities answer gives it, and its SSZ body holds 40 bytes per key; a key in a path or a request names a validator or builder only in that form, so a 48-byte key names none. Before PQ the names do not change, but a 40-byte key now parses and names nothing, where it got code 400. Sync duties keep the 48-byte BLS key, since sync committees end before PQ.
+- New: `ValidatorKey` (`bls` or `xmss`), `ValidatorKey.bytes`, `Validator.apiKey`, `Builder.apiKey`, `ValidatorKey.blsForm`, `ValidatorKey.xmssForm` and the layouts `ValidatorIdentityResponse.sszPhase0`, `sszPq` and `sszAt`.
+- Changed: `ValidatorId.pubkey`, the `pubkey` fields of `AttesterDuty`, `ProposerDuty`, `PtcDuty` and `ValidatorIdentityResponse`, and `pubkeyJson` take a `ValidatorKey` in place of a `BLSPubkey`. `parseValidatorId`, `readValidatorIds` and `readBuilderIds` take the state's fork: a key is 48 bytes before PQ, as at the base, and 40 bytes from PQ, where a 48-byte key still reads and names nothing: the single-validator endpoint returns code 404, and a list filter matches no entry and returns an empty list.
+- Changed statements: `resolveValidatorId_pubkey`, `resolveValidatorId_pubkey_isSome`, `resolveBuilderId_pubkey` and `stateIdentities_mem` read the API key in place of `pubkey`; `epochSyncCommittees_validators` looks a seat up as `.bls`. PQ-FORK gives each old → new.
+- New control: `PqRing.ApiRegistryKeyControl` (`pq_names_by_xmss_key`, `pq_identity_holds_40_bytes`, `widths_follow_the_fork`, `gloas_names_by_bls_key`); new rule `parseValidatorId_xmss_of_lt_pq`.
+- New theorems (`Proofs/BeaconApi/Duties.lean`): `resolveValidatorId_apiKey`, `attesterDuties_lookup`, `proposerDuties_lookup`, `ptcDuties_lookup`, `resolveValidatorId_bls_of_pq`, `resolveValidatorId_xmss_of_lt_pq` and `resolveBuilderId_bls_of_pq`.
+
 ### The band form of the honest core quorum with the priced terms
 
 pq-orbit-swarm task 497. No existing statement changes.
@@ -36,7 +47,6 @@ pq-orbit-swarm task 494.
   - Keys: `sum_keyPosition_eq`, `keyPosition_lt`, `present_of_recentRefKeys` and `live_of_recentRefKeys`.
 - New: `Step.balanceEvents_lifecycle_pq`, `Step.block_balanceEvents_no_deposits_gloas`, `Step.block_balanceEvents_no_sync_pq` and `Step.block_balanceEvents_slashingFall_gloas` (`Proofs/DirectSafety/IntervalBounds.lean`), whose private slashing balance lemmas now hold at every fork; `processSlashings_keeps_of_not_due`; `processEpoch_scoreBound_of_update` (`Proofs/Transition/Totality/EpochBounds.lean`); `passRewards_le_pq` and `flagReward_le_full` (`Proofs/DirectSafety/Apriori/Issuance.lean`).
 - Not yet priced: the partial withdrawals the tail books and pays by its end, and the consolidation credits, which stay observed (pq-orbit-swarm task 495); the newly slashed count; the cap rise by credits after a switch to compounding (the headroom term).
-
 
 ### The proposer credits priced per epoch and per attesting set
 
