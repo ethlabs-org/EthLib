@@ -173,8 +173,11 @@ instance : SszType ValidatorIdentityResponse := ValidatorIdentityResponse.sszPha
 
 instance : ApiSpelling ValidatorIdentityResponse := .unmarked
 
-/-- The JSON of an entry of the validators answer, with the status as the API names it. -/
-def ValidatorResponse.toJson (entry : ValidatorResponse) : Except Err Json := do
+/-- The JSON of an entry of the validators answer at a fork, with the status as the API names it.
+
+The record has the registry's layout at the fork, so from PQ its key is the 40-byte key. -/
+def ValidatorResponse.toJson (fork : Fork) (entry : ValidatorResponse) : Except Err Json := do
+  letI := Validator.sszAt fork
   return Json.mkObj [("index", .str (toString entry.index.toNat)),
     ("balance", .str (toString entry.balance.toNat)), ("status", .str entry.status.name),
     ("validator", ← toApiJson entry.validator)]
@@ -273,7 +276,7 @@ def validatorsResponse (state : BeaconState preset fork) (ids : List ValidatorId
     (filter : StatusFilter) : Except ErrorMessage ApiEnvelope := do
   -- An entry with no JSON gives code 500.
   let entries ← (stateValidators state ids filter).mapM fun entry =>
-    entry.toJson.mapError fun _ => internalError "no JSON of an entry"
+    (entry.toJson fork).mapError fun _ => internalError "no JSON of an entry"
   -- The validators endpoint: the data is the array of the entries, with no version.
   return { data := .arr entries.toArray }
 
@@ -351,8 +354,11 @@ structure BuilderResponse where
   builder : Builder
   deriving DecidableEq, Repr
 
-/-- The JSON of an entry of the builders answer, with the status as the API names it. -/
-def BuilderResponse.toJson (entry : BuilderResponse) : Except Err Json := do
+/-- The JSON of an entry of the builders answer at a fork, with the status as the API names it.
+
+The record has the registry's layout at the fork, so from PQ its key is the 40-byte key. -/
+def BuilderResponse.toJson (fork : Fork) (entry : BuilderResponse) : Except Err Json := do
+  letI := Builder.sszAt fork
   return Json.mkObj [("index", .str (toString entry.index.toNat)),
     ("status", .str entry.status.name), ("builder", ← toApiJson entry.builder)]
 
@@ -382,7 +388,7 @@ def buildersResponse (state : BeaconState preset fork) (ids : List ValidatorId)
   if gloas : .glamsterdam ≤ fork then
     -- An entry with no JSON gives code 500.
     let entries ← (stateBuilders state gloas ids filter).mapM fun entry =>
-      entry.toJson.mapError fun _ => internalError "no JSON of an entry"
+      (entry.toJson fork).mapError fun _ => internalError "no JSON of an entry"
     return { data := .arr entries.toArray }
   -- The builders endpoint: 400 for a state before Gloas.
   else .error (beforeFork "builders" .glamsterdam)

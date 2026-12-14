@@ -31,12 +31,18 @@ resolveValidatorId, resolveBuilderId (.pubkey key):
 AttesterDuty, ProposerDuty (both versions), PtcDuty .pubkey:
   old: validator.pubkey (48 bytes)
   new: validator.apiKey fork (40 bytes from PQ)
+ValidatorResponse.toJson, BuilderResponse.toJson (the validators, single-validator and builders answers):
+  old: the record in the Phase 0 (Gloas) layout at every fork, so a 48-byte pubkey
+  new: they take the fork and use Validator.sszAt fork (Builder.sszAt fork): the 40-byte pubkey from PQ
 ValidatorIdentityResponse.pubkey, and its SSZ body:
   old: validator.pubkey, 48 bytes
   new: validator.apiKey fork; from PQ the SSZ entry is index 8 | key 40 | activation epoch 8
-resolveValidatorId_pubkey, resolveValidatorId_pubkey_isSome, resolveBuilderId_pubkey:
+resolveValidatorId_pubkey, resolveValidatorId_pubkey_isSome:
   old: … validator.pubkey = pubkey …   (pubkey : BLSPubkey)
   new: … validator.apiKey fork = pubkey …   (pubkey : ValidatorKey)
+resolveBuilderId_pubkey:
+  old: … builder.pubkey = pubkey …   (pubkey : BLSPubkey)
+  new: … builder.apiKey fork = pubkey …   (pubkey : ValidatorKey)
 stateIdentities_mem:
   old: … entry.pubkey = validator.pubkey …
   new: … entry.pubkey = validator.apiKey fork …
@@ -49,7 +55,7 @@ epochSyncCommittees_validators:
 - **A duty's key looks up its own validator, at PQ and before.** `attesterDuties_lookup`, `proposerDuties_lookup` and `ptcDuties_lookup` take `PubkeysDistinct` and `ValidatorsKeysAt`, both proved on runs. From PQ, `KeysAt` makes the 48-byte key the request form of the XMSS key, so equal XMSS keys are equal 48-byte keys (`resolveValidatorId_apiKey`). No new premise.
 - Before PQ nothing changes: there `apiKey` is the 48-byte BLS key, and a 40-byte key gets code 400, as any width other than 48 bytes does.
 - **From PQ the two widths are not symmetric, as the design lead ruled.** A 40-byte key names a validator. A 48-byte key still reads and names nothing, not code 400, so a client sees that the name is gone, not that it is malformed: the single-validator endpoint returns code 404, and a list filter (`readValidatorIds`, `readBuilderIds`) matches no entry and returns an empty list, not an error. `parseValidatorId_xmss_of_lt_pq` proves the code 400 before PQ.
-- The Python bindings do not serve PQ yet (`forkUpTo`), so `PqRing.ApiRegistryKeyControl` checks the PQ behaviour in Lean: a validator's 40-byte key names it, its 48-byte form reads and names none, a 40-byte key is malformed at Gloas, and an identity entry holds 8 + 40 + 8 bytes.
+- The Python bindings do not serve PQ yet (`forkUpTo`), so `PqRing.ApiRegistryKeyControl` checks the PQ behaviour in Lean: a validator's 40-byte key names it, its 48-byte form reads and names none, a 40-byte key is malformed at Gloas, an identity entry holds 8 + 40 + 8 bytes, and the validators and builders answers carry a 40-byte `pubkey` from PQ and a 48-byte one at Gloas (`registry_json_key_widths`).
 
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
