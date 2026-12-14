@@ -2700,7 +2700,7 @@ The tighter per-key room `cap − effective_fin + pinBridgeExposure` waits for t
 
 ### From PQ the branch side of `BridgeFits` no longer charges the partial-due keys
 
-**Status: pq-orbit-swarm task 333, step (i), accepted by the integrator's scope ruling on task 333; on pq-ring with task 332 (EthLib PR 91); GPT 9762 review pending.**
+**Status: pq-orbit-swarm task 333, step (i), accepted by the integrator's scope ruling on task 333; on pq-ring with task 332 (EthLib PR 91); cross-family (GPT) review pending.**
 
 `pinBranchDriftWithin_of_run` (task 324's producer) pays every key's rise, the partial-due keys included, through the kept rises and falls at each branch end.
 From the uplift charge it reads only the cohort summand.
@@ -2724,7 +2724,7 @@ Dropping the call side's `D_c` too, which is what moves the queue, makes `Bridge
 
 ### From PQ within depth 4 the call's allowance no longer charges the partial-due keys
 
-**Status: pq-orbit-swarm task 333, step (ii), on the route the integrator accepted on task 333; GPT 9762 review pending.
+**Status: pq-orbit-swarm task 333, step (ii), on the route the integrator accepted on task 333; cross-family (GPT) review pending.
 It is an allocation inside `BridgeFits`, not a derivation of it: `BridgeFits` stays an assumption, and it gets stronger. This PR does not prove that the old `BridgeFits` implies the new one.**
 
 The ledger bridge `pinLedgerBridge` charges a partial-due key at most its positive fall, so the call-side due term pays no rise on the left side of `BridgeFits`.
@@ -2854,7 +2854,7 @@ So this computation does not show that no steady row confirms.
 
 ### A pin riser's rise at a branch end stays within the end's kept rise
 
-**Status: proved for pq-orbit-swarm task 324 (the departed-key rise lemma); the `creditMax` change is accepted by the integrator; landed with EthLib PR 88 at pq-ring 6f9ea74c3 after the GPT 9762 cross-family review.**
+**Status: proved for pq-orbit-swarm task 324 (the departed-key rise lemma); the `creditMax` change is accepted by the integrator; landed with EthLib PR 88 at pq-ring 6f9ea74c3 after a cross-family (GPT) review.**
 With it, the extra rise weights read `6 · R`, not `6 · gain`.
 
 ```text
