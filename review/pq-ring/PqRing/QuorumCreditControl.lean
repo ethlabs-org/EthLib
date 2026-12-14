@@ -17,6 +17,9 @@ A non-accountable voter takes three times its fall, and an accountable voter onc
   `Models.three_mul_nonvoters_le` holds with equality there.
 - `credit_four_fails`: credit 4 on a non-accountable voter exceeds the right side.
 - `credit_two_both_fails`: credit 2 on an accountable voter of both quorums exceeds it.
+- `formB_tight`, a stake-model control at `quorum_tight`'s figures and ℓ = 1/2.
+  Its drift, quorum and safety premises and its conclusion are equalities there.
+  The rate guard is strict, `2 < 6`, so it shows tightness at ℓ = 1/2, not at the guard's bound.
 -/
 
 namespace EthLib.Consensus.QuorumCreditControl
@@ -105,6 +108,30 @@ theorem credit_two_both_fails :
         credit 3 2 reference accountable {0, 1} old w₂ >
       3 * stake old (reference ∩ accountable) + drift reference accountable all all old w₁ +
         drift reference accountable all all old w₂ := by
+  decide
+
+/-- **A stake-model control: form B's arithmetic step is tight at ℓ = 1/2.**
+
+It reads `quorum_tight`'s figures: `C = 60` and the non-voter's stake `N = 30` falls by half.
+
+The rate is `a / d = 1 / 2`, no key is accountable, and nothing is left over (`R = G = 0`).
+
+The quorum step, accountable safety at `D = 30`, the drift step and the conclusion are equal.
+
+The rate guard `2a ≤ 3d` is strict here, `2 < 6`. -/
+theorem formB_tight :
+    let reference : Finset ℕ := {0, 1}
+    let old := weights [30, 30]
+    let C := stake old reference
+    let N := stake old (reference \ {0})
+    let a := 1
+    let d := 2
+    let D := 30
+    2 * a ≤ 3 * d ∧
+    3 * d * N = d * C + 2 * a * N ∧
+    C = 3 * 0 + 2 * D ∧
+    d * D = 2 * a * N + a * 0 ∧
+    3 * d * d * C + 4 * a * a * 0 = 9 * d * d * 0 + 6 * a * d * C := by
   decide
 
 end EthLib.Consensus.QuorumCreditControl

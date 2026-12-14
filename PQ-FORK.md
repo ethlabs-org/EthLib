@@ -577,7 +577,7 @@ That is the full cost only when both queues' counts rise by one; otherwise it is
 
 ## A quorum's own voters are credited in the drift (pq-orbit-swarm task 479)
 
-**Status: items 1, 2 and 4 and the observed form of item 3 are proved. The a priori form B is a follow-up after pq-orbit-swarm task 459 lands.** No existing statement changes.
+**Status: items 1, 2 and 4, the observed form of item 3 and the a priori form B are proved.** No existing statement changes.
 
 The drift of accountable safety counts twice the fall of every reference key.
 A branch finalizes with two thirds of its own stake, and a voter whose balance fell counts for less in that quorum.
@@ -647,28 +647,38 @@ When `Q` holds two thirds of the current set, the reference keys that stay in it
 
 With each non-voter's fall at most a share ℓ of its weight, `N″·(3 − 2ℓ) ≤ C` up to the gains, the boundary voters and ℓ times the rises. `quorum_tight` shows equality at ℓ = 1/2 with an exact two-thirds quorum.
 
-### Form B, the a priori headline: not yet proved
+### Form B, the a priori headline (`AccountableDriftBoundPqCreditedWith`)
 
-The integrator ruled form B: `AccountableDriftBoundPqCredited`, with `(3 + 2ℓ)·acc` stated without division.
-It prices the falls of the non-voters and of the accountable voters by task 459's penalty price, which is linear in the priced stake, so ℓ(n) is its rate over an `n`-epoch window.
-That price reads a key at its eligible weight at every state that splits the tail.
-Relating that to its weight at `x` needs its rise over the window, which task 459's credit pricing bounds a priori.
-Task 459 has not landed, so form B is a follow-up.
+**`accountableDriftBoundPqCredited_of_law` ([QuorumCreditPriced](EthLib/Consensus/Proofs/AccountableSafetyPq/QuorumCreditPriced.lean)) states form B for any membership budget whose law holds, with the instances `accountableDriftBoundPqCredited` at the pin churns and `accountableDriftBoundPqCreditedNet` at the net budget of pq-orbit-swarm task 483.** With `ℓ = a / d`, the rate of pq-orbit-swarm task 494's leak price (`penaltyRateNum`, `penaltyRateDen`), `d > 0` and `2a < 3d`, it reads `C·(1 − 4ℓ/(3 − 2ℓ)) ≤ (3 + 2ℓ)·acc + …`. The theorem itself is stated without division, under the weaker guard `2a ≤ 3d`:
 
-### Figures (form B), conditional on pq-orbit-swarm task 459's pricing; not an a priori bound
+```text
+3d²·C + 4a²·acc + 4a²·Ra + 4ad·Rd ≤ 9d²·acc + 6ad·C + 4a²·Ga + 4ad·Gd + 6ad·Ra + 6d²·Rd
+  ∨ HashEvidence ∨ LegacyKeyCollision
+```
 
-These are points of core stake that the leak term takes from the one third, from score 0, with ℓ(n) = n(n+1)/2^25.
-They are arithmetic, not checked by a theorem, and do not depend on C.
-**They are not a priori results yet:** form B is not proved, and it needs task 459's pricing.
+- **The drift step.** `coreBalance_creditedCap` is `coreBalance_credited` with the rises charged by headroom. `fallChargesOn_le_priced` prices the falls of `x`'s keys `S` at `a · (stake_x S + eligibleRise S)`, through `Run.penalties_sum_le_slashed_leak` and `leakPenaltySum_le_rate`. The non-voters count twice and the accountable voters once, so the drift is at most `2ℓ·N + ℓ·acc` plus what is left: `Ra` at the rate and `Rd` at weight 1.
+- **The quorum step.** `Models.three_mul_nonvoters_le` at the call's state and quorum bounds the non-voters: `3·N ≤ C + 2ℓ·N + …`, which is `N·(3 − 2ℓ) ≤ C + …`. **`quorumAllowance_le_membershipDrift` adds no premise for the quorum step's allowance or the departed keys.** `coreMembershipDrift` counts the quorum's boundary keys twice and each entrant once. Each unslashed departed key is in one of its two leaving sums.
+- **`Models.formB_step`** combines the two on naturals, and is kept separate for other readers.
+- **Premises.** Those of `AccountableDriftBoundPqWith`, and task 494's pricing premises: `lookahead`, `recovers`, `short` (here at `fin(b) + 1`), `scored` and `positive`, with the window `windowEpochs x fin(b) ≤ W`. `PricedWindow` carries 494's `floor` and `uplift`, and `few`, on each prefix of either tail that ends by `fin(b) + 1`. `few` bounds the leak epochs by `L`, and `L = W` discharges it through `Run.leakEpochs_le`. `few`, `floor` and `uplift` stay premises on each prefix of either tail. Task 501 instantiates task 494's headline at the reference state's values; it does not discharge them.
+- **Two observed terms at the rate ℓ.** One is the stake at `x` of `x`'s keys slashed by the tail's state. The quorum step does not bound it, and each such key is a newly slashed position, at most a cap. It is 0 when no key is newly slashed on the tail, as the rows assume. This entry owns it as an observed term; no task prices it.
+- **The eligible rise is an observed term.** `eligibleRise` is how far each key's eligible weight rises above its weight at `x` over the window. It enters only at the rate ℓ. It is owned by this task until task 494's headroom pricing is read at each prefix. It is 0 when every charged key is at `MAX_EFFECTIVE_BALANCE_ELECTRA` at `x`, the compounding maximum. Being at a lower current cap is not enough: a key at a 32 ETH cap can switch to compounding and then rise. Pricing every key at the cap instead, `|S| · MAX_EFFECTIVE_BALANCE_ELECTRA`, would not be proportional to the stake at `x` and would break the quorum step.
+- **Controls.** `QuorumCreditControl.formB_tight` is a stake-model control: at `quorum_tight`'s figures and ℓ = 1/2, the drift, quorum and safety premises of `Models.formB_step` and its conclusion are equalities. Its rate guard is strict, 2 < 6, so it shows tightness at ℓ = 1/2 in the stake model, not at the guard's bound.
 
-| Window | ℓ | As charged now, (4/3)·ℓ | Form B, 1/3 − (1 − 4ℓ/(3 − 2ℓ))/(3 + 2ℓ) |
+### Mainnet rows (`formBRows_mainnet`)
+
+The rows read task 494's reference state, the capped ring at W = 860 epochs, with scores 0 at `x`. Every row is conditional on `floor` (T = 34,000,000 ETH) on each prefix of either tail ending by `fin(b) + 1`, the first two also on `few` at L = 0 and 51, and on no key newly slashed on either tail. The rows measure the leak coefficient only. Two kinds of term are left out of them. Priced elsewhere, and not shown to be 0 here: the membership terms, by task 415 and task 483, and the orbit term, which does not scale with stake, by task 494's rows. Set to 0, each for a stated reason: the eligible rise, since every key is at `MAX_EFFECTIVE_BALANCE_ELECTRA` at `x`; the slashed opening stake, since no key is newly slashed; and the partials, deficits and rises, as in task 494.
+
+The columns are points of the core that the leak term takes from the one third, decided two-sided from `Config.mainnet`. Without the credit the leak takes `2ℓ·C` on each branch, `(4/3)·ℓ` points. With form B the non-voters' coefficient is `4ℓ/(3 − 2ℓ)`, and the points are `1/3 − (1 − 4ℓ/(3 − 2ℓ))/(3 + 2ℓ)`.
+
+| Row | ℓ (arithmetic) | Without the credit, (4/3)·ℓ | Form B |
 |---|---|---|---|
-| 256 epochs | 0.196% | 0.261 | 0.131 |
-| Weak subjectivity churn epochs, W = 860 (capped ring; task 415 leaves at least 25.17%) | 2.207% | 2.942 | 1.464 |
-| Weak subjectivity churn epochs, W = 967 (32 ETH orbit; task 415 leaves at least 24.17%) | 2.790% | 3.720 | 1.849 |
-| 1,575 epochs | 7.398% | 9.863 | 4.862 |
+| No leak epoch | 0.0191% | 0.0254 | 0.0127 |
+| 51 leak epochs first (task 494's tolerance) | 0.2729% | 0.3639 | 0.1818 |
+| Every epoch a leak epoch, the bound at `L = W` | 2.2259% | 2.9678 | 1.4768 |
 
-The figures use form B, which charges each accountable voter's fall once on a branch, 2ℓ·acc in the bound. The issue's 4ℓ / (3·(3 − 2ℓ)), 0.09 and 3.46, assumed no charge on accountable voters.
+The first two rows are the headline. The last is the bound with no limit on the leak.
+
+**The 32 ETH orbit row (W = 967, 1,036 candidates a seat) is a gap in what is proved, not a failure.** Form B prices the orbit term as task 494 does, at the cap, so it is uncovered there for task 494's reason. Pricing the orbit at its own balance is pq-orbit-swarm task 502.
 
 ## An accountable key's votes bound its positions' withdrawable epochs (pq-orbit-swarm task 481)
 
@@ -2016,6 +2026,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Certified window at a ceiling](#the-window-at-a-ceiling-on-the-attesting-stake-pq-orbit-swarm-task-484) (pq-orbit-swarm task 484) | `coreMembershipLawPqAt`, `accountable_of_certifiedWindowPqAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPq` and `WindowCeiling` on each tail, a premise until task 459; `certifiedAtMainnet_rows` and `certified_32_mainnet` check arithmetic only |
 | [Net window at a ceiling](#the-window-on-the-net-budget-at-a-ceiling-with-queued-exits-bounded-from-the-run-pq-orbit-swarm-task-489) (pq-orbit-swarm task 489) | `Run.windowQueuedCoreExitStake_le`, `coreMembershipLawPqNetAt`, `accountable_of_certifiedWindowPqNetAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPqAt`, `A` on the totals from PQ to `x`, the pre-fork carry `UpgradeQueuesCarry` and the rise `r` (task 459); `certifiedNetAtMainnet_rows` and `certifiedWindowAt_vs_period_mainnet` check arithmetic only |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
+| [Quorum credit, form B](#form-b-the-a-priori-headline-accountabledriftboundpqcreditedwith) (pq-orbit-swarm task 479) | `accountableDriftBoundPqCredited_of_law`, `accountableDriftBoundPqCredited`, `accountableDriftBoundPqCreditedNet` | not yet witnessed; the premises are those of `AccountableDriftBoundPqWith` and task 494's pricing premises; `few`, `floor` and `uplift` stay premises on each prefix of either tail. Task 501 instantiates task 494's headline at the reference state's values; it does not discharge them. `formBRows_mainnet` and `QuorumCreditControl.formB_tight` check arithmetic only |
 
 | [Accountable votes bound withdrawable epochs](#an-accountable-keys-votes-bound-its-positions-withdrawable-epochs-pq-orbit-swarm-task-481) (pq-orbit-swarm task 481) | `accountable_slashable_after_vote` | not yet witnessed; `fullPeriodRoom_mainnet` checks arithmetic only |
 | [Unwithdrawn accountable stake](#the-accountable-stake-still-unwithdrawable-when-a-conflict-appears-pq-orbit-swarm-task-488) (pq-orbit-swarm task 488) | `accountable_unwithdrawn_share`, `exitedAccountable_le`, `accountable_unwithdrawn_share_exited` | not yet witnessed; the premises are those of `accountable_share_direct`. The controls on `Models.stake` and the mainnet rows check arithmetic only |
