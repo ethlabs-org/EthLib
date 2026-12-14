@@ -7,6 +7,20 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The refill row tied to a run, with D narrowed by target
+
+pq-orbit-swarm task 516. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/RefillTargets.lean`:
+  - `consolidationCreditsAt`, `credits_eq_consolidations` and `credits_sum_le_sources_at`: the consolidation credits read per position;
+  - `consolidationMinAt` and `riseMinAt_add_consolidations_le`: a key at the compounding cap at `x` pays the smaller of its consolidation credits and the rest of its headroom form;
+  - `cappedRecentKeys`, `Run.recentCreditRises_le_targets` and `Run.balanceChargesMinNoPartials_le_targets`: task 515's bound with the recent keys split by target;
+  - `Run.scoreBound_le_leaks`, `Run.inactivityPenalties_le_leakPrice` and `Run.flagsInactivity_le_leakSum`: the falls' flag price and inactivity penalties at the leak epochs;
+  - `Run.rewardCredits_le_capped`, `blockRewardPrice` and `Run.blockRewardCredits_le_price`: the reward credits of capped positions, with the block rewards priced;
+  - `Run.balanceChargesMinNoPartials_le_refillRow`: task 515's bound at mainnet is at most `refillRowMainnet`;
+  - `blockRowMainnet`, `blockRowMainnet_860`, `narrowRowMainnet` and `Run.balanceChargesMinNoPartials_le_narrowRow`: the row with the block rewards priced and D narrowed;
+  - `narrowRowMainnet_noLeak`, `narrowRowMainnet_fits_iff` and `narrowRowMainnet_boundary_limit`: at W = 860, 536,855.832835504 ETH plus `4 · B + 2 · D`, and with D = 0, B ≤ 68,230.541791124 ETH.
+
 ### Refill rises are charged once on task 512's split
 
 pq-orbit-swarm task 515. No existing statement changes.
