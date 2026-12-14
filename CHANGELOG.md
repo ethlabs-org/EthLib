@@ -60,6 +60,22 @@ Not yet released.
 - **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
 - **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
 
+### The PQ pin's drift and ledger bridge, jointly at the branches' ends
+
+pq-orbit-swarm task 390, stage 2: within depth 4, the bridge part of the `BridgeFits` producer of pq-orbit-swarm task 349 (`Proofs/ForkChoice/FastConfirmation/PinJoint{Keys,Ends,Membership,Run,Within}.lean`).
+
+- New: `PinJointRun.jointDrift_le_ends` bounds one call's drift plus `pinLedgerBridge` by the call's turnover, the two branches' rises and falls at the joint weights per end, `pinCohortCoeff d · pinUplift`, and `6 ·` each key's larger inflow amount over the two branches.
+  A part `restPart` of each end's reserve and an inflow `a` before the call's epoch are parameters; `PinJointRun.jointDrift_le_keptEnds` is the form with no inflow, and `PinJointRun.jointKeys` is the set of keys weighed.
+- New: `PinJointWithin` and `pinJointWithin_of_run` (`PinJointWithin.lean`): from PQ, the no-inflow form for every honest call that `BridgeFits` takes, with the voters of `PinBranchDriftWithin`.
+- New: `PinJointRun.jointRiseA`, `jointFallA`, `jointRiseB` and `jointFallB`, the joint weights by an end's offset from the split; `branchCoef`, `evA`, `evB`, `wA`, `wB`, `eventA` and `eventB`, one key's weight at an end; `branch_witness` and `branchKey_eq`, one key's drift and events as its weighted moves at a run's ends; `branchEnds_le`, `branchA_ends` and `branchB_ends`, those moves at most the ends' weighted parts.
+- New: `PinJointRun.shapeA` and `shapeB`, the branches' core updates within depth 4, with what each reads, writes and credits; `coefA_update`, `coefA_last`, `coefB_last`, `coefB_one`, `coefB_first`, `coefB_second`, `uplift_depth4`, `uplift_depth4_same`, `uplift_depth3`, `uplift_no_update`, `inflow_depth4`, `inflow_depth4_same`, `inflow_depth3`, `inflow_no_update` and `inflowWeights_le`, the coefficient bounds on reached memberships.
+- New: `PinJointRun.events_eq`, `riser_of_core`, `clean_before`, `endAmount_congr_of_ge`, `endAmount_mul_le`, `endAmount_nonneg` and `Run.UpdateAt.after_epoch`.
+- New: `PinBranchDrift.stepEndPartWeightedAt` and `runEndPartWeightedAt`, the weighted end parts of a part that reads the end's state, with `runEndPartWeightedAt_const`, `_eq_endAmount` and `_le_sum_mul` (`PinJointRun.lean`).
+- New: `PinBranchDrift.epochStart_of_branch` and `PinBranchDrift.end_bounds` (`PinJointEnds.lean`): from PQ, the rise and fall bounds at any epoch end of a branch run from the split.
+- New: `PinBranchUpdates.read_zero`, `read_succ`, `length_eq`, `epoch_eq`, `update_facts`, `coreSetAt_eq_written` and `inactive_of_left` (`PinJointMembership.lean`): which cores a branch's updates read and write, and that a key leaving the candidates is inactive afterwards.
+- New: `PinJointKeys.creditedAt`, `unionOf`, `eventSum`, `readingCoeff`, `departedAt_eq`, `coreDepartedSum_eq`, `coreAdmittedSet_eq_unionOf`, `coreDisplacedSet_eq_unionOf`, `spend_le`, `credits_le`, `readings_eq`, `branch_eq` and `pinLedgerBridge_le` (`PinJointKeys.lean`): `pinLedgerBridge` as a sum of per-key events.
+- Changed: `leftCandidates_cases`, `Run.UpdateAt.facts`, `eq_epoch_succ` and `coreSetAt_eq_heldCore` (`PinCoreLedger.lean`) are public; their statements are unchanged.
+
 ### The PQ pin's keys at its epoch ends, one end and then a whole run
 
 pq-orbit-swarm task 390, stage 1: the per-key price path, for use by the depth ≤ 4 bridge and the deep pin (`Proofs/ForkChoice/FastConfirmation/PinKeyEnds.lean`).

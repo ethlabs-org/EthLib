@@ -45,6 +45,11 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCa
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointCoefficients
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointKeys
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointRun
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointWithin
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger

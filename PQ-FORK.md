@@ -3250,6 +3250,35 @@ The accepted measure, `min(max(effective, balance), cap)` at `fin`, bounds the e
 - **The bridge is an open premise.** The headlines still take `bridge : BridgeFits`; pq-orbit-swarm task 390 composes the bridge per key and per end and discharges it.
 - **Port follow-ups to pq-ring-consolidations.** There, a queued exited source needs effective balance at most its own cap: `EffectiveWithinOwnCap` covers only validators that have not exited, and `capBoundAt` equals the cap only on pq-ring.
 
+### From PQ within depth 4, the drift and the ledger bridge are bounded jointly at the branches' ends
+
+**Status: pq-orbit-swarm task 390, stage 2, part (b) of the route of task 349; cross-family review pending.
+No headline premise changes: `BridgeFits` stays the headline's premise until task 349's transport lands.**
+
+**Each key's drift and bridge events are its moves at the two branches' epoch ends.**
+`PinJointRun.jointDrift_le_ends` (`FastConfirmation/PinJointRun.lean`) weighs every key of the call by the `PinJoint` coefficients, per branch and per end.
+A key's weight at an end is its drift weight before the branch's last epoch, plus the event weight of each core update up to that update's own end (`branchCoef`).
+`Run.UpdateAt.balanceAt_sub_eq_endAmount` (stage 1) reads each event's price as the split's balance moved by the key's ends, so the bridge's events and the drift sum to the weighted moves (`branch_witness`, `branchKey_eq`).
+The rises and falls at each end are then summed into that end's kept rise and falls (`PinBranchDrift.end_bounds`).
+
+```text
+jointDrift_le_keptEnds (PQ, depth ≤ 4, clean cores, the branches' core updates and credit classes) ⊢
+  ∃ runA runB,
+    drift side + pinLedgerBridge ≤ turnover side
+      + Σ_ends jointRiseA · keptRise + jointFallA · falls      (branch A)
+      + Σ_ends jointRiseB · keptRise + jointFallB · falls      (branch B)
+      + pinCohortCoeff d · pinUplift
+pinJointWithin_of_run: the same for every honest call, as `PinJointWithin`, from the headline's inputs
+```
+
+- **The four membership facts are proved for reached runs.** Task 331's coefficients assumed them; now a counted quorum voter outside the voters is in B's counted current or previous core (`quorumVoters_subset_pq`), a key credited at an update is in its read core and in no later written core (`shapeA`, `shapeB`), and a key with an uplift exits before A's next core.
+  That a voter is in the call's current core comes from the call's voters, as in `PinBranchDriftWithin`.
+- **The weights depend on the end's offset from the split.** With one update on A and up to two on B, `branchCoef` takes the coefficient tables of `PinJoint` at each end; `uplift_depth4`, `uplift_depth3` and `uplift_no_update` bound the cohort at `pinCohortCoeff d`.
+- **An inflow can be split off the rise.** The general form takes a part `restPart` of each end's reserve and an inflow `a` into each key before the call's epoch; each key's two branches charge the inflow at most `6 · max` of its two runs' amounts (`inflowWeights_le`, per key at most `6` over the two branches' first two ends).
+  `jointDrift_le_keptEnds` is the form with no inflow; task 349 supplies the inflow and its bound.
+- **Still open.** Moving the branches' weighted ends to the call's parts in `pinCallAllowance` is task 349's transport, and the deep form for task 350 is stage 3 of task 390.
+  The joint weights at some ends exceed the extras that `pinCallAllowance` charges ([the task 349 entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only)); this entry proves the left side, not that it fits.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.

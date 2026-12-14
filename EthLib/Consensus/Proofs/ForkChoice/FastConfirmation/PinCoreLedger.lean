@@ -94,12 +94,12 @@ private theorem coreCreditSet_mem {pq : .pq ≤ fork} {v : ValidatorIndex} :
 /-! ## Reads at an update input and at the state its slot starts from -/
 
 /-- A core that a state holds is its held core. -/
-private theorem coreSetAt_eq_heldCore (pq : .pq ≤ fork) (state : BeaconState preset fork)
+theorem coreSetAt_eq_heldCore (pq : .pq ≤ fork) (state : BeaconState preset fork)
     (epoch : Epoch) : coreSetAt state pq epoch = heldCore pq state epoch :=
   rfl
 
 /-- A validator that left the candidates is inactive at the epoch, or slashed. -/
-private theorem leftCandidates_cases {state : BeaconState preset fork} {epoch : Epoch}
+theorem leftCandidates_cases {state : BeaconState preset fork} {epoch : Epoch}
     {v : ValidatorIndex} (left : leftCandidates state epoch v = true) :
     isActiveAt state epoch v.toNat = false ∨ (slashedFlagAt state v.toNat).getD false = true := by
   unfold leftCandidates at left
@@ -118,7 +118,7 @@ It has the same epoch, attesting sets and slashed flags.
 It has the same activity up to the fixed epoch of that state.
 
 The run goes on from that state to its end. -/
-private theorem Run.UpdateAt.facts {first last : ForkedBeaconState preset}
+theorem Run.UpdateAt.facts {first last : ForkedBeaconState preset}
     {run : Run config checks first last} {m u : BeaconState preset fork} (pq : .pq ≤ fork)
     (input : Run.UpdateAt run m u) :
     getCurrentEpoch u = getCurrentEpoch m ∧
@@ -168,7 +168,7 @@ private theorem Run.exists_mid (pq : .pq ≤ fork) {split last : BeaconState pre
     exact ⟨mid, toMid, ⟨toLast⟩, by dsimp only at epoch; rw [Nat.max_def]; split <;> omega⟩
 
 /-- An epoch one past a state's is the state's epoch plus one. -/
-private theorem eq_epoch_succ (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+theorem eq_epoch_succ (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (state : BeaconState preset fork) {t : Epoch}
     (same : t.toNat = (getCurrentEpoch state).toNat + 1) : t = getCurrentEpoch state + 1 := by
   apply UInt64.toNat_inj.mp
