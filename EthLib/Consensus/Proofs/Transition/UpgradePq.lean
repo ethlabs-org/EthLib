@@ -72,23 +72,60 @@ theorem firstKeyPositions_getElem? (validators : Array Validator)
 
 /-- The pending deposits after the upgrade, as `compute_pending_deposits` finds each validator.
 
-It is the first index whose validator holds the key of the deposit. -/
+It is the first index whose validator holds the key of the deposit.
+
+A deposit for no validator stays if it names a legacy key, and goes otherwise. -/
 theorem computePendingDepositsWith_eq_scan (data : Std.TreeMap Nat (Vector UInt8 72))
     (pre : BeaconState preset .hegota) :
     computePendingDepositsWith data pre =
-      (pre.pendingDeposits (by decide)).data.map fun deposit =>
+      (pre.pendingDeposits (by decide)).data.filterMap fun deposit =>
         match pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
         | some index =>
-          { deposit with pubkey :=
+          some { deposit with pubkey :=
               (upgradePqKeys data[index.val]? pre.validators.data[index]).pubkey }
-        | none => deposit := by
+        | none => if isLegacyPubkey deposit.pubkey.bytes then some deposit else none := by
   unfold computePendingDepositsWith
-  apply Array.map_congr_left
-  intro deposit _
+  refine Array.filterMap_congr rfl (funext fun deposit => ?_) rfl rfl
   rw [firstKeyPositions_getElem?]
   cases pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
   | none => rfl
   | some index => simp
+
+/-- Whether the upgrade to PQ keeps a pending deposit of the Heze state.
+
+It keeps a deposit for a validator of the state, and a deposit that names a legacy key. -/
+def keptAtPqUpgrade (pre : BeaconState preset .hegota) (deposit : PendingDeposit) : Bool :=
+  pre.validators.data.any (·.pubkey == deposit.pubkey) || isLegacyPubkey deposit.pubkey.bytes
+
+/-- The upgrade keeps, in order, the deposits that `keptAtPqUpgrade` selects.
+
+Each keeps its credentials, amount, signature and slot; only its key may change. -/
+theorem computePendingDepositsWith_kept (data : Std.TreeMap Nat (Vector UInt8 72))
+    (pre : BeaconState preset .hegota) :
+    (computePendingDepositsWith data pre).toList.map
+        (fun d => (d.withdrawalCredentials, d.amount, d.signature, d.slot)) =
+      ((pre.pendingDeposits (by decide)).data.toList.filter (keptAtPqUpgrade pre)).map
+        (fun d => (d.withdrawalCredentials, d.amount, d.signature, d.slot)) := by
+  rw [computePendingDepositsWith_eq_scan, Array.toList_filterMap]
+  induction (pre.pendingDeposits (by decide)).data.toList with
+  | nil => rfl
+  | cons deposit rest ih =>
+    rw [List.filterMap_cons, List.filter_cons]
+    cases found : pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+    | some index =>
+      have kept : keptAtPqUpgrade pre deposit = true := by
+        have holds := (Array.findFinIdx?_eq_some_iff.mp found).1
+        simp only [keptAtPqUpgrade, Bool.or_eq_true, Array.any_eq_true]
+        exact .inl ⟨index.val, index.isLt, holds⟩
+      simp only [kept, ↓reduceIte, List.map_cons, ih]
+    | none =>
+      have absent : pre.validators.data.any (·.pubkey == deposit.pubkey) = false := by
+        rw [Array.any_eq_false]
+        intro i inside
+        exact Array.findFinIdx?_eq_none_iff.mp found _ (Array.getElem_mem inside)
+      cases legacy : isLegacyPubkey deposit.pubkey.bytes <;>
+        simp only [keptAtPqUpgrade, absent, legacy, Bool.false_or, Bool.false_eq_true,
+          ↓reduceIte, List.map_cons, ih]
 
 /-- The dictionary of `compute_validators` holds, at each index, the data of its last registration.
 -/
@@ -552,10 +589,10 @@ theorem lt_of_mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index 
   · simp at empty
   · exact r.validatorIndex.toNat_lt
 
-/-- The upgrade keeps the count of pending deposits. -/
-theorem computePendingDeposits_size (pre : BeaconState preset .hegota) :
-    (computePendingDeposits pre).size = (pre.pendingDeposits (by decide)).data.size :=
-  Array.size_map ..
+/-- The upgrade keeps at most the count of pending deposits: it may remove some. -/
+theorem computePendingDeposits_size_le (pre : BeaconState preset .hegota) :
+    (computePendingDeposits pre).size ≤ (pre.pendingDeposits (by decide)).data.size :=
+  Array.size_filterMap_le
 
 /-! ## The upgrade to PQ: the merge of consolidation entries, then the merged upgrade -/
 
@@ -1004,20 +1041,19 @@ theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState p
   rw [upgradeAttestingSets_frame setsOk]
   rfl
 
-/-- The upgrade of a merged Heze state keeps the amount of each pending deposit.
+/-- The upgrade of a merged Heze state keeps the amount of each pending deposit that it keeps.
 
-It rewrites only the keys. -/
+It keeps those that `keptAtPqUpgrade` selects, in order, and rewrites only their keys. -/
 theorem upgradeToPqMerged_pendingAmounts {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
-    (post.pendingDeposits (by decide)).data.map (·.amount) =
-      (pre.pendingDeposits (by decide)).data.map (·.amount) := by
-  rw [upgradeToPqMerged_pendingDeposits ok]
-  rw [computePendingDeposits, computePendingDepositsWith_eq_scan]
-  apply Array.toList_inj.mp
-  simp only [Array.toList_map, List.map_map]
-  refine List.map_congr_left fun deposit _ => ?_
-  simp only [Function.comp]
-  split <;> rfl
+    (post.pendingDeposits (by decide)).data.toList.map (·.amount) =
+      ((pre.pendingDeposits (by decide)).data.toList.filter (keptAtPqUpgrade pre)).map
+        (·.amount) := by
+  rw [upgradeToPqMerged_pendingDeposits ok, computePendingDeposits]
+  have kept := congrArg
+    (List.map fun t : Bytes32 × Gwei × Cryptography.Bls.BLSSignature × Slot => t.2.1)
+    (computePendingDepositsWith_kept (upgradePqDataMap pre) pre)
+  simpa only [List.map_map, Function.comp_def] using kept
 
 /-- After the upgrade, a validator's 48-byte key is the request form of its XMSS key. -/
 theorem upgradeToPqMerged_pubkey {config : Config} {pre : BeaconState preset .hegota}
