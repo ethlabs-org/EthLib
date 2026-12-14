@@ -5838,14 +5838,14 @@ For example, at epoch 5 a validator activated at 0 with exit `FAR` and no attest
 This example explains each predicate substitution below in `Proofs.Accessors`.
 The PQ index list also excludes a replaced signer from its replacement epoch onward.
 `isActiveValidatorAtFork` no longer reads its fork: it is `isActiveValidator` (`Accessors.lean:105–106`), so "fork-aware activity" below is ordinary activity.
-From PQ, `getActiveValidatorIndicesChecked` returns `.ok` of the record-based indices, with no conversion to 64 bits (`Accessors.lean:213–214`).
+From PQ, `getActiveValidatorIndicesChecked` reads the members of the attesting set, with no conversion to 64 bits (`Accessors.lean:262`).
 
 - `mem_getActiveValidatorIndices_of_isActiveAt`: ordinary activity implies membership only with the added `fork < .pq` premise; `mem_getActiveValidatorIndices_of_attesting` takes `isAttestingAtFork` instead, and `mem_getActiveValidatorIndices_pq` states PQ membership.
   Readers to migrate include fast-confirmation indicators, sets, receiver exits, historical transport, margin drift, balance bounds, whistleblower and exit charges; also committee agreement, head totality, sibling cap and the inactivity-leak voter.
 - `getActiveValidatorIndicesChecked_eq_ok_iff`: success with the pure list is equivalent to every fork-active position fitting in 64 bits, instead of every ordinarily active position.
 - `getActiveValidatorIndicesChecked_error`: the statement is unchanged (the only error is overflow); its proof filters by fork-aware activity.
 - `getActiveValidatorIndicesChecked_eq_error`: an out-of-range active position implies overflow only before PQ.
-  From PQ the read never fails, so the overflow conclusion is false whenever an active position reaches `2^64`.
+  From PQ the read fails only when the attesting set is not held, never by overflow, so the overflow conclusion is false whenever an active position reaches `2^64`.
 - `lt_of_getActiveValidatorIndicesChecked_ok`: a successful read bounds every active position by `2^64` only before PQ.
   From PQ the read succeeds without converting any position, so success bounds none.
   Kernel controls: `big_checked`, `eq_error_fails` and `lt_ok_fails` (`review/pq-unit3-f-controls/ActiveIndexControl.lean`, at `3bbb83988`): a PQ state with `2^64 + 1` registry entries and one record reads `.ok [0]`.
@@ -7149,7 +7149,7 @@ From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat,
 At PQ, a fresh deposit with non-BLS withdrawal credentials creates a validator without a signature check (`2f7a0fe35`).
 `DepositsWitnessed.keys` retains the signed-deposit alternative for keys inherited from before PQ.
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
-The invalid-BLS successful-insertion kernel control that this change requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` at `d5e3e857a` (it predates cut 3c, reads the removed `createsValidator` and `isXmssDeposit`, and is not built; the file's last commit is `b3af0e2ea`); kernel-checked at `d5e3e857a` against an older library; re-check pending (pq-orbit-swarm task 351).
+The invalid-BLS successful-insertion kernel control that this change requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` at `d5e3e857a` (it predates cut 3c, reads the removed `createsValidator` and `isXmssDeposit`, and is not built; the file's last commit is `b3af0e2ea`); checked with `lake env lean` at `d5e3e857a` against an older library; re-check pending (pq-orbit-swarm task 351).
 It calls `applyPendingDepositPq` once on a constructed PQ state with an empty registry; it is not a run from genesis.
 A deposit with an XMSS-prefixed key, compounding credentials and a signature that every check rejects still inserts a validator with that key (`xmssDeposit_inserted`).
 The insertion also holds for every `SignatureChecks`, `bls` included (`xmssDeposit_inserted_any`).
