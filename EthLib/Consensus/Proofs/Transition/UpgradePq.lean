@@ -173,14 +173,16 @@ theorem upgradePqDataMap_contains (pre : BeaconState preset .hegota) (index : Na
 
 /-- Each index of the old registry maps to the validator assigned that index's role.
 
-It holds the keys that `compute_validators` gives it. -/
+It holds the keys that `compute_validators` gives it, and its sweep threshold from the map. -/
 theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array Validator}
-    (ok : computeValidators delay pre = .ok out) :
+    {sweepThresholds : Std.TreeMap Nat Gwei}
+    (ok : computeValidators delay pre sweepThresholds = .ok out) :
     out.size = pre.validators.data.size ∧
       ∀ (i : Nat) (hi : i < pre.validators.data.size) (ho : i < out.size), ∃ w,
         upgradePqValidator (getCurrentEpoch pre) delay
           ((pqRegisteredIndices pre).contains i) pre.validators.data[i] = .ok w ∧
-        out[i] = upgradePqKeys (upgradePqData pre i) w := by
+        out[i] = upgradeSweepThreshold preset sweepThresholds i
+          (upgradePqKeys (upgradePqData pre i) w) := by
   unfold computeValidators computeValidatorsWith at ok
   obtain ⟨len, mapped⟩ := array_mapM_ok ok
   refine ⟨by simpa using len, fun i hi ho => ?_⟩
@@ -192,6 +194,73 @@ theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array V
   · rename_i w computed
     exact ⟨w, by simpa [upgradePqDataMap_contains] using computed,
       by simpa [upgradePqDataMap_getElem?] using (Except.ok.inj atIndex).symm⟩
+
+/-- The sweep threshold is the only field that `upgradeSweepThreshold` writes. -/
+@[simp] theorem upgradeSweepThreshold_pubkey (sweepThresholds : Std.TreeMap Nat Gwei) (i : Nat)
+    (v : Validator) : (upgradeSweepThreshold preset sweepThresholds i v).pubkey = v.pubkey := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_withdrawalCredentials (sweepThresholds : Std.TreeMap Nat Gwei)
+    (i : Nat) (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).withdrawalCredentials =
+      v.withdrawalCredentials := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_effectiveBalance (sweepThresholds : Std.TreeMap Nat Gwei)
+    (i : Nat) (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).effectiveBalance = v.effectiveBalance := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_slashed (sweepThresholds : Std.TreeMap Nat Gwei) (i : Nat)
+    (v : Validator) : (upgradeSweepThreshold preset sweepThresholds i v).slashed = v.slashed := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_activationEligibilityEpoch (sweepThresholds : Std.TreeMap Nat Gwei)
+    (i : Nat) (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).activationEligibilityEpoch =
+      v.activationEligibilityEpoch := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_activationEpoch (sweepThresholds : Std.TreeMap Nat Gwei) (i : Nat)
+    (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).activationEpoch = v.activationEpoch := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_exitEpoch (sweepThresholds : Std.TreeMap Nat Gwei) (i : Nat)
+    (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).exitEpoch = v.exitEpoch := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_withdrawableEpoch (sweepThresholds : Std.TreeMap Nat Gwei)
+    (i : Nat) (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).withdrawableEpoch =
+      v.withdrawableEpoch := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_xmssPubkey (sweepThresholds : Std.TreeMap Nat Gwei) (i : Nat)
+    (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).xmssPubkey = v.xmssPubkey := by
+  rfl
+
+@[simp, inherit_doc upgradeSweepThreshold_pubkey]
+theorem upgradeSweepThreshold_vrfRoot (sweepThresholds : Std.TreeMap Nat Gwei) (i : Nat)
+    (v : Validator) : (upgradeSweepThreshold preset sweepThresholds i v).vrfRoot = v.vrfRoot := by
+  rfl
+
+/-- The sweep threshold after the upgrade is that of the map, by default the Electra maximum. -/
+@[simp] theorem upgradeSweepThreshold_sweepThreshold (sweepThresholds : Std.TreeMap Nat Gwei)
+    (i : Nat) (v : Validator) :
+    (upgradeSweepThreshold preset sweepThresholds i v).sweepThreshold =
+      sweepThresholds.getD i preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
+  rfl
 
 /-- The keys are the only fields that `upgradePqKeys` writes. -/
 @[simp] theorem upgradePqKeys_withdrawalCredentials (data : Option (Vector UInt8 72))
@@ -269,8 +338,9 @@ theorem upgradePqValidator_activationEpoch {v w : Validator} {epoch delay : Epoc
 
 The keys change: the record takes the XMSS key and VRF root that `compute_validators` assigns. -/
 theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array Validator}
-    (ok : computeValidators delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
-    (ho : i < out.size) :
+    {sweepThresholds : Std.TreeMap Nat Gwei}
+    (ok : computeValidators delay pre sweepThresholds = .ok out) (i : Nat)
+    (hi : i < pre.validators.data.size) (ho : i < out.size) :
     let v := pre.validators.data[i]
     let w := out[i]
     w.withdrawalCredentials = v.withdrawalCredentials ∧
@@ -282,16 +352,17 @@ theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array V
 
 /-- At every old index, the validator after the upgrade is the one `upgradePqValidator_eq` gives.
 
-It holds the keys that `compute_validators` assigns. -/
+It holds the keys that `compute_validators` assigns, and its sweep threshold from the map. -/
 theorem computeValidators_eq {pre : BeaconState preset .hegota} {out : Array Validator}
-    (ok : computeValidators delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
-    (ho : i < out.size) :
+    {sweepThresholds : Std.TreeMap Nat Gwei}
+    (ok : computeValidators delay pre sweepThresholds = .ok out) (i : Nat)
+    (hi : i < pre.validators.data.size) (ho : i < out.size) :
     let v := pre.validators.data[i]
     let epoch := getCurrentEpoch pre
-    out[i] = upgradePqKeys (upgradePqData pre i)
+    out[i] = upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i)
       (if (pqRegisteredIndices pre).contains i then v
         else { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch :=
-          if v.slashed then v.withdrawableEpoch else min v.withdrawableEpoch (epoch + delay) }) :=
+          if v.slashed then v.withdrawableEpoch else min v.withdrawableEpoch (epoch + delay) })) :=
   by
   obtain ⟨w, computed, eq⟩ := (computeValidators_spec ok).2 i hi ho
   rw [eq, upgradePqValidator_eq computed]
@@ -310,17 +381,34 @@ theorem upgradePqValidator_upgradePqKeys {epoch delay : Epoch} {registered : Boo
         upgradePqKeys] at ok ⊢
   · rfl
 
+/-- Placing the sweep threshold commutes with the epoch assignment, which reads no threshold. -/
+theorem upgradePqValidator_upgradeSweepThreshold {epoch delay : Epoch} {registered : Bool}
+    {v w : Validator} (sweepThresholds : Std.TreeMap Nat Gwei) (i : Nat)
+    (ok : upgradePqValidator epoch delay registered v = .ok w) :
+    upgradePqValidator epoch delay registered (upgradeSweepThreshold preset sweepThresholds i v) =
+      .ok (upgradeSweepThreshold preset sweepThresholds i w) := by
+  rw [upgradePqValidator_eq ok]
+  cases registered
+  · simp only [upgradePqValidator, Bool.false_eq_true, ite_false, pure, Except.pure] at ok ⊢
+    cases h : v.slashed <;> by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
+      simp [h, liftAccessor, liftArith, addChecked, fit, Except.mapError, bind, Except.bind,
+        upgradeSweepThreshold] at ok ⊢
+  · rfl
+
 /-- At every old index, the validator after the upgrade is the epoch assignment of the old one.
 
-Its keys are placed. -/
+Its keys and its sweep threshold are placed. -/
 theorem computeValidators_step {pre : BeaconState preset .hegota} {out : Array Validator}
-    (ok : computeValidators delay pre = .ok out) (i : Nat) (hi : i < pre.validators.data.size)
-    (ho : i < out.size) :
+    {sweepThresholds : Std.TreeMap Nat Gwei}
+    (ok : computeValidators delay pre sweepThresholds = .ok out) (i : Nat)
+    (hi : i < pre.validators.data.size) (ho : i < out.size) :
     upgradePqValidator (getCurrentEpoch pre) delay ((pqRegisteredIndices pre).contains i)
-      (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]) = .ok out[i] := by
+      (upgradeSweepThreshold preset sweepThresholds i
+        (upgradePqKeys (upgradePqData pre i) pre.validators.data[i])) = .ok out[i] := by
   obtain ⟨w, computed, eq⟩ := (computeValidators_spec ok).2 i hi ho
   rw [eq]
-  exact upgradePqValidator_upgradePqKeys _ computed
+  exact upgradePqValidator_upgradeSweepThreshold _ _
+    (upgradePqValidator_upgradePqKeys _ computed)
 
 /-- A builder is registered exactly when `compute_builders` finds PQ data for its key. -/
 theorem isRegisteredBuilder_eq_isSome (pre : BeaconState preset .hegota) (builder : Builder) :
@@ -378,7 +466,7 @@ It carries the latest bid to the PQ type, and draws the lookahead on the upgrade
 theorem upgradeToPqMergedLookahead_steps {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post) :
     ∃ payments withdrawals,
-      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre {} =
         .ok post.validators.data ∧
       computeBuilderPendingPayments pre = .ok payments ∧
       computeBuilderPendingWithdrawals pre = .ok withdrawals ∧
@@ -419,7 +507,7 @@ They are those of `upgradeToPqMergedLookahead_steps`. -/
 theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     ∃ payments withdrawals,
-      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre {} =
         .ok post.validators.data ∧
       computeBuilderPendingPayments pre = .ok payments ∧
       computeBuilderPendingWithdrawals pre = .ok withdrawals ∧
@@ -480,7 +568,7 @@ theorem upgradeToPqMerged_consolidationQueue {config : Config} {pre : BeaconStat
 It assigns the validators that `computeValidators` gives. -/
 theorem upgradeToPqMerged_validators {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
-    computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
+    computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre {} =
       .ok post.validators.data :=
   (upgradeToPqMerged_steps ok).choose_spec.choose_spec.1
 
@@ -1468,7 +1556,7 @@ It assigns the validators that `computeValidators` gives on the merged state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
-    computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
+    computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged {} =
       .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok

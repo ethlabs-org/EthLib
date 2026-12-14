@@ -67,7 +67,7 @@ theorem validatorStatus_pqUnqueuedExit_overlap (config : Config) :
     ∃ (validator : Validator) (epoch : Epoch), PqUnqueuedExit config validator ∧
       ValidatorStatus.pendingQueued.Holds validator 32 epoch ∧
         ValidatorStatus.exitedUnslashed.Holds validator 32 epoch := by
-  refine ⟨Validator.mk default default 0 false 9 FAR_FUTURE_EPOCH 5 300 default default, 7,
+  refine ⟨Validator.mk default default 0 false 9 FAR_FUTURE_EPOCH 5 300 default default 0, 7,
     .inl rfl, ?_, ?_⟩
   · simp only [ValidatorStatus.Holds, FAR_FUTURE_EPOCH]
     decide

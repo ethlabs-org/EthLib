@@ -131,7 +131,7 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     (nextRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
     (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
-    (drawable : ∀ delay out, computeValidators delay pre = .ok out →
+    (drawable : ∀ delay out, computeValidators delay pre {} = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = pre.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
@@ -142,11 +142,11 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
         PtcDrawable post (getCurrentEpoch pre + offset.toUInt64)) :
     ∃ post, upgradeToPqMerged config pre = .ok post := by
   obtain ⟨out, outOk⟩ := computeValidators_exists_ok_of_lt (delay :=
-    config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) delayRoom
+    config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) (sweepThresholds := {}) delayRoom
   obtain ⟨payments, paymentsOk⟩ := computeBuilderPendingPayments_exists_ok named
   obtain ⟨withdrawals, withdrawalsOk⟩ := computeBuilderPendingWithdrawals_exists_ok named quorum
   -- The merged upgrade runs the worker of `computeValidators` on the one dictionary it builds.
-  have workerOk : computeValidatorsWith (upgradePqDataMap pre)
+  have workerOk : computeValidatorsWith (upgradePqDataMap pre) {}
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre = .ok out := outOk
   -- The sets, then the lookahead, are computed on the upgraded state.
   --
@@ -171,7 +171,8 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
         have hi : i < pre.validators.data.size := size ▸ ho
         obtain ⟨w, computed, eq⟩ := each i hi ho
         -- PQ registration changes exit dates and keys but keeps the merged effective balance.
-        rw [eq, upgradePqKeys_effectiveBalance, upgradePqValidator_eq computed]
+        rw [eq, upgradeSweepThreshold_effectiveBalance,
+          upgradePqKeys_effectiveBalance, upgradePqValidator_eq computed]
         split <;> exact cap pre.validators.data[i] (Array.getElem_mem hi)) ring
     have frame := upgradeAttestingSets_frame writtenOk
     have epoch : getCurrentEpoch written = getCurrentEpoch pre := by
@@ -267,7 +268,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
       (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-      (∀ delay out, computeValidators delay m = .ok out →
+      (∀ delay out, computeValidators delay m {} = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
@@ -341,7 +342,7 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
       (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-      (∀ delay out, computeValidators delay m = .ok out →
+      (∀ delay out, computeValidators delay m {} = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
@@ -380,7 +381,7 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
       (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-      (∀ delay out, computeValidators delay m = .ok out →
+      (∀ delay out, computeValidators delay m {} = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
@@ -425,10 +426,12 @@ def computeRegisteredValidator (_pre : BeaconState preset .hegota) (v : Validato
 
 It holds the keys that `upgradePqKeys` places. -/
 theorem computeValidators_registered {delay : Epoch} {pre : BeaconState preset .hegota}
-    {out : Array Validator} (ok : computeValidators delay pre = .ok out) {i : Nat} {v : Validator}
+    {sweepThresholds : Std.TreeMap Nat Gwei} {out : Array Validator}
+    (ok : computeValidators delay pre sweepThresholds = .ok out) {i : Nat} {v : Validator}
     (found : pre.validators.data[i]? = some v)
     (registered : (pqRegisteredIndices pre).contains i = true) :
-    out[i]? = some (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v)) := by
+    out[i]? = some (upgradeSweepThreshold preset sweepThresholds i
+      (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v))) := by
   obtain ⟨size, each⟩ := computeValidators_spec ok
   obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have ho : i < out.size := size ▸ hi
@@ -545,7 +548,7 @@ def UpgradeReady (forked : ForkedBeaconState preset) : Prop :=
       preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat ∧
       ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
         preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
+      ∀ delay out, computeValidators delay pre {} = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = pre.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,

@@ -89,6 +89,52 @@ Every other reader keeps its statement and reads the applied pairs through `appl
 The upgrade no longer runs that fold: `balanceOf_mergeConsolidationRegistrations` folds `appliedConsolidations`.
 pq-orbit-swarm task 372 restates the transfer lemmas, and the other MassConsolidation readers, on the applied pairs.
 
+## PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
+
+**Status: stage 1 of 3.
+The field, its layout and the threshold map of `compute_validators` follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq) (5656a35e2, beacon-chain.md:828–842, fork.md:262–308).
+The cap still reads bytes 1 and 2 of the credentials, and the upgrade passes no thresholds yet.
+pq-orbit-swarm task 382 part b supplies the map of `process_validator_pq_registrations`, and stage 2 moves the cap to the field.**
+
+The PQ `Validator` gains `sweep_threshold: Gwei` after `withdrawable_epoch`.
+A validator with a nonzero threshold has a new root, and so does every state that holds one and every block that commits to such a state; the block schema is unchanged.
+A zero threshold at generalized index 25 hashes like the zero padding, so a validator with threshold zero keeps its root, and no existing leaf moves.
+From PQ every validator holds a nonzero threshold (`Run.sweepThresholdsWithin`), so every PQ state reached from genesis has a new root.
+
+### What the library mirrors
+
+- `Validator.sweepThreshold`, the tenth field of `Validator.sszPq`; before PQ the field is zero, which `Validator.KeysAt` states for the layout of Phase 0.
+- `getValidatorFromDeposit` sets it to `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ (beacon-chain.md:2659).
+- `computeValidators delay pre sweepThresholds` writes `sweepThresholds.getD i MAX_EFFECTIVE_BALANCE_ELECTRA` at each index `i` (`upgradeSweepThreshold`, fork.md:303–305).
+- `Validator.keyFields` gains the sweep threshold, since no step after a deposit and the upgrade writes it; every frame lemma that keeps the key fields keeps it too.
+
+### The thresholds stay in range
+
+The note of `get_max_effective_balance` (beacon-chain.md:1256–1262) says that a compounding validator's threshold is a whole number of increments from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`.
+It holds for every validator, compounding or not, at every PQ state reached from genesis (`Run.sweepThresholdsWithin`, `Proofs/Transition/SweepThresholds.lean`), on a preset with `CapOrder` and `MaxEffectiveBalancesAligned`.
+- The upgrade writes the thresholds of its map and `MAX_EFFECTIVE_BALANCE_ELECTRA` elsewhere; `computeValidators_sweepThresholdsWithin` takes as its premise that each threshold of the map is in range.
+- A new validator takes `MAX_EFFECTIVE_BALANCE_ELECTRA` (`getValidatorFromDeposit_sweepThreshold`).
+- Every other write keeps the key fields, the threshold among them.
+
+At 5656a35e2 the map holds a registration's threshold when in range, else the Heze maximum of a compounding validator, 2,048 ETH, possibly raised to `min(rounded balance, MAX_EFFECTIVE_BALANCE_PQ)`.
+At 60f972c2b it holds `max(threshold, effective balance)`, which is in range only when that effective balance is a whole number of increments and at most `MAX_EFFECTIVE_BALANCE_PQ`.
+The run from genesis gives the Heze state such effective balances, but this stage proves nothing about the map: the range of its thresholds is the premise of `computeValidators_sweepThresholdsWithin`.
+pq-orbit-swarm task 382 part b owes that proof for the map it supplies.
+For example, at 60f972c2b on minimal, a registered compounding validator that is not a target, with 64 increments requested and an effective balance of 32 ETH, gets 64 ETH, and an index absent from the map gets 2,048 ETH.
+A Heze state built with an effective balance of 64 ETH + 1 Gwei would give 64 ETH + 1 Gwei, which no state reached from genesis holds.
+
+### Statements that change
+
+| Public statement | Old → new | Why |
+| --- | --- | --- |
+| `computeValidators_spec`, `computeValidators_eq` | `out[i] = upgradePqKeys (upgradePqData pre i) w` → `out[i] = upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) w)` | `compute_validators` writes the threshold |
+| `computeValidators_step` | `upgradePqValidator … (upgradePqKeys …) = .ok out[i]` → `upgradePqValidator … (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys …)) = .ok out[i]` | As above |
+| `computeValidators_kept`, `computeValidators_exists_ok_iff`, `computeValidators_exists_ok_of_lt`, `computeValidators_registered` | take the map `sweepThresholds`; `computeValidators_registered` gives the record under `upgradeSweepThreshold` | The map is an argument of `compute_validators` |
+| `upgradeToPqMergedLookahead_steps`, `upgradeToPqMerged_steps`, `upgradeToPqMerged_validators`, `upgradeToPq_validators`, `upgradeNext_validators_of_pq`, `UpgradeDraws`, `UpgradeDrawsEnd`, `PqUpgradeObligations`, `upgradeToPqMerged_exists_ok` (`drawable`), `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `UpgradeReady`, `PqUpgradeDrawsEnd`, `mergedDraws` | `computeValidators delay pre = .ok out` → `computeValidators delay pre {} = .ok out` | Specialized to the empty map that the upgrade passes until pq-orbit-swarm task 382 part b |
+| `Validator.KeysAt`, before PQ | `xmssPubkey = zeroKey ∧ vrfRoot = zeroKey` → `… ∧ sweepThreshold = 0` | The layout of Phase 0 omits the field |
+| `Validator.keyFields`, `validatorKeyFields` | `(pubkey, xmssPubkey, vrfRoot)` → `(pubkey, xmssPubkey, vrfRoot, sweepThreshold)` | The frames carry the threshold |
+| PqRing `upgradePqKeys_keyFields_of_pubkey` → `upgradePqKeys_keys_of_pubkey` | equal `keyFields` → equal XMSS key and VRF root | The key fields now hold the threshold, which `upgradePqKeys` does not read from the 48-byte key |
+
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
 **Status: proved (pq-orbit-swarm task 370 part 2), on presets whose caps are whole numbers of increments. It was an open premise in the merge of pq-ring, EthLib PR 162.**

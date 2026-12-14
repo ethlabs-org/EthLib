@@ -39,7 +39,7 @@ def eth1 : Validator :=
   ⟨⟨Vector.replicate 48 9⟩,
     Vector.ofFn fun i : Fin 32 => if i.val = 0 then (1 : UInt8) else if i.val < 12 then 0 else 10,
     32000000000, false, 0, 0, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey,
-    Validator.zeroKey⟩
+    Validator.zeroKey, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .hegota where

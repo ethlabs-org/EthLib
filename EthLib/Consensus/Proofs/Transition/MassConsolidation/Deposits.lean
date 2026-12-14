@@ -333,7 +333,8 @@ theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState
   have wEq : w = mid.validators.data[source.toNat] :=
     (Option.some.inj ((Array.getElem?_eq_getElem inMid).symm.trans read)).symm
   have keyAfter : w.pubkey = requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) := by
-    rw [wEq, eq, upgradePqData_source owners merge selected, upgradePqKeys_none_pubkey,
+    rw [wEq, eq, upgradeSweepThreshold_pubkey,
+      upgradePqData_source owners merge selected, upgradePqKeys_none_pubkey,
       pubkey_of_upgradePqValidator step, key]
   rw [eq_with_pubkey fields (named.trans keyAfter)] at mapped found
   exact ⟨mapped, found⟩
@@ -422,8 +423,9 @@ private theorem unique_of_moved {config : Config} {pre : BeaconState preset .heg
     (pubkey_of_upgradePqValidator stepJ).trans (getElem_pubkey_merged merge jIn jPre)
   have wKey : w.pubkey =
       requestPubkey (computeLegacyXmssPubkey pre.validators.data[source.toNat].pubkey.bytes) := by
-    rw [wEq, eqS, upgradePqData_source owners merge selected, upgradePqKeys_none_pubkey, keyS]
-  rw [wKey, vEq, eqJ] at same
+    rw [wEq, eqS, upgradeSweepThreshold_pubkey,
+      upgradePqData_source owners merge selected, upgradePqKeys_none_pubkey, keyS]
+  rw [wKey, vEq, eqJ, upgradeSweepThreshold_pubkey] at same
   cases data : upgradePqData merged j with
   | none =>
     rw [data, upgradePqKeys_none_pubkey, keyJ] at same

@@ -58,7 +58,7 @@ noncomputable def anyState (preset : Preset) (fork : Fork) (late : .glamsterdam 
 /-- An active, unslashed validator with an effective balance `balance`. -/
 def activeAt (balance : Gwei) : Validator :=
   ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, balance, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- A mainnet state with the registry `registry`, whose stored attesting sets are all empty at 5. -/
 noncomputable def drawState (fork : Fork) (late : .glamsterdam ≤ fork)

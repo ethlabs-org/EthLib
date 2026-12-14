@@ -7,6 +7,52 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
+
+**BREAKING CHANGE:** the PQ `Validator` gains `sweep_threshold: Gwei` after `withdrawable_epoch` (consensus-specs `work/pq-orbit-upstream-ready` 5656a35e2, pin 60f972c2b).
+A validator with a nonzero threshold has a new root, and so does every state that holds one and every block that commits to such a state; the block schema is unchanged.
+A zero threshold at generalized index 25 hashes like the zero padding, so a validator with threshold zero keeps its root, and no existing leaf moves.
+From PQ every validator holds a nonzero threshold (`Run.sweepThresholdsWithin`), so every PQ state reached from genesis has a new root.
+- `Validator` has the new field `sweepThreshold`; `Validator.sszPq` encodes ten fields, the last `sweep_threshold`.
+- Before PQ the field is zero, and `Validator.KeysAt` says so for the layout of Phase 0.
+- `getValidatorFromDeposit` sets it to `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ, and to zero before.
+- `computeValidators` and `computeValidatorsWith` take the map of sweep thresholds of `compute_validators(pre, sweep_thresholds)`; an index absent from it takes `MAX_EFFECTIVE_BALANCE_ELECTRA` (new `upgradeSweepThreshold`).
+  The upgrade passes the empty map until the registration pass supplies its thresholds (pq-orbit-swarm task 382 part b).
+- The cap is still read from bytes 1 and 2 of the credentials; reading it from the field follows in this task.
+
+  ```text
+  computeValidators_spec, computeValidators_kept, computeValidators_eq, computeValidators_step:
+    old: (ok : computeValidators delay pre = .ok out)
+    new: (ok : computeValidators delay pre sweepThresholds = .ok out)
+  computeValidators_spec, computeValidators_eq:
+    old: out[i] = upgradePqKeys (upgradePqData pre i) w
+    new: out[i] = upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) w)
+  computeValidators_step:
+    old: upgradePqValidator … (upgradePqKeys (upgradePqData pre i) pre.validators.data[i]) = .ok out[i]
+    new: upgradePqValidator … (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) pre.validators.data[i])) = .ok out[i]
+  computeValidators_exists_ok_iff, computeValidators_exists_ok_of_lt: hold for every map of sweep thresholds
+  Specialized to the empty map that the upgrade passes until pq-orbit-swarm task 382 part b:
+  upgradeToPqMergedLookahead_steps, upgradeToPqMerged_steps, upgradeToPqMerged_validators, upgradeToPq_validators, upgradeNext_validators_of_pq, UpgradeDraws, UpgradeDrawsEnd, PqUpgradeObligations, upgradeToPqMerged_exists_ok (drawable), upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead, PqUpgradeTotal, UpgradeReady, PqUpgradeDrawsEnd, mergedDraws
+    old: computeValidators delay pre = .ok out
+    new: computeValidators delay pre {} = .ok out
+  computeValidators_registered:
+    old: (ok : computeValidators delay pre = .ok out) … out[i]? = some (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v))
+    new: (ok : computeValidators delay pre sweepThresholds = .ok out) … out[i]? = some (upgradeSweepThreshold preset sweepThresholds i (upgradePqKeys (upgradePqData pre i) (computeRegisteredValidator pre v)))
+  Validator.KeysAt, before PQ:
+    old: xmssPubkey = zeroKey ∧ vrfRoot = zeroKey
+    new: xmssPubkey = zeroKey ∧ vrfRoot = zeroKey ∧ sweepThreshold = 0
+  Validator.keyFields, validatorKeyFields (every frame's keyFieldsPrefix now keeps the threshold):
+    old: (pubkey, xmssPubkey, vrfRoot)
+    new: (pubkey, xmssPubkey, vrfRoot, sweepThreshold)
+  PqRing review module Upgrade, upgradePqKeys_keyFields_of_pubkey → upgradePqKeys_keys_of_pubkey:
+    old: v.pubkey = w.pubkey → (upgradePqKeys data v).keyFields = (upgradePqKeys data w).keyFields
+    new: v.pubkey = w.pubkey → (upgradePqKeys data v).xmssPubkey = (upgradePqKeys data w).xmssPubkey ∧ (upgradePqKeys data v).vrfRoot = (upgradePqKeys data w).vrfRoot
+  ```
+
+- **New:** `Run.sweepThresholdsWithin (run : Run config checks g x) (genesis : Genesis config checks g) (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset) (pq : .pq ≤ x.fork) : SweepThresholdsWithin x.state` (`Proofs/Transition/SweepThresholds.lean`): from PQ, every validator's sweep threshold is a whole number of increments from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`.
+  Its steps are public: `advanceSlot_sweepThresholdsWithin`, `processBlock_sweepThresholdsWithin`, `upgradeToPq_sweepThresholdsWithin` and `computeValidators_sweepThresholdsWithin`, which takes as its premise that each threshold of the map is in range.
+  pq-orbit-swarm task 382 part b owes that premise for its map; at 60f972c2b it holds when the Heze effective balances are whole increments and capped, as on every reachable state.
+
 ### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
 
 `lake build PqRing` builds again; its modules build the registrations and requests of d6491af02.

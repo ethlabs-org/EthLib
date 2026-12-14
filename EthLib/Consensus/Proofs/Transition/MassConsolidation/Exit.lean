@@ -284,7 +284,8 @@ theorem upgradeToPq_epochs {config : Config} {pre : BeaconState preset .hegota}
   rw [epoch, registered] at step
   obtain ⟨slashed, exit, withdrawable⟩ := upgradePqValidator_epochs step
   refine ⟨_, Array.getElem?_eq_getElem ho, ?_, ?_⟩ <;>
-    simp only [out, upgradePqKeys_exitEpoch, upgradePqKeys_withdrawableEpoch, exit, withdrawable]
+    simp only [out, upgradeSweepThreshold_exitEpoch, upgradeSweepThreshold_withdrawableEpoch,
+      upgradePqKeys_exitEpoch, upgradePqKeys_withdrawableEpoch, exit, withdrawable]
   all_goals
     cases m : movedAt pre i
     · have same := stays i m

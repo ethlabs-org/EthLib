@@ -48,7 +48,7 @@ def set11 : AttestingSet Preset.minimal :=
 /-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
 def validatorWith (key : UInt8) (b : Gwei) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -68,7 +68,7 @@ def anyBid : ExecutionPayloadBid Preset.minimal .pq where
 /-- Validator 1: activated at epoch 11, after the source's epoch 10, with its exit at epoch 12. -/
 def entrant : Validator :=
   ⟨⟨Vector.replicate 48 8⟩, Vector.replicate 32 2, 32000000000, false, 0, 11, 12, 20,
-    Validator.zeroKey, Validator.zeroKey⟩
+    Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- The source: a PQ state at slot 80, epoch 10, whose epoch-10 orbit holds validator 1. -/
 def source : BeaconState Preset.minimal .pq where

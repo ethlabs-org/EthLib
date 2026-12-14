@@ -42,6 +42,7 @@ def validator (key : Cryptography.Bls.BLSPubkey) (activation : Epoch) : Validato
   withdrawableEpoch := FAR_FUTURE_EPOCH
   xmssPubkey := Vector.replicate 36 0
   vrfRoot := Vector.replicate 36 0
+  sweepThreshold := 0
 
 /-- A Phase 0 state on the minimal preset at slot 0.
 

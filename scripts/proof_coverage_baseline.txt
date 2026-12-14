@@ -15149,6 +15149,16 @@ touched glamsterdam EthLib.Consensus.upgradePqValidator
 touched hegota EthLib.Consensus.upgradePqValidator
 touched pq EthLib.Consensus.upgradePqValidator
 touched hegota EthLib.Consensus.upgradeRegistrationStep
+touched phase0 EthLib.Consensus.upgradeSweepThreshold
+touched altair EthLib.Consensus.upgradeSweepThreshold
+touched bellatrix EthLib.Consensus.upgradeSweepThreshold
+touched shapella EthLib.Consensus.upgradeSweepThreshold
+touched dencun EthLib.Consensus.upgradeSweepThreshold
+touched pectra EthLib.Consensus.upgradeSweepThreshold
+touched fusaka EthLib.Consensus.upgradeSweepThreshold
+touched glamsterdam EthLib.Consensus.upgradeSweepThreshold
+touched hegota EthLib.Consensus.upgradeSweepThreshold
+touched pq EthLib.Consensus.upgradeSweepThreshold
 touched hegota EthLib.Consensus.upgradeThresholdMax
 touched phase0 EthLib.Consensus.upgradeToAltair
 touched altair EthLib.Consensus.upgradeToAltair

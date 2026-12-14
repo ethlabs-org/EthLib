@@ -65,16 +65,18 @@ def BalancesMatch (state : BeaconState preset fork) : Prop :=
 def validatorKeys (state : BeaconState preset fork) : List BLSPubkey :=
   state.validators.data.toList.map (·.pubkey)
 
-/-- The fields that name a validator: its 48-byte key and, from PQ, its XMSS key and VRF root.
+/-- The fields that name a validator, its 48-byte key and from PQ its XMSS key and VRF root.
 
-From PQ the keys live in the record, so a step that keeps a validator keeps all three. -/
+From PQ the keys live in the record, so a step that keeps a validator keeps all three.
+
+The sweep threshold comes last, since only a new validator and the upgrade to PQ write it too. -/
 def _root_.EthLib.Consensus.Validator.keyFields (v : Validator) :
-    BLSPubkey × Vector UInt8 36 × Vector UInt8 36 :=
-  (v.pubkey, v.xmssPubkey, v.vrfRoot)
+    BLSPubkey × Vector UInt8 36 × Vector UInt8 36 × Gwei :=
+  (v.pubkey, v.xmssPubkey, v.vrfRoot, v.sweepThreshold)
 
 /-- The key fields of the validators, in the order of the registry. -/
 def validatorKeyFields (state : BeaconState preset fork) :
-    List (BLSPubkey × Vector UInt8 36 × Vector UInt8 36) :=
+    List (BLSPubkey × Vector UInt8 36 × Vector UInt8 36 × Gwei) :=
   state.validators.data.toList.map (·.keyFields)
 
 /-- The public keys are the first of the key fields. -/

@@ -170,7 +170,8 @@ theorem upgradeToPqMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
         | none => computeLegacyXmssPubkey pre.validators.data[i].pubkey.bytes) := by
     intro i hi ho
     obtain ⟨w, role, eq⟩ := each i hi ho
-    rw [eq, upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
+    rw [eq, upgradeSweepThreshold_pubkey,
+      upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
   unfold PubkeysDistinct validatorKeys
   rw [List.Nodup, List.pairwise_iff_getElem]
   intro p q hp hq lt equal

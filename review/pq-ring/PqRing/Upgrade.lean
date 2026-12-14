@@ -233,11 +233,13 @@ theorem upgradePqData_merge {pre merged : BeaconState preset .hegota}
   congr 2
 
 /-- The keys that `upgradePqKeys` places read only the data and the 48-byte key. -/
-theorem upgradePqKeys_keyFields_of_pubkey (data : Option (Vector UInt8 72)) {v w : Validator}
+theorem upgradePqKeys_keys_of_pubkey (data : Option (Vector UInt8 72)) {v w : Validator}
     (same : v.pubkey = w.pubkey) :
-    (upgradePqKeys data v).keyFields = (upgradePqKeys data w).keyFields := by
-  unfold upgradePqKeys Validator.keyFields
+    (upgradePqKeys data v).xmssPubkey = (upgradePqKeys data w).xmssPubkey ∧
+      (upgradePqKeys data v).vrfRoot = (upgradePqKeys data w).vrfRoot := by
+  unfold upgradePqKeys
   rw [same]
+  exact ⟨rfl, rfl⟩
 
 /-- **U4.2.** The key of a validator after the upgrade is the one `hezeKeyOf` gives it.
 
@@ -259,10 +261,13 @@ theorem upgradeToPqRing_keyOf {config : Config} {rc : RingConfig}
     have wEq : merged.validators.data[i.toNat] = w :=
       Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans found)
     have keys := (each _ inside outside).2.2.2.2
-    rw [upgradePqKeys_keyFields_of_pubkey _ (wEq ▸ keep.1), upgradePqData_merge mergedOk] at keys
     have xmss := congrArg (fun f => f.2.1) keys
-    have root := congrArg (fun f => f.2.2) keys
+    have root := congrArg (fun f => f.2.2.1) keys
     simp only [Validator.keyFields] at xmss root
+    obtain ⟨xmssSame, rootSame⟩ := upgradePqKeys_keys_of_pubkey
+      (upgradePqData merged i.toNat) (wEq ▸ keep.1)
+    rw [xmssSame, upgradePqData_merge mergedOk] at xmss
+    rw [rootSame, upgradePqData_merge mergedOk] at root
     rw [xmss, root]
   · have outside : ¬ i.toNat < r.beacon.validators.data.size := size ▸ inside
     have outPre : ¬ i.toNat < pre.validators.data.size := positions.1 ▸ inside

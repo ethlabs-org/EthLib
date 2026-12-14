@@ -64,14 +64,14 @@ def RegistryKeysAt (state : BeaconState preset fork) : Prop :=
 def ForkedKeysAt (forked : ForkedBeaconState preset) : Prop :=
   .pq ≤ forked.fork → RegistryKeysAt forked.state
 
-/-- A validator with the key fields of another validator that holds its keys holds its keys. -/
-private theorem Validator.KeysAt.of_keyFields {old validator : Validator}
+/-- From PQ, a validator holds its keys when it has the key fields of one that does. -/
+private theorem Validator.KeysAt.of_keyFields (pq : .pq ≤ fork) {old validator : Validator}
     (same : validator.keyFields = old.keyFields) (held : old.KeysAt fork) :
     validator.KeysAt fork := by
   simp only [Validator.keyFields, Prod.mk.injEq] at same
-  obtain ⟨pubkey, xmss, vrf⟩ := same
-  unfold Validator.KeysAt at held ⊢
-  rw [pubkey, xmss, vrf]
+  obtain ⟨pubkey, xmss, -⟩ := same
+  simp only [Validator.KeysAt, pq, ↓reduceIte] at held ⊢
+  rw [pubkey, xmss]
   exact held
 
 /-- A builder with the keys of another builder that holds its keys holds its keys. -/
@@ -96,8 +96,8 @@ private theorem of_validators (held : ValidatorsKeysAt state)
   rw [same] at member
   exact held validator member
 
-/-- A registry that keeps the key fields of its validators and adds none holds its keys. -/
-private theorem of_keyFields_prefix (held : ValidatorsKeysAt state)
+/-- From PQ, a registry that keeps the key fields of its validators and adds none keeps keys. -/
+private theorem of_keyFields_prefix (pq : .pq ≤ fork) (held : ValidatorsKeysAt state)
     (kept : validatorKeyFields state <+: validatorKeyFields after)
     (size : after.validators.data.size ≤ state.validators.data.size) : ValidatorsKeysAt after := by
   intro validator member
@@ -107,7 +107,7 @@ private theorem of_keyFields_prefix (held : ValidatorsKeysAt state)
     (Array.getElem?_eq_getElem before)
   rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found
   subst found
-  exact Validator.KeysAt.of_keyFields same (held _ (Array.getElem_mem before))
+  exact Validator.KeysAt.of_keyFields pq same (held _ (Array.getElem_mem before))
 
 /-- Replacing a validator by one that holds its keys keeps the keys. -/
 private theorem putValidator {index : Nat} {inside : index < state.validators.data.size}
@@ -188,18 +188,18 @@ private theorem validatorKeysKept_applyPendingDeposit (pq : .pq ≤ fork)
       (keysAt_getValidatorFromDeposit (preset := preset) pq deposit
         deposit.withdrawalCredentials deposit.amount)
 
-/-- The steps of an epoch other than a new validator keep each validator in request form. -/
-private theorem keysKeptLaws :
+/-- From PQ, the epoch steps other than a new validator keep each validator in request form. -/
+private theorem keysKeptLaws (pq : .pq ≤ fork) :
     EpochStepLaws (preset := preset) (fork := fork) ValidatorKeysKept where
   refl := .refl
   trans one two := one.trans two
   setValidatorAt set found key _ _ _ := by
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
     exact fun held => held.putValidator
-      (Validator.KeysAt.of_keyFields key (held _ (mem_of_getValidatorAt found)))
+      (Validator.KeysAt.of_keyFields pq key (held _ (mem_of_getValidatorAt found)))
   increaseBalance ok := .of_validators (increaseBalance_validators ok)
   decreaseBalance ok := .of_validators (decreaseBalance_validators ok)
-  initiateValidatorExit ok := fun held => held.of_keyFields_prefix
+  initiateValidatorExit ok := fun held => held.of_keyFields_prefix pq
     (frame_initiateValidatorExit ok).keyFieldsPrefix
     (Nat.le_of_eq (sameSizes_initiateValidatorExit ok).1)
   bookConsolidation _ _ _ _ _ _ _ _ _ := .of_validators rfl
@@ -234,7 +234,7 @@ private theorem validatorKeysKept_stage (pq : .pq ≤ fork) {k : EpochStage}
       (fun ok => validatorKeysKept_applyPendingDeposit pq ok)
       (fun _ _ _ => .of_validators rfl) edge
   by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
-  · exact keysKeptLaws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
+  · exact (keysKeptLaws pq).epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
   cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge
   case justification =>
     exact .of_validators (processJustificationAndFinalization_keeps edge).2.2.2.2.2.1
@@ -275,7 +275,7 @@ private theorem validatorKeysKept_processBlock (pq : .pq ≤ fork)
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ValidatorKeysKept state after :=
-  fun held => held.of_keyFields_prefix (frame_processBlock computed).keyFieldsPrefix
+  fun held => held.of_keyFields_prefix pq (frame_processBlock computed).keyFieldsPrefix
     (Nat.le_of_eq (processBlock_validators_size pq computed))
 
 /-! ## The builders -/

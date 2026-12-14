@@ -913,7 +913,7 @@ def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : 
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
     (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-    (∀ delay out, computeValidators delay m = .ok out →
+    (∀ delay out, computeValidators delay m {} = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
