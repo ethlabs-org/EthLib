@@ -14,10 +14,10 @@ Row "Orbit has no duplicates" of `statements.md`, against `PqRing.Model`.
 - The pool is the candidates outside the core.
   The candidates are registry positions in increasing order.
   So they repeat none (`getAttestingCandidates_nodup`).
-  No registration premise is needed (r683): the old discharge through `RegistrationsAppend` is gone.
+  No registration premise is needed: the old discharge through `RegistrationsAppend` is gone.
 - The model converts a position with `Nat.toUInt64`, which wraps at `2^64`.
   The spec's Python integers do not wrap.
-  So the lemmas take `RegistryIndexable` (`size ≤ 2^64`), the sharp condition (r849).
+  So the lemmas take `RegistryIndexable` (`size ≤ 2^64`), the sharp condition.
   From Gloas the registry is a progressive list with no bound in its type.
   So the preset's `VALIDATOR_REGISTRY_LIMIT` bounds it only through `RegistryWithinLimit`.
   The `_of_within` forms take that instead (`RegistryWithinLimit.indexable`).

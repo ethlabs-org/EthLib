@@ -274,7 +274,7 @@ Before PQ it is the cap of the validator.
 
 With compounding credentials from PQ, it is the cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`, if larger.
 
-That term is their cap before PQ, so the bound does not fall at the upgrade (r547).
+That term is their cap before PQ, so the bound does not fall at the upgrade.
 
 Other credentials keep their cap, `MIN_ACTIVATION_BALANCE`, across the upgrade.
 

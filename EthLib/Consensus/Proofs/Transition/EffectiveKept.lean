@@ -822,7 +822,7 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
     (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first))
     (caps.maxEffective_eq activation)
     caps.compounding caps.pq bands
-    -- Each validator holds at most one registration at Heze (r668).
+    -- Each validator holds at most one registration at Heze.
     (fun heze => advanceSlot_ownersDistinct advancedOk
       (run.validatorPqOwnersDistinct genesis heze.1 early))
     (fun v member => capBoundAt_of_lt_pq early v ▸
@@ -1422,7 +1422,7 @@ def UpgradesMerge (config : Config) (checks : SignatureChecks) (forked : ForkedB
 
 /-- A slot step of the run upgrades to PQ through a merge that changes `i`'s effective balance.
 
-The ring has no reserve; this is the exception it leaves for readers of a lower bound (r820, r829).
+The ring has no reserve; this is the exception it leaves for readers of a lower bound.
 -/
 def _root_.EthLib.Consensus.Run.ReserveOn {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (i : Nat) : Prop :=
@@ -1638,7 +1638,7 @@ theorem balanceDrift_upgrades_upper_of_lt_pq {s t : ForkedBeaconState preset}
 
 /-- The upgrades of a slot leave an effective balance at most its old value or its new balance.
 
-At the upgrade to PQ the merge can raise a target's effective balance to its merged balance (r820).
+At the upgrade to PQ the merge can raise a target's effective balance to its merged balance.
 -/
 theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (i : Nat) :
@@ -2210,9 +2210,9 @@ private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
 
 /-- The upgrades of a slot keep an activated validator's effective balance unless merged.
 
-The merge at the upgrade to PQ clears an activated source's effective balance (r820).
+The merge at the upgrade to PQ clears an activated source's effective balance.
 
-The premise reads only the Heze state that the upgrades from `s` actually reach (r829). -/
+The premise reads only the Heze state that the upgrades from `s` actually reach. -/
 theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
     (i : Nat) (v : Validator) (found : s.state.validators.data[i]? = some v)

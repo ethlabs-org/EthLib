@@ -1098,7 +1098,7 @@ The downward band reads no cap.
 
 The cap of a validator may fall below its effective balance, so the caps are not kept.
 
-Credit: L2 (T-01a253f7) for this falling-cap step (`banded_keep_fall`). -/
+Credit: L2 for this falling-cap step (`banded_keep_fall`). -/
 private theorem banded_keep {fork other : Fork} {state : BeaconState preset fork}
     {next : BeaconState preset other}
     (size : next.validators.data.size = state.validators.data.size)
