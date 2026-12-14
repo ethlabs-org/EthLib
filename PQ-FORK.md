@@ -1912,9 +1912,9 @@ new: … ∀ toCounted : Run … split counted, … ∀ postB bookedB, postB ⊆
   A compounding key with a 32 ETH effective balance, whose exit both branches include, is booked at 32 ETH on B. Its `pinPrice` is at least 2,048 ETH (`withdrawalMaxEffectiveBalance`), so the term is at least 5 · 2,016 = 10,080 ETH, which no fall pays.
   `11 · pinCohort` pays that key 11 · 2,048 = 22,528 ETH, but its uplift at the weight 11 of `uplift_le` and the repricing need 16 · 2,016 = 32,256 ETH. So the old form asked for a charge the allowance does not carry, and risked vacuity on such runs.
 - **The headline never needed it.** `pinRunExitLaw_of_run` builds `post` from keys outside the pulled cohort, the filter at `CoreExitEnvelope.lean`:402; the law now states it.
-- **No stake leaves the bound.** `quorum_outside_lt_of_deep_pin` shows that the cohort term still charges the excluded keys: `cohortCharged` bounds the cohort members of `departedB` at `pinPrice` by `pinCohort`, through the law's bound on `departedB \ postB`.
+- **No stake leaves the bound.** In `quorum_outside_lt_of_deep_pin`, the step `depLeB` splits `departedB` into `postB` and the rest. The rest holds every cohort key of `departedB`, since `postB` has none, and the law's cohort bound charges it at `pinPrice` within `pinCohort`. So the cohort term still charges the excluded keys.
 
-**`PinPostBooked` takes the branch's run** (beyond ruling 1's list; the integrator is asked to confirm).
+**`PinPostBooked` takes the branch's run** (beyond ruling 1's list; confirmed by the integrator on pq-orbit-swarm task 350).
 
 ```text
 PinPostBooked
@@ -1936,7 +1936,7 @@ new: … + pinSeparatorTerm + pinDepartedRise config preset d
        + (3 + 6) * pinDepositCarry fin
 ```
 
-- **Repricing.** The producer bounds each booked key's repricing by its falls at the counted branch's epoch ends before its booking, at weight 5. `deep_pin2.py` priced `5 · F · (d − 1)` outside the allowance; it is now in Lean. The falls per end `F` are 0 on all five steady mainnet rows of `pin_allowance.py` (Threshold, Quiet, 512 compounding, both orbits of 8,192 ETH, free seat), so no row moves; no served mainnet state has a measured `F` yet. At d40 the term alone breaks even at F ≈ 513.768 ETH per end. F also enters the loss and the falls extra, 650 · F in all, so the joint break-even is **F ≈ 154.130 ETH per end**.
+- **Repricing.** The producer bounds each booked key's repricing by its falls at the counted branch's epoch ends before its booking, at weight 5. `deep_pin2.py` priced `5 · F · (d − 1)` outside the allowance; it is now in Lean. The falls per end `F` are 0 on all five steady mainnet rows of `pin_allowance.py` (Threshold, Quiet, 512 compounding, both orbits of 8,192 ETH, free seat), so no row moves; no served mainnet state has a measured `F` yet. At d40, with the band below, the slack is 93,884.715 ETH, so the term alone breaks even at F ≈ 481.460 ETH per end. F also enters the loss and the falls extra, 650 · F in all, so the joint break-even is **F ≈ 144.438 ETH per end**.
 - **Carry.** The split's carry is at most the carry at `fin` plus one deposit churn per epoch from `fin` to the split (`funding_deposit_run_rate` on the shared run), and a branch from a split `m` epochs after `fin` crosses `m` fewer unfixed ends than `pinDepartedRise` charges. So `(3 + 6) · pinDepositCarry fin` pays the rest; the producer (part 2) proves this. At d40 on parts, with the upward band below: 98.13% at a carry of 0, 98.23% at 551.365 ETH and 98.48% at 1,954.365 ETH, the measurements recorded above (98.68%, 98.78% and 99.03% on the former interim form). The break-even carry is now about 10,431.635 ETH on parts and 7,367.046 ETH on the former interim form.
 
 **The departed rise adds the upward band: a gap found and closed** (ruling 5, route (b)).

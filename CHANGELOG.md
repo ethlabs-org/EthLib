@@ -18,7 +18,7 @@ Not yet released.
          ∀ v ∈ post, ∃ charge ∈ run.departureCharges, …
   ```
 - **Statement change:** `PinRunExitLaw` quantifies the run to the branch's end, `∀ toLast : Run … split last`, in place of `Nonempty`, and states that its `post` holds no key of the call's near-exit cohort. `pinRunExitLaw_of_run` keeps its hypotheses.
-- **Statement change, premise weakened:** `PinDeepBalanceDriftWithin` and the `drift` hypothesis of `quorum_outside_lt_of_deep_pin` take the counted branch's run explicitly and a `postB` outside the cohort. A cohort key's `pinPrice` is its cap, so the old form asked for a repricing that no fall pays (at least 10,080 ETH for a 32 ETH compounding key). `quorum_outside_lt_of_deep_pin` shows that the cohort term still charges those keys.
+- **Statement change, premise weakened:** `PinDeepBalanceDriftWithin` and the `drift` hypothesis of `quorum_outside_lt_of_deep_pin` take the counted branch's run explicitly and a `postB` outside the cohort. A cohort key's `pinPrice` is its cap, so the old form asked for a repricing that no fall pays (at least 10,080 ETH for a 32 ETH compounding key). In `quorum_outside_lt_of_deep_pin` the step `depLeB` still charges those keys, through the law's cohort bound on the departures outside `postB`.
 - **Statement change:** `pinDeepAllowance` adds `5 * (pinDepth state fin - 1) * (pinCallParts config state fin).falls` and `(3 + 6) * pinDepositCarry fin`. `pinDepartedRise` adds `MAX_PENDING_DEPOSITS_PER_EPOCH * upwardBand` per unfixed end: 86,940 ETH at depth 40 on mainnet, 98.13% of the Threshold row's 80% margin on parts.
   PQ-FORK records the change ("The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry").
 

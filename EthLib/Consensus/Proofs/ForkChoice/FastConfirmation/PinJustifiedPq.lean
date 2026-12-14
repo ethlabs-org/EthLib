@@ -1036,21 +1036,15 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
   obtain ⟨postB, postSub, bookedB, bookedOk, outsideB, -, postLe, cohortLeB⟩ :=
     exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ toCounted guarded near
       depB departedB
-  -- The departures of the call's cohort are outside `postB`, so the cohort term charges them.
-  --
-  -- No stake leaves the bound: `depB` is `postB` and the rest, and the rest is within the cohort.
-  have cohortCharged : stake (pinPrice split pulled fin)
-      (depB.filter fun v => pinCohortMember pulled fin v.toNat = true) ≤ pinCohort pulled fin := by
-    refine le_trans (stake_mono (w := pinPrice split pulled fin) fun v member => ?_) cohortLeB
-    obtain ⟨inDep, cohort⟩ := Finset.mem_filter.mp member
-    refine Finset.mem_sdiff.mpr ⟨inDep, fun inPost => ?_⟩
-    rw [outsideB v inPost] at cohort
-    exact Bool.false_ne_true cohort
   have bridged := drift updatesA updatesB depA slA depB slB tieA tieB creditsA creditsB postB
     bookedB postSub outsideB bookedOk
   obtain ⟨-, -, slashedA⟩ := creditsA
   obtain ⟨-, -, slashedB⟩ := creditsB
   -- Repriced to the split, they cost their booked prices and the repricing term.
+  --
+  -- The rest, `depB \ postB`, holds every cohort key of `depB`, since `postB` has none.
+  --
+  -- The law's cohort bound `cohortLeB` charges the rest, so no stake leaves the bound.
   have depLeB : stake (pinPrice split pulled fin) depB ≤ pinCohort pulled fin +
       pinPostEnvelope config preset (pinDepth pulled fin) +
       (stake (pinPrice split pulled fin) postB - stake bookedB postB) := by
