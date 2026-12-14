@@ -303,7 +303,7 @@ theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}
           (held heze early).eligible),
           fun heze early => upgradeNext_registeredEligible stepOk heze early⟩)
       ⟨.refl _, fun heze early =>
-        advanceSlot_registeredEligible early slotOk (registered heze early)⟩
+        advanceSlot_registeredEligible slotOk (registered heze early)⟩
       upgrades
     exact (advanceSlot_reachedExitsKept slotOk).trans rest.1
   | block engine signed validate ok =>
