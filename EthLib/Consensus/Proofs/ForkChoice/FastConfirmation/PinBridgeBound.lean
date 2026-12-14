@@ -155,12 +155,19 @@ private theorem input_mem_envelope {call fin event : BeaconState preset fork} (p
   apply Finset.mem_filter.mpr
   exact ⟨Finset.mem_range.mpr inside, by simpa [found] using And.intro live exposed⟩
 
-/-- Each written core member is active and unslashed at its written epoch. -/
+/-- Each written core member outside the core read is active and unslashed at its written epoch.
+
+It is an entrant, so a candidate.
+
+A member of the core read can stay slashed until its exit epoch (pq-orbit 5f07d0fe8).
+
+So the written core as a whole need not be unslashed.
+-/
 private theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     {u after : BeaconState preset fork} {pq : .pq ≤ fork}
     (ok : processAttestingSetUpdate config u pq = .ok after) :
     (getCurrentEpoch u).toNat + 2 < 2 ^ 64 ∧
-    ∀ v ∈ updateWritten config pq u, ∃ w,
+    ∀ v ∈ updateWritten config pq u \ updateRead pq u, ∃ w,
       u.validators.data[v.toNat]? = some w ∧
       isActiveValidator w (getCurrentEpoch u + 2) = true ∧ w.slashed = false := by
   have writtenEq : updateWritten config pq u = heldCore pq after (getCurrentEpoch u + 2) := by
@@ -174,7 +181,7 @@ private theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   simp only [pure, Except.pure, Except.ok.injEq] at ok
   subst ok
   obtain ⟨⟨kept, rfl⟩, _, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, _, _⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨writtenEpoch, _, _⟩ := computeAttestingSet_spec writtenOk
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
   have sumEq := (addChecked_ok_iff.mp sumOk).2
   have epochEq := (addChecked_ok_iff.mp oneOk).2
@@ -206,8 +213,21 @@ private theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   refine ⟨fits, ?_⟩
   rw [writtenEq, heldCore_of_ok read, coreEq]
   intro v member
-  exact (getAttestingCandidates_spec candidatesOk).2 v
-    (coreInside v (List.mem_toFinset.mp member))
+  obtain ⟨inCore, outside⟩ := Finset.mem_sdiff.mp member
+  -- A written member outside the core read is not a retained member, so it is a candidate.
+  rcases coreInside v (List.mem_toFinset.mp inCore) with candidate |
+    ⟨previousEpoch, previous, -, previousEpochOk, previousOk, inPrevious, -, -⟩
+  · exact (getAttestingCandidates_spec candidatesOk).2 v candidate
+  · -- The core read is the set of the epoch before the written one.
+    have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
+    simp only [UInt64.toNat_one] at previousEq
+    have previousIs : previousEpoch = getCurrentEpoch u + 1 := UInt64.toNat_inj.mp (by
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      omega)
+    subst previousIs
+    have readSet : updateRead pq u = previous.core.data.toList.toFinset :=
+      heldCore_of_ok previousOk
+    exact absurd (readSet ▸ List.mem_toFinset.mpr inPrevious) outside
 
 /-- Each exposed admission or displacement belongs to the finalized-state envelope. -/
 private theorem event_mem_envelope {call fin event : BeaconState preset fork} (pq : .pq ≤ fork)
@@ -240,7 +260,7 @@ private theorem event_mem_envelope {call fin event : BeaconState preset fork} (p
   obtain ⟨w, read, active, clean⟩ : ∃ w, event.validators.data[v.toNat]? = some w ∧
       isActiveValidator w (getCurrentEpoch event + 2) = true ∧ w.slashed = false := by
     rcases charged with admitted | displaced
-    · exact written v (Finset.mem_sdiff.mp admitted).1
+    · exact written v admitted
     · have stays := (Finset.mem_filter.mp displaced).2.2
       unfold leftCandidates at stays
       split at stays
@@ -436,11 +456,20 @@ private theorem credit_at_eq (pq : .pq ≤ fork) (u : BeaconState preset fork) :
   intro v _
   cases leftCandidates u (getCurrentEpoch u + 2) v <;> cases slashedIn u v <;> simp
 
-/-- Within three epochs a branch credits each removed key at most once.
+/-- Within three epochs a branch credits each removed key at most twice.
+
+From pq-orbit 5f07d0fe8 a slashed core member stays in the core until its exit epoch.
+
+So it can be read, already slashed, by both updates of a branch, and each credits it.
+
+For example, take a member of the split's next core, slashed, with its exit three epochs on.
+
+With no displacement, both updates read it, and each credits its unchanged effective balance.
+
+An unslashed key is credited at most once: once it leaves the candidates it leaves the core.
 
 The per-event price comparison is still an input. -/
 theorem native_credits_le_removed {split last : BeaconState preset fork} (pq : .pq ≤ fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     {updates : List (BeaconState preset fork)}
     (branch : PinBranchUpdates config checks pq split last updates)
     (short : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + 3)
@@ -449,7 +478,7 @@ theorem native_credits_le_removed {split last : BeaconState preset fork} (pq : .
       leftCandidates u (getCurrentEpoch u + 2) v = true → v ∈ removed)
     (priced : ∀ u ∈ updates, ∀ v ∈ updateRead pq u,
       leftCandidates u (getCurrentEpoch u + 2) v = true → effectiveBalanceNat u v ≤ price v) :
-    coreDepartedSum pq updates ≤ stake price removed := by
+    coreDepartedSum pq updates ≤ 2 * stake price removed := by
   have subset (u) (hu : u ∈ updates) : creditKeys pq u ⊆ removed := by
     intro v hv
     obtain ⟨read, left⟩ := Finset.mem_filter.mp hv
@@ -471,35 +500,15 @@ theorem native_credits_le_removed {split last : BeaconState preset fork} (pq : .
     cases tail with
     | nil =>
       have one := (point u (by simp)).trans (stake_mono (w := price) (subset u (by simp)))
-      simpa [coreDepartedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum] using one
+      simp only [coreDepartedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+      omega
     | cons w tail =>
       have empty : tail = [] := List.length_eq_zero_iff.mp (by simpa using bound)
       subst tail
-      have input := branch_input (Run.nil : Run config checks ⟨fork, split⟩ ⟨fork, split⟩)
-        (show PinBranchUpdates config checks pq split last [u, w] from
-          ⟨mid, run, churn, ledger, rest, epoch⟩) (by simp : u ∈ [u, w])
-      obtain ⟨state, slotRun, next, _, _, _, updated⟩ := input
-      have computed := EpochStage.action_cases.mp updated
-      simp only [EpochStage.Edge, pq, ↓reduceDIte] at computed
-      have written := (written_live lookahead computed).2
-      have nextRead := ledger.readAt 1 (by simp)
-      have disjoint : Disjoint (creditKeys pq u) (creditKeys pq w) := by
-        apply Finset.disjoint_left.mpr
-        intro v first second
-        obtain ⟨_, left⟩ := Finset.mem_filter.mp first
-        have read := (Finset.mem_filter.mp second).1
-        simp only [List.getElem_cons_succ, List.getElem_cons_zero, chainRead] at nextRead
-        rw [nextRead] at read
-        obtain ⟨key, found, active, clean⟩ := written v read
-        simp [leftCandidates, found, active, clean] at left
-      have joined : stake price (creditKeys pq u ∪ creditKeys pq w) =
-          stake price (creditKeys pq u) + stake price (creditKeys pq w) :=
-        Finset.sum_union disjoint
-      have unionSub : creditKeys pq u ∪ creditKeys pq w ⊆ removed :=
-        Finset.union_subset (subset u (by simp)) (subset w (by simp))
-      have total := stake_mono (w := price) unionSub
-      have one := point u (by simp)
-      have two := point w (by simp)
+      -- Each update credits a subset of the removed keys.
+      have one := (point u (by simp)).trans (stake_mono (w := price) (subset u (by simp)))
+      have two := (point w (by simp)).trans (stake_mono (w := price) (subset w (by simp)))
       simp only [coreDepartedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum,
         List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
       omega
