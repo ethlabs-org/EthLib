@@ -19,7 +19,7 @@ No existing statement changes.
   - `getConsolidationTargets_eq_filter`: with distinct owners the eligible pairs are the consolidation entries whose target keeps a self-registration, in registration order.
   - `upgradeCredentials_contains_iff`: a target recorded a threshold exactly when it keeps a self-registration and is compounding after the credential switch.
   - `mem_cappedSelect_iff` and `mem_appliedConsolidations_iff`: an eligible pair (S, T) applies exactly when T is compounding after the switch and `b(S) + b(T) + Σ b(S')` over the earlier applied pairs into T is at most the limit.
-  - `cappedSelect_filter`, `cappedSelect_perm_of_filter` and `foldlM_applyCappedConsolidation_interleave`: two orders that keep each target's own sources in sequence apply the same pairs, up to order, and leave the same balances.
+  - `cappedSelect_filter`, `cappedSelect_perm_of_filter` and `foldlM_applyCappedConsolidation_interleave`: two orders that keep each target's own sources in sequence apply the same pairs, up to order; with distinct sources and no target among the sources, the merge loop also leaves the same balances.
   - `cappedSelect_order_witness` and `mergeLimit_presets`: with a target at 8,191 ETH and sources at 2 and 1 ETH, only the first source applies, so the applied pairs depend on the order.
   - `foldl_move_apply`, `foldl_move_perm`, `cappedSelect_eq_append`, `cappedSelect_append` and `witnessBalance` support them.
 
