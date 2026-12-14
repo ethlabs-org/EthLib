@@ -5038,7 +5038,7 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
 - `Transition.RunKept`: **the window of a run shrinks by one epoch, from `end ≤ e + 2` to `end ≤ e + 1`.** A run that starts at `c₀ = e` and ends at `e + 2` crosses a second epoch transition, at `e + 1`. That transition writes the set of `e + 3` into the slot of `e`.
   So the read of `e` fails with `attestingSetNotHeld e (e + 3)`, where before it returned the set. The exact premise is `RingApart state after e`: no epoch transition of the run writes the slot of `e`. The earlier form also accepted an epoch before the fork epoch, which `get_attesting_set` then answered without the ring.
   Since 48c8fb1c7 (b9c6b9238) every epoch reads the ring, so that case is dropped. On both presets, `RingApart.of_window` establishes `RingApart` from `e ≤ c₀ + 1` and `end ≤ e + 1`. `RecordsHeld` and the `records` field are gone, and the public readers change only in this PQ premise.
-- **Fork choice readers of RunKept (forms in `982baf294` and `b92c8d4b0`; accepted provisionally, as the PQ-FORK text of `982baf294` records; the underlying review record is not public; re-check pending, pq-orbit-swarm task 358):**
+- **Fork choice readers of RunKept (historical forms in `982baf294` and `b92c8d4b0`; fresh cross-family review against `942e135bd`: AGREE, item 32 of pq-orbit-swarm task 367).**
   - **`active_or_newlyActive_of_voteOrigin` widens what PQ fast confirmation must account for.** From PQ the orbit is redrawn each epoch, so a validator that votes in the target epoch need not be in the attesting set of the epoch before, even when it is not newly active. The old third case, "its attester record starts at the target", has no ring analogue. The new third case is "it joined the attesting set at the target": `∃ _ : .pq ≤ fork, validator ∈ getActiveValidatorIndices targetState target ∧ validator ∉ getActiveValidatorIndices targetState previous`. Each orbit redraw can put such voters in that case, so it is no longer a rare activation edge. `HistoricalTransport` (:566), and so PQ fast confirmation, must count them as votes from validators that were not in the window of the previous epoch. The head bound becomes `head ≤ previous + 1`.
   - `committeesKept_of_voteOrigin`: the head bound narrows from `e + 2` to `e + 1`, the RunKept window. `HistoricalTransport` :480 discharges it from `horizon : epoch ≤ parent + 2` and the vote not being before the parent, so it used the extra epoch. On the ring a head state two epochs after `e` no longer holds the set of `e` (RingHolds), so its own committee read of the vote's slot gives `head ≤ e + 1`. **Closed: moot from PQ.** The narrowed bound is the premise `headRecent`, which applies only from PQ, and no fast-confirmation reader has to discharge it. On the PQ branch `HistoricalTransport` :775 reads `committeesKept_of_slotShufflingSource_of_voteOrigin`, which compares the target state with the shuffling source of the vote's slot and takes no bound on the head state. It calls `committeesKept_of_voteOrigin` only before PQ (:782), where `headRecent` says nothing. `SourceWindowMargin` (:685, :692), `Committees` (:134, :143) and `SiblingCap` (:280, :290) split the same way, and `TargetCount` :421 calls it under `early : fork < .pq`. The one caller from PQ is the shuffling-source lemma itself (`CommitteeAgreement` :682), which supplies `headRecent` for a source state no later than the vote's epoch.
   - `Store.Reachable.recordsHeld_of_blockState` and `Store.ForwardReachableWith.recordsHeld_of_checkpointState` retire with `RecordsHeld`. Their nine readers drop the call: `HeadTotality`, `JustifiedVotes`, `HistoricalTransport`, `IncludedVotes`, `ReceiverExits`, `HistoricalCoverage`, `RootViability`, `SourceWindowMargin` and `TargetCount`.
@@ -5336,7 +5336,7 @@ Retired or changed by the port of the base reward total and the handover:
   The historical 54-weight root bound used 20,499,753,456 Gwei per scale and a maximum scale of 68,137.
   For comparison, at `count = 2^20` the PQ count form gives about 1.52·10^16 Gwei at the one-increment floor (`bound = 16,579,846,144`) or 2.62·10^12 Gwei at the 33.7M ETH floor (`bound = 2,850,816`).
 - `Totality.SupplyBlock` covers the orbit scaling of the proposer's attestation reward.
-  From PQ a new flag pays the proposer `attesterRewardAt`, which is `⌊b·C⌋/K` for an orbit attester, so the flag potential weighs each position at its base reward plus `orbitBase`, the orbit's uplift `base * C / K - base` at the epoch of the flags: together `max base (base * C / K)` (with a cross-family reviewer; block forms reviewed by a cross-family review; record not public; upheld by item 16 of the cross-family verdicts on pq-orbit-swarm task 367; the orbit potential is `max base (base * C / K)` with the floor). At `C ≤ K` the orbit adds nothing, so an unscaled flag is charged once.
+  From PQ a new flag pays the proposer `attesterRewardAt`, which is `⌊b·C/K⌋` for an orbit attester, so the flag potential weighs each position at its base reward plus `orbitBase`, the orbit's uplift `base * C / K - base` at the epoch of the flags: together `max base (base * C / K)` (with a cross-family reviewer; block forms reviewed by a cross-family review; record not public; upheld by item 16 of the cross-family verdicts on pq-orbit-swarm task 367; the orbit potential is `max base (base * C / K)` with the floor). At `C ≤ K` the orbit adds nothing, so an unscaled flag is charged once.
   `processBlock_supply_le` and `attestations_supply_le` read `(W after + O after − (W state + O state)) / 448`, with `O = orbitFlagWeight`, zero before PQ (class c); `processBlock_supply_le_of_lt` keeps the old statement.
   `blockRewardCap` adds `orbitFlagBound`, the orbit members' uplifts, zero before PQ. `orbitFlagBoundGross` keeps the gross form, each member at its whole scaled base reward, and `orbitFlagBound_le_gross` bounds the first by the second. `blockRewardCap_le` takes `AttestingSetsCounted state` and a registry bound `size`, and adds `orbitWeightBound` at the budget (class b and c). Its run-facing form `blockRewardCap_le_of_cap` reads each index at `min budget cap`, for a cap on each effective balance; `blockRewardCap_le_of_lt` keeps the old statement.
   **Lifted (class c, cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task 127).** A chain's blocks may be at PQ. `ChainHolds.of_stateTransitionAcross` (Totality/ChainBlock) and `ChainReaches.block` (Totality/ChainRun) no longer take `early : fork < .pq`.
@@ -5724,7 +5724,7 @@ This summary repeats, in short, what the entries below record; each item links t
 
 ### Properties that break at PQ
 
-The [forced rows](#forced-rows-the-evidence-for-each) list 78 public theorems that take `fork < .pq`, each with its evidence and verdict.
+At the audit head, the [forced rows](#forced-rows-the-evidence-for-each) listed 78 public theorems that took `fork < .pq`, each with its evidence and verdict; item 31 of the cross-family verdicts on pq-orbit-swarm task 367 corrects the rows that have changed since.
 - Removed by the spec, BLS signatures and aggregates: 16 rows.
 - Removed by the spec, other objects (sync committee, light client, payload attestations in blocks, the BLS RANDAO reveal): 13 rows.
 - Broken, with a control or a checked witness: 15 rows.
@@ -7662,7 +7662,7 @@ Each clause of the upgrade's conditions, against the specification at `488ade24c
   `ChainHolds.registrations` gives `RegisteredValidatorsEligible` at every Heze state of a chain: each registration names a validator of the registry that does not exit.
 - **Room:** the unregistered delay is the `pqDelayRoom` field above; `RunConditions.epochRoom` does not cover it for every config.
 - **Payload committees:** `ptcPq` above; the upgrade keeps the first `PTC_SIZE_PQ` members of each committee ([fork.md:80-82](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L80-L82)).
-- **Draws:** the draws on the upgraded registry end under `ProposersDrawEnd`, a hypothesis as at the other upgrades; `UpgradeDraws` gives it from a registered validator at the cap.
+- **Draws:** the draws on the upgraded registry end under `ProposersDrawEnd`, a hypothesis as at the other upgrades. Historical at the audit head: `UpgradeDraws` gave it from a registered validator at the cap. Today at Heze `UpgradeDraws` requires `PqUpgradeReady` plus `ProposersDrawEnd` on each specified output and lookahead epoch (item 26 of the cross-family verdicts on pq-orbit-swarm task 367).
 
 **Superseded:** the ring retires the reserve; see [the PQ run supply bound](#the-pq-run-supply-bound-is-open).
 `reserveFree` stays a real premise from PQ, and a run past the upgrade reads it at each PQ epoch.
@@ -8472,7 +8472,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
 ## IntervalFunding on the ring
 
 - **Declarations:** `Proofs/DirectSafety/IntervalFunding`. Its run bound is `funding_run_bound`: along a run that ends at most one epoch past `high`, and before Gloas when `gloas` is false, whose balance events replay as `tail.balanceEvents high`, a potential plus the spent part of the events is at most the potential at the start, plus `Apriori.depositCapFor config gloas` for each epoch entered, plus the gained part, given that bound for each step. `funding_run_bound_of` lets each step's bound use that the step ends within the window. The rulings that shaped it were not recorded publicly; the current statement is the code's (the integrator's batch 2 ruling on pq-orbit-swarm task 367).
-- **Review:** cross-family review pending; a cross-family review accepted it with changes (record not public; upheld by item 30 of the cross-family verdicts on pq-orbit-swarm task 367).
+- **Review:** a cross-family review accepted the stated funding bound with changes (record not public; upheld by item 30 of the cross-family verdicts on pq-orbit-swarm task 367). A cross-family review of the whole module is pending.
 - `DirectSafety.LeakFloor` and `PinDriftBound.SeatDebits` **elaborate** (R4b, proof-only, no statement change; cross-family review CLEAN at `c64d57ac7` (pq-orbit-swarm task 128)): LeakFloor drops the retired `reserveRewards` case and restores the pre-PQ rewrite of the cap bound (`capBoundAt_of_lt_pq`) after `validatorCap_mono`; SeatDebits drops the retired reserve stage from its stage list and bounds `effectiveAt_le_capMax` by `Run.effectiveBalance_capped`.
 - `PinDriftBound` (Setting, ExitCharges, BalanceBounds, CreditBudgets, HeaderSupplies, Whistleblower, ActiveRise, PreviousEpochRise) follows the ring (cross-family review at `c64d57ac7`, with the recheck's fixes landed (pq-orbit-swarm tasks 128 and 145); later statement changes (`144c3cbbe`, `bc3e108b5`, `01160da69`, `bf130fb4e`, `2b2b695a7`) accepted by a cross-family review (pq-orbit-swarm task 358), with `144c3cbbe`'s key premises sufficient, not necessary): the retired reserve stage and the seats case leave Setting and SeatDebits, and `applyPendingDeposit_cases` and `upgradeNext_validators_of_pq` have the ring's shapes. Seven statements, all in `Internal`, take one premise each, with conclusions unchanged. Every caller sits in a `Setting`, which is before PQ (`h.beforePq`), so no public statement changes.
   - `sets : AttestingSetsWellFormed s` on `active_of_activeVoters`, `activated_of_activeVoters` and `activated_of_quorum`: from PQ an index of an attesting set is a registry position and active only through `AttestingSetsInRange` and `AttestingSetsActive`, and the proofs use only those two. A `Setting` passes `.of_lt h.beforePq _`, so valid PQ sets keep the coverage.
@@ -8535,7 +8535,7 @@ What the validators accept now:
   This check is restored: the old PQ spec made it inside `verify_block_body_operation_limits`, which the model did not check at gossip.
 - **The attester slashing and bid topics decode up to their type bounds, within `MAX_PAYLOAD_SIZE`** (10 MiB on mainnet).
   Before PQ their types have the sizes of the removed caps, so nothing changes: 2097616 and 196932 bytes on mainnet, and 16829 for the aggregate topic.
-  From PQ an attester slashing carries one XMSS signature for each index, so its type allows 632291608 bytes on mainnet, and the decoder accepts up to `MAX_PAYLOAD_SIZE`.
+  From PQ an attester slashing carries one XMSS signature for each index, so its type allows 498,598,168 raw bytes on mainnet at 1,894 bytes per signature, and the decoder accepts up to `MAX_PAYLOAD_SIZE`.
   The attester slashing topic still rejects a slashing whose two index lists hold more than `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` in total (`Gossip/Operations.lean:100`).
   A PQ bid decodes up to its type size, 199240 bytes, where the model kept the Gloas cap of 196932.
 - **The aggregate topic has no PQ form in the spec.** pq/p2p-interface.md removes `beacon_aggregate_and_proof` at PQ, but the model still lists it at every fork (`Config.gossipTopics`).
@@ -8556,9 +8556,9 @@ What the validators accept now:
 | `topicBound_eq_pectra` | takes `before : fork < .pq` | from PQ the attester slashing type is larger than at Electra, and an attestation subnet carries the XMSS single attestation (above) |
 
 `validateExecutionPayloadEnvelope_ignored`, `isPayloadVerified_of_validateGloasBeaconBlock` and `validateGloasBeaconBlock_reject_of_onBlock` keep their statements.
-The type sizes come from `Desc.maxSize` evaluated with `lake env lean` at b40235f83, for the mainnet and minimal presets.
-Before PQ the Gloas and Heze types keep the Electra largest sizes, so the removed caps equalled the type bound.
-At PQ the largest mainnet sizes are 315113825 bytes for an aggregate and 632291608 bytes for an attester slashing.
+The type sizes came from `Desc.maxSize` evaluated with `lake env lean` at b40235f83, for the mainnet and minimal presets.
+Before PQ the Gloas and Heze types kept the Electra largest sizes, so the removed caps equalled the type bound.
+At PQ the largest mainnet sizes at b40235f83 were 315113825 bytes for an aggregate and 632291608 bytes for an attester slashing, with 2,404-byte signatures; at 1,894 bytes per signature the attester slashing is 498,598,168 raw bytes.
 The decoder bound there is the type size capped by `MAX_PAYLOAD_SIZE`, 10 MiB on mainnet, where the caps were 16829 and 2097616 bytes.
 The bid bound becomes 199240 bytes instead of 196932.
 The model has no per-topic signature check for the attester slashing topic, so it accepts a PQ attester slashing up to that bound.
@@ -8631,7 +8631,7 @@ The classes come from an audit of the public binders named `early`, `beforePq` o
 `Transition/EffectiveKept`
 - `ReserveRaised.eq_of_lt`, `OutsideReserve.of_lt` and `Run.outsideAll_of_lt`: forced, since there is no reserve before PQ.
 - `Run.effectiveAt_eq_of_balanceBand_of_lt`, `Run.effectiveAt_ge_of_noEscape_of_lt` and `effective_gain_from_balance_of_lt`: covered by the forms without `_of_lt`, which hold at every fork and add the reserve case.
-- `Run.effective_origin_of_lt`: `Run.effective_origin` keeps `stable`, takes the initial `Invariant` instead of `early`, and concludes the old unchanged-value or funded-origin alternative, or `tail.ReserveOn i`.
+- `Run.effective_origin_of_lt`: `Run.effective_origin` keeps `stable`, takes the initial `Invariant` instead of `early`, and concludes the old unchanged-value or funded-origin alternative, or `tail.ReserveOn i`. Historical at the audit head: today `Run.effective_origin` has no `ReserveOn` disjunct (item 9 of the cross-family verdicts on pq-orbit-swarm task 367).
 
 `Transition/EligibilityPrePq`
 - `activatedEligible_processRegistryUpdates_prePq`, `activatedEligible_processEpoch_prePq`, `activatedEligible_advanceSlot_prePq`, `Step.activatedEligible_of_prePq`, `Run.activatedEligible_prePq` and `Run.activatedEligible_firstPq` were added as new pre-PQ lemmas (`b925babe6`); they narrow no all-fork theorem.
@@ -8671,7 +8671,7 @@ The classes come from an audit of the public binders named `early`, `beforePq` o
 
 ## Covered pre-PQ statements: landing and review record
 
-Each theorem below takes a `… < .pq` binder, and a public sibling covers PQ, except the two forced rows.
+At the audit head, each theorem below took a `… < .pq` binder, and a public sibling covered PQ, except the two forced rows; item 9 of the cross-family verdicts on pq-orbit-swarm task 367 corrects the rows that have changed since.
 The landing commit is the commit that wrote the binder line, read by `git blame` at 12fb3f82f.
 A verdict cited for an all-fork sibling covers that sibling, not the guarded corollary.
 
@@ -8679,10 +8679,10 @@ Twenty-nine of these rows had no cross-family review on record until a later rev
 That batch gives 18 ACCEPT and 11 ACCEPT-WITH-CHANGE, all documentation only; the changes are applied in this file.
 The five rows that carried only a ruling now have a cross-family review: 3 ACCEPT, 2 ACCEPT-WITH-CHANGE, documentation only.
 The two changes concern `depositsWitnessed_of_before` and `processEpoch_total_of_electra`.
-`FlagsAttesting.of_lt_pq` and `ReserveRaised.eq_of_lt` are confirmed forced rather than covered.
-`Run.activatedEligible_prePq` has no PQ sibling past the first PQ state on the head, so the row is T?; another lane's `Run.activatedEligible`, at every fork with no premise, makes it C, pending 0a6b63448.
+At the audit head, `FlagsAttesting.of_lt_pq` and `ReserveRaised.eq_of_lt` were confirmed forced rather than covered; item 9 finds that the proof of `ReserveRaised.eq_of_lt` ignores `_early`.
+At the audit head, `Run.activatedEligible_prePq` had no PQ sibling past the first PQ state, so the row was T?; another lane's `Run.activatedEligible`, at every fork, made it C, pending 0a6b63448. It has since landed (row below).
 That left 36 covered rows at the time of that audit; the count is historical. Item 9 of the cross-family verdicts on pq-orbit-swarm task 367 corrects the rows below where the code has moved, and the rows marked forced are correct but are not covered rows.
-The reviewer's table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas, and the named all-fork `Step.activatedEligible` and `Run.activatedEligible` do not exist on the head.
+The reviewer's table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two composed the reviewed step lemmas, and the named all-fork `Step.activatedEligible` and `Run.activatedEligible` did not exist at the audit head.
 
 No public record holds the verdicts in the review column (record not public). A fresh cross-family review of the table is item 9 of the cross-family verdicts on pq-orbit-swarm task 367.
 
@@ -8705,9 +8705,9 @@ No public record holds the verdicts in the review column (record not public). A 
 | `Run.effectiveAt_ge_of_noEscape_of_lt` | `Run.effectiveAt_ge_of_noEscape` | 957301af3 | cross-family review ACCEPT |
 | `effective_gain_from_balance_of_lt` | `effective_gain_from_balance` | 09036f696 | cross-family review ACCEPT |
 | `Run.effective_origin_of_lt` | `Run.effective_origin`, which takes `stable : y.fork ≤ x.fork ∨ (.fusaka ≤ x.fork ∧ y.fork < .glamsterdam)` and has no `ReserveOn` disjunct | 09036f696 | cross-family review ACCEPT-WITH-CHANGE |
-| `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises; `activatedEligible_advanceSlot_pq` without them, landed (`Proofs/Transition/EligibilityAppended.lean`) | b925babe6 | cross-family review ACCEPT-WITH-CHANGE |
-| `Step.activatedEligible_of_prePq` | the PQ steps `activatedEligible_advanceSlot` and `activatedEligible_processBlock`, conditional on two FAR premises; `Step.activatedEligible_of_pq` without them, landed (`Proofs/Transition/EligibilityPrePq.lean`) | b925babe6 | cross-family review, through the reviewed step lemmas |
-| `Run.activatedEligible_prePq` | C: `Run.activatedEligible` has landed (`Proofs/Transition/EligibilityPrePq.lean`); historically T?, when `Run.activatedEligible_firstPq` covered the first PQ state only | b925babe6 | cross-family review, through the reviewed step lemmas |
+| `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises; `activatedEligible_advanceSlot_pq` requires the previous justified, current justified and finalized checkpoint epochs all to differ from FAR (`Proofs/Transition/EligibilityAppended.lean`) | b925babe6 | cross-family review ACCEPT-WITH-CHANGE |
+| `Step.activatedEligible_of_prePq` | the PQ steps `activatedEligible_advanceSlot` and `activatedEligible_processBlock`, conditional on two FAR premises; `Step.activatedEligible_of_pq` takes `Invariant x.state` and `ActivatedEligible x.state` (`Proofs/Transition/EligibilityPrePq.lean`) | b925babe6 | cross-family review, through the reviewed step lemmas |
+| `Run.activatedEligible_prePq` | C: `Run.activatedEligible` holds at every fork on a run from genesis (`Proofs/Transition/EligibilityPrePq.lean`); historically T?, when `Run.activatedEligible_firstPq` covered the first PQ state only | b925babe6 | cross-family review, through the reviewed step lemmas |
 | `getTotalActiveBalance_toNat_of_lt_pq` | `getTotalActiveBalance_toNat` | abb15616b | GPT ACCEPT |
 | `eligibleAtPosition_of_lt` | the PQ branch of `eligibleAtPosition` | 4320281cb | cross-family review ACCEPT |
 | `exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq` | `exists_exitEpoch_eq_of_mem_sdiff_active`, which covers the PQ lookup only: from PQ it concludes `.pq ≤ fork` in place of the exit-epoch equality (`Proofs/Transition/FfgJustification.lean`) | 12175143a | cross-family review ACCEPT of the all-fork form |
@@ -8725,7 +8725,7 @@ No public record holds the verdicts in the review column (record not public). A 
 | `FlagsAttesting.of_lt_pq` | forced: the first quantifier needs `.pq ≤ fork` | 2be4c338c | cross-family review ACCEPT (F) |
 | `flagsAttesting_of_chainSteps_of_lt_pq` | `flagsAttesting_of_chainSteps`, which takes `FlagsAttesting first.state` and a `RingWindow`, not `Invariant` (`Proofs/Transition/Totality/FlagsAttesting.lean`) | 2be4c338c | cross-family review ACCEPT |
 | `processRegistryUpdates_total_of_electra` | `processRegistryUpdates_total_of_pq` | 352c4ac1e | cross-family review ACCEPT-WITH-CHANGE |
-| `getBaseRewardTotal_le_of_lt_pq` | `getBaseRewardTotal_le_sum` (`Proofs/Transition/Totality/Reserve.lean`) and `getBaseRewardTotal_le_budget` (`Proofs/Transition/Totality/Rewards.lean`); `getBaseRewardTotal_le_deficit` is gone | 13a03f1ab | cross-family review ACCEPT-WITH-CHANGE |
+| `getBaseRewardTotal_le_of_lt_pq` | `getBaseRewardTotal_le_sum` (`Proofs/Transition/Totality/Reserve.lean`) gives success and a looser bound; `getBaseRewardTotal_le_budget` (`Proofs/Transition/Totality/Rewards.lean`) gives the tight bound, given success; `getBaseRewardTotal_le_deficit` is gone | 13a03f1ab | cross-family review ACCEPT-WITH-CHANGE |
 | `reserveIssuanceAt_of_lt_pq` | historical: the reserve issuance, `reserveIssuanceAt_eq` and its PQ arm are retired with the reserve | 24125eaa2 | cross-family review ACCEPT |
 
 The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_processBlock_atFork` and `registryLifecycle_advanceSlot_atFork` are public from this audit.
@@ -8733,10 +8733,10 @@ The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_proces
 
 ## Forced rows: the evidence for each
 
-Each public theorem below takes a `… < .pq` binder because its statement is false at PQ, is about an object PQ removes, or is a pre-PQ fact by design.
+At the audit head, each public theorem below took a `… < .pq` binder because its statement was false at PQ, was about an object PQ removes, or was a pre-PQ fact by design; item 31 of the cross-family verdicts on pq-orbit-swarm task 367 corrects the rows that have changed since.
 Spec lines are in `specs/_features/pq/` of ethlabs consensus-specs `pq-fast/gloas-min` at `71f90794f`.
 The landing commit is the one that added the binder.
-A row marked "no kernel control yet" rests on the cited reason only.
+At the audit head, a row marked "no kernel control yet" rested on the cited reason only, and the review column gave the verdict of that time, including "GPT pending".
 The review column gives the verdict for each row; no public record holds these verdicts (record not public). A fresh cross-family review of the table is item 31 of the cross-family verdicts on pq-orbit-swarm task 367: two rows below reject forcedness and are not forced rows, and the rows it corrects say so.
 
 | Theorem | Evidence | Landed | Review |
@@ -8787,8 +8787,8 @@ The review column gives the verdict for each row; no public record holds these v
 | `Run.split_ne_far` | by design: the crossing-to-endpoint corollary of the first-PQ split; it consumes the crossing and the PQ suffix and bounds the PQ endpoint cursor | `d3b694f82` | cross-family review ACCEPT-WITH-CHANGE |
 | `processUpgrades_validators_of_electra` | broken: the current reason is that `upgradePqValidator` (`Transition/UpgradePq.lean`) clips the exit of an unregistered validator to the upgrade epoch; the record-era controls `upgrade_lowers_assigned_exit` and `upgrade_assigns_exit_without_churn` (`8fd8e28e0`; retired after `c9e272483`) are historical | `07f6a344a` | GPT pending |
 | `processUpgrades_retained_data` | broken: as the row above, through `upgradePqValidator` | `07f6a344a` | GPT pending |
-| `advanceSlotAcross_consolidationQueue` | forcedness not established: the record-era control `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`) evaluated only `churnQueue`, and the upgrade copies the consolidation fields (`Transition/UpgradePq.lean`) while `processEpoch_consolidation_eq` keeps them (`Proofs/Transition/Totality/EpochExits.lean`) | `07f6a344a` | GPT pending |
-| `departure_charges_le_window_electra_cap` | forcedness not established: its record-era controls `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`) do not establish it | `07f6a344a` | GPT pending |
+| `advanceSlotAcross_consolidationQueue` | forcedness not established: the record-era control `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`) evaluated only `churnQueue`, and the upgrade carries the queues: it copies the consolidation fields (`Transition/UpgradePq.lean`) while `processEpoch_consolidation_eq` keeps them (`Proofs/Transition/Totality/EpochExits.lean`) | `07f6a344a` | GPT pending |
+| `departure_charges_le_window_electra_cap` | forcedness not established: its record-era controls `upgrade_assigns_exit_without_churn` and `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`) do not establish it, since an uncharged exit cannot refute an upper bound on booked charges, and the upgrade carries the queues | `07f6a344a` | GPT pending |
 | `queueCarry_le_of_tail` | forcedness not established: as the row above | `07f6a344a` | GPT pending |
 | `ReserveRaised.eq_of_lt` | not forced: the proof ignores `_early` | `09036f696` | cross-family review ACCEPT (F) |
 | `OutsideReserve.of_lt` | from PQ `OutsideReserve` needs `Invariant`; before PQ it holds vacuously, which is not a reserve exclusion (`Proofs/Transition/EffectiveKept.lean`) | `09036f696` | cross-family review ACCEPT |
