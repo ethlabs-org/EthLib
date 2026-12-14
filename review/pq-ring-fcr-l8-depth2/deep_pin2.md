@@ -33,3 +33,12 @@ The booking repricing is `5 * F * (d - 1)` on rows whose falls per end `F` are n
 | 512 compounding | 4 | 4 |
 | Both orbits of 8,192 ETH | 4 | 4 |
 | Free seat | 5 | 5 |
+
+A check row with falls, not a steady row: the Threshold row with each key's balance 1 ETH below its effective balance. Its falls per end are F = 12,288.000000000 ETH.
+The booking repricing matches `pinDeepAllowance`'s `5 * (pinDepth - 1) * F`:
+
+| Depth | `5 * (d - 1) * F` | Script |
+|---:|---:|---:|
+| 5 | 245,760.000000000 | 245,760.000000000 |
+| 6 | 307,200.000000000 | 307,200.000000000 |
+| 40 | 2,396,160.000000000 | 2,396,160.000000000 |
