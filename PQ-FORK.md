@@ -5548,7 +5548,7 @@ This summary repeats, in short, what the entries below record; each item links t
 - The near exit reserve bound `Run.exitReserveWithin_le` holds from Electra at every fork, PQ included ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)).
 - A run is total through the Heze to PQ upgrade: `upgradeToPq_exists_ok`, and `UpgradeReady` has its PQ arm ([entry](#run-bounds-across-pq)).
 - An honest block applies at PQ under the XMSS signer premise: `applySignedBlock_of_processBlock_pq`, and the PQ arm of `exists_signed_of_processBlock` ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)).
-- `active_of_run` holds at PQ on a run that does not cross the upgrade ([entry](#activity-along-a-run-reads-a-surviving-ring-slot)).
+- `active_of_run` holds at PQ on a run that does not cross the upgrade, given `RingApart` from PQ: no epoch transition on the run overwrites the ring slot read at its end ([entry](#activity-along-a-run-reads-a-surviving-ring-slot)).
 - `processPendingBalances_total` covers every fork ([entry](#pending-balance-totality-at-every-fork)).
 - `lives_processParentExecutionPayload` holds at every fork from Gloas: no parent request lowers an assigned exit ([entry](#no-parent-request-lowers-an-assigned-exit)).
 - Within a PQ epoch a balance stays within the hysteresis band plus the block credits ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)).
@@ -5590,7 +5590,7 @@ This summary repeats, in short, what the entries below record; each item links t
 
 ### Properties that break at PQ
 
-The [forced rows](#forced-rows-the-evidence-for-each-r394-audit) list 78 public theorems that take `fork < .pq`, each with its evidence and verdict.
+The [forced rows](#forced-rows-the-evidence-for-each) list 78 public theorems that take `fork < .pq`, each with its evidence and verdict.
 - Removed by the spec, BLS signatures and aggregates: 16 rows.
 - Removed by the spec, other objects (sync committee, light client, payload attestations in blocks, the BLS RANDAO reveal): 13 rows.
 - Broken, with a control or a checked witness: 15 rows.
@@ -8368,9 +8368,9 @@ This section records the earlier seat-based frozen cap and its controls, not the
   After the upgrade its band fails (`raised_band_fails`, `raised_hysteresis_fails`); validator 1 stores 100 ETH, which the current pin reads as a 2048 ETH cap, and its band holds (`fallen_band_holds`).
   The control was ported to the attesting-set state and the current validator and registration records in EthLib PR 69; `upgrade_keeps` replaces the attester-record check.
 
-## Gossip count checks and size caps removed (#5642)
+## Gossip count checks and size caps removed (upstream PR 5642)
 
-Spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/tree/43baf66f35721c603706efe226dca56092f65ce4) carries upstream #5642 (2465d6cdb).
+Spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/tree/43baf66f35721c603706efe226dca56092f65ce4) carries upstream consensus-specs PR 5642 (2465d6cdb).
 Each progressive list has a LIMIT, enforced when SSZ decodes it, and the model holds that limit in the type of the list (715f4e75d).
 So gossip drops `verify_block_body_operation_limits`, `verify_execution_requests_limits` and the type-specific size presets (990f1a0be); the rows below follow.
 
@@ -8480,7 +8480,7 @@ The classes come from an audit of the public binders named `early`, `beforePq` o
 `Transition/EligibilityPrePq`
 - `activatedEligible_processRegistryUpdates_prePq`, `activatedEligible_processEpoch_prePq`, `activatedEligible_advanceSlot_prePq`, `Step.activatedEligible_of_prePq`, `Run.activatedEligible_prePq` and `Run.activatedEligible_firstPq` were added as new pre-PQ lemmas (`b925babe6`); they narrow no all-fork theorem.
   - Registry updates: at PQ the same Q holds given a finalized epoch below FAR, by `eligibleKept_processRegistryUpdates` with `EligibleKept.activatedEligible` and size preservation.
-  - Epoch and slot: on the head, the PQ siblings `bookedEligible_processEpoch` with `BookedEligible.activatedEligible`, and `activatedEligible_advanceSlot`, are conditional on a finite PQ fork epoch and a finite output cursor. Lane D's `activatedEligible_processEpoch_pq`, `activatedEligible_advanceSlot_pq`, `activatedEligible_processRegistryUpdates_pq` and `Step.activatedEligible_of_pq` drop both premises, pending 0a6b63448.
+  - Epoch and slot: on the head, the PQ siblings `bookedEligible_processEpoch` with `BookedEligible.activatedEligible`, and `activatedEligible_advanceSlot`, are conditional on a finite PQ fork epoch and a finite output cursor. Another lane's `activatedEligible_processEpoch_pq`, `activatedEligible_advanceSlot_pq`, `activatedEligible_processRegistryUpdates_pq` and `Step.activatedEligible_of_pq` drop both premises, pending 0a6b63448.
 - `updateRegistryEntryElectra_breaks_of_finalized_far`: forced, since it is a control for the forks from Electra to Heze.
 
 `Transition/EpochReads`
@@ -8519,148 +8519,150 @@ Each theorem below takes a `… < .pq` binder, and a public sibling covers PQ, e
 The landing commit is the commit that wrote the binder line, read by `git blame` at 12fb3f82f.
 A verdict cited for an all-fork sibling covers that sibling, not the guarded corollary.
 
-Twenty-nine of these rows had no cross-family review on record until the r384 batch.
+Twenty-nine of these rows had no cross-family review on record until a later review batch.
 That batch gives 18 ACCEPT and 11 ACCEPT-WITH-CHANGE, all documentation only; the changes are applied in this file.
 The five rows that carried only a ruling now have a cross-family review: 3 ACCEPT, 2 ACCEPT-WITH-CHANGE, documentation only.
 The two changes concern `depositsWitnessed_of_before` and `processEpoch_total_of_electra`.
 `FlagsAttesting.of_lt_pq` and `ReserveRaised.eq_of_lt` are confirmed forced rather than covered.
-`Run.activatedEligible_prePq` has no PQ sibling past the first PQ state on the head, so the row is T?; lane D's `Run.activatedEligible`, at every fork with no premise, makes it C, pending 0a6b63448.
+`Run.activatedEligible_prePq` has no PQ sibling past the first PQ state on the head, so the row is T?; another lane's `Run.activatedEligible`, at every fork with no premise, makes it C, pending 0a6b63448.
 That leaves 36 covered rows.
-The 9762 table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas, and the named all-fork `Step.activatedEligible` and `Run.activatedEligible` do not exist on the head.
+The reviewer's table names `activatedEligible_processRegistryUpdates_prePq` and `activatedEligible_processEpoch_prePq` in place of `Step.activatedEligible_of_prePq` and `Run.activatedEligible_prePq`; the last two compose the reviewed step lemmas, and the named all-fork `Step.activatedEligible` and `Run.activatedEligible` do not exist on the head.
+
+No public record holds the verdicts in the review column (record not public; re-check pending, pq-orbit-swarm task 358).
 
 | Theorem | Covered by | Landed | Review |
 |---|---|---|---|
-| `isAttestingAtFork_of_lt` | the PQ branch of `isAttestingAtFork` | 75c7db9d2 | aea8 ACCEPT |
-| `BeaconState.attesterRecordsUnique_of_lt` | `RecordsWellFormed.attesterRecordsUnique` | 75c7db9d2 | 9762 ACCEPT; the ruling accepts the `unique` premise, discharged by this lemma before PQ and by `RecordsWellFormed.unique` from PQ |
-| `mem_getActiveValidatorIndices_of_isActiveAt` | `mem_getActiveValidatorIndices_of_attesting`, `mem_getActiveValidatorIndices_pq` | f749e444e | aea8 ACCEPT-WITH-CHANGE |
-| `epochReplay_events_of_lt_pq` | `epochReplay_events` | 32d0ac8ac | aea8 ACCEPT |
-| `processAttesterSlashing_single_eq_slashValidator` | `processAttesterSlashing_single_eq_slashValidator_of_pq` | 29229a911 | 9762 ACCEPT-WITH-CHANGE |
-| `processAttesterSlashing_single_eq_slashValidator_run` | `processAttesterSlashing_single_eq_slashValidator_run_of_pq` | 29229a911 | 9762 ACCEPT-WITH-CHANGE |
-| `forkVersion_of_lt_pq` | `forkVersion_pq` | dc4b5c9fd | 9762 ACCEPT |
-| `backfillBlock_ok_of_lt_pq` | `backfillBlock_ok` | 21723b0c1 | 9762 ACCEPT |
-| `stepKeeps_processRegistryUpdates_of_beforePq` | `stepKeeps_processRegistryUpdates`, `stepKeeps_processRegistryUpdates_of_pq` | 3db7afcbe | 8a4e ACCEPT |
-| `ChainStep.activeKept_of_beforePq` | `ChainStep.activeKept_of_pq` | 20f04ebfc | aea8 ACCEPT |
-| `activeKept_of_chainSteps_of_beforePq` | `activeKept_of_chainSteps_of_pq` | 20f04ebfc | aea8 ACCEPT |
-| `voterSteps_kept_of_lt_pq` | `voterSteps_kept` | 14a1920fc | aea8 ACCEPT |
-| `ReserveRaised.eq_of_lt` | forced: the outside-reserve test is vacuous before PQ | 09036f696 | a5f9 ACCEPT (F) |
-| `Run.effectiveAt_eq_of_balanceBand_of_lt` | `Run.effectiveAt_eq_of_balanceBand`, which takes the first state's `Invariant` and adds a `tail.ReserveOn i` disjunct | 09036f696 | 9762 ACCEPT |
-| `Run.effectiveAt_ge_of_noEscape_of_lt` | `Run.effectiveAt_ge_of_noEscape` | 957301af3 | a5f9 ACCEPT |
-| `effective_gain_from_balance_of_lt` | `effective_gain_from_balance` | 09036f696 | a5f9 ACCEPT |
-| `Run.effective_origin_of_lt` | `Run.effective_origin`, with the `tail.ReserveOn i` disjunct | 09036f696 | a5f9 ACCEPT-WITH-CHANGE |
-| `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises; `activatedEligible_advanceSlot_pq` without them, pending 0a6b63448 | b925babe6 | 9762 ACCEPT-WITH-CHANGE |
-| `Step.activatedEligible_of_prePq` | the PQ steps `activatedEligible_advanceSlot` and `activatedEligible_processBlock`, conditional on two FAR premises; `Step.activatedEligible_of_pq` without them, pending 0a6b63448 | b925babe6 | 9762, through the reviewed step lemmas |
-| `Run.activatedEligible_prePq` | T? on the head: `Run.activatedEligible_firstPq` covers the first PQ state only; C with `Run.activatedEligible`, pending 0a6b63448 | b925babe6 | 9762, through the reviewed step lemmas |
+| `isAttestingAtFork_of_lt` | the PQ branch of `isAttestingAtFork` | 75c7db9d2 | cross-family review ACCEPT |
+| `BeaconState.attesterRecordsUnique_of_lt` | `RecordsWellFormed.attesterRecordsUnique` | 75c7db9d2 | cross-family review ACCEPT; the ruling accepts the `unique` premise, discharged by this lemma before PQ and by `RecordsWellFormed.unique` from PQ |
+| `mem_getActiveValidatorIndices_of_isActiveAt` | `mem_getActiveValidatorIndices_of_attesting`, `mem_getActiveValidatorIndices_pq` | f749e444e | cross-family review ACCEPT-WITH-CHANGE |
+| `epochReplay_events_of_lt_pq` | `epochReplay_events` | 32d0ac8ac | cross-family review ACCEPT |
+| `processAttesterSlashing_single_eq_slashValidator` | `processAttesterSlashing_single_eq_slashValidator_of_pq` | 29229a911 | cross-family review ACCEPT-WITH-CHANGE |
+| `processAttesterSlashing_single_eq_slashValidator_run` | `processAttesterSlashing_single_eq_slashValidator_run_of_pq` | 29229a911 | cross-family review ACCEPT-WITH-CHANGE |
+| `forkVersion_of_lt_pq` | `forkVersion_pq` | dc4b5c9fd | cross-family review ACCEPT |
+| `backfillBlock_ok_of_lt_pq` | `backfillBlock_ok` | 21723b0c1 | cross-family review ACCEPT |
+| `stepKeeps_processRegistryUpdates_of_beforePq` | `stepKeeps_processRegistryUpdates`, `stepKeeps_processRegistryUpdates_of_pq` | 3db7afcbe | cross-family review ACCEPT |
+| `ChainStep.activeKept_of_beforePq` | `ChainStep.activeKept_of_pq` | 20f04ebfc | cross-family review ACCEPT |
+| `activeKept_of_chainSteps_of_beforePq` | `activeKept_of_chainSteps_of_pq` | 20f04ebfc | cross-family review ACCEPT |
+| `voterSteps_kept_of_lt_pq` | `voterSteps_kept` | 14a1920fc | cross-family review ACCEPT |
+| `ReserveRaised.eq_of_lt` | forced: the outside-reserve test is vacuous before PQ | 09036f696 | cross-family review ACCEPT (F) |
+| `Run.effectiveAt_eq_of_balanceBand_of_lt` | `Run.effectiveAt_eq_of_balanceBand`, which takes the first state's `Invariant` and adds a `tail.ReserveOn i` disjunct | 09036f696 | cross-family review ACCEPT |
+| `Run.effectiveAt_ge_of_noEscape_of_lt` | `Run.effectiveAt_ge_of_noEscape` | 957301af3 | cross-family review ACCEPT |
+| `effective_gain_from_balance_of_lt` | `effective_gain_from_balance` | 09036f696 | cross-family review ACCEPT |
+| `Run.effective_origin_of_lt` | `Run.effective_origin`, with the `tail.ReserveOn i` disjunct | 09036f696 | cross-family review ACCEPT-WITH-CHANGE |
+| `activatedEligible_advanceSlot_prePq` | `activatedEligible_advanceSlot`, conditional on two FAR premises; `activatedEligible_advanceSlot_pq` without them, pending 0a6b63448 | b925babe6 | cross-family review ACCEPT-WITH-CHANGE |
+| `Step.activatedEligible_of_prePq` | the PQ steps `activatedEligible_advanceSlot` and `activatedEligible_processBlock`, conditional on two FAR premises; `Step.activatedEligible_of_pq` without them, pending 0a6b63448 | b925babe6 | cross-family review, through the reviewed step lemmas |
+| `Run.activatedEligible_prePq` | T? on the head: `Run.activatedEligible_firstPq` covers the first PQ state only; C with `Run.activatedEligible`, pending 0a6b63448 | b925babe6 | cross-family review, through the reviewed step lemmas |
 | `getTotalActiveBalance_toNat_of_lt_pq` | `getTotalActiveBalance_toNat` | abb15616b | GPT ACCEPT |
-| `eligibleAtPosition_of_lt` | the PQ branch of `eligibleAtPosition` | 4320281cb | 9762 ACCEPT |
-| `exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq` | `exists_exitEpoch_eq_of_mem_sdiff_active` | 12175143a | a5f9 ACCEPT of the all-fork form |
-| `getBaseRewardTotal_of_lt_pq` | the PQ branch of `getBaseRewardTotal` | d734d7051 | a5f9 ACCEPT |
-| `Run.depositsWitnessed_of_before` | `Run.depositsWitnessed`, whose last conjunct allows a valid BLS signature or, from PQ, an XMSS-prefixed key | beee9951e | 9762 ACCEPT-WITH-CHANGE |
-| `registryLifecycle_processBlock` | `registryLifecycle_processBlock_atFork` | b72c4bbb6 | 8a4e ACCEPT |
-| `registryLifecycle_processRegistryUpdates` | `registryLifecycle_processRegistryUpdates_of_pq` | b72c4bbb6 | 8a4e ACCEPT |
-| `EpochStage.Edge.registryLifecycle` | `EpochStage.Edge.registryLifecycle_atFork` | b72c4bbb6 | 8a4e ACCEPT-WITH-CHANGE |
-| `registryLifecycle_processEpoch` | `registryLifecycle_processEpoch_atFork` | b72c4bbb6 | 8a4e ACCEPT |
-| `registryLifecycle_advanceSlot` | `registryLifecycle_advanceSlot_atFork` | b72c4bbb6 | 8a4e ACCEPT |
-| `RegistryLifecycle.chainStep` | `RegistryLifecycle.chainStep_of_pq` | b72c4bbb6 | aea8, guard sufficient |
-| `Run.registryLifecycle` | `Run.registryLifecycle_of_pq`; across the upgrade `Run.registryLifecycleTo` | b72c4bbb6 | aea8, guard sufficient |
-| `Run.registryLifecycleTo_of_lt` | `Run.registryLifecycleTo`, which allows lowering to `PQ_FORK_EPOCH` | d93d1815c | 8a4e ACCEPT-WITH-CHANGE |
-| `processEpoch_total_of_electra` | `processEpoch_total_of_pq` | 30d93af5f | 9762 ACCEPT-WITH-CHANGE |
-| `FlagsAttesting.of_lt_pq` | forced: the first quantifier needs `.pq ≤ fork` | 2be4c338c | aea8 ACCEPT (F) |
-| `flagsAttesting_of_chainSteps_of_lt_pq` | `flagsAttesting_of_chainSteps`, which keeps `Invariant` | 2be4c338c | aea8 ACCEPT |
-| `processRegistryUpdates_total_of_electra` | `processRegistryUpdates_total_of_pq` | 352c4ac1e | 8a4e ACCEPT-WITH-CHANGE |
-| `getBaseRewardTotal_le_of_lt_pq` | `getBaseRewardTotal_le_deficit` | 13a03f1ab | a5f9 ACCEPT-WITH-CHANGE |
-| `reserveIssuanceAt_of_lt_pq` | `reserveIssuanceAt_eq`; the PQ arm of `RunBounded` waits for the run charge | 24125eaa2 | a5f9 ACCEPT |
+| `eligibleAtPosition_of_lt` | the PQ branch of `eligibleAtPosition` | 4320281cb | cross-family review ACCEPT |
+| `exists_exitEpoch_eq_of_mem_sdiff_active_of_beforePq` | `exists_exitEpoch_eq_of_mem_sdiff_active` | 12175143a | cross-family review ACCEPT of the all-fork form |
+| `getBaseRewardTotal_of_lt_pq` | the PQ branch of `getBaseRewardTotal` | d734d7051 | cross-family review ACCEPT |
+| `Run.depositsWitnessed_of_before` | `Run.depositsWitnessed`, whose last conjunct allows a valid BLS signature or, from PQ, an XMSS-prefixed key | beee9951e | cross-family review ACCEPT-WITH-CHANGE |
+| `registryLifecycle_processBlock` | `registryLifecycle_processBlock_atFork` | b72c4bbb6 | cross-family review ACCEPT |
+| `registryLifecycle_processRegistryUpdates` | `registryLifecycle_processRegistryUpdates_of_pq` | b72c4bbb6 | cross-family review ACCEPT |
+| `EpochStage.Edge.registryLifecycle` | `EpochStage.Edge.registryLifecycle_atFork` | b72c4bbb6 | cross-family review ACCEPT-WITH-CHANGE |
+| `registryLifecycle_processEpoch` | `registryLifecycle_processEpoch_atFork` | b72c4bbb6 | cross-family review ACCEPT |
+| `registryLifecycle_advanceSlot` | `registryLifecycle_advanceSlot_atFork` | b72c4bbb6 | cross-family review ACCEPT |
+| `RegistryLifecycle.chainStep` | `RegistryLifecycle.chainStep_of_pq` | b72c4bbb6 | cross-family review, guard sufficient |
+| `Run.registryLifecycle` | `Run.registryLifecycle_of_pq`; across the upgrade `Run.registryLifecycleTo` | b72c4bbb6 | cross-family review, guard sufficient |
+| `Run.registryLifecycleTo_of_lt` | `Run.registryLifecycleTo`, which allows lowering to `PQ_FORK_EPOCH` | d93d1815c | cross-family review ACCEPT-WITH-CHANGE |
+| `processEpoch_total_of_electra` | `processEpoch_total_of_pq` | 30d93af5f | cross-family review ACCEPT-WITH-CHANGE |
+| `FlagsAttesting.of_lt_pq` | forced: the first quantifier needs `.pq ≤ fork` | 2be4c338c | cross-family review ACCEPT (F) |
+| `flagsAttesting_of_chainSteps_of_lt_pq` | `flagsAttesting_of_chainSteps`, which keeps `Invariant` | 2be4c338c | cross-family review ACCEPT |
+| `processRegistryUpdates_total_of_electra` | `processRegistryUpdates_total_of_pq` | 352c4ac1e | cross-family review ACCEPT-WITH-CHANGE |
+| `getBaseRewardTotal_le_of_lt_pq` | `getBaseRewardTotal_le_deficit` | 13a03f1ab | cross-family review ACCEPT-WITH-CHANGE |
+| `reserveIssuanceAt_of_lt_pq` | `reserveIssuanceAt_eq`; the PQ arm of `RunBounded` waits for the run charge | 24125eaa2 | cross-family review ACCEPT |
 
-The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_processBlock_atFork` and `registryLifecycle_advanceSlot_atFork` are public from this audit (r382).
+The siblings `stepKeeps_processRegistryUpdates_of_pq`, `registryLifecycle_processBlock_atFork` and `registryLifecycle_advanceSlot_atFork` are public from this audit.
 
 
-## Forced rows: the evidence for each (r394 audit)
+## Forced rows: the evidence for each
 
 Each public theorem below takes a `… < .pq` binder because its statement is false at PQ, is about an object PQ removes, or is a pre-PQ fact by design.
 Spec lines are in `specs/_features/pq/` of ethlabs consensus-specs `pq-fast/gloas-min` at `71f90794f`.
 The landing commit is the one that added the binder.
 A row marked "no kernel control yet" rests on the cited reason only.
-The review column links the verdict for each row.
+The review column gives the verdict for each row; no public record holds these verdicts (record not public; re-check pending, pq-orbit-swarm task 358).
 
 | Theorem | Evidence | Landed | Review |
 |---|---|---|---|
-| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the attesting-set members unconverted (`Accessors.lean:262`), so it never overflows; control `eq_error_fails` (`3bbb83988`; retired after `b3af0e2ea`, now `getActiveValidatorIndicesChecked_eq_ok_iff`) | `75c7db9d2` | aea8 ACCEPT |
-| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`; retired after `b3af0e2ea`, now `getActiveValidatorIndicesChecked_eq_ok_iff`) | `75c7db9d2` | aea8 ACCEPT |
-| `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | aea8 ACCEPT |
-| `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT |
-| `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT |
-| `reservedReplay_upgrades` | cut broader than forced, being widened (r410 item 1): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | aea8 REJECT as forced |
-| `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | aea8 ACCEPT |
-| `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | aea8 ACCEPT |
-| `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | aea8 ACCEPT |
-| `xmssHeaderCalls_before` | by design: no XMSS call before PQ | `2fe5b7e35` | aea8 ACCEPT |
-| `charge_activated` | broken: `exitUnseatedEntrants` gives an existing validator a finite exit while its activation is `FAR` (`EpochUpdates.lean:173–182`), and an unregistered pending validator can likewise get one at the upgrade; a validator created already exited has no input lookup for `site`; no kernel control yet | `33b496ab5` | aea8 ACCEPT-WITH-CHANGE |
-| `Run.charge_of_exit` | broken: the losing admission creates a validator already exited with no charge (`EpochPending.lean:63–69`), and the upgrade rewrites a finite exit with no new charge at the new epoch (control `upgrade_lowers_assigned_exit`, at `c9e272483`, since retired) | `88c373f90` | aea8 ACCEPT-WITH-CHANGE |
-| `onPayloadAttestationMessage_from_block` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `909674fcb` | aea8 ACCEPT |
-| `notifyPtcMessages_of_zero` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `5d37b687b` | aea8 ACCEPT |
-| `syncCommitteeAtSlot_of_period` | removed: no sync committees (beacon-chain.md:220) | `646cf9943` | aea8 ACCEPT |
-| `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT |
-| `isValidIndexedAttestation_of_fastAggregateVerify` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT |
-| `isValidIndexedAttestation_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | aea8 ACCEPT |
-| `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | 8a4e ACCEPT |
-| `AttestationSignature.bls_ofBls` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT |
-| `mapM_sign_eq_of_forall₂` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT |
-| `fastAggregateVerify_getAggregateSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT |
-| `constructAggregateOfSingleAttestations_spec` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | 8a4e ACCEPT |
-| `honestAttestation_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `6818efcf9` | 8a4e ACCEPT |
-| `verifyExecutionPayloadBidSignature_of_sign` | removed: the bid is checked with the builder's registered XMSS key, not its BLS key (beacon-chain.md:679–682, 2332–2340) | `59163810e` | 8a4e ACCEPT-WITH-CHANGE |
-| `verifyExecutionPayloadEnvelopeSignature_of_sign` | removed: the envelope uses the proposer's XMSS key for a self-build and the builder's XMSS key otherwise (beacon-chain.md:690–693, 2307–2322) | `57e7b6f59` | 8a4e ACCEPT-WITH-CHANGE |
+| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the attesting-set members unconverted (`Accessors.lean:262`), so it never overflows; control `eq_error_fails` (`3bbb83988`; retired after `b3af0e2ea`, now `getActiveValidatorIndicesChecked_eq_ok_iff`) | `75c7db9d2` | cross-family review ACCEPT |
+| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`; retired after `b3af0e2ea`, now `getActiveValidatorIndicesChecked_eq_ok_iff`) | `75c7db9d2` | cross-family review ACCEPT |
+| `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | cross-family review ACCEPT |
+| `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
+| `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
+| `reservedReplay_upgrades` | cut broader than forced, being widened (ruling, as the PQ-FORK text of `e7f347c4b` records; underlying ruling record not public; re-check pending, pq-orbit-swarm task 358): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | cross-family review REJECT as forced |
+| `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | cross-family review ACCEPT |
+| `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | cross-family review ACCEPT |
+| `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | cross-family review ACCEPT |
+| `xmssHeaderCalls_before` | by design: no XMSS call before PQ | `2fe5b7e35` | cross-family review ACCEPT |
+| `charge_activated` | broken: `exitUnseatedEntrants` gives an existing validator a finite exit while its activation is `FAR` (`EpochUpdates.lean:173–182`), and an unregistered pending validator can likewise get one at the upgrade; a validator created already exited has no input lookup for `site`; no kernel control yet | `33b496ab5` | cross-family review ACCEPT-WITH-CHANGE |
+| `Run.charge_of_exit` | broken: the losing admission creates a validator already exited with no charge (`EpochPending.lean:63–69`), and the upgrade rewrites a finite exit with no new charge at the new epoch (control `upgrade_lowers_assigned_exit`, at `c9e272483`, since retired) | `88c373f90` | cross-family review ACCEPT-WITH-CHANGE |
+| `onPayloadAttestationMessage_from_block` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `909674fcb` | cross-family review ACCEPT |
+| `notifyPtcMessages_of_zero` | removed: blocks carry no payload attestations (beacon-chain.md:222–225) | `5d37b687b` | cross-family review ACCEPT |
+| `syncCommitteeAtSlot_of_period` | removed: no sync committees (beacon-chain.md:220) | `646cf9943` | cross-family review ACCEPT |
+| `lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | cross-family review ACCEPT |
+| `isValidIndexedAttestation_of_fastAggregateVerify` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | cross-family review ACCEPT |
+| `isValidIndexedAttestation_constructAggregateOfSingleAttestations` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | cross-family review ACCEPT |
+| `validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_accept` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | cross-family review ACCEPT |
+| `AttestationSignature.bls_ofBls` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | cross-family review ACCEPT |
+| `mapM_sign_eq_of_forall₂` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | cross-family review ACCEPT |
+| `fastAggregateVerify_getAggregateSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | cross-family review ACCEPT |
+| `constructAggregateOfSingleAttestations_spec` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `249995bfa` | cross-family review ACCEPT |
+| `honestAttestation_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `6818efcf9` | cross-family review ACCEPT |
+| `verifyExecutionPayloadBidSignature_of_sign` | removed: the bid is checked with the builder's registered XMSS key, not its BLS key (beacon-chain.md:679–682, 2332–2340) | `59163810e` | cross-family review ACCEPT-WITH-CHANGE |
+| `verifyExecutionPayloadEnvelopeSignature_of_sign` | removed: the envelope uses the proposer's XMSS key for a self-build and the builder's XMSS key otherwise (beacon-chain.md:690–693, 2307–2322) | `57e7b6f59` | cross-family review ACCEPT-WITH-CHANGE |
 | `honestSlotAggregate_exists_ok` | removed: the BLS aggregate (beacon-chain.md:133–134); the helper refuses at PQ before committee lookup | `aecb18f09` | GPT ACCEPT, `aecb18f09` |
-| `verifyBlockSignature_of_getBlockSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | 8a4e ACCEPT |
-| `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | 8a4e ACCEPT-WITH-CHANGE |
-| `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | 8a4e ACCEPT |
-| `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | 8a4e ACCEPT |
-| `getSignedProposerPreferences_ok` | the BLS duty; the PQ duty is `getSignedProposerPreferencesXmss` (pq-orbit-swarm task 336), and the BLS function throws `.noXmssSigner` at PQ | `8d49521ae` | 9762 REJECT as forced; the PQ translation awaits review |
-| `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
+| `verifyBlockSignature_of_getBlockSignature` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `bca743201` | cross-family review ACCEPT |
+| `processRandao_ne_invalidRandaoReveal` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `bca743201` | cross-family review ACCEPT-WITH-CHANGE |
+| `validatePtcMessage_getPayloadAttestationMessageSignature` | removed: PTC votes stay but carry leanXMSS signatures (beacon-chain.md:133–134, 222–225) | `909674fcb` | cross-family review ACCEPT |
+| `isValidProposerPreferencesSignature_of_sign` | removed: validators sign with leanXMSS, not BLS (beacon-chain.md:133–134) | `8d49521ae` | cross-family review ACCEPT |
+| `getSignedProposerPreferences_ok` | the BLS duty; the PQ duty is `getSignedProposerPreferencesXmss` (pq-orbit-swarm task 336), and the BLS function throws `.noXmssSigner` at PQ | `8d49521ae` | cross-family review REJECT as forced; the PQ translation awaits review |
+| `stateForkAtSlot_gindices` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
 | `lightClientGindices_eq_of_glamsterdam_le` | removed: no sync committees (beacon-chain.md:220) | `fcd9b4289` | Claude only; GPT owed |
-| `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
-| `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
-| `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | 9762 ACCEPT |
-| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature) | `20f04ebfc` | 9762 ACCEPT |
-| `upgradeNext_validators_of_electra` | broken: the upgrade lowers the assigned exit 14 to 10 (control `upgrade_lowers_assigned_exit`, at `c9e272483`, since retired) | `5039fb50a` | 9762 ACCEPT-WITH-CHANGE |
-| `isValidIndexedAttestation_lt_size` | broken, not removed: the PQ check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049; `Transition/Block.lean:181–206`, `Xmss.lean:20–25`), so success does not bound the indices by the registry; no kernel control yet | `343763a6a` | 9762 ACCEPT-WITH-CHANGE |
-| `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | 9762 ACCEPT |
-| `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | 9762 ACCEPT |
-| `Run.split_firstPq` | by design: the split at the first PQ state | `d3b694f82` | 9762 ACCEPT |
-| `Run.split_ne_far` | by design: the crossing-to-endpoint corollary of the first-PQ split; it consumes the crossing and the PQ suffix and bounds the PQ endpoint cursor | `d3b694f82` | 9762 ACCEPT-WITH-CHANGE |
+| `getLcExecutionRoot_rebuild` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
+| `LightClientHeader.isValidLightClientHeader_toGloas` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
+| `LightClientHeader.isValidLightClientHeader_upgrade` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
+| `activeKept_upgradeNext` | broken: the upgrade reassigns epochs; see `upgradeNext_validators_of_electra` and control `upgrade_lowers_assigned_exit` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature) | `20f04ebfc` | cross-family review ACCEPT |
+| `upgradeNext_validators_of_electra` | broken: the upgrade lowers the assigned exit 14 to 10 (control `upgrade_lowers_assigned_exit`, at `c9e272483`, since retired) | `5039fb50a` | cross-family review ACCEPT-WITH-CHANGE |
+| `isValidIndexedAttestation_lt_size` | broken, not removed: the PQ check reads the registrations with a zero-key fallback and never indexes `state.validators` (beacon-chain.md:878–904, 1042–1049; `Transition/Block.lean:181–206`, `Xmss.lean:20–25`), so success does not bound the indices by the registry; no kernel control yet | `343763a6a` | cross-family review ACCEPT-WITH-CHANGE |
+| `RecordsKept.of_lt` | by design: no attester records before PQ | `96b18c81c` | cross-family review ACCEPT |
+| `randaoRevealValid_of_lt_pq` | removed: the RANDAO reveal is a VRF proof (beacon-chain.md:520) | `eb2e09a34` | cross-family review ACCEPT |
+| `Run.split_firstPq` | by design: the split at the first PQ state | `d3b694f82` | cross-family review ACCEPT |
+| `Run.split_ne_far` | by design: the crossing-to-endpoint corollary of the first-PQ split; it consumes the crossing and the PQ suffix and bounds the PQ endpoint cursor | `d3b694f82` | cross-family review ACCEPT-WITH-CHANGE |
 | `processUpgrades_validators_of_electra` | broken: controls `upgrade_lowers_assigned_exit`, `upgrade_assigns_exit_without_churn` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature) | `07f6a344a` | GPT pending |
 | `processUpgrades_retained_data` | broken: as the row above | `07f6a344a` | GPT pending |
 | `advanceSlotAcross_consolidationQueue` | broken: control `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`; it evaluates only `churnQueue`, not a ring admission) | `07f6a344a` | GPT pending |
 | `departure_charges_le_window_electra_cap` | broken: controls `upgrade_assigns_exit_without_churn`, `admission_moves_consolidation_queue` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature and admission) | `07f6a344a` | GPT pending |
 | `queueCarry_le_of_tail` | broken: as the row above | `07f6a344a` | GPT pending |
-| `ReserveRaised.eq_of_lt` | by design: no reserve before PQ | `09036f696` | a5f9 ACCEPT (F) |
-| `OutsideReserve.of_lt` | by design: no reserve before PQ | `09036f696` | 9762 ACCEPT |
-| `Run.outsideAll_of_lt` | by design: no reserve before PQ | `09036f696` | 9762 ACCEPT |
-| `activatedEligible_processRegistryUpdates_prePq` | by design: the pre-PQ half of Q | `b925babe6` | 9762 |
-| `activatedEligible_processEpoch_prePq` | by design: the pre-PQ half of Q | `b925babe6` | 9762 |
-| `Run.activatedEligible_firstPq` | by design: the step into PQ | `b925babe6` | 9762, through the reviewed step lemmas |
-| `updateRegistryEntryElectra_breaks_of_finalized_far` | by design: a control for the forks from Electra to Heze | `b925babe6` | a5f9 ACCEPT |
-| `processRegistryUpdates_ok_of_electra` | broken: an expired attester record with no validators and no seat candidates; PQ prunes it before the empty fold (`Transition/EpochUpdates.lean:129–136,144–181`); reason, no kernel control yet | `6e6936b5c` | a5f9 ACCEPT-WITH-CHANGE |
-| `processRegistryUpdates_invariant_of_electra` | broken: P = "attester records equal the input records" holds for every per-entry write, but PQ prunes an expired record; no kernel control yet | `6e6936b5c` | a5f9 ACCEPT-WITH-CHANGE |
-| `hysteresis_of_updateHysteresisAt` | broken: an active, seatless compounding validator at 32 ETH effective and 40 ETH actual stays at 32 ETH; no kernel control yet | `6e6936b5c` | a5f9 ACCEPT |
-| `processEffectiveBalanceUpdates_hysteresis` | broken: the same seatless validator; `Hysteresis.up` would demand 40 ≤ 33.25 ETH; no kernel control yet | `6e6936b5c` | a5f9 ACCEPT |
-| `NearExitKept.transport_of_split` | by design: starts before PQ and splits at the first PQ state | `3d3501c02` | a5f9 ACCEPT |
-| `processDepositRequest_of_fusaka` | broken: a mismatching XMSS request leaves the state unchanged; no kernel control yet | `75ab0a830` | a5f9 ACCEPT |
-| `processDepositRequest_ok` | broken: the slot-7 request, checked by Lean reduction | `57ae316d2` | a5f9 ACCEPT |
-| `parentRequestsRoot_of_before` | broken: a pre-Heze parent with a PQ child and one voluntary exit; the PQ branch returns `tooManyOperations 1 0` (historical prefix check at `41ec304f`) | `646cf9943` | a5f9 ACCEPT-WITH-CHANGE |
-| `parentRequestsRoot_of_not_before` | broken: for a Heze parent before PQ, one preregistration makes the root return `tooManyOperations 1 0`; no kernel control yet | `646cf9943` | a5f9 ACCEPT-WITH-CHANGE |
-| `applyParentExecutionPayload_ok` | broken: a successful application with one fresh preregistration grows the array from 0 to 1; no kernel control yet | `0ac4f881e` | a5f9 ACCEPT-WITH-CHANGE |
+| `ReserveRaised.eq_of_lt` | by design: no reserve before PQ | `09036f696` | cross-family review ACCEPT (F) |
+| `OutsideReserve.of_lt` | by design: no reserve before PQ | `09036f696` | cross-family review ACCEPT |
+| `Run.outsideAll_of_lt` | by design: no reserve before PQ | `09036f696` | cross-family review ACCEPT |
+| `activatedEligible_processRegistryUpdates_prePq` | by design: the pre-PQ half of Q | `b925babe6` | cross-family review |
+| `activatedEligible_processEpoch_prePq` | by design: the pre-PQ half of Q | `b925babe6` | cross-family review |
+| `Run.activatedEligible_firstPq` | by design: the step into PQ | `b925babe6` | cross-family review, through the reviewed step lemmas |
+| `updateRegistryEntryElectra_breaks_of_finalized_far` | by design: a control for the forks from Electra to Heze | `b925babe6` | cross-family review ACCEPT |
+| `processRegistryUpdates_ok_of_electra` | broken: an expired attester record with no validators and no seat candidates; PQ prunes it before the empty fold (`Transition/EpochUpdates.lean:129–136,144–181`); reason, no kernel control yet | `6e6936b5c` | cross-family review ACCEPT-WITH-CHANGE |
+| `processRegistryUpdates_invariant_of_electra` | broken: P = "attester records equal the input records" holds for every per-entry write, but PQ prunes an expired record; no kernel control yet | `6e6936b5c` | cross-family review ACCEPT-WITH-CHANGE |
+| `hysteresis_of_updateHysteresisAt` | broken: an active, seatless compounding validator at 32 ETH effective and 40 ETH actual stays at 32 ETH; no kernel control yet | `6e6936b5c` | cross-family review ACCEPT |
+| `processEffectiveBalanceUpdates_hysteresis` | broken: the same seatless validator; `Hysteresis.up` would demand 40 ≤ 33.25 ETH; no kernel control yet | `6e6936b5c` | cross-family review ACCEPT |
+| `NearExitKept.transport_of_split` | by design: starts before PQ and splits at the first PQ state | `3d3501c02` | cross-family review ACCEPT |
+| `processDepositRequest_of_fusaka` | broken: a mismatching XMSS request leaves the state unchanged; no kernel control yet | `75ab0a830` | cross-family review ACCEPT |
+| `processDepositRequest_ok` | broken: the slot-7 request, checked by Lean reduction | `57ae316d2` | cross-family review ACCEPT |
+| `parentRequestsRoot_of_before` | broken: a pre-Heze parent with a PQ child and one voluntary exit; the PQ branch returns `tooManyOperations 1 0` (historical prefix check at `41ec304f`) | `646cf9943` | cross-family review ACCEPT-WITH-CHANGE |
+| `parentRequestsRoot_of_not_before` | broken: for a Heze parent before PQ, one preregistration makes the root return `tooManyOperations 1 0`; no kernel control yet | `646cf9943` | cross-family review ACCEPT-WITH-CHANGE |
+| `applyParentExecutionPayload_ok` | broken: a successful application with one fresh preregistration grows the array from 0 to 1; no kernel control yet | `0ac4f881e` | cross-family review ACCEPT-WITH-CHANGE |
 | `initiateValidatorExit_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by the `slashValidator` witness at `263eb5fe` | `8f8d23e78` | reviewed, family not stated |
-| `queueConsolidation_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier the source kept its registration with a finite exit | `b72c4bbb6` | a5f9 ACCEPT |
+| `queueConsolidation_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier the source kept its registration with a finite exit | `b72c4bbb6` | cross-family review ACCEPT |
 | `slashValidator_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by an executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
 | `processBlock_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by a block slashing, control `blockSlashing_not_registeredEligible` (`3bbb83988`) | `b72c4bbb6` | reviewed, family not stated |
 | `processRegistryUpdates_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by an executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
-| `registryLifecycle_upgradeNext` | broken: the upgrade lowers an assigned exit 14 to 10; record-level control `upgrade_lowers_assigned_exit` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature), not a whole `upgradeNext` run | `b72c4bbb6` | a5f9 ACCEPT-WITH-CHANGE |
+| `registryLifecycle_upgradeNext` | broken: the upgrade lowers an assigned exit 14 to 10; record-level control `upgrade_lowers_assigned_exit` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature), not a whole `upgradeNext` run | `b72c4bbb6` | cross-family review ACCEPT-WITH-CHANGE |
 | `writesRegistry_processDepositRequest` | broken: the slot-7 request, checked by Lean reduction | `20ca840a8` | OpenAI ACCEPT, `3dc3d9cbd` |
 | `processEffectiveBalanceUpdates_effectiveBalance_eq` | broken: owner kernel check, 35 versus 32 ETH | `db6010b0e` | OpenAI ACCEPT |
 | `processEffectiveBalanceUpdates_effectiveBalance` | broken: the same kernel check | `db6010b0e` | OpenAI ACCEPT |
-| `processEpoch_earliestConsolidationEpoch` | broken: a newcomer taking a free seat books consolidation churn (`Transition/EpochUpdates.lean:144–169`, `Transition/PqDeposits.lean:40–51`), and the rest of the epoch cannot undo it; no kernel control yet | `9084ac0a5` | a5f9 ACCEPT-WITH-CHANGE |
-| `topicBound_eq_pectra` | broken: without the removed size cap, a PQ attester slashing has a larger type, 632291608 bytes on mainnet against 2097616 at Electra, and a PQ subnet attestation is the XMSS `SingleAttestationPq` ([entry](#gossip-count-checks-and-size-caps-removed-5642)); evaluated, no kernel control yet | `work/caspar/pq-pin-gossip` | GPT pending |
-| `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | aea8 ACCEPT (F) |
+| `processEpoch_earliestConsolidationEpoch` | broken: a newcomer taking a free seat books consolidation churn (`Transition/EpochUpdates.lean:144–169`, `Transition/PqDeposits.lean:40–51`), and the rest of the epoch cannot undo it; no kernel control yet | `9084ac0a5` | cross-family review ACCEPT-WITH-CHANGE |
+| `topicBound_eq_pectra` | broken: without the removed size cap, a PQ attester slashing has a larger type, 632291608 bytes on mainnet against 2097616 at Electra, and a PQ subnet attestation is the XMSS `SingleAttestationPq` ([entry](#gossip-count-checks-and-size-caps-removed-upstream-pr-5642)); evaluated, no kernel control yet | `work/caspar/pq-pin-gossip` | GPT pending |
+| `FlagsAttesting.of_lt_pq` | by design: vacuous before PQ | `2be4c338c` | cross-family review ACCEPT (F) |
 
 ## The consolidation bounds of an epoch read the seat pass at `.seats`
 
@@ -8670,7 +8672,7 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
 - `processEpoch_consolidationCursor_le` keeps its statement. The seat bookings fill both lists:
   - `refill` holds the first `min MAX_ACTIVE_VALIDATORS size` bookings;
   - `deposits` holds the rest, at most `MAX_PENDING_DEPOSITS_PER_EPOCH` of them, since the seat input has at most that many new validators.
-- Accepted at r557.
+- Accepted (ruling recorded only in a non-public record; re-check pending, pq-orbit-swarm task 358).
 
 ## The mainnet block step reads the 8192 ETH cap
 
@@ -8685,7 +8687,7 @@ From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe9
   It keeps its `x.fork < .pq` premise.
 - **Reason:** at the old load, 37,781,504 departures at 2 ETH need 75.5 million ETH. Then the supply at the top of the chain is 1.14 x 10^17 Gwei, above the 0.75 x 2^57 = 1.08 x 10^17 that the hysteresis ratio allows at a budget of `2^57`. Halving the allowance load gives 80.1 x 10^15 Gwei, 74% of that room.
 - **Narrowing:** a mainnet chain may raise the load by at most `2^23` (8.4 million validators and pending deposits), where it could by `2^24`. Its deposits stay at most a million ETH, so this is eight times what the deposits can add.
-- `ExitCarry` uses the Electra cap only before PQ in its private `charge_amount_le`: 4,096 ETH fits the 8,192 ETH PQ cap but exceeds 2,048 ETH; the sole caller already ends before Gloas, so public coverage is unchanged (r987l).
+- `ExitCarry` uses the Electra cap only before PQ in its private `charge_amount_le`: 4,096 ETH fits the 8,192 ETH PQ cap but exceeds 2,048 ETH; the sole caller already ends before Gloas, so public coverage is unchanged.
 
 ## One slot's committees hold at most the ceiling of the attesting set over the slots of an epoch
 
@@ -8709,7 +8711,7 @@ A core that empties during a leak can take entrants within its budget.
 Before justification reaches PQ, fork choice counts only the core of the justified state.
 PQ puts attestations on subnet zero and leaves the wire width of `Attnets` unchanged.
 
-The r991 form covers these rules.
+A ruling form covers these rules (as the PQ-FORK text of `f6af875a9` records; underlying ruling record not public; re-check pending, pq-orbit-swarm task 358).
 
 ## PQ deposits do not verify a BLS signature
 
@@ -8745,7 +8747,7 @@ The functions `getCoreEntrants`, `getLowestBalanceCoreValidator`, `canEnterCore`
 and `admitEntrants` now take the epoch.
 The ranking reads `getSeed state epoch DOMAIN_ORBIT`.
 
-r1001 supersedes the strict balance comparison in the core-displacement proof.
+A later ruling supersedes the strict balance comparison in the core-displacement proof (as the PQ-FORK text of `f6af875a9` records; underlying ruling record not public; re-check pending, pq-orbit-swarm task 358).
 The rank readers take the ranking epoch and derive a non-strict balance comparison from strict rank.
 The public displacement budget bound keeps its statement.
 The proof readers are unbuilt on this executable mirror.
@@ -8875,7 +8877,7 @@ At minimal (8 slots, lookahead 1), the current epoch `2^61 - 3` fails and `2^61 
 `processPtcWindow_ok` and `processEpoch_total_of_pq` take `slotRoom` strictly below 2^64.
 `processEpoch_total_of_electra` keeps `slotRoom` at most 2^64 and adds `gloasRoom`, which asks the strict bound from Gloas on, so Electra and Fulu keep their earlier hypothesis.
 The run conditions (`RunConditions.slotRoom`) already were strict.
-Cross-family (GPT) review clean at `77e741673` (r1172).
+Cross-family (GPT) review clean at `77e741673` (record not public; re-check pending, pq-orbit-swarm task 358).
 
 ### PQ checks attester slashing structure before the slashable validator
 
@@ -8884,7 +8886,7 @@ For each indexed attestation, first one and then two, it rejects an attestation 
 `indexedAttestationStructure` states the three checks, and `validateAttesterSlashing` runs it from PQ.
 No signature is verified before it, and none changes.
 
-Statement changes (cross-family (GPT) review by 9762; its findings are fixed, and its recheck of `2e1abaf3e` is clean, r1185):
+Statement changes (cross-family (GPT) review; its findings are fixed, and its recheck of `2e1abaf3e` is clean; record not public; re-check pending, pq-orbit-swarm task 358):
 
 - `validateAttesterSlashing_eq` has the two structure checks in its PQ chain, after the second range and before the slashable validator.
   The old chain is false at PQ: for a first attestation with unsorted indices and no slashable validator in the intersection, the old chain rejects with "no slashable validators in intersection", and the new rule rejects for the order of the indices (`validateAttesterSlashing_structure_first`).
@@ -8917,16 +8919,16 @@ The change adapts the historical control to the current carrier and changes only
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
-The target conclusion of r1015, a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`.
-The r1009 form and its addendum give the changes, and r1008 gives the FFG readers that it reads.
+The target conclusion of a ruling (as the PQ-FORK text of `f6af875a9` records; underlying ruling record not public; re-check pending, pq-orbit-swarm task 358), a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`.
+A ruling form and its addendum give the changes, and an earlier form gives the FFG readers that it reads; a further ruling drops the fork guards below (as the PQ-FORK text of `f6af875a9` records; underlying ruling records not public; re-check pending, pq-orbit-swarm task 358).
 
 - `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
 - `quorum_voters_recent` and `view_voters_recent` conclude `⊆ recentRefKeys`.
 - `accountableKeys`, `AccountableOrHashEvidence`, `stateDriftOn` and the reference subset of `accountable_safety_at_calls_reference` read `refKeys` and `recentRefKeys`. The weights are still effective balances.
 - `ReducedIdentity` requires `c ⊆ refKeys x` and `c ∩ recentRefKeys y = ∅`, and `reducedDrift` measures `refKeys x \ c`. Neither has a fork guard.
-- `ReducedTransferProducer` bounds the stake of `refKeys x \ c`. It has no fork guard (r1020 item 2).
-- `signedConflictKeys` filters `refKeys x`, and `accountable_safety_signed` and `accountable_safety_signed_third` bound `stake (refKeys x)`. They have no fork guard. The `_of_beforePq` variants keep `unslashedKeys` through `refKeys_of_lt` (r1020 item 3).
-- `StakeMovement.stake_le_add_referenceLoss` takes its honest validators among the current FFG voters (`justificationVoters`) at `x` and at `w`, in place of the active validators. It has no fork guard (r1020 item 1). From PQ an orbit-only honest validator can lose balance with the core unchanged, so a bound over the active validators fails against the core `referenceLoss`. Its reader `quorum_of_stakeMargin` is before Gloas, where the voters are the active validators. The private `MarginFall.fall_le_loss_add_boundary` takes `fork < .pq`, which its caller has.
+- `ReducedTransferProducer` bounds the stake of `refKeys x \ c`. It has no fork guard.
+- `signedConflictKeys` filters `refKeys x`, and `accountable_safety_signed` and `accountable_safety_signed_third` bound `stake (refKeys x)`. They have no fork guard. The `_of_beforePq` variants keep `unslashedKeys` through `refKeys_of_lt`.
+- `StakeMovement.stake_le_add_referenceLoss` takes its honest validators among the current FFG voters (`justificationVoters`) at `x` and at `w`, in place of the active validators. It has no fork guard. From PQ an orbit-only honest validator can lose balance with the core unchanged, so a bound over the active validators fails against the core `referenceLoss`. Its reader `quorum_of_stakeMargin` is before Gloas, where the voters are the active validators. The private `MarginFall.fall_le_loss_add_boundary` takes `fork < .pq`, which its caller has.
 
 An arithmetic counterexample, not a checked trace, shows that a bound on the active stake fails at PQ.
 Take a core {A} of 32 ETH and an orbit {B} of 2048 ETH, where A double-votes and the core is stable.
@@ -8941,7 +8943,7 @@ At PQ it uses the current core; before PQ it uses all active validators.
 Take active stake 96, core stake 48, and eligible voter stake 24, with zero margin and reserve.
 The core threshold holds because 48 < 3 * 24, but the active threshold would require 96 < 72.
 This arithmetic example shows why the old threshold cannot follow from a PQ count.
-The r1039 change replaces `getTotalActiveBalance` with `getTotalCoreBalance` at PQ, and `activeVoters` with `justificationVoters`.
+`84ee555bb` replaces `getTotalActiveBalance` with `getTotalCoreBalance` at PQ, and `activeVoters` with `justificationVoters`.
 Before PQ the statement is unchanged.
 
 ## PQ root viability is conditional on bounded core drift
