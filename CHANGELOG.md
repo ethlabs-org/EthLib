@@ -9,9 +9,10 @@ Not yet released.
 
 ### pq-ring merged onto the registration consolidations, with an open own-cap premise (pq-orbit-swarm task 370)
 
-This branch follows the consolidation design of pq-orbit-consolidations d6491af02 and merges pq-ring up to 936fe57ea.
+This branch follows the consolidation design of pq-orbit-consolidations d6491af02 and merges pq-ring up to f819f5627.
 Where both touch the upgrade merge, the registrations or the caps, the consolidation side wins.
 pq-ring's PTC redraw at the upgrade (196f71028) and its deposit-key binding (9b46ad6ce, pq-orbit-swarm task 366) are kept, ahead of the pin until 11f73efdd; PQ-FORK lists what that changes.
+pq-ring's floor split and its drop of `owners` from `Hysteresis.upgrade` (pq-orbit-swarm task 369) are merged without their code: this branch's `Hysteresis.upgrade` never took `owners`, and the floor split does not hold for the registration pass (below).
 
 - **BREAKING CHANGE, removed:** `capBoundAt_eq_withdrawalMaxEffectiveBalance`.
   At d6491af02 a stored cap counts from `MIN_ACTIVATION_BALANCE`, so a PQ cap can be below `MAX_EFFECTIVE_BALANCE_ELECTRA` and `capBoundAt` is then the larger of the two.
