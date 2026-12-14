@@ -7,6 +7,19 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### `removeValidatorPqRegistration` has no PQ arm
+
+- **Definition change, no statement change:** `removeValidatorPqRegistration` loses its `if .pq ≤ fork` arm, which could never run, since `validatorPqRegistrations` is `During .hegota .pq` (pq-orbit-swarm task 357).
+  The pin defines `remove_validator_pq_registration` only at Heze, and PQ's `initiate_validator_exit` and `initiate_validator_consolidation` do not call it.
+  A proof that unfolds the function no longer meets the conditional:
+
+  ```text
+  old: validatorPqRegistrations := fun heze => if .pq ≤ fork then state.validatorPqRegistrations heze
+         else ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data (·.validatorIndex == index)⟩
+  new: validatorPqRegistrations := fun heze =>
+         ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data (·.validatorIndex == index)⟩
+  ```
+
 ### The slack FFG theorems drop the premise at the epoch before PQ
 
 - **Statement change:** `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` drop `boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e`; their conclusions are unchanged (pq-orbit-swarm task 354).

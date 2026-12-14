@@ -38,7 +38,7 @@ theorem upgradeToHeze_registeredEligible {pre : BeaconState preset .glamsterdam}
 
 /-- Before PQ, queueing a consolidation removes the source and keeps every other registration. -/
 theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
-    (before : fork < .pq)
+    (_before : fork < .pq)
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
@@ -50,10 +50,8 @@ theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
     exact held.ownersDistinct
   refine And.intro (fun r member => ?_)
     (removeValidatorPqRegistration_nodup (index := sourceIndex) distinct)
-  change r ∈ (if .pq ≤ fork then run.written.validatorPqRegistrations heze else
-    ⟨swapRemoveRegistration (run.written.validatorPqRegistrations heze).data
-      (·.validatorIndex == sourceIndex)⟩).data at member
-  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at member
+  change r ∈ swapRemoveRegistration (run.written.validatorPqRegistrations heze).data
+    (·.validatorIndex == sourceIndex) at member
   -- The source has at most one registration, and the consolidation removed it.
   obtain ⟨old, other⟩ := mem_swapRemoveRegistration distinct member
   change r ∈ (run.written.validatorPqRegistrations heze).data at old
