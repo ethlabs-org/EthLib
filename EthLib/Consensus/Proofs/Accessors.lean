@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.Proofs.List
+public import EthLib.Base.Proofs.Sort
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Accessors
 public import EthLib.Consensus.Credentials
@@ -27,6 +28,17 @@ namespace EthLib.Consensus
 open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork}
+
+/-- The members of an attesting set, by Lean core's sort. -/
+theorem AttestingSet.members_eq_mergeSort {preset : Preset} (attestingSet : AttestingSet preset) :
+    attestingSet.members =
+      (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList).mergeSort := by
+  rw [AttestingSet.members, Base.mergeSort_eq]
+
+/-- The set of a list, by Lean core's sort. -/
+theorem sortedSet_eq (indices : List ValidatorIndex) :
+    sortedSet indices = ((indices.mergeSort (· ≤ ·)).foldl keepNew []).reverse := by
+  rw [sortedSet, Base.mergeSort_eq]
 
 /-- Before PQ, the active-index test uses only the activation and exit epochs. -/
 @[simp] theorem isActiveValidatorAtFork_before_pq (_early : fork < .pq) (v : Validator)
