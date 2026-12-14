@@ -7059,7 +7059,7 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   - `EpochPaymentsRun` gains the fields `seated` and `seatedOk`, and `paidOk` reads `seated`;
   - `processEpoch_registryCut` lists `.seats` after `.pendingConsolidations`.
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
-- Ruled (as the PQ-FORK text of `f6af875a9` records; underlying ruling record not public; re-check pending, pq-orbit-swarm task 358).
+- Ruled (recorded only in a non-public record; re-check pending, pq-orbit-swarm task 358).
 
 ## Ring: K0 reads a ghost legacy set
 
@@ -8277,7 +8277,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
 ## The reserve potential pays the reserve issuance of a run
 
 - **Declarations:** new in `Proofs/Transition/Totality/ReservePotential`: `reserveCharge`, `pendingDepositCharge`, `chainRises`, `ReserveAllowance`, `Preset.reserveAllowance`, `Preset.leaverBound`, `Preset.blockIssuance`, `blocksLeft`, `Preset.reservePotential`, `Preset.reserveStart` and `reservePotential_le_start`; in `Totality/ReserveCredits`: `Preset.reserveWave` and `reserveIssuanceAt_le_wave`; in `Totality/Reserve`: `reserveDepartingSum`.
-- **Reason:** a reserve allowance that each step preserves replaces the run premise `ReserveFree`. Follow-up rulings refine it (as the PQ-FORK text of `f6af875a9` records; underlying ruling record not public; re-check pending, pq-orbit-swarm task 358).
+- **Reason:** a reserve allowance that each step preserves replaces the run premise `ReserveFree`. Follow-up rulings refine it (recorded only in a non-public record; re-check pending, pq-orbit-swarm task 358).
   From PQ the reserve issuance of an epoch is at most the steady bound of its curve plus a wave, the issuance at the largest rate of the reserve that leaves the curve.
   The potential pays both, one state at a time, with the issuance rate κ of departing stake scaled by `1 / (1 − κ)`.
   On mainnet κ is about 0.0017077.
@@ -8318,7 +8318,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
 
 ## IntervalFunding on the ring
 
-- **Declarations:** `Proofs/DirectSafety/IntervalFunding`; rulings, as the PQ-FORK text of `605de66db` records; underlying ruling record not public; re-check pending, pq-orbit-swarm task 358.
+- **Declarations:** `Proofs/DirectSafety/IntervalFunding`; rulings recorded only in a non-public record; re-check pending, pq-orbit-swarm task 358.
 - **Review:** cross-family review pending; a cross-family review accepted it with changes (record not public; re-check pending, pq-orbit-swarm task 358).
 - `DirectSafety.LeakFloor` and `PinDriftBound.SeatDebits` **elaborate** (R4b, proof-only, no statement change; cross-family review CLEAN at `c64d57ac7` (pq-orbit-swarm task 128)): LeakFloor drops the retired `reserveRewards` case and restores the pre-PQ rewrite of the cap bound (`capBoundAt_of_lt_pq`) after `validatorCap_mono`; SeatDebits drops the retired reserve stage from its stage list and bounds `effectiveAt_le_capMax` by `Run.effectiveBalance_capped`.
 - `PinDriftBound` (Setting, ExitCharges, BalanceBounds, CreditBudgets, HeaderSupplies, Whistleblower, ActiveRise, PreviousEpochRise) follows the ring (cross-family review at `c64d57ac7`, with the recheck's fixes landed (pq-orbit-swarm tasks 128 and 145); later statement changes (`144c3cbbe`, `bc3e108b5`, `01160da69`, `bf130fb4e`, `2b2b695a7`) accepted by a cross-family review (pq-orbit-swarm task 358), with `144c3cbbe`'s key premises sufficient, not necessary): the retired reserve stage and the seats case leave Setting and SeatDebits, and `applyPendingDeposit_cases` and `upgradeNext_validators_of_pq` have the ring's shapes. Seven statements, all in `Internal`, take one premise each, with conclusions unchanged. Every caller sits in a `Setting`, which is before PQ (`h.beforePq`), so no public statement changes.
