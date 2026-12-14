@@ -22,11 +22,9 @@ An exit or a consolidation removes one.
 
 No deposit registers before PQ.
 
-The PQ upgrade reads it.
+From spec 3d396fa7a the merge at the PQ upgrade does not need it: it finds every target first.
 
-A source with two consolidation entries would drop its first target from the merge's recount.
-
-That is in `Hysteresis.upgrade`.
+So `Hysteresis.upgrade` no longer reads it.
 -/
 
 @[expose] public section

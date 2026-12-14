@@ -10,7 +10,6 @@ import EthLib.Consensus.Proofs.Transition.ChainRoots
 public import EthLib.Consensus.Proofs.Transition.Committees
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
-import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
@@ -822,9 +821,6 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
     (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first))
     (caps.maxEffective_eq activation)
     caps.compounding caps.pq bands
-    -- Each validator holds at most one registration at Heze.
-    (fun heze => advanceSlot_ownersDistinct advancedOk
-      (run.validatorPqOwnersDistinct genesis heze.1 early))
     (fun v member => capBoundAt_of_lt_pq early v ▸
       advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
     upgraded

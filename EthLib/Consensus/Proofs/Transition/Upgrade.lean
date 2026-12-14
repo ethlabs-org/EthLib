@@ -1388,7 +1388,7 @@ private theorem cap_le_electra
   · exact UInt64.le_refl _
   · exact electraCap
 
-/-- Let the registration owners be distinct, and the preset's caps ordered.
+/-- Let the preset's caps be ordered.
 
 Let the increment be within the upward band.
 
@@ -1408,8 +1408,6 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (bands : preset.IncrementWithinUpwardBand)
-    (_owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup)
     (holds : Banded ⟨.hegota, pre⟩) (ok : upgradeToPq config pre = .ok post) :
     Banded ⟨.pq, post⟩ := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
@@ -1476,31 +1474,6 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
       rw [merge, mergedEffective_toNat]
       omega
 
-/-- A state before PQ whose registration owners, from Heze, are distinct. -/
-private def OwnersAt (forked : ForkedBeaconState preset) : Prop :=
-  ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
-    ((forked.state.validatorPqRegistrations ⟨heze, before⟩).data.toList.map
-      (·.validatorIndex)).Nodup
-
-/-- An upgrade gives distinct owners.
-
-The upgrade to Heze writes no registration, and every other upgrade ends before Heze or at PQ. -/
-private theorem ownersAt_upgradeNext {forked : ForkedBeaconState preset}
-    {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
-    (computed : upgradeNext config checks forked = .ok next) : OwnersAt next.val := by
-  obtain ⟨fork, state⟩ := forked
-  cases fork <;>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  all_goals first
-    | (obtain ⟨_, upgraded, rfl⟩ := computed
-       first
-         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-            intro _ _
-            simp [upgradeHezeFields])
-         | exact fun heze _ => absurd heze (by dsimp only; decide)
-         | exact fun _ before => absurd before (by dsimp only; decide))
-
 /-- One upgrade keeps the bands of hysteresis and the largest effective balances.
 
 The upgrade to Electra needs the parameter conditions of `upgradeToElectra_banded`.
@@ -1511,7 +1484,7 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    (bands : preset.IncrementWithinUpwardBand) (owners : OwnersAt forked)
+    (bands : preset.IncrementWithinUpwardBand)
     (holds : Banded forked) (computed : upgradeNext config checks forked = .ok next) :
     Banded next.val := by
   obtain ⟨fork, state⟩ := forked
@@ -1541,21 +1514,19 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     exact banded_carry validators balances (by decide) (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     -- The PQ upgrade merges consolidation entries, then changes only epochs and carries balances.
-    exact banded_upgradeToPq electraCap pqCap bands
-      (owners (by dsimp only; decide) (by dsimp only; decide)) holds upgraded
+    exact banded_upgradeToPq electraCap pqCap bands holds upgraded
 
 private theorem banded_processUpgrades {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    (bands : preset.IncrementWithinUpwardBand) (owners : OwnersAt forked)
+    (bands : preset.IncrementWithinUpwardBand)
     (holds : Banded forked) (computed : processUpgrades config checks forked = .ok after) :
     Banded after := by
   fun_induction processUpgrades config checks forked generalizing after with
   | case1 forked due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
-    exact ih next (ownersAt_upgradeNext nextOk)
-      (banded_upgradeNext electraFloor electraCap pqCap bands owners holds nextOk) rest
+    exact ih next (banded_upgradeNext electraFloor electraCap pqCap bands holds nextOk) rest
   | case2 forked notDue =>
     cases computed
     exact holds
@@ -1582,9 +1553,7 @@ The increment must be within the upward band.
 
 A consolidation target takes its balance in whole increments as its effective balance.
 
-From Heze, each validator must hold at most one registration.
-
-A second consolidation entry of a source drops the first target from the merge's recount.
+The merge needs no premise on the registration owners: it finds every target before any move.
 
 Each effective balance must be at most its largest value before the upgrades. -/
 theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
@@ -1599,17 +1568,13 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     -- A consolidation target at the PQ upgrade is within one increment of its balance.
     (bands : preset.IncrementWithinUpwardBand)
-    -- Each validator holds at most one registration, so the merge recounts every target.
-    (owners : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
-      ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
     -- Each effective balance must be at most its largest value before the upgrades.
     (capped : ∀ validator ∈ forked.state.validators.data,
       validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset forked.fork validator)
     (computed : processUpgrades config checks forked = .ok after) :
     HysteresisUnraised after.state :=
   -- The other upgrades keep the balances, effective balances and credentials.
-  (banded_processUpgrades electraFloor electraCap pqCap bands (fun heze before => owners ⟨heze,
-    before⟩)
+  (banded_processUpgrades electraFloor electraCap pqCap bands
     ⟨holds.unraised, fun _ => capped⟩ computed).1
 
 end EthLib.Consensus
