@@ -117,11 +117,11 @@ A candidate is any validator active at the epoch and not slashed, in index order
 
   The binding protects only a key whose binding is stored before any deposit names it.
 
-  See pq-cl investigations/reviews/deposit-path-recheck.md for the front-running and griefing cases.
+  A review outside this repository records the front-running and griefing cases.
 
 ## Premises, named
 
-- `finalized < FAR_FUTURE_EPOCH` for Q, as in r483.
+- `finalized < FAR_FUTURE_EPOCH` for Q, as ruled (PQ-FORK.md records the ruling).
 
   On a run it is `checkpoints_ne_far` of the run invariant, as `Run.activatedEligible` uses it.
 

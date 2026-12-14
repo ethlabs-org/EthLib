@@ -617,7 +617,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
 
 /-- Cached epoch ends keep the signer condition before PQ.
 
-From PQ the scenario supplies two stake floors and the previous flag allowance (r1025a).
+From PQ the scenario supplies two stake floors and the previous flag allowance.
 
 No block state needs the absolute floor or the allowance. -/
 def ScenarioEnds (checks : SignatureChecks) (f : ForkedBeaconState Preset.mainnet)
@@ -839,7 +839,7 @@ theorem epochOrbitFits_of_floor_pqMainnet {fork : Fork} {state : BeaconState Pre
 
 /-- The orbit charge of a block is within `orbitFloorBound` under `TotalActiveFloor`.
 
-The floor is assumed at the states before and after the block (a scenario assumption, PQ-FORK r981).
+The floor is assumed at the states before and after the block, a scenario assumption.
 
 Each effective balance there is at most `c`, and each base-reward total at most the budget. -/
 theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
@@ -1057,7 +1057,7 @@ theorem ChainHolds.movedRoom_pqMainnet {fork : Fork} {state moved : BeaconState 
     decide
   omega
 
-/-- The 13 ETH floor bounds the rate charged to the 19456 ETH excess (r1045a). -/
+/-- The 13 ETH floor bounds the rate charged to the 19456 ETH excess. -/
 private theorem pqSlackIssuance_mainnet {curve : Nat} (floor : 13 * 10 ^ 9 ≤ curve)
     (budget : curve ≤ 2 ^ 57) :
     Preset.mainnet.pqSlackIssuance curve (19456 * 10 ^ 9) ≤ 30814898240 := by
@@ -1220,7 +1220,7 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap.
 
-`PqBlockCharge.of_floor` gives that under the scenario assumption `TotalActiveFloor` (PQ-FORK r981).
+`PqBlockCharge.of_floor` gives that under the scenario assumption `TotalActiveFloor`.
 
 At a PQ epoch end the cached floor and the previous flag allowance supply `PqEpochsOpen`. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count : Nat}

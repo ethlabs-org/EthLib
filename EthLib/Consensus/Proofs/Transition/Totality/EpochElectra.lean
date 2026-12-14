@@ -50,7 +50,7 @@ abbrev readyStages : List EpochStage := prefixStages ++ middleStages ++ [.partic
 - At the state after the scores, the orbit fits its issuance bound and its scaling.
   At that state the base reward has room.
   See `supply_le_of_head` and `processRewardsAndPenalties_total`.
-  The one scenario assumption inside is `PrevSetStakeWithin` (r589).
+  The one scenario assumption inside is `PrevSetStakeWithin`.
 - The core entry budget is at most the largest PQ effective balance, as on a run.
   That bound is `CoreEntryWithin`.
   Before the attesting-set update, these fit 64 bits together:
@@ -675,7 +675,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       by unfold effectiveBalanceSum; rw [frame2, frame1]; exact summed⟩
   -- The supply stays below `2^63`.
   --
-  -- From PQ the orbit adds the smaller of its count and root bounds, each with the slack (r1045).
+  -- From PQ the orbit adds the smaller of its count and root bounds, each with the slack.
   have increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun zero => positive.increment (UInt64.toNat_inj.mp zero)
   have supply3 : balanceSum rewarded + pendingDepositSum rewarded < 2 ^ 63 := by

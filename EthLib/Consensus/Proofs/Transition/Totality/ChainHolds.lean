@@ -1137,7 +1137,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
             first))
     ⟨rfl, rfl, registered⟩ computed).1
 
-/-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/
+/-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once. -/
 def PqIssuanceFits (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (budget extra scale count bound : Nat) : Prop :=
   ∃ slack, ParticipatingWithin config state (Nat.le_trans (by decide) pq) slack ∧
@@ -1152,7 +1152,7 @@ The sum is the issuance of the budget plus `extra`.
 
 With that issuance, `extra` covers the slack issuance and the smaller of the orbit's two bounds.
 
-The two bounds are the count form (r659) and the root form (r955).
+The two bounds are the count form and the root form.
 
 The scored state supplies the orbit facts, and the cached state bounds the previous signers. -/
 theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
@@ -2059,7 +2059,7 @@ def PqUpgradesOk (config : Config) (checks : SignatureChecks)
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     PqUpgradeOkAt config checks reached
 
-/-- Each upgrade to PQ that a run of slots makes succeeds, R1's law (r885). -/
+/-- Each upgrade to PQ that a run of slots makes succeeds, R1's law. -/
 def PqUpgradesTotal (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →

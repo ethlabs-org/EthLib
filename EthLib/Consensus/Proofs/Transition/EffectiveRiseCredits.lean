@@ -398,7 +398,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- A PQ merge at the slot adds its actual gain on top (r829 (ii)).
+      -- A PQ merge at the slot adds its actual gain on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -651,7 +651,7 @@ theorem effectiveRise_le_pq_credits
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (r829 (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∃ processed : ℕ,
       (∀ (electra : .pectra ≤ P.fork) (electraY : .pectra ≤ y.fork),
         processed + (y.state.depositBalanceToConsume electraY).toNat ≤

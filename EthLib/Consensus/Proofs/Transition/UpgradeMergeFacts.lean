@@ -723,7 +723,7 @@ private theorem ebAt_upgradeToPq_cases {config : Config} {pre : BeaconState pres
 
 /-- The upgrade to PQ keeps an effective balance, clears it, or sets it at most the balance.
 
-The merge clears a source's effective balance and sets a target's from its merged balance (r820).
+The merge clears a source's effective balance and sets a target's from its merged balance.
 -/
 theorem upgradeToPq_effectiveBalance_cases {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
@@ -737,7 +737,7 @@ theorem upgradeToPq_effectiveBalance_cases {config : Config} {pre : BeaconState 
 
 /-- The consolidation merge of `pre` keeps the effective balance read at position `i`.
 
-It compares only the two effective-balance reads (r829, r832).
+It compares only the two effective-balance reads.
 
 Full validator equality across the merge implies it.
 
