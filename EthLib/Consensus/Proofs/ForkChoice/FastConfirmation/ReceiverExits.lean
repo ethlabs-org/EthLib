@@ -53,13 +53,27 @@ So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator exits
 
 From PQ a voter can also leave a later attesting set with no exit, when the orbit is redrawn.
 
-The control `review/pq-ring-receiver-exits/OrbitRedrawControl.lean` showed it.
+The control `review/pq-ring/PqRing/OrbitRedrawControl.lean` shows it on a constructed state.
 
-PQ-FORK.md records it under "Orbit redraw".
+That state is not shown to be reached from genesis.
 
-It was kernel-checked at `c336f5f19` against an older library.
+It uses the minimal preset and configuration with `ORBIT_SIZE = 1`, and the candidates `[0, 1, 2]`.
 
-Its re-check is pending (pq-orbit-swarm task 355). -/
+Its RANDAO mixes are all equal.
+
+There `omitted_exceeds_reserve` omits 32 ETH at a window epoch while this reserve is 0.
+
+Not shown: that a run state at that epoch holds the set the update wrote.
+
+Not shown either: the same redraw at the minimal and mainnet orbit size of 2048.
+
+A redraw drops an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`.
+
+`dropped_voter_unreserved` there holds at every core size.
+
+A source voter that a later read omits, and that has no exit, adds nothing to this reserve.
+
+PQ-FORK.md records it under "Orbit redraw". -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>

@@ -206,7 +206,7 @@ The proposer share is at most a seventh of it.
 
 The reward divides by the slots of an epoch, so a reward that exists makes them positive.
 
-Before PQ only: PQ pays no sync reward and reads no slot count (r1029). -/
+Before PQ only: PQ pays no sync reward and reads no slot count. -/
 theorem syncCredit_le {fork : Fork} {s : BeaconState preset fork} (before : fork < .pq)
     {reward proposer total : Gwei} (rewardOk : syncParticipantReward s = .ok reward)
     (share : proposer.toNat * 7 ≤ reward.toNat) (totalOk : getTotalActiveBalance s = .ok total) :
@@ -1338,7 +1338,7 @@ private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : 
         rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
     _ ≤ _ := Nat.add_le_add (Nat.add_le_add flagSum scorePart) orbitPart
 
-/-- From PQ, the credits of the rewards pass, with the orbit's scaled rewards (r659 route).
+/-- From PQ, the credits of the rewards pass, with the orbit's scaled rewards (count-form route).
 
 Off the orbit the pass pays the raw rewards, bounded as before PQ.
 
@@ -1365,7 +1365,7 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events))
     (active : getTotalActiveBalance state = .ok total) {perIncrement : Gwei}
     (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
-    -- The share of a flag reward is over the previous core and orbit (r1021).
+    -- The share of a flag reward is over the previous core and orbit.
     {flagTotal : Gwei} (flagged : flagRewardBalance state = .ok flagTotal) (P : Nat)
     (participating : ∀ flag participating (balance : Gwei),
       getUnslashedParticipatingIndices state altair flag (getPreviousEpoch state) =
@@ -1504,7 +1504,7 @@ theorem passPenalties_le_pq (pq : .pq ≤ fork)
   passPenalties_le_pq_of_altair (Nat.le_trans (by decide) pq) pq indexable wellFormed read
     replayed active S inside capped
 
-/-- From PQ, the credits of the rewards pass with the orbit's uplift (r659 route).
+/-- From PQ, the credits of the rewards pass with the orbit's uplift (the count-form route).
 
 `r` bounds only the raw rewards of the previous orbit's members, the entries the pass scales.
 

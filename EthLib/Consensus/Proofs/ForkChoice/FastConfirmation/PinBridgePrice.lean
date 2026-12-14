@@ -133,10 +133,10 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
       rw [value]
       dsimp [rounded, amount]
       omega)
-    (by rw [value]; dsimp [rounded, amount]; omega) (not_reserve_on run pq i)
-  -- Cap monotonicity discharges the alternative in the general balance-floor theorem.
+    (by rw [value]; dsimp [rounded, amount]; omega)
+  -- Cap monotonicity discharges the cap case; a run from PQ meets no merge.
   have lower : reference.toNat ≤ effectiveAt ⟨fork, last⟩ i := by
-    rcases bound with low | ⟨p, member, low⟩
+    rcases bound with low | ⟨p, member, low⟩ | ⟨reserve, -⟩
     · exact low
     · have cap := capped v (Array.mem_of_getElem? found)
       rw [cap_bound_eq] at cap
@@ -146,6 +146,7 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
       rw [value]
       dsimp [rounded, amount]
       omega
+    · exact absurd reserve (not_reserve_on run pq i)
   rw [value] at lower
   have remainder := Nat.mod_lt amount increment
   dsimp [rounded, amount] at lower remainder

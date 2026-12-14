@@ -1395,8 +1395,9 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
     subst syncOk
     simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList, pure,
       Except.pure] at operationsOk
+    -- The orbit cap of PQ reads the state after the attestations and keeps it.
     obtain ⟨_, -, proposed, proposedOk, attestedSlashes, attestedSlashesOk, attested, attestedOk,
-      done⟩ := operationsOk
+      _, -, _, -, done⟩ := operationsOk
     cases done
     obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
       (processProposerSlashing config checks)
@@ -4729,7 +4730,8 @@ private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState prese
 
 private theorem funding_withdrawn_deposit {fork : Fork} {s t : BeaconState preset fork}
     {deposit : PendingDeposit} {nextEpoch : Epoch} {exited : Bool}
-    (status : depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true))
+    (status : depositTargetStatus s nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok
+        (exited, true))
     (ok : applyPendingDeposit config checks s deposit = .ok t)
     (i : Nat) (selected : ∀ v, s.validators.data[i]? = some v →
       ¬ v.withdrawableEpoch < nextEpoch) :
@@ -4909,19 +4911,22 @@ private structure FundingStep {fork : Fork} (nextEpoch : Epoch) (s : BeaconState
     fundingPotential t queue ≤ fundingPotential s queue + deposit.amount.toNat
   -- A deposit to a withdrawn key credits no key that is not withdrawable.
   withdrawnBalances : ∀ {exited : Bool},
-    depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true) → ∀ i : Nat,
+    depositTargetStatus s nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok (exited,
+        true) → ∀ i : Nat,
       (∀ v : Validator, s.validators.data[i]? = some v → ¬ v.withdrawableEpoch < nextEpoch) →
       actualBalanceAt ⟨fork, t⟩ i = actualBalanceAt ⟨fork, s⟩ i
   -- With ordered exits, it also keeps the registry.
   withdrawnRegistry : ∀ {exited : Bool},
-    depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true) → ExitsOrdered s →
+    depositTargetStatus s nextEpoch deposit.pubkey deposit.withdrawalCredentials =
+        .ok (exited, true) → ExitsOrdered s →
       t.validators = s.validators
 
 /-- A withdrawn target of a deposit is a validator of the registry, withdrawn at the next epoch. -/
 private theorem depositTargetStatus_withdrawn {fork : Fork} {s : BeaconState preset fork}
-    {nextEpoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey} {exited : Bool}
-    (status : depositTargetStatus s nextEpoch pubkey = .ok (exited, true)) :
-    ∃ position v, depositTargetPosition s pubkey = some position ∧
+    {nextEpoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
+    {exited : Bool}
+    (status : depositTargetStatus s nextEpoch pubkey withdrawalCredentials = .ok (exited, true)) :
+    ∃ position v, depositTargetPosition s pubkey withdrawalCredentials = some position ∧
       s.validators.data[position]? = some v ∧ v.withdrawableEpoch < nextEpoch := by
   unfold depositTargetStatus at status
   split at status
@@ -4969,7 +4974,8 @@ private theorem fundingStep_applyPendingDeposit {fork : Fork} {s t : BeaconState
 private theorem funding_withdrawn_change {fork : Fork} {s t : BeaconState preset fork}
     (queue : List PendingConsolidation) {deposit : PendingDeposit} {nextEpoch : Epoch}
     {exited : Bool}
-    (status : depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true))
+    (status : depositTargetStatus s nextEpoch deposit.pubkey deposit.withdrawalCredentials =
+      .ok (exited, true))
     (nextEq : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1)
     (ordered : ExitsOrdered s) (one : FundingStep nextEpoch s deposit t) :
     fundingPotential t queue ≤ fundingPotential s queue +
@@ -5002,7 +5008,8 @@ private theorem funding_withdrawn_change {fork : Fork} {s t : BeaconState preset
 private theorem funding_withdrawn_selected {fork : Fork} {s t : BeaconState preset fork}
     (queue : List PendingConsolidation) (indices : Finset Nat)
     {deposit : PendingDeposit} {nextEpoch : Epoch} {exited : Bool}
-    (status : depositTargetStatus s nextEpoch deposit.pubkey = .ok (exited, true))
+    (status : depositTargetStatus s nextEpoch deposit.pubkey deposit.withdrawalCredentials = .ok
+        (exited, true))
     (nextEq : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1)
     (ordered : ExitsOrdered s)
     (selected : ∀ i, i ∉ indices → queue.any (fun c => c.sourceIndex.toNat == i) = true →

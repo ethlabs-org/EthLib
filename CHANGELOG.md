@@ -7,6 +7,386 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Direct accountable safety at PQ with an a priori core drift, from two open laws
+
+- New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).
+  The unslashed core stake at `x` is at most three times the accountable stake, plus twice the a priori `coreDrift`, twice the observed opening rotation at `x`, and six times the refills and the departing members' rises observed on the tails.
+  The theorem takes two open laws, `CoreMembershipLaw` and `CoreBalanceLaw`, as premises; PQ-FORK names the tasks that owe them.
+- New: `stateDrift_le_coreMembershipDrift_add` splits a prefix's drift into membership, at each key's least held price, and balance.
+- New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 16,896 ETH per epoch on mainnet, and `RingStakeFits` with its mainnet and minimal proofs.
+- New: `windowQueuedCoreExitStake`, the stake at `x` of the current or next core whose exit is already set and lands in the window, which the membership budget charges five times.
+- New: `derivedDepartureRise` observes, at each epoch boundary of a tail, the rise of each departing member above its least held price, and the rise of each member slashed at `x` that the boundary drops above its balance at `x` (`slashedDroppedKeys`); `derivedDepartureRise_boundary` states that a boundary adds both.
+
+### A PQ block's attestations carry at most a cap of orbit signatures
+
+pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (upstream consensus-specs PR 5997).
+
+- New: the preset field `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` (256 on mainnet, 32 on minimal), with its Beacon API entry.
+  **BREAKING CHANGE:** code that builds a `Preset` with `where` or `⟨…⟩` must give the field.
+- New: `getOrbitAttestationSignatureCount` (`Transition/Operations.lean`).
+  From PQ, `processOperationsGloas` fails with `tooManyOperations count MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` when the count, read on the state after the attestations, exceeds the cap.
+- `computeBlockAttestations` skips an orbit single once it holds the orbit cap of them (`validator.md` at `f48ccf95a`).
+- **BREAKING CHANGE, definition change:** `OperationsGloasRun` gains the field `orbitSignaturesBounded`, the count on `attested` within the cap from PQ.
+  Code that builds a run must give it.
+  `processOperationsGloas_steps` and `processOperationsGloas_eq_result` keep their statements.
+- **BREAKING CHANGE, definition change:** `CollectedGroups` gains a last conjunct, the orbit singles among the members within the cap.
+  `collected.2.2` becomes `collected.2.2.1` for the groups.
+- **BREAKING CHANGE, definition change:** `collectBody` takes and returns the loop state `groups × count × orbitCount`.
+  So do the loops that `computeBlockAttestations_eq` and `collected_group_members` read: their initial state is `(#[], 0, 0)`, and `collected_group_members` takes a loop result `Array CollectorGroup × Nat × Nat`.
+  New: `collectOrbit`, `isOrbitSingle`, `collectAdmitOrbit`, `groupMembers`, `OrbitInv`, `CollectInv.members_nodup`, `CollectedGroups.orbitSignatureCount_le`.
+- New: `coreDemand` and `orbitDemand`, the eligible pairs of a list's core and orbit singles, with `coreDemand_add_orbitDemand_le`, `isOrbitSingle_congr`, `collect_loop_demand` and `computeBlockAttestations_covers_demand`.
+  The last covers a sublist of a prefix whose demand is at least `min(budget, |core demand| + min(orbit cap, |orbit demand|))`, with no premise on the orbit singles.
+- **Statement change:** `collectBody_ok` has a fourth case, the orbit skip, and its admission case reads the orbit.
+- `collectBody_exists_ok`, `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` require no additional read premise; their loop state gains the orbit counter. The new `collectOrbit_ok_of_collectCheck` derives the orbit read from the checks, whose committee count reads the same attesting set.
+- **Statement change:** `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
+  It counts raw singles, not distinct eligible pairs.
+  Their reader `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
+
+  ```text
+  old: collect_loop (looped) (signatures) (groupLimit)
+       : (∃ read, … CollectInv … out.1 out.2) ∧ ∀ v ∈ pre, …
+  new: collect_loop (looped) (signatures) (groupLimit) (orbitLimit)
+       : (∃ read, … CollectInv … out.1 out.2.1) ∧ OrbitInv state out.1 out.2.2 ∧ ∀ v ∈ pre, …
+  old: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (sameData)
+  new: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (orbitLimit) (sameData)
+  ```
+
+- **Statement change:** the three timely lemmas keep their premises and count the timely demand as core and capped orbit demand, as `GathersVotesPq` does.
+  They cover a sublist of the timely singles, not a prefix, since the orbit cap skips orbit singles in the middle.
+  The lemmas are `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision` and `processBlock_honestBlock_gathersTimely`.
+
+  ```text
+  old: ∃ … pre, … pre <+: timely ∧
+         min budget |demand timely| ≤ |demand pre| ∧ …
+  new: ∃ … pre, … pre.Sublist timely ∧
+         min budget (|coreDemand timely| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbitDemand timely|)
+           ≤ |demand pre| ∧ …
+  ```
+
+  For `processBlock_honestBlock_gathersTimely` the budget is `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and the timely singles are `singles.filter (timelyAt state)`.
+
+- **Statement change, definition change:** `GathersVotesPq` counts the core and orbit voters of the gap apart, with the new `InCurrentOrbit`.
+  `exists_honestBlock_gathersVotesPq` keeps its premises and proves the new bound.
+
+  ```text
+  old: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK |gap voters| ≤ |flagged gap voters|
+  new: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+         (|core gap voters| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbit gap voters|)
+         ≤ |flagged gap voters|
+  ```
+
+- The honest PQ block theorem (`processBlock_honestBlock_collected` and its callers) keeps its statement: the collector's orbit skip proves the cap.
+
+### The replay of upgrades that cross into PQ is stated exactly
+
+- **New:** `DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_crossing` (`Proofs/DirectSafety/Apriori/Assembly.lean`) states the replay of upgrades from Electra that cross into PQ (pq-orbit-swarm task 376).
+  The upgrades reach a Heze state by silent frame steps, its upgrade to PQ ends them, and the replay lists exactly one crossing, from that Heze state to the PQ state, with limit `mergeLimit`.
+  `upgradeBalanceReplay_electra_nil` and `reservedReplay_upgrades` keep their statements and their `within : PqUncrossed u.fork v.fork`.
+  The control `review/pq-ring/PqRing/ReservedCrossingControl.lean` shows that both need it: on two constructed Heze states every other premise of `reservedReplay_upgrades` holds and its conclusion fails.
+
+  ```text
+  new: upgradeBalanceReplay_electra_crossing electra ok (crosses : ¬ PqUncrossed u.fork v.fork) replayed :
+         ∃ heze upgraded, FramePath config checks u ⟨.hegota, heze⟩ ∧
+           upgradeToPq config heze = .ok upgraded ∧ v = ⟨.pq, upgraded⟩ ∧
+           crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, mergeLimit ⟨.hegota, heze⟩,
+             mergeLimit ⟨.hegota, heze⟩⟩]
+  ```
+
+### A Heze builder PQ registration records the slot of its last write
+
+- **BREAKING CHANGE, definition change:** `BuilderPQRegistration` (`Consensus/Containers/Requests.lean`) gains `slot : Slot` as its third SSZ field, as `pq-orbit` 621f48f1c specifies (pq-orbit-swarm task 377).
+  The Heze `BeaconState` root changes wherever a builder registration is held.
+
+  ```text
+  old: BuilderPQRegistration { builderPubkey, pqData }
+  new: BuilderPQRegistration { builderPubkey, pqData, slot }
+  ```
+
+- **Definition change:** `processBuilderPqRegistrationRequest` writes `state.slot` into the entry it overwrites or appends.
+- New: `processBuilderPqRegistrationRequest_written` and `processBuilderPqRegistrationRequest_slot` (`Proofs/Transition/PqRegistrations.lean`).
+
+### `Hysteresis.upgrade` drops its owners premise
+
+- **Statement change, premise removed:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade.lean`) no longer takes `owners` (part 3 of pq-orbit-swarm task 369).
+  Since the merge port to spec 3d396fa7a, every merged position ends with its rounded post-merge balance, whatever the registration owners (`mergeConsolidationRegistrations_rounded`).
+  The proof never read `owners`: the private lemma it reached already left the argument unused.
+
+  ```text
+  old: Hysteresis.upgrade holds electraFloor electraCap pqCap bands
+         (owners : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
+           ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
+         capped computed : HysteresisUnraised after.state
+  new: Hysteresis.upgrade holds electraFloor electraCap pqCap bands capped computed :
+         HysteresisUnraised after.state
+  ```
+
+  A caller drops the argument.
+  `hysteresisUnraised_of_run_slot` keeps its statement; `OwnersDistinct` and `Run.validatorPqOwnersDistinct` are unchanged.
+
+### The floor family splits three ways at the PQ merge
+
+- **Statement change, premise removed:** the floor family of `Proofs/Transition/EffectiveKept.lean` drops `unmerged : ¬ tail.ReserveOn i` (pq-orbit-swarm task 369).
+  It gains a third case instead: the run merges the validator at PQ, and its effective balance ends at least `MAX_EFFECTIVE_BALANCE_PQ`.
+  A run with no merge refutes that case, so each new statement implies the old one.
+  A merge keeps the effective balance, clears a source with zero balance, or rounds a target's balance to the cap.
+  No premise on the registration owners is needed.
+
+  ```text
+  old: Run.effectiveAt_ge_of_balanceFloor tail i v found activated reference aligned floor previous
+         (unmerged : ¬ tail.ReserveOn i) :
+         reference.toNat ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_of_balanceFloor tail i v found activated reference aligned floor previous :
+         reference.toNat ≤ effectiveAt y i ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+
+  old: Run.effectiveAt_ge_min_capAt tail i v found activated reference aligned floor previous
+         (unmerged : ¬ tail.ReserveOn i) :
+         (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_min_capAt tail i v found activated reference aligned floor previous :
+         (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+
+  old: effective_loss_from_floor tail increment i v found activated drop floor
+         (unmerged : ¬ tail.ReserveOn i) :
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  new: effective_loss_from_floor tail increment i v found activated drop floor :
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+  ```
+
+  A caller drops the argument and refutes the new case with the proof of `¬ tail.ReserveOn i` it passed before.
+  `Run.effectiveAt_ge_of_balanceFloor_of_lt_pq` and `effective_loss_from_floor_of_lt_pq` keep their statements.
+
+- **New:** in `Proofs/Transition/UpgradeMergeFacts.lean`, `mergeConsolidationRegistrations_rounded` says that the merge leaves each position as it was, or gives it its balance after the merge in whole increments, up to the PQ cap, as its effective balance.
+  `upgradeToPq_effectiveBalance_rounded` reads the same at a position whose effective balance the merge changes (`¬ MergeKeepsAt pre i`), after the upgrade to PQ.
+  `mergedEffective_toNat` computes `mergedEffective` in `Nat`.
+  The proof was the private `mergedAt_merge` of `Proofs/Transition/Upgrade.lean`, whose owners argument was already unused; `Hysteresis.upgrade` keeps its statement.
+
+### The reserved replay of a slot's upgrades holds from PQ
+
+- **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
+  Upgrades that start at PQ are the identity, so both now also hold there; only upgrades that cross into PQ stay excluded.
+
+  ```text
+  old: reservedReplay_upgrades ok electra (beforePq : v.fork < .pq) replayed frame retired cover future
+  new: reservedReplay_upgrades ok electra (within : PqUncrossed u.fork v.fork) replayed frame retired cover future
+  old: upgradeBalanceReplay_electra_nil electra ok (beforePq : v.fork < .pq) replayed
+  new: upgradeBalanceReplay_electra_nil electra ok (within : PqUncrossed u.fork v.fork) replayed
+  ```
+
+  A caller that ends before PQ passes `PqUncrossed.of_lt_pq beforePq`.
+  The private `upgrades_reserved_facts` takes the same `within`.
+
+### From PQ the refund of a carried legacy deposit holds along a run
+
+- New, no breaking change (pq-orbit-swarm task 375): two theorems in `Proofs/Transition/BoundKeyProvenance.lean` drop the premise of `applyPendingDeposit_legacy_refund`.
+  Both take a BLS-named deposit pending at the first PQ state (`CarriedLegacyDeposit`), a run that contains its step to PQ, and the state on which a later pass applies the deposit.
+  `Run.carriedLegacyDeposit_cases_of_contains`, on any such run, classifies the lookup of its bound key: absent, a first holder whose credentials follow from the deposit's (`CredentialsFrom`), or a SHAKE256 collision.
+  `Run.carriedLegacyDeposit_refund_of_genesis`, on a run from genesis, concludes what a successful application does: it creates the refund record, or tops up that holder, or SHAKE256 collides.
+  Both assume `RegisteredKeysSeparated`: no registration of a PQ key that the upgrade reads registers the bound key.
+  Their engines `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund` take the upgrade and a run from the first PQ state (`PendingDepositsInput`).
+- `applyPendingDeposit_legacy_refund` keeps its statement; its docstring names the two engines.
+- New in `BoundKeyProvenance.lean`: `CarriedLegacyDeposit`, `BoundKeyHolder`, `BoundKeyView`, `BoundKeyProvenance`, `RegisteredKeysSeparated`, `PendingDepositsInput`, `isLegacyPubkey_validatorDepositRecordPubkey_pq`, `depositTargetPosition_eq_of_keys`, `depositTargetPosition_eq_of_record`, `depositTargetPosition_ne_none_of_status`, `depositTargetPosition_push_ne_none`, `upgradeToPq_pendingDeposit_reaches`, `upgradeToPq_boundKeyProvenance`, `processUpgrades_pq`, `Run.boundKeyProvenance`, `PendingDepositsInput.boundKeyProvenance`, `BoundKeyHolder.credentialsFrom`, `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq`, with the `BoundKeyView` and `BoundKeyProvenance` step lemmas.
+- New in `Proofs/Transition/BoundKeySteps.lean`: `CredentialsFrom`, `CredentialsReach`, `credentialsFrom_switch`, `RecordKept`, `DepositsKept`, `RecordsKept`, the `recordKept_*` and `depositsKept_*` lemmas of the block steps, `depositsKept_processBlock`, `recordsKept_processBlock`, `recordKept_epochStage`, `loadKept_epochStage`, `recordsKept_epochStage`, `recordsKept_processSlot`, `applyPendingDeposit_registry_pq`, `passPendingDeposits_walk`, `PassPendingDepositsFacts.walk` and `processPendingDeposits_walk`.
+
+### From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials
+
+This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-org/consensus-specs/commit/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8): upstream consensus-specs PR 5996 (https://github.com/ethereum/consensus-specs/pull/5996) commits 4ad2235af and be326ce4a, and one guard on deposit requests (pq-orbit-swarm task 366).
+
+- **BREAKING CHANGE, behaviour change:** from PQ `processDepositRequest` ignores a request that names a legacy (BLS) key: the state is unchanged and its amount is not credited.
+  `processDepositRequest_of_legacy` (new, `PqRegistrations.lean`) states it.
+
+- **BREAKING CHANGE, behaviour change:** from PQ a validator deposit reaches `computeValidatorDepositPubkey key withdrawalCredentials` (new, `DepositPubkey.lean`).
+  A BLS-named key gives SHAKE256 of the key, the credentials and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02` (new); an XMSS-named key gives `key[12:]`.
+  `applyPendingDeposit`, the pass of `processPendingDeposits` (through `depositTargetStatus`), `processDepositRequest` and `processValidatorPreregistrationRequest` read it.
+  `validatorDepositRecordPubkey` (new) is its 48-byte request form.
+  Builder deposits keep `computeDepositPubkey` and `depositRecordPubkey`.
+- **BREAKING CHANGE, behaviour change:** `computePendingDeposits` (and `computePendingDepositsWith`) removes a pending deposit that names an XMSS key of no validator; it is a `filterMap`, no longer a `map`.
+- **BREAKING CHANGE, definition change:** the two lookups take the credentials of the deposit.
+
+  ```text
+  old: depositTargetPosition state pubkey                 depositTargetStatus state nextEpoch pubkey
+  new: depositTargetPosition state pubkey credentials     depositTargetStatus state nextEpoch pubkey credentials
+  ```
+
+  `depositRecordKeys` reads `computeValidatorDepositPubkey`, and the fields of `PassPendingDepositsFacts` and the definition `DepositDroppable` read the lookups with each deposit's credentials.
+- **Statement change, mechanical:** these theorems read `depositTargetPosition s d.pubkey d.withdrawalCredentials`, `depositTargetStatus s e d.pubkey d.withdrawalCredentials` and `validatorDepositRecordPubkey fork d.pubkey d.withdrawalCredentials` where they read `depositTargetPosition s d.pubkey`, `depositTargetStatus s e d.pubkey` and `depositRecordPubkey fork d.pubkey`; nothing else changes:
+  `applyPendingDeposit_cases`, `applyPendingDeposit_known`, `applyPendingDeposit_known_balances`, `applyPendingDeposit_known_increase`, `applyPendingDeposit_new_arms`, `applyPendingDeposit_new_cases`, `applyPendingDeposit_new_pq`, `applyPendingDeposit_new_valid`, `applyPendingDeposit_of_blsCredentials` (`Proofs/Transition/Operations.lean`);
+  `PassPendingDepositsFacts.filters_of_lt_pq`, `processPendingDeposits_postponed`, `processPendingDeposits_postponed_epochs`, `processPendingDeposits_postponed_of_lt_pq` (`EpochPending.lean`);
+  `balanceNotRaised_processEpochAltair`, `balanceNotRaised_processPendingDeposits` (`BalanceNotRaised.lean`);
+  `effectiveBalance_le_of_leakRun`, `twoThirds_of_leakRun`, `leakEpoch_advanceSlot`, `leakEpoch_processEpoch`, `twoThirds_of_leakRun_start` (`InactivityLeak*.lean`);
+  `applyPendingDeposit_absent_balances` (`Apriori/Reserved/Operations.lean`);
+  `applyPendingDeposit_newKey`, `applyPendingDeposit_knownKey`, `applyPendingDeposit_newKey_not_candidate` (`review/pq-ring/PqRing/Deposits.lean`).
+- **Definition and statement change, review controls:** the PQ deposit model of `review/pq-ring` follows the new key.
+  `depositValidatorPq` and `addValidatorPq` (`PqRing/Keys.lean`) build the validator from `computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials`, where they read `computeDepositPubkey deposit.pubkey.bytes`.
+  The same replacement changes these statements, and nothing else in them:
+
+  ```text
+  addValidatorPq_cases (Keys.lean):    old: … (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) …
+                                       new: … (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials)) …
+  addValidatorPq_summary (Keys.lean):  old: w.xmssPubkey = computeDepositPubkey deposit.pubkey.bytes
+                                       new: w.xmssPubkey = computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
+  processDepositRequest_drops_unbound (Deposits.lean):
+    old: (bound : … .find? (·.pubkey == computeDepositPubkey request.pubkey.bytes) = some entry)
+    new: (bound : … .find? (·.pubkey == computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials) = some entry)
+  ```
+
+  `xmssDeposit_shape` (`XmssDepositControl.lean`) reads `validatorDepositRecordPubkey .pq xmssDeposit.pubkey xmssDeposit.withdrawalCredentials`, where it read `depositRecordPubkey .pq xmssDeposit.pubkey`.
+- **Statement change:** the lemmas over any key take the credentials too.
+  `depositTargetStatus_applyPendingDeposit (computed) (nextEpoch) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`, and its PQ alternative compares `validatorDepositRecordPubkey` of the two.
+  `depositTargetStatus_ne_indexOutOfRange (state) (nextEpoch) (pubkey) (index)` becomes `… (pubkey) (withdrawalCredentials) (index)`, and `depositTargetPosition_of_lt_pq (before) (state) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`.
+  `depositTargetStatus_eq`, `depositTargetStatus_of_ok`, `depositTargetStatus_of_not_mem` and `depositTargetPosition_applyPendingDeposit` take an implicit `{withdrawalCredentials}`.
+- **Statement change:** `processDepositRequest_success_iff` looks up the preregistration of `computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials`, where it read `computeDepositPubkey request.pubkey.bytes`, and from PQ its right side first reads `if isLegacyPubkey request.pubkey.bytes then state = after else …`.
+- **Statement change, the upgrade removes deposits:**
+
+  ```text
+  computePendingDepositsWith_eq_scan:  old: pending.map (match … | some i => {d with pubkey := …} | none => d)
+                                       new: pending.filterMap (match … | some i => some {d with pubkey := …}
+                                                                 | none => if isLegacyPubkey d.pubkey.bytes then some d else none)
+  computePendingDeposits_size (=)  ->  computePendingDeposits_size_le (≤)
+  upgradeToPqMerged_pendingAmounts:    old: post.data.map (·.amount) = pre.data.map (·.amount)
+                                       new: post.data.toList.map (·.amount) = (pre.data.toList.filter (keptAtPqUpgrade pre)).map (·.amount)
+  upgradeToPqMerged_pendingDeposit_topUp, upgradeToPq_pendingDeposit_topUp:
+    old: (queued : pre.data[index]? = some d) … ∃ after, post.data[index]? = some after ∧ after.amount = d.amount ∧ …
+    new: (queued : d ∈ pre.data) … ∃ after ∈ post.data, {after with pubkey := d.pubkey} = d ∧ …
+         upgradeToPq_pendingDeposit_topUp also gives ∀ credentials, depositTargetPosition post after.pubkey credentials = some position
+  ```
+
+  The index form no longer holds: a removed deposit shifts the later ones.
+  `computePendingDepositsWith_kept` (new) gives the order: the kept deposits, with only their keys changed.
+- **BREAKING CHANGE, renamed:** `depositRecordPubkey_not_mem` becomes `validatorDepositRecordPubkey_not_mem`, about `validatorDepositRecordPubkey`.
+  `isLegacyPubkey_requestPubkey` moves from `LegacyRequests.lean` to `ValidatorKeysPq.lean`, with the same statement.
+- **Private statement change:** `upgradeToPq_carried` (`Totality/RunUpgrades.lean`) bounds the pending amounts after the upgrade by those before (`≤`, was `=`); its public readers keep their statements.
+- Kept statements: `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers.
+- New: `LEGACY_DEPOSIT_PUBKEY_DOMAIN`, `computeValidatorDepositPubkey`, `validatorDepositRecordPubkey`, `keptAtPqUpgrade`, `computePendingDepositsWith_kept`, `computeValidatorDepositPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `validatorDepositRecordPubkey_of_lt_pq`, `depositRecordPubkey_of_pq`, `pendingAmount_filter_le_self`, `pendingAmount_le_of_amounts`.
+  `Proofs/Transition/DepositBinding.lean` (new) holds `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `validatorDepositRecordPubkey_legacy_eq`, `keptAtPqUpgrade_eq_false_iff`, `upgradeToPq_legacyPendingDeposit_kept`, `upgradeToPq_pendingAmount`, `applyPendingDeposit_legacy_refund`, `applyPendingDeposit_zeroFilled_lost`, `applyPendingDeposit_pq_accounting` and `depositTargetPosition_refund_credentials`.
+
+### Justification reads the core target balance through `getCoreTargetBalance`
+
+- New: `getCoreTargetBalance` (`Consensus/Transition/EpochJustification.lean`), PQ `get_core_target_balance` at pq-orbit c57245f6f (pq-orbit-swarm task 364).
+  It returns the total effective balance of the unslashed validators with the timely target flag that are in the core of an epoch.
+- **Definition change, no statement change:** from PQ, `processJustificationAndFinalizationAltair` reads the current core total, then `getCoreTargetBalance` of the previous and the current epoch, as the spec's `process_justification_and_finalization` does at c57245f6f.
+  A successful step weighs the same balances as before.
+  The reads run in the spec's new order, so when several of them fail, the error returned can be a different one.
+  A proof that unfolds the PQ branch meets `getCoreTargetBalance` in place of the inline reads.
+
+### PinDriftBound drops two premises
+
+- **Statement change:** `PinDrift.Internal.fresh_unslashed` drops `within` (pq-orbit-swarm task 362).
+  A validator that first appears in a step is unslashed also when the step crosses into PQ.
+
+  ```text
+  old: fresh_unslashed toM step genesis keys (within : PqUncrossed m.fork n.fork) fresh found
+  new: fresh_unslashed toM step genesis keys fresh found
+  ```
+
+- **Statement change:** `PinDrift.Internal.cap_le_cap_of_run` drops `range`.
+  A key's cap does not fall along any run, including one that crosses into PQ.
+
+  ```text
+  old: cap_le_cap_of_run caps (range : y.fork < .pq ∨ .pq ≤ z.fork) (post : Run config checks z y) i
+  new: cap_le_cap_of_run caps (post : Run config checks z y) i
+  ```
+
+  A caller drops the argument.
+
+### Three FirstDrop replay lemmas hold at every fork
+
+- **Private statement change, no caller outside `FirstDrop.lean`:** three private theorems of `Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean` no longer take `early : fork < .pq` (pq-orbit-swarm task 359).
+  At every fork the pending consolidations keep each effective balance, and the bound of a validator is its own cap.
+  Their readers in `FirstDrop.lean` keep their statements, so a caller of EthLib has nothing to change.
+  - `effectiveKept_epoch_replay_middle (ok) (replayed) (early)` becomes `effectiveKept_epoch_replay_middle (ok) (replayed)`.
+  - `slot_replay_middle_effective (cachedOk) (epochOk) (replayed) (early)` becomes `slot_replay_middle_effective (cachedOk) (epochOk) (replayed)`.
+  - `capped_epoch_replay_middle (ok) (replayed) (early) (capped)` becomes `capped_epoch_replay_middle (ok) (replayed) (capped)`.
+
+### BlockCredits drops its unneeded lookahead and wellFormed premises
+
+- **Statement change:** `processOperations_floor` (`Proofs/Transition/BlockCredits.lean`) drops `lookahead` and `wellFormed` (pq-orbit-swarm task 361, EthLib PR 145).
+  The floor reads the slashings, conversions and ledger of the operations, never the flag credit, so it holds at every fork from Electra with no attesting-set premise.
+
+  ```text
+  old: processOperations_floor (electra) (matched) (lookahead : .pq ≤ fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD)
+         (wellFormed : AttestingSetsWellFormed s) (computed) (found) (capped) (unslashed)
+  new: processOperations_floor (electra) (matched) (computed) (found) (capped) (unslashed)
+  ```
+
+- **Statement change:** `BlockCredits.block_balances` drops `lookahead` and keeps `wellFormed`.
+  Its flag-credit clause reads only that the members of the attesting sets of each epoch up to the current one are active there, which a steady step keeps without lookahead.
+
+  ```text
+  old: block_balances (lookahead : .pq ≤ fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD) (wellFormed) (matched) (computed)
+  new: block_balances (wellFormed) (matched) (computed)
+  ```
+
+- **Statement change:** `processBlock_balance_rise_le`, `processBlock_balance_le_creditBound` and `processBlock_balance_le_creditBound_of_fit` (`Proofs/Transition/BlockCreditBound.lean`) drop `lookahead`, which they took only for `block_balances`.
+  `PqRing.blockCredits_le_flagGain` (`review/pq-ring/PqRing/RetainedGain.lean`) drops it too.
+
+  ```text
+  old: processBlock_balance_rise_le (pq) (apart) (lookahead : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD) (sets) (matched) (ok)
+  new: processBlock_balance_rise_le (pq) (apart) (sets) (matched) (ok)
+  ```
+
+- **BREAKING CHANGE, definition change:** the field `BlockCredits.Credited.potential` takes `MembersActive o` before `Reads o base`.
+  A caller that applies `potential` must supply a proof of `MembersActive o`.
+  Code that constructs a `Credited` must accept the extra argument, and may ignore it.
+
+  ```text
+  old: potential : ∀ altair base count, 2 ^ 64 ≤ count → Reads o base → … → …
+  new: potential : ∀ altair base count, 2 ^ 64 ≤ count → MembersActive o → Reads o base → … → …
+  ```
+
+- New: `BlockCredits.MembersActive` and `BlockCredits.MembersActive.of_wellFormed`.
+  `isActiveAt_of_getAttestingIndices_of` (`Proofs/Transition/Totality/FlagsActive.lean`) is now public.
+- **BREAKING CHANGE, removed:** `processOperations_floor_of_lt` (`Proofs/Transition/BlockCredits.lean`) is retired, with no alias.
+  `processOperations_floor` now holds at every fork from Electra, so the `fork < .pq` premise was unused. No caller in EthLib read it.
+
+  ```text
+  old: processOperations_floor_of_lt (electra) (before : fork < .pq) (matched) (computed) (found) (capped) (unslashed)
+  new: processOperations_floor (electra) (matched) (computed) (found) (capped) (unslashed)
+  ```
+
+### The active count needs distinct keys only among the active validators
+
+- **No statement change:** `activeCount_le_refCount`, `activeCount_le_refCount_of_lookahead`, `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` keep `keys : NoLegacyKeyCollision shared` (pq-orbit-swarm task 360).
+  They now follow from the new lemmas below.
+- New: `ActiveKeysDistinct state` (`DirectSafety/CountPath.lean`): two indices active at the current epoch with one key are one index.
+  `ActiveKeysDistinct.of_pubkeysDistinct` derives it from `PubkeysDistinct` when every active index lies in the registry.
+- New: `activeCount_le_activeKeys_card`: for any state, `activeCount state ≤ (activeKeys state).card`, given active indices that do not repeat, lie in the registry, and satisfy `ActiveKeysDistinct`.
+- New: `activeCount_le_refCount_of_activeKeysDistinct`: the bound of `activeCount_le_refCount` on a run from genesis, with `keys : ActiveKeysDistinct x.state` in place of `keys : NoLegacyKeyCollision shared`.
+
+  ```text
+  activeCount_le_refCount                      (shared) (genesis) (sets) (keys : NoLegacyKeyCollision shared)
+  activeCount_le_refCount_of_activeKeysDistinct (shared) (genesis) (sets) (keys : ActiveKeysDistinct x.state)
+    : activeCount x.state ≤ referenceCount x
+  ```
+
+### The PQ registration removals have no PQ arm
+
+- **Definition change, no statement change:** `removeValidatorPqRegistration` loses its `if .pq ≤ fork` arm, which could never run, since `validatorPqRegistrations` is `During .hegota .pq` (pq-orbit-swarm task 357).
+  The pin defines `remove_validator_pq_registration` only at Heze, and PQ's `initiate_validator_exit` and `initiate_validator_consolidation` do not call it.
+  A proof that unfolds the function no longer meets the conditional:
+
+  ```text
+  old: validatorPqRegistrations := fun heze => if .pq ≤ fork then state.validatorPqRegistrations heze
+         else ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data (·.validatorIndex == index)⟩
+  new: validatorPqRegistrations := fun heze =>
+         ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data (·.validatorIndex == index)⟩
+  ```
+
+- **Definition change, no statement change:** `removeBuilderPqRegistration` loses the same arm, since `builderPqRegistrations` is also `During .hegota .pq`.
+  The pin defines `remove_builder_pq_registration` only at Heze, and PQ's `initiate_builder_exit` no longer removes the registration.
+
+  ```text
+  old: builderPqRegistrations := fun heze => if .pq ≤ fork then state.builderPqRegistrations heze
+         else ⟨swapRemoveRegistration (state.builderPqRegistrations heze).data (·.builderPubkey == builderPubkey)⟩
+  new: builderPqRegistrations := fun heze =>
+         ⟨swapRemoveRegistration (state.builderPqRegistrations heze).data (·.builderPubkey == builderPubkey)⟩
+  ```
+
+- New: `removeBuilderPqRegistration_of_pq` (`Proofs/Builders.lean`) says that from PQ the function returns the state unchanged.
+
 ### The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry
 
 - **Statement change:** `PinPostBooked` takes the counted branch's run (pq-orbit-swarm task 350). The repricing reads the falls of that run's epoch ends, and a headline passes the run that its `toCounted` walks, so no existential premise is added.
@@ -100,7 +480,7 @@ Not yet released.
 
 ### The deep pin's deposit carry, measured on mainnet
 
-- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured by the pq-cl lead (pq-orbit-swarm task 338): 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.36% on the parts allowance at the maximum (98.91% on the former interim form). No statement changes.
+- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured on pq-orbit-swarm task 338: 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.36% on the parts allowance at the maximum (98.91% on the former interim form). No statement changes.
 
 ### The deep PQ pin reaches depth 40
 
@@ -197,7 +577,7 @@ Not yet released.
   The private Apriori helpers `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing` (`DirectSafety/Apriori/Penalties.lean`) take `sets : AttestingSetsWellFormed x.state` in place of `before : x.fork < .pq`.
   `replayRewards_unscaled_credits_zero` (`Apriori/Ceiling.lean`) drops `before`, and `effective_update_at`, `effective_floor_update` and `effective_ceiling_update` (`FastConfirmation/PinDriftBound/Keys.lean`) drop an unused `early`.
   The readers before Gloas pass `AttestingSetsWellFormed.of_lt`, and their statements do not change.
-  PQ-FORK's r914 entry records each helper, and the PQ premises that stay, with a counterexample or the reason.
+  PQ-FORK.md's "Open mirror gaps" records each helper, and the PQ premises that stay, with a counterexample or the reason.
 
 ### The held-head advance derives that its states are sized
 
@@ -310,7 +690,7 @@ Not yet released.
   `computeBlockAttestations_eq_error_of_lt` and `slashingSignatureCount_le_of_computeBlockAttestations` (`Consensus/Proofs/HonestBlockAttestations.lean`) state that the collector fails when the slashings alone exceed that cap, and that a successful run has slashings within it.
   The known answers `tests/consensus/pq/minimal/pq/validator/block_attestations` hold the seven calls of the unit tests of ring `pq-orbit` and four scenarios on the count of the slashings' signatures, all generated at `55b1cd6c3`, and `lake exe known-answers` runs them as `pq-block-attestations`.
   `tests/generators.toml` files them under their own generator, `pq pyspec block attestations`.
-- In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (ring `55b1cd6c3`, ruling r1302) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
+- In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (ring `55b1cd6c3`, ruling on pq-orbit-swarm task 132) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
   `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of such a block, without `slashingsFit`.
   `attestationBudget_floor_of_processBlock` bounds the collector's budget below by `MAX_ATTESTATION_SIGNATURES_PER_BLOCK - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` for those slashings; `attestationBudget_floor_mainnet` gives 896, which holds two slots of the attesting set (512), and `attestationBudget_floor_minimal` gives 64, which `minimal_attestationFloor_lt_twoSlots` shows is below two slots there (2,048).
 - In Lean, `Run.scheduledCap_kept` proves that a PQ validator with an assigned exit keeps its effective-balance cap.
@@ -2601,7 +2981,6 @@ Not yet released.
 
 - The docstrings that quote PQ spec tags and section names match `pq-orbit` `21ca930a0`, which tags the attesting set's changes `[New in PQ:EIP8558]` and `[Modified in PQ:EIP8558]` and renames the PQ domain table "Domains". No statement changes.
 
-
 ### Changes that break callers
 - In Lean, `Step.pinEndReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinBalanceDrift.lean`) weighs each epoch end at the drift's weights only, `2 * G + 4 * L` on branch A and `3 * G + 2 * L` on branch B, and `pinUpliftCharge` is `5 * pinUplift`.
   So `BridgeFits` gets weaker and `PinBranchDriftWithin` stronger; `pinBranchDriftWithin_of_run` proves it with the same hypotheses, and the allowance does not change.
@@ -2619,7 +2998,7 @@ Not yet released.
 - In Lean, from PQ `computeBlockAttestations` takes the attester slashings of the block, as ring `pq-orbit` `fcf6be687` does (cross-family review pending, PQ-FORK "Honest block attestations leave room for attester slashings").
   It stops at `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less `slashingSignatureCount attesterSlashings`, and fails with an underflow when the slashings alone exceed the cap.
   `CollectedGroups` takes the slashings and counts their signatures with the members; `CollectedGroups.signers_le` and `computeBlockAttestations_caps` bound the set bits plus those signatures.
-  `computeBlockAttestations_ok` takes the new premise `slashingsFit : slashingSignatureCount attesterSlashings ≤ MAX_ATTESTATION_SIGNATURES_PER_BLOCK` (ruling r1193); from ring `55b1cd6c3` (ruling r1302) `computeBlockAttestations_ok_of_processBlock` discharges it from block processing for the slashings of an accepted block.
+  `computeBlockAttestations_ok` takes the new premise `slashingsFit : slashingSignatureCount attesterSlashings ≤ MAX_ATTESTATION_SIGNATURES_PER_BLOCK` (ruling on pq-orbit-swarm task 132); from ring `55b1cd6c3` (ruling on the same task) `computeBlockAttestations_ok_of_processBlock` discharges it from block processing for the slashings of an accepted block.
   `computeBlockAttestations_covers` counts the slashings in `signatures`, and `computeBlockAttestations_groups`, `CollectedGroups.counts` and `CollectedGroups.length_le` take the slashings.
   `computeBlockAttestations_covers_timely` and `computeBlockAttestations_covers_timely_or_collision` cover `min (cap - slashings) …` eligible pairs.
   `collectBody`, `collectBody_ok`, `collectBody_exists_ok`, `CollectInv`, `collect_loop` and `collected_group_members` take the budget `signatureBudget`, and `computeBlockAttestations_eq` has the failure branch.
@@ -2669,7 +3048,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …` and `balance : PinBalanceDriftWithin …`.
   Their conclusion gains the alternative `PinCoreSlashed (e := e) g limit` before `LegacyKeyCollision pre.legacyKeys`.
   A caller reads the old conclusion's alternatives with `.inl`, and the collision with `.inr (.inr _)`.
-- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
+- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit-swarm task 150, PQ-FORK `Transition.BranchLedger`).
   A block keeps every validator later without reading the attesting sets, and a slot inside one epoch changes no validator, so the withdrawn-kept projection of the credit tally needs neither premise. The tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep both premises.
   `livesStep_processBlock`, formerly private to `RegistryKept.lean`, is public in `BranchLedger.lean` and carries the block's registry lifecycle and slashed keys next to its later registries.
 - In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.

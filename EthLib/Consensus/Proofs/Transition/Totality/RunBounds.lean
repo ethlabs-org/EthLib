@@ -916,6 +916,10 @@ private theorem listsRise_processDepositRequest {electra : .pectra ≤ fork}
   dsimp only at run
   split at run
   · split at run
+    · -- From PQ a request that names a legacy key changes nothing.
+      subst run
+      exact .refl _
+    split at run
     · exact appended state (.refl _) run
     · split at run
       · refine appended _ ?_ run

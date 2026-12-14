@@ -735,6 +735,8 @@ The step keeps the slot, the balances and every effective balance.
 
 The theorem holds before PQ, where no attesting set is read.
 
+Its bound `fork < .pq` stands for premises on the attesting set: from PQ an ejection reads it.
+
 From PQ see `foldlM_updateRegistryEntryElectra_total`. -/
 theorem processRegistryUpdates_total_of_electra {config : Config}
     (state : BeaconState preset fork) (electra : .pectra ≤ fork) (beforePq : fork < .pq)

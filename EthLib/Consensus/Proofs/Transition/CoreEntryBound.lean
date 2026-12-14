@@ -11,7 +11,7 @@ import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 /-!
 # Proofs: the core entry budget stays within the largest PQ effective balance
 
-From PQ the attesting-set update writes `core_entry_balance` (pq-cl `update_core`, spec 56c37e91b).
+From PQ the attesting-set update writes `core_entry_balance` (`update_core`, spec 56c37e91b).
 
 This module proves that every step keeps it at most `MAX_EFFECTIVE_BALANCE_PQ`.
 -/

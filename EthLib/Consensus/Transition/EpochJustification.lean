@@ -186,32 +186,46 @@ def weighJustificationAndFinalization (state : BeaconState preset fork)
     previousJustifiedCheckpoint := oldCurrent, currentJustifiedCheckpoint := justified,
     justificationBits := ⟨bits⟩, finalizedCheckpoint := finalized }
 
-/-- From Altair: the state after justification and finalization. -/
+/-- PQ `get_core_target_balance`, at spec c57245f6f (pq/beacon-chain.md:1452).
+
+It returns the total effective balance of the core of an epoch that voted for the target.
+
+Those are the unslashed validators with the timely target flag that are in the epoch's core. -/
+def getCoreTargetBalance (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
+    Except AccessorError Gwei := do
+  let participants ← getUnslashedParticipatingIndices state (Nat.le_trans (by decide) pq)
+    TIMELY_TARGET_FLAG_INDEX epoch
+  let attestingSet ← getAttestingSet state pq epoch
+  -- `participants.intersection(core)`: the participants that are in the core.
+  getTotalBalance state (participants.filter (attestingSet.core.data.contains ·))
+
+/-- From Altair: the state after justification and finalization.
+
+From PQ it follows `process_justification_and_finalization` at spec c57245f6f.
+
+That is pq/beacon-chain.md:1905.
+
+It reads the current core's total, then the core target balance of each of the two epochs. -/
 def processJustificationAndFinalizationAltair (state : BeaconState preset fork)
     (altair : .altair ≤ fork) : Except TransitionError (BeaconState preset fork) :=
   -- The first two epochs change nothing.
   if getCurrentEpoch state ≤ GENESIS_EPOCH + 1 then pure state
+  -- From PQ justification and finalization count only the core.
+  else if pq : .pq ≤ fork then do
+    let total ← liftAccessor (getTotalCoreBalance state pq)
+    let previousBalance ← liftAccessor (getCoreTargetBalance state pq (getPreviousEpoch state))
+    let currentBalance ← liftAccessor (getCoreTargetBalance state pq (getCurrentEpoch state))
+    weighJustificationAndFinalization state total previousBalance currentBalance
   else do
     -- The target balances are those of the unslashed validators with the timely target flag.
     let previous ← liftAccessor (getUnslashedParticipatingIndices state altair
       TIMELY_TARGET_FLAG_INDEX (getPreviousEpoch state))
     let current ← liftAccessor (getUnslashedParticipatingIndices state altair
       TIMELY_TARGET_FLAG_INDEX (getCurrentEpoch state))
-    -- At ring PQ `bc90a2e25` justification and finalization count only the core.
-    if pq : .pq ≤ fork then
-      let previousCore ← liftAccessor (getAttestingSet state pq (getPreviousEpoch state))
-      let currentCore ← liftAccessor (getAttestingSet state pq (getCurrentEpoch state))
-      let total ← liftAccessor (getTotalCoreBalance state pq)
-      let previousBalance ← liftAccessor (getTotalBalance state
-        (previous.filter (previousCore.core.data.contains ·)))
-      let currentBalance ← liftAccessor (getTotalBalance state
-        (current.filter (currentCore.core.data.contains ·)))
-      weighJustificationAndFinalization state total previousBalance currentBalance
-    else
-      let total ← liftAccessor (getTotalActiveBalance state)
-      let previousBalance ← liftAccessor (getTotalBalance state previous)
-      let currentBalance ← liftAccessor (getTotalBalance state current)
-      weighJustificationAndFinalization state total previousBalance currentBalance
+    let total ← liftAccessor (getTotalActiveBalance state)
+    let previousBalance ← liftAccessor (getTotalBalance state previous)
+    let currentBalance ← liftAccessor (getTotalBalance state current)
+    weighJustificationAndFinalization state total previousBalance currentBalance
 
 /-- The state after justification and finalization. -/
 def processJustificationAndFinalization (state : BeaconState preset fork) :

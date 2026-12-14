@@ -52,8 +52,8 @@ private theorem slashingEvidence_key {x y : ForkedBeaconState preset} (st : Step
     · exact ⟨_, v, found, key⟩
     · exact ⟨_, v, found, key⟩
 
-/-- A validator that first appears in a step, at a position the first state lacks, is unslashed. -/
-theorem fresh_unslashed {g m n : ForkedBeaconState preset}
+/-- A validator that first appears in a step that does not cross into PQ is unslashed. -/
+private theorem fresh_unslashed_of_uncrossed {g m n : ForkedBeaconState preset}
     (toM : Run config checks g m) (step : Step config checks m n)
     (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
     (within : PqUncrossed m.fork n.fork) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
@@ -89,6 +89,24 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
       obtain ⟨j, v, read, key⟩ := slashingEvidence_key step evidence
       exact taken j v read key
     | earlier inner _ => cases inner
+
+/-- A validator that first appears in a step, at a position the first state lacks, is unslashed.
+
+The step may cross into PQ. -/
+theorem fresh_unslashed {g m n : ForkedBeaconState preset}
+    (toM : Run config checks g m) (step : Step config checks m n)
+    (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
+    {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
+    {w : Validator} (found : n.state.validators.data[i]? = some w) : w.slashed = false := by
+  cases step with
+  | slot ok =>
+    -- A slot keeps the slashed flag at each position, and the first state has none at `i`.
+    have kept := slashedFlagAt_advanceSlotAcross ok i
+    simpa [slashedFlagAt, found, Array.getElem?_eq_none fresh] using kept
+  | block engine signed due ok =>
+    -- A block keeps the fork.
+    exact fresh_unslashed_of_uncrossed toM (.block engine signed due ok) genesis keys
+      (.refl _) fresh found
 
 /-- A state reached from genesis has its slashed keys activated and its registrations eligible.
 
@@ -140,10 +158,9 @@ theorem slashed_waits {g : ForkedBeaconState preset}
       ⟨_, Array.getElem?_eq_getElem arrived⟩
     have nLe : n.fork ≤ fork := fork_le_of_chainSteps post.chainSteps
     have mLe : m.fork ≤ n.fork := step.chainStep.fork_le
-    have geM : fork ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
     have unslashedAtN := PinDrift.Internal.fresh_unslashed (toSplit.append pre) step genesis
       (keys.append pre ((PqUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)))
-      (((PqUncrossed.refl fork).suffix geM).prefix nLe) (Nat.le_of_not_lt notYet) arrivedFound
+      (Nat.le_of_not_lt notYet) arrivedFound
     have delayed := (post.newly_slashed_withdrawableEpoch caps withdrawDelay
       (slashedStart ((toSplit.append pre).snoc step) genesis caps withdrawDelay) i w validator
       arrivedFound found unslashedAtN slashed).2
@@ -813,11 +830,11 @@ private theorem applyPendingDeposit_frame {s s' : BeaconState preset fork}
     (altair : .altair ≤ fork)
     (computed : applyPendingDeposit config checks s deposit = .ok s') {i : ℕ}
     (inside : i < s.validators.data.size)
-    (other : depositTargetPosition s deposit.pubkey ≠ some i) :
+    (other : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials ≠ some i) :
     s'.balances.data[i]? = s.balances.data[i]? ∧
       ∃ suffix : List Validator,
         s'.validators.data.toList = s.validators.data.toList ++ suffix := by
-  cases hf : depositTargetPosition s deposit.pubkey with
+  cases hf : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials with
   | some j =>
     have ne : i ≠ j := fun same => other (same ▸ hf)
     exact ⟨(applyPendingDeposit_known_balances hf computed).2 i ne, [], by
@@ -873,12 +890,13 @@ theorem processPendingDeposits_exited_balance {state after : BeaconState preset 
         Array.getElem?_eq_getElem hj] at this
       exact Option.some.inj this
     -- The deposit does not go to position `i`: its key would find `v`, which is postponed.
-    have other : depositTargetPosition s d.pubkey ≠ some i := by
+    have other : depositTargetPosition s d.pubkey d.withdrawalCredentials ≠ some i := by
       intro hit
       obtain ⟨h, hitMatch, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp hit
       have atI : s.validators.data[i] = v := (get i inside h).trans vAt
       have firstMatch :
-          state.validators.data.find? (·.pubkey == depositRecordPubkey fork d.pubkey) = some v := by
+          state.validators.data.find? (·.pubkey == validatorDepositRecordPubkey fork d.pubkey
+              d.withdrawalCredentials) = some v := by
         rw [← Array.find?_toList, List.find?_eq_some_iff_getElem]
         refine ⟨atI ▸ hitMatch, i, by rw [Array.length_toList]; exact inside,
           by simp [vAt], fun j hj => ?_⟩

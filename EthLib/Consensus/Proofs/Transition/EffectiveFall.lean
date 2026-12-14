@@ -595,7 +595,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
 
 /-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ.
 
-It is the read after the slot's own transition, less the read after the upgrades (r829 (iii)).
+It is the read after the slot's own transition, less the read after the upgrades (the merge's loss).
 
 The PQ upgrade merges consolidation registrations, so an active source can end at 0.
 
@@ -1345,10 +1345,6 @@ private theorem block_floor {f : Fork}
     {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
     {block : BeaconBlock preset f}
     (caps : CapOrder preset)
-    -- From PQ the attestations read the attesting sets, which must be well formed.
-    (lookahead : .pq ≤ f →
-      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (wellFormed : AttestingSetsWellFormed s)
     -- The registry after the block must be within its limit.
     (within : t.RegistryWithinLimit) (matched : BalancesMatch s) (ordered : ExitsOrdered s)
     (computed : processBlock config checks engine s block = .ok t)
@@ -1478,17 +1474,8 @@ private theorem block_floor {f : Fork}
       min (actualBalanceAt ⟨f, run.result⟩ v.toNat) wp.effectiveBalance.toNat ≤
         actualBalanceAt ⟨f, last⟩ v.toNat := by
     by_cases electra : .pectra ≤ f
-    · -- The steps before the operations keep the sets well formed.
-      have inputWellFormed : AttestingSetsWellFormed run.result := by
-        by_cases pq : Fork.pq ≤ f
-        · have step := activeStep_operationsInput started
-          refine wellFormed.of_kept (lookahead pq) (setsKept_operationsInput started) ?_ ?_
-            step.2
-          · rw [inputValidators, sizeP]
-          · simp only [getCurrentEpoch, step.1, UInt64.le_refl]
-        · exact .of_lt (Nat.lt_of_not_le pq) _
-      exact processOperations_floor electra (startedFrame.balancesMatch matched) lookahead
-        inputWellFormed operatedOk inputFound cappedP lastClear
+    · exact processOperations_floor electra (startedFrame.balancesMatch matched) operatedOk
+        inputFound cappedP lastClear
     · exact (Nat.min_le_left _ _).trans (operations_floor_of_lt_electra
         (Nat.lt_of_not_le electra) operatedOk (Array.getElem?_eq_some_iff.mp inputFound).1
         lastClear)
@@ -2884,7 +2871,7 @@ theorem effectiveFall_le_of_scales_risers
         --
         -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
         --
-        -- That merge loss is the one of r829 (iii).
+        -- That is the merge's loss.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -3144,13 +3131,7 @@ theorem effectiveFall_le_of_scales_risers
         rw [sEpochR]
         exact UInt64.lt_of_le_of_lt epR isActiveT.2
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      -- From PQ the run keeps the attesting sets well formed.
-      have wellFormedS : AttestingSetsWellFormed s := by
-        by_cases pq : Fork.pq ≤ f
-        · exact Run.attestingSetsWellFormed (lookahead (fEq ▸ pq)) (histX.append pre)
-            (.of_lt (by rw [genesis.phase0]; decide) _)
-        · exact .of_lt (Nat.lt_of_not_le pq) _
-      have floor := block_floor caps (fun pq => lookahead (fEq ▸ pq)) wellFormedS withinT
+      have floor := block_floor (s := s) caps withinT
         invS.balancesMatch invS.exitsOrdered blockRun.processedOk foundS later capS exiting
         clearAfter
       rw [effS] at floor
@@ -3768,7 +3749,7 @@ theorem effectiveFall_le_of_scales
         --
         -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
         --
-        -- That merge loss is the one of r829 (iii).
+        -- That is the merge's loss.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -3900,7 +3881,7 @@ theorem effectiveFall_le
         --
         -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
         --
-        -- That merge loss is the one of r829 (iii).
+        -- That is the merge's loss.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --

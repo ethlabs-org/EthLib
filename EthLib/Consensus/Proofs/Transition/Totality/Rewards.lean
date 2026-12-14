@@ -114,7 +114,7 @@ def Preset.rewardsCeiling (preset : Preset) (budget : Nat)
 
 An orbit validator's flag reward is at most `b * w / 64`, scaled by at most `scale = C / K`.
 
-So the budget increments of `rewardsCeiling` become the larger of them and `scale` (r658). -/
+So the budget increments of `rewardsCeiling` become the larger of them and `scale`. -/
 def Preset.rewardsCeilingPq (preset : Preset) (budget scale : Nat)
     (cap : Nat := preset.largestEffectiveBalance) : Nat :=
   budget + preset.baseRewardCeiling cap * 56 *
@@ -134,7 +134,7 @@ theorem Preset.rewardsCeiling_le_rewardsCeilingPq (preset : Preset) (budget scal
   exact Nat.add_le_add_left (Nat.div_le_div_right
     (Nat.mul_le_mul (Nat.mul_le_mul_left _ (by decide)) (Nat.le_max_left _ _))) _
 
-/-- Control for r658 (a): on mainnet the old ceiling misses the scaled orbit reward.
+/-- Control for the scaled ceiling: on mainnet the old ceiling misses the scaled orbit reward.
 
 At a budget of 1024 ETH and `C / K = 2^15`, the PQ ceiling exceeds the old one and fits 64 bits.
 
@@ -1691,7 +1691,8 @@ theorem getBaseRewardTotal_le_budget {config : Config} {budget : Nat}
     exact high.trans wider
 
 /-- At a cached PQ epoch end the current increments use the square-root bound.
-Only the 19,456 ETH allowance uses the rate at 13 ETH (r1025a). -/
+
+Only the 19,456 ETH allowance uses the rate at 13 ETH. -/
 theorem ParticipatingWithin.previousBase_mainnet {s : BeaconState Preset.mainnet fork}
     {altair : .altair ≤ fork} (previous : ParticipatingWithin Config.mainnet s altair (19456 * 10 ^ 9))
     (within : s.RegistryWithinLimit) (budget : effectiveBalanceSum s ≤ 2 ^ 57)
@@ -1844,7 +1845,7 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
 /-- With room for orbit scaling, the budget increments bound the PQ scale.
 Before PQ the unscaled ceiling still applies.
 
-Room is `scale ≤ budgetIncrements budget` (OrbitScaleRoom, r658). -/
+Room is `scale ≤ budgetIncrements budget` (OrbitScaleRoom). -/
 theorem processRewardsAndPenalties_total_of_room {config : Config} {cap budget scoreBound : Nat}
     (altair : .altair ≤ fork) (positive : preset.DivisorsPositive)
     (configPositive : config.DivisorsPositive)

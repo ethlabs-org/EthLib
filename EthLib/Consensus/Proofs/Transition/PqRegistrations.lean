@@ -29,6 +29,10 @@ A match removes the preregistration before the deposit joins the queue.
 
 Without a matching key the deposit takes the ordinary append path.
 
+From PQ a request that names a legacy key leaves the state unchanged.
+
+Otherwise its key is `compute_validator_deposit_pubkey` of the request's key and credentials.
+
 Only a successful append gives a post-state on either append path. -/
 theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request : DepositRequest) :
     processDepositRequest state electra request = .ok after ↔
@@ -39,7 +43,8 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
               state.slot⟩ = .ok pending ∧
           { recorded with pendingDeposits := fun _ => pending } = after
       if pq : .pq ≤ fork then
-        let key := computeDepositPubkey request.pubkey.bytes
+        if isLegacyPubkey request.pubkey.bytes then state = after else
+        let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
         let entries := (state.validatorPreregistrations pq).data
         match entries.find? (·.pubkey == key) with
         | none => appended state
@@ -53,15 +58,28 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
     unfold recordDepositRequestsStart
     split <;> first | rfl | split <;> rfl
   by_cases pq : .pq ≤ fork
-  · cases found : (state.validatorPreregistrations pq).data.find?
-        (·.pubkey == computeDepositPubkey request.pubkey.bytes) with
-    | none => simp [processDepositRequest, pq, found, liftAccessor, mapError_ok_iff,
-        addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
-    | some entry => cases matchesEntry : preregistrationMatches entry request <;>
-        simp [processDepositRequest, pq, found, matchesEntry, liftAccessor, mapError_ok_iff,
+  · cases legacy : isLegacyPubkey request.pubkey.bytes
+    · cases found : (state.validatorPreregistrations pq).data.find?
+          (·.pubkey == computeValidatorDepositPubkey request.pubkey.bytes
+            request.withdrawalCredentials) with
+      | none => simp [processDepositRequest, pq, legacy, found, liftAccessor, mapError_ok_iff,
           addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+      | some entry => cases matchesEntry : preregistrationMatches entry request <;>
+          simp [processDepositRequest, pq, legacy, found, matchesEntry, liftAccessor,
+            mapError_ok_iff, addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+    · simp [processDepositRequest, pq, legacy, pure, Except.pure]
   · simp [processDepositRequest, pq, liftAccessor, mapError_ok_iff, addPendingDeposit,
       bind_ok_iff, pure, Except.pure, slot]
+
+/-- **From PQ a deposit request that names a legacy key changes nothing.**
+
+Its amount is not credited, and no deposit joins the queue.
+
+So from PQ only deposits pending at the upgrade name a legacy key. -/
+theorem processDepositRequest_of_legacy (electra : .pectra ≤ fork) (pq : .pq ≤ fork)
+    {request : DepositRequest} (legacy : isLegacyPubkey request.pubkey.bytes = true) :
+    processDepositRequest state electra request = .ok state := by
+  simp [processDepositRequest, pq, legacy, pure, Except.pure]
 
 /-- A validator PQ registration request writes only the registrations of validators. -/
 theorem processValidatorPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork < .pq}
@@ -342,6 +360,56 @@ theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fo
          distinct ?_
        assumption)
 
+/-- A builder PQ registration request keeps the state, or writes one entry at the slot of the state.
+
+The entry holds the key and the data of the request (spec 621f48f1c).
+
+It replaces the entry of the same key, or joins the end when the key has none. -/
+theorem processBuilderPqRegistrationRequest_written {heze : .hegota ≤ fork ∧ fork < .pq}
+    {request : BuilderPQRegistrationRequest}
+    (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
+    after = state ∨ ∃ registrations : Array BuilderPQRegistration,
+      after = { state with builderPqRegistrations := fun _ => ⟨registrations⟩ } ∧
+      ((∃ found : Fin (state.builderPqRegistrations heze).data.size,
+          (state.builderPqRegistrations heze).data[found].builderPubkey = request.builderPubkey ∧
+          registrations = (state.builderPqRegistrations heze).data.set found
+            ⟨request.builderPubkey, request.pqData, state.slot⟩) ∨
+        ((∀ r ∈ (state.builderPqRegistrations heze).data,
+            r.builderPubkey ≠ request.builderPubkey) ∧
+          registrations = (state.builderPqRegistrations heze).data.push
+            ⟨request.builderPubkey, request.pqData, state.slot⟩)) := by
+  unfold processBuilderPqRegistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals cases computed
+  all_goals first
+    | exact .inl rfl
+    | (rename_i hit
+       refine .inr ⟨_, rfl, .inl ⟨_, ?_, rfl⟩⟩
+       simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
+    | (rename_i miss
+       refine .inr ⟨_, rfl, .inr ⟨fun r member same => ?_, rfl⟩⟩
+       rw [Array.findFinIdx?_eq_none_iff] at miss
+       exact miss r member (by simp [same]))
+
+/-- Each entry that a builder PQ registration request writes holds the slot of the state.
+
+So does the entry of an overwrite, and that of an append (spec 621f48f1c). -/
+theorem processBuilderPqRegistrationRequest_slot {heze : .hegota ≤ fork ∧ fork < .pq}
+    {request : BuilderPQRegistrationRequest}
+    (computed : processBuilderPqRegistrationRequest state heze request = .ok after)
+    {r : BuilderPQRegistration} (member : r ∈ (after.builderPqRegistrations heze).data)
+    (fresh : r ∉ (state.builderPqRegistrations heze).data) : r.slot = state.slot := by
+  rcases processBuilderPqRegistrationRequest_written computed with rfl | ⟨_, rfl, written⟩
+  · exact absurd member fresh
+  · rcases written with ⟨found, -, rfl⟩ | ⟨-, rfl⟩
+    · rcases Array.mem_or_eq_of_mem_set (w := found.isLt) member with old | new
+      · exact absurd old fresh
+      · rw [new]
+    · rcases Array.mem_push.mp member with old | new
+      · exact absurd old fresh
+      · rw [new]
+
 /-- Swap-remove does one of two things.
 
 It keeps every entry, none of which matches, or drops one matching entry and reorders the rest. -/
@@ -414,22 +482,16 @@ theorem removeValidatorPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < 
     {β : Type} {keys : ValidatorPQRegistration → β}
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeValidatorPqRegistration state index).validatorPqRegistrations heze).data.toList.map
-      keys).Nodup := by
-  by_cases pq : .pq ≤ fork
-  · simpa [removeValidatorPqRegistration, pq] using distinct
-  simp only [ite_eq_right pq]
-  exact swapRemoveRegistration_nodup distinct
+      keys).Nodup :=
+  swapRemoveRegistration_nodup distinct
 
 /-- Removing the registration of a builder key keeps the data and the owners distinct. -/
 theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {pubkey : Cryptography.Bls.BLSPubkey} {β : Type} {keys : BuilderPQRegistration → β}
     (distinct : ((state.builderPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeBuilderPqRegistration state pubkey).builderPqRegistrations heze).data.toList.map
-      keys).Nodup := by
-  by_cases pq : .pq ≤ fork
-  · simpa [removeBuilderPqRegistration, pq] using distinct
-  simp only [ite_eq_right pq]
-  exact swapRemoveRegistration_nodup distinct
+      keys).Nodup :=
+  swapRemoveRegistration_nodup distinct
 
 /-- Removing the registration of a validator keeps the registered keys distinct.
 
@@ -438,10 +500,8 @@ theorem removeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork ∧ fo
     {index : ValidatorIndex}
     (distinct : (validatorPqKeys state heze).Nodup) :
     (validatorPqKeys (removeValidatorPqRegistration state index) heze).Nodup := by
-  by_cases pq : .pq ≤ fork
-  · simpa [validatorPqKeys, removeValidatorPqRegistration, pq] using distinct
   unfold validatorPqKeys at distinct ⊢
-  simp only [ite_eq_right pq]
+  dsimp only [removeValidatorPqRegistration]
   obtain ⟨same, _⟩ | ⟨x, _, perm⟩ := swapRemoveRegistration_cases
     (state.validatorPqRegistrations heze).data (·.validatorIndex == index)
   · rwa [same]
@@ -581,10 +641,8 @@ theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork ∧ fo
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   refine And.intro (fun r member => ?_)
     (removeValidatorPqRegistration_nodup (state := state) (index := index) held.ownersDistinct)
-  change r ∈ (if .pq ≤ fork then state.validatorPqRegistrations heze else
-    ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
-      (·.validatorIndex == index)⟩).data at member
-  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt heze.2)] at member
+  change r ∈ swapRemoveRegistration (state.validatorPqRegistrations heze).data
+    (·.validatorIndex == index) at member
   -- The validator has at most one registration, and the exit removed it.
   obtain ⟨old, other⟩ := mem_swapRemoveRegistration held.ownersDistinct member
   obtain ⟨v, found, stays, compound⟩ := held.eligible r old

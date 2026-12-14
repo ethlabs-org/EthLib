@@ -483,13 +483,17 @@ def addValidatorToRegistry (state : BeaconState preset fork) (pubkey : BLSPubkey
           ⟨state.balances.data.push amount, fun _ => by simp only [Array.size_push]; omega⟩ }
     else .error (.registryFull preset.VALIDATOR_REGISTRY_LIMIT.toNat)
 
-/-- The position of the first validator that a deposit to a key reaches, if any.
+/-- The position of the first validator that a deposit reaches, if any.
 
-It is the first validator with the key `depositRecordPubkey`.
+The deposit names a key and withdrawal credentials.
 
-That is how 1747ff569 `apply_pending_deposit` and `process_pending_deposits` find it. -/
-def depositTargetPosition (state : BeaconState preset fork) (pubkey : BLSPubkey) : Option Nat :=
-  state.validators.data.findIdx? (·.pubkey == depositRecordPubkey fork pubkey)
+It reaches the first validator with the key `validatorDepositRecordPubkey`.
+
+That is how 9b46ad6ce `apply_pending_deposit` and `process_pending_deposits` find it. -/
+def depositTargetPosition (state : BeaconState preset fork) (pubkey : BLSPubkey)
+    (withdrawalCredentials : Bytes32) : Option Nat :=
+  state.validators.data.findIdx? (·.pubkey ==
+    validatorDepositRecordPubkey fork pubkey withdrawalCredentials)
 
 /-- The state after a deposit is credited.
 
@@ -501,30 +505,35 @@ From Heze a deposit to a new key with BLS withdrawal credentials changes nothing
 
 It is not refunded, as [EIP-8365] specifies.
 
-From PQ a deposit follows `apply_pending_deposit` at spec 1747ff569 (beacon-chain.md:2146–2179).
+From PQ a deposit follows `apply_pending_deposit` at 9b46ad6ce (beacon-chain.md:2052–2085).
 
-It reaches a validator by `compute_deposit_pubkey` (`depositTargetPosition`).
+It reaches a validator by `compute_validator_deposit_pubkey` (`depositTargetPosition`).
 
 A new validator holds that XMSS key and the VRF root of `compute_deposit_vrf_root`.
 
 A legacy deposit exits its new validator at once, without exit churn.
+
+That validator is a refund record with the deposit's own withdrawal credentials.
+
+An actual withdrawal of its balance needs credentials that the withdrawal sweep accepts.
 
 [EIP-8365]: https://eips.ethereum.org/EIPS/eip-8365#deposit-processing
 -/
 def applyPendingDeposit (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (deposit : PendingDeposit) :
     Except TransitionError (BeaconState preset fork) :=
-  match depositTargetPosition state deposit.pubkey with
+  match depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     -- From Heze a new key with BLS withdrawal credentials changes nothing, as EIP-8365 specifies.
     if .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] then
       pure state
     -- From PQ the new validator holds the keys its deposit names, with no signature check.
     else if .pq ≤ fork then do
-      let key := computeDepositPubkey deposit.pubkey.bytes
+      let key := computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
       let index ← liftAccessor (getIndexForNewValidator state)
       -- The validator joins the registry with the key and the VRF root of the deposit.
-      let added ← addValidatorToRegistry state (depositRecordPubkey fork deposit.pubkey)
+      let added ← addValidatorToRegistry state
+        (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
         deposit.withdrawalCredentials deposit.amount key
         (computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
       if !isLegacyPubkey deposit.pubkey.bytes then return added
@@ -624,16 +633,26 @@ def preregistrationMatches (entry : ValidatorPreregistration) (request : Deposit
 
 /-- From Electra: the state after a deposit that the execution layer requests, as [EIP-6110] adds.
 
+From PQ it follows `process_deposit_request` at 9b46ad6ce (beacon-chain.md:2620–2645).
+
+From PQ a request that names a legacy key changes nothing, and its amount is not credited.
+
+That covers the requests of the last payload before the upgrade, which apply after it.
+
+So only deposits pending at the upgrade name a legacy key from PQ on.
+
 [EIP-6110]: https://eips.ethereum.org/EIPS/eip-6110#consensus-layer
 -/
 def processDepositRequest (state : BeaconState preset fork) (electra : .pectra ≤ fork)
     (request : DepositRequest) : Except TransitionError (BeaconState preset fork) := do
   let mut state := state
-  -- From PQ a deposit consumes the preregistration of `computeDepositPubkey` of its key.
+  -- From PQ a deposit consumes the preregistration of its key, `computeValidatorDepositPubkey`.
   --
   -- A preregistration with other credentials or another VRF root rejects the deposit.
   if pq : .pq ≤ fork then
-    let key := computeDepositPubkey request.pubkey.bytes
+    -- A request that names a legacy key is ignored.
+    if isLegacyPubkey request.pubkey.bytes then return state
+    let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
     let entries := (state.validatorPreregistrations pq).data
     if let some entry := entries.find? (·.pubkey == key) then
       unless preregistrationMatches entry request do return state
@@ -781,6 +800,27 @@ def hasValidSignatureCounts (body : BeaconBlockBody preset fork) : Bool :=
   getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat &&
     getAttesterSlashingSignatureCount body ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
 
+/-- PQ `get_orbit_attestation_signature_count`, `beacon-chain.md:1565–1574` at pq-orbit f48ccf95a.
+
+It counts the signatures of orbit validators that the attestations of a block carry.
+
+For each attestation, the attesters that are in the orbit of the attesting set of its target epoch.
+
+It fails where the spec raises: an attesting set not held for that epoch, or an unread committee.
+
+The count is a natural number.
+
+The spec's `Uint64` cannot overflow, since each term is at most the attestation's bits. -/
+def getOrbitAttestationSignatureCount (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (body : BeaconBlockBody preset fork) : Except AccessorError Nat :=
+  body.attestations.data.foldlM (init := 0) fun count attestation => do
+    -- The orbit of the attesting set of the target epoch, then the attesters, as the spec reads.
+    let set ← getAttestingSet state pq attestation.data.target.epoch
+    let orbit := set.orbit.data
+    let attesters ← getAttestingIndices state attestation
+    -- The attesters are a set, so the filter counts their intersection with the orbit.
+    return count + (attesters.filter (orbit.contains ·)).length
+
 /-- From Gloas: the state after the operations of a block.
 
 The requests of the execution layer run with the parent payload, as [EIP-7732] specifies.
@@ -814,7 +854,15 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
       (processBlsToExecutionChange config checks) state
     (body.payloadAttestations ⟨gloas, before⟩).data.foldlM
       (processPayloadAttestation config checks · gloas ·) state
-  else pure state
+  else do
+    -- From PQ the attestations, once processed, carry at most a cap of orbit signatures.
+    --
+    -- The spec counts them on the state after the attestations (beacon-chain.md:2441–2443).
+    let count ←
+      liftAccessor (getOrbitAttestationSignatureCount state (Nat.le_of_not_gt before) body)
+    ensure (count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+      (.tooManyOperations count preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    pure state
 
 /-- The state after the operations of a block. -/
 def processOperations (config : Config) (checks : SignatureChecks)

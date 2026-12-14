@@ -496,17 +496,20 @@ theorem processJustificationAndFinalization_reads
       simp only [pure, Except.pure, Except.ok.injEq] at computed
       exact .inl ⟨early, computed.symm⟩
     · rename_i late
-      simp only [bind_ok_iff, liftAccessor_ok] at computed
-      obtain ⟨previous, previousOk, current, currentOk, computed⟩ := computed
-      by_cases pq : .pq ≤ fork
-      · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨ps, psOk, cs, csOk, total, totalOk, pb, pbOk, cb, cbOk, weighed⟩ := computed
+      split at computed
+      · rename_i pq
+        -- From PQ each target balance is `getCoreTargetBalance` of its epoch.
+        simp only [bind_ok_iff, liftAccessor_ok, getCoreTargetBalance] at computed
+        obtain ⟨total, totalOk, pb, ⟨previous, previousOk, ps, psOk, pbOk⟩, cb,
+          ⟨current, currentOk, cs, csOk, cbOk⟩, weighed⟩ := computed
         refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
           pbOk, cbOk, weighed⟩
         all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
           psOk, csOk, liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
-      · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨total, totalOk, pb, pbOk, cb, cbOk, weighed⟩ := computed
+      · rename_i pq
+        simp only [bind_ok_iff, liftAccessor_ok] at computed
+        obtain ⟨previous, previousOk, current, currentOk, total, totalOk, pb, pbOk, cb, cbOk,
+          weighed⟩ := computed
         refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
           pbOk, cbOk, weighed⟩
         all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
