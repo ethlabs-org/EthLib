@@ -275,7 +275,7 @@ private theorem foldlM_addAttesterFlags_positions {total : Gwei} {earned : List 
 /-- Each signer of an attestation is active at the epoch of its slot, at its own position.
 
 It needs the members of the attesting set of that epoch active there. -/
-private theorem isActiveAt_of_getAttestingIndices_of {attestation : Attestation preset fork}
+theorem isActiveAt_of_getAttestingIndices_of {attestation : Attestation preset fork}
     {attesters : List ValidatorIndex}
     (computed : getAttestingIndices state attestation = .ok attesters)
     {attester : ValidatorIndex} (mem : attester ∈ attesters)

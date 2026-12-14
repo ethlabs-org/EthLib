@@ -52,12 +52,11 @@ The credit is that of the attestations, which the flags it sets weigh.
 
 The mixes must span more than the seed lookahead plus two epochs.
 
-The attesting sets must be well formed, under the seed-lookahead fit.
+The attesting sets must be well formed.
 
 Then every read of the proposer agrees. -/
 theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
     (ok : processBlock config checks engine s block = .ok t) :
@@ -72,7 +71,7 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨paid, conv, slashed, keys, sync, other, slash, deposit, proposer, credit, share,
     ledger, -, -, credited, undeposited, keysCount, -, -, newly, syncs, -, noShare, -,
-    flagged, -, -, -⟩ := BlockCredits.block_balances (fun _ => lookahead) sets matched ok
+    flagged, -, -, -⟩ := BlockCredits.block_balances sets matched ok
   refine ⟨credit, flagged, fun i => ?_⟩
   split
   · rename_i atProposer
@@ -581,7 +580,6 @@ The curve `T'` that the state reads is between one increment and the budget.
 The validators whose flags the block changes hold at most `2 T'` plus the leavers' stake. -/
 theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} {total perIncrement : Gwei} {budget leavers : Nat}
     (sets : AttestingSetsWellFormed s)
@@ -599,7 +597,7 @@ theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
           orbitUpliftCredit (Nat.le_trans (by decide) pq) s t perIncrement.toNat +
           newlySlashedShare s t else 0 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart lookahead sets matched ok
+  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart sets matched ok
   have weighed := credit_le_setterIncrements altair totalOk perOk (flagged altair)
   simp only [flagWeightTotal, pq, ↓reduceIte] at weighed
   have bounded := credit_le_creditBound (fork := .pq) (credit := credit) (m := 1)
@@ -624,7 +622,6 @@ This bound multiplies the whole credit bound, although only the orbit attesters'
 See `processBlock_balance_le_creditBound`. -/
 theorem processBlock_balance_le_creditBound_of_fit {fork : Fork} (pq : .pq ≤ fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} {total perIncrement : Gwei} {budget leavers scale : Nat}
     (sets : AttestingSetsWellFormed s)
@@ -642,7 +639,7 @@ theorem processBlock_balance_le_creditBound_of_fit {fork : Fork} (pq : .pq ≤ f
       if i = block.proposerIndex.toNat then
         max 1 scale * preset.creditBound .pq budget leavers + newlySlashedShare s t else 0 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart lookahead sets matched ok
+  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart sets matched ok
   have weighed := credit_le_setterIncrements_of_fit altair (scale := scale) totalOk perOk
     (fun _ => ⟨fitPrevious, fitCurrent⟩) (flagged altair)
   simp only [flagWeightTotal, pq, ↓reduceIte] at weighed
@@ -704,7 +701,7 @@ theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
     (.of_lt (by rw [genesis.phase0]; decide) _)
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
   intro i
-  have rise := processBlock_balance_le_creditBound pqFork apart lookahead sets
+  have rise := processBlock_balance_le_creditBound pqFork apart sets
     (reachable_balancesMatch (pre.append head) genesis) blockRun.processedOk
     positive totalOk perOk floor funded covered i
   have same : blockRun.result = blockRun.processed := rfl
@@ -802,7 +799,7 @@ theorem Run.blockGain_le_creditBound_of_fit {g e : ForkedBeaconState preset}
   have sets := (pre.append head).attestingSetsWellFormed lookahead
     (.of_lt (by rw [genesis.phase0]; decide) _)
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-  exact processBlock_balance_le_creditBound_of_fit pqFork apart lookahead sets (fit pqFork).1
+  exact processBlock_balance_le_creditBound_of_fit pqFork apart sets (fit pqFork).1
     (fit pqFork).2 (reachable_balancesMatch (pre.append head) genesis) blockRun.processedOk
     positive totalOk perOk floor funded covered
 
