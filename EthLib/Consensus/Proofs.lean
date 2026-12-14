@@ -19,6 +19,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.ConsolidationCap
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailQueuesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.InactivityPerKey
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RiseMinPerKey
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExitsTied
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified

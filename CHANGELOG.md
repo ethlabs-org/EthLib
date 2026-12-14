@@ -30,6 +30,17 @@ pq-orbit-swarm task 479, step 3b. No existing statement changes.
   - Rows: `referenceFloorMainnet`, `formBPointsWithin`, `creditlessPointsWithin` and `formBRows_mainnet`.
 - New control `QuorumCreditControl.formB_tight` (`review/pq-ring`), a stake-model control.
 
+### The rise side priced per key
+
+pq-orbit-swarm task 505. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/RiseMinPerKey.lean`:
+  - `window_rise_of_excess`, `position_rise_excess`, `creditRiseAt` and `key_rise_credit`: from PQ a key held at `u`, present at `x` or not, rises from its least held price by at most its credits, a window term, its opening surplus and its conversion excess, with no cap allowance.
+  - `riseMinAt`, `riseMinAt_le_capRise`, `riseMinAt_le_cap`, `key_rise_min`, `heldKeys_rise_le_min`, `riseChargesMin`, `balanceChargesMin` and `balanceChargesMin_le`: the rise charge per key, the smaller form.
+  - `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` and `conversionExcess_eq_zero_of_max`: the sibling of task 499's headline, with the keys `C` by credits.
+  - Rows: `rewardRowMainnet`, `perKeyMinRowMainnet`, `perKeyMinRow_zero`, `depositChurnCap_pq_mainnet`, `perKeyMinRow_noGain_mainnet`, `rewardRowMainnet_values` and `flagRowMainnet_rest_values`; the sensitivity rows `perKeyMinRowSensitivity_mainnet` and `perKeyMinCrossoverSensitivity_mainnet` assume the pools at 0.
+  - Consolidation revisit: `perKeyCreditsRowBookedMainnet`, `perKeyCreditsRowMainnet`, `perKeyCreditsRowBooked_mainnet` and `perKeyCreditsRow_mainnet`: lower bounds on the price with every recent key by credits and the deposit pool, which give no share from 552 (booked churn) and from 273 (entries' cap), nor at W = 860; task 495's proved row (594) stays the ceiling. These rows do not discharge the joint rows' assumption that the rises carry no partial price.
+
 ### The consolidation chain, requested through payloads
 
 pq-orbit-swarm task 511. No existing public statement changes.
@@ -40,7 +51,7 @@ pq-orbit-swarm task 511. No existing public statement changes.
 
 pq-orbit-swarm task 495, part 2. No existing public statement changes.
 
-- New module `Proofs/AccountableSafetyPq/TailQueuesPricing.lean`: `partialsPrice`, `partialsOf_le_price` and `Run.balanceChargesCap_le_priced_queues`, task 494's headline with each observed partial term priced by the exit churn; the proved headline's rows `tailQueuesRowMainnet`, `tailQueuesRow_mainnet` and `tailQueuesWindow_mainnet` (594 epochs); the joint-budget rows `tailQueuesJointRowMainnet`, `tailQueuesJointRow_mainnet` and `tailQueuesJointWindow_mainnet`, which assume task 505's rise pricing.
+- New module `Proofs/AccountableSafetyPq/TailQueuesPricing.lean`: `partialsPrice`, `partialsOf_le_price` and `Run.balanceChargesCap_le_priced_queues`, task 494's headline with each observed partial term priced by the exit churn; the proved headline's rows `tailQueuesRowMainnet`, `tailQueuesRow_mainnet` and `tailQueuesWindow_mainnet` (594 epochs); the joint-budget rows `tailQueuesJointRowMainnet`, `tailQueuesJointRow_mainnet` and `tailQueuesJointWindow_mainnet`, which assume the rises carry no partial price, an open assumption that task 505 does not discharge and task 512 owns.
 - New module `Proofs/AccountableSafetyPq/WindowExitsTied.lean`: `Run.windowExitsPartials_le_of_two_tied` and `Run.windowExitsPartials_le_of_charges_tied`, task 483's bounds with the exit trace's partial calls tied to the run, and `Run.bookingsPartials_le_joint`, one exit-churn budget for the bookings and the partials paid.
 - New module `Proofs/Transition/ConsolidationChain.lean`: a control on a minimal-preset state at PQ, where eight chained consolidations move 9,216 ETH against the 2,048 ETH their sources book; a two-pass witness. `members_eq_sortIndices` and `sumMarked_eq_zipWith` rewrite the reads the kernel cannot unfold into exposed forms.
 - New module `Proofs/AccountableSafetyPq/ConsolidationCap.lean`: `consumedConsolidations_le_caps` and `consolidationPass_le_entries_cap`, a pass of the pending consolidations credits and debits at most its entries times a cap on their sources; `DepartureQueueTrace.count_le_floor` and `Run.consolidationEntries_le_pq`, the entries a run from PQ removes are at most the queue, the carry and the churn over a floor, plus the run's bookings below it.
