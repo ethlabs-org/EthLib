@@ -473,6 +473,55 @@ theorem computeCoreIndicesFrom_spec {state after : BeaconState preset fork} {pq 
     · exact keptIn index inKept
     · exact nonExitingSub.subset (List.mem_filter.mp inRest).1
 
+/-- Each core member that `computeCoreIndicesFrom` returns was in the previous core or has no exit.
+
+It admits only candidates that are not exiting. -/
+theorem computeCoreIndicesFrom_entrant_unexited {state after : BeaconState preset fork}
+    {pq : .pq ≤ fork} {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    ∃ (previousEpoch : Epoch) (previousSet : AttestingSet preset),
+      liftArith (subChecked epoch 1) = .ok previousEpoch ∧
+      getAttestingSet state pq previousEpoch = .ok previousSet ∧
+      ∀ index ∈ core, index ∈ previousSet.core.data.toList ∨
+        ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+          validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  unfold computeCoreIndicesFrom at computed
+  obtain ⟨previousEpoch, previousEpochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨previous, previousOk, computed⟩ := bind_ok_iff.mp computed
+  refine ⟨previousEpoch, previous, previousEpochOk, previousOk, ?_⟩
+  obtain ⟨departed, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨leak, -, computed⟩ := bind_ok_iff.mp computed
+  set kept := (previous.core.data.toList.filter (candidates.contains ·)).eraseDups with keptEq
+  have keptIn : ∀ index ∈ kept, index ∈ previous.core.data.toList := fun index member =>
+    (List.mem_filter.mp (List.mem_eraseDups.mp member)).1
+  split at computed
+  · -- During a leak the core is the previous core, filtered.
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    exact fun index member => .inl (List.mem_filter.mp member).1
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨nonExiting, nonExitingOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨sorted, sortedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨admitted, left⟩, admittedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ranked, rankedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  obtain ⟨rfl, rfl⟩ := computed
+  have admittedSub : admitted.Sublist ((sorted.take config.CORE_SIZE.toNat).filter
+      (!kept.contains ·)) := (fundCoreEntrants_prefix admittedOk).sublist
+  intro index member
+  -- A ranked member was kept from the previous core, or admitted from the eligible list.
+  rcases List.mem_append.mp ((sortByCoreRank_perm rankedOk).mem_iff.mp
+      (List.mem_of_mem_take member)) with inKept | inAdmitted
+  · exact .inl (keptIn index inKept)
+  have eligible := (sortByCoreRank_perm sortedOk).mem_iff.mp
+    (List.mem_of_mem_take (List.mem_filter.mp (admittedSub.subset inAdmitted)).1)
+  rcases List.mem_append.mp eligible with inKept | inRest
+  · exact .inl (keptIn index inKept)
+  · exact .inr (mem_nonExiting nonExitingOk (List.mem_filter.mp inRest).1)
+
 /-- The entry walk keeps a budget below the effective balance of an entrant it stops at. -/
 theorem fundCoreEntrants_left {state : BeaconState preset fork} :
     ∀ {entrants admitted : List ValidatorIndex} {budget left : Gwei},
