@@ -50,7 +50,9 @@ Each has an effective balance of 8192 ETH, the cap of the PQ draws.
 
 At the cap every draw accepts the candidate it reads.
 
-So the draws of the upgrade end whatever the hashes, and the proof evaluates no hash.
+So the draws of the upgrade end whatever the hashes, and the proof evaluates no hash of a draw.
+
+It does evaluate the derived key of each validator, to show that no registration holds one.
 
 That balance is above the Heze cap of 2048 ETH, so a Heze run does not reach this state.
 
@@ -75,14 +77,20 @@ open Base Uint64 Serialization.Ssz
 
 /-! ## The constructed state -/
 
-/-- A validator at the cap of the PQ draws, 8192 ETH, active from epoch 0 and not exiting. -/
+/-- A validator at the cap of the PQ draws, 8192 ETH, active from epoch 0 and not exiting.
+
+Its compounding credentials store 8192 increments in bytes 1-2, the cap the upgrade writes.
+So the merge of consolidation entries keeps every validator. -/
 def member (key : UInt8) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 8192000000000, false, 0, 0,
+  ⟨⟨Vector.replicate 48 key⟩, ⟨#[2, 0, 32] ++ Array.replicate 29 2, by decide⟩, 8192000000000,
+    false, 0, 0,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
-/-- The registration of validator `i`, written at slot 0, so finalized. -/
+/-- The self-registration of validator `i`, written at slot 0, so finalized.
+
+Its sweep threshold 0 is out of range, so the upgrade keeps the Heze maximum, raised to the balance. -/
 def registration (i : Nat) : ValidatorPQRegistration :=
-  ⟨i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0⟩
+  ⟨i.toUInt64, i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -176,10 +184,11 @@ theorem upgradeDue_heze : upgradeDue config ⟨.hegota, heze⟩ = true := by dec
 
 /-- What the upgrade reads of the state after the merge of consolidation entries.
 
-It keeps the validators, registers all eight, has no payment to settle, and computes its quorum. -/
+It keeps the validators, has no payment to settle, and computes its quorum.
+
+That it registers all eight is `registered_merged`. -/
 def MergedFacts (m : BeaconState Preset.minimal .hegota) : Prop :=
   m.validators.data = heze.validators.data ∧
-    (∀ i < 8, (pqRegisteredIndices m).contains i = true) ∧
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount = 0) ∧
     (match getBuilderPaymentQuorumThreshold m with | .ok _ => true | .error _ => false) = true
@@ -188,11 +197,46 @@ instance (m : BeaconState Preset.minimal .hegota) : Decidable (MergedFacts m) :=
   unfold MergedFacts
   infer_instance
 
-/-- The merge succeeds on `heze` and gives a state with `MergedFacts`. -/
+/-- The upgrade reads every registration of `heze`: none is a consolidation entry or a derived key.
+
+The kernel reads the scan form `upgradeValidatorRegistrations_eq_filter`.
+The search tree of the definition is too large for it to evaluate. -/
+theorem kept_heze : upgradeValidatorRegistrations (removeUnfinalizedRegistrations heze) =
+    ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data := by
+  rw [upgradeValidatorRegistrations_eq_filter]
+  decide +kernel
+
+/-- The merge succeeds on `heze` and gives a state with `MergedFacts`.
+
+No registration consolidates, and the upgrade reads every registration (`kept_heze`). -/
 theorem mergedFacts_heze :
     (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
       | .ok m => decide (MergedFacts m) | .error _ => false) = true := by
+  have targets : getConsolidationTargets (removeUnfinalizedRegistrations heze) = [] := by
+    decide +kernel
+  unfold mergeConsolidationRegistrations
+  simp only [targets, List.foldlM_nil, pure_bind, kept_heze]
   decide +kernel
+
+/-- After the merge on `heze`, all eight validators are registered. -/
+theorem registered_merged {m : BeaconState Preset.minimal .hegota}
+    (mergeOk : mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) = .ok m)
+    (validators : m.validators.data = heze.validators.data) :
+    ∀ i < 8, (pqRegisteredIndices m).contains i = true := by
+  have kept : upgradeValidatorRegistrations m =
+      ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data := by
+    rw [upgradeValidatorRegistrations_eq_filter, mergeConsolidationRegistrations_registrations_eq
+      mergeOk, validators]
+    -- The removal of unfinalized registrations keeps the validators.
+    exact (upgradeValidatorRegistrations_eq_filter _).symm.trans kept_heze
+  -- Registration `i` is kept, and it names validator `i`.
+  have named : ∀ i < 8, registration i ∈ upgradeValidatorRegistrations m ∧
+      (registration i).validatorIndex.toNat = i := by
+    rw [kept]
+    decide +kernel
+  intro i lt
+  obtain ⟨member, index⟩ := named i lt
+  exact index ▸ pqRegisteredIndices_contains member
 
 /-- Each validator of `heze` is unslashed and at the cap of the PQ draws.
 
@@ -228,14 +272,15 @@ All eight validators are registered and at the cap of the draws, so the proposer
 Every slot of epochs 10 and 11 has a committee member at the cap, so the committee draws end. -/
 theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
   refine upgradeToPq_exists_ok_of_lookahead (by decide +kernel) minSeedLookahead_pos_minimal
-    (by decide) (by decide) (by decide) (by unfold BalancesMatch; decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide)
-    (by decide +kernel) (by decide) (by decide +kernel) (by decide) (by decide) ?_
-    (by unfold PqFinalizedNotAhead; decide +kernel)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by unfold BalancesMatch; decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide) (by decide +kernel) (by decide) (by decide +kernel)
+    (by decide) (by decide) ?_ (by unfold PqFinalizedNotAhead; decide +kernel)
   intro m mergeOk
   have facts := mergedFacts_heze
   rw [mergeOk] at facts
-  obtain ⟨validators, registered, zero, quorum⟩ := of_decide_eq_true facts
+  obtain ⟨validators, zero, quorum⟩ := of_decide_eq_true facts
+  have registered := registered_merged mergeOk validators
   have epoch : getCurrentEpoch m = getCurrentEpoch heze :=
     mergeConsolidationRegistrations_epoch mergeOk
   refine ⟨fun payment member nonzero => absurd (zero payment member) nonzero, ?_, ?_, ?_⟩

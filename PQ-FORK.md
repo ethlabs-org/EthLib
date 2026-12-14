@@ -846,9 +846,15 @@ The port of [pq-orbit-swarm#251](https://github.com/ethlabs-org/pq-orbit-swarm/i
 Its spec is that of `50179bbb9`; it adds tests only.
 It lands together with the Heze side above, so the prefix classification that subsection describes is gone on the combined head: every reader classifies by `isConsolidationEntry`.
 
-The opt-in ring snapshot under `review/pq-ring/` (`lake build PqRing`) predates these two ports.
-It still builds the old registrations and requests, and reads the removed `isPqConsolidation`.
-**The review controls do not build on this branch until pq-orbit-swarm task 379 (Restore the PqRing build on the consolidations branch) lands. Task 379 must land before anything moves from this branch to pq-ring.** On the consolidation base 7 of its 13 modules fail (`AccountableSafety`, `ApiOrbitControl`, `Deposits`, `EnterCoreControl`, `EntryCreditControl`, `HezeKeys`, `Upgrade`). Here those 7 fail, and so do `BoundaryControl`, `RegisteredExecutionControl` and `RegistrationKeysControl`, three of the 15 modules that the merge brings from pq-ring, for the same reason: they build three-field registrations and requests.
+The opt-in ring snapshot under `review/pq-ring/` (`lake build PqRing`) builds on this branch since pq-orbit-swarm task 379.
+Its modules build the registrations and requests of the pin, with a target index and a sweep threshold, and read `isConsolidationEntry`.
+Each control keeps what it shows:
+- `Upgrade` and `HezeKeys` read the registrations the upgrade keeps through `upgradeValidatorRegistrations`.
+- `EnterCoreControl` and `RegisteredExecutionControl` build self-registrations with threshold 0; nothing they show reads the threshold.
+- `AccountableSafety`, `ApiOrbitControl`, `Deposits` and `EntryCreditControl` are unchanged; they failed only through `Upgrade` or `EnterCoreControl`, which they import.
+- `BoundaryControl`'s validators store the 8192 ETH cap that the upgrade writes, so the merge keeps them.
+  Its kernel proof reads the registrations in the scan form `upgradeValidatorRegistrations_eq_filter`, since the search tree of derived keys is too large for the kernel.
+- In `RegistrationKeysControl` a consolidation request names its target and repeats that target's data and threshold, so the entries repeat the target's key.
 
 ### What the library mirrors
 
@@ -8455,9 +8461,9 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 - **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX`; the owners stay distinct over every entry.
   `processParentPqRegistrations_distinct` keeps its statement over the new definition.
 - **Reason:** spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request), heze/beacon-chain.md:646–661: consolidation PQ data skips the key check, since many validators may consolidate into one (:617–622).
-- **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegistrationKeysControl.lean`, which `lake build PqRing` builds on pq-ring (**on this branch (pq-orbit-swarm task 370): it does not build until pq-orbit-swarm task 379 lands**), on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
+- **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegistrationKeysControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
   It re-checks against the current library `review/pq-b002-registration-keys/RegistrationKeysControl.lean` at `5398cc140`, kernel-checked there against an older library.
-  `target` has compounding credentials and a key registration; two validators with `0x01` credentials and `target`'s address each register consolidation data naming it.
+  `target` has compounding credentials and a self-registration; two validators with `0x01` credentials and `target`'s address each send a request that names `target` and repeats its data and threshold (`entries_consolidate`).
   `keys_repeat`: both requests succeed and register the two sources, and their entries repeat a key (`pqKey`, the first 36 bytes), so the old form, every key distinct, fails.
   `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds before and after.
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.

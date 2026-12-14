@@ -7,6 +7,25 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
+
+`lake build PqRing` builds again; its modules build the registrations and requests of d6491af02.
+These review controls change statements:
+- `RegistrationKeysControl.consolidation_data` is replaced by `entries_consolidate`, since the pin has no consolidation prefix.
+
+  ```text
+  old: consolidation_data : isPqConsolidation consolidationData = true ∧ isPqConsolidation keyData = false ∧ pqConsolidationTarget consolidationData = target.pubkey
+  new: entries_consolidate : after both requests, the entries of 0, 1, 2 read (index, target, isConsolidationEntry) = (0, 0, false), (1, 0, true), (2, 0, true)
+  ```
+
+- `BoundaryControl.MergedFacts` drops its registration conjunct; new `registered_merged` proves it from the merge, and new `kept_heze` gives the registrations the upgrade keeps.
+
+  ```text
+  old: MergedFacts m : validators kept ∧ (∀ i < 8, (pqRegisteredIndices m).contains i) ∧ no payment ∧ quorum
+  new: MergedFacts m : validators kept ∧ no payment ∧ quorum
+       registered_merged : merge = .ok m → validators kept → ∀ i < 8, (pqRegisteredIndices m).contains i
+  ```
+
 ### pq-ring merged onto the registration consolidations, with an open own-cap premise (pq-orbit-swarm task 370)
 
 This branch follows the consolidation design of pq-orbit-consolidations d6491af02 and merges pq-ring up to f819f5627.
