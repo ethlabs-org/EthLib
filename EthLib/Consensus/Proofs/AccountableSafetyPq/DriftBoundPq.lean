@@ -204,7 +204,7 @@ def coreChurnBudget (config : Config) (preset : Preset) (epochs : Nat) : Nat :=
   --
   -- A consolidation still lands on a target that booked its exit: at most the consolidation churn.
   --
-  -- Rewards add at most one increment for each departure of `MIN_ACTIVATION_BALANCE` or more.
+  -- Rewards are allowed one increment per `MIN_ACTIVATION_BALANCE` of departures, in aggregate.
   let lateCredit := consolidationChurnCapPq config preset +
     (exitChurnCapPq config preset + consolidationChurnCapPq config preset +
         preset.MIN_ACTIVATION_BALANCE.toNat - 1) / preset.MIN_ACTIVATION_BALANCE.toNat *
@@ -234,13 +234,13 @@ def windowEpochs (x : ForkedBeaconState preset) (high : Nat) : Nat :=
 
 /-- The exits queued at `x` that land in the window.
 
-It is the reference stake whose exit epoch is set and at most `high + 1`.
+It is the stake of the current or next core whose exit epoch is set and at most `high + 1`.
 
 The state stores each exit epoch, so the term is observed at `x`. -/
 noncomputable def windowQueuedCoreExitStake (x : ForkedBeaconState preset) (high : Nat) : Nat := by
   classical
-  exact Models.stake (effectiveWeight x.state) ((refKeys x.state).filter fun k =>
-    ∃ v ∈ x.state.validators.data.toList, v.pubkey = k ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+  exact Models.stake (effectiveWeight x.state) ((refKeys x.state ∪ nextRefKeys x.state).filter
+    fun k => ∃ v ∈ x.state.validators.data.toList, v.pubkey = k ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       v.exitEpoch.toNat ≤ high + 1)
 
 /-- The stake at `x` of the slashed members of its current and next cores.
