@@ -17,6 +17,8 @@ Past depth 4 they are those of `PinDeepGeneric.lean`.
 
 This file states the path at any depth.
 
+A core update reads the effective balances after its slot step, so its price is on that path.
+
 The per-end bounds are `pinEndRise_le_keptRise` and `pinEndFall_le_falls`.
 -/
 
@@ -26,7 +28,7 @@ namespace EthLib.Consensus.Models.Network
 
 open Base Uint64 Models DirectSafety
 
-variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
 /-- A key's rise at a slot step that ends an epoch; any other step adds `0`. -/
 def _root_.EthLib.Consensus.Step.keyEndRise (i : ℕ) :
@@ -100,5 +102,88 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_sub_le_keyEndFall {x y : ForkedB
     effectiveAt x i - effectiveAt y i ≤ run.keyEndFall i := by
   have net := run.effectiveAt_sub_eq_keyEnd pq i
   omega
+
+/-! ## The price of a key at a core update -/
+
+/-- The stages from the effective-balance update on keep the validators. -/
+private theorem validators_of_late {stages : List EpochStage}
+    (late : ∀ k ∈ stages, k ∈ EpochStage.stagesAfter .effectiveBalances)
+    {s t : BeaconState preset fork}
+    (trace : EpochTrace (EpochStage.action config checks) stages s t) :
+    t.validators = s.validators := by
+  refine EpochTrace.transport
+    (R := fun a b : BeaconState preset fork => b.validators = a.validators)
+    (fun _ => rfl) (fun one two => two.trans one) ?_ trace
+  intro k member a b computed
+  have edge := EpochStage.action_cases.mp computed
+  have inLate := late k member
+  cases k
+  case rewards | registry | slashings | pendingDeposits | pendingConsolidations
+    | effectiveBalances => exact absurd inLate (by decide)
+  all_goals exact (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
+
+/-- An update of a run reads the effective balances of the state after its slot step.
+
+The run is the slot step from `mid` between a run to `mid` and a run from the step's output.
+
+The attesting-set update runs after the effective-balance update of that slot's epoch step.
+
+The stages from there to the step's output keep the validators. -/
+theorem Run.UpdateAt.validators_eq {first last : ForkedBeaconState preset}
+    {run : Run config checks first last} {mid update : BeaconState preset fork}
+    (input : Run.UpdateAt run mid update) :
+    ∃ (after : BeaconState preset fork)
+      (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩)
+      (pre : Run config checks first ⟨fork, mid⟩) (post : Run config checks ⟨fork, after⟩ last),
+      run = (pre.snoc (Step.slot computed)).append post ∧ after.validators = update.validators := by
+  obtain ⟨slotRun, next, computed, contains, -, epochOk, head, updated⟩ := input
+  obtain ⟨pre, post, split⟩ := Run.contains_split run (Step.slot computed) contains
+  obtain ⟨before, next', head', updated', tail⟩ := processEpoch_cut .attestingSetUpdate epochOk
+  have sameInput : update = before := by
+    have := (EpochTrace.run_ok_iff.mpr head).symm.trans (EpochTrace.run_ok_iff.mpr head')
+    exact Except.ok.inj this
+  subst sameInput
+  have sameNext : next = next' := Except.ok.inj (updated.symm.trans updated')
+  subst sameNext
+  refine ⟨slotRun.result, computed, pre, post, split, ?_⟩
+  have kept : slotRun.epoched.validators = update.validators :=
+    validators_of_late (stages := .attestingSetUpdate :: EpochStage.stagesAfter .attestingSetUpdate)
+      (by decide) (.cons updated tail)
+  exact kept
+
+/-- A run's end rises add over its two parts. -/
+theorem _root_.EthLib.Consensus.Run.keyEndRise_append {x y z : ForkedBeaconState preset}
+    (pre : Run config checks x y) (post : Run config checks y z) (i : ℕ) :
+    (pre.append post).keyEndRise i = pre.keyEndRise i + post.keyEndRise i := by
+  induction post with
+  | nil => simp only [Run.append, Run.keyEndRise, Nat.add_zero]
+  | snoc _ step ih => simp only [Run.append, Run.keyEndRise, ih, Nat.add_assoc]
+
+/-- A run's end falls add over its two parts. -/
+theorem _root_.EthLib.Consensus.Run.keyEndFall_append {x y z : ForkedBeaconState preset}
+    (pre : Run config checks x y) (post : Run config checks y z) (i : ℕ) :
+    (pre.append post).keyEndFall i = pre.keyEndFall i + post.keyEndFall i := by
+  induction post with
+  | nil => simp only [Run.append, Run.keyEndFall, Nat.add_zero]
+  | snoc _ step ih => simp only [Run.append, Run.keyEndFall, ih, Nat.add_assoc]
+
+/-- From PQ, an update's price of a key is the split's, moved by the run's ends up to the update.
+
+The update reads the effective balances after its slot step.
+
+So the run's part up to that step gives the move; its end rises and falls are the run's, at most.
+-/
+theorem Run.UpdateAt.balanceAt_sub_eq (pq : .pq ≤ fork) {split : BeaconState preset fork}
+    {last : ForkedBeaconState preset} {run : Run config checks ⟨fork, split⟩ last}
+    {mid update : BeaconState preset fork} (input : Run.UpdateAt run mid update) :
+    ∃ (after : BeaconState preset fork) (toAfter : Run config checks ⟨fork, split⟩ ⟨fork, after⟩)
+      (post : Run config checks ⟨fork, after⟩ last), run = toAfter.append post ∧
+      ∀ i, (balanceAt update i : ℤ) - balanceAt split i =
+        toAfter.keyEndRise i - toAfter.keyEndFall i := by
+  obtain ⟨after, computed, pre, post, split', kept⟩ := input.validators_eq
+  refine ⟨after, pre.snoc (Step.slot computed), post, split', fun i => ?_⟩
+  have path := (pre.snoc (Step.slot computed)).effectiveAt_sub_eq_keyEnd pq i
+  simp only [effectiveAt] at path
+  simpa only [balanceAt, kept] using path
 
 end EthLib.Consensus.Models.Network
