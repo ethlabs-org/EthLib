@@ -2017,6 +2017,42 @@ theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
       · exact .inr (.inr unq)
     · exact .inr (.inr unq)
 
+/-- From genesis, an unslashed exit not at the PQ fork epoch waits exactly the withdrawal delay.
+
+A PQ exit outside the queue is at the PQ fork epoch, or comes before the validator entered.
+
+An exit before an activation that has not been assigned is pinned to one of those two cases. -/
+theorem Run.withdrawable_eq_exit_delay_of_ne_fork {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (fits : config.UpgradeDelayFits) :
+    ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v → v.slashed = false →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch ≠ config.PQ_FORK_EPOCH →
+        v.withdrawableEpoch.toNat =
+          v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
+  intro i v found unslashed exited off
+  rcases run.withdrawable_eq_exit_delay genesis fits i v found unslashed with
+    ⟨far, -⟩ | equal | ⟨pq, unq⟩
+  · exact absurd far exited
+  · exact equal
+  · rcases unq with unset | atFork | entry
+    · -- An assigned exit is before an unassigned activation, so its pin applies.
+      have early : v.exitEpoch < v.activationEpoch := by
+        rw [unset]
+        refine UInt64.lt_iff_toNat_lt.mpr ?_
+        have bounded := v.exitEpoch.toNat_lt
+        have notFar : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun same =>
+          exited (UInt64.toNat_inj.mp (by rw [same]; rfl))
+        change v.exitEpoch.toNat < 2 ^ 64 - 1
+        omega
+      obtain ⟨-, atFork | entry⟩ :=
+        ((run.activationExitDelay genesis).2.2.2.2.2.1 v (Array.mem_of_getElem? found)).2 pq
+          exited early
+      · exact absurd atFork off
+      · exact entry.2.2.1 unslashed
+    · exact absurd atFork off
+    · exact entry.2.2.1 unslashed
+
 /-- From PQ, the current epoch of a state reached from genesis has reached the PQ fork epoch. -/
 theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
