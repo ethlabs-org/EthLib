@@ -7,7 +7,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-## `removeValidatorPqRegistration` has no PQ arm (pq-orbit-swarm task 357)
+## The PQ registration removals have no PQ arm (pq-orbit-swarm task 357)
 
 **Status: OPEN for review.**
 The pin defines `remove_validator_pq_registration` only at Heze (`specs/heze/beacon-chain.md:309–319`).
@@ -16,7 +16,11 @@ EthLib's field is `During .hegota .pq` since cut 3c (`01160da69`), so its proof 
 The function's `if .pq ≤ fork` arm could never run, and it goes: from Heze until PQ the function always removes the first registration of the validator.
 No theorem statement changes.
 The proofs that discharged the arm (`removeValidatorPqRegistration_nodup`, `removeValidatorPqRegistration_keys_nodup`, `initiateValidatorExit_registeredEligible` and `queueConsolidation_registeredEligible`) now read the removal directly.
-`removeBuilderPqRegistration` keeps the same unreachable arm; this task does not change it.
+`removeBuilderPqRegistration` loses the same arm.
+The pin defines `remove_builder_pq_registration` only at Heze (`specs/heze/beacon-chain.md:321–330`), and PQ's `initiate_builder_exit` no longer removes the registration (`specs/_features/pq/beacon-chain.md:1700`).
+`builderPqRegistrations` is also `During .hegota .pq`.
+`removeBuilderPqRegistration_nodup` reads the removal directly.
+`removeBuilderPqRegistration_of_pq` (new, `Proofs/Builders.lean`) says the function leaves a PQ state unchanged, and the two PQ builder-exit proofs in `BuilderRequests.lean` and `BuilderDebtBid.lean` use it.
 
 ## The deep slashing witness is a call of the caller's own walk (pq-orbit-swarm task 340)
 
@@ -7305,7 +7309,7 @@ Preregistrations write only the preregistration list, so they pass through the e
 ### Registrations and deposit keys at PQ
 
 Before cut 3c (`01160da69`), `removeValidatorPqRegistration` left the list unchanged at PQ, so an exiting registered validator kept its registration.
-Since cut 3c the PQ state has no registration list, and the function has no PQ arm ([pq-orbit-swarm task 357](#removevalidatorpqregistration-has-no-pq-arm-pq-orbit-swarm-task-357)).
+Since cut 3c the PQ state has no registration list, and the function has no PQ arm ([pq-orbit-swarm task 357](#the-pq-registration-removals-have-no-pq-arm-pq-orbit-swarm-task-357)).
 So `RegisteredValidatorsEligible` (registered implies unexited, with execution credentials) is carried only before PQ: `Run.registeredEligible` and its step lemmas take `fork < .pq`.
 These include `advanceSlot_registeredEligible`, whose epoch runs the registry stage of the `processRegistryUpdates_registeredEligible` counterexample, and `upgradeNext_registeredEligible`, which has no premise on the state before the upgrade.
 From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat, and keeps their registrations.

@@ -358,6 +358,17 @@ theorem getBuilder_initiateBuilderExit {config : Config} {state after : BeaconSt
     (pubkey : Cryptography.Bls.BLSPubkey) :
     (removeBuilderPqRegistration state pubkey).builders = state.builders := rfl
 
+/-- From PQ, removing a PQ registration of a builder leaves the state unchanged.
+
+The state has no registrations from PQ. -/
+theorem removeBuilderPqRegistration_of_pq (pq : .pq ≤ fork) (state : BeaconState preset fork)
+    (pubkey : Cryptography.Bls.BLSPubkey) : removeBuilderPqRegistration state pubkey = state := by
+  -- No proof of `fork < .pq` exists, so the two registration fields agree.
+  have none : (fun heze => (⟨swapRemoveRegistration (state.builderPqRegistrations heze).data
+      (·.builderPubkey == pubkey)⟩ : BuilderPQRegistrations)) = state.builderPqRegistrations :=
+    funext fun heze => absurd pq (Nat.not_le_of_lt heze.2)
+  simp only [removeBuilderPqRegistration, none]
+
 /-- A builder exit succeeds exactly when the index names a builder and the epoch fits.
 
 The epoch is the current epoch plus the delay, and must be below `2^64`.

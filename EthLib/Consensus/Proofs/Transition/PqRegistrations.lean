@@ -422,11 +422,8 @@ theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .p
     {pubkey : Cryptography.Bls.BLSPubkey} {β : Type} {keys : BuilderPQRegistration → β}
     (distinct : ((state.builderPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeBuilderPqRegistration state pubkey).builderPqRegistrations heze).data.toList.map
-      keys).Nodup := by
-  by_cases pq : .pq ≤ fork
-  · simpa [removeBuilderPqRegistration, pq] using distinct
-  simp only [ite_eq_right pq]
-  exact swapRemoveRegistration_nodup distinct
+      keys).Nodup :=
+  swapRemoveRegistration_nodup distinct
 
 /-- Removing the registration of a validator keeps the registered keys distinct.
 
