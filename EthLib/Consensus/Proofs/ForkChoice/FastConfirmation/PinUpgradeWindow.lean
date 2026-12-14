@@ -6,15 +6,21 @@ public import EthLib.Consensus.Proofs.Transition.ActiveKept
 /-!
 # The PQ pin's windows contain no upgrade (pq-orbit-swarm tasks 349 and 350)
 
-`upgrade_to_pq` merges the consolidation entries into their targets (`merge_consolidation_registrations`).
+`upgrade_to_pq` merges the consolidation entries into their targets.
+
+That is `merge_consolidation_registrations`.
 
 That can raise a target's effective balance by up to `MAX_EFFECTIVE_BALANCE_PQ` at the upgrade.
 
 A window of the PQ pin, within depth 4 or past it, starts at the call's finalized state `fin`.
 
-The PQ headline takes `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, and `fin` follows the anchor.
+The PQ headline takes `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`.
 
-So `fin` is past the first PQ epoch, and the upgrade's merges and the end of that epoch are before it.
+A run leads from the anchor to `fin`.
+
+So `fin` is past the first PQ epoch.
+
+The upgrade's merges and the end of that epoch are before it.
 
 No run from `fin` crosses a merge, so no end of a window has the merge's rise in its kept rise.
 -/
