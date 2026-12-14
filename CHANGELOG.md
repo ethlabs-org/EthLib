@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The replay of upgrades that cross into PQ is stated exactly
+
+- **New:** `DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_crossing` (`Proofs/DirectSafety/Apriori/Assembly.lean`) states the replay of upgrades from Electra that cross into PQ (pq-orbit-swarm task 376).
+  The upgrades reach a Heze state by silent frame steps, its upgrade to PQ ends them, and the replay lists exactly one crossing, from that Heze state to the PQ state, with limit `mergeLimit`.
+  `upgradeBalanceReplay_electra_nil` and `reservedReplay_upgrades` keep their statements and their `within : PqUncrossed u.fork v.fork`.
+  The control `review/pq-ring/PqRing/ReservedCrossingControl.lean` shows that both need it: on two constructed Heze states every other premise of `reservedReplay_upgrades` holds and its conclusion fails.
+
+  ```text
+  new: upgradeBalanceReplay_electra_crossing electra ok (crosses : ¬ PqUncrossed u.fork v.fork) replayed :
+         ∃ heze upgraded, FramePath config checks u ⟨.hegota, heze⟩ ∧
+           upgradeToPq config heze = .ok upgraded ∧ v = ⟨.pq, upgraded⟩ ∧
+           crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, mergeLimit ⟨.hegota, heze⟩,
+             mergeLimit ⟨.hegota, heze⟩⟩]
+  ```
+
 ### `Hysteresis.upgrade` drops its owners premise
 
 - **Statement change, premise removed:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade.lean`) no longer takes `owners` (part 3 of pq-orbit-swarm task 369).
