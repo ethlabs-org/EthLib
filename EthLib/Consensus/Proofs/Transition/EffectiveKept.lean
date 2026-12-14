@@ -2268,6 +2268,10 @@ It stays at or above a reference while the balance does, or at or above a cap on
 
 So it stays at least the smaller of the reference and the smallest cap on the balance path.
 
+Both hold unless the run merges it and its final effective balance is at least the PQ cap.
+
+That cap is `MAX_EFFECTIVE_BALANCE_PQ`, and that is the third case.
+
 From PQ the cap of a compounding validator is its stored maximum.
 
 In a constructed state below the reference, the update lowers the effective balance to it.

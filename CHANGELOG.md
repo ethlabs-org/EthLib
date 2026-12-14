@@ -32,9 +32,11 @@ Not yet released.
 
   old: effective_loss_from_floor tail increment i v found activated drop floor
          (unmerged : ¬ tail.ReserveOn i) :
-         loss ≤ headroom + (increment - 1) ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
   new: effective_loss_from_floor tail increment i v found activated drop floor :
-         loss ≤ headroom + (increment - 1) ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
            tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
   ```
 
