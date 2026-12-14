@@ -258,7 +258,7 @@ def free_seat_layout(balance, orbits):
     """
     The free seat with a full previous orbit of 2,048 keys at `balance` ETH.
 
-    It is as repriced in pq-orbit-swarm task 324, comment 7656720504.
+    It is as repriced in pq-orbit-swarm task 324.
     It is the 6,143 × 160 ETH core and its 8,192 ETH entrant.
     The current orbit holds the entrant and 2,047 keys at `balance`.
     With one orbit those are previous-orbit keys; with two orbits they are other keys.

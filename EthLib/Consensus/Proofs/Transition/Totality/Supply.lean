@@ -398,7 +398,7 @@ theorem supply_le_of_tail {config : Config} {checks : SignatureChecks}
   rw [balances, pendingDepositSum_eq_of_pendingDeposits queue.2]
   exact raised
 
-/-- From PQ, a bound on the orbit's scaled flag rewards of one epoch (r659).
+/-- From PQ, a bound on the orbit's scaled flag rewards of one epoch.
 
 Per flag the orbit adds at most `C * ⌊b * w / 64⌋`, for `C ≤ count` and base rewards `≤ bound`.
 
@@ -406,7 +406,7 @@ The weights add up to 56. -/
 def orbitIssuance (count bound : Nat) : Nat :=
   count * (bound * 56 / 64)
 
-/-- From PQ, what the orbit's issuance bound needs on the state that the rewards read (r659).
+/-- From PQ, what the orbit's issuance bound needs on the state that the rewards read.
 
 The rewards pass reads the previous set and bounds participating stake by the active balance.
 
@@ -479,7 +479,7 @@ theorem measure_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
     (reads : ReadsSupply measure)
     -- The registry must be within its limit.
     --
-    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling (r659).
+    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling.
     (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -591,7 +591,7 @@ private theorem pqRewardReads {config : Config} (altair : .altair ≤ fork) (pq 
     exact (Nat.mul_le_mul_left _ (Nat.div_le_div_left (Nat.sqrt_le_sqrt current) (Nat.sqrt_pos.mpr pos))).trans
       (div_mul_div_sqrt_le pos _)
 
-/-- From PQ, the head of the epoch raises a measure by at most the issuance and the orbit (r659).
+/-- From PQ, the head of the epoch raises a measure by at most the issuance and the orbit.
 -/
 private theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
@@ -702,7 +702,7 @@ private theorem measure_le_of_head_pq {config : Config} {checks : SignatureCheck
 
 /-- From PQ, a bound on the orbit's scaled flag rewards of one epoch.
 
-It reads the square root of the total (r955).
+It reads the square root of the total.
 
 Let `r = isqrt total`, with the total at most the budget or one increment.
 The raw orbit sum is at most the whole registry sum because the indices are distinct.
@@ -722,13 +722,13 @@ theorem orbitIssuanceRoot_mainnet (scale : Nat) :
 
 Then 6500 epochs of the root bound fit with the budget below 2^63.
 
-Today's ratio is about 516 (r924), which gives about `1.10 * 10^13` Gwei per epoch. -/
+Today's ratio is about 516, which gives about `1.10 * 10^13` Gwei per epoch. -/
 theorem orbitIssuanceRoot_mainnet_epochs {scale : Nat} (small : scale ≤ 65704) :
     2 ^ 57 + 6500 * orbitIssuanceRoot Preset.mainnet scale (2 ^ 57) < 2 ^ 63 := by
   rw [orbitIssuanceRoot_mainnet]
   omega
 
-/-- From PQ, what the root form of the orbit's issuance bound needs (r955).
+/-- From PQ, what the root form of the orbit's issuance bound needs.
 
 These needs are on the state that the rewards read.
 
@@ -745,7 +745,7 @@ structure OrbitHeadFitRoot (s : BeaconState preset fork) (pq : .pq ≤ fork) (sc
   /-- The effective balances sum to at most the budget. -/
   summed : effectiveBalanceSum s ≤ budget
 
-/-- From PQ, the head of the epoch raises a measure by at most a sum (r955).
+/-- From PQ, the head of the epoch raises a measure by at most a sum.
 
 The sum is of the issuance and the root form of the orbit's bound. -/
 private theorem measure_le_of_head_pq_root {config : Config} {checks : SignatureChecks}
@@ -890,7 +890,7 @@ The bound reads the active balance of the state before the epoch. -/
 theorem supply_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     --
-    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling (r659).
+    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling.
     (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -1018,7 +1018,7 @@ The bound reads the active balance of the state before the epoch. -/
 theorem processEpoch_supply_le_of_lt {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     --
-    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling (r659).
+    -- Before PQ; the form without `_of_lt` covers PQ, with the orbit scaling.
     (altair : .altair ≤ fork) (before : fork < .pq) (within : state.RegistryWithinLimit)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -1049,7 +1049,7 @@ theorem processEpoch_supply_le_of_lt {config : Config} {checks : SignatureChecks
 
 /-- From Altair, the first three steps of the epoch raise a measure by at most the issuance bound.
 
-From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound` (r659). -/
+From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound`. -/
 theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
     (reads : ReadsSupply measure)
@@ -1091,7 +1091,7 @@ theorem measure_le_of_head {config : Config} {checks : SignatureChecks}
 
 /-- From Altair, the first three steps of the epoch raise the supply by at most the issuance bound.
 
-From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound` (r659). -/
+From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound`. -/
 theorem supply_le_of_head {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
@@ -1122,7 +1122,7 @@ theorem supply_le_of_head {config : Config} {checks : SignatureChecks}
 
 /-- From Altair, an epoch raises the supply by at most the issuance bound.
 
-From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound` (r659). -/
+From PQ the orbit's scaled flag rewards add at most `orbitIssuance count bound`. -/
 theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
@@ -1155,7 +1155,7 @@ theorem processEpoch_supply_le {config : Config} {checks : SignatureChecks}
 
 /-- From Altair, the first three steps of the epoch raise a measure by at most the issuance bound.
 
-From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget` (r955). -/
+From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget`. -/
 theorem measure_le_of_head_root {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
     (reads : ReadsSupply measure)
@@ -1201,7 +1201,7 @@ theorem measure_le_of_head_root {config : Config} {checks : SignatureChecks}
 
 /-- From Altair, the first three steps of the epoch raise the supply by at most the issuance bound.
 
-From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget` (r955). -/
+From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget`. -/
 theorem supply_le_of_head_root {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
@@ -1234,7 +1234,7 @@ theorem supply_le_of_head_root {config : Config} {checks : SignatureChecks}
 
 From PQ the flag rewards price the previous signers at the rate of `getBaseRewardTotal`.
 
-`ParticipatingWithin … slack` lets those signers outweigh that curve by `slack` (r1045).
+`ParticipatingWithin … slack` lets those signers outweigh that curve by `slack`.
 
 Each flag then prices at most the curve's increments and the slack's, rounded up. -/
 
@@ -1411,7 +1411,7 @@ abbrev supply_le_of_head_root_slack {config : Config} {checks : SignatureChecks}
 
 /-- From Altair, an epoch raises the supply by at most the issuance bound.
 
-From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget` (r955). -/
+From PQ the orbit's scaled flag rewards add at most `orbitIssuanceRoot preset scale budget`. -/
 theorem processEpoch_supply_le_root {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.
     (altair : .altair ≤ fork) (within : state.RegistryWithinLimit)
