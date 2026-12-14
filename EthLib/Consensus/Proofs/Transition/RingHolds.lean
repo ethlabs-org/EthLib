@@ -270,7 +270,9 @@ theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, merged, -, upgraded⟩ := ok
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -403,11 +405,17 @@ theorem Step.ringHolds
       · exact held
     | block => exact absurd late early
 
-/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots. From PQ
-a run then keeps the set of an epoch while it ends at most one epoch after it (`RingApart`).
+/-- The ring window of a preset: `MIN_SEED_LOOKAHEAD = 1` and three attesting-set slots.
 
-The longest seed lookahead also exceeds the least one, so the slots and blocks of a run keep the
-attesting sets well formed (`AttestingSetsWellFormed.of_advanceSlot`).
+Take an epoch at most one after the start of a run that ends at most one epoch after it.
+
+From PQ the run then keeps the set of that epoch (`RingApart`).
+
+The longest seed lookahead also exceeds the least one.
+
+So from PQ the slots and blocks of a run keep the attesting sets well formed.
+
+`AttestingSetsWellFormed.of_advanceSlot` shows that.
 
 The first two fields keep the projections `.1` and `.2`. -/
 structure RingWindow (preset : Preset) : Prop where

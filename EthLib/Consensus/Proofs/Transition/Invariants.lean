@@ -1902,8 +1902,9 @@ theorem sameSizes_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : Vol
 
 /-- A relation holds across the payload of the parent when it holds across each validator request.
 
-The validator requests are the withdrawal requests and the consolidation requests, and from PQ
-the voluntary exit requests. -/
+The validator requests are the withdrawal requests and the consolidation requests.
+
+From PQ they also include the voluntary exit requests. -/
 theorem processParentExecutionPayload_step_of
     (step : BeaconState preset fork → BeaconState preset fork → Prop)
     -- The relation must hold of each state to itself, and chain.
@@ -1913,8 +1914,9 @@ theorem processParentExecutionPayload_step_of
     --
     -- The other steps of the payload are such steps.
     --
-    -- They pay the builder, queue the deposits, serve the builders, take the preregistrations
-    -- and record the payload.
+    -- They pay the builder, queue the deposits and serve the builders.
+    --
+    -- They also take the preregistrations and record the payload.
     (keep : ∀ {state after}, BlockFrame state after → after.validators = state.validators →
       step state after)
     (withdrawal : ∀ {state after} {electra : .pectra ≤ fork} {request : WithdrawalRequest},

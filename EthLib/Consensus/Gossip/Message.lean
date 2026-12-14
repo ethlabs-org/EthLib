@@ -42,8 +42,13 @@ inductive GossipMessage (preset : Preset) (fork : Fork) where
   /-- Before Electra: an unaggregated attestation, on an attestation subnet. -/
   | beaconAttestation (early : fork < .pectra) (attestation : Attestation preset fork)
     (subnetId : UInt64)
-  /-- From Electra: a single attestation, on an attestation subnet. From PQ its validation rejects
-  it: the PQ vote is `singleAttestationPq`. -/
+  /-- From Electra:
+
+  a single attestation, on an attestation subnet.
+
+  From PQ its validation rejects it:
+
+  the PQ vote is `singleAttestationPq`. -/
   | singleAttestation (electra : .pectra ≤ fork) (attestation : SingleAttestation)
     (subnetId : UInt64)
   /-- From PQ: an XMSS single attestation, on an attestation subnet. -/
@@ -98,8 +103,11 @@ def validate (config : Config) (checks : SignatureChecks) (setup : TrustedSetup)
   | .beaconAttestation early attestation subnetId =>
     validateBeaconAttestation config checks seen store early attestation currentTimeMs subnetId
   | .singleAttestation electra attestation subnetId =>
-    -- From PQ a subnet vote carries an XMSS signature, so the BLS form is rejected unchecked
-    -- (r695): a vote built as the legacy message is never verified with the wrong scheme.
+    -- From PQ a subnet vote carries an XMSS signature.
+    --
+    -- So from PQ the BLS form is rejected unchecked:
+    --
+    -- a vote built as the legacy message is never verified with the wrong scheme.
     if .pq ≤ fork then return .reject "single attestation must carry an XMSS signature from PQ"
     else
       validateSingleAttestation config checks seen store statuses electra attestation

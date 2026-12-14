@@ -11,10 +11,15 @@ import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 /-!
 # Proofs: the attesting sets that a reachable store holds
 
-From PQ every block state and checkpoint state of a reachable store holds the window of attesting
-sets of its current epoch, when the anchor state does (`RingHolds`). So each block state holds the
-set of its block's epoch, and the justified state holds the set of the next epoch, which the head
-reads need. The anchor block's epoch is a premise, since that block may be at an earlier slot.
+Take a reachable store whose anchor state holds the window of attesting sets of its current epoch.
+
+Then from PQ every block state and checkpoint state of the store holds its window (`RingHolds`).
+
+So each block state holds the set of its block's epoch.
+
+The justified state then holds the set of the next epoch, which the head reads need.
+
+The anchor block's epoch is a premise, since that block may be at an earlier slot.
 -/
 
 @[expose] public section
@@ -71,8 +76,10 @@ theorem RingHolds.of_stateTransition (window : RingWindow preset)
 
 /-- Each block state of a store holds the window of its current epoch.
 
-Under the block of its root it holds the attesting set of that block's epoch, or it is the anchor's
-state under the anchor block. -/
+Under the block of its root it meets one of two conditions.
+
+It holds the attesting set of that block's epoch, or is the anchor's state under the anchor block.
+-/
 private def Store.RingsHold (anchorState : BeaconState preset fork)
     (anchorBlock : BeaconBlock preset fork) (store : Store preset fork) : Prop :=
   ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
@@ -188,8 +195,9 @@ theorem anchorHeld_of_slot_eq {anchorState : BeaconState preset fork}
   rw [anchorSlot]
   exact anchor.held_current
 
-/-- **Each block state of a reachable store holds the window of its current epoch**, when the
-anchor state does. -/
+/-- Take a reachable store whose anchor state holds the window of its current epoch.
+
+**Then each block state of the store holds the window of its current epoch.** -/
 theorem Store.Reachable.ringHolds_of_blockState (window : RingWindow preset)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
@@ -218,8 +226,11 @@ theorem Store.Reachable.attestingSetHeld_of_blockState (window : RingWindow pres
   · exact held
   · exact anchorHeld
 
-/-- The anchor premise is necessary: if every block state of the anchor store holds the set of its
-block's epoch, the anchor state holds the set of the anchor block's epoch. -/
+/-- The anchor premise is necessary.
+
+Suppose every block state of the anchor store holds the set of its block's epoch.
+
+Then the anchor state holds the set of the anchor block's epoch. -/
 theorem attestingSetHeld_anchor_of_blockStates {anchorState : BeaconState preset fork}
     {anchorBlock : BeaconBlock preset fork} {store : Store preset fork}
     (made : getForkchoiceStore config anchorState anchorBlock = .ok store)
@@ -230,8 +241,11 @@ theorem attestingSetHeld_anchor_of_blockStates {anchorState : BeaconState preset
   obtain ⟨root, -, blocks, states⟩ := getForkchoiceStore_maps made
   exact held (root := root) (by rw [blocks]; simp) (by rw [states]; simp)
 
-/-- **Each checkpoint state of a reachable store holds the window of its current epoch**, when the
-anchor state does: it is a block state, or one with its slots processed. -/
+/-- Take a reachable store whose anchor state holds the window of its current epoch.
+
+**Then each checkpoint state of the store holds the window of its current epoch.**
+
+It is a block state, or one with its slots processed. -/
 theorem Store.Reachable.ringHolds_of_checkpointState (window : RingWindow preset)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
@@ -247,8 +261,9 @@ theorem Store.Reachable.ringHolds_of_checkpointState (window : RingWindow preset
   · exact (reachable.ringHolds_of_blockState window anchor baseFound).of_processSlots window
       processed
 
-/-- **The justified state holds the attesting set of the epoch after its own**, when that epoch
-fits. From PQ the proposer score reads that set (`computeProposerScore_exists_of_pq`). -/
+/-- **The justified state holds the attesting set of the epoch after its own** when that epoch fits.
+
+From PQ the proposer score reads that set (`computeProposerScore_exists_of_pq`). -/
 theorem Store.Reachable.attestingSetHeld_next_of_checkpointState (window : RingWindow preset)
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {store : Store preset fork}
@@ -282,8 +297,9 @@ theorem stake_le_effectiveBalanceSum (state : BeaconState preset fork)
   refine Nat.lt_of_not_le fun outside => nonzero ?_
   simp [balanceAt, Array.getElem?_eq_none outside]
 
-/-- A cap on the sum of the effective balances caps the unslashed stake of a held set: the stake
-that the proposer score reads from PQ (`computeProposerScore_exists_of_pq`). -/
+/-- A cap on the sum of the effective balances caps the unslashed stake of a held set.
+
+From PQ the proposer score reads that stake (`computeProposerScore_exists_of_pq`). -/
 theorem unslashedStake_le_of_effectiveBalanceSum_le {state : BeaconState preset fork} {cap : ℕ}
     (supply : effectiveBalanceSum state ≤ cap) (members : List ValidatorIndex) :
     stake (fun v => balanceAt state v.toNat)

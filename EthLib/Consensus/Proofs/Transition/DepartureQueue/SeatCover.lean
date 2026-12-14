@@ -7,11 +7,15 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 /-!
 # The departure calls of a step, from PQ
 
-A step's departures are each matched to a call of the queues, or to an exit outside the queue at
-most the current epoch of its output.
+A step's departures are each matched to a call of the queues, or to an exit outside the queue.
 
-On the ring no step books a seat: the attesting set update pays entry from its own budget, so the
-handovers of the retired seat pass have no counterpart.
+Such an exit is the PQ fork epoch, at most the current epoch of the step's output.
+
+On the ring no step books a seat.
+
+On the ring the attesting set update pays entry from its own budget.
+
+So the handovers of the retired seat pass have no counterpart.
 -/
 
 @[expose] public section
@@ -24,7 +28,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The departure calls of one step, in the PQ form.
 
-A departure is matched to its call, or its exit is at most the current epoch of the output.
+A departure is matched to its call, or exits at the PQ fork epoch, at most the output's epoch.
 
 Both queues are traced from the input to the output. -/
 private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
@@ -34,7 +38,8 @@ private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
     (∀ charge ∈ step.departureCharges,
       (∃ called ∈ exits ++ consolidations, called.index = some charge.index ∧
         called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
-      charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
+      (charge.epoch ≤ (getCurrentEpoch y.state).toNat ∧
+        charge.epoch = config.PQ_FORK_EPOCH.toNat)) ∧
     DepartureQueueTrace (x.state.earliestExitEpoch electra)
       (x.state.exitBalanceToConsume electra) (exits.map (·.call))
       (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
@@ -45,15 +50,18 @@ private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
     (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
     (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap)
 
-/-- From PQ, a departure has its call, or an exit at most a bound: an exit outside the queue.
+/-- From PQ, a departure has its call, or an exit outside the queue.
 
-It is departure coverage up to the exits that PQ writes at the current epoch or lower. -/
+That exit is the PQ fork epoch, at most a bound.
+
+It is departure coverage up to the exits that the upgrade to PQ lowers to its epoch. -/
 private def PqCoverage {f h : Fork} (bound : Nat) (s : BeaconState preset f)
     (t : BeaconState preset h) (calls : List (IndexedDepartureCall preset config)) : Prop :=
   ∀ i old next, s.validators.data[i]? = some old → t.validators.data[i]? = some next →
     old.exitEpoch = FAR_FUTURE_EPOCH → next.exitEpoch ≠ FAR_FUTURE_EPOCH →
     (∃ called ∈ calls, called.index = some i ∧ called.call.epoch = next.exitEpoch ∧
-      called.call.amount = old.effectiveBalance) ∨ next.exitEpoch.toNat ≤ bound
+      called.call.amount = old.effectiveBalance) ∨
+    (next.exitEpoch.toNat ≤ bound ∧ next.exitEpoch = config.PQ_FORK_EPOCH)
 
 private theorem PqCoverage.of_coverage {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {calls : List (IndexedDepartureCall preset config)}
@@ -68,7 +76,7 @@ private theorem PqCoverage.mono {f h : Fork} {s : BeaconState preset f}
   intro i old next before after unset assigned
   rcases covered i old next before after unset assigned with ⟨called, member, paired⟩ | low
   · exact .inl ⟨called, sub member, paired⟩
-  · exact .inr (low.trans le)
+  · exact .inr ⟨low.1.trans le, low.2⟩
 
 /-- Coverage composes while assigned exits and the effective balances of unassigned ones stay. -/
 private theorem PqCoverage.append {f h k : Fork} {s : BeaconState preset f}
@@ -133,7 +141,7 @@ private theorem seatStep_of_covers {x y : ForkedBeaconState preset}
         ⟨called, present, index, epoch, amount⟩ | low
       · exact .inl ⟨called, present, index, congrArg UInt64.toNat epoch,
           congrArg UInt64.toNat amount⟩
-      · exact .inr low
+      · exact .inr ⟨low.1, congrArg UInt64.toNat low.2⟩
     · cases produced
 
 end EthLib.Consensus.DirectSafety

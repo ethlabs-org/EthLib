@@ -24,7 +24,8 @@ That is the singles still timely for the source flag.
 * `GuideOrdered`: the classes of the singles never decrease along the list.
 * `mem_timelySingles_of_guideOrdered`: under that order every timely single is in the timely prefix.
 * `computeBlockAttestations_covers_timely`: the block covers a prefix of the timely singles.
-  The prefix holds as many eligible pairs as the signature cap allows, up to all of them.
+  The prefix holds as many eligible pairs as the signature budget allows, up to all of them.
+  The budget is the signature cap less the signatures of the block's attester slashings.
 * `computeBlockAttestations_covers_timely_or_collision`: the same cover, or a data root collision.
 * `processBlock_honestBlock_gathersTimely`: the covered timely prefix is flagged, or a collision.
 -/
@@ -256,11 +257,13 @@ private theorem slots_le_sqrt (state : BeaconState preset .pq) (l : List SingleA
     omega
   exact (Finset.card_le_card sub).trans (by simp only [Nat.card_Ico]; omega)
 
-/-- From PQ, the block covers the timely singles of the input up to the signature cap.
+/-- From PQ, the block covers the timely singles of the input up to the signature budget.
+
+The budget is the signature cap less the signatures of the block's attester slashings.
 
 The input is any list; under `GuideOrdered` its timely prefix holds every timely single.
 
-A prefix of the timely singles holds as many eligible pairs as the cap allows, up to all of them.
+A prefix of the timely singles holds as many eligible pairs as the budget allows, up to all of them.
 
 The block covers each eligible single of that prefix.
 
@@ -271,8 +274,9 @@ Each single must be for a slot before the state's.
 Singles of one slot must share data, as the votes of honest attesters do. -/
 theorem computeBlockAttestations_covers_timely {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {out : Array (Attestation preset .pq)}
-    (computed : computeBlockAttestations config checks state singles = .ok out)
+    (computed : computeBlockAttestations config checks state singles attesterSlashings = .ok out)
     (within : state.RegistryWithinLimit)
     (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
@@ -281,16 +285,19 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
-    ∃ groups pre, CollectedGroups config checks state singles groups out ∧
+    ∃ groups pre, CollectedGroups config checks state singles attesterSlashings groups out ∧
       pre <+: timelySingles state singles ∧
-      min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+      min (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+            slashingSignatureCount attesterSlashings)
           (demandPairs config checks state (timelySingles state singles)).length ≤
         (demandPairs config checks state pre).length ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
         ∃ g ∈ groups, g.1 = v.data ∧ ∃ m ∈ g.2, m.attesterIndex = v.attesterIndex := by
+  have fits := slashingSignatureCount_le_of_computeBlockAttestations computed
   set timely := timelySingles state singles with timelyEq
   obtain ⟨k, count⟩ := exists_take_demandPairs config checks state timely
-    (Nat.min_le_right preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+    (Nat.min_le_right (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+        slashingSignatureCount attesterSlashings)
       (demandPairs config checks state timely).length)
   -- The input splits after the chosen prefix of its timely singles.
   have split :
@@ -301,7 +308,12 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
   have inSingles : ∀ v ∈ timely, v ∈ singles := fun v h => List.takeWhile_subset _ h
   rw [split] at computed sameData
   obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers computed within nodup
-    inRange room (by rw [count]; exact Nat.min_le_left _ _)
+    inRange room
+    (by
+      have least := Nat.min_le_left (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+        slashingSignatureCount attesterSlashings) (demandPairs config checks state timely).length
+      rw [count]
+      omega)
     ((roots_le_slots config checks state _ fun a ha b hb =>
       oneData a (inSingles a (inTimely a ha)) b (inSingles b (inTimely b hb))).trans
       ((slots_le_sqrt state _
@@ -333,8 +345,9 @@ A collision is two singles of the input with different data and the same `hash_t
 The collector groups singles by data root, so a collision is returned instead of assumed away. -/
 theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
     {checks : SignatureChecks} {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {out : Array (Attestation preset .pq)}
-    (computed : computeBlockAttestations config checks state singles = .ok out)
+    (computed : computeBlockAttestations config checks state singles attesterSlashings = .ok out)
     (within : state.RegistryWithinLimit)
     (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
     (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
@@ -342,9 +355,10 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
-    (∃ groups pre, CollectedGroups config checks state singles groups out ∧
+    (∃ groups pre, CollectedGroups config checks state singles attesterSlashings groups out ∧
       pre <+: timelySingles state singles ∧
-      min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+      min (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+            slashingSignatureCount attesterSlashings)
           (demandPairs config checks state (timelySingles state singles)).length ≤
         (demandPairs config checks state pre).length ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
@@ -414,8 +428,10 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
           (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
     {singles : List SingleAttestationPq}
     -- The block carries the collector's attestations of the singles, given in the guide's order.
+    --
+    -- An honest block carries no attester slashing, so the collector takes none.
     (carried :
-      computeBlockAttestations config .bls state singles = .ok block.body.attestations.data)
+      computeBlockAttestations config .bls state singles [] = .ok block.body.attestations.data)
     (ordered : GuideOrdered state singles)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data)
     (recent : ∀ v ∈ singles, v.data.target.epoch = getPreviousEpoch state ∨
@@ -457,7 +473,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     exact ⟨m, mInput, mData⟩
   -- The groups hold at most the signature cap of members.
   have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
-    collected.2.1
+    (Nat.le_of_add_right_le collected.2.1)
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     owned fresh inTree periodFits scores sized withdraws roots gloasRoots slotRoom increment

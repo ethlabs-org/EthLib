@@ -22,15 +22,19 @@ The facts that hold of every exit of the queue also hold of such a validator up 
 
 namespace EthLib.Consensus
 
-/-- A validator whose exit comes before it entered: before its activation and before its
-eligibility.
+/-- A validator whose exit comes before it entered.
 
-Unless it is slashed, its withdrawable epoch is exactly the deposit's delay after the exit. If it
-is slashed, it is at least that delay after the exit.
+Its exit is before its activation and before its eligibility.
+
+Unless it is slashed, its withdrawable epoch is exactly the deposit's delay after the exit.
+
+If it is slashed, it is at least that delay after the exit.
 
 From PQ the new validator of a legacy deposit exits at once (spec e181c0d1e).
 
-The registry pass may still queue and activate it, after that exit (#13/7569543887).
+The registry pass may still queue and activate it, after that exit.
+
+PQ-FORK.md describes the case in "An exit before entry is a named PQ exception".
 
 This case names it until a spec fix makes such a validator skip the queue. -/
 def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
@@ -46,8 +50,9 @@ Either it has no activation: the new validator of a legacy deposit exits at once
 
 Or the upgrade to PQ lowered its exit to the PQ fork epoch.
 
-Or its exit comes before it entered (`ExitBeforeEntry`): such a validator was queued and
-activated after it exited at once. -/
+Or its exit comes before it entered (`ExitBeforeEntry`).
+
+Such a validator was queued and activated after it exited at once. -/
 def PqUnqueuedExit (config : Config) (v : Validator) : Prop :=
   v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch = config.PQ_FORK_EPOCH ∨
     ExitBeforeEntry config v

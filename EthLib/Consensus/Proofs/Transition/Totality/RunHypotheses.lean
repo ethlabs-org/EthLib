@@ -51,12 +51,15 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 Each draw reads the state that the stages before it reach.
 
-From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`, so the draws of proposers and payload committees
-take their end as the premise. -/
+From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`.
+
+So from PQ the draws of proposers and payload committees take their end as the premise. -/
 structure EpochDraws (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
-  /-- From Altair, at a sync committee period, every key that the draw reads is valid. -/
-  keys : .altair ≤ fork →
+  /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
+
+  PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
+  keys : .altair ≤ fork ∧ fork < .pq →
     -- When the next epoch starts a sync committee period, a new committee is drawn.
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
@@ -100,8 +103,9 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
             validator.effectiveBalance.toNat = drawCap preset fork
   /-- From PQ, the draws of the payload committees of that epoch end, a premise as above.
 
-  From PQ the window draws after the attesting-set update, which writes the set of that epoch, so
-  the draws read the state after it. -/
+  From PQ the window draws after the attesting-set update, which writes the set of that epoch.
+
+  So from PQ the draws read the state after it. -/
   ptcPq : .pq ≤ fork → ∀ updated,
     run (action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
@@ -141,7 +145,7 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
           validator.effectiveBalance.toNat = drawCap preset .fusaka
   -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
   --
-  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
+  -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
   -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_PQ`, above any Heze balance.
   --
@@ -192,11 +196,13 @@ Each draw reads the state that the stages before it reach.
 
 Each draw must end under the bounds that the run proves on the state it reads.
 
-From Altair, at a sync committee period, every key of the state it reads must also be valid. -/
+From Altair until PQ, at a sync committee period, every key of the state it reads must be valid. -/
 structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) : Prop where
-  /-- From Altair, at a sync committee period, every key that the draw reads is valid. -/
-  keys : .altair ≤ fork →
+  /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
+
+  PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
+  keys : .altair ≤ fork ∧ fork < .pq →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
@@ -239,8 +245,9 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       moved.validators.data.size ≤ 2 ^ 40 →
       (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
-  /-- From PQ, the draws of the payload committees of that epoch end on the state after the
-  attesting-set update, which holds the set of that epoch. -/
+  /-- From PQ, the draws of the payload committees of that epoch end on a state.
+
+  It is the state after the attesting-set update, which holds the set of that epoch. -/
   ptcPq : .pq ≤ fork → ∀ updated,
     run (action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
@@ -298,18 +305,17 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
       PtcDrawsEnd pre (getCurrentEpoch pre + offset.toUInt64)
   -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
   --
-  -- It needs a registered validator in each of these epochs, as fork.md:79 states.
+  -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
-  -- Given one, the draws on the upgraded registry end.
+  -- Given them, the draws on the upgraded registry end.
   | ⟨.hegota, pre⟩ =>
     PqUpgradeReady pre ∧
       ∀ delay out, computeValidators delay pre = .ok out →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          -- A registered, unslashed validator is active in the epoch, as the upgrade leaves it.
-          (∃ (i : Nat) (v : Validator), pre.validators.data[i]? = some v ∧
-            (pqRegisteredIndices pre).contains i = true ∧ v.slashed = false ∧
-            isActiveValidator (computeRegisteredValidator pre v)
-              (getCurrentEpoch pre + offset.toUInt64) = true) →
+          -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
+          --
+          -- They are active as the upgrade leaves them (spec 196f71028).
+          PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64) →
           -- No effective balance is above the cap of the draw.
           --
           -- The registry holds at most `2^40` validators.
@@ -660,7 +666,7 @@ theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat
     obtain ⟨ended, rfl, endedSlot, -⟩ :=
       advanceSlotsAcross_quiet steps quiet (early (by omega)) computed
     -- At Phase 0 an epoch draws nothing.
-    refine ⟨fun _ _ _ => ⟨fun altair => absurd altair (by decide : ¬ Fork.altair ≤ .phase0),
+    refine ⟨fun _ _ _ => ⟨fun during => absurd during.1 (by decide : ¬ Fork.altair ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.altair ≤ .phase0),
       fun during => absurd during.1 (by decide : ¬ Fork.fusaka ≤ .phase0),
       fun pq => absurd pq (by decide : ¬ Fork.pq ≤ .phase0),

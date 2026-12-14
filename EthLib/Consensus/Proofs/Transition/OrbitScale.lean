@@ -20,27 +20,33 @@ Here `C = orbitCandidateCount`, `K` is the size of the orbit, and the division r
 
 It uses checked `uint64` arithmetic (PQ `process_rewards_and_penalties` at spec e181c0d1e).
 
-Forms: #13/7557060474, ruled at r574 (#13/7557136901).
+Ported from the ring model at aa6657bd7.
 
-Ported from the ring model (accepted by a5f9 at aa6657bd7) at r648.
-
-- `scaleOrbitDeltas_ok`: the pass reads the previous epoch's set itself. With that read, an orbit
-  without duplicates, every orbit index inside both arrays, and `d * C < 2^64` for each orbit delta
-  `d`, the pass succeeds. Each orbit entry becomes `d * C / K`, and every other entry stays.
+- `scaleOrbitDeltas_ok`: the pass reads the previous epoch's set itself.
+  Assume that read, an orbit without duplicates, and every orbit index inside both arrays.
+  If also `d * C < 2^64` for each orbit delta `d`, the pass succeeds.
+  Each orbit entry becomes `d * C / K`, and every other entry stays.
   `scaleOrbitDeltas_ok_iff` gives the converse: the pass succeeds only under those conditions.
 - `fit_of_lt`: `C < 2^26` and `d < 2^38` give `d * C < 2^64`.
-- `length_le_of_nodup`: with distinct indices inside the registry, `C` is at most the registry
-  size.
-- `penalty_lt_mainnet`: a flag penalty is below `2^33` on mainnet, with no hypothesis.
-- `PrevSetStakeWithin`, the named scenario assumption of r574 gap B (ratio 5, r589), the bridge
-  `participating_le_of_within` and `increments_le` to `P ≤ 5 · N + 4`, and `reward_lt_mainnet`:
-  under it a flag reward is below `2^36`.
+- `length_le_of_nodup`: take distinct indices inside the registry.
+  Then `C` is at most the registry size.
+- `penalty_lt_mainnet`: a flag penalty is below `2^33` on mainnet, with no stake-ratio hypothesis.
+  It still takes the cap, the floor and the weight.
+- `PrevSetStakeWithin` is a named scenario assumption, with ratio 5.
+  Under it the bridge `participating_le_of_within` and `increments_le` give `P ≤ 5 · N + 4`.
+  Under it `reward_lt_mainnet` puts a flag reward below `2^36`.
 
-The delta bounds are stated on the spec's formulas: `⌊b · w / 64⌋` for a penalty and
-`⌊b · w · P / (N · 64)⌋` for a reward, with `b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt
-total⌋` (`addFlagDelta` and `getBaseReward`). From PQ `total` is `getTotalActiveStake`, every
-active validator's effective balance; the bounds read only `total ≥ INC`, which
-`getTotalBalance`'s floor gives.
+The delta bounds are stated on the spec's formulas.
+
+For a penalty that is `⌊b · w / 64⌋`, and for a reward `⌊b · w · P / (N · 64)⌋`.
+
+Here `b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt total⌋`.
+
+The formulas are those of `addFlagDelta` and `getBaseReward`.
+
+From PQ `total` is `getTotalActiveStake`, every active validator's effective balance.
+
+The bounds read only `total ≥ INC`, which `getTotalBalance`'s floor gives.
 -/
 
 @[expose] public section
@@ -62,8 +68,9 @@ def AttestingSet.scaledAt (set : AttestingSet preset) (deltas : Array Gwei) : Ar
 
 /-- A fold that rewrites one entry of each of two arrays per index, given each step's result.
 
-Each index of `l` is visited once, so the result is the start with those entries rewritten. A
-step needs its two entries to satisfy `fit`; the entries it reads are those of the start. -/
+Each index of `l` is visited once, so the result is the start with those entries rewritten.
+
+A step needs its two entries to satisfy `fit`; the entries it reads are those of the start. -/
 private theorem foldlM_rewrite {ε : Type}
     (g : Array Gwei × Array Gwei → ValidatorIndex → Except ε (Array Gwei × Array Gwei))
     (f : Gwei → Gwei) (fit : Gwei → Prop)
@@ -108,11 +115,17 @@ private theorem foldlM_rewrite {ε : Type}
       | (simp only [Array.size_mapIdx, Array.size_setIfInBounds] at inside₁
          simp [same, Ne.symm same, inside₁])
 
-/-- From the premises of #13/7557060474 form 1, the orbit scaling of a flag succeeds.
+/-- From the premises below, the orbit scaling of a flag succeeds.
 
-The orbit has no duplicates (L8, M5). Each orbit index is inside both arrays (lane E's
-`orbit ⊆ registered`, with arrays the size of the registry). Each orbit delta times `C` fits
-64 bits. `K` fits 64 bits by the bound of the orbit's list.
+The orbit has no duplicates (L8, M5).
+
+Each orbit index is inside both arrays.
+
+`orbit ⊆ registered` discharges that when the arrays have the size of the registry.
+
+Each orbit delta times `C` fits 64 bits.
+
+`K` fits 64 bits by the bound of the orbit's list.
 
 Each orbit entry becomes `d * C / K`, and every other entry stays. -/
 theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -158,7 +171,7 @@ theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork
   simp [liftArith, mulChecked, divChecked, converted, fitR, fitP, positive, inR,
     inP, AttestingSet.scaled, Array.setIfInBounds_def, pure, Except.pure, Except.mapError]
 
-/-! ## The issuance of the orbit (r659) -/
+/-! ## The issuance of the orbit -/
 
 /-- An orbit entry after the scaling, in whole numbers: `d * C / K`, when `d * C` fits. -/
 theorem AttestingSet.toNat_scaled {set : AttestingSet preset} {delta : Gwei}
@@ -207,8 +220,9 @@ theorem scaleOrbitDeltas_issuance_le {set : AttestingSet preset} {rewards : Arra
     _ ≤ r * set.orbitCandidateCount.toNat := Nat.mul_div_le _ _
     _ = set.orbitCandidateCount.toNat * r := Nat.mul_comm _ _
 
-/-- With `C ≤ scale * K` and a fitting scaling, the scaled orbit rewards total at most `scale`
-times the raw orbit rewards.
+/-- Assume `C ≤ scale * K` and a fitting scaling.
+
+Then the scaled orbit rewards total at most `scale` times the raw orbit rewards.
 
 Each entry `d * C / K` is at most `d * scale`. -/
 theorem scaleOrbitDeltas_sum_le_scale {set : AttestingSet preset} {rewards : Array Gwei}
@@ -307,7 +321,7 @@ private theorem foldlM_rewrite_inv {ε : Type}
       | (simp only [Array.size_mapIdx, Array.size_setIfInBounds] at inside₁
          simp [same, Ne.symm same, inside₁])
 
-/-- Conversely, a successful orbit scaling returns the scaled arrays (#13/7571512148).
+/-- Conversely, a successful orbit scaling returns the scaled arrays.
 
 Its checked products give `d * C < 2^64` for each orbit delta, so no fit premise is needed. -/
 theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -393,11 +407,14 @@ theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq �
     obtain ⟨fit_p, eq_p⟩ := entry p v₂ insideP _ lifted_p heq₂
     exact ⟨insideR, insideP, fit_r, fit_p, eq_r, eq_p⟩
 
-/-! ## The fit (#13 r574) -/
+/-! ## The fit -/
 
 
-/-- With the read of the previous epoch's set and an orbit without repeats, the scaling succeeds
-exactly when each orbit index is inside both arrays and each orbit delta times `C` fits 64 bits.
+/-- Assume the read of the previous epoch's set and an orbit without repeats.
+
+Then the scaling succeeds exactly when two conditions hold.
+
+Each orbit index is inside both arrays, and each orbit delta times `C` fits 64 bits.
 
 The result is then each array with its orbit entries scaled. -/
 theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -414,15 +431,16 @@ theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ 
   exact scaleOrbitDeltas_ok state pq set rewards penalties read nodup
     (fun i member => ⟨(facts i member).1, (facts i member).2.1⟩)
     fun i member => ⟨(facts i member).2.2.1, (facts i member).2.2.2⟩
-/-- `C < 2^26` and `d < 2^38` give `d * C < 2^64`, the fit of form 1 (r574). -/
+/-- `C < 2^26` and `d < 2^38` give `d * C < 2^64`, the fit that `scaleOrbitDeltas_ok` asks. -/
 theorem fit_of_lt {d c : Nat} (small : d < 2 ^ 38) (count : c < 2 ^ 26) : d * c < 2 ^ 64 :=
   calc d * c < 2 ^ 38 * 2 ^ 26 := Nat.mul_lt_mul_of_lt_of_lt small count
     _ = 2 ^ 64 := by decide
 
 /-- A list of distinct indices, each inside a registry of `n` validators, has at most `n` entries.
 
-With the registered indices distinct (L8, M5), the pool of an update, and so `C`, is at most the
-registry size. -/
+Assume the registered indices are distinct (L8, M5).
+
+Then the pool of an update, and so `C`, is at most the registry size. -/
 theorem length_le_of_nodup {l : List ValidatorIndex} {n : Nat} (nodup : l.Nodup)
     (inside : ∀ i ∈ l, i.toNat < n) : l.length ≤ n := by
   have injective : (l.map (·.toNat)).Nodup :=
@@ -433,13 +451,19 @@ theorem length_le_of_nodup {l : List ValidatorIndex} {n : Nat} (nodup : l.Nodup)
     exact List.mem_range.mpr (inside i inL)
   simpa using (injective.subperm sub).length_le
 
-/-! ## The largest orbit delta (#13 r574) -/
+/-! ## The largest orbit delta -/
 
 /-- On mainnet, a flag penalty `⌊b · w / 64⌋` is below `2^33`.
 
-The base reward is `b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt total⌋`, with the effective
-balance at most `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH), a total of at least one increment, and a
-flag weight at most `TIMELY_TARGET_WEIGHT` (26). That is at most about `6.7 · 10^9`. -/
+The base reward is `b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt total⌋`.
+
+Assume the effective balance is at most `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH).
+
+Assume also a total of at least one increment.
+
+Assume also a flag weight at most `TIMELY_TARGET_WEIGHT` (26).
+
+Then the penalty is at most about `6.7 · 10^9`. -/
 theorem penalty_lt_mainnet {eb total w : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
     (floor : 10 ^ 9 ≤ total) (weight : w ≤ 26) :
     eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w / 64 < 2 ^ 33 := by
@@ -454,8 +478,9 @@ theorem penalty_lt_mainnet {eb total w : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
       ≤ 8192 * (10 ^ 9 * 64 / 31622) * 26 / 64 := Nat.div_le_div_right product
     _ < 2 ^ 33 := by norm_num
 
-/-- A flag reward `⌊b · w · P / (N · 64)⌋` with `P ≤ k · N + c` and `N ≥ 1` is at most
-`(k + c) · b · w / 64`. -/
+/-- Assume `P ≤ k · N + c` and `N ≥ 1`.
+
+Then a flag reward `⌊b · w · P / (N · 64)⌋` is at most `(k + c) · b · w / 64`. -/
 theorem reward_le_of_ratio {bw p n k c : Nat} (positive : 0 < n) (ratio : p ≤ k * n + c) :
     bw * p / (n * 64) ≤ (k + c) * bw / 64 := by
   have wide : p ≤ (k + c) * n := by
@@ -473,20 +498,32 @@ theorem reward_le_of_ratio {bw p n k c : Nat} (positive : 0 < n) (ratio : p ≤ 
 def effectiveBalanceOf (state : BeaconState preset fork) (index : ValidatorIndex) : Gwei :=
   (state.validators.data[index.toNat]?.map (·.effectiveBalance)).getD 0
 
-/-- The stake of an attesting set: the effective balances of its core and its orbit, summed over
-the lists as they stand, duplicates included. -/
+/-- The stake of an attesting set.
+
+It is the effective balances of its core and its orbit, summed over the lists as they stand.
+
+Duplicates are included. -/
 def AttestingSet.stake (state : BeaconState preset fork) (set : AttestingSet preset) : Nat :=
   ((set.core.data.toList ++ set.orbit.data.toList).map
     fun i => (effectiveBalanceOf state i).toNat).sum
 
-/-- **Named ring scenario assumption (r574, ratio 5 at r589).** The previous epoch's set holds at
-most five times the stake of the current epoch's.
+/-- **Named ring scenario assumption, with ratio 5.**
 
-It is a scenario assumption, not a law: honest departures from a thin set can break any fixed
-ratio (a5f9: a set of 160 ETH followed by one of 32 ETH defeats 2×). About 1.0001 is an estimate
-for a large set (orbit about 0.2% of counted stake, departures about 1.8k ETH per epoch against
-33.7M), not a bound. R4's departure bound, with the orbit size, is to discharge it where it
-holds. -/
+The previous epoch's set holds at most five times the stake of the current epoch's.
+
+It is a scenario assumption, not a law.
+
+Honest departures from a thin set can break any fixed ratio.
+
+For example, a set of 160 ETH followed by one of 32 ETH defeats 2×.
+
+About 1.0001 is an estimate for a large set, not a bound.
+
+The estimate takes an orbit of about 0.2% of counted stake.
+
+It takes departures of about 1.8k ETH per epoch against 33.7M.
+
+R4's departure bound, with the orbit size, is to discharge it where it holds. -/
 def PrevSetStakeWithin (state : BeaconState preset fork) (pq : .pq ≤ fork) : Prop :=
   ∀ previous current : AttestingSet preset,
     getAttestingSet state pq (getPreviousEpoch state) = .ok previous →
@@ -500,13 +537,21 @@ theorem sum_le_of_subset {l m : List ValidatorIndex} (f : ValidatorIndex → Nat
   rw [← (perm.map f).sum_eq]
   exact (sublist.map f).sum_le_sum fun _ _ => Nat.zero_le _
 
-/-- **The bridge (r589 change 1).** Under `PrevSetStakeWithin` and successful reads of the two
-sets, a participating balance drawn without duplicates from the previous set is at most five
-times the current set's balance, summed without duplicates.
+/-- **The bridge.**
 
-The current set has no duplicates: lane E's M1/M2 for the core and core/orbit disjointness, and
-L8's M5 for the orbit, which is a premise here until L8 proves it. A duplicate index would let
-`stake` count a validator twice, so without it the link fails. -/
+Assume `PrevSetStakeWithin` and successful reads of the two sets.
+
+Take a participating balance drawn without duplicates from the previous set.
+
+Then it is at most five times the current set's balance, summed without duplicates.
+
+The current set has no duplicates.
+
+The membership laws M1 and M2 give that for the core and core/orbit disjointness.
+
+L8's M5 gives it for the orbit, which is a premise here until L8 proves it.
+
+A duplicate index would let `stake` count a validator twice, so without it the link fails. -/
 theorem participating_le_of_within {state : BeaconState preset fork} {pq : .pq ≤ fork}
     (within : PrevSetStakeWithin state pq) {previous current : AttestingSet preset}
     (previousOk : getAttestingSet state pq (getPreviousEpoch state) = .ok previous)
@@ -522,10 +567,13 @@ theorem participating_le_of_within {state : BeaconState preset fork} {pq : .pq �
 
 /-- A core and an orbit, each without duplicates and disjoint, list no index twice.
 
-This is the `unique` premise of `participating_le_of_within`. L8's M5
-(`processAttestingSetUpdate_orbit_nodup`, `computeUpgradeAttestingSet_orbit_nodup`, accepted by
-aea8 at dbf563e1d) gives the orbit half for the sets that the update and the upgrade write; lane
-E's M1/M2 give the core and the disjointness. -/
+This is the `unique` premise of `participating_le_of_within`.
+
+L8's M5 gives the orbit half for the sets that the update and the upgrade write.
+
+M5 is `processAttestingSetUpdate_orbit_nodup` and `computeUpgradeAttestingSet_orbit_nodup`.
+
+The membership laws M1 and M2 give the core and the disjointness. -/
 theorem nodup_core_append_orbit {set : AttestingSet preset} (core : set.core.data.toList.Nodup)
     (orbit : set.orbit.data.toList.Nodup)
     (apart : ∀ i ∈ set.core.data.toList, i ∉ set.orbit.data.toList) :
@@ -533,8 +581,9 @@ theorem nodup_core_append_orbit {set : AttestingSet preset} (core : set.core.dat
   List.nodup_append.mpr ⟨core, orbit, fun i inCore _ inOrbit same =>
     apart i inCore (same ▸ inOrbit)⟩
 
-/-- In whole increments: a balance at most five times another, floored at one increment, gives
-`P ≤ 5 · N + 4`. -/
+/-- Take a balance at most five times another, floored at one increment.
+
+In whole increments it gives `P ≤ 5 · N + 4`. -/
 theorem increments_le {participating total increment : Nat} (positive : 0 < increment)
     (ratio : participating ≤ 5 * total) :
     participating / increment ≤ 5 * (max increment total / increment) + 4 := by
@@ -552,9 +601,13 @@ theorem increments_le {participating total increment : Nat} (positive : 0 < incr
     omega
   exact floor.trans split
 
-/-- On mainnet, under `PrevSetStakeWithin` through the bridge (`P ≤ 5 · N + 4` in increments), a
-flag reward is below `2^36`, within the `2^38` that `C < 2^26` leaves. A penalty is below `2^33`
-with no hypothesis. -/
+/-- Assume `PrevSetStakeWithin`, which gives `P ≤ 5 · N + 4` in increments through the bridge.
+
+Then on mainnet a flag reward is below `2^36`, within the `2^38` that `C < 2^26` leaves.
+
+A penalty is below `2^33` with no stake-ratio hypothesis (`penalty_lt_mainnet`).
+
+That bound still takes the cap, the floor and the weight. -/
 theorem reward_lt_mainnet {eb total w p n : Nat} (cap : eb ≤ 8192 * 10 ^ 9)
     (floor : 10 ^ 9 ≤ total) (weight : w ≤ 26) (positive : 0 < n) (ratio : p ≤ 5 * n + 4) :
     eb / 10 ^ 9 * (10 ^ 9 * 64 / total.sqrt) * w * p / (n * 64) < 2 ^ 36 := by

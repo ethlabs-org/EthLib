@@ -68,8 +68,9 @@ def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChe
       getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) signed.message.validatorIndex
     return checks.xmssVerify pubkey (pqSigningMessage root) (signed.xmssSignature pq)
   else
-    -- The signature verifies under the key of the validator, on the signing root of the
-    -- preferences.
+    -- The signature verifies under the key of the validator.
+    --
+    -- It verifies on the signing root of the preferences.
     let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
     return checks.verify validator.pubkey (packBytes root) (signed.signature (Nat.lt_of_not_le pq))

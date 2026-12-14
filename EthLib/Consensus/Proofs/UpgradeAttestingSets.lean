@@ -509,11 +509,27 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
       (current ▸ inside nextEpoch member), current⟩
   exact held.1
 
-/-- The upgrade of a merged Heze state gives well formed attesting sets. -/
-theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
+/-- A successful upgrade of a merged Heze state splits into its two steps.
+
+The first is the upgrade up to the proposer lookahead.
+
+The second writes the window that `redrawUpgradePtcWindow` draws on its result. -/
+theorem upgradeToPqMerged_redraw {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
-    AttestingSetsWellFormed post := by
+    ∃ mid window, upgradeToPqMergedLookahead config pre = .ok mid ∧
+      redrawUpgradePtcWindow mid = .ok window ∧
+      post = { mid with ptcWindow := fun _ => window } := by
   unfold upgradeToPqMerged at ok
+  obtain ⟨mid, midOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨window, windowOk, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  exact ⟨mid, window, midOk, mapError_ok_iff.mp windowOk, ok.symm⟩
+
+/-- The merged upgrade up to the proposer lookahead gives well formed attesting sets. -/
+theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post) :
+    AttestingSetsWellFormed post := by
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
@@ -533,9 +549,19 @@ theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .heg
   have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl)
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
+/-- The upgrade of a merged Heze state gives well formed attesting sets. -/
+theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+    AttestingSetsWellFormed post := by
+  -- The redraw writes only the window, which no set read sees.
+  replace ok := upgradeToPqMerged_redraw ok
+  obtain ⟨_, _, ok, -, rfl⟩ := ok
+  have held := upgradeToPqMergedLookahead_attestingSetsWellFormed ok
+  exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
+
 /-- The upgrade to PQ gives well formed attesting sets.
 
-The restart of the departure queues writes no read of a set. -/
+Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither. -/
 theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AttestingSetsWellFormed post := by
@@ -544,5 +570,164 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
   obtain ⟨-, -, merged, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
+
+/-! ## The epoch before the upgrade
+
+PQ `initialize_attesting_sets` at spec 196f71028 writes the set of the epoch before as empty.
+
+That is fork.md:480-493 there.
+
+So a successful read of that epoch after the upgrade is the empty set, for every length of the ring.
+
+When a later write takes its position of the ring, the read fails instead. -/
+
+/-- A successful read of a ring of empty sets is the empty set of the epoch read. -/
+theorem getAttestingSet_of_replicate {state : BeaconState preset fork} {late : .pq ≤ fork}
+    (empty : state.attestingSets late = Vector.replicate _ default) {epoch : Epoch}
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet state late epoch = .ok attestingSet) :
+    attestingSet = .empty epoch := by
+  unfold getAttestingSet at read
+  rw [empty] at read
+  unfold readCircular at read
+  dsimp only at read
+  by_cases nonzero : preset.ATTESTING_SET_EPOCHS = 0
+  · simp [nonzero, bind, Except.bind] at read
+  simp only [nonzero, ↓reduceDIte, Vector.getElem_replicate, bind, Except.bind] at read
+  split at read
+  · rename_i tagged
+    simp only [pure, Except.pure, Except.ok.injEq] at read
+    subst read
+    have zero : (0 : Epoch) = epoch := by
+      simpa [AttestingSet.empty, default] using tagged
+    subst zero
+    rfl
+  · simp [throw, throwThe, MonadExceptOf.throw] at read
+
+/-- A write of an upgrade set keeps the slot and each successful read of another epoch. -/
+theorem writeUpgradeAttestingSet_keeps {p q : BeaconState preset .pq} {written : Epoch}
+    (ok : writeUpgradeAttestingSet config p written = .ok q) :
+    q.slot = p.slot ∧ ∀ {read : Epoch}, read ≠ written → ∀ {attestingSet : AttestingSet preset},
+      getAttestingSet q (by decide) read = .ok attestingSet →
+        getAttestingSet p (by decide) read = .ok attestingSet := by
+  unfold writeUpgradeAttestingSet at ok
+  obtain ⟨set, setOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨ring, ringOk, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  refine ⟨rfl, fun {_} other {_} readOk => ?_⟩
+  rcases getAttestingSet_of_writeCircular ringOk (computeUpgradeAttestingSet_spec setOk).1
+    readOk with ⟨same, -⟩ | old
+  · exact absurd same other
+  · exact old
+
+/-- After the upgrade's writes, a successful read of the epoch before is the empty set of it.
+
+The upgrade writes that set first, then the sets of its own epoch and the next.
+
+A later write keeps each successful read of another epoch.
+
+So a successful read is the empty set written first, or a read of the initial ring of empty sets.
+-/
+theorem upgradeAttestingSets_previousSet {p q : BeaconState preset .pq}
+    (ok : upgradeAttestingSets config p = .ok q)
+    (empty : ∀ late : Fork.pq ≤ Fork.pq, p.attestingSets late = Vector.replicate _ default)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet q (by decide) (getCurrentEpoch q - 1) = .ok attestingSet) :
+    attestingSet = .empty (getCurrentEpoch q - 1) := by
+  have room := upgradeAttestingSets_next ok
+  rw [upgradeAttestingSets_eq room] at ok
+  obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨next, nextOk, folded⟩ := bind_ok_iff.mp ok
+  have nextEq := (addChecked_ok_iff.mp (mapError_ok_iff.mp nextOk)).2
+  simp only [UInt64.toNat_one] at nextEq
+  simp only [List.foldlM_cons, List.foldlM_nil] at folded
+  obtain ⟨first, firstOk, folded⟩ := bind_ok_iff.mp folded
+  obtain ⟨second, secondOk, folded⟩ := bind_ok_iff.mp folded
+  simp only [pure, Except.pure, Except.ok.injEq] at folded
+  subst folded
+  obtain ⟨firstSlot, firstKeeps⟩ := writeUpgradeAttestingSet_keeps firstOk
+  obtain ⟨secondSlot, secondKeeps⟩ := writeUpgradeAttestingSet_keeps secondOk
+  -- The empty set of the epoch before (spec 48c8fb1c7) is the first write.
+  have middleFacts : middle.slot = p.slot ∧ ∀ {set : AttestingSet preset},
+      getAttestingSet middle (by decide) (getCurrentEpoch p - 1) = .ok set →
+        set = .empty (getCurrentEpoch p - 1) := by
+    unfold writeUpgradePreviousSet at middleOk
+    dsimp only at middleOk
+    split at middleOk
+    · obtain ⟨ring, ringOk, middleOk⟩ := bind_ok_iff.mp middleOk
+      simp only [pure, Except.pure, Except.ok.injEq] at middleOk
+      subst middleOk
+      refine ⟨rfl, fun readMiddle => ?_⟩
+      rcases getAttestingSet_of_writeCircular ringOk rfl readMiddle with ⟨-, same⟩ | old
+      · exact same
+      · exact getAttestingSet_of_replicate (empty _) old
+    · cases middleOk
+      exact ⟨rfl, fun readMiddle => getAttestingSet_of_replicate (empty _) readMiddle⟩
+  have epochEq : getCurrentEpoch second = getCurrentEpoch p := by
+    simp only [getCurrentEpoch, secondSlot, firstSlot, middleFacts.1]
+  rw [epochEq] at read ⊢
+  -- The epoch before is neither the upgrade epoch nor the next.
+  have apart : ∀ written : Epoch, (written.toNat = (getCurrentEpoch p).toNat ∨
+      written.toNat = (getCurrentEpoch p).toNat + 1) → getCurrentEpoch p - 1 ≠ written := by
+    intro written near same
+    have nat := congrArg UInt64.toNat same
+    have bound := written.toNat_lt
+    by_cases zero : (getCurrentEpoch p).toNat = 0
+    · have isZero : getCurrentEpoch p = 0 := UInt64.toNat_inj.mp zero
+      rw [isZero] at nat
+      have wrapped : ((0 : UInt64) - 1).toNat = 2 ^ 64 - 1 := by decide
+      rw [wrapped] at nat
+      omega
+    · rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))] at nat
+      simp only [UInt64.toNat_one] at nat
+      omega
+  exact middleFacts.2 (firstKeeps (apart _ (.inl rfl))
+    (secondKeeps (apart next (.inr nextEq)) read))
+
+/-- After the upgrade up to the proposer lookahead, a read of the epoch before is the empty set.
+
+The lookahead writes no set. -/
+theorem upgradeToPqMergedLookahead_previousSet {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet post (by decide) (getCurrentEpoch post - 1) = .ok attestingSet) :
+    attestingSet = .empty (getCurrentEpoch post - 1) := by
+  unfold upgradeToPqMergedLookahead at ok
+  obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
+  dsimp only at ok
+  split at ok
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  simp only [pure, Except.pure, bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i sets setsOk
+  split at ok
+  · cases ok
+  rename_i lookahead _
+  simp only [Except.ok.injEq] at ok
+  subst ok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [SetsKept.getAttestingSet_eq (SetsKept.of_eq (state := sets)
+    (after := { sets with proposerLookahead := fun _ => lookahead }))] at read
+  exact upgradeAttestingSets_previousSet setsOk (fun _ => rfl) read
+
+/-- After every successful upgrade to PQ, a read of the epoch before it is its empty set.
+
+The payload timeliness committees that the upgrade draws last write no set. -/
+theorem upgradeToPq_previousSet {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet post (by decide) (getCurrentEpoch post - 1) = .ok attestingSet) :
+    attestingSet = .empty (getCurrentEpoch post - 1) := by
+  unfold upgradeToPq at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
+  rw [SetsKept.getAttestingSet_eq (SetsKept.of_eq (state := mid)
+    (after := { mid with ptcWindow := fun _ => window }))] at read
+  exact upgradeToPqMergedLookahead_previousSet midOk read
 
 end EthLib.Consensus

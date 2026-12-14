@@ -17,8 +17,9 @@ It fails only where the specification fails:
 - at a registration that names no validator;
 - or when a balance moved to a target overflows.
 
-A move never raises the sum of the balances, so a sum below `2^63` keeps every move below `2^64`,
-even for a source that is its own target.
+A move never raises the sum of the balances.
+
+So a sum below `2^63` keeps every move below `2^64`, even for a source that is its own target.
 -/
 
 @[expose] public section
@@ -29,8 +30,9 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-- A fold succeeds and keeps an invariant when each step from a state with the invariant
-succeeds and keeps it. -/
+/-- Let each step from a state with an invariant succeed and keep it.
+
+Then a fold succeeds and keeps the invariant. -/
 private theorem foldlM_exists_ok_and {α σ ε : Type} {g : σ → α → Except ε σ} (P : σ → Prop) :
     ∀ {xs : List α}, (∀ acc, ∀ x ∈ xs, P acc → ∃ r, g acc x = .ok r ∧ P r) →
       ∀ init, P init → ∃ out, xs.foldlM g init = .ok out ∧ P out

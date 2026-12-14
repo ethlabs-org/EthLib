@@ -215,10 +215,15 @@ private theorem length_attesters_le_size (inRange : AttestingSetsInRange state)
 
 From Gloas it then writes only the pending payments.
 
-The reward of the proposer is at most `weight * 64 * (B * max 1 scale) / 448`, for
-`B = baseRewardCeiling` and `weight` a bound on the attesters of the attestation.
-Each attester earns at most `B` before PQ, and at most `max B (B * C / K) ≤ B * max 1 scale`
-from PQ, where `OrbitScaleFitAt` bounds the orbit scaling of the target set. -/
+The reward of the proposer is at most `weight * 64 * (B * max 1 scale) / 448`.
+
+Here `B = baseRewardCeiling`, and `weight` is a bound on the attesters of the attestation.
+
+Each attester earns at most `B` before PQ.
+
+From PQ it earns at most `max B (B * C / K) ≤ B * max 1 scale`.
+
+There `OrbitScaleFitAt` bounds the orbit scaling of the target set. -/
 private theorem processAttestation_raise {budget scoreBound weight scale : Nat}
     {checks : SignatureChecks}
     {after : BeaconState preset fork} {attestation : Attestation preset fork} {parentSlot : Slot}
@@ -229,8 +234,9 @@ private theorem processAttestation_raise {budget scoreBound weight scale : Nat}
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (activeSets : AttestingSetsActive state)
     (participation : ParticipationMatches state)
-    -- From PQ the previous set is held, both recent sets meet the orbit scaling, and `B * 2^26`
-    -- fits, so `get_attester_base_reward` multiplies `B * C` without overflow.
+    -- From PQ the previous set is held, and both recent sets meet the orbit scaling.
+    --
+    -- From PQ `B * 2^26` fits, so `get_attester_base_reward` multiplies `B * C` without overflow.
     (orbit : ∀ pq : .pq ≤ fork,
       (∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set) ∧
       OrbitScaleFitAt state pq (getPreviousEpoch state) scale ∧
@@ -366,15 +372,19 @@ private theorem processAttestation_budgetStep {budget scoreBound spent weight sc
 
 /-- The attestation steps from a state that differs from the first in balances, flags, payments.
 
-Each attestation of the list passes on every such state within a budget with room for its share
-before the division, and bounds its attesters there by the weight of its item.
+Take an attestation of the list and its item.
+
+Take any such state within a budget with room for the item's share before the division.
+
+The attestation passes on that state and bounds its attesters by the weight of its item.
 
 From Gloas each payment of that state must also have room for the validators that may weigh it.
 
 It then flags the validators that it marks, in the flags of its epoch.
 
-Each step spends its share `weight * 64 * (B * max 1 scale) / 448` of the budget; the budget
-must leave room for every share and a reserve of at least one undivided share. -/
+Each step spends its share `weight * 64 * (B * max 1 scale) / 448` of the budget.
+
+The budget must leave room for every share and a reserve of at least one undivided share. -/
 private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound scale : Nat}
     (altair : .altair ≤ fork)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -528,8 +538,11 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
   have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
   -- A block runs its attestations one after the other, each on the state that the one before left.
   --
-  -- Each attestation pays the proposer a reward, at most one share for each validator of the
-  -- registry, which the budget must leave room for.
+  -- Each attestation pays the proposer a reward.
+  --
+  -- The reward is at most one share for each validator of the registry.
+  --
+  -- The budget must leave room for it.
   --
   -- Each attestation passes on every state like the first, which has spent no budget.
   obtain ⟨after, folded, -, -, flagged⟩ := foldlM_processAttestation_of_accepted_from (scale := 1)
@@ -744,8 +757,9 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
 
 /-- Before PQ, from Altair, the attestation steps keep a budget that grows with each step.
 
-Each step may raise it by one reward share, the bound of the reward of the proposer: 64 base
-reward ceilings for each validator of the registry, over 448.
+Each step may raise it by one reward share, the bound of the reward of the proposer:
+
+64 base reward ceilings for each validator of the registry, over 448.
 
 The budget must leave room for every share and the undivided bound.
 
@@ -822,12 +836,21 @@ The collector reads the state that the steps start from.
 
 The data of each group meets the checks of the attestation step on that state.
 
-Each attester earns at most `B * max 1 scale`, for `B = baseRewardCeiling`, when both recent
-attesting sets meet `OrbitScaleFitAt` for `scale`; `max 1` covers `scale = 0`, which an empty
-orbit allows. The previous set must be held and `B * 2^26` must fit.
+Let both recent attesting sets meet `OrbitScaleFitAt` for `scale`.
 
-The budget must leave room for the shares of the actual signers `S` of the groups,
-`S * 64 * (B * max 1 scale) / 448`, plus the undivided `S * 64 * (B * max 1 scale)`.
+Then each attester earns at most `B * max 1 scale`, for `B = baseRewardCeiling`.
+
+`max 1` covers `scale = 0`, which an empty orbit allows.
+
+The previous set must be held and `B * 2^26` must fit.
+
+Let `S` be the total number of signers across the groups, the sum of their lengths.
+
+The budget must leave room for a sum of two terms.
+
+The first is the signers' shares, `S * 64 * (B * max 1 scale) / 448`.
+
+The second is the undivided `S * 64 * (B * max 1 scale)`.
 
 The steps then keep the budget, raised by at most those shares, and the flag sizes.
 
@@ -842,8 +865,11 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
     (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (holds : WithinBudget budget scoreBound state)
-    -- The members of the attesting sets are positions of the registry, and active at the epoch
-    -- of their set; the sets of the current and previous epochs are held.
+    -- The members of the attesting sets are positions of the registry.
+    --
+    -- They are active at the epoch of their set.
+    --
+    -- The sets of the current and previous epochs are held.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (activeSets : AttestingSetsActive state)
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
@@ -856,9 +882,10 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
       payment.weight.toNat + budget < 2 ^ 64)
     (pqRoom : BaseRewardRoom state)
     {singles : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
     {groups : List (AttestationData × List SingleAttestationPq)}
     {out : Array (Attestation preset .pq)}
-    (collected : CollectedGroups config .bls state singles groups out)
+    (collected : CollectedGroups config .bls state singles attesterSlashings groups out)
     (room : budget + (groups.map (·.2.length)).sum *
       (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
         (groups.map (·.2.length)).sum * (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)

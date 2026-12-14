@@ -431,8 +431,11 @@ def scaleOrbitDeltas (state : BeaconState preset fork) (pq : .pq ≤ fork)
 
 The genesis epoch changes nothing.
 
-From PQ the flag deltas of the previous epoch's orbit are scaled, and the inactivity penalties are
-not, as PQ `process_rewards_and_penalties` at spec 0272625d3 says. -/
+From PQ the flag deltas of the previous epoch's orbit are scaled.
+
+From PQ the inactivity penalties are not.
+
+So says PQ `process_rewards_and_penalties` at spec 0272625d3. -/
 def processRewardsAndPenalties (config : Config) (state : BeaconState preset fork) :
     Except TransitionError (BeaconState preset fork) :=
   -- The genesis epoch has no previous epoch to reward, and changes nothing.
@@ -441,8 +444,9 @@ def processRewardsAndPenalties (config : Config) (state : BeaconState preset for
   else if altair : .altair ≤ fork then do
     let flagDeltas ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).mapM
       (getFlagIndexDeltas config state altair)
-    -- From PQ each flag's deltas are scaled for the orbit (WIP mirror of pq-fast/gloas-min-ring
-    -- 0272625d3).
+    -- From PQ each flag's deltas are scaled for the orbit.
+    --
+    -- WIP mirror of pq-fast/gloas-min-ring 0272625d3.
     let flagDeltas ← if pq : .pq ≤ fork then flagDeltas.mapM (scaleOrbitDeltas state pq)
       else pure flagDeltas
     let inactivityDeltas ← getInactivityPenaltyDeltas config state

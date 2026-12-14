@@ -52,8 +52,8 @@ private theorem slashingEvidence_key {x y : ForkedBeaconState preset} (st : Step
     · exact ⟨_, v, found, key⟩
     · exact ⟨_, v, found, key⟩
 
-/-- A validator that first appears in a step, at a position the first state lacks, is unslashed. -/
-theorem fresh_unslashed {g m n : ForkedBeaconState preset}
+/-- A validator that first appears in a step that does not cross into PQ is unslashed. -/
+private theorem fresh_unslashed_of_uncrossed {g m n : ForkedBeaconState preset}
     (toM : Run config checks g m) (step : Step config checks m n)
     (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
     (within : PqUncrossed m.fork n.fork) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
@@ -89,6 +89,24 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
       obtain ⟨j, v, read, key⟩ := slashingEvidence_key step evidence
       exact taken j v read key
     | earlier inner _ => cases inner
+
+/-- A validator that first appears in a step, at a position the first state lacks, is unslashed.
+
+The step may cross into PQ. -/
+theorem fresh_unslashed {g m n : ForkedBeaconState preset}
+    (toM : Run config checks g m) (step : Step config checks m n)
+    (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
+    {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
+    {w : Validator} (found : n.state.validators.data[i]? = some w) : w.slashed = false := by
+  cases step with
+  | slot ok =>
+    -- A slot keeps the slashed flag at each position, and the first state has none at `i`.
+    have kept := slashedFlagAt_advanceSlotAcross ok i
+    simpa [slashedFlagAt, found, Array.getElem?_eq_none fresh] using kept
+  | block engine signed due ok =>
+    -- A block keeps the fork.
+    exact fresh_unslashed_of_uncrossed toM (.block engine signed due ok) genesis keys
+      (.refl _) fresh found
 
 /-- A state reached from genesis has its slashed keys activated and its registrations eligible.
 
@@ -140,10 +158,9 @@ theorem slashed_waits {g : ForkedBeaconState preset}
       ⟨_, Array.getElem?_eq_getElem arrived⟩
     have nLe : n.fork ≤ fork := fork_le_of_chainSteps post.chainSteps
     have mLe : m.fork ≤ n.fork := step.chainStep.fork_le
-    have geM : fork ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
     have unslashedAtN := PinDrift.Internal.fresh_unslashed (toSplit.append pre) step genesis
       (keys.append pre ((PqUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)))
-      (((PqUncrossed.refl fork).suffix geM).prefix nLe) (Nat.le_of_not_lt notYet) arrivedFound
+      (Nat.le_of_not_lt notYet) arrivedFound
     have delayed := (post.newly_slashed_withdrawableEpoch caps withdrawDelay
       (slashedStart ((toSplit.append pre).snoc step) genesis caps withdrawDelay) i w validator
       arrivedFound found unslashedAtN slashed).2
@@ -778,10 +795,9 @@ theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
   first_floor_of_unit electra guard
     (ceiling_unit_of_guard shared genesis aligned electra before guard) facts
 
-/-- `first_floor_of_guard` at every fork, when the seed lookahead keeps the attesting sets well
-formed.
+/-- `first_floor_of_guard` at every fork.
 
-PQ form, pending review (#14/7576764870). -/
+The seed lookahead must keep the attesting sets well formed. -/
 theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high : ℕ}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)

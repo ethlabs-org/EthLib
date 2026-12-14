@@ -98,10 +98,12 @@ private theorem upgradeToPq_flagsFork {pre : BeaconState preset .hegota}
         (pre.currentEpochParticipation (by decide)).data ∧
       post.forkVersions.epoch = getCurrentEpoch pre ∧ post.slot = pre.slot := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  -- The merge writes neither list nor the slot, nor do the set writes or the queue restart.
+  -- The merge writes neither list nor the slot, nor do the set writes.
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
   subst midPost
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded

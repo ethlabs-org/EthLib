@@ -163,6 +163,17 @@ def Seen.recordExecutionPayloadEnvelope (seen : Seen)
 
 /-! ## Votes on payloads -/
 
+/-- The first epoch whose slots a payload attestation may name.
+
+It is `GLOAS_FORK_EPOCH`, and from PQ `PQ_FORK_EPOCH` (spec 476f6dc50). -/
+def payloadAttestationEpochFloor (config : Config) (fork : Fork) : Epoch :=
+  if .pq ≤ fork then config.PQ_FORK_EPOCH else config.GLOAS_FORK_EPOCH
+
+/-- The reason that a payload attestation from before its epoch floor is rejected with. -/
+def payloadAttestationEpochReason (fork : Fork) : String :=
+  if .pq ≤ fork then "payload attestation's slot is pre-pq"
+  else "payload attestation's slot is pre-gloas"
+
 /-- From Gloas: the checks of a vote of the payload timeliness committee, at a time in ms. -/
 def validatePayloadAttestationMessage (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (gloas : .glamsterdam ≤ fork)
@@ -170,9 +181,11 @@ def validatePayloadAttestationMessage (config : Config) (checks : SignatureCheck
     Except ForkChoiceError ValidationResult :=
   let data := message.data
   let index := message.validatorIndex
-  -- REJECT unless the epoch of the slot of the vote is at least `GLOAS_FORK_EPOCH`.
-  (rejectUnless (config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset data.slot)
-    "payload attestation's slot is pre-gloas").andThenM fun _ =>
+  -- REJECT unless the epoch of the slot of the vote is at least the floor of the fork.
+  --
+  -- From PQ the clock disparity at the upgrade's first slot would otherwise admit the slot before.
+  (rejectUnless (payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset data.slot)
+    (payloadAttestationEpochReason fork)).andThenM fun _ =>
   -- IGNORE unless it is the first valid vote of the member at the slot.
   (ignoreUnless (!seen.payloadAttestationValidators.contains (data.slot, index))
     "already seen payload attestation from this validator").andThenM fun _ => do
@@ -191,7 +204,9 @@ def validatePayloadAttestationMessage (config : Config) (checks : SignatureCheck
   (ignoreUnless (block.slot == data.slot)
     "payload attestation's block is not at the assigned slot").andThenM fun _ => do
   -- REJECT unless the index names a validator of the state after the head.
-  let state ← store.headState config
+  --
+  -- From PQ that state is read through `getHeadState` (spec 476f6dc50).
+  let state ← store.getHeadState config
   match state.validators.data[index.toNat]? with
   | none => return .reject "validator index out of range"
   | some validator => do

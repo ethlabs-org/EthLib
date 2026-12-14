@@ -184,11 +184,13 @@ theorem forkEpochsOrdered_mainnet : mainnet.ForkEpochsOrdered := by decide
 /-- The forks of the minimal configuration start in order. -/
 theorem forkEpochsOrdered_minimal : minimal.ForkEpochsOrdered := by decide
 
-/-- The forks start in order, Electra starts before PQ unless it never starts, and Altair does not
-start at genesis.
+/-- The forks start in order, and Electra starts before PQ unless it never starts.
 
-So no slot upgrades a state both to Electra and to PQ, and a Phase 0 genesis state is on the
-schedule. -/
+Altair does not start at genesis.
+
+So no slot upgrades a state both to Electra and to PQ.
+
+A Phase 0 genesis state is then on the schedule. -/
 def ForkEpochsSeparated (config : Config) : Prop :=
   config.ForkEpochsOrdered ∧
     (config.ELECTRA_FORK_EPOCH < config.PQ_FORK_EPOCH ∨

@@ -54,17 +54,19 @@ private theorem penaltyCohort_inside {x : ForkedBeaconState preset}
 
 /-- A key of the cohort is an active, unslashed key of `x`. -/
 private theorem penaltyCohort_cohort {x : ForkedBeaconState preset}
-    (indexable : x.state.RegistryIndexable) (before : x.fork < .pq)
+    (indexable : x.state.RegistryIndexable)
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsWellFormed x.state)
     {i : Nat} (member : i ∈ penaltyCohort x) :
     (x.state.validators.data[i]?).any (fun old =>
       isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) = true := by
   obtain ⟨j, chosen, rfl⟩ := Finset.mem_image.mp member
   obtain ⟨active, unslashed⟩ := Finset.mem_filter.mp chosen
   obtain ⟨v, found, active⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable (.of_lt before _)).mp
+    (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp
       (List.mem_toFinset.mp active)
-  have active := isActiveValidator_of_isAttestingAtFork
-    (fun pq => absurd pq (Nat.not_le_of_lt before)) found active
+  -- From PQ the current indices are members of the attesting set, active at their epoch.
+  have active := isActiveValidator_of_isAttestingAtFork sets.active found active
   simpa only [found, Option.map_some, Option.getD_some, Option.any_some, active,
     Bool.true_and, Bool.not_eq_true'] using unslashed
 
@@ -1560,7 +1562,7 @@ private theorem eligible_le_retained_anchor {g x r z y : ForkedBeaconState prese
   intro i member w foundZ eligible
   have cohort := penaltyCohort_cohort
     (run_justified_separated shared genesis).1.registryIndexable
-    (Nat.lt_trans xEarly (by decide)) member
+    (.of_lt (Nat.lt_trans xEarly (by decide)) _) member
   obtain ⟨v, foundR⟩ : ∃ v, r.state.validators.data[i]? = some v :=
     ⟨_, Array.getElem?_eq_getElem (inside i member)⟩
   obtain ⟨w', foundZ', kept⟩ := (inner.registryLifecycle zBeforePq).validators i v foundR
@@ -1679,12 +1681,13 @@ With distinct keys, a key active at `x` names one validator.
 That validator is unslashed exactly when its key is. -/
 private theorem unslashed_le_cohort {x : ForkedBeaconState preset}
     (indexable : x.state.RegistryIndexable) (unique : PubkeysDistinct x.state)
-    (before : x.fork < .pq) :
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsWellFormed x.state) :
     referenceStake x - slashedActiveStake x ≤ ∑ i ∈ penaltyCohort x, effectiveAt x i := by
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun _ member =>
-    lt_size_of_mem_getActiveValidatorIndices (.of_lt before _) member
-  have records := (AttestingSetsWellFormed.of_lt before x.state).nodup
+    lt_size_of_mem_getActiveValidatorIndices sets.inRange member
+  have records := sets.nodup
   have nodup :=
     (getActiveValidatorIndices_sorted_of_indexable indexable records
       (getCurrentEpoch x.state)).imp
@@ -1803,7 +1806,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
   have cohort : ∀ i ∈ penaltyCohort x, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false := by
     intro i member
-    have chosen := penaltyCohort_cohort xIndexable xPq member
+    have chosen := penaltyCohort_cohort xIndexable (.of_lt xPq _) member
     cases found : x.state.validators.data[i]? with
     | none => simp [found] at chosen
     | some v =>
@@ -1958,7 +1961,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
   have split : (∑ i ∈ S, effectiveAt x i) + (∑ i ∈ R, effectiveAt x i) =
       ∑ i ∈ penaltyCohort x, effectiveAt x i :=
     Finset.sum_filter_add_sum_filter_not _ _ _
-  have unslashed := unslashed_le_cohort xIndexable unique xPq
+  have unslashed := unslashed_le_cohort xIndexable unique (.of_lt xPq _)
   have per := Finset.sum_le_sum fun i member => (facts i member).2.1
   simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at per
   have rounded : R.card * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
@@ -2040,7 +2043,8 @@ These are its effective balance and its balance.
 The cohort's bases fit the first ceiling, and so the last. -/
 private theorem electra_slashing {x : ForkedBeaconState preset} {high : Nat}
     (indexable : x.state.RegistryIndexable) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .pq) :
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsWellFormed x.state) :
     ∀ (keys : Finset Nat) (flag : Nat → Bool), keys ⊆ penaltyCohort x →
       (∑ i ∈ keys,
             if flag i then base x i / minSlashingPenaltyQuotient preset
@@ -2058,7 +2062,7 @@ private theorem electra_slashing {x : ForkedBeaconState preset} {high : Nat}
     refine (Finset.sum_le_sum fun i member => ?_).trans (Finset.sum_le_sum_of_subset_of_nonneg
       (fun i member => Finset.mem_range.mpr (penaltyCohort_inside (inside member)))
       fun _ _ _ => Nat.zero_le _)
-    have chosen := penaltyCohort_cohort indexable before (inside member)
+    have chosen := penaltyCohort_cohort indexable sets (inside member)
     cases found : x.state.validators.data[i]? with
     | none => simp [found] at chosen
     | some v =>
@@ -2167,8 +2171,8 @@ private theorem endpoint_floor_le_total {g x u : ForkedBeaconState preset} {high
       ((shared.append pre).attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _))
       same) ?_
     (electra_slashing (run_justified_separated shared genesis).1.registryIndexable electra
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
-        (by decide)))
+      (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+        (by decide)) _))
     computed
   intro r pre inner split same starts stops events replayed
   have rEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) early

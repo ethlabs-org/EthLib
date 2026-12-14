@@ -833,9 +833,9 @@ private theorem late_justified_not_in_call_epoch {anchor : Store preset fork} {�
       ((e.world i).state a).blocks[r]? = some left →
       ((e.world j).state b).blocks[r]? = some right → left = right)
     (selected : SelectedCheckpointsAgree (e := e) horizon time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
-    (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time) {u : ValidatorIndex}
-    (caller : u ∈ J) {n : ℕ}
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
+    (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time) (caller : u ∈ J)
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
       (e.world n).time = begin.toNat)
@@ -1030,7 +1030,7 @@ private theorem late_justified_not_in_call_epoch {anchor : Store preset fork} {�
   cases Except.ok.inj (slotOk'.symm.trans callSlotOk)
   have targetEpoch := Except.ok.inj (targetEpochOk.symm.trans callEpochOk)
   obtain ⟨v, voter, i, -, m, sent, data, member, dataTarget, dataBefore⟩ :=
-    (pinned u caller n head.root state total _ voters callerBound ⟨head, headOk, rfl⟩
+    (pinned head.root state total _ voters callerBound ⟨head, headOk, rfl⟩
       stateOk totalOk callEpochOk target' anc fin targetOk' ancStored finRead finAnchor
       (fun v hv => ⟨(members v hv).1, (members v hv).2.1⟩) large w
       receiver k current (Nat.zero_le _) receiverBound ready currentOk cpEpoch
@@ -1081,9 +1081,9 @@ private theorem late_justified_le_root {anchor : Store preset fork} {Δ time T :
       ((e.world i).state a).blocks[r]? = some left →
       ((e.world j).state b).blocks[r]? = some right → left = right)
     (selected : SelectedCheckpointsAgree (e := e) horizon time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
-    (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time) {u : ValidatorIndex}
-    (caller : u ∈ J) {n : ℕ}
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
+    (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time) (caller : u ∈ J)
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
       (e.world n).time = begin.toNat)
@@ -1182,7 +1182,8 @@ private theorem late_previous_receiver_source {anchor : Store preset fork} {Δ t
       ((e.world i).state a).blocks[r]? = some left →
       ((e.world j).state b).blocks[r]? = some right → left = right)
     (selected : SelectedCheckpointsAgree (e := e) horizon time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (heldReads : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ time →
@@ -1193,7 +1194,7 @@ private theorem late_previous_receiver_source {anchor : Store preset fork} {Δ t
       ((e.world j).state b).getCheckpointBlock st.currentJustifiedCheckpoint.root
       ((e.world i).state a).finalizedCheckpoint.epoch =
       .ok ((e.world i).state a).finalizedCheckpoint.root)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
       (e.world n).time = begin.toNat)
@@ -1412,13 +1413,14 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       ((e.world i).state a).blocks[r]? = some left →
       ((e.world j).state b).blocks[r]? = some right → left = right)
     (selected : SelectedCheckpointsAgree (e := e) horizon time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (drift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (included : TargetIncluded (e := e) time)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
@@ -1821,7 +1823,8 @@ private theorem receiver_source_above_root {anchor : Store preset fork} {Δ time
       ((e.world i).state a).blocks[r]? = some left →
       ((e.world j).state b).blocks[r]? = some right → left = right)
     (selected : SelectedCheckpointsAgree (e := e) horizon time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (drift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -1835,7 +1838,7 @@ private theorem receiver_source_above_root {anchor : Store preset fork} {Δ time
       ((e.world j).state b).getCheckpointBlock st.currentJustifiedCheckpoint.root
       ((e.world i).state a).finalizedCheckpoint.epoch =
       .ok ((e.world i).state a).finalizedCheckpoint.root)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
@@ -1925,7 +1928,8 @@ private theorem finalized_read_above_root {anchor : Store preset fork} {Δ time 
       ((e.world i).state a).blocks[r]? = some left →
       ((e.world j).state b).blocks[r]? = some right → left = right)
     (selected : SelectedCheckpointsAgree (e := e) horizon time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (heldReads : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ time →
       (e.world j).time ≤ time → ∀ (r : Root) (st : BeaconState preset fork),
@@ -1935,7 +1939,7 @@ private theorem finalized_read_above_root {anchor : Store preset fork} {Δ time 
       ((e.world j).state b).getCheckpointBlock st.currentJustifiedCheckpoint.root
       ((e.world i).state a).finalizedCheckpoint.epoch =
       .ok ((e.world i).state a).finalizedCheckpoint.root)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
       (e.world n).time = begin.toNat)
@@ -2073,7 +2077,8 @@ private theorem root_mem_filtered_of_reads {anchor : Store preset fork} {Δ time
       ((e.world i).state a).blocks[r]? = some left →
       ((e.world j).state b).blocks[r]? = some right → left = right)
     (selected : SelectedCheckpointsAgree (e := e) horizon time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (drift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -2087,7 +2092,7 @@ private theorem root_mem_filtered_of_reads {anchor : Store preset fork} {Δ time
       ((e.world j).state b).getCheckpointBlock st.currentJustifiedCheckpoint.root
       ((e.world i).state a).finalizedCheckpoint.epoch =
       .ok ((e.world i).state a).finalizedCheckpoint.root)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧
@@ -2186,7 +2191,8 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
     (room : .glamsterdam ≤ fork → AnchorRegistryRoom preset anchorState horizon)
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (anchorParent : AnchorParentAbsent (e := e) time)
-    (pinned : JustifiedPinned (e := e) anchorEpoch margin 0 time)
+    {u : ValidatorIndex} {n : ℕ}
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 time u n)
     (signed : JustifiedHonestlySigned (e := e) anchorEpoch 0 time)
     (drift : QuorumDriftWithin (e := e) horizon time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -2196,7 +2202,7 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
     (upgrade : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (included : TargetIncluded (e := e) time)
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
+    (caller : u ∈ J)
     (upToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     (atSlot : ∃ slot begin, ((e.world n).state u).getCurrentSlot config = .ok slot ∧

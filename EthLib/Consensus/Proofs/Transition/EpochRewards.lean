@@ -38,8 +38,11 @@ open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
-/-- `update_core` reads the leak through `inInactivityLeak`, the same test as `isInInactivityLeak`
-with an accessor error: one succeeds with a value exactly when the other does. -/
+/-- `update_core` reads the leak through `inInactivityLeak`.
+
+That is the same test as `isInInactivityLeak` with an accessor error.
+
+One succeeds with a value exactly when the other does. -/
 theorem inInactivityLeak_eq_ok_iff {leak : Bool} :
     inInactivityLeak state = .ok leak ↔ isInInactivityLeak state = .ok leak := by
   unfold inInactivityLeak isInInactivityLeak getFinalityDelay
@@ -385,8 +388,9 @@ theorem eligibleAtPosition_of_lt (before : fork < .pq) (state : BeaconState pres
   unfold eligibleAtPosition
   simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
 
-/-- Each step of the computation keeps a position exactly when it is eligible, and then the
-position fits 64 bits. -/
+/-- Each step of the computation keeps a position exactly when it is eligible.
+
+A position it keeps then fits 64 bits. -/
 private theorem getEligibleValidatorIndices_steps {eligible : List ValidatorIndex}
     (computed : getEligibleValidatorIndices state = .ok eligible) :
     ∃ step : Validator × Nat → Except TransitionError (Option ValidatorIndex),
@@ -639,8 +643,11 @@ theorem isEligibleValidator_getPreviousEpoch (validator : Validator) :
   have below := (getCurrentEpoch state).toNat_lt
   exact isEligibleValidator_eq_ok_iff.mpr ⟨.inr (.inr (by omega)), rfl⟩
 
-/-- At a position of the registry, eligibility is attesting in the previous epoch, or a slashing
-not yet withdrawable in the epoch that follows. -/
+/-- At a position of the registry, eligibility is one of two cases.
+
+It is attesting in the previous epoch.
+
+Or it is a slashing not yet withdrawable in the epoch that follows. -/
 theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
     (found : state.validators.data[index.toNat]? = some validator) :
     eligibleAtPosition state validator index.toNat =
@@ -666,10 +673,13 @@ theorem eligibleAtPosition_eq {index : ValidatorIndex} {validator : Validator}
       isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
     rfl
 
-/-- A validator eligible at its position is active in the previous epoch, or slashed and not yet
-withdrawable in the epoch that follows.
+/-- With `AttestingSetsActive`, a validator eligible at its position is in one of two cases.
 
-From PQ a member of an attesting set is active at its epoch, so this holds at every fork. -/
+It is active in the previous epoch, or slashed and not yet withdrawable in the epoch that follows.
+
+From PQ `AttestingSetsActive` makes each attesting-set member active at its epoch.
+
+So this holds at every fork. -/
 theorem eligibleAtPosition_active_or_slashed (activeSets : AttestingSetsActive state)
     {validator : Validator} {position : Nat}
     (found : state.validators.data[position]? = some validator)
@@ -699,8 +709,11 @@ theorem eligibleAtPosition_active_or_slashed (activeSets : AttestingSetsActive s
 
 A position is among them exactly when it holds an eligible validator.
 
-The validator is eligible when it attests in the previous epoch: before PQ when it is active, from
-PQ when its record attests.
+The validator is eligible when it attests in the previous epoch.
+
+Before PQ it attests when it is active.
+
+From PQ it attests when it is a member of the epoch's attesting set.
 
 It is also eligible when it is slashed and not yet withdrawable in the epoch that follows. -/
 theorem mem_getEligibleValidatorIndices_iff {eligible : List ValidatorIndex}
@@ -900,8 +913,9 @@ theorem sameSizes_applyAllDeltas {deltas : Array Gwei × Array Gwei}
   foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans (fun _ _ _ ok => sameSizes_applyDeltas ok)
     computed
 
-/-- From Altair, the rewards step after genesis: the flag deltas, scaled for the orbit from PQ,
-then the inactivity deltas, applied in turn. -/
+/-- From Altair, the rewards step after genesis.
+
+It applies the flag deltas, scaled for the orbit from PQ, then the inactivity deltas, in turn. -/
 theorem processRewardsAndPenalties_altair_steps {config : Config} (altair : .altair ≤ fork)
     (later : getCurrentEpoch state ≠ GENESIS_EPOCH)
     (computed : processRewardsAndPenalties config state = .ok after) :
@@ -1285,8 +1299,11 @@ private theorem sum_map_mul_le {n scale factor divisor : Nat} {f g : Nat → Nat
 
 /-- The total that the base reward reads is at least the total active balance.
 
-From PQ the active balance sums the attesting set and the base reward total sums every active
-validator, so this needs each member of an attesting set to be active at its epoch. -/
+From PQ the active balance sums the attesting set.
+
+From PQ the base reward total sums every active validator.
+
+So from PQ this needs each member of an attesting set to be active at its epoch. -/
 theorem le_getBaseRewardTotal {config : Config} {total baseTotal : Gwei}
     (activeSets : AttestingSetsActive state)
     (active : getTotalActiveBalance state = .ok total)
@@ -1540,8 +1557,9 @@ private theorem DeltasRaise.foldlM_applyAllDeltas_le {measure : BeaconState pres
 
 Each bound is the weight of its flag in the base reward per increment.
 
-That needs each position of the registry to fit 64 bits. It holds before PQ: from PQ the orbit's
-flag deltas are scaled by `C / K`, which can exceed one. -/
+That needs each position of the registry to fit 64 bits.
+
+It holds before PQ: from PQ the orbit's flag deltas are scaled by `C / K`, which can exceed one. -/
 theorem processRewardsAndPenalties_measure_le {config : Config}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
     (altair : .altair ≤ fork) (before : fork < .pq) (indexable : state.RegistryIndexable)

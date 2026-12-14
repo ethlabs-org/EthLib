@@ -25,8 +25,9 @@ import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 /-!
 # Proofs: a block keeps the end of the consolidation queue from moving back
 
-From PQ the end of the consolidation queue, `earliestConsolidationEpoch`, is also the booking of a
-deposit or a refill.
+The end of the consolidation queue is `earliestConsolidationEpoch`.
+
+From PQ it is also the booking of a deposit or a refill.
 
 `EligibilityAssigned` shows that an epoch and a slot never move it back.
 
@@ -36,12 +37,15 @@ Each booking charges at most its amount over its own churn rate, plus one epoch.
 
 A PQ run then charges at most `blockCharge` per block and an epoch charge per elapsed epoch.
 
-The epoch charge is a hypothesis, `EpochCharged`, which lane C's per-epoch bound discharges.
+The epoch charge is a hypothesis, `EpochCharged`.
+
+`processEpoch_consolidation_charged` discharges it.
 
 A run that crosses from Heze to PQ starts its bound at the first PQ state.
 
-A ceiling strictly below `FAR_FUTURE_EPOCH` keeps the queue end below it, and a control shows
-that an anchor one booking below FAR can book onto FAR.
+A ceiling strictly below `FAR_FUTURE_EPOCH` keeps the queue end below it.
+
+A control shows that an anchor one booking below FAR can book onto FAR.
 -/
 
 @[expose] public section
@@ -78,8 +82,9 @@ theorem churnQueue_le_charge {earliest first rate available amount epoch left : 
 
 /-! ## The relation that a block keeps -/
 
-/-- The end of the queue does not move back, and moves past the later of its old value and a first
-epoch by at most a charge. -/
+/-- The end of the queue does not move back.
+
+It moves past the later of its old value and a first epoch by at most a charge. -/
 def ConsolidationCharged (electra : .pectra ≤ fork) (first charge : Nat)
     (s t : BeaconState preset fork) : Prop :=
   EarliestLe electra s t ∧
@@ -492,13 +497,15 @@ private theorem cursorKept_processDeposit {electra : .pectra ≤ fork} {before :
   · rename_i early
     exact absurd electra early
 
-/-- From Electra, a block charges the end of the queue at most `blockCharge`, past the later of its
-old value and the first epoch of the block.
+/-- From Electra, a block charges the end of the queue at most `blockCharge`.
+
+From Electra that charge is past the later of the end's old value and the first epoch of the block.
 
 The first epoch is the current epoch plus one plus `MAX_SEED_LOOKAHEAD`.
 
-Only consolidation requests move the end of the queue: before Gloas those of the block, from Gloas
-those of a full parent. -/
+Only consolidation requests move the end of the queue.
+
+Before Gloas they are those of the block, and from Gloas those of a full parent. -/
 theorem consolidationCharged_processBlock (electra : .pectra ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork}
@@ -668,13 +675,15 @@ theorem earliestLe_processBlock (pq : .pq ≤ fork)
 
 A run reads the per-epoch bound as a hypothesis, in the form `EpochCharged`.
 
-Lane C of workbench#2 owns that bound; the run bound composes it with the block bound. -/
+`processEpoch_consolidation_charged` (`Totality/EpochExits.lean`) proves that bound.
+
+The run bound composes it with the block bound. -/
 
 /-- The per-epoch interface: from Electra, an epoch charges the end of the queue at most `charge`.
 
 The first epoch is that of the state before the epoch, plus one plus `MAX_SEED_LOOKAHEAD`.
 
-Lane C's `processEpoch_consolidation_charged` states it with `epochConsolidationCharge`. -/
+`processEpoch_consolidation_charged` states it with `epochConsolidationCharge`. -/
 def EpochCharged (preset : Preset) (config : Config) (checks : SignatureChecks) (charge : Nat) :
     Prop :=
   ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
@@ -696,8 +705,9 @@ def Run.blocks {x : ForkedBeaconState preset} :
   | _, .snoc pre (.slot _) => pre.blocks
   | _, .snoc pre (.block ..) => pre.blocks + 1
 
-/-- Between two PQ states, the end of the queue does not move back, and its ceiling grows by
-`blockCharge` per block and `epochCharge` per elapsed epoch.
+/-- Between two PQ states, the end of the queue does not move back.
+
+Between them its ceiling grows by `blockCharge` per block and `epochCharge` per elapsed epoch.
 
 The first epoch is that of the later state. -/
 structure RunCharged (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Prop where
@@ -760,8 +770,9 @@ private theorem epoch_next {slot next per : UInt64} (nextOk : addChecked slot 1 
   rw [UInt64.toNat_mod, value] at zero
   exact Nat.succ_div_of_dvd (Nat.dvd_of_mod_eq_zero zero)
 
-/-- From Electra, a slot charges the end of the queue at most `epochCharge` per elapsed epoch,
-before any upgrade. -/
+/-- From Electra, a slot charges the end of the queue at most `epochCharge` per elapsed epoch.
+
+It does so before any upgrade. -/
 private theorem advanceSlot_charged {epochCharge : Nat}
     (law : EpochCharged preset config checks epochCharge) (electra : .pectra ≤ fork)
     {s a : BeaconState preset fork} (ok : advanceSlot config checks s = .ok a) :
@@ -820,7 +831,7 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
 
 The merge writes only the registry and the queues of registrations, consolidations and partials.
 
-Since spec r808 the restart writes only the exit queue. -/
+Since spec 1747ff569 the upgrade restarts neither departure queue: it carries both. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
@@ -830,7 +841,9 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
   have midSame : mid.earliestConsolidationEpoch (by decide) =
       pre.earliestConsolidationEpoch (by decide) ∧ mid.slot = pre.slot := by
-    unfold upgradeToPqMerged at midOk
+    replace midOk := upgradeToPqMerged_redraw midOk
+    obtain ⟨_, _, midOk, -, rfl⟩ := midOk
+    unfold upgradeToPqMergedLookahead at midOk
     simp only [bind_ok_iff] at midOk
     obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
     split at midOk
@@ -919,14 +932,16 @@ theorem Run.runCharged {epochCharge : Nat} (law : EpochCharged preset config che
 
 /-! ## The ceiling below `FAR_FUTURE_EPOCH` -/
 
-/-- The ceiling of a run: the later of the first queue end and the last first epoch, plus the
-charges. -/
+/-- The ceiling of a run.
+
+It is the later of the first queue end and the last first epoch, plus the charges. -/
 def runCeiling (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=
   max (queueEnd x) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
     blocks * blockCharge preset + epochCharge * (epochOf y - epochOf x)
 
-/-- A PQ run whose ceiling is a number strictly below `FAR_FUTURE_EPOCH` ends with a queue end
-below it.
+/-- Take a PQ run whose ceiling is a number strictly below `FAR_FUTURE_EPOCH`.
+
+It ends with a queue end below `FAR_FUTURE_EPOCH`.
 
 The ceiling must be strictly below FAR: a ceiling equal to FAR allows a booking that lands on FAR.
 -/
@@ -952,8 +967,11 @@ def horizonCeiling (epochCharge horizon blocks : Nat) (x : ForkedBeaconState pre
   max (queueEnd x) (epochOf x + horizon + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
     blocks * blockCharge preset + epochCharge * horizon
 
-/-- Within a horizon from a PQ anchor, the queue end of a run's last state and of the epoch it runs
-next are both at most `horizonCeiling`.
+/-- Take a run within a horizon from a PQ anchor.
+
+The queue end of its last state is at most `horizonCeiling`.
+
+So is the queue end of the epoch it runs next.
 
 The horizon counts the elapsed epochs plus the next one: `elapsed + 1 ≤ horizon`. -/
 theorem Run.horizon {epochCharge horizon : Nat}
@@ -997,7 +1015,7 @@ theorem Run.horizon_ne_far {epochCharge horizon : Nat}
   · rw [far] at now; omega
   · have := next t computed; rw [far] at this; omega
 
-/-- Lane C's per-epoch bound, stated on numbers, gives the per-epoch interface. -/
+/-- The per-epoch bound, stated on numbers, gives the per-epoch interface. -/
 theorem EpochCharged.of_bound {charge : Nat}
     (bound : ∀ {fork : Base.Fork} (electra : .pectra ≤ fork) {s t : BeaconState preset fork},
       processEpoch config checks s = .ok t →
@@ -1026,8 +1044,11 @@ theorem churnQueue_onto_far {first : UInt64} (early : first.toNat ≤ 2 ^ 64 - 2
 
 /-- Separation: the horizon premise excludes every anchor one booking below FAR.
 
-An anchor whose queue end is `2^64 - 2` has a horizon ceiling of at least FAR, once one epoch with
-a positive charge is reserved, so `Run.horizon_ne_far` cannot apply to it.
+Take an anchor whose queue end is `2^64 - 2`.
+
+Once one epoch with a positive charge is reserved, it has a horizon ceiling of at least FAR.
+
+So `Run.horizon_ne_far` cannot apply to it.
 
 `churnQueue_onto_far` shows that one booking from such an anchor lands on FAR. -/
 theorem horizonCeiling_far_of_anchor {epochCharge horizon blocks : Nat}
@@ -1041,9 +1062,13 @@ theorem horizonCeiling_far_of_anchor {epochCharge horizon blocks : Nat}
 
 /-! ## Capped charges
 
-When every effective balance is within its credential cap, a booking amount is at most
-`bidCapAt` of its fork, and so at most `bidCapAt preset .pq`, since from PQ a stored cap reaches
-`MAX_EFFECTIVE_BALANCE_PQ`.
+Suppose every effective balance is within its credential cap.
+
+Then a booking amount is at most `bidCapAt` of its fork.
+
+So it is at most `bidCapAt preset .pq`.
+
+That holds since from PQ a stored cap reaches `MAX_EFFECTIVE_BALANCE_PQ`.
 
 A request then charges at most `requestChargeCapped`, 256 epochs on mainnet.
 

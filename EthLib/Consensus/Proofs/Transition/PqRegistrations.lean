@@ -393,8 +393,9 @@ theorem processBuilderPqRegistrationRequest_pubkeys_nodup {heze : .hegota ≤ fo
          distinct ?_
        assumption)
 
-/-- Swap-remove either keeps every entry, none of which matches, or drops one matching entry and
-reorders the rest. -/
+/-- Swap-remove does one of two things.
+
+It keeps every entry, none of which matches, or drops one matching entry and reorders the rest. -/
 private theorem swapRemoveRegistration_cases {α : Type} (entries : Array α) (p : α → Bool) :
     (swapRemoveRegistration entries p = entries ∧ ∀ x ∈ entries, p x = false) ∨
       ∃ x, p x = true ∧ ((swapRemoveRegistration entries p).toList ++ [x]).Perm entries.toList := by
@@ -464,22 +465,16 @@ theorem removeValidatorPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < 
     {β : Type} {keys : ValidatorPQRegistration → β}
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeValidatorPqRegistration state index).validatorPqRegistrations heze).data.toList.map
-      keys).Nodup := by
-  by_cases pq : .pq ≤ fork
-  · simpa [removeValidatorPqRegistration, pq] using distinct
-  simp only [ite_eq_right pq]
-  exact swapRemoveRegistration_nodup distinct
+      keys).Nodup :=
+  swapRemoveRegistration_nodup distinct
 
 /-- Removing the registration of a builder key keeps the data and the owners distinct. -/
 theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {pubkey : Cryptography.Bls.BLSPubkey} {β : Type} {keys : BuilderPQRegistration → β}
     (distinct : ((state.builderPqRegistrations heze).data.toList.map keys).Nodup) :
     (((removeBuilderPqRegistration state pubkey).builderPqRegistrations heze).data.toList.map
-      keys).Nodup := by
-  by_cases pq : .pq ≤ fork
-  · simpa [removeBuilderPqRegistration, pq] using distinct
-  simp only [ite_eq_right pq]
-  exact swapRemoveRegistration_nodup distinct
+      keys).Nodup :=
+  swapRemoveRegistration_nodup distinct
 
 /-- Removing the registration of a validator keeps the registered keys distinct.
 
@@ -488,10 +483,8 @@ theorem removeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork ∧ fo
     {index : ValidatorIndex}
     (distinct : (validatorPqKeys state heze).Nodup) :
     (validatorPqKeys (removeValidatorPqRegistration state index) heze).Nodup := by
-  by_cases pq : .pq ≤ fork
-  · simpa [validatorPqKeys, removeValidatorPqRegistration, pq] using distinct
   unfold validatorPqKeys at distinct ⊢
-  simp only [ite_eq_right pq]
+  dsimp only [removeValidatorPqRegistration]
   obtain ⟨same, _⟩ | ⟨x, _, perm⟩ := swapRemoveRegistration_cases
     (state.validatorPqRegistrations heze).data (·.validatorIndex == index)
   · rwa [same]
@@ -544,11 +537,13 @@ def RegisteredValidatorsEligible.Eligible (state : BeaconState preset fork)
     state.validators.data[r.validatorIndex.toNat]? = some v ∧
     v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true
 
-/-- Each registration names a validator with execution credentials and no assigned exit, and no
-two registrations name the same validator.
+/-- Each registration names a validator with execution credentials and no assigned exit.
 
-An exit removes only the first registration of its validator, so a second registration would
-survive the exit. -/
+No two registrations name the same validator.
+
+An exit removes only the first registration of its validator.
+
+So a second registration would survive the exit. -/
 def RegisteredValidatorsEligible (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork <
   .pq) : Prop :=
   RegisteredValidatorsEligible.Eligible state heze ∧
@@ -621,7 +616,6 @@ theorem processParentPqRegistrations_eligible {heze : .hegota ≤ fork ∧ fork 
 /-- A Heze exit removes the registration before writing the validator's exit epoch. -/
 theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork ∧ fork < .pq}
     {index : ValidatorIndex}
-    (before : fork < .pq)
     {config : Config} (computed : initiateValidatorExit config state index = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
@@ -630,10 +624,8 @@ theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork ∧ fo
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   refine And.intro (fun r member => ?_)
     (removeValidatorPqRegistration_nodup (state := state) (index := index) held.ownersDistinct)
-  change r ∈ (if .pq ≤ fork then state.validatorPqRegistrations heze else
-    ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
-      (·.validatorIndex == index)⟩).data at member
-  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at member
+  change r ∈ swapRemoveRegistration (state.validatorPqRegistrations heze).data
+    (·.validatorIndex == index) at member
   -- The validator has at most one registration, and the exit removed it.
   obtain ⟨old, other⟩ := mem_swapRemoveRegistration held.ownersDistinct member
   obtain ⟨v, found, stays, compound⟩ := held.eligible r old

@@ -295,8 +295,11 @@ def gossipHeadState (config : Config) (store : Store preset fork) :
     Except ForkChoiceError (BeaconState preset fork) := do
   store.blockState (← store.getHead config).root
 
-/-- PQ: the head state processed to the start of the target epoch when it is earlier, which the
-attestation gossip checks read committees from (spec 0272625d3).
+/-- PQ:
+
+the head state processed to the start of the target epoch when it is earlier.
+
+The attestation gossip checks read committees from it (spec 0272625d3).
 
 The pending deposits of an epoch check the signatures of new keys with the given checks. -/
 def gossipStateAtEpoch (config : Config) (checks : SignatureChecks)
@@ -307,14 +310,23 @@ def gossipStateAtEpoch (config : Config) (checks : SignatureChecks)
     (processSlots config checks state start).mapError .transition
   else return state
 
-/-- PQ: the checks of an XMSS single attestation on a subnet, at a time in milliseconds, as
-`validate_beacon_attestation_gossip` at spec 0272625d3 (WIP mirror of pq-fast/gloas-min-ring
-0272625d3).
+/-- PQ:
 
-The epoch checks come before any committee is read (afb73c398), and the committees are read from
-the head state processed to the target epoch, not from the voted block's state as before PQ. A
-target two epochs before the head state's is ignored first (20877fe42). The
-attester's leanXMSS signature is checked against `get_validator_xmss_pubkey`. -/
+the checks of an XMSS single attestation on a subnet, at a time in milliseconds.
+
+They follow `validate_beacon_attestation_gossip` at spec 0272625d3.
+
+That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
+
+The epoch checks come before any committee is read (afb73c398).
+
+The committees are read from the head state processed to the target epoch.
+
+They are not read from the voted block's state as before PQ.
+
+A target two epochs before the head state's is ignored first (20877fe42).
+
+The attester's leanXMSS signature is checked against `get_validator_xmss_pubkey`. -/
 def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (statuses : PayloadStatuses) (pq : .pq ≤ fork)
     (attestation : SingleAttestationPq) (currentTimeMs subnetId : UInt64) :
@@ -336,10 +348,18 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   -- REJECT unless the target epoch is the epoch of the slot.
   (rejectUnless (data.target.epoch == computeEpochAtSlot preset data.slot)
     "attestation epoch does not match target epoch").andThenM fun _ => do
+  -- IGNORE unless the target epoch is the upgrade epoch or later (spec 476f6dc50).
+  --
+  -- It comes before the head state is read, so a pre-upgrade head state is not read for it.
+  (ignoreUnless (config.PQ_FORK_EPOCH ≤ data.target.epoch)
+    "attestation epoch is before the PQ upgrade").andThenM fun _ => do
   -- The committees of the target epoch, from the head state processed to it.
   let head ← gossipHeadState config store
-  -- IGNORE when the head state does not hold the attesting set of the target epoch: the clock
-  -- disparity admits a target two epochs before the head state's (spec 0272625d3, 20877fe42).
+  -- IGNORE when the head state does not hold the attesting set of the target epoch:
+  --
+  -- the clock disparity admits a target two epochs before the head state's.
+  --
+  -- The sources are spec 0272625d3 and 20877fe42.
   --
   -- `target_epoch + 1` is a `uint64`, so its overflow is an error.
   let next ← (addChecked data.target.epoch 1).mapError .arith
@@ -355,8 +375,9 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   let committee ← (getBeaconCommittee state data.slot index).mapError .accessor
   (rejectUnless (committee.contains attestation.attesterIndex)
     "attester is not a member of the committee").andThenM fun _ => do
-  -- REJECT unless the attester's XMSS key signed the data under `DOMAIN_BEACON_ATTESTER` at the
-  -- target epoch.
+  -- REJECT unless the attester's XMSS key signed the data under `DOMAIN_BEACON_ATTESTER`.
+  --
+  -- The domain is that of the target epoch.
   let signingRoot ← signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER data.target.epoch data
   let valid := checks.xmssVerify
     (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)

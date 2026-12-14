@@ -23,7 +23,7 @@ open EthLib.Exports (forkUpTo rejectArgument)
 /-- The reader returns a consensus fork, so never one of BPO1 to BPO5. -/
 theorem forkOf_consensus {name : ByteArray} {fork : Fork} (read : forkOf name = .ok fork) :
     fork.consensus = fork := by
-  unfold forkOf at read
+  unfold forkOf consensusForkUpTo at read
   cases named : forkUpTo .hegota name with
   | error _ => simp [named, bind, Except.bind] at read
   | ok named' =>
@@ -38,7 +38,7 @@ theorem forkOf_consensus {name : ByteArray} {fork : Fork} (read : forkOf name = 
 theorem forkOf_of_forkUpTo {name : ByteArray} {fork : Fork}
     (named : forkUpTo .hegota name = .ok fork) (started : .phase0 ≤ fork) :
     forkOf name = .ok fork.consensus := by
-  simp [forkOf, named, started, bind, Except.bind, pure, Except.pure]
+  simp [forkOf, consensusForkUpTo, named, started, bind, Except.bind, pure, Except.pure]
 
 /-- The reader reads each of Fusaka and BPO1 to BPO5 as Fusaka. -/
 theorem forkOf_of_fusaka {name : ByteArray} {fork : Fork}

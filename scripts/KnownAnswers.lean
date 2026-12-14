@@ -9,6 +9,9 @@ import EthLib.Consensus.ForkChoice.Handlers
 import EthLib.Consensus.Gossip.Block
 import EthLib.Consensus.Gossip.Operations
 import EthLib.Consensus.Gossip.ProposerPreferences
+import EthLib.Consensus.HonestBuilder
+import EthLib.Consensus.HonestProposer
+import EthLib.Consensus.HonestValidator
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -170,8 +173,9 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
 
 /-- The cases of one PQ signature check: a state, a signed object and the verdict.
 
-Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`
-with the `output`.
+Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` and a `data.yaml`.
+
+The `data.yaml` holds the `output`.
 -/
 def pqSignatureCases (root : System.FilePath) (kind : String)
     (verdict : ByteArray → ByteArray → Option Bool) : IO Tally := do
@@ -403,6 +407,116 @@ def hezeRegistrations (root : System.FilePath) : IO Tally := do
         | _, _ => false)
   return tally
 
+
+/-- The root and the bytes of one PQ container of the minimal preset, from its bytes. -/
+def pqRootAndBytes (α : Type) [Serialization.Ssz.SszType α] (bytes : ByteArray) :
+    Option (ByteArray × ByteArray) := do
+  let value ← (Serialization.Ssz.SszType.deserialize α bytes).toOption
+  let root ← (Serialization.Ssz.SszType.hashTreeRoot value).toOption
+  let again ← (Serialization.Ssz.SszType.serialize value).toOption
+  return (ByteArray.mk root.toArray, again)
+
+/-- The PQ attestations whose signature is a list of XMSS signatures (pq-orbit f66bfa8c9).
+
+Each case holds the value in `serialized.ssz` and its root in `roots.yaml`.
+
+A case agrees when the bytes decode to a value with that root, and encode again to the same bytes.
+-/
+def pqSszStatic (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let base := root / "tests/consensus/pq/minimal/pq/ssz_static"
+  let p := Consensus.Preset.minimal
+  for container in ← caseDirs base do
+    let read : ByteArray → Option (ByteArray × ByteArray) :=
+      match container.fileName with
+      | some "Attestation" => pqRootAndBytes (Consensus.Attestation p .pq)
+      | some "IndexedAttestation" => pqRootAndBytes (Consensus.IndexedAttestation p .pq)
+      | some "AttesterSlashing" => pqRootAndBytes (Consensus.AttesterSlashing p .pq)
+      | _ => fun _ => none
+    for suite in ← caseDirs container do
+      for case in ← caseDirs suite do
+        let bytes ← IO.FS.readBinFile (case / "serialized.ssz")
+        let yaml ← IO.FS.readFile (case / "roots.yaml")
+        let ok := match (field yaml "root").bind hexBytes, read bytes with
+          | some expected, some (got, again) => got == expected && again == bytes
+          | _, _ => false
+        tally := tally.add case.toString ok
+  return tally
+
+/-- One call of the honest block attestation collector, at a preset and with signature checks.
+
+The singles are a list of fixed-size containers, so their encodings follow each other.
+
+The call agrees when it gives the bytes of the expected attestations.
+
+With no expected attestations, it agrees when the collector fails with an underflow. -/
+def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.SignatureChecks)
+    (pre singles slashings : ByteArray) (expected : Option ByteArray) : Bool := Id.run do
+  let .ok (state : Consensus.BeaconState preset .pq) :=
+    Serialization.Ssz.SszType.deserialize _ pre | return false
+  let .ok (singles : Serialization.Ssz.ProgressiveList Consensus.SingleAttestationPq) :=
+    Serialization.Ssz.SszType.deserialize _ singles | return false
+  let .ok (slashings :
+      Serialization.Ssz.ProgressiveList (Consensus.AttesterSlashing preset .pq)) :=
+    Serialization.Ssz.SszType.deserialize _ slashings | return false
+  match Consensus.computeBlockAttestations pqTestConfig checks state singles.data.toList
+      slashings.data.toList with
+  -- The specification raises only where its subtraction of the slashings' signatures underflows.
+  | .error (.arith (.underflow ..)) => return expected.isNone
+  | .error _ => return false
+  | .ok attestations =>
+    let out : Serialization.Ssz.ProgressiveList (Consensus.Attestation preset .pq) :=
+      ⟨attestations⟩
+    match Serialization.Ssz.SszType.serialize out with
+    | .ok bytes => return expected == some bytes
+    | .error _ => return false
+
+/-- The honest block attestation collector, on calls to it in the tests of pq-orbit 55b1cd6c3.
+
+Each case holds the state, the single attestations and the attester slashings of the block.
+
+It also holds the attestations that `compute_block_attestations` returns for them.
+
+A case where the specification raises holds no attestations, and says so in `data.yaml`.
+
+`data.yaml` gives the two limits of the call, and whether the test lowered them.
+
+A case with lowered limits runs at the minimal preset with those two values.
+
+A case of a test without signature checks runs with checks that accept every signature. -/
+def pqBlockAttestations (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/pq/validator/block_attestations"
+  for case in ← caseDirs dir do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let pre ← snappyFile (case / "pre.ssz_snappy")
+    let singles ← snappyFile (case / "single_attestations.ssz_snappy")
+    let slashings ← snappyFile (case / "attester_slashings.ssz_snappy")
+    let expected ← snappyFile (case / "attestations.ssz_snappy")
+    let ok := Id.run do
+      let some pre := pre | return false
+      let some singles := singles | return false
+      let some slashings := slashings | return false
+      -- A case holds its attestations exactly when the specification returns some.
+      let raises := field yaml "raises" == some "true"
+      if raises == expected.isSome then return false
+      let some signatures :=
+        (field yaml "max_attestation_signatures_per_block").bind (·.toNat?) | return false
+      let some attestations := (field yaml "max_attestations_pq").bind (·.toNat?) | return false
+      let some lowered := field yaml "limits_lowered" | return false
+      let some xmss := field yaml "xmss_active" | return false
+      -- The limits of the minimal preset, unless the test lowered them for this call.
+      let preset : Consensus.Preset := if lowered == "true" then
+        { Consensus.Preset.minimal with
+          MAX_ATTESTATION_SIGNATURES_PER_BLOCK := signatures.toUInt64
+          MAX_ATTESTATIONS_PQ := attestations.toUInt64 }
+        else Consensus.Preset.minimal
+      let checks := if xmss == "true" then Consensus.SignatureChecks.bls
+        else Consensus.SignatureChecks.acceptAll
+      return blockAttestationsAgree preset checks pre singles slashings expected
+    tally := tally.add case.toString ok
+  return tally
+
 /-- The PQ slashing-limit block cases, including the specific over-budget rejection. -/
 def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
@@ -469,8 +583,9 @@ def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
 
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
-The signing root reads the fork version of the proposal epoch from the schedule, so the cases run
-with the schedule of the tests that wrote them. -/
+The signing root reads the fork version of the proposal epoch from the schedule.
+
+So the cases run with the schedule of the tests that wrote them. -/
 def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
   pqSignatureCases root "proposer_preferences" fun pre signed => do
     let state ← pqState pre
@@ -478,6 +593,119 @@ def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
       (Consensus.SignedProposerPreferences .pq) signed).toOption
     (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
       state signed).toOption
+
+/-- The leaves of the key that a signing case names, from `key_first_leaf` to `key_last_leaf`. -/
+def keyLeaves (yaml : String) : Option Cryptography.Xmss.SingleTree.KeyLeaves := do
+  let first ← (← field yaml "key_first_leaf").toNat?
+  let last ← (← field yaml "key_last_leaf").toNat?
+  -- Leaves past the 32-bit range, or a range that ends before it starts, name no key.
+  if first < 2 ^ 32 ∧ last < 2 ^ 32 then
+    if ordered : first.toUInt32 ≤ last.toUInt32 then some ⟨first.toUInt32, last.toUInt32, ordered⟩
+    else none
+  else none
+
+/-- The seed, the leaf index and the key leaves of a signing case, and the signature it expects.
+
+The signature is none when the case has `raises: true`. -/
+def signingInputs (yaml : String) :
+    Option (Base.Bytes32 × UInt64 × Cryptography.Xmss.SingleTree.KeyLeaves × Option ByteArray) := do
+  let privkey ← Base.exactBytes? 32 (← (field yaml "privkey").bind hexBytes)
+  let leaf ← (← field yaml "leaf_index").toNat?
+  let leaves ← keyLeaves yaml
+  let expected ← if field yaml "raises" == some "true" then some none
+    else ((field yaml "signature").bind hexBytes).map some
+  return (privkey, leaf.toUInt64, leaves, expected)
+
+/-- Whether a signer's answer is the expected one.
+
+It is when the signature has the expected bytes, or when the signer fails where the case raises. -/
+def signedAsExpected {ε : Type} (got : Except ε Consensus.XMSSSignature)
+    (expected : Option ByteArray) : Bool :=
+  match got, expected with
+  | .ok signature, some bytes => Base.packBytes signature == bytes
+  | .error _, none => true
+  | _, _ => false
+
+/-- PQ `xmss_sign`: each case gives a seed, a leaf index, the leaves of the test key and a message.
+
+The signature must be the case's, byte for byte, or the signer must fail where the case raises. -/
+def pqXmssSign (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/general/pq/xmss/sign") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let ok := Id.run do
+      let some (privkey, leaf, leaves, expected) := signingInputs yaml | return false
+      let some message := (field yaml "message").bind hexBytes |>.bind (Base.exactBytes? 36)
+        | return false
+      return signedAsExpected (Consensus.xmssSign leaves privkey leaf message) expected
+    tally := tally.add case.toString ok
+  return tally
+
+/-- The signature of a PQ signing duty, from the state and the object of a case.
+
+It is none when they do not decode. -/
+def pqDutySignature (duty : String) (pre object : ByteArray)
+    (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Base.Bytes32) (leaf : UInt64) :
+    Option (Except String Consensus.XMSSSignature) := do
+  let state ← pqState pre
+  let decode := fun (α : Type) [Serialization.Ssz.SszType α] =>
+    (Serialization.Ssz.SszType.deserialize α object).toOption
+  let shown {ε : Type} [ToString ε] (result : Except ε Consensus.XMSSSignature) :=
+    result.mapError toString
+  match duty with
+  | "block" =>
+    let block ← decode (Consensus.BeaconBlock .minimal .pq)
+    return shown (Consensus.getBlockXmssSignature pqTestConfig state (by decide) block leaves
+      privkey leaf)
+  | "attestation" =>
+    let data ← decode Consensus.AttestationData
+    return shown (Consensus.getAttestationXmssSignature pqTestConfig state (by decide) data leaves
+      privkey leaf)
+  | "payload_attestation_message" =>
+    let message ← decode (Consensus.PayloadAttestationMessage .pq)
+    return shown (Consensus.getPayloadAttestationMessageXmssSignature pqTestConfig state
+      (by decide) message leaves privkey leaf)
+  | "proposer_preferences" =>
+    let preferences ← decode Consensus.ProposerPreferences
+    return shown (Consensus.getProposerPreferencesXmssSignature pqTestConfig state preferences
+      leaves privkey leaf)
+  | "execution_payload_bid" =>
+    let bid ← decode (Consensus.ExecutionPayloadBid .minimal .pq)
+    return (Consensus.getExecutionPayloadBidXmssSignature pqTestConfig state bid (by decide)
+      leaves privkey leaf).mapError fun _ => "builder signing error"
+  | "execution_payload_envelope" =>
+    let envelope ← decode (Consensus.ExecutionPayloadEnvelope .minimal .pq)
+    return (Consensus.getExecutionPayloadEnvelopeXmssSignature pqTestConfig state (by decide)
+      envelope leaves privkey leaf).mapError fun _ => "builder signing error"
+  | _ => none
+
+/-- The PQ duties that sign with `xmss_sign`, of the validator guide and of the builder guide.
+
+Each case holds the state in `pre.ssz` and the signed object in `object.ssz`.
+
+Its `data.yaml` holds the seed, the leaf index, the leaves of the test key and the signature.
+
+A case where the specification raises holds `raises: true` in place of the signature.
+
+The domains of the preferences and of the bid read the fork version of an epoch from the schedule.
+
+So the cases run with the schedule of the tests that wrote them. -/
+def pqSigning (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for dutyDir in ← caseDirs (root / "tests/consensus/pq/minimal/pq/signing") do
+    let some duty := dutyDir.fileName | continue
+    for case in ← caseDirs dutyDir do
+      let pre ← IO.FS.readBinFile (case / "pre.ssz")
+      let object ← IO.FS.readBinFile (case / "object.ssz")
+      let yaml ← IO.FS.readFile (case / "data.yaml")
+      let ok := match signingInputs yaml with
+        | some (privkey, leaf, leaves, expected) =>
+          match pqDutySignature duty pre object leaves privkey leaf with
+          | some got => signedAsExpected got expected
+          | none => false
+        | none => false
+      tally := tally.add case.toString ok
+  return tally
 
 /-- The embedded KZG setup decodes, lies in the subgroup, and its two bases of `G1` agree.
 
@@ -546,6 +774,11 @@ public def main (args : List String) : IO UInt32 := do
   let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
   let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
   let k ← KnownAnswers.report "pq-merge" (KnownAnswers.pqMerge root)
-  let l ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
-  let m ← KnownAnswers.report "heze-registrations" (KnownAnswers.hezeRegistrations root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l && m then 0 else 1
+  let l ← KnownAnswers.report "pq-block-attestations" (KnownAnswers.pqBlockAttestations root)
+  let m ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
+  let n ← KnownAnswers.report "pq-ssz-static" (KnownAnswers.pqSszStatic root)
+  let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
+  let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
+  let q ← KnownAnswers.report "heze-registrations" (KnownAnswers.hezeRegistrations root)
+  return if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q
+    then 0 else 1

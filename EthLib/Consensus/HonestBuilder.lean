@@ -97,6 +97,8 @@ inductive BuilderSigningError where
   | bls (error : BlsError)
   /-- From PQ the message needs a leanXMSS signature, which a BLS key does not make. -/
   | noXmssSigner
+  /-- From PQ the leanXMSS signer gives no signature. -/
+  | xmss (error : XmssSignError)
 
 /-- The root that a builder signs for its bid, on the chain of a state of any fork. -/
 def executionPayloadBidSigningRoot {stateFork : Base.Fork} (config : Config)
@@ -113,6 +115,8 @@ def executionPayloadBidSigningRoot {stateFork : Base.Fork} (config : Config)
 
 From PQ the bid carries a leanXMSS signature, which a BLS key does not make: `noXmssSigner`.
 
+`getExecutionPayloadBidXmssSignature` makes it.
+
 `verifyExecutionPayloadBidSignature` checks that signature. -/
 def getExecutionPayloadBidSignature {stateFork : Base.Fork} (config : Config)
     (state : BeaconState preset stateFork) (bid : ExecutionPayloadBid preset fork)
@@ -128,7 +132,9 @@ def getExecutionPayloadBidSignature {stateFork : Base.Fork} (config : Config)
 
 From PQ the envelope carries a leanXMSS signature, which a BLS key does not make.
 
-So from PQ it fails with `noXmssSigner`; `verifyExecutionPayloadEnvelopeSignature` checks it. -/
+So from PQ it fails with `noXmssSigner`, and `getExecutionPayloadEnvelopeXmssSignature` signs.
+
+`verifyExecutionPayloadEnvelopeSignature` checks it. -/
 def getExecutionPayloadEnvelopeSignature (config : Config) (state : BeaconState preset fork)
     (envelope : ExecutionPayloadEnvelope preset fork) (key : Signatures.SecretKey) :
     Except BuilderSigningError BLSSignature :=
@@ -138,5 +144,33 @@ def getExecutionPayloadEnvelopeSignature (config : Config) (state : BeaconState 
   let root ← (builderSigningRoot config state envelope).mapError .root
   -- The BLS signature of that root with the key.
   (Signatures.sign key (packBytes root)).mapError .bls
+
+/-- From PQ: `get_execution_payload_bid_signature`, the signature of a bid by its builder.
+
+It signs on the chain of a state of any fork (builder.md:75–90 at `196f71028`).
+
+The domain is the builder domain at the fork version of the epoch of the bid's slot. -/
+def getExecutionPayloadBidXmssSignature {stateFork : Base.Fork} (config : Config)
+    (state : BeaconState preset stateFork) (bid : ExecutionPayloadBid preset fork)
+    (_pq : .pq ≤ fork) (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
+    (leafIndex : UInt64) : Except BuilderSigningError XMSSSignature := do
+  -- The signing root of the bid.
+  let root ← (liftSsz (executionPayloadBidSigningRoot config state bid)).mapError .root
+  -- The leanXMSS signature of that root, with four trailing zero bytes, at the leaf.
+  (xmssSign leaves privkey leafIndex (pqSigningMessage root)).mapError .xmss
+
+/-- From PQ: `get_execution_payload_envelope_signature`, the signature of an envelope by a builder.
+
+Source: builder.md:98–109 at `196f71028`.
+
+The domain is the builder domain at the current epoch of the state. -/
+def getExecutionPayloadEnvelopeXmssSignature (config : Config) (state : BeaconState preset fork)
+    (_pq : .pq ≤ fork) (envelope : ExecutionPayloadEnvelope preset fork)
+    (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
+    Except BuilderSigningError XMSSSignature := do
+  -- The signing root under `DOMAIN_BEACON_BUILDER`, at the current epoch of the state.
+  let root ← (builderSigningRoot config state envelope).mapError .root
+  -- The leanXMSS signature of that root, with four trailing zero bytes, at the leaf.
+  (xmssSign leaves privkey leafIndex (pqSigningMessage root)).mapError .xmss
 
 end EthLib.Consensus

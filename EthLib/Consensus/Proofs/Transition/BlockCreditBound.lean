@@ -12,9 +12,17 @@ import Mathlib.Tactic.Linarith
 /-!
 # Proofs: the credit bound of a PQ block, and the band with it
 
-From PQ a block raises a balance only at its proposer, by at most `Preset.creditBound`, the
-orbit uplift of its credit and the share of the validators it newly slashes (`processBlock_balance_le_creditBound`). Within an epoch
-the band of `HysteresisBand` then holds with that bound for each block the position proposes.
+From PQ a block raises a balance only at its proposer.
+
+From PQ it raises it by at most the sum of three terms (`processBlock_balance_le_creditBound`).
+
+The first two terms are `Preset.creditBound` and the orbit uplift of its credit.
+
+The third is the share of the validators it newly slashes.
+
+Within an epoch the band then holds with that bound for each block the position proposes.
+
+The band is that of `HysteresisBand`.
 
 The block bound comes from ReservePotentialSteps at cb7ff52e4^, which does not read the reserve.
 -/
@@ -42,13 +50,13 @@ The proposer gains at most a credit and the share of the validators the block ne
 
 The credit is that of the attestations, which the flags it sets weigh.
 
-The mixes must span more than the seed lookahead plus two epochs, and the attesting sets
-must be well formed, under the seed-lookahead fit.
+The mixes must span more than the seed lookahead plus two epochs.
+
+The attesting sets must be well formed.
 
 Then every read of the proposer agrees. -/
 theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
     (ok : processBlock config checks engine s block = .ok t) :
@@ -63,7 +71,7 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨paid, conv, slashed, keys, sync, other, slash, deposit, proposer, credit, share,
     ledger, -, -, credited, undeposited, keysCount, -, -, newly, syncs, -, noShare, -,
-    flagged, -, -, -⟩ := BlockCredits.block_balances (fun _ => lookahead) sets matched ok
+    flagged, -, -, -⟩ := BlockCredits.block_balances sets matched ok
   refine ⟨credit, flagged, fun i => ?_⟩
   split
   · rename_i atProposer
@@ -187,8 +195,11 @@ def changedWeight {fork : Fork} (altair : .altair ≤ fork) (s t : BeaconState p
 
 /-- From PQ, what the orbit of an epoch adds to a position's flag reward over its base reward.
 
-An orbit member earns `⌊b · C / K⌋` for a base reward `b`, so it adds `⌊b · C / K⌋ - b`;
-any other position adds nothing. -/
+An orbit member earns `⌊b · C / K⌋` for a base reward `b`.
+
+So it adds `⌊b · C / K⌋ - b`.
+
+Any other position adds nothing. -/
 def orbitUplift {fork : Fork} (s : BeaconState preset fork) (epoch : Epoch) (base : Nat → Nat)
     (j : Nat) : Nat :=
   if pq : .pq ≤ fork then
@@ -378,9 +389,13 @@ theorem credit_le_setterIncrements {fork : Fork} (altair : .altair ≤ fork)
       simp [creditBase, effectiveAt, Array.getElem?_eq_none_iff.mpr far]
     simp [recentUplift, orbitUplift_of_base_zero zero]
 
-/-- From Altair, under the orbit scaling, the credit is at most `max 1 scale` times the
-unscaled one: each uplift is at most `b · (max 1 scale - 1)` when both recent attesting sets meet
-`OrbitScaleFitAt` for `scale`. -/
+/-- From Altair, under the orbit scaling, the credit is at most a multiple of the unscaled one.
+
+The multiple is `max 1 scale`.
+
+From PQ both recent attesting sets must meet `OrbitScaleFitAt` for `scale`.
+
+Then each uplift is at most `b · (max 1 scale - 1)`. -/
 theorem credit_le_setterIncrements_of_fit {fork : Fork} (altair : .altair ≤ fork)
     {s t : BeaconState preset fork} {config : Config} {total perIncrement : Gwei} {scale : Nat}
     (totalOk : getBaseRewardTotal config s = .ok total)
@@ -458,8 +473,9 @@ The validators whose flags the block changes hold at most `2 T'` plus the leaver
 
 Each counts once per epoch in which its flags change.
 
-Each flag reward may be scaled by `m`, which then scales the bound, and an `extra` part of the
-credit times 448 adds its share. -/
+Each flag reward may be scaled by `m`, which then scales the bound.
+
+An `extra` part of the credit times 448 adds its share. -/
 theorem credit_le_creditBound {fork : Fork} {total perIncrement : Gwei}
     {credit setters budget leavers m extra : Nat}
     (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -555,15 +571,15 @@ theorem credit_le_creditBound {fork : Fork} {total perIncrement : Gwei}
 
 /-- From PQ, a block raises a balance only at its proposer.
 
-It raises it by at most the credit bound, the orbit uplift of its credit and the newly slashed
-share.
+It raises it by at most the sum of three terms.
+
+They are the credit bound, the orbit uplift of its credit and the newly slashed share.
 
 The curve `T'` that the state reads is between one increment and the budget.
 
 The validators whose flags the block changes hold at most `2 T'` plus the leavers' stake. -/
 theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} {total perIncrement : Gwei} {budget leavers : Nat}
     (sets : AttestingSetsWellFormed s)
@@ -581,7 +597,7 @@ theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
           orbitUpliftCredit (Nat.le_trans (by decide) pq) s t perIncrement.toNat +
           newlySlashedShare s t else 0 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart lookahead sets matched ok
+  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart sets matched ok
   have weighed := credit_le_setterIncrements altair totalOk perOk (flagged altair)
   simp only [flagWeightTotal, pq, ↓reduceIte] at weighed
   have bounded := credit_le_creditBound (fork := .pq) (credit := credit) (m := 1)
@@ -593,15 +609,19 @@ theorem processBlock_balance_le_creditBound {fork : Fork} (pq : .pq ≤ fork)
   simp only [flagWeightTotal, pq, ↓reduceIte]
   split at at_ <;> split <;> omega
 
-/-- From PQ, under the orbit scaling, a block raises a balance only at its proposer, by at most
-`max 1 scale` times the credit bound and the newly slashed share.
+/-- From PQ, under the orbit scaling, a block raises a balance only at its proposer.
 
-The recent attesting sets meet `OrbitScaleFitAt` for `scale`. This bound multiplies the whole
-credit bound, although only the orbit attesters' rewards scale; see
-`processBlock_balance_le_creditBound`. -/
+From PQ it raises it by at most the sum of two terms.
+
+They are `max 1 scale` times the credit bound, and the newly slashed share.
+
+The recent attesting sets must meet `OrbitScaleFitAt` for `scale`.
+
+This bound multiplies the whole credit bound, although only the orbit attesters' rewards scale.
+
+See `processBlock_balance_le_creditBound`. -/
 theorem processBlock_balance_le_creditBound_of_fit {fork : Fork} (pq : .pq ≤ fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} {total perIncrement : Gwei} {budget leavers scale : Nat}
     (sets : AttestingSetsWellFormed s)
@@ -619,7 +639,7 @@ theorem processBlock_balance_le_creditBound_of_fit {fork : Fork} (pq : .pq ≤ f
       if i = block.proposerIndex.toNat then
         max 1 scale * preset.creditBound .pq budget leavers + newlySlashedShare s t else 0 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart lookahead sets matched ok
+  obtain ⟨credit, flagged, rise⟩ := processBlock_balance_rise_le pq apart sets matched ok
   have weighed := credit_le_setterIncrements_of_fit altair (scale := scale) totalOk perOk
     (fun _ => ⟨fitPrevious, fitCurrent⟩) (flagged altair)
   simp only [flagWeightTotal, pq, ↓reduceIte] at weighed
@@ -634,8 +654,9 @@ theorem processBlock_balance_le_creditBound_of_fit {fork : Fork} (pq : .pq ≤ f
 
 /-- From PQ, within the epoch of its first state, the blocks of a run from genesis raise a balance.
 
-They raise it by at most the credit bound and a cap on the orbit uplift of the credit, for each
-block that the position proposes.
+They raise it by at most the sum of two terms, for each block that the position proposes.
+
+The terms are the credit bound and a cap on the orbit uplift of the credit.
 
 The whistleblower share at the last state comes on top. -/
 theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
@@ -680,7 +701,7 @@ theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
     (.of_lt (by rw [genesis.phase0]; decide) _)
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
   intro i
-  have rise := processBlock_balance_le_creditBound pqFork apart lookahead sets
+  have rise := processBlock_balance_le_creditBound pqFork apart sets
     (reachable_balancesMatch (pre.append head) genesis) blockRun.processedOk
     positive totalOk perOk floor funded covered i
   have same : blockRun.result = blockRun.processed := rfl
@@ -692,8 +713,9 @@ theorem Run.blockGain_le_creditBound {g e : ForkedBeaconState preset}
 
 The bound is the upward band of its effective balance, plus two terms.
 
-They are the credit bound and the uplift cap per block that the position proposes, and the last
-whistleblower share.
+The first is the credit bound plus the uplift cap, per block that the position proposes.
+
+The second is the last whistleblower share.
 -/
 theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g e) (pq : .pq ≤ e.fork)
@@ -777,7 +799,7 @@ theorem Run.blockGain_le_creditBound_of_fit {g e : ForkedBeaconState preset}
   have sets := (pre.append head).attestingSetsWellFormed lookahead
     (.of_lt (by rw [genesis.phase0]; decide) _)
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-  exact processBlock_balance_le_creditBound_of_fit pqFork apart lookahead sets (fit pqFork).1
+  exact processBlock_balance_le_creditBound_of_fit pqFork apart sets (fit pqFork).1
     (fit pqFork).2 (reachable_balancesMatch (pre.append head) genesis) blockRun.processedOk
     positive totalOk perOk floor funded covered
 

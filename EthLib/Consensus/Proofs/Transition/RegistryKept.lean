@@ -17,8 +17,11 @@ import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 /-!
 # Proofs: what a run keeps of the registry
 
-A run that ends before PQ or starts from PQ keeps each assigned exit epoch and each slash at its
-registry index. The upgrade to PQ can lower an assigned exit.
+A run that ends before PQ keeps each assigned exit epoch and each slash at its registry index.
+
+So does a run that starts from PQ.
+
+The upgrade to PQ can lower an assigned exit.
 
 The withdrawable epoch of a key with an assigned exit only rises, and only for a slashed key.
 -/
@@ -314,19 +317,31 @@ private theorem kept_block {fork : Fork} {a t : BeaconState preset fork}
   refine ⟨life, .of_frame frame, ?_⟩
   exact (livesStep_processBlock processed).1.withdrawableKept
 
-/-- A run that does not cross the upgrade to PQ keeps an assigned exit at its epoch and a slashed
-key slashed.
+/-- A run that does not cross the upgrade to PQ keeps an assigned exit at its epoch.
+
+Such a run also keeps a slashed key slashed.
 
 The withdrawable epoch of a key with an assigned exit can only rise, and only for a slashed key.
 
 The state invariant holds at the start. The run ends before PQ or starts from PQ.
 
-A run that crosses the upgrade to PQ can fail two fields. The upgrade lowers an assigned exit after
-the PQ fork epoch to that epoch (`upgradePqValidator_lowers_exit`), which breaks `life`. For an
-unregistered, unslashed key with an assigned exit, it also sets the withdrawable epoch to the
-minimum of the old one and the fork epoch plus the delay (`upgradePqValidator_eq`), which breaks
-`withdrawable`. For example, with the fork at epoch 10 and a delay of 4, exit 20 and withdrawable
-24 become exit 10 and withdrawable 14. -/
+A run that crosses the upgrade to PQ can fail two fields.
+
+The upgrade lowers an unregistered key's assigned exit after the PQ fork epoch to that epoch.
+
+This is `upgradePqValidator_lowers_exit`, and it breaks `life`.
+
+Take an unregistered, unslashed key with an assigned exit.
+
+For such a key the upgrade also sets the withdrawable epoch to the minimum of two epochs.
+
+They are the old withdrawable epoch and the fork epoch plus the delay (`upgradePqValidator_eq`).
+
+That breaks `withdrawable`.
+
+For example, take the fork at epoch 10 and a delay of 4.
+
+Then exit 20 and withdrawable 24 become exit 10 and withdrawable 14. -/
 theorem Run.registryKept {x y : ForkedBeaconState preset}
     (holds : Invariant x.state) (tail : Run config checks x y)
     (sides : y.fork < .pq ∨ .pq ≤ x.fork) :

@@ -103,7 +103,11 @@ private theorem upgradeToPqMerged_pendingQueues {config : Config}
         (pre.pendingPartialWithdrawals (by decide)).data ∧
       (post.pendingConsolidations (by decide)).data =
         (pre.pendingConsolidations (by decide)).data := by
+  -- The redraw after the lookahead writes only the PTC window.
   unfold upgradeToPqMerged at ok
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨look, ok, _, -, rfl⟩ := ok
+  unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
