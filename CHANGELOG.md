@@ -11,6 +11,52 @@ Not yet released.
 
 - **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
 
+### The replay of upgrades that cross into PQ is stated exactly
+
+- **New:** `DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_crossing` (`Proofs/DirectSafety/Apriori/Assembly.lean`) states the replay of upgrades from Electra that cross into PQ (pq-orbit-swarm task 376).
+  The upgrades reach a Heze state by silent frame steps, its upgrade to PQ ends them, and the replay lists exactly one crossing, from that Heze state to the PQ state, with limit `mergeLimit`.
+  `upgradeBalanceReplay_electra_nil` and `reservedReplay_upgrades` keep their statements and their `within : PqUncrossed u.fork v.fork`.
+  The control `review/pq-ring/PqRing/ReservedCrossingControl.lean` shows that both need it: on two constructed Heze states every other premise of `reservedReplay_upgrades` holds and its conclusion fails.
+
+  ```text
+  new: upgradeBalanceReplay_electra_crossing electra ok (crosses : ¬ PqUncrossed u.fork v.fork) replayed :
+         ∃ heze upgraded, FramePath config checks u ⟨.hegota, heze⟩ ∧
+           upgradeToPq config heze = .ok upgraded ∧ v = ⟨.pq, upgraded⟩ ∧
+           crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, mergeLimit ⟨.hegota, heze⟩,
+             mergeLimit ⟨.hegota, heze⟩⟩]
+  ```
+
+### A Heze builder PQ registration records the slot of its last write
+
+- **BREAKING CHANGE, definition change:** `BuilderPQRegistration` (`Consensus/Containers/Requests.lean`) gains `slot : Slot` as its third SSZ field, as `pq-orbit` 621f48f1c specifies (pq-orbit-swarm task 377).
+  The Heze `BeaconState` root changes wherever a builder registration is held.
+
+  ```text
+  old: BuilderPQRegistration { builderPubkey, pqData }
+  new: BuilderPQRegistration { builderPubkey, pqData, slot }
+  ```
+
+- **Definition change:** `processBuilderPqRegistrationRequest` writes `state.slot` into the entry it overwrites or appends.
+- New: `processBuilderPqRegistrationRequest_written` and `processBuilderPqRegistrationRequest_slot` (`Proofs/Transition/PqRegistrations.lean`).
+
+### `Hysteresis.upgrade` drops its owners premise
+
+- **Statement change, premise removed:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade.lean`) no longer takes `owners` (part 3 of pq-orbit-swarm task 369).
+  Since the merge port to spec 3d396fa7a, every merged position ends with its rounded post-merge balance, whatever the registration owners (`mergeConsolidationRegistrations_rounded`).
+  The proof never read `owners`: the private lemma it reached already left the argument unused.
+
+  ```text
+  old: Hysteresis.upgrade holds electraFloor electraCap pqCap bands
+         (owners : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
+           ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
+         capped computed : HysteresisUnraised after.state
+  new: Hysteresis.upgrade holds electraFloor electraCap pqCap bands capped computed :
+         HysteresisUnraised after.state
+  ```
+
+  A caller drops the argument.
+  `hysteresisUnraised_of_run_slot` keeps its statement; `OwnersDistinct` and `Run.validatorPqOwnersDistinct` are unchanged.
+
 ### The floor family splits three ways at the PQ merge
 
 - **Statement change, premise removed:** the floor family of `Proofs/Transition/EffectiveKept.lean` drops `unmerged : ¬ tail.ReserveOn i` (pq-orbit-swarm task 369).
@@ -66,6 +112,18 @@ Not yet released.
 
   A caller that ends before PQ passes `PqUncrossed.of_lt_pq beforePq`.
   The private `upgrades_reserved_facts` takes the same `within`.
+
+### From PQ the refund of a carried legacy deposit holds along a run
+
+- New, no breaking change (pq-orbit-swarm task 375): two theorems in `Proofs/Transition/BoundKeyProvenance.lean` drop the premise of `applyPendingDeposit_legacy_refund`.
+  Both take a BLS-named deposit pending at the first PQ state (`CarriedLegacyDeposit`), a run that contains its step to PQ, and the state on which a later pass applies the deposit.
+  `Run.carriedLegacyDeposit_cases_of_contains`, on any such run, classifies the lookup of its bound key: absent, a first holder whose credentials follow from the deposit's (`CredentialsFrom`), or a SHAKE256 collision.
+  `Run.carriedLegacyDeposit_refund_of_genesis`, on a run from genesis, concludes what a successful application does: it creates the refund record, or tops up that holder, or SHAKE256 collides.
+  Both assume `RegisteredKeysSeparated`: no registration of a PQ key that the upgrade reads registers the bound key.
+  Their engines `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund` take the upgrade and a run from the first PQ state (`PendingDepositsInput`).
+- `applyPendingDeposit_legacy_refund` keeps its statement; its docstring names the two engines.
+- New in `BoundKeyProvenance.lean`: `CarriedLegacyDeposit`, `BoundKeyHolder`, `BoundKeyView`, `BoundKeyProvenance`, `RegisteredKeysSeparated`, `PendingDepositsInput`, `isLegacyPubkey_validatorDepositRecordPubkey_pq`, `depositTargetPosition_eq_of_keys`, `depositTargetPosition_eq_of_record`, `depositTargetPosition_ne_none_of_status`, `depositTargetPosition_push_ne_none`, `upgradeToPq_pendingDeposit_reaches`, `upgradeToPq_boundKeyProvenance`, `processUpgrades_pq`, `Run.boundKeyProvenance`, `PendingDepositsInput.boundKeyProvenance`, `BoundKeyHolder.credentialsFrom`, `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq`, with the `BoundKeyView` and `BoundKeyProvenance` step lemmas.
+- New in `Proofs/Transition/BoundKeySteps.lean`: `CredentialsFrom`, `CredentialsReach`, `credentialsFrom_switch`, `RecordKept`, `DepositsKept`, `RecordsKept`, the `recordKept_*` and `depositsKept_*` lemmas of the block steps, `depositsKept_processBlock`, `recordsKept_processBlock`, `recordKept_epochStage`, `loadKept_epochStage`, `recordsKept_epochStage`, `recordsKept_processSlot`, `applyPendingDeposit_registry_pq`, `passPendingDeposits_walk`, `PassPendingDepositsFacts.walk` and `processPendingDeposits_walk`.
 
 ### From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials
 
