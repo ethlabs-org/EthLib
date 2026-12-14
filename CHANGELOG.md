@@ -11,6 +11,21 @@ Not yet released.
 
 - **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
 
+### The active count needs distinct keys only among the active validators
+
+- **No statement change:** `activeCount_le_refCount`, `activeCount_le_refCount_of_lookahead`, `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` keep `keys : NoLegacyKeyCollision shared` (pq-orbit-swarm task 360).
+  They now follow from the new lemmas below.
+- New: `ActiveKeysDistinct state` (`DirectSafety/CountPath.lean`): two indices active at the current epoch with one key are one index.
+  `ActiveKeysDistinct.of_pubkeysDistinct` derives it from `PubkeysDistinct` when every active index lies in the registry.
+- New: `activeCount_le_activeKeys_card`: for any state, `activeCount state ≤ (activeKeys state).card`, given active indices that do not repeat, lie in the registry, and satisfy `ActiveKeysDistinct`.
+- New: `activeCount_le_refCount_of_activeKeysDistinct`: the bound of `activeCount_le_refCount` on a run from genesis, with `keys : ActiveKeysDistinct x.state` in place of `keys : NoLegacyKeyCollision shared`.
+
+  ```text
+  activeCount_le_refCount                      (shared) (genesis) (sets) (keys : NoLegacyKeyCollision shared)
+  activeCount_le_refCount_of_activeKeysDistinct (shared) (genesis) (sets) (keys : ActiveKeysDistinct x.state)
+    : activeCount x.state ≤ referenceCount x
+  ```
+
 ### The PQ registration removals have no PQ arm
 
 - **Definition change, no statement change:** `removeValidatorPqRegistration` loses its `if .pq ≤ fork` arm, which could never run, since `validatorPqRegistrations` is `During .hegota .pq` (pq-orbit-swarm task 357).
@@ -2698,7 +2713,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …` and `balance : PinBalanceDriftWithin …`.
   Their conclusion gains the alternative `PinCoreSlashed (e := e) g limit` before `LegacyKeyCollision pre.legacyKeys`.
   A caller reads the old conclusion's alternatives with `.inl`, and the collision with `.inr (.inr _)`.
-- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
+- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit-swarm task 150, PQ-FORK `Transition.BranchLedger`).
   A block keeps every validator later without reading the attesting sets, and a slot inside one epoch changes no validator, so the withdrawn-kept projection of the credit tally needs neither premise. The tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep both premises.
   `livesStep_processBlock`, formerly private to `RegistryKept.lean`, is public in `BranchLedger.lean` and carries the block's registry lifecycle and slashed keys next to its later registries.
 - In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
