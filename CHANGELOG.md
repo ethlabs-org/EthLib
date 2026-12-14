@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ, a request that resolves to an exiting validator changes nothing (pq-orbit-swarm task 385, generic part)
+
+- **New:** `Proofs/Transition/ExitedRequests.lean`.
+  `ExitingAt state index` says that the validator at `index` has an exit epoch other than `FAR_FUTURE_EPOCH`.
+  `processWithdrawalRequest_unchanged_of_exiting`, `processConsolidationRequest_unchanged_of_source_exiting`, `processConsolidationRequest_unchanged_of_target_exiting` and `processVoluntaryExitRequest_unchanged_of_exiting`: when EthLib's lookup resolves the request's key to such a validator, a call that succeeds returns the state unchanged.
+  The consolidation forms include a request with one key for both, which may only switch that validator to compounding.
+- **New:** `findValidatorByXmssPubkey` is the pin's `validator_pubkeys.index` over the XMSS keys.
+  `findValidatorByPubkey_requestPubkey` and `findValidatorByPubkey_eq_xmss` show that on a registry in request form it agrees with EthLib's lookup, for a key that is not legacy.
+  The `_xmss_` forms of the four theorems take the pin's lookup; a legacy key there changes nothing by the guard.
+- **New:** `findValidatorByPubkey_of_pubkeysDistinct`: with distinct keys, a key resolves to the validator that holds it.
+- **New:** `Run.exitingAt_of_pq` keeps `ExitingAt` along a run from PQ, and `Run.processWithdrawalRequest_unchanged_of_exited`, `Run.processConsolidationRequest_unchanged_of_source_exited`, `Run.processConsolidationRequest_unchanged_of_target_exited` and `Run.processVoluntaryExitRequest_unchanged_of_exited` apply the four theorems at a later state of the run.
+
 ### Validators that have not exited stay within their own cap from PQ (pq-orbit-swarm task 370 part 2)
 
 - **New:** `effectiveWithinOwnCap (aligned : MaxEffectiveBalancesAligned preset) : EffectiveWithinOwnCap preset config checks` (`Proofs/Transition/ValidatorCaps.lean`) proves the premise that EthLib PR 162 left open.
