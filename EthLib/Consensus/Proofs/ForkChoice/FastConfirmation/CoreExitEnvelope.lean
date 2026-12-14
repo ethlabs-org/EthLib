@@ -336,7 +336,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
     (carries : PinInheritedCarries (fork := fork) config checks g) :
     PinRunExitLaw (fork := fork) config checks g := by
   classical
-  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ _ lastLe D departed
+  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ toLast _ lastLe D departed
   have pre := toFin.append toSplit
   have finLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toSplit.chainSteps)
   change (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat at finLe
@@ -436,7 +436,8 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
     omega
   obtain ⟨booked, bookedOk, bookedLe⟩ :=
     Run.pinPostBookings_le genesis caps order fits carries pq pre toLast post fresh
-  refine ⟨post, Finset.filter_subset _ _, booked, bookedOk, ?_, ?_, ?_⟩
+  refine ⟨post, Finset.filter_subset _ _, booked, bookedOk,
+    fun i member => (Finset.mem_filter.mp member).2.1, ?_, ?_, ?_⟩
   · -- On the call's branch every departure exits by the pulled state, in its cohort.
     rintro rfl
     refine Finset.filter_eq_empty_iff.mpr fun i mem both => ?_
