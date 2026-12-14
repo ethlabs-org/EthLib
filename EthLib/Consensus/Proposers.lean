@@ -98,7 +98,7 @@ def pqProposerCandidates (state : BeaconState preset fork) (_pq : .pq ≤ fork) 
 
 /-- The proposers of the slots of an epoch.
 
-From PQ the candidates are the active validators with a registered key, not only the attesting set.
+From PQ the candidates are every active unslashed validator, not only the attesting set.
 -/
 def getBeaconProposerIndices (state : BeaconState preset fork) (epoch : Epoch) :
     Except AccessorError (Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat) := do
