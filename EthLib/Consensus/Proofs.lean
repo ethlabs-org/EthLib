@@ -10,6 +10,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.ExitedConstant
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QuorumCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod

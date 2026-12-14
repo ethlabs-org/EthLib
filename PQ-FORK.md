@@ -9,6 +9,66 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
+
+**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is not covered at its own 1,036 candidates a seat. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
+
+### The headroom charge
+
+`riseChargesCap` charges each recent key at `u` the smaller of `riseChargesAt`'s term (credits, window term, opening surplus, cap rise) and its headroom form. For a key present at `x`, the headroom form is `(capAt u − effectiveAt x) + penalties + partials + windowTerm + openingDeficitAt x`; for a key absent at `x` it is `capAt u`.
+
+`key_rise_cap` proves that the headroom form bounds a key's rise: its effective balance at `u` is at most its cap (`effectiveAt_le_capAt`), and it fell from its effective balance at `x` to its least price by at most its charged fall (`key_fall_of_run`). So a deposit raises a key by at most its own headroom, whatever the deposit churn. On a capped ring a key at its cap has none. `balanceChargesCap`, `derivedBalanceChargesCap` and `coreBalanceLawCap` restate the landed charges and law with it. `riseChargesAt`, `balanceChargesAt` and `coreBalanceLaw` are unchanged, and the new charges are at most the landed ones (`balanceChargesCap_le`, `derivedBalanceChargesCap_le`). A reader that wants the tighter charge reads `derivedBalanceChargesCap` through `coreBalanceLawCap`.
+
+### Inactivity at the tail's leak epochs
+
+`process_inactivity_updates` lowers a key that hits the target by one point and raises one that misses by `INACTIVITY_SCORE_BIAS`. Outside a leak it then takes off `INACTIVITY_SCORE_RECOVERY_RATE`, which is at least the bias (16 against 4 on mainnet). So along a tail each score is at most its bound at `x` plus the bias per leak epoch: `Run.leakEpochs` counts the epochs the tail crosses whose update reads a leak, from the run itself (`Run.scoresAtMost_leak`, through `processInactivityUpdates_noLeak`). There is no no-leak premise.
+
+Each epoch's penalty debits are priced at the bound through that epoch, not at the bound at the tail's end (`Run.penaltyDebits_leak`, `Run.leakPenaltyPrice`). **This replaces task 459's price, which charged every epoch at the final score `bound + 4n`.** Over a window-long leak a capped key now pays `∑_{e ≤ W} MAX · 4e / (4 · 2^24)`, 45.19 ETH at W = 860, against 90.28 ETH under task 459's price (`leakPerKey_mainnet`). A tail with at most `L` leak epochs is priced by `leakPenaltySum … n L`, which charges epoch `e` at `bound + 4 · min (e + 1, L)` (`Run.leakPenaltyPrice_le`), the worst placement for this bound.
+
+The bound is scalar and has no recovery: after a leak ends, the bound stays at `4L` although the scores fall. It also charges every reference key, whether or not it missed the target. pq-orbit-swarm task 499 charges only the keys that miss, each at its own leak count, and a recovery-aware bound with the eligibility invariant it needs.
+
+### The headline
+
+`Run.balanceChargesCap_le_priced` bounds `balanceChargesCap` over a tail from PQ that ends short of half a slashings vector after `x`. The bound is twice the falls of `refKeys x` plus three times the rises of the recent keys at `u`; the boundary keys are among the recent keys. It is made of:
+
+- the penalties of each key set at `keysPenaltyPrice`: the flag price of its keys at the caps, the orbit at `ORBIT_SIZE` caps scaled by `U − 1`, and the inactivity at the leak epochs, all read on the tail;
+- one slashing charge `MAX_EFFECTIVE_BALANCE_ELECTRA / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA` per newly slashed position (`Run.penalties_sum_le_slashed_leak`);
+- the window term of each recent key;
+- observed terms: the partials of those keys (`partialsOf`), their headroom (`headroomOf`) and their opening deficit at `x` (`deficitOf`).
+
+The floor `T`, the candidates a seat `U` and the score bound at `x` are read at the states that split the tail, as in task 459. `derivedBalanceChargesCap` is the largest charge over the in-horizon prefixes, so the headline at each prefix bounds it (`derivedBalanceChargesCap_le_of_prefixes`).
+
+The credit form is proved too, but the headline does not use it. From PQ a tail's credit comes from rewards, slashings, deposits and consolidations (`Run.creditSources_pq`); blocks record no sync event from PQ, since `process_block` runs the sync aggregate only before PQ. The reward credits are task 459's proposer credits plus one price per epoch (`Run.rewardCredits_le`). Deposit credits to live keys, present at `x` or created by the tail, are at most the carry at `x` plus one `depositChurnCap` per epoch (`Run.depositCredits_le`): a deposit to a key new at the pass's start takes churn, given the withdrawability delay. The whistleblower credits are task 459's. The consolidation credits stay observed (`sourceCredits .consolidations`). At mainnet the credit form carries about 660,000 ETH of deposit churn at W = 860, so the rows read the headroom form, `riseChargesCap`, with the headroom set to 0.
+
+### Mainnet rows
+
+The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end, every key and the orbit at the cap. Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0. `tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`. No Lean statement yet instantiates the headline at the reference state; pq-orbit-swarm task 501 proves that corollary.
+
+| row (twice the headline's price at the reference state, ETH) | price | room |
+|---|---|---|
+| capped ring (U = 10, W = 860), no leak epoch (`n_leak = 0`) | 210,031 | 809,778 ✓ |
+| capped ring (U = 10, W = 860), every epoch a leak epoch | about 5,393,251 | 809,778 ✗ |
+| capped ring (U = 10, W = 860), longest leak within the worst-placement budget (`leakTolerance_mainnet`) | 51 epochs | 809,778 |
+| 32 ETH orbit (U = 1,036, W = 967), no leak epoch (`tailChargesRowOrbit_mainnet`) | about 4,846,563 | 371,506 ✗ |
+
+`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. At W = 860 the headline's price at the reference state covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it.
+
+Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Those values come from the reference registry, which does not bound later candidates, so every row is conditional on them. The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10, and at U = 16 it is 49 epochs (`tailChargesRowSeats_mainnet`).
+
+**The 32 ETH orbit row is not covered.** At its own 1,036 candidates a seat, the orbit priced at the cap makes the zero-leak price about 4,846,563 ETH against its room of 371,506 ETH. That is a gap in what is proved, caused by pricing the orbit at the cap with U = 1,036. The Lean statements also decide the capped ring's price at W = 967, 220,110 ETH with no leak and a tolerance of 11 epochs. Those are a cross-state comparison, the capped ring's price against the 32 ETH orbit's room, and cover no row.
+
+### Not yet priced
+
+- The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
+- The newly slashed count: observed, as for task 459's whistleblower credits.
+- A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself: pq-orbit-swarm task 501. Its last `le_trans` step currently hits a kernel deep recursion.
+- The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here (pq-orbit-swarm task 500); the rows set the headroom to 0 for the capped reference state.
+
+### Changed statement
+
+- `rise_pendingDeposits_processed`: before, it ended with `∀ U, notWithdrawn U → ∑ i ∈ U, credit i ≤ processed`; now it ends with that conjunct and `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY → ∀ U, notWithdrawn U → ∑ i ∈ U, credit i + balancesFrom s.validators.data.size t ≤ processed`. The delay premise enters only the new conjunct.
+
+
 ## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
 
 **`accountable_of_certifiedWindowPqNetAt` ([WsCertified](EthLib/Consensus/Proofs/AccountableSafetyPq/WsCertified.lean)) certifies a window on task 483's net budget, at task 484's ceiling `A`. The core exits queued at `x` enter as a bound proved from the run (`queueBoundAt`), not as an observed term. On mainnet the windows are 862, 651 and 188 epochs for core members at 1,024, 512 and 128 ETH. They are shorter than the gross windows (870, 663 and 206), which take the observed queued exits at zero.**
