@@ -44,6 +44,9 @@ Not yet released.
 - New: `effectiveRise_le_pq_risers_split` (`Proofs/Transition/EffectiveRise.lean`): `effectiveRise_le_pq_risers_inside` with the slot that ends the epoch given, and a second bound: less what that slot's input reads from the consolidations into each key, the rises fit without the due stake. `effectiveRise_le_pq_risers_inside` keeps its statement and now finds that slot and reads the first bound.
 - New: `PinBranchDrift.pinEndRise_sub_inflow_le` (`Proofs/ForkChoice/FastConfirmation/PinBranchDrift.lean`): from PQ, at an epoch end, the pin's risers' rises less their consolidation reads at the end's input are at most the end's reward rise plus its deposit credit.
 - New: `slot_last_of_crossing` and `pinEndRise_sub_inflow_le_dueFreeRise` (`PinEndTransport.lean`): a slot step that crosses an epoch starts at its last slot, so `pinInflowReadAt` reads the pass there, and the risers' rises less those reads are at most `dueFreeRise`.
+- New: `PinJointRun.pinInflowRead` and `PinJointRun.pinRestRise` (`PinJointInflow.lean`): an end's inflow read, `pinInflowReadAt` before the call's epoch for a key outside the charged sources and `0` otherwise, and the rest of its rise, `dueFreeRise` before the call's epoch and the kept rise after it.
+- New: `PinJointRun.jointDrift_le_inflowEnds` (same file): `PinJointRun.jointDrift_le_ends` at that read and rest, with the inflow term at most `pinConsolidationInflow 6 pulled fin`. It reads `inflow_rise` at each end and `inflowTerm_le` for the term.
+- New, supporting (same file): `pinInflowRead_guard`, `endAmount_pinInflowRead_le`, `endAmount_pinInflowRead_charged`, `endAmount_pinInflowRead_le_share`, `pinConsolidationInflow_six`, `pinInflowCharged_exited` (a charged source has exited before `fin`'s epoch along a run from `fin`) and `pinUpcomingAt_of_charged` (so it is no riser there).
 
 ### The generic PQ headlines take a withdrawal delay of at least 3
 

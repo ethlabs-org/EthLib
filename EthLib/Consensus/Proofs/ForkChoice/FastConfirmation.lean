@@ -50,6 +50,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointRun
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointWithin
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointInflow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
