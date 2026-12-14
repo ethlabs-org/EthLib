@@ -4824,8 +4824,10 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
       `HeldHeadAdvanceInputs.shufflingSourcesAdvance` (`FastConfirmation/HeldHeadAdvance.lean`) proves it from PQ, given `forkWindow`.
       It covers an honest store held at a time up to the limit, on a window whose last epoch is within the horizon.
       `HeldHeadAdvanceInputs.nearWindowCounts` gives the caller's `NearWindowCounts` from it (L4), and `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` gives the receiver's `ReceiverCommitteeWindowsRead` (L3).
-      Only the `heldAdvance` headlines discharge them; the `_of_windowsRead` forms, the call invariant and `StepCtx` keep `windowsRead` and `counts` as hypotheses.
+      Only the `heldAdvance` headlines discharge them.
+      The `_of_windowsRead` forms and the `callInvariant_*` theorems keep `windowsRead` and `counts` as hypotheses, through `StepCtx`.
       What stays open are the open fields of `HeldHeadAdvanceInputs`: `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen` ([the held-head advance](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
+      So is `conditions`, which `chainConditions_pqMainnet` proves only on mainnet for 1894 epochs from the chain's start.
       The route this entry planned, R1's `processEpoch_exists_ok_of_run` (8062e9aa8) under a store-level run bound, is superseded.
       The advance reads the chain law `ChainHolds.processSlotsAcross_exists_ok` at each held state's chain witness instead.
   - The receiver's full maximum reads `CheckpointVoterTotalsRead` from `Execution.checkpointVoterTotalsRead` (leaf L5), so SourceWindowMargin no longer takes `voterTotals`.
