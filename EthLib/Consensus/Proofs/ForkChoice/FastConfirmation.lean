@@ -49,6 +49,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueu
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationQueue
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowCredits
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowForest
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
