@@ -126,9 +126,15 @@ theorem foldlM_orderIndependent {xs : List ValidatorIndex} (unique : xs.Nodup)
     balanceOf_foldlM_applyUpgradeConsolidation okF]
   exact orderIndependent xs unique _ perm valid sources terminal j hj
 
-/-! ## The transfers that the upgrade selects -/
+/-! ## The uncapped fold over the selected pairs
 
-/-- The upgrade's transfers credit each index of `xs` with the balances that end there.
+From ad64fb622 the upgrade folds only the applied pairs (`appliedConsolidations`).
+
+These three statements are about the fold over every selected pair.
+
+The upgrade runs that fold only when no pair is skipped. -/
+
+/-- The transfers of every selected pair credit each index of `xs` with the balances that end there.
 
 `xs` holds every owner of a registration of the Heze state, so the selected pairs are valid. -/
 theorem upgradeTransfers_credit {pre post : BeaconState preset .hegota}
@@ -143,7 +149,7 @@ theorem upgradeTransfers_credit {pre post : BeaconState preset .hegota}
         balanceOf pre i else 0).sum :=
   foldlM_credit unique (getConsolidationTargets_removeUnfinalizedRegistrations_valid inside) ok hj
 
-/-- The upgrade's transfers conserve the sum of the balances over `xs`. -/
+/-- The transfers of every selected pair conserve the sum of the balances over `xs`. -/
 theorem upgradeTransfers_conserved {pre post : BeaconState preset .hegota}
     {xs : List ValidatorIndex} (unique : xs.Nodup)
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
@@ -154,9 +160,15 @@ theorem upgradeTransfers_conserved {pre post : BeaconState preset .hegota}
   foldlM_conserved (pre := removeUnfinalizedRegistrations pre) unique
     (getConsolidationTargets_removeUnfinalizedRegistrations_valid inside) ok
 
-/-- Any successful order of the upgrade's transfers leaves each balance in `xs` the same.
+/-- Any successful order of the transfers of every selected pair leaves each balance in `xs` alike.
 
-So the order of the dictionary of `get_consolidation_targets` does not matter. -/
+The capped loop of ad64fb622 does depend on the order, since a skipped pair moves nothing.
+
+Take a limit of 10, a target at 6, and sources at 4 and 3.
+
+In that order the 4 applies at exactly 10 and the 3 is skipped.
+
+Reversed, the 3 applies and the 4 is skipped. -/
 theorem upgradeTransfers_perm {pre first second : BeaconState preset .hegota}
     {xs : List ValidatorIndex} (unique : xs.Nodup) (owners : OwnersDistinct pre (by decide))
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
