@@ -177,6 +177,12 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: `rewards_and_penalties/flag_rewards_weigh_previous_attesting_set` replaces a heavy orbit member with a light one and checks the previous-epoch denominator.
 - `epoch_processing`: `effective_balance_updates/stored_cap_below_effective_balance` keeps an effective balance of 2,048 ETH when the credentials store 64 ETH.
 
+`minimal/heze/<runner>/<handler>/pyspec_tests/` holds Heze reference tests in the same format, which the family `pq-reftests` also runs on a Heze state.
+
+- `operations`: three `builder_pq_registration_request` cases of `test/heze/block_processing/test_process_builder_pq_registration_request.py` at `621f48f1c7ee707eff97cd5f0300d0cac26a6b57`, where `BuilderPQRegistration` gains `slot` and each write records `state.slot` (upstream consensus-specs PR 5990).
+  `process_builder_pq_registration_request__records_slot` moves the state three slots on and appends a registration; `__overwrite_updates_slot` overwrites one, writing the new data and slot; and `__resubmission_keeps_slot` resubmits the registered data, which is refused, so the slot of the first write stays.
+  Without the field all three cases disagree, since two start from a state that holds a registration; with the field but a write of slot 0, the first two disagree.
+
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
 ## How the cases were produced
@@ -197,7 +203,7 @@ Every expected result is what the executable specification returned or raised.
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315` by default; a suite that names another pin below uses that pin.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases and the twelve `builder_preregistration_request` cases.
+Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases, the twelve `builder_preregistration_request` cases and the three Heze `builder_pq_registration_request` cases.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
 For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
@@ -254,6 +260,10 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 ```
 
 Copy `$REF/minimal/pq/{operations,epoch_processing,fork}` under `minimal/pq/`.
+
+The three Heze `builder_pq_registration_request` cases use `621f48f1c7ee707eff97cd5f0300d0cac26a6b57`.
+Run the reference-test command above in a checkout of that commit, after `make build`, with `--fork=heze` in place of `--fork=pq`, `-k "records_slot or overwrite_updates_slot or resubmission_keeps_slot"` and the test path `tests/core/pyspec/eth_consensus_specs/test/heze/block_processing/test_process_builder_pq_registration_request.py`.
+Copy `$REF/minimal/heze/operations/builder_pq_registration_request` under `minimal/heze/operations/`.
 
 The four `rewards_and_penalties` cases and the twelve `builder_preregistration_request` cases use `0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3`.
 That commit weighs the source, target and head flags 15, 26 and 15, and it holds the reference tests of `process_builder_preregistration_request`.

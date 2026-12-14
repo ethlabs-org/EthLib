@@ -90,6 +90,8 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
 The builder must not have started to exit.
 
 The request comes from the execution address of the builder, and its data is not yet registered.
+
+From spec 621f48f1c each write records the slot of the state (heze/beacon-chain.md:686–729).
 -/
 def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     (heze : .hegota ≤ fork ∧ fork < .pq) (request : BuilderPQRegistrationRequest) :
@@ -107,7 +109,8 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
   let registrations := (state.builderPqRegistrations heze).data
   -- No registration has the same PQ data.
   if registrations.any (·.pqData == request.pqData) then return state
-  let registration : BuilderPQRegistration := ⟨request.builderPubkey, request.pqData⟩
+  -- The registration records the slot of its last write (621f48f1c).
+  let registration : BuilderPQRegistration := ⟨request.builderPubkey, request.pqData, state.slot⟩
   -- A registration of the key takes the new data, and otherwise a new one joins the end.
   let registrations :=
     match registrations.findFinIdx? (·.builderPubkey == request.builderPubkey) with
