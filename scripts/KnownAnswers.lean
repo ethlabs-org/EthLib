@@ -353,6 +353,17 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
+/-- The Heze state after one operation of a reference test, or none when the operation fails. -/
+def hezeOperationStep (handler : String) (case : System.FilePath) (yaml : String) :
+    IO (Option ByteArray) := do
+  let some pre ← snappyFile (case / "pre.ssz_snappy") | return none
+  let some state := (Serialization.Ssz.SszType.deserialize
+    (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
+  let operation := (← snappyFile (case / s!"{handler}.ssz_snappy")).getD ByteArray.empty
+  let config := pqReftestConfig pqTestConfig yaml
+  return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
+    fun post => (Serialization.Ssz.SszType.serialize post).toOption
+
 /-- The reference tests of pq-fast/gloas-min-ring, at the pins in `tests/consensus/pq/README.md`.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
@@ -371,6 +382,14 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         let after ← pqReftestStep runner (handler.fileName.getD "") case yaml
         let expected ← snappyFile (case / "post.ssz_snappy")
         tally := tally.add case.toString (after == expected)
+  -- The Heze operations that the ring's pin changes, such as the slot of a builder registration.
+  for handler in ← caseDirs (root / "tests/consensus/pq/minimal/heze/operations") do
+    for case in ← caseDirs (handler / "pyspec_tests") do
+      let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
+        else pure ""
+      let after ← hezeOperationStep (handler.fileName.getD "") case yaml
+      let expected ← snappyFile (case / "post.ssz_snappy")
+      tally := tally.add case.toString (after == expected)
   return tally
 
 /-- The root and the bytes of one PQ container of the minimal preset, from its bytes. -/

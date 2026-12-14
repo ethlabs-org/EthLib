@@ -1,11 +1,24 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [c57245f6f](https://github.com/ethlabs-org/consensus-specs/tree/c57245f6f315607c6e63457f8f746d89309bb3e2/specs/_features/pq).
+**Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+Its ancestor `f48ccf95a` limits the orbit attestation signatures of a block; EthLib does not model that limit yet, and pq-orbit-swarm task 365 ports it.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## A Heze builder PQ registration records the slot of its last write (pq-orbit-swarm task 377)
+
+**Status: OPEN for review.**
+`pq-orbit` 621f48f1c merges upstream consensus-specs PR 5990 (`cc381baf1`), which changes Heze only.
+
+- `BuilderPQRegistration` gains `slot : Slot` as its third SSZ field (`heze/beacon-chain.md:184–195`), so the Heze state root changes wherever a builder registration is held.
+- `processBuilderPqRegistrationRequest` writes `state.slot` into the entry, both where it overwrites the entry of the builder's key and where it appends a new one (`:686–729`).
+  `processBuilderPqRegistrationRequest_written` states the two writes, and `processBuilderPqRegistrationRequest_slot` that each entry the request writes holds the slot of the state.
+- `ValidatorPQRegistration` already held its slot (`cf754297d`); its docstring now cites upstream's note (`:157–168`).
+- The upgrade to PQ still drops the builder registrations with the state, and filters only the validator registrations by finality, so no PQ text changes.
+- Known answers: `minimal/heze/operations/builder_pq_registration_request/` holds three reference cases of `test_process_builder_pq_registration_request.py` at 621f48f1c (`tests/consensus/pq/README.md`).
 
 ## From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials (pq-orbit-swarm task 366)
 

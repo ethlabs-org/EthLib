@@ -30,6 +30,19 @@ Not yet released.
              mergeLimit ⟨.hegota, heze⟩⟩]
   ```
 
+### A Heze builder PQ registration records the slot of its last write
+
+- **BREAKING CHANGE, definition change:** `BuilderPQRegistration` (`Consensus/Containers/Requests.lean`) gains `slot : Slot` as its third SSZ field, as `pq-orbit` 621f48f1c specifies (pq-orbit-swarm task 377).
+  The Heze `BeaconState` root changes wherever a builder registration is held.
+
+  ```text
+  old: BuilderPQRegistration { builderPubkey, pqData }
+  new: BuilderPQRegistration { builderPubkey, pqData, slot }
+  ```
+
+- **Definition change:** `processBuilderPqRegistrationRequest` writes `state.slot` into the entry it overwrites or appends.
+- New: `processBuilderPqRegistrationRequest_written` and `processBuilderPqRegistrationRequest_slot` (`Proofs/Transition/PqRegistrations.lean`).
+
 ### `Hysteresis.upgrade` drops its owners premise
 
 - **Statement change, premise removed:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade.lean`) no longer takes `owners` (part 3 of pq-orbit-swarm task 369).
