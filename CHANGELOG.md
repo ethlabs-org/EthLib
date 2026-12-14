@@ -9,7 +9,7 @@ Not yet released.
 
 ### BlockCredits drops its unneeded lookahead and wellFormed premises
 
-- **Statement change:** `processOperations_floor` (`Proofs/Transition/BlockCredits.lean`) drops `lookahead` and `wellFormed` (pq-orbit-swarm task 361).
+- **Statement change:** `processOperations_floor` (`Proofs/Transition/BlockCredits.lean`) drops `lookahead` and `wellFormed` (pq-orbit-swarm task 361, EthLib PR 145).
   The floor reads the slashings, conversions and ledger of the operations, never the flag credit, so it holds at every fork from Electra with no attesting-set premise.
 
   ```text
@@ -35,7 +35,8 @@ Not yet released.
   ```
 
 - **BREAKING CHANGE, definition change:** the field `BlockCredits.Credited.potential` takes `MembersActive o` before `Reads o base`.
-  Code outside EthLib that constructs `Credited`, or applies its `potential` field, must supply `MembersActive o`.
+  A caller that applies `potential` must supply a proof of `MembersActive o`.
+  Code that constructs a `Credited` must accept the extra argument, and may ignore it.
 
   ```text
   old: potential : ∀ altair base count, 2 ^ 64 ≤ count → Reads o base → … → …
