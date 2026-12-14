@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The weak subjectivity safety theorem at PQ, with the core as the trusted set
+
+pq-orbit-swarm task 485.
+
+- New: `accountable_safety_of_weakSubjectivityPeriod_pq` (`Proofs/Transition/WeakSubjectivitySafety.lean`): from PQ, with the current core as the trusted set and its stake as the total, under an assumed `change` premise as before PQ.
+  It is a model-level statement, weaker than task 415's run theorems; its premises are not witnessed.
+- No existing statement changes.
+
 ### A quorum's own voters are credited in the drift of accountable safety
 
 pq-orbit-swarm task 479. No existing statement changes.
