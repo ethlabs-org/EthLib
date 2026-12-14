@@ -22,6 +22,16 @@ Not yet released.
   A caller that ends before PQ passes `PqUncrossed.of_lt_pq beforePq`.
   The private `upgrades_reserved_facts` takes the same `within`.
 
+### From PQ the refund of a carried legacy deposit holds along a run
+
+- New, no breaking change (pq-orbit-swarm task 375): `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund` (`Proofs/Transition/BoundKeyProvenance.lean`) state property 2 of the deposit binding without the premise of `applyPendingDeposit_legacy_refund`.
+  They take a BLS-named deposit pending at the first PQ state (`CarriedLegacyDeposit`) and the state on which a later pass applies it (`PendingDepositsInput`).
+  When it applies, no validator holds its bound key, or the first holder keeps its credentials (`CredentialsFrom`), or SHAKE256 collides.
+  They assume `RegisteredKeysSeparated`: no registration of a PQ key that the upgrade reads registers the bound key.
+- `applyPendingDeposit_legacy_refund` keeps its statement; its docstring names the two run theorems.
+- New in `BoundKeyProvenance.lean`: `CarriedLegacyDeposit`, `BoundKeyHolder`, `BoundKeyView`, `BoundKeyProvenance`, `RegisteredKeysSeparated`, `PendingDepositsInput`, `isLegacyPubkey_validatorDepositRecordPubkey_pq`, `depositTargetPosition_eq_of_keys`, `depositTargetPosition_eq_of_record`, `depositTargetPosition_ne_none_of_status`, `depositTargetPosition_push_ne_none`, `upgradeToPq_pendingDeposit_reaches`, `upgradeToPq_boundKeyProvenance`, `processUpgrades_pq`, `Run.boundKeyProvenance`, `PendingDepositsInput.boundKeyProvenance` and `BoundKeyHolder.credentialsFrom`, with the `BoundKeyView` and `BoundKeyProvenance` step lemmas.
+- New in `Proofs/Transition/BoundKeySteps.lean`: `CredentialsFrom`, `CredentialsReach`, `credentialsFrom_switch`, `RecordKept`, `DepositsKept`, `RecordsKept`, the `recordKept_*` and `depositsKept_*` lemmas of the block steps, `depositsKept_processBlock`, `recordsKept_processBlock`, `recordKept_epochStage`, `loadKept_epochStage`, `recordsKept_epochStage`, `recordsKept_processSlot`, `applyPendingDeposit_registry_pq`, `passPendingDeposits_walk`, `PassPendingDepositsFacts.walk` and `processPendingDeposits_walk`.
+
 ### From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials
 
 This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-org/consensus-specs/commit/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8): upstream consensus-specs PR 5996 (https://github.com/ethereum/consensus-specs/pull/5996) commits 4ad2235af and be326ce4a, and one guard on deposit requests (pq-orbit-swarm task 366).

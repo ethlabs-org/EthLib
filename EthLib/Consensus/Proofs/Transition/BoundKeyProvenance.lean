@@ -553,4 +553,235 @@ theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconSta
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact ⟨_, rfl, BoundKeyProvenance.processBlock carried holds blockRun.processedOk⟩
 
+/-! ## The three cases when the carried deposit applies -/
+
+/-- No registration of a PQ key that the upgrade reads registers the key bound by `d`.
+
+They are those of `pre` written by the finalized slot (`removeUnfinalizedRegistrations`).
+
+A registration that names a consolidation target registers no key, and the upgrade drops it.
+
+A registration's key is chosen by its registrant, while the bound key is SHAKE256 of public inputs.
+
+Heze's predeploy checks a proof of possession of a registered key; the Lean does not model it.
+
+So this premise holds exactly as far as that check holds. -/
+def RegisteredKeysSeparated (pre : BeaconState preset .hegota) (d : PendingDeposit) : Prop :=
+  ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data,
+    isPqConsolidation r.pqData = false →
+      pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+
+/-- A state on which a slot applies its pending deposits.
+
+The slot starts at a state that a run from the first PQ state `source` reaches.
+
+The state is the input of the pending deposits of the epoch transition of that slot. -/
+def PendingDepositsInput (config : Config) (checks : SignatureChecks)
+    (source input : BeaconState preset .pq) : Prop :=
+  ∃ (state : BeaconState preset .pq) (slotRun : AdvanceSlotRun config checks state),
+    Nonempty (Run config checks ⟨.pq, source⟩ ⟨.pq, state⟩) ∧
+    Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched ∧
+    EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .pendingDeposits) slotRun.cached input
+
+/-- The provenance holds at the input of the pending deposits of a slot. -/
+theorem PendingDepositsInput.boundKeyProvenance {pre : BeaconState preset .hegota}
+    {p s : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    (input : PendingDepositsInput config checks p s) : BoundKeyProvenance p d s := by
+  obtain ⟨state, slotRun, ⟨run⟩, -, trace⟩ := input
+  obtain ⟨m, same, holds⟩ := Run.boundKeyProvenance upgraded carried run
+  cases same
+  have cached := BoundKeyProvenance.recordsKept carried holds
+    (recordsKept_processSlot slotRun.cachedOk)
+  exact trace.transport (fun a b => BoundKeyProvenance p d a → BoundKeyProvenance p d b)
+    (fun _ => id) (fun one two => two ∘ one)
+    (fun k member _ _ action held => BoundKeyProvenance.recordsKept carried held
+      (recordsKept_epochStage (fun same => by subst same; exact absurd member (by decide))
+        action)) cached
+
+/-- A holder of the key bound by `d` keeps its credentials, unless SHAKE256 collides.
+
+A holder from the upgrade holds a registered key, which the premise excludes.
+
+Or it holds the key derived from a BLS key: SHAKE256 of 49 bytes, while the bound key hashes 81.
+
+A holder created by a legacy deposit with the same record key has the credentials of `d`.
+
+Otherwise the two hash inputs collide. -/
+theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
+    {p : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p) {d : PendingDeposit}
+    (carried : CarriedLegacyDeposit p d) (separated : RegisteredKeysSeparated pre d) {i : Nat}
+    {v : Validator} (holder : BoundKeyHolder p i v)
+    (named : v.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials) :
+    CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials ∨
+      ∃ other, Shake256Collision other
+        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+          LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
+  have bound : validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials =
+      requestPubkey (shake256Bytes36 ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+        LEGACY_DEPOSIT_PUBKEY_DOMAIN)) := by
+    have pq : Fork.pq ≤ Fork.pq := Nat.le_refl _
+    simp only [validatorDepositRecordPubkey, pq, ↓reduceIte, computeValidatorDepositPubkey,
+      carried.legacy]
+  rcases holder with ⟨w, atP, key⟩ | ⟨origin, -, legacy, record, reach⟩
+  · -- The upgrade gives the holder a registered key or the key derived from a BLS key.
+    obtain ⟨merged, mid, merge, ok, rfl⟩ := upgradeToPq_merged upgraded
+    obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPqMerged_validators ok)
+    obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp atP
+    obtain ⟨w', role, written⟩ := each i (size ▸ inside) inside
+    have upgradedKey : mid.validators.data[i].pubkey = requestPubkey
+        (match upgradePqData merged i with
+          | some data => pqKey data
+          | none => computeLegacyXmssPubkey merged.validators.data[i].pubkey.bytes) := by
+      rw [written, upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
+      rfl
+    have same := requestPubkey_injective (upgradedKey.symm.trans (key.trans (named.trans bound)))
+    cases registered : upgradePqData merged i with
+    | some data =>
+      rw [registered] at same
+      obtain ⟨r, member, -, rfl, -⟩ := upgradePqData_eq_some registered
+      have inMerged := Array.mem_toList_iff.mp member
+      rw [mergeConsolidationRegistrations_registrations_eq merge, Array.mem_filter] at inMerged
+      refine absurd ?_ (separated r inMerged.1 (by simpa using inMerged.2))
+      simpa only [computeValidatorDepositPubkey, carried.legacy, ↓reduceIte] using same
+    | none =>
+      rw [registered] at same
+      -- The two inputs differ in length: 48 bytes and a domain byte, against 80 and one.
+      refine .inr ⟨(packBytes merged.validators.data[i].pubkey.bytes).push
+          LEGACY_XMSS_PUBKEY_DOMAIN,
+        fun equal => ?_, same⟩
+      have sizes := congrArg ByteArray.size equal
+      simp [packBytes, ByteArray.size] at sizes
+  · rcases validatorDepositRecordPubkey_legacy_eq (Nat.le_refl _) legacy carried.legacy
+        (record.trans named) with ⟨-, credentials⟩ | collision
+    · exact .inl ((credentials ▸ reach).credentialsFrom carried.credentials)
+    · exact .inr ⟨_, collision⟩
+
+/-- Where a pass applies the carried deposit, the view holds with that deposit next. -/
+private theorem carriedLegacyDeposit_view {pre : BeaconState preset .hegota}
+    {p s u : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
+    {nextEpoch : Epoch} {available processed : Gwei} {count : Nat}
+    {pass : PendingDepositsPass preset .pq} {read applied moved : List PendingDeposit}
+    {statuses : List (Bool × Bool)}
+    (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
+      (s.pendingDeposits (by decide)).data.toList pass read applied moved statuses)
+    {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u) :
+    ∃ pending postponed, BoundKeyView p d u (d :: pending) postponed :=
+  (facts.walk (walk := BoundKeyView p d) (fun view status => view.move status)
+    (fun view ok => view.apply carried ok) (input.boundKeyProvenance upgraded carried)).1
+    before d after u split reached
+
+/-- **When the pass applies a carried legacy deposit, one of three cases holds.**
+
+Take the first PQ state `p` of a run, from the upgrade of `pre`.
+
+Take a legacy deposit `d` pending there without BLS credentials.
+
+Take a slot of a run from `p`, and the state `u` on which its pass applies `d`.
+
+Then no validator holds the key bound by `d`.
+
+Or the first holder keeps the credentials of `d`, up to the switch to compounding credentials.
+
+Or SHAKE256 collides, on the hash input of the bound key and another input.
+
+No registration kept by the upgrade may register the bound key (`RegisteredKeysSeparated`). -/
+theorem Run.carriedLegacyDeposit_cases {pre : BeaconState preset .hegota}
+    {p s u : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    (separated : RegisteredKeysSeparated pre d)
+    (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
+    {nextEpoch : Epoch} {available processed : Gwei} {count : Nat}
+    {pass : PendingDepositsPass preset .pq} {read applied moved : List PendingDeposit}
+    {statuses : List (Bool × Bool)}
+    (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
+      (s.pendingDeposits (by decide)).data.toList pass read applied moved statuses)
+    {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u) :
+    depositTargetPosition u d.pubkey d.withdrawalCredentials = none ∨
+      (∃ i v, depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
+        u.validators.data[i]? = some v ∧
+        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials) ∨
+      ∃ other, Shake256Collision other
+        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+          LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
+  obtain ⟨pending, postponed, view⟩ :=
+    carriedLegacyDeposit_view upgraded carried input facts split reached
+  cases located : depositTargetPosition u d.pubkey d.withdrawalCredentials with
+  | none => exact .inl rfl
+  | some i =>
+    obtain ⟨inside, holds, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp located
+    have named := beq_iff_eq.mp holds
+    rcases (view.holders (by simp) i _ (Array.getElem?_eq_getElem inside) named).credentialsFrom
+        upgraded carried separated named with credentials | collision
+    · exact .inr (.inl ⟨i, _, rfl, Array.getElem?_eq_getElem inside, credentials⟩)
+    · exact .inr (.inr collision)
+
+/-- **A carried legacy deposit creates its refund record, or tops up one with its credentials.**
+
+The premises are those of `Run.carriedLegacyDeposit_cases`.
+
+The balances must also match the registry at the first PQ state.
+
+When no validator holds its bound key, the deposit creates its refund record, which peers join.
+
+That is the conclusion of `applyPendingDeposit_legacy_refund`.
+
+When one holds it, the deposit adds its amount to the balance of the first holder.
+
+That holder keeps the credentials of `d`, up to the switch to compounding credentials.
+
+Otherwise SHAKE256 collides.
+
+The record is a refund record: an actual withdrawal needs credentials that the sweep accepts. -/
+theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
+    {p s u u' : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    (separated : RegisteredKeysSeparated pre d) (matched : BalancesMatch p)
+    (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
+    {nextEpoch : Epoch} {available processed : Gwei} {count : Nat}
+    {pass : PendingDepositsPass preset .pq} {read applied moved : List PendingDeposit}
+    {statuses : List (Bool × Bool)}
+    (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
+      (s.pendingDeposits (by decide)).data.toList pass read applied moved statuses)
+    {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u)
+    (computed : applyPendingDeposit config checks u d = .ok u') :
+    (∃ refund : Validator,
+      u'.validators.data = u.validators.data.push refund ∧
+      u'.balances.data = u.balances.data.push d.amount ∧
+      refund.withdrawalCredentials = d.withdrawalCredentials ∧
+      refund.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials ∧
+      refund.exitEpoch = getCurrentEpoch u ∧
+      refund.withdrawableEpoch.toNat =
+        (getCurrentEpoch u).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+      ∀ follow : PendingDeposit, follow.pubkey = d.pubkey →
+        follow.withdrawalCredentials = d.withdrawalCredentials →
+        depositTargetPosition u' follow.pubkey follow.withdrawalCredentials =
+            some u.validators.data.size ∧
+          applyPendingDeposit config checks u' follow = liftAccessor (do
+            increaseBalance u' (← liftArith (Uint64.ofNatChecked u.validators.data.size))
+              follow.amount)) ∨
+      (∃ (i : Nat) (v : Validator) (index : ValidatorIndex),
+        depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
+        u.validators.data[i]? = some v ∧
+        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials ∧
+        index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
+      ∃ other, Shake256Collision other
+        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+          LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
+  obtain ⟨pending, postponed, view⟩ :=
+    carriedLegacyDeposit_view upgraded carried input facts split reached
+  rcases Run.carriedLegacyDeposit_cases upgraded carried separated input facts split reached with
+    absent | ⟨i, v, located, found, credentials⟩ | collision
+  · exact .inl (applyPendingDeposit_legacy_refund (Nat.le_refl _) carried.legacy
+      carried.credentials absent (view.balancesMatch matched) computed)
+  · obtain ⟨index, position, raised⟩ := applyPendingDeposit_known_increase located computed
+    exact .inr (.inl ⟨i, v, index, located, found, credentials, position, raised⟩)
+  · exact .inr (.inr collision)
+
 end EthLib.Consensus
