@@ -22,6 +22,14 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --f
 23 tests pass; copy the cases of `general/pq/xmss/verify/xmss/` one level up.
 The four `verify_leaf_*` cases come from `test_xmss_verify_any_leaf` of the generator below, run with `--preset=minimal --fork=pq`.
 
+These theorems cover the following properties; the vectors also exercise verification end to end.
+The cases stay as known answers.
+
+- `digit_sum_above_target` and `digit_sum_below_target`: `SingleTree.verify_eq_false_of_not_codeword`.
+- `trailing_byte` and `wrong_length`: `SingleTree.decodeSignature_eq_none_of_size_ne`.
+- `leaf_with_bit_16_set`, `leaf_with_bit_31_set` and the valid leaves of a key over a range: `SingleTree.decodeSignature_encodeSignature`; the round trip covers decoding all 32 bits; the vectors exercise their use in verification.
+- The valid cases: `SingleTree.verify_sign`, which is completeness only.
+
 ## Regenerated at 160-bit leanXMSS
 
 Every case that pq-orbit-swarm task 452 regenerated here, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins.
