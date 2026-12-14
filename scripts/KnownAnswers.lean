@@ -89,11 +89,13 @@ structure Tally where
   run : Nat := 0
   failed : Nat := 0
   names : Array String := #[]
+  -- Cases set aside with a recorded reason, neither run nor counted as agreeing.
+  pending : Nat := 0
 
 /-- Count one case, and keep its name when it fails. -/
 def Tally.add (t : Tally) (name : String) (ok : Bool) : Tally :=
   { run := t.run + 1, failed := t.failed + (if ok then 0 else 1),
-    names := if ok || t.names.size ≥ 5 then t.names else t.names.push name }
+    names := if ok || t.names.size ≥ 5 then t.names else t.names.push name, pending := t.pending }
 
 /-! ## Families -/
 
@@ -353,6 +355,48 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
+/-- Why a PQ fork case at d6491af02 waits: this branch's PTC redraw at the upgrade is not in it.
+
+Only `ptc_window` differs from the state after that the case gives. -/
+def ptcRedraw : String :=
+  "needs a spec commit with both the PTC redraw and the consolidation design; " ++
+    "regenerated at 11f73efdd by task 373"
+
+/-- Why a PQ fork case from 196f71028 waits: its Heze state predates the consolidation design. -/
+def olderPin : String :=
+  "generated at 196f71028, whose Heze registrations lack the consolidation design's " ++
+    "target and threshold, so the state before does not decode here; " ++
+    "regenerated at 11f73efdd by task 373"
+
+/-- The PQ fork cases set aside until the pin moves to 11f73efdd (pq-orbit-swarm task 373).
+
+The deposit-key binding of 9b46ad6ce, also ahead of the pin, changes none of them.
+
+Every fork case whose state before decodes agrees on its pending deposits. -/
+def pqPending : List (String × String) := [
+  ("fork_applies_sweep_thresholds", ptcRedraw),
+  ("fork_carries_exit_and_consolidation_queues", ptcRedraw),
+  ("fork_consolidation_above_max_effective_balance_pq", ptcRedraw),
+  ("fork_consolidation_into_consolidating_validator_not_applied", ptcRedraw),
+  ("fork_consolidation_merges_into_matching_target", ptcRedraw),
+  ("fork_consolidation_needs_matching_pq_data_and_threshold", ptcRedraw),
+  ("fork_consolidation_raises_target_threshold_to_merged_balance", ptcRedraw),
+  ("fork_consolidations_dropped", ptcRedraw),
+  ("fork_deposit_to_merged_validator", ptcRedraw),
+  ("fork_merge_above_cap", ptcRedraw),
+  ("fork_merge_other_address_and_eth1", ptcRedraw),
+  ("fork_merge_to_exactly_electra_cap", ptcRedraw),
+  ("fork_merges_into_target", ptcRedraw),
+  ("fork_next_epoch_keeps_core_against_larger_activation", ptcRedraw),
+  ("fork_post_upgrade_consolidation_not_swept_while_queued", ptcRedraw),
+  ("fork_rank_cut_with_ties", ptcRedraw),
+  ("fork_registration_sweep_thresholds", ptcRedraw),
+  ("fork_unfinalized_consolidation_and_registration", ptcRedraw),
+  ("fork_unfinalized_consolidation_not_merged", ptcRedraw),
+  ("fork_no_registrations", olderPin),
+  ("fork_ptc_redrawn_without_merged_sources", olderPin),
+  ("fork_ptc_window_matches_smaller_selection", olderPin)]
+
 /-- The reference tests of pq-fast/gloas-min-ring, at the pins in `tests/consensus/pq/README.md`.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
@@ -366,6 +410,10 @@ def pqReftests (root : System.FilePath) : IO Tally := do
       -- EthLib's own cases of the same runner have no `pyspec_tests` directory.
       unless ← (handler / "pyspec_tests").pathExists do continue
       for case in ← caseDirs (handler / "pyspec_tests") do
+        -- A pending fork case is counted apart, with its reason in `pqPending`.
+        if runner == "fork" && (pqPending.lookup (case.fileName.getD "")).isSome then
+          tally := { tally with pending := tally.pending + 1 }
+          continue
         let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
           else pure ""
         let after ← pqReftestStep runner (handler.fileName.getD "") case yaml
@@ -749,7 +797,8 @@ def report (name : String) (family : IO Tally) : IO Bool := do
   let stop ← IO.monoNanosNow
   let millis := (stop - start).toFloat / 1000000
   -- One line per family, then the paths of up to five cases that disagree.
-  IO.println s!"{name}: {tally.run} cases, {tally.failed} disagree, {millis} ms"
+  let pending := if tally.pending == 0 then "" else s!", {tally.pending} pending"
+  IO.println s!"{name}: {tally.run} cases, {tally.failed} disagree{pending}, {millis} ms"
   for n in tally.names do IO.println s!"  disagrees: {n}"
   -- A family fails when any case disagrees, or when it finds no case.
   return tally.failed == 0 && tally.run > 0

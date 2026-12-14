@@ -7,6 +7,48 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### pq-ring merged onto the registration consolidations, with an open own-cap premise (pq-orbit-swarm task 370)
+
+This branch follows the consolidation design of pq-orbit-consolidations d6491af02 and merges pq-ring up to 936fe57ea.
+Where both touch the upgrade merge, the registrations or the caps, the consolidation side wins.
+pq-ring's PTC redraw at the upgrade (196f71028) and its deposit-key binding (9b46ad6ce, pq-orbit-swarm task 366) are kept, ahead of the pin until 11f73efdd; PQ-FORK lists what that changes.
+
+- **BREAKING CHANGE, removed:** `capBoundAt_eq_withdrawalMaxEffectiveBalance`.
+  At d6491af02 a stored cap counts from `MIN_ACTIVATION_BALANCE`, so a PQ cap can be below `MAX_EFFECTIVE_BALANCE_ELECTRA` and `capBoundAt` is then the larger of the two.
+- **New:** `Run.withdrawalMax_mono_of_pq` (`Proofs/Transition/ValidatorCaps.lean`): from PQ a validator's own cap does not fall along a run.
+- **New, OPEN premise:** `EffectiveWithinOwnCap preset config checks` (`ValidatorCaps.lean`): at a PQ state reached from genesis, every validator that has not exited has an effective balance at most `withdrawalMaxEffectiveBalance`.
+  It is a premise, not a theorem; pq-orbit-swarm task 370 part 2 proves it.
+- **Statement change:** `cap_le_cap_of_run` takes `range : y.fork < .pq ∨ .pq ≤ z.fork` again, which pq-orbit-swarm task 362 dropped on pq-ring: at d6491af02 the upgrade to PQ can lower a cap.
+
+  ```text
+  old: cap_le_cap_of_run caps post i : capAt z i ≤ capAt y i
+  new: cap_le_cap_of_run caps range post i : capAt z i ≤ capAt y i
+  ```
+
+- **BREAKING CHANGE, statement change:** these readers take `own : EffectiveWithinOwnCap preset config checks` (with `config` and `.bls`, or `Config.mainnet` and `Config.minimal` in the preset forms):
+  `quorumDrift_le_quorumReserve_of_pq`, `Execution.quorumDriftWithin_of_pq`, `pinEndFall_le_falls`, `branch_ends`, `pinBranchDriftWithin_of_run`, `pinBalanceDriftWithin_of_bridgeFits_run`, `pinExitEnvelopeLaw_of_run`, `pinRunExitLaw_of_run`, and the six PQ forms of `Execution.confirmedWalk_end_on_honest_heads` (`_pq`, `_pq_of_windowsRead`, and their `_mainnet` and `_minimal` forms).
+  Nothing else in them changes.
+- **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax` reads the bound before PQ, or from PQ for a validator that has not exited.
+
+  ```text
+  old: effectiveAt_le_withdrawalMax shared genesis caps initial :
+         effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat
+  new: effectiveAt_le_withdrawalMax shared genesis caps own initial
+         (live : x.fork < .pq ∨ v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) :
+         effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat
+  ```
+
+  `effectiveAt_le_withdrawalMax_of_lt_pq shared genesis caps (early : x.fork < .pq) initial` is new, with the same conclusion and no premise on the cap; the pre-PQ readers in `FirstDrop`, `LeakFloor` and `PinDriftBound` use it.
+- **Statement change:** `PinDriftBound.Internal.effective_le_cap_at` takes `early : z.fork < .pq` after `caps`; every caller is in a `Setting`, which is before PQ.
+- **BREAKING CHANGE, statement change (`PinBridgePrice`):** `effective_loss_le_of_payment_floor`, `effective_kept_of_constant_balance` and `effective_loss_le_due_of_payment_floor` replace `capped : EffectiveBalancesCapped split` with a genesis `g`, `genesis : Genesis config checks g`, a run `history` from `g` (to `split`, or to `fin` in the `due` form), `own`, and `live : v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch split < v.exitEpoch` after `found`.
+  `cap_le_on_balance_path` takes `pq : .pq ≤ x.fork` and bounds by the own cap; the private `cap_bound_eq` is removed.
+- **BREAKING CHANGE, statement change (`MassConsolidation/Deposits`):** with pq-ring's port of 9b46ad6ce the upgrade drops a pending deposit for no validator that names an XMSS key.
+  `depositAfter` returns `Option PendingDeposit`, `none` for such a deposit.
+  `upgradeToPq_pendingDeposits` gives `filterMap` in place of `map`, and `upgradeToPq_pendingDeposits_size` gives `≤` in place of `=`.
+  `upgradeToPq_pendingDeposit`, `upgradeToPq_pendingDeposit_of_moved`, `upgradeToPq_pendingDeposit_credit` and `upgradeToPq_pendingDeposit_credit_of_moved` take `queued : deposit ∈ pre's queue` in place of a position `k`, and give membership in the queue after the upgrade in place of the same position, as pq-ring's `upgradeToPq_pendingDeposit_topUp` does.
+  `upgradeToPq_pendingDeposit` takes `kept : no holder → isLegacyPubkey deposit.pubkey.bytes = true` and also gives `depositAfter … = some after`.
+  `upgradeToPq_pendingDeposit_credit` gives `∀ withdrawalCredentials, depositTargetPosition post after.pubkey withdrawalCredentials = some i`, since the lookup now takes the credentials.
+
 ### The floor family keeps its `unmerged` guard under registration consolidations
 
 - **No statement change on this branch:** pq-ring's three-way split of the floor family (pq-orbit-swarm task 369, EthLib PR 154) is merged but not taken.

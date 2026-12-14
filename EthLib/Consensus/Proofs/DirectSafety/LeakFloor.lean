@@ -537,7 +537,9 @@ theorem referenceDrop_le_floor {g x y : ForkedBeaconState preset}
   have lowCap : min (effectiveAt x i) (actualBalanceAt x i) ≤
       (withdrawalMaxEffectiveBalance preset x.fork v).toNat :=
     (Nat.min_le_left _ _).trans
-      (Apriori.Internal.effectiveAt_le_withdrawalMax shared genesis caps found)
+      (Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq shared genesis caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+          (Nat.lt_trans early (by decide))) found)
   obtain ⟨linked, order, -, floors⟩ := run_walk shared genesis caps twoSlots delay high i v found
     active _ lowCap tail early regime endEpoch replayed
   simpa using walk i _ events (actualBalanceAt x i) (actualBalanceAt y i) 0

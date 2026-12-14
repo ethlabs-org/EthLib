@@ -1959,7 +1959,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       balanceAt ending v.toNat ≤ (pinTerms config pulled anc fin).capFor v.toNat :=
     fun le => Nat.le_trans (Internal.effective_le_cap_at (toFin.append (toC.append (fromC.append
       tailC)))
-      h.genesis h.caps v.toNat)
+      h.genesis h.caps h.beforePq v.toNat)
       (Nat.le_trans le
         (Internal.capAt_le_capFor config pulled anc fin v.toNat
           ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra v.toNat).trans
@@ -2025,7 +2025,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
     intro S ceiling
     exact start_le_round
       (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)
-      (Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps v.toNat) (by
+      (Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq v.toNat) (by
           omega)
       (start.imp_left And.right)
   -- on the headroom of C's cap, which R's cap may not reach, the cap adds to the rounded credits
@@ -2079,11 +2079,11 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
           (Cr + (gc + (D * q + D)))) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat =
           (Cr + (gc + (D * q + D))) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
         rw [Nat.add_mod, aligned, Nat.zero_add, Nat.mod_mod]
-      have atC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps
+      have atC := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq
           v.toNat
       have atPulled := Internal.effective_le_cap_at (toFin.append (toC.append (fromC.append tail)))
         h.genesis
-        h.caps v.toNat
+        h.caps h.beforePq v.toNat
       have capCP := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) (fromC.append tail) v.toNat
       rw [capFor]
       rcases stay2 with ⟨-, same⟩ | ⟨-, -, atMost⟩
@@ -2227,7 +2227,7 @@ theorem registry_frozen (h : Setting config checks g split fin pulled anc counte
       rcases start with ⟨within, atFin⟩ | floorC
       · exact absurd ⟨⟨lt, le⟩, within, atFin⟩ leftShort
       · obtain ⟨toFin⟩ := h.toFin
-        have capped := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps
+        have capped := Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforePq
           v.toNat
         have capsLater := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) (fromC.append tail)
           v.toNat

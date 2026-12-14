@@ -251,10 +251,10 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 The registration pass case comes from the generator at that commit, on the Heze phase: give it `--fork=heze` in place of `--fork=pq`.
 Two runs of each give the same bytes.
 
-From `196f71028467b7ca50673f33ed70dee65070a78a` the upgrade draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, so every case of `minimal/pq/fork/fork/` comes from that commit, with the same commands.
-There, the fourteen earlier fork cases keep their `pre.ssz_snappy`.
-Their `post.ssz_snappy` differs only in `ptc_window`, at the positions of the upgrade epoch and the next, 8 to 23 on minimal; the first 8 positions keep their committees.
-The three cases named above with the window are new: `fork_ptc_redrawn_without_merged_sources` and the two that `196f71028` changes, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations`.
+On this branch the fork cases of `minimal/pq/fork/fork/` come from two pins, and 22 of the 27 are pending in `scripts/KnownAnswers.lean` (`pqPending`) until the pin moves to a spec commit with both the PTC redraw and the consolidation design (pq-orbit-swarm task 373).
+- The 24 cases from `d6491af02` predate the redraw of the payload timeliness committees of the upgrade epoch and the next, which pq-ring took from `196f71028467b7ca50673f33ed70dee65070a78a`. In 19 of them the result differs from the case only in `ptc_window`, so they are pending; the other 5 agree and run. Every one of the 24 agrees on its pending deposits, so the deposit-key binding of pq-orbit-swarm task 366, also ahead of the pin, changes none.
+- `fork_ptc_redrawn_without_merged_sources`, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations` come from pq-ring, generated at `196f71028` with the commands above. Their Heze states predate the registration target and threshold of `d6491af02`, so they do not decode here and are pending.
+- No case is regenerated from the code.
 
 The block attestation cases use `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, the pin of the slashing limits: run the same command in a checkout of that commit.
 The ten cases other than `slashings_at_the_slashing_limit_0` were first generated at `fcf6be6872e91266d3b3d73228f8ffb652668c17`, and the run at `55b1cd6c3` writes the same bytes.

@@ -187,7 +187,9 @@ Activity at that epoch and inactivity at the exit are already fixed at the split
 The assigned exit then persists on the pulled branch.
 -/
 theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
+    (caps : CapOrder preset)
+    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
+    (own : EffectiveWithinOwnCap preset config checks) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
       preset.MAX_SEED_LOOKAHEAD.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     PinExitEnvelopeLaw (fork := fork) config checks g := by
@@ -248,25 +250,12 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
       have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
       have cohort : pinCohortMember pulled fin i.toNat = true := by
         simp [pinCohortMember, readB, exitEq]; omega
-      obtain ⟨b', readB', up⟩ := toPulled.validatorCap_mono caps _ _ read
+      obtain ⟨b', readB', up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq _ _ read
       obtain rfl := Option.some.inj (readB.symm.trans readB')
-      have bal := pre.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? read)
-      have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := by
-        unfold capBoundAt
-        split
-        next h =>
-          apply UInt64.toNat_inj.mp
-          rw [UInt64.toNat_max]
-          apply Nat.max_eq_left
-          simp only [withdrawalMaxEffectiveBalance, pq, h.2, decide_true, Bool.true_and, ↓reduceIte]
-          split
-          next valid =>
-            rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt
-              (valid.2.trans_lt preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt)]
-            exact valid.1
-          next => exact Nat.le_refl _
-        next => rfl
-      rw [floor] at up
+      have live : getCurrentEpoch split < v.exitEpoch := by
+        rw [UInt64.lt_iff_toNat_lt, ← life.exitEpoch set]
+        omega
+      have bal := own pre genesis caps pq v (Array.mem_of_getElem? read) (.inr live)
       refine ⟨(Array.getElem?_eq_some_iff.mp readB).1, cohort, ?_⟩
       simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using
         UInt64.le_iff_toNat_le.mp (UInt64.le_trans bal up)
@@ -280,34 +269,24 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
 
 /-- A key of the split state that the pulled cohort holds is priced at most its pulled cap.
 
+The key has not exited at the split.
+
 Its effective balance at the split is at most its cap, which the pulled branch keeps or raises. -/
 private theorem pinPrice_le_capAt {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (pq : .pq ≤ fork) {fin split pulled : BeaconState preset fork}
+    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
+    (own : EffectiveWithinOwnCap preset config checks)
     (pre : Run config checks g ⟨fork, split⟩)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) {i : ValidatorIndex}
+    (live : ∀ v, split.validators.data[i.toNat]? = some v →
+      v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch split < v.exitEpoch)
     (cohort : pinCohortMember pulled fin i.toNat = true) :
     pinPrice split pulled fin i ≤ PinTerms.capAt ⟨fork, pulled⟩ i.toNat := by
   cases read : split.validators.data[i.toNat]? with
   | none => simp [pinPrice, cohort, balanceAt, read]
   | some v =>
-    obtain ⟨b, readB, up⟩ := toPulled.validatorCap_mono caps _ _ read
-    have bal := pre.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? read)
-    have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := by
-      unfold capBoundAt
-      split
-      next h =>
-        apply UInt64.toNat_inj.mp
-        rw [UInt64.toNat_max]
-        apply Nat.max_eq_left
-        simp only [withdrawalMaxEffectiveBalance, pq, h.2, decide_true, Bool.true_and, ↓reduceIte]
-        split
-        next valid =>
-          rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt
-            (valid.2.trans_lt preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt)]
-          exact valid.1
-        next => exact Nat.le_refl _
-      next => rfl
-    rw [floor] at up
+    obtain ⟨b, readB, up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq _ _ read
+    have bal := own pre genesis caps pq v (Array.mem_of_getElem? read) (live v read)
     simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using
       UInt64.le_iff_toNat_le.mp (UInt64.le_trans bal up)
 
@@ -327,7 +306,9 @@ Those bookings fit the window's churns (`Run.pinPostBookings_le`).
 
 On the call's branch the pulled cohort holds every departure. -/
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
+    (own : EffectiveWithinOwnCap preset config checks) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -398,6 +379,18 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
     obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq pq).validators _ _ read
     have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
     simp [pinCohortMember, readB, exitEq]; omega
+  -- A departure has not exited at the split.
+  have liveAt (i : ValidatorIndex) (mem : i ∈ D) (v : Validator)
+      (read : split.validators.data[i.toNat]? = some v) :
+      v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch split < v.exitEpoch := by
+    by_cases set : v.exitEpoch = FAR_FUTURE_EPOCH
+    · exact .inl set
+    · obtain ⟨-, w, readW, _, lo, -⟩ := departed i mem
+      obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq pq).validators _ _ read
+      obtain rfl := Option.some.inj (readW.symm.trans readA)
+      refine .inr ?_
+      rw [UInt64.lt_iff_toNat_lt, ← life.exitEpoch set]
+      omega
   -- The bookings after the split: keys of the split outside the pulled cohort.
   let post := D.filter fun i => pinCohortMember pulled fin i.toNat = false ∧
     (split.validators.data[i.toNat]?).isSome
@@ -482,12 +475,13 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
         if pinCohortMember pulled fin i.toNat = true then
           PinTerms.capAt ⟨fork, pulled⟩ i.toNat else 0 := by
       intro i member
+      have alive := liveAt i (Finset.mem_sdiff.mp member).1
       rcases (Finset.mem_filter.mp (rest member)).2 with cohort | absent
       · simp only [cohort, ↓reduceIte]
-        exact pinPrice_le_capAt genesis caps pq pre toPulled cohort
+        exact pinPrice_le_capAt genesis caps pq own pre toPulled alive cohort
       · by_cases cohort : pinCohortMember pulled fin i.toNat = true
         · simp only [cohort, ↓reduceIte]
-          exact pinPrice_le_capAt genesis caps pq pre toPulled cohort
+          exact pinPrice_le_capAt genesis caps pq own pre toPulled alive cohort
         · simp [cohort, pinPrice, balanceAt, absent]
     refine (Finset.sum_le_sum priced).trans ?_
     rw [← Finset.sum_filter]

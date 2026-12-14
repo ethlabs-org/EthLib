@@ -357,4 +357,21 @@ theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
         withdrawalMaxEffectiveBalance_processBlock caps blockRun.processedOk i u atM
       exact ⟨w, atW, UInt64.le_trans le rise⟩
 
+/-- **OPEN, the premise of pq-orbit-swarm task 370 part 2.**
+
+At a PQ state reached from genesis, every validator that has not exited has an effective balance at
+most its own cap.
+
+A validator has not exited when it has no exit epoch, or its exit epoch is after the current epoch.
+
+The exited validators are left out: at spec d6491af02 an unregistered 0x02 validator whose
+credentials store a cap below its effective balance keeps that effective balance after the upgrade.
+
+Each reader that needs the bound takes this premise; part 2 proves it as a `CapStep` field. -/
+def EffectiveWithinOwnCap (preset : Preset) (config : Config) (checks : SignatureChecks) : Prop :=
+  ∀ {g x : ForkedBeaconState preset}, Run config checks g x → Genesis config checks g →
+    CapOrder preset → .pq ≤ x.fork → ∀ v ∈ x.state.validators.data,
+      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) →
+      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v
+
 end EthLib.Consensus

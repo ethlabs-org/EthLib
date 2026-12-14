@@ -559,6 +559,8 @@ theorem quorumDrift_le_quorumReserve_of_pq
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
+    (own : EffectiveWithinOwnCap preset config checks)
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
@@ -813,10 +815,9 @@ theorem quorumDrift_le_quorumReserve_of_pq
       · have absent : prev.orbit.data.contains v = false := by simpa using member
         simp only [absent, Bool.false_eq_true, ↓reduceIte]
         exact one_le_orbitScaleAt pulled _
-  -- Each voter is within its own cap at the boundary state, which from PQ is its bound.
+  -- Each voter is active at the boundary state, so it is within its own cap there.
   have keptB : EffectiveKept boundary pulled :=
     (edge.append tailP).effectiveKept_of_same_epoch callEpoch
-  have boundB := history.effectiveBalance_le_capBoundAt genesis caps
   have notAbove : ∀ v ∈ voters, ¬ ((boundary.validators.data[v.toNat]?).map fun w =>
       (withdrawalMaxEffectiveBalance preset fork w).toNat).getD 0 < balanceAt pulled v.toNat := by
     intro v voter
@@ -826,11 +827,13 @@ theorem quorumDrift_le_quorumReserve_of_pq
     have activeB := (activeKept_of_chainSteps_of_pq (edge.append tailP).chainSteps pq) _
       (getCurrentEpoch_le_activityFixedEpoch boundary) v.toNat
     rw [activeB] at active
-    obtain ⟨w, found, -⟩ := isActiveAt_eq_true_iff.mp active
+    obtain ⟨w, found, isActive⟩ := isActiveAt_eq_true_iff.mp active
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     have kept := keptB v.toNat inside
-    have capped := UInt64.le_iff_toNat_le.mp (boundB w (Array.mem_of_getElem? found))
-    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance (fork := fork)] at capped
+    have capped : w.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset fork w).toNat :=
+      UInt64.le_iff_toNat_le.mp
+        (own history genesis caps pq w (Array.mem_of_getElem? found) (.inr isActive.2))
     simp only [effectiveAt, found, Option.map_some, Option.getD_some] at kept ⊢
     change balanceAt pulled v.toNat = _ at kept
     omega

@@ -7,7 +7,11 @@ import Mathlib.Data.List.Nodup
 /-!
 # The pending deposits and queues of the PQ upgrade
 
-`compute_pending_deposits` rewrites the key of each pending deposit (fork.md:373–404 at d6491af02).
+`compute_pending_deposits` rewrites the key of each pending deposit for a validator.
+
+It drops a deposit for no validator that names an XMSS key, as at 9b46ad6ce (fork.md:398–422).
+
+d6491af02 (fork.md:373–404) keeps that deposit; this branch follows pq-ring's port of 9b46ad6ce.
 
 The upgrade copies the partial-withdrawal and consolidation queues (fork.md:567–569).
 
@@ -28,14 +32,15 @@ variable {preset : Preset}
 
 The first validator before with the deposit's key gives its key after.
 
-Any other deposit is kept. -/
-def depositAfter (before after : Array Validator) (deposit : PendingDeposit) : PendingDeposit :=
+A deposit for no validator is kept if it names a BLS key, and dropped if it names an XMSS key. -/
+def depositAfter (before after : Array Validator) (deposit : PendingDeposit) :
+    Option PendingDeposit :=
   match before.findIdx? (·.pubkey == deposit.pubkey) with
   | some i =>
     match after[i]? with
-    | some w => { deposit with pubkey := w.pubkey }
-    | none => deposit
-  | none => deposit
+    | some w => some { deposit with pubkey := w.pubkey }
+    | none => some deposit
+  | none => if isLegacyPubkey deposit.pubkey.bytes then some deposit else none
 
 /-! ## The merge and the merged upgrade -/
 
@@ -130,11 +135,12 @@ private theorem upgradeToPqMerged_pendingQueues {config : Config}
 
 /-- A successful upgrade maps each pending deposit through `depositAfter`, in queue order.
 
-It reads the registry of the Heze state `pre` and that of `post`. -/
+It reads the registry of the Heze state `pre` and that of `post`, and drops the deposits it gives
+none for. -/
 theorem upgradeToPq_pendingDeposits {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (post.pendingDeposits (by decide)).data =
-      (pre.pendingDeposits (by decide)).data.map
+      (pre.pendingDeposits (by decide)).data.filterMap
         (depositAfter pre.validators.data post.validators.data) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   -- The merge keeps the pending deposits.
@@ -145,8 +151,7 @@ theorem upgradeToPq_pendingDeposits {config : Config} {pre : BeaconState preset 
   have size := (computeValidators_spec (upgradeToPqMerged_validators upgraded)).1
   rw [upgradeToPqMerged_pendingDeposits upgraded, computePendingDeposits,
     computePendingDepositsWith_eq_scan, pending]
-  apply Array.map_congr_left
-  intro deposit _
+  refine congrArg (Array.filterMap · _) (funext fun deposit => ?_)
   unfold depositAfter
   rw [← findIdx?_merged merge, Array.findIdx?_eq_map_findFinIdx?_val]
   cases found : merged.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
@@ -157,47 +162,69 @@ theorem upgradeToPq_pendingDeposits {config : Config} {pre : BeaconState preset 
       upgradePqDataMap_getElem?]
     rw [upgradeToPqMerged_pendingKey upgraded index.isLt]
 
-/-- A successful upgrade keeps the number of pending deposits. -/
+/-- A successful upgrade adds no pending deposit. -/
 theorem upgradeToPq_pendingDeposits_size {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    (post.pendingDeposits (by decide)).data.size = (pre.pendingDeposits (by decide)).data.size := by
-  rw [upgradeToPq_pendingDeposits ok, Array.size_map]
+    (post.pendingDeposits (by decide)).data.size ≤ (pre.pendingDeposits (by decide)).data.size := by
+  rw [upgradeToPq_pendingDeposits ok]
+  exact Array.size_filterMap_le
 
-/-- The pending deposit at position `k` after a successful upgrade.
+/-- A pending deposit before a successful upgrade gives one after it.
 
-It keeps every field of the deposit there before but the key.
+It is the deposit's image under `depositAfter`, and keeps every field of the deposit but the key.
 
 With no validator holding the key, it is that deposit.
 
-Otherwise the first holder `i` gives the key `XMSS_DEPOSIT_PREFIX ++ key_i`, its key after. -/
+Otherwise the first holder `i` gives the key `XMSS_DEPOSIT_PREFIX ++ key_i`, its key after.
+
+`kept` assumes that a validator holds the key, or that the key is a BLS key.
+
+The upgrade drops a deposit for no validator that names an XMSS key. -/
 theorem upgradeToPq_pendingDeposit {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {k : Nat}
-    {deposit : PendingDeposit}
-    (queued : (pre.pendingDeposits (by decide)).data[k]? = some deposit) :
-    ∃ after, (post.pendingDeposits (by decide)).data[k]? = some after ∧
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
+    (kept : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none →
+      isLegacyPubkey deposit.pubkey.bytes = true) :
+    ∃ after, depositAfter pre.validators.data post.validators.data deposit = some after ∧
+      after ∈ (post.pendingDeposits (by decide)).data ∧
       { after with pubkey := deposit.pubkey } = deposit ∧
       (pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = none → after = deposit) ∧
       ∀ i, pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some i →
         ∃ w, post.validators.data[i]? = some w ∧ after.pubkey = w.pubkey ∧
           w.pubkey = requestPubkey w.xmssPubkey := by
+  have listed := upgradeToPq_pendingDeposits ok
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   have size := (computeValidators_spec (upgradeToPqMerged_validators upgraded)).1
   have sizePre : merged.validators.data.size = pre.validators.data.size := by
     simpa using congrArg List.length (mergeConsolidationRegistrations_pubkeys merge)
-  refine ⟨depositAfter pre.validators.data mid.validators.data deposit, ?_, ?_, ?_, ?_⟩
-  · rw [upgradeToPq_pendingDeposits ok, Array.getElem?_map, queued]
-    rfl
-  · unfold depositAfter
+  obtain ⟨after, mapped⟩ :
+      ∃ after, depositAfter pre.validators.data mid.validators.data deposit = some after := by
+    unfold depositAfter
     split
-    · split <;> rfl
-    · rfl
+    · split <;> exact ⟨_, rfl⟩
+    · rename_i none
+      exact ⟨deposit, by simp only [kept none, ↓reduceIte]⟩
+  refine ⟨after, mapped, ?_, ?_, ?_, ?_⟩
+  · rw [listed]
+    exact Array.mem_filterMap.mpr ⟨deposit, queued, mapped⟩
+  · unfold depositAfter at mapped
+    split at mapped
+    · split at mapped <;> (cases mapped; rfl)
+    · split at mapped
+      · cases mapped
+        rfl
+      · cases mapped
   · intro none
-    simp [depositAfter, none]
+    simp only [depositAfter, none] at mapped
+    split at mapped
+    · exact (Option.some.inj mapped).symm
+    · cases mapped
   · intro i first
     have inPre := (Array.findIdx?_eq_some_iff_getElem.mp first).1
     have inside : i < mid.validators.data.size := by rw [size, sizePre]; exact inPre
     refine ⟨_, Array.getElem?_eq_getElem inside, ?_, upgradeToPqMerged_pubkey upgraded inside⟩
-    simp [depositAfter, first, Array.getElem?_eq_getElem inside]
+    simp only [depositAfter, first, Array.getElem?_eq_getElem inside] at mapped
+    rw [← Option.some.inj mapped]
 
 /-! ## A moved source -/
 
@@ -268,6 +295,8 @@ private theorem upgradePqData_source {pre merged : BeaconState preset .hegota}
 
 /-- A moved source's pending deposit names the source's derived key after a successful upgrade.
 
+The deposit after it is in the queue after the upgrade.
+
 `owners` (distinct owners of the registrations) rules out a self-registration of the source.
 
 `first` assumes that the source is the first validator with the deposit's key. -/
@@ -275,13 +304,14 @@ theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (owners : OwnersDistinct pre (by decide)) {source target : ValidatorIndex}
     (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
-    {k : Nat} {deposit : PendingDeposit}
-    (queued : (pre.pendingDeposits (by decide)).data[k]? = some deposit)
+    {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some source.toNat) :
-    (post.pendingDeposits (by decide)).data[k]? =
-      some { deposit with
-        pubkey := requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) } := by
-  obtain ⟨after, found, fields, -, matched⟩ := upgradeToPq_pendingDeposit ok queued
+    depositAfter pre.validators.data post.validators.data deposit = some { deposit with
+        pubkey := requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) } ∧
+      { deposit with pubkey := requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) } ∈
+        (post.pendingDeposits (by decide)).data := by
+  obtain ⟨after, mapped, found, fields, -, matched⟩ :=
+    upgradeToPq_pendingDeposit ok queued fun none => by rw [first] at none; cases none
   obtain ⟨w, read, named, -⟩ := matched _ first
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨inPre, holds, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
@@ -299,7 +329,8 @@ theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState
   have keyAfter : w.pubkey = requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) := by
     rw [wEq, eq, upgradePqData_source owners merge selected, upgradePqKeys_none_pubkey,
       pubkey_of_upgradePqValidator step, key]
-  rw [found, eq_with_pubkey fields (named.trans keyAfter)]
+  rw [eq_with_pubkey fields (named.trans keyAfter)] at mapped found
+  exact ⟨mapped, found⟩
 
 /-! ## The credit after the upgrade -/
 
@@ -312,28 +343,37 @@ theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState
 `applyPendingDeposit` then adds the deposit's amount to `i`, and creates no validator. -/
 theorem upgradeToPq_pendingDeposit_credit {config : Config} {checks : SignatureChecks}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) {k i : Nat} {deposit : PendingDeposit}
-    (queued : (pre.pendingDeposits (by decide)).data[k]? = some deposit)
+    (ok : upgradeToPq config pre = .ok post) {i : Nat} {deposit : PendingDeposit}
+    (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some i)
     (unique : ∀ j < i, ∀ v w, post.validators.data[j]? = some v →
       post.validators.data[i]? = some w → v.pubkey ≠ w.pubkey) :
-    ∃ after, (post.pendingDeposits (by decide)).data[k]? = some after ∧
-      after.amount = deposit.amount ∧ depositTargetPosition post after.pubkey = some i ∧
+    ∃ after, depositAfter pre.validators.data post.validators.data deposit = some after ∧
+      after ∈ (post.pendingDeposits (by decide)).data ∧ after.amount = deposit.amount ∧
+      (∀ withdrawalCredentials : Bytes32,
+        depositTargetPosition post after.pubkey withdrawalCredentials = some i) ∧
       applyPendingDeposit config checks post after = liftAccessor (do
         increaseBalance post (← liftArith (Uint64.ofNatChecked i)) deposit.amount) := by
-  obtain ⟨after, found, fields, -, matched⟩ := upgradeToPq_pendingDeposit ok queued
+  obtain ⟨after, mapped, found, fields, -, matched⟩ :=
+    upgradeToPq_pendingDeposit ok queued fun none => by rw [first] at none; cases none
   obtain ⟨w, read, named, request⟩ := matched i first
   have amount : after.amount = deposit.amount := by rw [← fields]
   obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp read
-  -- The deposit names `i`'s key in request form, which `compute_deposit_pubkey` reads back.
-  have target : depositTargetPosition post after.pubkey = some i := by
-    unfold depositTargetPosition depositRecordPubkey
-    rw [ite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _), named, request,
-      computeDepositPubkey_requestPubkey, ← request]
+  -- The deposit names `i`'s key in request form, which the deposit key reads back.
+  --
+  -- The key names an XMSS key, so the withdrawal credentials do not enter it.
+  have target : ∀ withdrawalCredentials : Bytes32,
+      depositTargetPosition post after.pubkey withdrawalCredentials = some i := by
+    intro withdrawalCredentials
+    unfold depositTargetPosition validatorDepositRecordPubkey
+    rw [ite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _),
+      congrArg (fun key : BLSPubkey => requestPubkey
+        (computeValidatorDepositPubkey key.bytes withdrawalCredentials)) (named.trans request),
+      computeValidatorDepositPubkey_requestPubkey, ← request]
     refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j earlier same => ?_⟩
     exact unique j earlier _ _ (Array.getElem?_eq_getElem (Nat.lt_trans earlier inside)) read
       (by simpa using same)
-  refine ⟨after, found, amount, target, ?_⟩
+  refine ⟨after, mapped, found, amount, target, ?_⟩
   simp only [applyPendingDeposit, target, amount]
 
 /-- With distinct owners and no SHAKE256 collision, no earlier validator holds a source's key.
@@ -419,12 +459,11 @@ theorem upgradeToPq_pendingDeposit_credit_of_moved {config : Config} {checks : S
     (noCollision : ¬ LegacyKeyCollision (pre.validators.data.toList.map (·.pubkey)))
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
-    {k : Nat} {deposit : PendingDeposit}
-    (queued : (pre.pendingDeposits (by decide)).data[k]? = some deposit)
+    {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some source.toNat) :
     source ≠ target ∧
-      (post.pendingDeposits (by decide)).data[k]? = some { deposit with
-        pubkey := requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) } ∧
+      { deposit with pubkey := requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) } ∈
+        (post.pendingDeposits (by decide)).data ∧
       applyPendingDeposit config checks post { deposit with
         pubkey := requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) } =
         liftAccessor (increaseBalance post source deposit.amount) := by
@@ -433,10 +472,10 @@ theorem upgradeToPq_pendingDeposit_credit_of_moved {config : Config} {checks : S
     intro same
     simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
     exact entry (rTarget.trans (same.symm.trans rSource.symm))
-  have found := upgradeToPq_pendingDeposit_of_moved ok owners selected queued first
-  obtain ⟨after, found', -, -, credited⟩ := upgradeToPq_pendingDeposit_credit (checks := checks) ok
-    queued first (unique_of_moved ok owners noCollision selected first)
-  have same := Option.some.inj (found'.symm.trans found)
+  obtain ⟨mapped, found⟩ := upgradeToPq_pendingDeposit_of_moved ok owners selected queued first
+  obtain ⟨after, mapped', -, -, -, credited⟩ := upgradeToPq_pendingDeposit_credit (checks := checks)
+    ok queued first (unique_of_moved ok owners noCollision selected first)
+  have same := Option.some.inj (mapped'.symm.trans mapped)
   subst same
   refine ⟨apart, found, ?_⟩
   rw [credited, ofNatChecked_toNat]

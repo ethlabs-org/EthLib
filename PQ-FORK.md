@@ -7,6 +7,75 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+**Consolidation pin:** the upgrade merge, the registrations and the caps follow `pq-orbit-consolidations` at [d6491af02](https://github.com/ethlabs-org/consensus-specs/tree/d6491af02921f2c89d1a1b095c484b43927f93a3/specs/_features/pq), which is not a descendant of the `pq-orbit` pin above; [two changes](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370) are ahead of it.
+
+## This branch is ahead of its consolidation pin (pq-orbit-swarm task 370)
+
+**Status: ruled by the integrator on pq-orbit-swarm task 370; it ends when the pin moves to 11f73efdd (pq-orbit-swarm tasks 371–373), which has both changes and the consolidation design.**
+
+The merge of pq-ring keeps two `pq-orbit` changes that d6491af02 lacks.
+
+1. The upgrade redraws the PTC of the upgrade epoch and the next ([196f71028](#the-upgrade-redraws-the-ptc-of-the-upgrade-epoch-and-the-next-pq-orbit-196f71028)).
+2. The deposit-key binding of 9b46ad6ce ([pq-orbit-swarm task 366](#from-pq-a-legacy-validator-deposit-reaches-a-key-bound-to-its-withdrawal-credentials-pq-orbit-swarm-task-366)), with three behaviours d6491af02 does not have:
+   - from PQ, a BLS-named deposit reaches the key bound to its withdrawal credentials, in pending-deposit processing, deposit requests and the pending-deposit lookup of preregistration requests;
+   - the upgrade drops a pending deposit that names an XMSS key no validator holds;
+   - from PQ, a deposit request that names a BLS key is ignored.
+
+The binding does not interact with the consolidation pass.
+That pass reads no deposit by key, and `computePendingDeposits` takes each validator's key from the Heze registrations, which a consolidation leaves unchanged.
+A deposit pending for a consolidated source is renamed to that source's key and reaches the source, as d6491af02 says.
+
+pq-ring's three-way split of the floor family (pq-orbit-swarm task 369) is not taken: it needs every merged position to end at its rounded balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and the registration pass caps it at the sweep threshold ([the floor family](#the-consolidation-merge-can-move-an-effective-balance-at-the-pq-upgrade)).
+
+### Known answers wait for 11f73efdd
+
+`scripts/KnownAnswers.lean` (`pqPending`) sets 22 of the 27 fork cases of `minimal/pq/fork/fork/` aside, each with its reason; `pq-reftests` runs the other 45 cases, all agreeing.
+- 19 cases from d6491af02 differ from the result only in `ptc_window`: put the expected `ptc_window` in the result and it matches byte for byte.
+- `fork_ptc_redrawn_without_merged_sources`, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations` come from pq-ring at 196f71028; their Heze states predate the registration target and threshold, so they do not decode here.
+- No case is pending for the deposit binding: in each of the 24 cases whose state decodes, the pending deposits after the upgrade equal the expected ones, `fork_deposit_to_merged_validator` included.
+- Every other family runs in full, and no case is regenerated from the code.
+
+## OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370 part 2)
+
+**Status: OPEN. A premise, not a theorem; pq-orbit-swarm task 370 part 2 discharges it, as a new `CapStep` field proved for every step lemma, the upgrade to PQ included. Nothing from this branch moves to pq-ring or a published surface while it is open.**
+
+`EffectiveWithinOwnCap preset config checks` (`Proofs/Transition/ValidatorCaps.lean`): at a PQ state reached from genesis, every validator that has not exited (no exit epoch, or the current epoch before it) has an effective balance at most `withdrawalMaxEffectiveBalance`.
+
+Why the readers need it: at d6491af02 a stored cap counts from `MIN_ACTIVATION_BALANCE`, so a PQ cap can be below `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the run law's bound `capBoundAt` (the larger of the two) is no longer the own cap.
+The exited validators are left out because the unregistered case below breaks the bound for them.
+
+The readers that take it, each as `own` with exactly this shape:
+- `quorumDrift_le_quorumReserve_of_pq` (`QuorumDriftBound`), for the active voters, and `Execution.quorumDriftWithin_of_pq` (`QuorumDrift`);
+- `pinEndFall_le_falls`, `branch_ends`, `pinBranchDriftWithin_of_run` and `pinBalanceDriftWithin_of_bridgeFits_run` (`PinBranchDrift`), for the keys active at the epoch end;
+- `pinExitEnvelopeLaw_of_run`, `pinRunExitLaw_of_run` and the private `pinPrice_le_capAt` (`CoreExitEnvelope`), for departures, whose exit is after the split's next epoch;
+- `effective_loss_le_of_payment_floor`, `effective_kept_of_constant_balance` and `effective_loss_le_due_of_payment_floor` (`PinBridgePrice`), for a validator that has not exited at the split (`live`);
+- `effectiveAt_le_withdrawalMax` (`Apriori/Contracts/FirstDrop`), from PQ for a validator that has not exited;
+- the six PQ forms of `Execution.confirmedWalk_end_on_honest_heads` (`FastConfirmationSafety`), which pass it on.
+
+The pre-PQ readers (`FirstDrop` replay lemmas, `LeakFloor`, `PinDriftBound`) read `effectiveAt_le_withdrawalMax_of_lt_pq` and take no premise.
+
+### An unregistered validator keeps its effective balance above its cap
+
+At d6491af02 an unregistered 0x02 validator with balance and effective balance 2,048 ETH, whose credentials store 100 ETH in bytes 1–2, keeps effective balance 2,048 ETH after the upgrade with cap 100 ETH (checked in pyspec, minimal).
+It exits at the fork epoch, so `EffectiveWithinOwnCap` does not cover it.
+After a slashing, `process_effective_balance_updates` sets 100 ETH and 1,947.5 ETH becomes partially withdrawable long before its withdrawable epoch.
+Deposits accept any credentials, so a deposit before the fork can reach this; no mainnet validator has such credentials at slot 15,862,059.
+**This property breaks on this branch.**
+The proposed spec fix clears bytes 1–2 of unregistered 0x02 credentials at the upgrade; it awaits the spec author's approval.
+The invariant is still needed with the fix, for the exited case.
+
+### Caps can fall at the upgrade, within limits
+
+`get_upgrade_max_effective_balance` is the same at d6491af02 and 11f73efdd.
+A registered validator's cap becomes its sweep threshold `m` (or the Heze cap when `m` is out of range) when its balance is at most `m + EFFECTIVE_BALANCE_INCREMENT`, and `min(floor(balance), MAX_EFFECTIVE_BALANCE_PQ)` otherwise, so `cap_le_cap_of_run` keeps its `range` premise.
+- A cap falls, but never below `min(floor(balance), MAX_EFFECTIVE_BALANCE_PQ)` less one increment, and never below the threshold.
+- The upgrade newly enables at most one increment of excess per registered validator: 41 ETH with threshold 40 ETH leaves 1 ETH above the cap; 40 ETH with threshold 40 ETH leaves none.
+- Excess that already existed is unchanged: 8,193.5 ETH leaves 1.5 ETH above the new 8,192 ETH cap, where the Heze cap already left 6,145.5 ETH.
+- A merged target is charged through the merge: target 32 ETH and source 100 ETH with threshold 40 ETH end at a 132 ETH target with cap 132 ETH, so nothing above the cap.
+
+These are pyspec cases at d6491af02 (minimal, one `upgrade_to_pq`); the library proves none of the three properties yet.
+
+
 ## From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials (pq-orbit-swarm task 366)
 
 **Status: DRAFT; lands on the integrator's call.**
