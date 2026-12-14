@@ -37,6 +37,21 @@ Not yet released.
 - **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
 - **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
 
+### The PQ pin's keys at its epoch ends, one end and then a whole run
+
+pq-orbit-swarm task 390, stage 1: the per-key price path, for use by the depth ≤ 4 bridge and the deep pin (`Proofs/ForkChoice/FastConfirmation/PinKeyEnds.lean`).
+
+- New: `PinKeyEnds.oneEnd_le` bounds one epoch end.
+  Each key's rise enters as `a + b`, and only `b` is summed against the end's rise bound.
+  The keys' weighted rises and falls at that end are at most `αR · R + αF · F + Σ_k max(ρ k, 0) · a k`.
+  `R` and `F` are the end's own bounds, which the caller supplies, and `ρ k` is key `k`'s rise coefficient.
+- New: `Step.endAmount` and `Run.endAmount` read an amount at each slot step that ends an epoch, with `Run.endAmount_append`, `_add`, `_neg`, `_const_mul`, `_sum`, `_mono_of_le`, `_prefix`, `_ite_lt_of_le` and `_ite_lt_of_ge`.
+- New: `Run.endAmount_keys_le` repeats `oneEnd_le` at every end of a run.
+- New: `keyEndMove`, a key's rise less its fall at one end, and `Run.keyEndRise_eq_endAmount`, `Run.keyEndFall_eq_endAmount` and `Run.effectiveAt_sub_eq_endAmount`: from PQ, a key's net move along a run is the sum of its moves at the run's ends.
+- New: `Run.UpdateAt.balanceAt_sub_eq_endAmount`, `Run.UpdateAt.balanceAt_le_add_falls` and `Run.UpdateAt.balanceAt_le_add_rises`: from PQ, a core update's price of a key is the split's, moved by the key's ends up to and including the update's own end, the slot step from `mid` to `after`, which the conclusions name.
+- New: `PinBranchDrift.stepEndPartWeighted` and `PinBranchDrift.runEndPartWeighted` weigh one end part by the end's offset from the run's first epoch.
+  `runEndPartWeighted_one` equates the weight `1` with `runEndPart`, `runEndPartWeighted_eq_endAmount` reads it as end amounts, and `runEndPartWeighted_le_sum_mul` bounds it by the weights over the run's offsets times a bound on each end.
+
 ### One key's path along a run from PQ
 
 - New: `Step.keyEndRise`, `Step.keyEndFall`, `Run.keyEndRise` and `Run.keyEndFall` (`Proofs/ForkChoice/FastConfirmation/PinKeyPath.lean`): a key's rises and falls at the epoch ends that a step or a run crosses (pq-orbit-swarm task 349, read by pq-orbit-swarm task 390).
