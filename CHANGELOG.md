@@ -193,6 +193,11 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - In Lean, `MassConsolidation.Ranked.Run.withdrawalIndices` proves that newly applied withdrawals have consecutive indices throughout a run from Gloas, including across Heze and PQ.
   An empty parent contributes no withdrawals even if the state still records an earlier batch.
   `Run.withdrawalIndices_nodup` rules out repeated indices. `PQ-FORK.md` "Withdrawal indices never repeat along a run from Gloas" lists all the new statements.
+- In Lean, `MassConsolidation.Ranked` gains the RegistrationOrder leaf (pq-orbit-swarm task 383): positions in the validator PQ registration list at consensus-specs `draft/pq-orbit-consolidations-5996` ad64fb622, where heze/beacon-chain.md is the same as at d6491af02.
+  An accepted request of a source with no entry appends its entry at the end; one of a source with an entry overwrites it in place with the current slot; a request that a guard rejects returns the state itself.
+  Removing a validator's entry copies the last entry into its position and drops the last position, and keeps the list when the validator has none.
+  So removing the entry of a third party can swap two sources of one target (`cancel_reorders`, a witness from empty registrations).
+  All its statements are new; `PQ-FORK.md` "Positions in the registration list (mass consolidation: RegistrationOrder)" lists them.
 - The fork side (#5989) lands in the same merge; see the next section.
 
 ### PQ upgrade registrations (#5989)
