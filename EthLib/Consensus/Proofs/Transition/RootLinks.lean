@@ -91,7 +91,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     rfl
   case hegota =>
     obtain ⟨after, upgraded, rfl⟩ := computed
-    -- upgrade_to_pq copies the header, and its merge and queue restart do not write it.
+    -- upgrade_to_pq copies the header, and its merge does not write it.
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
     subst midPost
     obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
