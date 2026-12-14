@@ -18,6 +18,7 @@ It runs three loops and returns the threshold of each registered compounding val
   It writes no credentials: the cap stored in bytes 1 and 2 is gone.
 
 **Deferred to task 395, stage 2.** `MergeCap` and `CapStepR.upgradeToPq` (`Proofs/Transition/ValidatorStep.lean`) are restated against the field there; until then `ValidatorStep.lean` and the modules that import it do not build.
+`PqRing.ReservedCrossingControl` is restated there too: it folds the removed `upgradeRegistrationStep`, and reads a cap in credential bytes 1 and 2 that the pass no longer stores.
 
 - **New:** `upgradeCredentialsStep`, `upgradeCredentials`, `keepsEth1Credentials`, `upgradeCompoundingCredentials`, `raiseThresholdStep`, `raiseThresholds`, `registrationThreshold`, `processValidatorPqRegistrations` and `registrationThresholds` (`Transition/UpgradeMerge.lean`).
   `mergeConsolidationRegistrations` is the state that `processValidatorPqRegistrations` returns.

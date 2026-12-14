@@ -117,6 +117,7 @@ The statements of the pass that change, which CHANGELOG lists with their old and
 
 `MergeCap` and `CapStepR.upgradeToPq` (`Proofs/Transition/ValidatorStep.lean`) read the cap from bytes 1 and 2 of the credentials, which the pass no longer writes: a merge target can end above `MAX_EFFECTIVE_BALANCE_ELECTRA` with that cap at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 Their proofs fail until stage 2 reads the cap from the field. `ValidatorStep.lean` and every module that imports it fail with them, `SweepThresholds.lean` among them, because `Run.sweepThresholdsWithin` reads the cap law `Run.effectiveBalance_le_capBoundAt`, which rests on `CapStep.run` and so on `CapStepR.upgradeToPq`.
+`PqRing.ReservedCrossingControl` is deferred for reasons of its own as well: its merge folds `upgradeRegistrationStep`, which this part removes, and its claim reads a cap that the merge of d6491af02 stored in credential bytes 1 and 2, where the pass of 60f972c2b stores none. Stage 2 restates it against `sweep_threshold`.
 No `sorry`, admission or axiom stands in for them. The full list of modules comes from a build and is in the pull request.
 
 ## PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
