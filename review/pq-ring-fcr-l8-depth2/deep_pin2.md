@@ -1,6 +1,44 @@
-# The PQ pin past depth 5 on the Threshold row, on the parts allowance in force
+# The PQ pin past depth 5, on the parts allowance in force
 
 Output of `deep_pin2.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% of C0 (5,033,164.800000000 ETH).
+
+## The capped ring, full core: the headline basis (2,048 ETH cap)
+
+A full core of 6,144 keys at 2,048 ETH, each at its cap, so no key rises. The core charge, its opening bank and the exit envelope read the same cap.
+
+| Depth | Post-split envelope | Rise past the fixed epoch | Parts form (in force) | Margin used |
+|---:|---:|---:|---:|---:|
+| 5 | 0 | 0 | 132,472.742256640 | 2.63% |
+| 6 | 24,320 | 2,484 | 197,417.621299200 | 3.92% |
+| 8 | 32,000 | 7,452 | 286,347.379384320 | 5.69% |
+| 12 | 47,360 | 17,388 | 464,206.895554560 | 9.22% |
+| 16 | 62,720 | 27,324 | 642,066.411724800 | 12.76% |
+| 24 | 93,440 | 47,196 | 997,785.444065280 | 19.82% |
+| 32 | 124,160 | 67,068 | 1,353,504.476405760 | 26.89% |
+| 36 | 139,520 | 77,004 | 1,531,363.992576000 | 30.43% |
+| 40 | 154,880 | 86,940 | 1,709,223.508746240 | 33.96% |
+| 41 | 158,720 | 89,424 | 1,753,688.387788800 | 34.84% |
+
+The deepest depth below the margin: 114.
+
+With a consolidation queue, on the same row: the inflow term `9 * ((d - 2) * C + 2,048 + excess)`. C = 192 ETH is the row's total over 2^16; C = 256 ETH is the largest consolidation churn at the capped ring's largest total. The observed column is the mainnet window, as in the section below. The figures are conditional on the chained-inflow and booking invariant.
+
+| Depth | C = 192 | Margin used | C = 256 | Margin used | Observed | Margin used |
+|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 25,150.500000000 | 3.13% | 26,878.500000000 | 3.17% | 170,878.158580968 | 6.03% |
+| 8 | 30,334.500000000 | 6.29% | 33,790.500000000 | 6.36% | 170,878.158580968 | 9.08% |
+| 16 | 44,158.500000000 | 13.63% | 52,222.500000000 | 13.79% | 170,878.158580968 | 16.15% |
+| 24 | 57,982.500000000 | 20.98% | 70,654.500000000 | 21.23% | 170,878.158580968 | 23.22% |
+| 32 | 71,806.500000000 | 28.32% | 89,086.500000000 | 28.66% | 170,878.158580968 | 30.29% |
+| 36 | 78,718.500000000 | 31.99% | 98,302.500000000 | 32.38% | 170,878.158580968 | 33.82% |
+| 39 | 83,902.500000000 | 34.74% | 105,214.500000000 | 35.17% | 170,878.158580968 | 36.47% |
+| 40 | 85,630.500000000 | 35.66% | 107,518.500000000 | 36.10% | 170,878.158580968 | 37.35% |
+
+The deepest depth below the margin: 110 (C = 192), 108 (C = 256), 110 (observed).
+
+## The 8,192 ETH basis (former, labelled)
+
+The shared Threshold row, whose keys hold 2,048 ETH under a 8,192 ETH cap.
 
 | Depth | Post-split envelope | Rise past the fixed epoch | Booking repricing | Parts form (in force) | Margin used | Former interim form | Margin used |
 |---:|---:|---:|---:|---:|---:|---:|---:|

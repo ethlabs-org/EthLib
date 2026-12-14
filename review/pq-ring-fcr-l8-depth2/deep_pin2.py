@@ -23,11 +23,34 @@ def shared():
 
 PA = shared()
 GWEI = PA.GWEI
-# The opening bank and the core entry churn per epoch on mainnet, in ETH.
-OPENING, CHURN = 8192, 512
-# Exit and consolidation churn per epoch at the largest PQ total, and two overshoots, in ETH.
-# From PQ the active set is the attesting set, so no churn reads a larger total.
-ENVELOPE_EPOCH, OVERSHOOTS = 2048 + 1024, 2 * 8192
+# The cap `MAX_EFFECTIVE_BALANCE_PQ` in ETH, on each basis.
+# The pq-orbit line keeps Electra's 2,048 ETH: the capped ring is the headline basis.
+# The 8,192 ETH basis is the former one, kept as a labelled row.
+RING_CAP, WIDE_CAP = 2048, 8192
+# Mainnet `CORE_SIZE + ORBIT_SIZE`, and the churn quotients of exits and consolidations.
+RING_SIZE, EXIT_QUOTIENT, CONSOLIDATION_QUOTIENT = 6144 + 2048, 2**15, 2**16
+
+
+def opening(cap):
+    """The core's opening bank, the cap, in ETH."""
+    return cap
+
+
+def core_churn(cap):
+    """`pinCoreChurn` in ETH: half the consolidation churn at the largest PQ total."""
+    return RING_SIZE * cap // CONSOLIDATION_QUOTIENT // 2
+
+
+def envelope_epoch(cap):
+    """
+    The exit and consolidation churn of one epoch at the largest PQ total, in ETH.
+
+    From PQ the active set is the attesting set, so no churn reads a larger total.
+    """
+    total = RING_SIZE * cap
+    return total // EXIT_QUOTIENT + total // CONSOLIDATION_QUOTIENT
+
+
 # MAX_SEED_LOOKAHEAD and MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS on mainnet.
 SEED, DEPOSIT_CHURN = 4, 256
 # MAX_PENDING_DEPOSITS_PER_EPOCH funded keys per end, each rounding up by at most the upward band.
@@ -36,14 +59,18 @@ FUNDED_BANDS = 16 * 5 // 4  # 16 keys at 1.25 ETH (pq-orbit-swarm task 350)
 RISE_A, RISE_B = 3, 6
 
 
-def post_envelope(depth):
-    """`pinExitEnvelope (depth - 5)` in ETH: B's exits booked at or after the split."""
-    return 0 if depth <= 5 else ENVELOPE_EPOCH * (depth - 5) + OVERSHOOTS
+def post_envelope(depth, cap=WIDE_CAP):
+    """
+    `pinExitEnvelope (depth - 5)` in ETH: B's exits booked at or after the split.
+
+    It adds two caps for the exit and the consolidation that overshoot their churn.
+    """
+    return 0 if depth <= 5 else envelope_epoch(cap) * (depth - 5) + 2 * cap
 
 
-def core_charge(depth):
+def core_charge(depth, cap=WIDE_CAP):
     """`pinDeepCoreCharge depth 0` in ETH, with the post-split envelope."""
-    return 6 * (OPENING + depth * CHURN) + 5 * post_envelope(depth)
+    return 6 * (opening(cap) + depth * core_churn(cap)) + 5 * post_envelope(depth, cap)
 
 
 def unfixed_ends(depth):
@@ -124,8 +151,6 @@ def interim_allowance(groups, churn, core_joining, depth):
 
 # The consolidation inflow's deep coefficient, A's 3 plus B's 6 (`PinDeepGeneric.riseShared_le`).
 INFLOW_COEFFICIENT = 3 + 6
-# One consolidation that consumed churn of earlier epochs lands whole: MAX_EFFECTIVE_BALANCE_PQ.
-INFLOW_SPILL = 8192
 
 
 # The measure is min(max(effective, balance), cap) at `fin`.
@@ -139,34 +164,36 @@ INFLOW_EXCESS = 170_500_000_000
 INFLOW_OBSERVED_MASS = 18_986_462_064_552
 
 
-def consolidation_inflow(depth, churn_per_epoch):
+def consolidation_inflow(depth, churn_per_epoch, cap=RING_CAP):
     """
-    The deep inflow term `9 * (k * C + 8,192 ETH + excess)` with `k = d - 2`, in Gwei.
+    The deep inflow term `9 * (k * C + cap + excess)` with `k = d - 2`, in Gwei.
+
+    One consolidation that consumed churn of earlier epochs lands whole, at most the cap.
 
     The excess of the measure over the booked effective stake is the measured one.
     The steady rows hold no queued consolidation, so it is 0 there.
     It is conditional on the chained-inflow and booking invariant (task 350).
     """
-    booked = ((depth - 2) * churn_per_epoch + INFLOW_SPILL) * GWEI
+    booked = ((depth - 2) * churn_per_epoch + cap) * GWEI
     return INFLOW_COEFFICIENT * (booked + INFLOW_EXCESS)
 
 
-def total(depth, allowance, surcharge, row=0):
+def total(depth, allowance, surcharge, row=0, cap=WIDE_CAP):
     """The pin reserve at a depth on a row, the Threshold row by default, in Gwei."""
-    _, groups, churn, core_joining, _, turnover = PA.ROWS[row]
+    _, groups, churn, core_joining, _, turnover = row if isinstance(row, tuple) else PA.ROWS[row]
     extra = unfixed_rise(depth) if surcharge else 0
     return (
         allowance(groups, churn, core_joining, depth)
         + booking_repricing(groups, churn, core_joining, depth)
-        + (core_charge(depth) + turnover + extra) * GWEI
+        + (core_charge(depth, cap) + turnover + extra) * GWEI
     )
 
 
-def last_depth(allowance, surcharge, margin, row=0):
+def last_depth(allowance, surcharge, margin, row=0, cap=WIDE_CAP):
     """The deepest depth at which a row's reserve is below the margin."""
     last = 4
     for depth in range(5, 257):
-        if total(depth, allowance, surcharge, row) < margin:
+        if total(depth, allowance, surcharge, row, cap) < margin:
             last = depth
     return last
 
@@ -176,15 +203,92 @@ def row_margin(row):
     return (3 * Fraction(8, 10) - 2) * PA.ROWS[row][4] * GWEI
 
 
+# The headline row: a full core of 6,144 keys at the 2,048 ETH cap, each 1.25 ETH and a Gwei over.
+RING_ROW = (
+    "Capped ring, full core",
+    [PA.group(6144, RING_CAP, (RING_CAP + 1) * GWEI + GWEI // 4 + 1, RING_CAP)],
+    256 * GWEI,
+    0,
+    6144 * RING_CAP,
+    0,
+)
+
+
+def ring_section(margin):
+    """The headline tables, on the capped ring with a full core."""
+    reach = RING_ROW[4] // CONSOLIDATION_QUOTIENT, RING_SIZE * RING_CAP // CONSOLIDATION_QUOTIENT
+
+    def at(depth, surcharge=True):
+        return total(depth, parts_allowance, surcharge, RING_ROW, RING_CAP)
+
+    out = [
+        f"## The capped ring, full core: the headline basis ({RING_CAP:,} ETH cap)",
+        "",
+        f"A full core of 6,144 keys at {RING_CAP:,} ETH, each at its cap, so no key rises."
+        " The core charge, its opening bank and the exit envelope read the same cap.",
+        "",
+        "| Depth | Post-split envelope | Rise past the fixed epoch | Parts form (in force) |"
+        " Margin used |",
+        "|---:|---:|---:|---:|---:|",
+    ]
+    for depth in (5, 6, 8, 12, 16, 24, 32, 36, 40, 41):
+        out.append(
+            f"| {depth} | {5 * post_envelope(depth, RING_CAP):,} | {unfixed_rise(depth):,} |"
+            f" {PA.eth(at(depth))} | {float(at(depth) / margin) * 100:.2f}% |"
+        )
+    last = max([d for d in range(5, 257) if at(d) < margin] + [4])
+    out += [
+        "",
+        f"The deepest depth below the margin: {last}.",
+        "",
+        "With a consolidation queue, on the same row: the inflow term"
+        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {RING_CAP:,} + excess)`."
+        f" C = {reach[0]} ETH is the row's total over 2^16; C = {reach[1]} ETH is the largest"
+        " consolidation churn at the capped ring's largest total."
+        " The observed column is the mainnet window, as in the section below."
+        " The figures are conditional on the chained-inflow and booking invariant.",
+        "",
+        f"| Depth | C = {reach[0]} | Margin used | C = {reach[1]} | Margin used | Observed |"
+        " Margin used |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    observed = INFLOW_COEFFICIENT * INFLOW_OBSERVED_MASS
+    terms = [lambda d, c=c: consolidation_inflow(d, c, RING_CAP) for c in reach]
+    terms.append(lambda d: observed)
+    for depth in (5, 8, 16, 24, 32, 36, 39, 40):
+        out.append(
+            f"| {depth} |"
+            + "".join(
+                f" {PA.eth(t(depth))} | {float((at(depth) + t(depth)) / margin) * 100:.2f}% |"
+                for t in terms
+            )
+        )
+    fits = [max([d for d in range(5, 257) if at(d) + t(d) < margin] + [4]) for t in terms]
+    out += [
+        "",
+        f"The deepest depth below the margin: {fits[0]} (C = {reach[0]}),"
+        f" {fits[1]} (C = {reach[1]}), {fits[2]} (observed).",
+    ]
+    return out
+
+
 def main():
     """Print the tables."""
     c0 = PA.ROWS[0][4]
     margin = (3 * Fraction(8, 10) - 2) * c0 * GWEI
     out = [
-        "# The PQ pin past depth 5 on the Threshold row, on the parts allowance in force",
+        "# The PQ pin past depth 5, on the parts allowance in force",
         "",
         "Output of `deep_pin2.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% of C0"
         f" ({PA.eth(int(margin))} ETH).",
+        "",
+    ]
+    out += ring_section(margin)
+    out += [
+        "",
+        f"## The {WIDE_CAP:,} ETH basis (former, labelled)",
+        "",
+        f"The shared Threshold row, whose keys hold 2,048 ETH under a {WIDE_CAP:,} ETH cap.",
         "",
         "| Depth | Post-split envelope | Rise past the fixed epoch | Booking repricing |"
         " Parts form (in force) | Margin used | Former interim form | Margin used |",
@@ -247,7 +351,7 @@ def main():
     out += [
         "",
         "With a consolidation queue, not a steady row: the Threshold row with the inflow term"
-        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {INFLOW_SPILL:,} + excess)`."
+        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {WIDE_CAP:,} + excess)`."
         " Each source counts at min(max(effective, balance), cap) at the finalized state. No band"
         " bounds the excess over the effective balance, so it is measured:"
         f" {PA.eth(INFLOW_EXCESS)} ETH over the whole mainnet queue at slot 15,862,059."
@@ -263,7 +367,7 @@ def main():
     observed = INFLOW_COEFFICIENT * INFLOW_OBSERVED_MASS
     for depth in (5, 8, 16, 24, 32, 36, 39, 40):
         base = total(depth, parts_allowance, True)
-        cells = [consolidation_inflow(depth, c) for c in reach] + [observed]
+        cells = [consolidation_inflow(depth, c, WIDE_CAP) for c in reach] + [observed]
         out.append(
             f"| {depth} |"
             + "".join(
@@ -272,7 +376,7 @@ def main():
         )
     fits = [
         max(d for d in range(5, 257) if total(d, parts_allowance, True) + term(d) < margin)
-        for term in [lambda d, c=c: consolidation_inflow(d, c) for c in reach]
+        for term in [lambda d, c=c: consolidation_inflow(d, c, WIDE_CAP) for c in reach]
         + [lambda d: observed]
     ]
     out += [

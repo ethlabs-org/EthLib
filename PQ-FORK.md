@@ -2198,15 +2198,26 @@ new: max (quorumReserve …) (pinDeepWeightedEnds …) + … + (3 + 6) * pinDepo
 
 - **The upgrade clamp is a no-op under W, and a burst without it.** At the upgrade epoch F, every unslashed queued source holds no PQ registration (task 349's invariant R). Its withdrawable epoch becomes min(w, F + 2^14). Since w = exit + 256 ≤ request + W + 256, the price lemma's hypothesis W + 256 ≤ 2^14 makes the clamp the identity, and the churn window holds. Without W, every source with w > F + 2^14 falls due at F + 2^14 at once, outside the churn. The window that contains that epoch can then carry any queued stake. The price treats this as an assumption: it needs a backlog below about 16,128 epochs at F (2,101 on the queue at slot 15,866,634). It is not closed. The headline term reads `fin` exactly and needs no W.
 
-| Bound on the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | With the rise, W ≤ 1,845 epochs | Cap-only rise | Deepest depth that fits |
+- **Basis.** The headline basis is the pq-orbit line's capped ring with a full core: 6,144 keys at the 2,048 ETH cap, as the design lead set. The 8,192 ETH rows below are the former basis, kept and labelled. Both bases share the 80% margin 5,033,164.8 ETH, since both cores hold 12,582,912 ETH. The shared calculator `pin_allowance.py` still prices the per-block whistleblower and the mask at 8,192 ETH, so the capped-ring figures overcharge there.
+
+| Capped ring, full core (headline, 2,048 ETH cap) | Term at d40 | d40 used | With the rise, W ≤ 1,845 epochs | Deepest depth that fits |
+|---|---:|---:|---:|---:|
+| Steady (no queued consolidation) | 0 | 33.96% | 33.96% | 114 |
+| C = 192 ETH (row total / 2^16) | 85,630.5 ETH | 35.66% | 38.93% | 105 |
+| C = 256 ETH (largest consolidation churn at the ring's largest total) | 107,518.5 ETH | 36.10% | 39.60% | 103 |
+| Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 37.35% | 41.44% (38.24% with `cap − booked`) | 106 (109) |
+
+On the capped ring every deep depth up to `pinDeepLimit` fits on every reading, so the queue costs no depth.
+
+| Former 8,192 ETH basis: the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | With the rise, W ≤ 1,845 epochs | Cap-only rise | Deepest depth that fits |
 |---|---:|---:|---:|---:|---:|
 | Steady rows (no queued consolidation) | 0 | 98.13% | 98.13% | 98.13% | 40 |
 | C = 192 ETH (row total / 2^16) | 140,926.5 ETH | 100.93% | 104.79% | 1,434% | 38 |
 | C = 1,024 ETH (largest PQ consolidation churn) | 425,470.5 ETH | 106.59% | 113.46% | 4,157% | 35 |
 | Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 101.53% | 105.61% | 102.42% | 39 |
 
-- **Two readings of depth 40.** On today's queue, with `cap − booked`, the window fits to depth 39 (102.42%): every source with 0x01 credentials is at its 32 ETH cap, and 31 compounding sources have 4,960 ETH of room in the fullest window. Under the churn bounds, depth 40 falls to 38 at C = 192 and to 35 at C = 1,024. Those rows are worst cases: every queued source is in the orbit in every epoch of the wait and takes every proposer reward. They affect liveness only.
-- **`pinDeepLimit` stays 40.** d40 fits only while k·C ≤ 2,239 ETH, that is C below about 59 ETH per epoch. The loss on queue-heavy windows is a range of liveness: the theorem holds at every depth, and the reserve is larger while the queue drains.
+- **Two readings of depth 40, on the former 8,192 ETH basis.** On today's queue, with `cap − booked`, the window fits to depth 39 (102.42%): every source with 0x01 credentials is at its 32 ETH cap, and 31 compounding sources have 4,960 ETH of room in the fullest window. Under the churn bounds, depth 40 falls to 38 at C = 192 and to 35 at C = 1,024. Those rows are worst cases: every queued source is in the orbit in every epoch of the wait and takes every proposer reward. They affect liveness only.
+- **`pinDeepLimit` stays 40.** On the former 8,192 ETH basis, d40 fits only while k·C ≤ 2,239 ETH, that is C below about 59 ETH per epoch. The loss on queue-heavy windows is a range of liveness: the theorem holds at every depth, and the reserve is larger while the queue drains.
 - **The excess of the measure over the effective balance is measured, not derived.** The effective-balance update caps the effective balance, not the balance, so no hysteresis band bounds the excess. The measure is capped at the source's cap, which is the ceiling from PQ. At mainnet slot 15,862,059 (epoch 495,689), the queue's 23,957 unslashed sources held 803,146 ETH effective and 170.5 ETH above it in total, at most 1.224 ETH per source (measured on task 349). The churn columns add that total.
 - The other mainnet figures are from the beacon API at slot 15,866,634:
   - 26,192 queued consolidations, holding 881,471 ETH of effective balance;
