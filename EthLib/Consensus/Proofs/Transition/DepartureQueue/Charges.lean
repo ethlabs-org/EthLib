@@ -85,7 +85,7 @@ private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
 
 /-- The upgrade to PQ keeps every assigned exit assigned.
 
-The consolidation merge keeps an exit or sets the upgrade epoch.
+The registration filter keeps every exit.
 
 `upgradePqValidator` only lowers an exit.
 
@@ -94,9 +94,9 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ExitsAssigned pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
+  have keeps := Internal.mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
     have fits := upgradeToPq_epoch_lt ok
     intro far
@@ -568,7 +568,7 @@ private theorem pqKeep_processBlock {f : Fork} {s t : BeaconState preset f}
 
 Either the exit stays, or from PQ the upgrade acts on it.
 
-From PQ the upgrade, through its merge, keeps the assigned exit or sets it to the PQ fork epoch. -/
+From PQ the upgrade keeps the assigned exit or sets it to the PQ fork epoch. -/
 private structure ExitsKept (config : Config) {f h : Fork} (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
@@ -607,21 +607,21 @@ private theorem ExitsKept.of_pqKeep {f : Fork} {s t : BeaconState preset f}
     obtain ⟨w, read, wAssigned, kept⟩ := keep.validators i v found assigned
     exact ⟨w, read, wAssigned, .inl kept.exit⟩⟩
 
-/-- The upgrade to PQ, through its merge, keeps each assigned exit or sets it to the PQ fork epoch.
+/-- The upgrade to PQ keeps each assigned exit or sets it to the PQ fork epoch.
 -/
 private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (epoch : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
     (ok : upgradeToPq config pre = .ok post) : ExitsKept config pre post := by
   have assignedAll := exitsAssigned_upgradeToPq ok
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
+  have keeps := Internal.mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
   -- Take a source's exit and withdrawable epoch.
   --
-  -- The consolidation merge (UpgradeMerge.lean:92) rewrites them only to the upgrade epoch.
+  -- The registration filter keeps them.
   --
   -- That is the second arm of `MergeCap`, and the upgrade epoch is the PQ fork epoch.
   --
@@ -812,7 +812,7 @@ theorem departure_charge_of_assigned_lowered
 
 From PQ the exit may since have moved outside the queue, as `PqUnqueuedExit` describes.
 
-The upgrade to PQ, through its merge, keeps the assigned exit or sets it to the PQ fork epoch. -/
+The upgrade to PQ keeps the assigned exit or sets it to the PQ fork epoch. -/
 theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (i : Nat) (old current : Validator)

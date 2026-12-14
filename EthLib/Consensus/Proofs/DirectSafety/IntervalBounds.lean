@@ -2141,17 +2141,14 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
   have frame := upgradeFrame_upgradeNext ok
   -- Only the upgrade to PQ lowers an assigned epoch, and it is due at the PQ fork epoch.
   --
-  -- At PQ each Heze registration names a validator with credentials and no exit.
-  have lifeTo (registered : intervalLoss_Registered s t.val) :
+  -- From pq-orbit dcf80de99 the lowering reads no registration.
+  have lifeTo (_registered : intervalLoss_Registered s t.val) :
       RegistryLifecycleTo config.PQ_FORK_EPOCH s.state t.val.state := by
     by_cases late : .pq ≤ t.val.fork
-    · have registered := registered late
-      obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
+    · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
       have epoch := upgradeDue_pq_epoch due
       rw [reached]
       exact epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
-        (registered (show Fork.hegota ≤ Fork.hegota from Nat.le_refl _)
-          (show Fork.hegota < Fork.pq by decide)).eligible
     · exact (registryLifecycle_upgradeNext ok (Nat.lt_of_not_le late)).lifecycleTo _
   refine ⟨Nat.le_of_eq (upgradeNext_validators_size_eq ok).symm,
     registryLifecycle_upgradeNext ok, ?_, frame.balancesMatch, frame.exitsOrdered,
@@ -2284,7 +2281,7 @@ private def intervalLoss_EventBetween {config : Config} {checks : SignatureCheck
         e.creditLimit = 0) ∨
       intervalLoss_BlockEvent (config := config) (checks := checks) x.state e ∨
       intervalLoss_EpochEvent e ∨
-      -- The merge at the upgrade to PQ, with a limit that may be positive.
+      -- The crossing of the upgrade to PQ, with limits 0.
       (e.source = .crossing ∧ e.before.fork = .hegota ∧ .pq ≤ e.after.fork ∧ .pq ≤ y.fork)) ∧
     SlashedPersistence x.state e.before.state ∧
     (e.source = .consolidations →
@@ -2538,8 +2535,7 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
       exact ⟨fun early => first (mid early), fun early => during (mid early),
         fun early => (final (mid early)).trans (RegistryLifecycle.chainStep step.chainStep early),
         ordered, matched, lo, hi.trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le),
-        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep
-          ((shared.append pre).registeredEligible genesis))⟩
+        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep)⟩
     · have between := (intervalLoss_step_sites step
         (run_justified_separated (shared.append pre) genesis).1 addedOk).1 event added
       obtain ⟨firstTo, duringTo, finalTo⟩ :=
@@ -2548,7 +2544,7 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
       exact ⟨fun early => (pre.registryLifecycle (mid early)).trans (first early), during, final,
         ordered, matched, (runEpoch pre).trans lo, hi,
-        (pre.registryLifecycleTo_of_genesis shared genesis).trans firstTo, duringTo, finalTo⟩
+        pre.registryLifecycleTo.trans firstTo, duringTo, finalTo⟩
 
 /-- Before Heze, a replay event inherits registry, exit-order, balance and epoch bounds. -/
 theorem replay_event_provenance_of_lt_hegota {g x y : ForkedBeaconState preset}
@@ -3543,7 +3539,7 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
 
 /-- At every fork, only reward, sync, slashing, deposit and consolidation events have credit.
 
-From PQ the merge crossing of the upgrade to PQ also has credit.
+The crossing of the upgrade to PQ also has credit, with limit 0.
 
 No step records a reserve event (`Step.balanceEvents_no_reserve`). -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
@@ -3566,7 +3562,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
       exact fun h => zero (by rcases h with h | h | h | h <;> simp [h])
     · exact fun h => epoch.2.2.2.2.1 (by rcases h with h | h | h | h <;> simp [h])
     · exact fun h => by rcases h with h | h | h | h <;> rw [merge.1] at h <;> cases h
-  -- A crossing has credit only at the merge into PQ.
+  -- A crossing has credit only at the upgrade into PQ, with limit 0.
   have crossing : e.source = .crossing → 0 < e.creditLimit → .pq ≤ y.fork := by
     intro source positive
     rcases kind with crossing | block | epoch | merge

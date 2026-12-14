@@ -12,6 +12,7 @@ public import Mathlib.Data.Finset.Card
 import EthLib.Base.Proofs.Nat
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.BlockRewards
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.BalanceCappedWithdrawals
@@ -5098,11 +5099,11 @@ private theorem upgradePqValidator_epochs {epoch delay : Epoch} {registered : Bo
         have b := UInt64.le_iff_toNat_le.mp wd
         exact absurd (UInt64.le_iff_toNat_le.mpr (by omega)) big
 
-/-! ### The consolidation merge at the PQ upgrade -/
+/-! ### The registration filter at the PQ upgrade -/
 
 /-- Credentials that store the PQ cap.
 
-The merge writes them so for a target above the Electra cap. -/
+No upgrade writes them since pq-orbit dcf80de99; `capped_upgradeToPq` still allows them. -/
 private def StoredPq (w : Validator) : Prop :=
   ∃ u, hasCompoundingWithdrawalCredential u = true ∧ w.withdrawalCredentials =
     (setMaxEffectiveBalance preset u preset.MAX_EFFECTIVE_BALANCE_PQ).withdrawalCredentials
@@ -5114,7 +5115,7 @@ private theorem storedPq_setMax (u : Validator)
       (setMaxEffectiveBalance preset u preset.MAX_EFFECTIVE_BALANCE_PQ) :=
   ⟨u, compounding, rfl⟩
 
-/-- What the merge keeps of a validator, at the upgrade epoch `e`.
+/-- What the registration filter keeps of a validator, at the upgrade epoch `e`: all of it.
 
 It keeps its slashing and compounding test.
 
@@ -5145,165 +5146,12 @@ private def MergeCapAt (Q : Prop) (e : Epoch) (pre b : BeaconState preset .hegot
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
       ∃ w, b.validators.data[i]? = some w ∧ MergeCap (preset := preset) Q e v w
 
-/-- A write of balances keeps `MergeCapAt`. -/
-private theorem MergeCapAt.of_validators {Q : Prop} {e : Epoch}
-    {pre b b' : BeaconState preset .hegota}
-    (held : MergeCapAt Q e pre b) (same : b'.validators = b.validators) : MergeCapAt Q e pre b' :=
-  ⟨by rw [same]; exact held.1, fun i v found => by rw [same]; exact held.2 i v found⟩
-
-/-- Let a write of one position put a validator that keeps `MergeCap` from the one it replaces.
-
-Then the write keeps `MergeCapAt`. -/
-private theorem MergeCapAt.set {Q : Prop} {e : Epoch} {pre b b' : BeaconState preset .hegota}
-    {i : ValidatorIndex} {old w : Validator} (held : MergeCapAt Q e pre b)
-    (found : b.validators.data[i.toNat]? = some old)
-    (step : ∀ v, pre.validators.data[i.toNat]? = some v → MergeCap (preset := preset) Q e v old →
-      MergeCap (preset := preset) Q e v w)
-    (set : b.setValidator i w = .ok b') : MergeCapAt Q e pre b' := by
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  refine ⟨by simp [BeaconState.putValidator, held.1], fun j v read => ?_⟩
-  obtain ⟨u, there, kept⟩ := held.2 j v read
-  by_cases same : i.toNat = j
-  · subst same
-    obtain rfl := Option.some.inj (there.symm.trans found)
-    exact ⟨w, by simp [BeaconState.putValidator], step v read kept⟩
-  · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using there, kept⟩
-
-/-- A target in the merge's first pass and in its second has compounding credentials. -/
-private def TargetsCompounding (b : BeaconState preset .hegota) (ts : List ValidatorIndex) :
-    Prop :=
-  ∀ t ∈ ts, ∃ w, b.validators.data[t.toNat]? = some w ∧
-    hasCompoundingWithdrawalCredential w = true
-
-/-- A write that keeps the compounding test at its position keeps the targets compounding. -/
-private theorem TargetsCompounding.set {b b' : BeaconState preset .hegota}
-    {ts : List ValidatorIndex} {i : ValidatorIndex} {old w : Validator}
-    (held : TargetsCompounding b ts) (found : b.validators.data[i.toNat]? = some old)
-    (same : hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential old)
-    (set : b.setValidator i w = .ok b') : TargetsCompounding b' ts := by
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  intro t member
-  obtain ⟨u, there, compounding⟩ := held t member
-  by_cases here : i.toNat = t.toNat
-  · rw [here] at found
-    obtain rfl := Option.some.inj (there.symm.trans found)
-    exact ⟨w, by simp [BeaconState.putValidator, here], same.trans compounding⟩
-  · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, here] using there,
-      compounding⟩
-
-/-- One move of the merge: with no exit before the merge, the source exits at `e`.
-
-It has no effective balance, and the targets stay compounding. -/
-private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
-    {ts : List ValidatorIndex} {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
-    (held : MergeCapAt Q e pre b ∧ TargetsCompounding b ts)
-    (far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
-      v.exitEpoch = FAR_FUTURE_EPOCH)
-    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
-    (sourceRead : getValidator b2 source = .ok sv)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
-    MergeCapAt Q e pre b3 ∧ TargetsCompounding b3 ts := by
-  obtain ⟨insideT, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨insideS, rfl⟩ := setBalance_ok zero
-  -- The balance writes keep the registry.
-  have mid := held.1.of_validators
-    (b' := (b.putBalance target.toNat insideT (b.balances.data[target.toNat] + d)).putBalance
-      source.toNat insideS 0) rfl
-  have compoundingMid : TargetsCompounding
-      ((b.putBalance target.toNat insideT (b.balances.data[target.toNat] + d)).putBalance
-        source.toNat insideS 0) ts := held.2
-  have read := getValidator_eq_ok_iff.mp sourceRead
-  refine ⟨mid.set read (fun v found kept => ?_) set,
-    compoundingMid.set read (by simp [hasCompoundingWithdrawalCredential]) set⟩
-  obtain ⟨slashed, comp, -, creds, -⟩ := kept
-  exact ⟨slashed, comp, .inr ⟨fun q => far q v found, rfl, rfl⟩, creds, .inr (.inl rfl)⟩
-
-/-- One target of the merge's second pass.
-
-Its effective balance is its balance in whole increments, up to the PQ cap.
-
-Above the Electra cap it stores the PQ cap. -/
-private theorem mergeCap_target {Q : Prop} {e : Epoch} {pre b b' : BeaconState preset .hegota}
-    {ts : List ValidatorIndex} {t : ValidatorIndex} (member : t ∈ ts)
-    (held : MergeCapAt Q e pre b ∧ TargetsCompounding b ts)
-    (step : settleConsolidationTarget b t = .ok b') :
-    MergeCapAt Q e pre b' ∧ TargetsCompounding b' ts := by
-  have capped (x : Gwei) : min x preset.MAX_EFFECTIVE_BALANCE_PQ ≤
-      preset.MAX_EFFECTIVE_BALANCE_PQ := by
-    rw [UInt64.min_def]
-    split
-    · assumption
-    · exact UInt64.le_refl _
-  unfold settleConsolidationTarget at step
-  simp only [bind_ok_iff] at step
-  obtain ⟨B, -, tv, tvOk, step⟩ := step
-  have read := getValidator_eq_ok_iff.mp tvOk
-  obtain ⟨tw, there, compounding⟩ := held.2 t member
-  obtain rfl := Option.some.inj (there.symm.trans read)
-  split at step
-  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at step
-  split at step
-  · -- Above the Electra cap the target stores the PQ cap.
-    split at step
-    · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at step
-    rename_i above _
-    refine ⟨held.1.set read (fun v _ kept => ?_) step,
-      held.2.set read (by rw [compounding_setMax]; rfl) step⟩
-    obtain ⟨slashed, comp, exits, -, -⟩ := kept
-    have stored := storedPq_setMax (preset := preset) _
-      (by simpa [hasCompoundingWithdrawalCredential] using compounding)
-    refine ⟨slashed, by rw [compounding_setMax]; exact comp, exits, .inr stored,
-      .inr (.inr ⟨by rw [compounding_setMax]; exact compounding, by exact capped _,
-        fun _ => stored⟩)⟩
-  · rename_i below
-    refine ⟨held.1.set read (fun v _ kept => ?_) step,
-      held.2.set read (by simp [hasCompoundingWithdrawalCredential]) step⟩
-    obtain ⟨slashed, comp, exits, creds, -⟩ := kept
-    refine ⟨slashed, comp, exits, ?_, .inr (.inr ⟨compounding, by exact capped _,
-      fun above => absurd above below⟩)⟩
-    rcases creds with same | ⟨u, uComp, uCreds⟩
-    · exact .inl same
-    · exact .inr ⟨u, uComp, uCreds⟩
-
-/-- Let every registration name a validator that does not exit.
-
-Then the merge keeps `MergeCap` at each position, at the current epoch. -/
+/-- The filter before the upgrade to PQ keeps `MergeCap` at each position, reflexively. -/
 private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hegota}
-    (registered : Q → RegisteredValidatorsEligible.Eligible pre (by decide))
-    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    (ok : removeUnfinalizedRegistrations pre = merged) :
     MergeCapAt Q (getCurrentEpoch pre) pre merged := by
-  obtain ⟨targetOf, first, second, targets, firstFold, secondFold, rfl⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  have one : MergeCapAt Q (getCurrentEpoch pre) pre first ∧
-      TargetsCompounding first (targetOf.map (·.2)) := by
-    refine (applyUpgradeConsolidations_invariant
-      (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b ∧
-        TargetsCompounding b (targetOf.map (·.2))) ?_
-      ⟨⟨rfl, fun _ v found => ⟨v, found, rfl, rfl, .inl ⟨rfl, rfl⟩, .inl rfl, .inl rfl⟩⟩,
-        fun t member => by
-          obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp member
-          exact getConsolidationTargets_compounding targets p pIn⟩ firstFold).1
-    intro b source target d b1 b2 sv b' member _ held _ inc zero sourceRead set
-    -- The source names itself by a registration, so it has no exit before the merge.
-    obtain ⟨-, -, -, r, rIn, named⟩ := getConsolidationTargets_mem targets _ member
-    have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
-        v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
-      obtain ⟨u, read, exit, -⟩ :=
-        registered q r (Array.mem_toList_iff.mp (List.mem_filter.mp rIn).1)
-      dsimp only at named
-      rw [named, found] at read
-      obtain rfl := Option.some.inj read
-      exact exit
-    exact mergeCap_source held far inc zero sourceRead set
-  have two : MergeCapAt Q (getCurrentEpoch pre) pre second ∧
-      TargetsCompounding second (targetOf.map (·.2)).eraseDups :=
-    foldlM_ok_invariant_of_mem
-      (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b ∧
-        TargetsCompounding b (targetOf.map (·.2)).eraseDups)
-      (fun _ t _ member held step => mergeCap_target member held step)
-      ⟨one.1, fun t member => one.2 t (List.mem_eraseDups.mp member)⟩ secondFold
-  exact two.1.of_validators rfl
+  subst ok
+  exact ⟨rfl, fun _ v found => ⟨v, found, rfl, rfl, .inl ⟨rfl, rfl⟩, .inl rfl, .inl rfl⟩⟩
 
 /-- The cap of a validator reads only its credentials. -/
 private theorem withdrawalMax_of_credentials {f : Fork} {v w : Validator}
@@ -5350,7 +5198,7 @@ private theorem capBoundAt_pq_ge (caps : CapOrder preset) {w : Validator}
   rw [withdrawalMax_of_credentials creds,
     withdrawalMaxEffectiveBalance_setMax_pq caps (Nat.le_refl _) uComp]
 
-/-- Take a position the merge keeps by `MergeCap`.
+/-- Take a position the filter keeps by `MergeCap`.
 
 Read it from PQ with the same credentials and effective balance.
 
@@ -5396,14 +5244,14 @@ The bound does not fall.
 
 A compounding stored cap below 2048 ETH is lifted to it.
 
-A merge target above the Electra cap stores the PQ cap. -/
+The filter changes no validator, so the stored-cap case has no instance. -/
 private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (ok : upgradeToPq config pre = .ok post)
     (capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ capBoundAt preset .hegota v) :
     ∀ w ∈ post.validators.data, w.effectiveBalance ≤ capBoundAt preset .pq w := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := mergeCap_merge (Q := False) False.elim mergedOk
+  have keeps := mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   intro w member
   obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
@@ -5436,32 +5284,23 @@ private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
 
 An exit it lowers is lowered to the fork epoch, outside the exit queue.
 
-It reads each validator through R1's consolidation merge, then `upgradePqValidator`.
-
-A source exits at the fork epoch with no effective balance.
-
-Let every registration name a validator with no exit.
-
-Then a source had none.
+It reads each validator through the registration filter, then `upgradePqValidator`.
 
 The upgrade writes the set of the epoch after its own (`currentEpoch_ne_far`).
 
 So the fork epoch is below FAR, and a retired or slashed exit stays. -/
 private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
     (ok : upgradeToPq config pre = .ok post)
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) (slot : post.slot = pre.slot) :
     CapStepR config pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  -- The filter of the upgrade keeps each registration it keeps eligible.
-  have keeps := mergeCap_merge (Q := True) (fun _ => registered.removeUnfinalizedRegistrations)
-    mergedOk
+  have keeps := mergeCap_merge (Q := True) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   have live := currentEpoch_ne_far ok
   have sizePre : post.validators.data.size = pre.validators.data.size := size.trans keeps.1
-  -- Each validator is the old one through the merge, then `upgradePqValidator`.
+  -- Each validator is the old one through the filter, then `upgradePqValidator`.
   have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :
       ∃ m w, post.validators.data[i]? = some w ∧
         MergeCap (preset := preset) True (getCurrentEpoch pre) v m ∧ ∃ registered data u,
@@ -5475,7 +5314,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     rw [readEq, mergedEpoch] at stepped
     exact ⟨m, post.validators.data[i], Array.getElem?_eq_getElem inPost, keep, _, _, u, stepped,
       keys⟩
-  -- An exit before the merge stays through it: a source had none.
+  -- An exit before the filter stays through it.
   have kept {v m : Validator} (keep : MergeCap (preset := preset) True (getCurrentEpoch pre) v m)
       (exited : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
       m.exitEpoch = v.exitEpoch ∧ m.withdrawableEpoch = v.withdrawableEpoch := by
@@ -5767,10 +5606,7 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     refine ⟨?_, fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim⟩
-    exact CapStepR.upgradeToPq caps (registered rfl
-      (by change Fork.hegota ≤ .hegota; decide) (by change Fork.hegota < .pq; decide))
-      upgraded
-      (due rfl) frame.slot
+    exact CapStepR.upgradeToPq caps upgraded (due rfl) frame.slot
 
 private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
@@ -6777,9 +6613,7 @@ Proved only before Gloas: an unassigned validator keeps its eligible balance.
 
 That needs a run from genesis, aligned caps and a finite epoch.
 
-A run that reaches PQ needs one premise.
-
-A registration from Heze must name a validator that can still merge. -/
+A run that reaches PQ takes a registration premise, unread since pq-orbit dcf80de99. -/
 theorem CapStep.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t)
     (caps : CapOrder preset)
@@ -6925,16 +6759,16 @@ private theorem RetiredClean.trans {f h k : Fork} {s : BeaconState preset f}
 
 /-- The PQ upgrade keeps it with no premise.
 
-The merge keeps the slashing flag.
+The registration filter keeps the slashing flag.
 
 A source's two epochs become the upgrade epoch, the current one. -/
 private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (slot : post.slot = pre.slot) : RetiredClean pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := mergeCap_merge (Q := False) False.elim mergedOk
+  have keeps := mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     rw [getCurrentEpoch, getCurrentEpoch, slot]
   refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
@@ -6949,7 +6783,7 @@ private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
     rw [Array.getElem?_eq_getElem inside, Option.some.injEq, keys] at after
     subst after
     obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
-    -- Through the merge the two epochs stay, or become the current epoch.
+    -- Through the filter the two epochs stay.
     have bounds : m.exitEpoch ≤ getCurrentEpoch pre ∧
         m.withdrawableEpoch ≤ getCurrentEpoch pre := by
       rcases keep.2.2.1 with ⟨exit, withdrawal⟩ | ⟨-, exit, withdrawal⟩
@@ -7014,7 +6848,7 @@ Along any run from any start, it stays unslashed.
 
 Along any run, its two epochs also stay at most the current epoch.
 
-The PQ merge keeps the flag and sets a merged source's two epochs to the upgrade epoch.
+The upgrade to PQ keeps the flag, and its filter keeps the two epochs.
 
 So this needs no registration premise.
 

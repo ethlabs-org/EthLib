@@ -368,7 +368,7 @@ theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .
       rfl
   rw [foldlM_writeUpgradeAttestingSet_frame folded, first]
 
-/-- The steps of the upgrade of a merged Heze state up to the proposer lookahead.
+/-- The steps of the upgrade of a filtered Heze state up to the proposer lookahead.
 
 It gives the validators of `computeValidators`, and keeps the balances, the slot and the header.
 
@@ -413,7 +413,7 @@ theorem upgradeToPqMergedLookahead_steps {config : Config} {pre : BeaconState pr
   refine ⟨payments, withdrawals, ?_, paymentsOk, withdrawalsOk, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     drawn⟩ <;> rw [frame] <;> first | exact computed | rfl
 
-/-- A successful upgrade of a merged Heze state has the steps of its upgrade up to the lookahead.
+/-- A successful upgrade of a filtered Heze state has the steps of its upgrade up to the lookahead.
 
 They are those of `upgradeToPqMergedLookahead_steps`. -/
 theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .hegota}
@@ -439,7 +439,7 @@ theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .heg
   have steps := upgradeToPqMergedLookahead_steps ok
   exact steps
 
-/-- The upgrade of a merged Heze state carries its exit and consolidation queues. -/
+/-- The upgrade of a filtered Heze state carries its exit and consolidation queues. -/
 theorem upgradeToPqMerged_queues {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
@@ -468,14 +468,14 @@ theorem upgradeToPqMerged_queues {config : Config} {pre : BeaconState preset .he
   have frame := upgradeAttestingSets_frame setsOk
   refine ⟨?_, ?_, ?_, ?_⟩ <;> rw [frame] <;> rfl
 
-/-- The upgrade of a merged Heze state carries its consolidation queue. -/
+/-- The upgrade of a filtered Heze state carries its consolidation queue. -/
 theorem upgradeToPqMerged_consolidationQueue {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.consolidationBalanceToConsume (by decide) = pre.consolidationBalanceToConsume (by decide) ∧
       post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) :=
   (upgradeToPqMerged_queues ok).2.2
 
-/-- Take a successful upgrade of a merged Heze state.
+/-- Take a successful upgrade of a filtered Heze state.
 
 It assigns the validators that `computeValidators` gives. -/
 theorem upgradeToPqMerged_validators {config : Config} {pre : BeaconState preset .hegota}
@@ -484,13 +484,13 @@ theorem upgradeToPqMerged_validators {config : Config} {pre : BeaconState preset
       .ok post.validators.data :=
   (upgradeToPqMerged_steps ok).choose_spec.choose_spec.1
 
-/-- A successful upgrade of a merged Heze state carries the balances. -/
+/-- A successful upgrade of a filtered Heze state carries the balances. -/
 theorem upgradeToPqMerged_balances {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.balances.data = pre.balances.data :=
   (upgradeToPqMerged_steps ok).choose_spec.choose_spec.2.2.2.1
 
-/-- Take a successful upgrade of a merged Heze state.
+/-- Take a successful upgrade of a filtered Heze state.
 
 It keeps the slot and header.
 
@@ -551,7 +551,7 @@ theorem upgradeToPqMerged_validator_bounds {config : Config} {pre : BeaconState 
   rw [eq]
   simpa using ⟨_, Array.getElem?_eq_getElem hi, upgradePqValidator_bounds computed⟩
 
-/-- A successful upgrade of a merged Heze state draws its lookahead on the upgraded state.
+/-- A successful upgrade of a filtered Heze state draws its lookahead on the upgraded state.
 
 The draw reads the registry, the mixes, the attesting sets and the slot, not the lookahead. -/
 theorem upgradeToPqMerged_proposerLookahead {config : Config} {pre : BeaconState preset .hegota}
@@ -594,22 +594,22 @@ theorem computePendingDeposits_size_le (pre : BeaconState preset .hegota) :
     (computePendingDeposits pre).size ≤ (pre.pendingDeposits (by decide)).data.size :=
   Array.size_filterMap_le
 
-/-! ## The upgrade to PQ: the merge of consolidation entries, then the merged upgrade -/
+/-! ## The upgrade to PQ: the registration filter, then the upgrade of the filtered state -/
 
-/-- A successful upgrade to PQ merges the consolidation entries, then upgrades the merged state.
+/-- A successful upgrade to PQ filters the registrations, then upgrades the filtered state.
 
-It first removes the registrations written after the finalized slot (spec cf754297d).
+The filter removes the registrations written after the finalized slot (spec cf754297d).
 
-From spec 1747ff569 nothing restarts the departure queues, so the result is the merged upgrade. -/
+From spec 1747ff569 nothing restarts the departure queues, so that upgrade is the result. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged mid,
-      mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧
+      removeUnfinalizedRegistrations pre = merged ∧
       upgradeToPqMerged config merged = .ok mid ∧ mid = post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, computed, upgraded⟩ := ok
-  exact ⟨merged, post, mapError_ok_iff.mp computed, upgraded, rfl⟩
+  obtain ⟨-, -, upgraded⟩ := ok
+  exact ⟨_, post, rfl, upgraded, rfl⟩
 
 /-- The lookahead of proposers does not read the departure queues. -/
 theorem initializeProposerLookahead_queues {fork : Base.Fork} (s : BeaconState preset fork)
@@ -629,286 +629,47 @@ def MergeFrame (a b : BeaconState preset .hegota) : Prop :=
     a.builderPendingWithdrawals = b.builderPendingWithdrawals ∧
     a.latestExecutionPayloadBid = b.latestExecutionPayloadBid
 
-private theorem mergeFrame_trans {a b c : BeaconState preset .hegota} (first : MergeFrame a b)
-    (second : MergeFrame b c) : MergeFrame a c := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := first
-  obtain ⟨k1, k2, k3, k4, k5, k6⟩ := second
-  exact ⟨h1.trans k1, h2.trans k2, h3.trans k3, h4.trans k4, h5.trans k5, h6.trans k6⟩
-
-private theorem mergeFrame_setBalance {s t : BeaconState preset .hegota} {i : ValidatorIndex}
-    {b : Gwei} (set : s.setBalance i b = .ok t) : MergeFrame t s := by
-  obtain ⟨_, rfl⟩ := setBalance_ok set
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem mergeFrame_setValidator {s t : BeaconState preset .hegota} {i : ValidatorIndex}
-    {v : Validator} (set : s.setValidator i v = .ok t) : MergeFrame t s := by
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem mergeFrame_increaseBalance {s t : BeaconState preset .hegota} {i : ValidatorIndex}
-    {d : Gwei} (computed : increaseBalance s i d = .ok t) : MergeFrame t s := by
-  obtain ⟨_, set⟩ := increaseBalance_ok computed
-  exact mergeFrame_setBalance set
-
-/-! ### The steps of the merge -/
-
-/-- A successful merge finds the targets on `pre`, moves each source's balance, settles each target.
-
-Then it drops the consolidation entries and retargets the two pending queues. -/
-theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    ∃ targetOf first second,
-      getConsolidationTargets pre (mergeKeyHolders pre) (mergeConsolidationEntries pre) =
-        .ok targetOf ∧
-      targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first ∧
-      (targetOf.map (·.2)).eraseDups.foldlM settleConsolidationTarget first = .ok second ∧
-      merged = { second with
-        validatorPqRegistrations := fun _ =>
-          ⟨(second.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData)⟩
-        pendingConsolidations := fun _ =>
-          ⟨(second.pendingConsolidations (by decide)).data.map fun consolidation =>
-            match lookupConsolidationTarget targetOf consolidation.targetIndex with
-            | some target => { consolidation with targetIndex := target }
-            | none => consolidation, fun h => absurd h (by decide)⟩
-        pendingPartialWithdrawals := fun _ =>
-          ⟨(second.pendingPartialWithdrawals (by decide)).data.map fun withdrawal =>
-            match lookupConsolidationTarget targetOf withdrawal.validatorIndex with
-            | some target => { withdrawal with validatorIndex := target }
-            | none => withdrawal, fun h => absurd h (by decide)⟩ } := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨targetOf, targets, first, firstFold, second, secondFold, ok⟩ := ok
-  simp only [pure, Except.pure, Except.ok.injEq] at ok
-  exact ⟨targetOf, first, second, targets, firstFold, secondFold, ok.symm⟩
-
-/-- A successful move of one source: the target takes the source's balance.
-
-Then the source exits at the current epoch of the state.
-
-It has no balance and no effective balance. -/
-theorem applyUpgradeConsolidation_ok {b b' : BeaconState preset .hegota}
-    {source target : ValidatorIndex} (ok : applyUpgradeConsolidation b source target = .ok b') :
-    ∃ d b1 b2 sv, getBalance b source = .ok d ∧ increaseBalance b target d = .ok b1 ∧
-      b1.setBalance source 0 = .ok b2 ∧ getValidator b2 source = .ok sv ∧
-      b2.setValidator source
-        { sv with
-          effectiveBalance := 0
-          exitEpoch := getCurrentEpoch b
-          withdrawableEpoch := getCurrentEpoch b } = .ok b' := by
-  unfold applyUpgradeConsolidation at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨epoch, epochOk, d, dOk, b1, inc, b2, zero, sv, svOk, set⟩ := ok
-  have epochEq : epoch = getCurrentEpoch b := by
-    simp only [liftArith, mapError_ok_iff, Uint64.divChecked] at epochOk
-    split at epochOk
-    · cases epochOk
-    · cases epochOk
-      rfl
-  subst epochEq
-  exact ⟨d, b1, b2, sv, dOk, inc, zero, svOk, set⟩
-
-/-- A move of one source keeps the slot. -/
-theorem applyUpgradeConsolidation_slot {b b' : BeaconState preset .hegota}
-    {source target : ValidatorIndex} (ok : applyUpgradeConsolidation b source target = .ok b') :
-    b'.slot = b.slot := by
-  obtain ⟨_, _, _, _, -, inc, zero, -, set⟩ := applyUpgradeConsolidation_ok ok
-  obtain ⟨_, set'⟩ := increaseBalance_ok inc
-  obtain ⟨_, rfl⟩ := setBalance_ok set'
-  obtain ⟨_, rfl⟩ := setBalance_ok zero
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  rfl
-
-/-- An invariant of the moves of the merge: each move, from a state at the slot of `pre`, keeps it.
-
-The source exits at the current epoch of `pre`. -/
-theorem applyUpgradeConsolidations_invariant {pre first : BeaconState preset .hegota}
-    {targetOf : List (ValidatorIndex × ValidatorIndex)} (P : BeaconState preset .hegota → Prop)
-    (step : ∀ b source target d b1 b2 sv b', (source, target) ∈ targetOf → b.slot = pre.slot →
-      P b → getBalance b source = .ok d → increaseBalance b target d = .ok b1 →
-      b1.setBalance source 0 = .ok b2 → getValidator b2 source = .ok sv →
-      b2.setValidator source
-        { sv with
-          effectiveBalance := 0
-          exitEpoch := getCurrentEpoch pre
-          withdrawableEpoch := getCurrentEpoch pre } = .ok b' → P b')
-    (start : P pre)
-    (fold : targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first) :
-    P first ∧ first.slot = pre.slot := by
-  refine foldlM_ok_invariant_of_mem (fun b => P b ∧ b.slot = pre.slot) ?_ ⟨start, rfl⟩ fold
-  intro b ⟨source, target⟩ b' member ⟨held, slot⟩ moved
-  obtain ⟨d, b1, b2, sv, dOk, inc, zero, svOk, set⟩ := applyUpgradeConsolidation_ok moved
-  have epoch : getCurrentEpoch b = getCurrentEpoch pre := by simp only [getCurrentEpoch, slot]
-  rw [epoch] at set
-  exact ⟨step b source target d b1 b2 sv b' member slot held dOk inc zero svOk set,
-    (applyUpgradeConsolidation_slot moved).trans slot⟩
-
-/-- `target_of[source] = target` keeps each other pair and adds the new one. -/
-theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × ValidatorIndex)}
-    {source target : ValidatorIndex} {p : ValidatorIndex × ValidatorIndex}
-    (member : p ∈ setConsolidationTarget targetOf source target) :
-    p ∈ targetOf ∨ p = (source, target) := by
-  unfold setConsolidationTarget at member
-  split at member
-  · obtain ⟨q, inT, rfl⟩ := List.mem_map.mp member
-    split
-    · exact .inr rfl
-    · exact .inl inT
-  · rcases List.mem_append.mp member with old | new
-    · exact .inl old
-    · exact .inr (List.mem_singleton.mp new)
-
-/-- Each pair that `get_consolidation_targets` returns has a source and a target in the registry.
-
-Its target is among the key holders, and one of the entries names its source. -/
-theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
-    {keyHolders : List ValidatorIndex} {entries : List ValidatorPQRegistration}
-    {targetOf : List (ValidatorIndex × ValidatorIndex)}
-    (ok : getConsolidationTargets pre keyHolders entries = .ok targetOf) :
-    ∀ p ∈ targetOf, p.1.toNat < pre.validators.data.size ∧
-      p.2.toNat < pre.validators.data.size ∧ p.2 ∈ keyHolders ∧
-      ∃ r ∈ entries, r.validatorIndex = p.1 := by
-  refine foldlM_ok_invariant_of_mem (fun (l : List (ValidatorIndex × ValidatorIndex)) =>
-    ∀ p ∈ l, p.1.toNat < pre.validators.data.size ∧ p.2.toNat < pre.validators.data.size ∧
-      p.2 ∈ keyHolders ∧ ∃ r ∈ entries, r.validatorIndex = p.1) ?_ (by simp) ok
-  intro l entry l' member held step
-  unfold consolidationTargetStep at step
-  split at step
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  rename_i position _
-  simp only [bind_ok_iff] at step
-  obtain ⟨target, targetOk, step⟩ := step
-  have value := (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp targetOk)).2
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  rename_i keyed
-  simp only [bind_ok_iff] at step
-  obtain ⟨tv, -, sv, sourceOk, step⟩ := step
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [pure, Except.pure, Except.ok.injEq] at step
-  subst step
-  intro p inNew
-  rcases mem_setConsolidationTarget inNew with old | rfl
-  · exact held p old
-  · refine ⟨?_, by dsimp only; rw [value]; exact position.isLt, ?_, entry, member, rfl⟩
-    · exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp sourceOk)).1
-    · simpa using keyed
-
-/-- Each target that `get_consolidation_targets` returns has compounding credentials in `pre`. -/
-theorem getConsolidationTargets_compounding {pre : BeaconState preset .hegota}
-    {keyHolders : List ValidatorIndex} {entries : List ValidatorPQRegistration}
-    {targetOf : List (ValidatorIndex × ValidatorIndex)}
-    (ok : getConsolidationTargets pre keyHolders entries = .ok targetOf) :
-    ∀ p ∈ targetOf, ∃ tv, pre.validators.data[p.2.toNat]? = some tv ∧
-      hasCompoundingWithdrawalCredential tv = true := by
-  refine foldlM_ok_invariant (fun (l : List (ValidatorIndex × ValidatorIndex)) =>
-    ∀ p ∈ l, ∃ tv, pre.validators.data[p.2.toNat]? = some tv ∧
-      hasCompoundingWithdrawalCredential tv = true) ?_ (by simp) ok
-  intro l entry l' held step
-  unfold consolidationTargetStep at step
-  split at step
-  rotate_left
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [bind_ok_iff] at step
-  obtain ⟨target, -, step⟩ := step
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [bind_ok_iff] at step
-  obtain ⟨tv, targetOk, sv, -, step⟩ := step
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  rename_i compounding
-  split at step
-  · simp only [pure, Except.pure, Except.ok.injEq] at step
-    exact step ▸ held
-  simp only [pure, Except.pure, Except.ok.injEq] at step
-  subst step
-  intro p inNew
-  rcases mem_setConsolidationTarget inNew with old | rfl
-  · exact held p old
-  · exact ⟨tv, getValidator_eq_ok_iff.mp targetOk, by simpa using compounding⟩
-
-/-- The merge of consolidation entries keeps the slot, the block header and the latest bid.
+/-- The registration filter keeps the slot, the block header and the latest bid.
 
 It also keeps the builders and their payments and withdrawals. -/
-theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeFrame merged pre := by
-  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  have one : MergeFrame first pre := by
-    refine (applyUpgradeConsolidations_invariant (fun b => MergeFrame b pre) ?_
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ firstFold).1
-    intro b _ _ _ _ _ _ _ _ _ frame _ inc zero _ set
-    exact mergeFrame_trans (mergeFrame_setValidator set)
-      (mergeFrame_trans (mergeFrame_setBalance zero)
-        (mergeFrame_trans (mergeFrame_increaseBalance inc) frame))
-  have two : MergeFrame second first := by
-    refine foldlM_ok_invariant (fun b => MergeFrame b first) ?_
-      (⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ : MergeFrame first first) secondFold
-    intro b target b' frame step
-    unfold settleConsolidationTarget at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals first
-      | exact absurd step (by simp [throw, throwThe, MonadExceptOf.throw])
-      | exact mergeFrame_trans (mergeFrame_setValidator step) frame
-  exact mergeFrame_trans (mergeFrame_trans ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ two) one
-
-/-- The merge keeps the slot, so the current epoch. -/
-theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    getCurrentEpoch merged = getCurrentEpoch pre := by
-  simp only [getCurrentEpoch, (mergeConsolidationRegistrations_frame ok).1]
+theorem removeUnfinalizedRegistrations_frame {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedRegistrations pre = merged) : MergeFrame merged pre := by
+  subst ok
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Take a successful upgrade to PQ.
 
-It assigns the validators that `computeValidators` gives on the merged state. -/
+It assigns the validators that `computeValidators` gives on the filtered state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : removeUnfinalizedRegistrations pre = merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
-  rw [merge] at mok
-  cases mok
-  subst midPost
+  subst mok merge midPost
   exact upgradeToPqMerged_validators (post := mid) upgraded
 
-/-- A successful upgrade to PQ carries the balances of the merged state. -/
+/-- A successful upgrade to PQ carries the balances of the filtered state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : removeUnfinalizedRegistrations pre = merged) :
     post.balances.data = merged.balances.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
-  rw [merge] at mok
-  cases mok
-  subst midPost
+  subst mok merge midPost
   exact upgradeToPqMerged_balances (post := mid) upgraded
 
 /-- Take a successful upgrade to PQ.
 
 It keeps the slot and header.
 
-It gives the builders of `computeBuilders` on the merged state.
+It gives the builders of `computeBuilders` on the filtered state.
 
 Their pending payments and withdrawals are those of spec ff6b25d3e.
 
 It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : removeUnfinalizedRegistrations pre = merged) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       post.builders (by decide) = computeBuilders merged ∧
       computeBuilderPendingPayments merged = .ok (post.builderPendingPayments (by decide)) ∧
@@ -919,10 +680,8 @@ theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState pr
           blobKzgCommitments :=
             (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments.cast .pq } := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
-  rw [merge] at mok
-  cases mok
-  subst midPost
-  obtain ⟨slot, header, -, -, -, bid⟩ := mergeConsolidationRegistrations_frame merge
+  subst mok merge midPost
+  obtain ⟨slot, header, -, -, -, bid⟩ := removeUnfinalizedRegistrations_frame (pre := pre) rfl
   rw [← slot, ← header, ← bid]
   exact upgradeToPqMerged_builderFields (post := mid) upgraded
 
@@ -937,12 +696,12 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
 
 /-- Take the upgrade to PQ, and a validator after it.
 
-It comes from the one at its index in the merged state.
+It comes from the one at its index in the filtered state.
 
 `upgradePqValidator_bounds` relates the two. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : removeUnfinalizedRegistrations pre = merged)
     {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
     ∃ v, merged.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
@@ -951,12 +710,8 @@ theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState
       w.exitEpoch.toNat ≤ v.exitEpoch.toNat ∧
       (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat) := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
-  rw [merge] at mok
-  cases mok
-  subst midPost
+  subst mok merge midPost
   -- The filter keeps the slot, so the epoch.
-  rw [show getCurrentEpoch pre = getCurrentEpoch (removeUnfinalizedRegistrations pre) from rfl,
-    ← mergeConsolidationRegistrations_epoch merge]
   exact upgradeToPqMerged_validator_bounds (post := mid) upgraded found
 
 /-- The churn limits do not read the departure queues. -/
@@ -970,32 +725,12 @@ theorem churnLimits_queues {fork : Base.Fork} (config : Config) (s : BeaconState
       getConsolidationChurnLimit config t = getConsolidationChurnLimit config s :=
   ⟨rfl, rfl⟩
 
-/-- With no consolidation entry, the merge changes nothing.
-
-From spec 3d396fa7a it reads the epoch only to move a source, so `slots` is not needed. -/
-theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegota}
-    (_slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isPqConsolidation r.pqData = false) :
-    mergeConsolidationRegistrations pre = .ok pre := by
-  -- No entry, so no target.
-  have none : mergeConsolidationEntries pre = [] :=
-    List.filter_eq_nil_iff.mpr fun r member => by
-      simp [keys r (Array.mem_toList_iff.mp member)]
-  unfold mergeConsolidationRegistrations
-  simp only [none, getConsolidationTargets, List.foldlM_nil, List.map_nil, List.eraseDups_nil,
-    pure, Except.pure, bind, Except.bind]
-  -- No source has a target, so no pending entry moves.
-  simp only [retargetPendingOperations, lookupConsolidationTarget, List.find?_nil,
-    Option.map_none, Array.map_id_fun', id_eq]
-  -- Every entry holds a key, so the filter keeps them all.
-  rw [Array.filter_eq_self.mpr (fun r member => by simp [keys r member])]
-
 /-- A successful upgrade to PQ is at an epoch whose successor fits in 64 bits. -/
 theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (getCurrentEpoch pre).toNat + 1 < 2 ^ 64 := by
   obtain ⟨merged, mid, merge, upgraded, -⟩ := upgradeToPq_merged ok
-  have slot := (mergeConsolidationRegistrations_frame merge).1
+  have slot := (removeUnfinalizedRegistrations_frame merge).1
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
   unfold upgradeToPqMergedLookahead at upgraded
@@ -1014,7 +749,7 @@ theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota
   simpa [getCurrentEpoch, slot] using next
 
 
-/-- The upgrade of a merged Heze state rewrites its pending deposits with `computePendingDeposits`.
+/-- The upgrade of a filtered state rewrites its pending deposits with `computePendingDeposits`.
 
 It reads the keys of the validators after the upgrade from `pre`. -/
 theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState preset .hegota}
@@ -1041,7 +776,7 @@ theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState p
   rw [upgradeAttestingSets_frame setsOk]
   rfl
 
-/-- The upgrade of a merged Heze state keeps the amount of each pending deposit that it keeps.
+/-- The upgrade of a filtered Heze state keeps the amount of each pending deposit that it keeps.
 
 It keeps those that `keptAtPqUpgrade` selects, in order, and rewrites only their keys. -/
 theorem upgradeToPqMerged_pendingAmounts {config : Config} {pre : BeaconState preset .hegota}
@@ -1150,7 +885,7 @@ theorem redrawUpgradePtcWindow_getElem {post : BeaconState preset .pq}
     refine ⟨slot, slotOk, ?_⟩
     simp [Serialization.Ssz.RootedVector.elements_ofVector, notBefore, computed]
 
-/-- The window after a successful upgrade of a merged Heze state (spec 196f71028, fork.md).
+/-- The window after a successful upgrade of a filtered Heze state (spec 196f71028, fork.md).
 
 Let `P = SLOTS_PER_EPOCH`, and `e` be the upgrade epoch.
 

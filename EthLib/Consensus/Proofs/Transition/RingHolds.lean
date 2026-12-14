@@ -269,7 +269,7 @@ theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
     RingHolds post (getCurrentEpoch post).toNat := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
   unfold upgradeToPqMergedLookahead at upgraded

@@ -173,7 +173,7 @@ theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
   obtain ⟨m, mid, mok, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨slot, header, builders, paymentsOk, withdrawalsOk, bid⟩ :=
     upgradeToPq_builderFields computed mok
-  obtain ⟨-, -, mBuilders, mPayments, mWithdrawals, -⟩ := mergeConsolidationRegistrations_frame mok
+  obtain ⟨-, -, mBuilders, mPayments, mWithdrawals, -⟩ := removeUnfinalizedRegistrations_frame mok
   -- The payments that the upgrade clears: those with an amount whose builder did not register.
   let cleared (payment : BuilderPendingPayment) : Bool :=
     payment.withdrawal.amount != 0 &&

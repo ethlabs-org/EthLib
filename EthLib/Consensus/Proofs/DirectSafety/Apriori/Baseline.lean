@@ -463,8 +463,7 @@ theorem RoundLedger.sourceFalling_of_firstDown
       exact ⟨u, rfl, reference.2⟩
   -- A run never unassigns an exit: it keeps the exit, or lowers it to the PQ fork epoch.
   obtain ⟨final, finalFound, finalLife⟩ :=
-    (rest.registryLifecycleTo_of_genesis (shared.append (pre.snoc step)) supported.1).validators
-      i w after
+    rest.registryLifecycleTo.validators i w after
   have finalAssigned : final.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     rcases finalLife.exitEpoch assigned with same | ⟨late, lowered⟩
     · rw [same]
@@ -511,8 +510,7 @@ theorem RoundLedger.sourceFalling_of_firstDown
         exact firstDown_append pre r' i drop
     · -- A run keeps an assigned exit or lowers it to the PQ fork epoch, so it stays assigned.
       obtain ⟨later, laterFound, life⟩ :=
-        (r.registryLifecycleTo_of_genesis (shared.append ((ledger.stops i).pre.snoc assigning))
-          supported.1).validators i w' atNext
+        r.registryLifecycleTo.validators i w' atNext
       obtain rfl := Option.some.inj (laterFound.symm.trans before)
       rcases life.exitEpoch assigned' with same | ⟨late, lowered⟩
       · exact absurd (same.symm.trans unset) assigned'

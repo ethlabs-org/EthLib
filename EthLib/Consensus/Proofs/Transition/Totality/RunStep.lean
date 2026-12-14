@@ -772,10 +772,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     -- Before Altair, each pending attestation has the target, slot and source its block checked.
     {votes : Set (ValidatorIndex × AttestationData)} (voted : PendingVoted votes forked.state)
     -- Before Altair, the slot of the state must not be zero.
-    (started : forked.fork < .altair → forked.state.slot ≠ 0)
-    -- At Heze, each registration names a validator of the registry that does not exit.
-    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
-      RegisteredValidatorsEligible forked.state ⟨heze, before⟩) :
+    (started : forked.fork < .altair → forked.state.slot ≠ 0) :
     UpgradeReady forked := by
   have summedLe := holds.effective_le conditions counted
   have budgetLt := conditions.budget_lt
@@ -869,10 +866,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
   | hegota =>
     -- The upgrade to PQ reads the room and the draws on the upgraded state.
     obtain ⟨live, drawn⟩ := draws
-    refine ⟨fun r member => ?_, conditions.ptcPq, by omega, conditions.lookahead, by omega,
+    refine ⟨conditions.ptcPq, by omega, conditions.lookahead, by omega,
       fun delay out outOk post validators mixes offset within => ?_⟩
-    · obtain ⟨v, found, -⟩ := (registered (by decide) (by decide)).eligible r member
-      exact (Array.getElem?_eq_some_iff.mp found).1
     have size := (computeValidators_spec outOk).1
     -- The upgrade keeps each effective balance, so the cap of the draw carries.
     have capped : ∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
@@ -898,7 +893,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
 
 /-- The obligations of the upgrade to PQ that no run fact gives.
 
-On the merged state each nonzero pending payment names a builder.
+On the filtered state each nonzero pending payment names a builder.
 
 The payment quorum is computed.
 
@@ -906,9 +901,9 @@ The proposers of the upgrade epoch and its lookahead are drawable on the upgrade
 
 The payload timeliness committees of those epochs are drawable after the proposers (196f71028).
 
-The merge reads the state without its unfinalized registrations. -/
+The upgrade reads the state without its unfinalized registrations. -/
 def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
-  ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+  ∀ m, removeUnfinalizedRegistrations pre = m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -925,7 +920,7 @@ def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : 
 /-- `PqUpgradeTotal` is a sufficient discharge: its next to last part is the obligation. -/
 theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
     (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
-  total.2.2.2.2.2.2.2.2.2.2.1
+  total.2.2.2.2.2.1
 
 /-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
 theorem storedPq_mainnet :
@@ -949,17 +944,11 @@ The run gives the rest:
 - the payload committee bound;
 - the ring window.
 
-Each registration names a validator of the registry.
-
-The stored cap is a fact of the preset, and `AttestingSetFits` one of the preset and configuration.
-
-Both are proved for mainnet and minimal. -/
+`AttestingSetFits` is a fact of the preset and configuration, proved for mainnet and minimal. -/
 theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
     (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
-    (registered : RegisteredValidatorsEligible pre (by decide))
-    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (fits : AttestingSetFits preset config)
     (obligations : PqUpgradeObligations config pre)
     -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
@@ -984,11 +973,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     fun v mem => UInt64.le_trans (shaped.capped v mem) (UInt64.le_trans
       (capBoundAt_le_capMaxAt conditions.caps .hegota v) conditions.caps.pq)
   exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
-    conditions.positive.increment stored shaped.balancesMatch (by omega)
-    (fun r member => by
-      obtain ⟨v, found, -⟩ := registered.eligible r member
-      exact (Array.getElem?_eq_some_iff.mp found).1)
-    (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
+    (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
     (by rw [conditions.ring.2]; decide) obligations finalized
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/

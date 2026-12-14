@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.ActiveKept
 /-!
 # The PQ pin's windows contain no upgrade (pq-orbit-swarm tasks 349 and 350)
 
-`upgrade_to_pq` merges the consolidation entries into their targets.
+Before pq-orbit dcf80de99 `upgrade_to_pq` merged consolidation entries into their targets.
 
 That is `merge_consolidation_registrations`.
 
@@ -20,9 +20,9 @@ A run leads from the anchor to `fin`.
 
 So `fin` is past the first PQ epoch.
 
-The upgrade's merges and the end of that epoch are before it.
+The upgrade and the end of that epoch are before it.
 
-No run from `fin` crosses a merge, so no end of a window has the merge's rise in its kept rise.
+No run from `fin` crosses the upgrade, so no end of a window has its rise term in its kept rise.
 -/
 
 @[expose] public section
@@ -51,7 +51,7 @@ theorem pqForkEpoch_succ_le_fin {anchorState fin : BeaconState preset fork}
     config.PQ_FORK_EPOCH.toNat + 1 ≤ (getCurrentEpoch fin).toNat :=
   UInt64.lt_iff_toNat_lt.mp (pqForkEpoch_lt_fin upgraded toFin)
 
-/-- From PQ, a run from the finalized state crosses no merge, at any key.
+/-- From PQ, a run from the finalized state crosses no upgrade, at any key.
 
 A branch of the pin runs from the split, which `fin` runs to, so each branch is such a run. -/
 theorem mergeGain_eq_zero_of_window (pq : .pq ≤ fork) {fin : BeaconState preset fork}

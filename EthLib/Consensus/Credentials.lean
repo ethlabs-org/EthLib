@@ -100,11 +100,7 @@ It is not the spec function on a generic preset.
 
 It truncates the count to 16 bits, where the spec fails.
 
-Its one caller, `settleConsolidationTarget` in `mergeConsolidationRegistrations`, checks it first.
-
-The proofs read it in this form.
-
-The spec calls it only with `MAX_EFFECTIVE_BALANCE_PQ`, whose count of ETH fits 16 bits. -/
+From pq-orbit dcf80de99 the transition no longer calls it; the proofs still read it in this form. -/
 def setMaxEffectiveBalance (preset : Preset) (validator : Validator) (maxEffectiveBalance : Gwei) :
     Validator :=
   let increments := (maxEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toUInt16

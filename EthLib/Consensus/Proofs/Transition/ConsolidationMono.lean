@@ -20,7 +20,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.ChainRoots
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: a block keeps the end of the consolidation queue from moving back
@@ -829,7 +829,7 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
 
 /-- The upgrade from Heze to PQ carries the end of the consolidation queue and the slot.
 
-The merge writes only the registry and the queues of registrations, consolidations and partials.
+The registration filter writes only the registrations.
 
 Since spec 1747ff569 the upgrade restarts neither departure queue: it carries both. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
@@ -838,7 +838,7 @@ theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota
       post.slot = pre.slot := by
   obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
   subst midPost
-  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergedOk
   have midSame : mid.earliestConsolidationEpoch (by decide) =
       pre.earliestConsolidationEpoch (by decide) ∧ mid.slot = pre.slot := by
     replace midOk := upgradeToPqMerged_redraw midOk

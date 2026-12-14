@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Whistleblower
 import EthLib.Consensus.Proofs.Transition.ReachedExitKept
 import EthLib.Consensus.Proofs.Transition.UpgradePq
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 
 /-!
@@ -1267,7 +1267,7 @@ Before PQ it keeps every assigned epoch. The upgrade to PQ moves an exit only do
 private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post)
-    -- At Heze each registration names an unexited validator, so the merge exits no exited one.
+    -- At Heze each registration names an unexited validator, so the filter changes no exited one.
     (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
       RegisteredValidatorsEligible pre.state ⟨heze, before⟩) :
     ExitsFall pre.state post.val.state := by
@@ -1282,10 +1282,9 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged upgraded
     intro index validator found set
-    -- The merge moves an exit only from the far future, and this one is assigned.
-    obtain ⟨mid, midFound, moved⟩ := mergeConsolidationRegistrations_exits merge
-      (eligible (by dsimp only; decide)
-        (by dsimp only; decide)).eligible.removeUnfinalizedRegistrations index validator found
+    -- The filter moves an exit only from the far future, and this one is assigned.
+    obtain ⟨mid, midFound, moved⟩ :=
+      removeUnfinalizedRegistrations_exits merge index validator found
     have same : mid.exitEpoch = validator.exitEpoch := by
       rcases moved with ⟨kept, -⟩ | ⟨far, -⟩
       · exact kept

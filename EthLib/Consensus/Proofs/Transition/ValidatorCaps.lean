@@ -62,16 +62,16 @@ private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
 
 /-- The upgrade to PQ keeps `CapsRise` without the registrations of the Heze state.
 
-A merged source may take the upgrade epoch as its exit.
+`MergeKeep` still allows a source to take the upgrade epoch as its exit; none does.
 
 That epoch is not `FAR`: a successful upgrade writes the set of the epoch after it. -/
 private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (ok : upgradeToPq config pre = .ok post) : CapsRise pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
+  have keeps := mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   -- The upgrade writes the set of the epoch after its own, so the upgrade epoch is not FAR.
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
     have fits := upgradeToPq_epoch_lt ok
@@ -89,7 +89,7 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
     upgradePqKeys_exitEpoch] at credentials effective lower
   refine ⟨_, Array.getElem?_eq_getElem inPost,
     (mergeCap_capBound caps keep credentials effective).1, fun assigned => ⟨?_, ?_⟩⟩
-  · -- The merge keeps the exit or sets the upgrade epoch, and the upgrade only lowers it.
+  · -- The filter keeps the exit, and the upgrade only lowers it.
     have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
       rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
       · rw [same]; exact assigned

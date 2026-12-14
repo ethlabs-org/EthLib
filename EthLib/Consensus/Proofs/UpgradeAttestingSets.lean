@@ -509,7 +509,7 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
       (current ▸ inside nextEpoch member), current⟩
   exact held.1
 
-/-- A successful upgrade of a merged Heze state splits into its two steps.
+/-- A successful upgrade of a filtered Heze state splits into its two steps.
 
 The first is the upgrade up to the proposer lookahead.
 
@@ -525,7 +525,7 @@ theorem upgradeToPqMerged_redraw {pre : BeaconState preset .hegota}
   simp only [pure, Except.pure, Except.ok.injEq] at ok
   exact ⟨mid, window, midOk, mapError_ok_iff.mp windowOk, ok.symm⟩
 
-/-- The merged upgrade up to the proposer lookahead gives well formed attesting sets. -/
+/-- The upgrade up to the proposer lookahead gives well formed attesting sets. -/
 theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post) :
     AttestingSetsWellFormed post := by
@@ -549,7 +549,7 @@ theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState pr
   have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl)
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
-/-- The upgrade of a merged Heze state gives well formed attesting sets. -/
+/-- The upgrade of a filtered Heze state gives well formed attesting sets. -/
 theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     AttestingSetsWellFormed post := by
@@ -567,7 +567,7 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     AttestingSetsWellFormed post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
@@ -724,7 +724,7 @@ theorem upgradeToPq_previousSet {pre : BeaconState preset .hegota}
     attestingSet = .empty (getCurrentEpoch post - 1) := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
   rw [SetsKept.getAttestingSet_eq (SetsKept.of_eq (state := mid)
     (after := { mid with ptcWindow := fun _ => window }))] at read
