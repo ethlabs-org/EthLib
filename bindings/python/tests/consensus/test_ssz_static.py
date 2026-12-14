@@ -146,6 +146,18 @@ def test_pq_registration_request_size(container, size):
         consensus.ssz_static("minimal", "hegota", container, bytes(size - 1))
 
 
+def test_validator_pq_registration_request_field_order():
+    # The predeploy record of the Heze unit test of the validator PQ registration request.
+    # It holds the source address, the source key, the PQ data, the target key and the threshold.
+    # Each field has its own byte, so a decoder that reads another field order gets another root.
+    record = b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 72 + b"\x44" * 48 + b"\x34\x12"
+    container = "ValidatorPQRegistrationRequest"
+    root, encoded = consensus.ssz_static("minimal", "hegota", container, record)
+    # The root that the Heze specification at ce7e0875ade1a684c2c29e803dc3b2618b68037d computes.
+    assert root.hex() == "aa865c828a473d79996ec8258ac38784a633e813af31342fbdef625f01752ca2"
+    assert encoded == record
+
+
 @pytest.mark.parametrize("container", ["InclusionList", "SignedInclusionList"])
 def test_no_inclusion_list_at_hegota(container):
     # Heze does not hold the inclusion lists of EIP-7805.

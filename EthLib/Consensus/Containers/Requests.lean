@@ -147,25 +147,25 @@ A target other than the source asks to consolidate the source into it at the PQ 
 
 Then the data is that of the target.
 
-The sweep threshold is stored without a check (spec 50179bbb9, heze/beacon-chain.md:138–156). -/
+The sweep threshold is stored without a check (spec ce7e0875a, heze/beacon-chain.md:138–156). -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the validator that registers. -/
   sourcePubkey : BLSPubkey
-  /-- The key of the validator whose PQ data the source takes: the source itself, or a target. -/
-  targetPubkey : BLSPubkey
   /-- The PQ data to register. -/
   pqData : Vector UInt8 72
+  /-- The key of the validator whose PQ data the source takes: the source itself, or a target. -/
+  targetPubkey : BLSPubkey
   /-- A custom sweep threshold, as an SSZ `Uint16`. -/
   sweepThreshold : UInt16
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistrationRequest :=
-  .container ["source_address", "source_pubkey", "target_pubkey", "pq_data", "sweep_threshold"]
-    (fun r => (r.sourceAddress, r.sourcePubkey, r.targetPubkey, r.pqData, r.sweepThreshold))
-    (fun (sourceAddress, sourcePubkey, targetPubkey, pqData, sweepThreshold) =>
-      ⟨sourceAddress, sourcePubkey, targetPubkey, pqData, sweepThreshold⟩)
+  .container ["source_address", "source_pubkey", "pq_data", "target_pubkey", "sweep_threshold"]
+    (fun r => (r.sourceAddress, r.sourcePubkey, r.pqData, r.targetPubkey, r.sweepThreshold))
+    (fun (sourceAddress, sourcePubkey, pqData, targetPubkey, sweepThreshold) =>
+      ⟨sourceAddress, sourcePubkey, pqData, targetPubkey, sweepThreshold⟩)
 
 /-- From Heze: the PQ data that the state holds for a validator.
 

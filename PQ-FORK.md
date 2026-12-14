@@ -8,6 +8,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
 **Consolidation pin:** the upgrade merge, the registrations and the caps follow `pq-orbit-consolidations` at [d6491af02](https://github.com/ethlabs-org/consensus-specs/tree/d6491af02921f2c89d1a1b095c484b43927f93a3/specs/_features/pq), which is not a descendant of the `pq-orbit` pin above; [two changes](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370) are ahead of it.
+The layout of `ValidatorPQRegistrationRequest` follows `draft/pq-orbit-consolidations-5996` at [ce7e0875a](https://github.com/ethlabs-org/consensus-specs/blob/ce7e0875ade1a684c2c29e803dc3b2618b68037d/specs/heze/beacon-chain.md), where the PQ data comes before the target key ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)); the pin line above moves with pq-orbit-swarm task 382.
 
 ## This branch is ahead of its consolidation pin (pq-orbit-swarm task 370)
 
@@ -51,6 +52,28 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 - `fork_ptc_redrawn_without_merged_sources`, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations` come from pq-ring at 196f71028; their Heze states predate the registration target and threshold, so they do not decode here.
 - No case is pending for the deposit binding: in each of the 24 cases whose state decodes, the pending deposits after the upgrade equal the expected ones, `fork_deposit_to_merged_validator` included.
 - Every other family runs in full, and no case is regenerated from the code.
+
+## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
+
+The predeploy contract of validator PQ registrations returns a 190-byte record, and the SSZ encoding of `ValidatorPQRegistrationRequest` must be that record.
+The record holds the PQ data before the target key, so consensus-specs `draft/pq-orbit-consolidations-5996` at [ce7e0875a](https://github.com/ethlabs-org/consensus-specs/blob/ce7e0875ade1a684c2c29e803dc3b2618b68037d/specs/heze/beacon-chain.md) (heze/beacon-chain.md:138–156) moves `pq_data` before `target_pubkey`.
+The commit changes no other rule: the Heze operations tests, the stored registrations and the upgrade are as at d6491af02.
+This port takes only the field order from ce7e0875a; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
+
+```text
+before:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
+after:   source_address 20 | source_pubkey 48 | pq_data 72 | target_pubkey 48 | sweep_threshold 2
+```
+
+The size stays 190 bytes, so a length check cannot catch the old order.
+Read in the new order, a record in the old order gives the wrong fields.
+Its PQ data is then the target key followed by the first 24 bytes of the data, and its target key is the last 48 bytes of the data.
+
+- `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) declares its fields in the new order, and its SSZ instance reads and writes them in that order.
+  Its `LawfulSszType` instance rebuilds unchanged, so the round trip still holds; `ValidatorPQRegistration`, the stored entry, keeps its layout.
+- No statement changes: every theorem reads the request by field name.
+- The 45 validator registration cases of the Heze known answers hold their requests in the new order, regenerated at ce7e0875a; their states keep their bytes ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)).
+- The Python test `test_validator_pq_registration_request_field_order` checks the root of the record of the spec's own unit test, `test_validator_pq_registration_predeploy_record`, against the root that pyspec computes at ce7e0875a.
 
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
@@ -814,7 +837,8 @@ Until then the upgrade still classifies entries by the prefix, which the Heze si
 
 ### What the library mirrors
 
-- `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) holds `source_address`, `source_pubkey`, `target_pubkey`, `pq_data` and a `Uint16` `sweep_threshold`: 190 bytes, up from 140.
+- `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) holds `source_address`, `source_pubkey`, a target key, `pq_data` and a `Uint16` `sweep_threshold`: 190 bytes, up from 140.
+  From [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388) the SSZ order is `source_address`, `source_pubkey`, `pq_data`, `target_pubkey`, `sweep_threshold`.
 - `ValidatorPQRegistration` holds `validator_index`, `target_index`, `pq_data`, `sweep_threshold` and `slot`, in that SSZ order, so the Heze state root changes.
 - `processValidatorPqRegistrationRequest` (`Transition/PqRegistrations.lean`, heze/beacon-chain.md:725–792) needs both keys in the registry and checks the source as before: no exit, execution credentials, and the request from their address.
   A self-registration needs that no self-registration of another validator holds the first 36 bytes of its data; consolidation entries are skipped, since they repeat their target's data.

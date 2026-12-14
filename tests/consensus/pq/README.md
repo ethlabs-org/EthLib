@@ -200,6 +200,18 @@ The reference-test plugin writes the four cases of `test_heze_consolidation_kill
 They are placed under the operation that each one runs, `consolidation_request` or `validator_pq_registration_request`, which the family reads.
 `d6491af02` changes only tests over the previous pin, and the 95 earlier cases keep their bytes.
 
+The file `validator_pq_registration_request.ssz_snappy` of each of the 45 validator registration cases comes from branch `draft/pq-orbit-consolidations-5996` at `ce7e0875ade1a684c2c29e803dc3b2618b68037d` (pq-orbit-swarm task 388).
+That commit puts the PQ data before the target key in the request, as the predeploy contract writes its 190-byte record:
+
+```text
+before:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
+after:   source_address 20 | source_pubkey 48 | pq_data 72 | target_pubkey 48 | sweep_threshold 2
+```
+
+The same command as above, run at `ce7e0875a`, writes all 99 Heze cases.
+Only those 45 request files differ from the cases at `d6491af02`, each by the swap of its two fields; every state and every other case keeps its bytes.
+The Heze specification and its operations tests are the same at the two commits, apart from the field order.
+
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
 ## How the cases were produced

@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
+
+- **BREAKING CHANGE, wire format:** from Heze, `ValidatorPQRegistrationRequest` encodes `pq_data` before `target_pubkey`, as the predeploy contract writes its record and as consensus-specs `draft/pq-orbit-consolidations-5996` ce7e0875a says.
+  The size stays 190 bytes, so a record in the old order still decodes, to the wrong fields.
+
+  ```text
+  old:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
+  new:  source_address 20 | source_pubkey 48 | pq_data 72 | target_pubkey 48 | sweep_threshold 2
+  ```
+
+  Callers that build or parse the request, alone or in `ExecutionRequests`, write and read the new order.
+  In Lean the structure declares its fields in the new order, so the anonymous constructor `⟨address, source, data, target, threshold⟩` takes the PQ data third.
+- The stored `ValidatorPQRegistration`, the Heze state and the upgrade to PQ do not change, and no theorem statement changes.
+- The 45 Heze validator registration known answers hold their requests in the new order, regenerated at ce7e0875a; `PQ-FORK.md` records the change.
+
 ### From PQ, a request that resolves to an exiting validator changes nothing (pq-orbit-swarm task 385, generic part)
 
 - **New:** `Proofs/Transition/ExitedRequests.lean`.

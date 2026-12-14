@@ -63,6 +63,12 @@ directories = ["tests/consensus/pq"]
 commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
 directories = ["tests/consensus/pq"]
 
+# The 45 validator registration requests of the Heze operations cases, with the PQ data before the
+# target key (pq-orbit-swarm task 388). Their states keep the bytes of the pin above.
+[repositories."ethlabs-org/consensus-specs (Heze registration request wire order)"]
+commit = "ce7e0875ade1a684c2c29e803dc3b2618b68037d"
+directories = ["tests/consensus/pq"]
+
 # The roots of PQ attestations whose signature is a list of XMSS signatures,
 # and the slashing-limit block cases, whose block roots that list changes.
 [repositories."ethlabs-org/consensus-specs (PQ signature lists)"]
