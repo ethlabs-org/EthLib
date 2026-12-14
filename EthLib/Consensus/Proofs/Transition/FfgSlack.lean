@@ -253,6 +253,61 @@ theorem advanceSlot_getBlockRoot_currentJustified_of_ne
   · rw [unchanged] at changed
     exact absurd cachedFrame.currentJustified changed
 
+/-- From Altair, a passing test of the state after the caching of a slot passes before it.
+
+The caching writes only roots, a header and, from Gloas, the payload availability bits.
+
+From Altair the target indices read flags, and the totals read the registry and the sets. -/
+theorem StepJustifies.of_processSlot (altair : .altair ≤ fork) {cached : BeaconState preset fork}
+    (computed : processSlot state = .ok cached) {current : Bool}
+    (justifies : StepJustifies cached current) : StepJustifies state current := by
+  obtain ⟨writes, rfl⟩ := processSlot_ok computed
+  have targets : targetIndices (writes.apply state) = targetIndices state := by
+    funext epoch
+    unfold targetIndices
+    simp only [altair, ↓reduceDIte]
+    rfl
+  have counted :
+      justificationTargetIndices (writes.apply state) = justificationTargetIndices state := by
+    funext epoch
+    unfold justificationTargetIndices
+    rw [targets]
+    rfl
+  obtain ⟨late, indices, total, balance, indicesOk, totalOk, balanceOk, passes⟩ := justifies
+  rw [counted] at indicesOk
+  exact ⟨late, indices, total, balance, indicesOk, totalOk, balanceOk, passes⟩
+
+/-- From Altair, one slot that changes the current justified checkpoint passes its epoch's test.
+
+The new checkpoint is that of a recent epoch of the state before the slot.
+
+The test of that epoch passes, read on the state before the slot. -/
+theorem advanceSlot_stepJustifies_of_ne (altair : .altair ≤ fork)
+    (computed : advanceSlot config checks state = .ok after)
+    (changed : after.currentJustifiedCheckpoint ≠ state.currentJustifiedCheckpoint) :
+    ∃ current : Bool, after.currentJustifiedCheckpoint.epoch =
+        (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
+      StepJustifies state current := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  have cachedFrame := frame_processSlot run.cachedOk
+  dsimp only at changed ⊢
+  clear computed
+  have currentEq : getCurrentEpoch run.cached = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, cachedFrame.slot]
+  have previousEq : getPreviousEpoch run.cached = getPreviousEpoch state := by
+    unfold getPreviousEpoch
+    rw [currentEq]
+  -- Only the epoch step changes the checkpoint.
+  obtain ⟨-, epochedOk⟩ | ⟨_, unchanged⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
+    rw [frame.currentJustified, ← cachedFrame.currentJustified] at changed
+    obtain ⟨current, epoch, justifies⟩ :=
+      processJustificationAndFinalization_stepJustifies justifiedOk changed
+    refine ⟨current, ?_, justifies.of_processSlot altair run.cachedOk⟩
+    rw [frame.currentJustified, epoch, currentEq, previousEq]
+  · rw [unchanged] at changed
+    exact absurd cachedFrame.currentJustified changed
+
 /-- One slot keeps the two justified checkpoints slack-justified in the model.
 
 When the slot ends an epoch, justification runs at the state after the caching of the slot.

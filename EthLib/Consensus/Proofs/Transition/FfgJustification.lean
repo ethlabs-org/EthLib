@@ -330,6 +330,11 @@ theorem processJustificationAndFinalization_weighed
       GENESIS_EPOCH + 1 < getCurrentEpoch state ∧ ∃ total previousBalance currentBalance : Gwei,
         (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
         weighJustificationAndFinalization state total previousBalance currentBalance = .ok after ∧
+          -- Each target balance is that of the target indices of its epoch.
+          (∀ recent : Bool, ∃ indices, justificationTargetIndices state
+              (if recent then getCurrentEpoch state else getPreviousEpoch state) = .ok indices ∧
+            getTotalBalance state indices =
+              .ok (if recent then currentBalance else previousBalance)) ∧
           -- Each recent epoch whose test passes then gives the stake bound of its link, with churn.
           --
           -- A test passes when twice the total balance is at most three times the target balance.
@@ -355,6 +360,10 @@ theorem processJustificationAndFinalization_weighed
     currentBalanceOk, weighed⟩
   · exact .inl early
   refine .inr ⟨late, total, previousBalance, currentBalance, totalOk, weighed,
+    fun recent => by
+      cases recent
+      · exact ⟨previous, previousOk, previousBalanceOk⟩
+      · exact ⟨current, currentOk, currentBalanceOk⟩,
     linkWithChurn_of_weigh large block contains totalOk previousBalanceOk currentBalanceOk
       fun recent index member => ?_⟩
   have counted : justificationTargetIndices state
@@ -429,7 +438,7 @@ theorem processJustificationAndFinalization_linkWithChurn
               else state.previousJustifiedCheckpoint).toFfg block)
             (after.currentJustifiedCheckpoint.toFfg block) := by
   rcases processJustificationAndFinalization_weighed (votes := votes) flagsVoted pendingVoted
-    large block contains computed with ⟨-, same⟩ | ⟨-, _, _, _, -, weighed, link⟩
+    large block contains computed with ⟨-, same⟩ | ⟨-, _, _, _, -, weighed, -, link⟩
   · exact .inl (same ▸ rfl)
   rcases weighJustificationAndFinalization_currentJustified weighed with ⟨same, -⟩ | ⟨recent,
     threshold, weight, thresholdOk, weightOk, passed, epoch, rootOk⟩
