@@ -37,6 +37,10 @@ Not yet released.
 - New: `pinUplift_le_pinCohort` (`Proofs/ForkChoice/FastConfirmation/PinEndTransport.lean`): the cohort's uplift is at most its caps, when the registry fits 64-bit indices.
 - New: `runEndPart_le_mul` and `runEndParts_le_call` (same file): a run's sum of one end part, or of its kept rises and falls, is at most the run's count of epochs times a bound on each end, such as the call's parts under `PinEndsTransport`.
 - New: `Run.pinInflow_append` (same file): a run's inflow reads add over its two parts, so a branch run's reads join those from `fin` to the split.
+- New: `pinInflowReadAt`, `Step.pinInflowBefore`, `Run.pinInflowBefore`, `Step.pinInflow_slot`, `Run.pinInflowBefore_append` and `Run.pinInflowBefore_le` (same file): a step's inflow read as a function of its input state, and a run's reads at steps whose input's epoch is before a given epoch.
+- New: `Run.pinInflowBefore_le_share` and `Run.pinInflowBefore_le_share_of_split` (same file): on any run from `fin`, or from the split after a run from `fin`, the reads before the call's epoch into a key outside the charged sources are at most that key's `pinInflowShare`. Unlike `Run.pinInflow_le_share`, the run may end after the call's epoch.
+- New: `pinDepositCredit`, `pinDueStake` and `dueFreeRise` (same file): an end's kept rise with the due stake taken out of its transfers, keeping the due sources among the band recipients.
+- New: `dueFreeRise_le_keptRise`, `dueFreeRise_le_of_keptRise_le` and `dueFreeRise_bounds` (same file): `rewardRise ≤ dueFreeRise ≤ keptRise ≤ dueFreeRise + pinDueStake`.
 
 ### The generic PQ headlines take a withdrawal delay of at least 3
 

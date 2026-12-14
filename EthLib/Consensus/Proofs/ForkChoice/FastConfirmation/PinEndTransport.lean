@@ -199,6 +199,165 @@ theorem _root_.EthLib.Consensus.Run.pinInflow_append {x y z : ForkedBeaconState 
     change (_ : Run config checks _ _).pinInflow T + step.pinInflow T = _
     rw [ih, Run.pinInflow, Nat.add_assoc]
 
+/-! ## The inflow reads before an epoch -/
+
+/-- The inflow read into a key `T` at a state, as a slot step from it reads it (`Step.pinInflow`).
+
+From PQ, at the last slot of an epoch, it sums each queued entry into `T` at its gain. -/
+noncomputable def pinInflowReadAt (u : ForkedBeaconState preset) (T : ℕ) : ℕ :=
+  if pq : .pq ≤ u.fork then
+    if (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 then
+      (((u.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).map
+        fun e => if e.targetIndex.toNat = T then
+          consolidationGain u.state (getCurrentEpoch u.state + 1) e else 0).sum
+    else 0
+  else 0
+
+/-- A slot step's inflow read is the read at its input state. -/
+theorem _root_.EthLib.Consensus.Step.pinInflow_slot {u w : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks u = .ok w) (T : ℕ) :
+    (Step.slot (config := config) (checks := checks) ok).pinInflow T = pinInflowReadAt u T :=
+  rfl
+
+/-- A step's inflow read into `T` when its input's epoch is before `E`, and `0` otherwise. -/
+noncomputable def _root_.EthLib.Consensus.Step.pinInflowBefore (E : Epoch)
+    {u w : ForkedBeaconState preset}
+    (step : Step config checks u w) (T : ℕ) : ℕ :=
+  if getCurrentEpoch u.state < E then step.pinInflow T else 0
+
+/-- The inflow reads of a run's steps into `T` whose input's epoch is before `E`. -/
+noncomputable def _root_.EthLib.Consensus.Run.pinInflowBefore (E : Epoch)
+    {x y : ForkedBeaconState preset} :
+    Run config checks x y → ℕ → ℕ
+  | .nil, _ => 0
+  | .snoc pre step, T => pre.pinInflowBefore E T + step.pinInflowBefore E T
+
+/-- A run's reads before an epoch add over its two parts. -/
+theorem _root_.EthLib.Consensus.Run.pinInflowBefore_append (E : Epoch)
+    {x y z : ForkedBeaconState preset}
+    (pre : Run config checks x y) (post : Run config checks y z) (T : ℕ) :
+    (pre.append post).pinInflowBefore E T = pre.pinInflowBefore E T + post.pinInflowBefore E T := by
+  induction post with
+  | nil => rfl
+  | snoc _ step ih =>
+    change (_ : Run config checks _ _).pinInflowBefore E T + step.pinInflowBefore E T = _
+    rw [ih, Run.pinInflowBefore, Nat.add_assoc]
+
+/-- A run's reads before an epoch are at most all its reads. -/
+theorem _root_.EthLib.Consensus.Run.pinInflowBefore_le (E : Epoch) {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (T : ℕ) : run.pinInflowBefore E T ≤ run.pinInflow T := by
+  induction run with
+  | nil => exact le_rfl
+  | snoc _ step ih =>
+    simp only [Run.pinInflowBefore, Run.pinInflow, Step.pinInflowBefore]
+    split <;> omega
+
+/-- **The reads before the call's epoch fit the share, on any run from `fin`.**
+
+This is `Run.pinInflow_le_share` without the bound on the run's last epoch.
+
+A step read before the call's epoch ends by that epoch: a step moves the epoch by at most one. -/
+theorem _root_.EthLib.Consensus.Run.pinInflowBefore_le_share {g fin y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g fin) (run : Run config checks fin y) (pq : .pq ≤ fin.fork)
+    (call : BeaconState preset fin.fork)
+    (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (depth : pinDepth call fin.state - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {T : ℕ} (outside : ¬ pinInflowCharged call fin.state T) :
+    run.pinInflowBefore (getCurrentEpoch call) T ≤ pinInflowShare call fin.state T := by
+  induction run with
+  | nil => exact Nat.zero_le _
+  | @snoc middle last pre step ih =>
+    by_cases before : getCurrentEpoch middle.state < getCurrentEpoch call
+    · -- The step ends by the call's epoch, so the whole run's reads fit the share.
+      have succ := ChainStep.epoch_le_succ step.chainStep
+      have lt := UInt64.lt_iff_toNat_lt.mp before
+      exact ((pre.snoc step).pinInflowBefore_le _ T).trans
+        (Run.pinInflow_le_share genesis history (pre.snoc step) pq call delays caps apart
+          lookahead depth (by omega) outside)
+    · simp only [Run.pinInflowBefore, Step.pinInflowBefore, before, ↓reduceIte, Nat.add_zero]
+      exact ih
+
+/-- The reads before the call's epoch of a branch run from the split fit the share.
+
+The run from `fin` to the split adds its own reads, which are at least `0`. -/
+theorem _root_.EthLib.Consensus.Run.pinInflowBefore_le_share_of_split
+    {g fin split y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g fin) (toSplit : Run config checks fin split)
+    (run : Run config checks split y) (pq : .pq ≤ fin.fork)
+    (call : BeaconState preset fin.fork)
+    (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (depth : pinDepth call fin.state - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {T : ℕ} (outside : ¬ pinInflowCharged call fin.state T) :
+    run.pinInflowBefore (getCurrentEpoch call) T ≤ pinInflowShare call fin.state T := by
+  have whole := Run.pinInflowBefore_le_share genesis history (toSplit.append run) pq call delays
+    caps apart lookahead depth outside
+  rw [Run.pinInflowBefore_append] at whole
+  omega
+
+/-! ## The end's kept rise without the due stake -/
+
+/-- The deposit credit of the pin's end reserve at a state, from Electra.
+
+It is the queue's balance to consume plus the deposit churn, as `reserveGainLoss` reads them. -/
+def pinDepositCredit (config : Config) (state : BeaconState preset fork) : ℕ :=
+  if electra : .pectra ≤ fork then
+    (state.depositBalanceToConsume electra).toNat +
+      ((depositChurnLimit config state).toOption.getD 0).toNat
+  else 0
+
+/-- The due stake of the pin's end reserve at a state, from Electra.
+
+It sums the effective balance of each queued source slashed or withdrawable by next epoch. -/
+def pinDueStake (state : BeaconState preset fork) : ℕ :=
+  ((if electra : .pectra ≤ fork then
+      (state.pendingConsolidations electra).data.toList.filter fun c =>
+        ((state.validators.data[c.sourceIndex.toNat]?).map fun v =>
+          v.slashed || decide (v.withdrawableEpoch ≤ getCurrentEpoch state + 1)).getD false
+    else []).map fun c => balanceAt state c.sourceIndex.toNat).sum
+
+/-- The end's kept rise with the due stake taken out of its transfers.
+
+The due sources stay among the band recipients, so the band term is kept. -/
+def dueFreeRise (config : Config) (state ancestor : BeaconState preset fork)
+    (windowEnd : Epoch) : ℕ :=
+  min (pinEndGainLoss config state ancestor windowEnd).keptRise
+    ((pinEndGainLoss config state ancestor windowEnd).rewardRise + pinDepositCredit config state)
+
+/-- The kept rise without the due stake is at most the kept rise. -/
+theorem dueFreeRise_le_keptRise (config : Config) (state ancestor : BeaconState preset fork)
+    (windowEnd : Epoch) :
+    dueFreeRise config state ancestor windowEnd ≤
+      (pinEndGainLoss config state ancestor windowEnd).keptRise :=
+  min_le_left _ _
+
+/-- **The due stake is all that `dueFreeRise` drops.**
+
+The reward rise, which keeps every band recipient, is at most `dueFreeRise`.
+
+The kept rise is at most `dueFreeRise` plus the due stake. -/
+theorem dueFreeRise_bounds (config : Config) (state ancestor : BeaconState preset fork)
+    (windowEnd : Epoch) :
+    (pinEndGainLoss config state ancestor windowEnd).rewardRise ≤
+        dueFreeRise config state ancestor windowEnd ∧
+      (pinEndGainLoss config state ancestor windowEnd).keptRise ≤
+        dueFreeRise config state ancestor windowEnd + pinDueStake state := by
+  unfold dueFreeRise pinEndGainLoss reserveGainLoss pinDepositCredit pinDueStake
+  dsimp only
+  omega
+
+/-- The old kept-rise conjunct of the transport gives the new one: the premise gets weaker. -/
+theorem dueFreeRise_le_of_keptRise_le {config : Config} {state ancestor : BeaconState preset fork}
+    {windowEnd : Epoch} {bound : ℕ}
+    (le : (pinEndGainLoss config state ancestor windowEnd).keptRise ≤ bound) :
+    dueFreeRise config state ancestor windowEnd ≤ bound :=
+  (dueFreeRise_le_keptRise config state ancestor windowEnd).trans le
+
 /-! ## The transport from the ends to the call -/
 
 section Execution
