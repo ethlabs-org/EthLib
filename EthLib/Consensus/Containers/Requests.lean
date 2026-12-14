@@ -145,9 +145,11 @@ The data has 72 bytes, room for a post-quantum public key and a RANDAO commitmen
 
 A target other than the source asks to consolidate the source into it at the PQ fork.
 
-Then the data is that of the target.
+Such a consolidation sends zero PQ data and a zero sweep threshold.
 
-The sweep threshold is stored without a check (spec ce7e0875a, heze/beacon-chain.md:138–156). -/
+A self-registration's sweep threshold is stored without a check.
+
+Spec 60f972c2b states it in heze/beacon-chain.md:138–157. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
@@ -155,7 +157,7 @@ structure ValidatorPQRegistrationRequest where
   sourcePubkey : BLSPubkey
   /-- The PQ data to register. -/
   pqData : Vector UInt8 72
-  /-- The key of the validator whose PQ data the source takes: the source itself, or a target. -/
+  /-- The key of the validator that the source names: itself, or the target it consolidates into. -/
   targetPubkey : BLSPubkey
   /-- A custom sweep threshold, as an SSZ `Uint16`. -/
   sweepThreshold : UInt16

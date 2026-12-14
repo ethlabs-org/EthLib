@@ -74,7 +74,7 @@ Its PQ data is then the target key followed by the first 24 bytes of the data, a
   Its `LawfulSszType` instance rebuilds unchanged, so the round trip still holds; `ValidatorPQRegistration`, the stored entry, keeps its layout.
 - No statement changes: every theorem reads the request by field name.
 - The Heze known answers hold their requests in the new order ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)).
-- The Python test `test_validator_pq_registration_request_field_order` checks the roots of the two records of the spec's own unit test, `test_validator_pq_registration_predeploy_record`, against the roots that pyspec computes at 92a86d882.
+- The Python test `test_validator_pq_registration_request_field_order` checks the roots of the two records of the spec's own unit test, `test_validator_pq_registration_predeploy_record`, against the roots that pyspec computes at 60f972c2b.
 
 ### A consolidation request carries zero data and a zero threshold, and needs only a target self-registration
 
@@ -913,7 +913,7 @@ Until then the upgrade still classifies entries by the prefix, which the Heze si
 - `isConsolidationEntry` classifies an entry by `target_index != validator_index` (heze/beacon-chain.md:160–162).
 - `processConsolidationRequest` (`Transition/Requests.lean`, heze/beacon-chain.md:680–687) ignores, from Heze until PQ, a request into a target that registered a consolidation into another validator.
   `registeredConsolidation` states that condition; other forks hold no registrations, so it is `false` there and the rule is unchanged.
-- The threshold is stored without a check, as the pin says. The threshold policy belongs to the fork side.
+- A self-registration's threshold is stored without a check, and a consolidation sends zero PQ data and a zero threshold, as the pin at 60f972c2b says (heze/beacon-chain.md:138–157). The threshold policy belongs to the fork side.
 
 ### Statements that change
 

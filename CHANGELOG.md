@@ -22,10 +22,21 @@ Not yet released.
 - The stored `ValidatorPQRegistration` keeps its layout, and the upgrade to PQ does not change.
 - **Behaviour change:** from Heze until PQ, `processValidatorPqRegistrationRequest` accepts a consolidation only with zeroed PQ data and a zero sweep threshold, and needs only a self-registration of its target, with no match on data or threshold (consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b).
   A consolidation request with nonzero data or a nonzero threshold changes no state.
-- **BREAKING CHANGE, statement change:** `MassConsolidation.Ranked.admits` and `matched` follow that rule.
-  `order` takes separate data and thresholds for the target and the consolidation, and `zeroed` and `unset` for the consolidation's; `admits_eq_matched` takes `zeroed` and `unset`.
-  `store_stale` and `stale_then_restore` make an entry stale by the target's consolidation into another validator, with `away : next ≠ r.targetIndex`, in place of other data or another threshold.
-  `store_restore` and `step_restore` take any data and threshold for the target's self-write.
+- **BREAKING CHANGE, statement change:** in `MassConsolidation.Ranked`, `admits` and `matched` follow that rule: a consolidation needs the target's self-entry with the same data and threshold → zero data, a zero threshold and any target self-entry.
+
+  ```text
+  order:              one pqData and threshold for the target and the consolidation
+                   →  separate (data, level) for the target and (pqData, threshold) for the
+                      consolidation, with zeroed : pqData = 0 and unset : threshold = 0
+  admits_eq_matched:  apart
+                   →  apart, zeroed : r.pqData = 0, unset : r.sweepThreshold = 0
+  store_stale, stale_then_restore:
+                      differs : the target's self-write has other data or another threshold
+                   →  away : the target's write names another target, next ≠ r.targetIndex
+  store_restore, step_restore:
+                      the target's self-write repeats the entry's own data and threshold
+                   →  the target's self-write has any data and threshold
+  ```
 - **New:** `MassConsolidation.Ranked.admits_of_threshold_ne_zero` and `request_rejected_of_threshold_ne_zero`: a consolidation with a nonzero threshold is not admitted, and a checked request of one is the identity.
 - The Heze operations known answers are regenerated at 60f972c2b, except the builder registration cases and `pq_data_registered_by_builder`, which stay at 92a86d882 until this branch has the builder registration `slot`; `PQ-FORK.md` records the changes.
 

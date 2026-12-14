@@ -199,7 +199,9 @@ make test fork=heze preset=minimal reftests=true k="pq_registration_request or t
 ```
 
 Ten cases stay at the earlier pin, `draft/pq-orbit-consolidations-5996` at `92a86d882d0c17d143f7c76dbf2c5a86388eb7a7`, written by the same command there: the 9 builder registration cases and `process_validator_pq_registration_request__pq_data_registered_by_builder`.
-At `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` a builder registration also holds its `slot`, which this branch's Heze state lacks, so those states do not decode here.
+At `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` a builder registration also holds its `slot`, which this branch's Heze state lacks.
+Only a state that holds a builder registration is affected: such a state does not decode here.
+That is 7 of the 10; `unknown_pubkey`, `wrong_source_address` and `exited_builder` hold none, and their bytes are the same at both pins.
 They move to that pin, with the 3 builder cases it adds for the slot, once this branch has the field (pq-orbit-swarm task 394).
 Their rule is the same at both pins, apart from that slot.
 
