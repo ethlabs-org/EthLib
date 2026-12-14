@@ -80,10 +80,20 @@ directories = []
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
 directories = ["tests/consensus/pq"]
 
+# The block attestation cases, regenerated when the collector skips orbit singles at a cap.
+[repositories."ethlabs-org/consensus-specs (PQ orbit signature cap)"]
+commit = "f48ccf95a960324edc3b5986b9bd690e4cebeca0"
+directories = ["tests/consensus/pq"]
+
 # Three fork cases of the PTC redraw at the upgrade, whose Heze states predate the consolidations.
 # `scripts/KnownAnswers.lean` holds them pending until 11f73efdd (pq-orbit-swarm task 373).
 [repositories."ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade)"]
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
+directories = ["tests/consensus/pq"]
+
+# The Heze builder registration cases, from the pin where a builder registration records its slot.
+[repositories."ethlabs-org/consensus-specs (PQ builder registration slot)"]
+commit = "621f48f1c7ee707eff97cd5f0300d0cac26a6b57"
 directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.
