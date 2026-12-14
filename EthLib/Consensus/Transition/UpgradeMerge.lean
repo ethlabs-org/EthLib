@@ -75,7 +75,7 @@ def consolidationTargetStep (registered : Array ValidatorPQRegistration)
     (targetOf : List (ValidatorIndex × ValidatorIndex)) (registration : ValidatorPQRegistration) :
     List (ValidatorIndex × ValidatorIndex) :=
   if !isConsolidationEntry registration then targetOf else
-  -- `registered[registration.target_index]`: a later registration of an index overwrites.
+  -- The registration of the target index; a later registration of an index overwrites.
   match registered.findRev? (·.validatorIndex == registration.targetIndex) with
   | none => targetOf
   | some target =>
@@ -119,7 +119,7 @@ def upgradeThresholdMax (pre : BeaconState preset .hegota)
   let threshold ← liftArith
     (mulChecked registration.sweepThreshold.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT)
   if threshold < preset.MIN_ACTIVATION_BALANCE || threshold > preset.MAX_EFFECTIVE_BALANCE_PQ then
-    -- `heze.get_max_effective_balance`, by the credentials as Electra reads them.
+    -- The Heze maximum effective balance, by the credentials as Electra reads them.
     return getMaxEffectiveBalance preset (← getValidator pre registration.validatorIndex)
   return threshold
 
@@ -157,7 +157,7 @@ Other credentials stay. -/
 def storeUpgradeMaxEffectiveBalance (preset : Preset) (validator : Validator)
     (maxEffectiveBalance : Gwei) : Except AccessorError Validator := do
   if hasCompoundingWithdrawalCredential validator then
-    -- `max_effective_balance // EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment.
+    -- Dividing the maximum by the increment fails for a zero increment.
     if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
     -- `Uint16` fails from `2^16` on (fork.md :77).
     if 2 ^ 16 ≤ (maxEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat then
@@ -227,7 +227,7 @@ def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
     Except AccessorError (BeaconState preset .hegota) := do
   let targetOf := getConsolidationTargets pre
   let pre ← targetOf.foldlM (fun pre p => applyUpgradeConsolidation pre p.1 p.2) pre
-  -- `targets = set(target_of.values())`, read only for membership.
+  -- The set of the targets, read only for membership.
   (upgradeValidatorRegistrations pre).foldlM (upgradeRegistrationStep (targetOf.map (·.2))) pre
 
 end EthLib.Consensus

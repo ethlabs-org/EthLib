@@ -27,8 +27,13 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 An assigned exit stays assigned.
 
-Unlike `CapStep`, it holds along every run, from any start: the PQ upgrade keeps it without the
-start's registrations. -/
+Along a step, an assigned exit stays assigned.
+
+Along a step, a validator with an assigned exit gains no compounding credentials.
+
+Unlike `CapStep`, it holds along every run, from any start.
+
+The PQ upgrade keeps it without the start's registrations. -/
 private def CapsRise {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) : Prop :=
   ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w ∧ capBoundAt preset f v ≤ capBoundAt preset h w ∧
@@ -320,5 +325,53 @@ theorem processBlock_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     ∃ w, t.validators.data[i]? = some w ∧
       capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.block caps ok).1.monotone i v found
+
+/-- From PQ, an existing validator's own cap does not fall along a run.
+
+No upgrade is due from PQ, so each slot and each block keeps the fork.
+
+At the upgrade to PQ the cap can fall: a registration's sweep threshold sets it. -/
+theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
+    (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v) :
+    ∃ w, y.state.validators.data[i]? = some w ∧
+      withdrawalMaxEffectiveBalance preset x.fork v ≤
+        withdrawalMaxEffectiveBalance preset y.fork w := by
+  induction run with
+  | nil => exact ⟨v, found, UInt64.le_refl _⟩
+  | @snoc m e pre step ih =>
+    obtain ⟨u, atM, le⟩ := ih
+    have mPq : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    cases step with
+    | slot ok =>
+      obtain ⟨f, t⟩ := m
+      simp only [advanceSlotAcross, bind_ok_iff] at ok
+      obtain ⟨state, adv, up⟩ := ok
+      -- From PQ no upgrade is due.
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨f, state⟩) mPq up
+      obtain ⟨w, atW, rise⟩ := withdrawalMaxEffectiveBalance_advanceSlot adv i u atM
+      exact ⟨w, atW, UInt64.le_trans le rise⟩
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      obtain ⟨w, atW, rise⟩ :=
+        withdrawalMaxEffectiveBalance_processBlock caps blockRun.processedOk i u atM
+      exact ⟨w, atW, UInt64.le_trans le rise⟩
+
+/-- **OPEN, the premise of pq-orbit-swarm task 370 part 2.**
+
+At a PQ state reached from genesis, a validator that has not exited is within its own cap.
+
+A validator has not exited when it has no exit epoch, or its exit epoch is after the current epoch.
+
+The exited validators are left out.
+
+At spec d6491af02 an unregistered 0x02 validator keeps an effective balance above its stored cap.
+
+Each reader that needs the bound takes this premise; part 2 proves it as a `CapStep` field. -/
+def EffectiveWithinOwnCap (preset : Preset) (config : Config) (checks : SignatureChecks) : Prop :=
+  ∀ {g x : ForkedBeaconState preset}, Run config checks g x → Genesis config checks g →
+    CapOrder preset → .pq ≤ x.fork → ∀ v ∈ x.state.validators.data,
+      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) →
+      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v
 
 end EthLib.Consensus

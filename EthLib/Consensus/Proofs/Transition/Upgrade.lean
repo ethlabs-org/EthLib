@@ -1098,7 +1098,7 @@ The downward band reads no cap.
 
 The cap of a validator may fall below its effective balance, so the caps are not kept.
 
-Credit: L2 (T-01a253f7) for this falling-cap step (`banded_keep_fall`). -/
+Credit: L2 for this falling-cap step (`banded_keep_fall`). -/
 private theorem banded_keep {fork other : Fork} {state : BeaconState preset fork}
     {next : BeaconState preset other}
     (size : next.validators.data.size = state.validators.data.size)
@@ -1789,7 +1789,7 @@ Then its balance can sit above the upward band.
 
 A `0x01` validator with 32 ETH effective balance, 34 ETH balance and threshold 0 is an example.
 
-It leaves with cap 34 ETH and effective balance 32 ETH (pyspec, minimal).
+It leaves with cap 34 ETH and effective balance 32 ETH.
 
 The gap is read at the Heze state that the upgrades pass through, and only at a crossing into PQ.
 

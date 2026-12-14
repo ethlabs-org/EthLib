@@ -2142,7 +2142,7 @@ py_consensus_get_validator_signature(
   PyObject* self,
   PyObject* args
 ) {
-  return call_pyvalue_export(eth_consensus_get_validator_signature, args, 7, VALIDATOR_DUTY_ERROR);
+  return call_pyvalue_export(eth_consensus_get_validator_signature, args, 9, VALIDATOR_DUTY_ERROR);
 }
 
 /* The name, the fork and a list of a proposer export, or -1 with an exception set.

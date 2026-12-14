@@ -9,14 +9,23 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 /-!
 # From PQ, how many members a window of a store reads
 
-`getSlotCommittee` reads every committee of a slot from one state, the slot's shuffling source. So
-its members are among the `slotCommitteeMembers` of that state, which
-`size_slotCommitteeMembers_le_ceil` bounds by that state's active indices of the slot's epoch, cut
-over the epoch's slots. On mainnet that is 256 when the state's set has at most `CORE_SIZE` core and
-`ORBIT_SIZE` orbit members.
+`getSlotCommittee` reads every committee of a slot from one state, the slot's shuffling source.
 
-A window of slots reads at most the sum over its slots. No other state's sets enter: each slot is
-bounded in its own shuffling source.
+So its members are among the `slotCommitteeMembers` of that state.
+
+Take that state's active indices of the slot's epoch, cut over the epoch's slots.
+
+`size_slotCommitteeMembers_le_ceil` bounds the members by that amount.
+
+On mainnet that is 256 under a size condition.
+
+It suffices that the state's set has at most `CORE_SIZE` core and `ORBIT_SIZE` orbit members.
+
+A window of slots reads at most the sum over its slots.
+
+No other state's sets enter:
+
+each slot is bounded in its own shuffling source.
 -/
 
 @[expose] public section
@@ -27,8 +36,11 @@ open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config} {store : Store preset fork}
 
-/-- From PQ, the members that a store reads for a slot are among the members of the slot's
-committees in its shuffling source, and that read succeeds. -/
+/-- Take the members that a store reads for a slot.
+
+From PQ they are among the members of the slot's committees in its shuffling source.
+
+From PQ the read of those committees succeeds. -/
 theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot : Slot}
     {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
     (computed : store.getSlotCommittee config head slot = .ok members) :
@@ -91,8 +103,11 @@ theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot :
     exact ⟨source, arr, ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨notBehind, rfl⟩⟩, arrOk,
       sub⟩
 
-/-- From PQ, a store reads at most a slot's share of its shuffling source's active indices for a
-slot: their count over the epoch's slots, rounded up. -/
+/-- Take a slot and its shuffling source.
+
+From PQ, a store reads at most a slot's share of the source's active indices:
+
+their count over the epoch's slots, rounded up. -/
 theorem Store.card_getSlotCommittee_le {head : Root} {slot : Slot}
     {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
     (computed : store.getSlotCommittee config head slot = .ok members) :
@@ -171,8 +186,9 @@ theorem Store.card_getCommitteesBetweenSlots_le {head : Root} {first finish : Sl
         Nat.mul_le_mul_right _ (Finset.card_image_le.trans (by simp))
     _ = k * (finish.toNat + 1 - first.toNat) := Nat.mul_comm _ _
 
-/-- A state whose sets keep their sizes reads at most a slot's share of `CORE_SIZE + ORBIT_SIZE`
-for the committees of a slot. -/
+/-- Take a state whose sets keep their sizes.
+
+It reads at most a slot's share of `CORE_SIZE + ORBIT_SIZE` for the committees of a slot. -/
 theorem size_slotCommitteeMembers_le_share {state : BeaconState preset fork} {slot : Slot}
     {arr : Array ValidatorIndex} (pq : .pq ≤ fork) (sized : AttestingSetsSized config state)
     (found : slotCommitteeMembers state slot = .ok arr) :
@@ -190,9 +206,15 @@ theorem size_slotCommitteeMembers_le_share {state : BeaconState preset fork} {sl
       Nat.zero_add] at bound
     exact bound.trans (Nat.div_le_div_right (by omega))
 
-/-- From PQ, a store whose held block states keep their sets within the sizes reads at most a
-slot's share of `CORE_SIZE + ORBIT_SIZE` for a slot: 256 on mainnet. Each slot's shuffling source is
-a held block state, or one processed forward (`AttestingSetsSized.of_processSlots`). -/
+/-- Take a store whose held block states keep their sets within the sizes.
+
+From PQ it reads at most a slot's share of `CORE_SIZE + ORBIT_SIZE` for a slot:
+
+256 on mainnet.
+
+Each slot's shuffling source is a held block state.
+
+Or it is one processed forward (`AttestingSetsSized.of_processSlots`). -/
 theorem Store.card_getSlotCommittee_le_of_sized {head : Root} {slot : Slot}
     {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
     (heldSized : ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
@@ -219,8 +241,11 @@ theorem mainnet_slotShare : (Config.mainnet.CORE_SIZE.toNat + Config.mainnet.ORB
     (Preset.mainnet.SLOTS_PER_EPOCH.toNat - 1)) / Preset.mainnet.SLOTS_PER_EPOCH.toNat = 256 := by
   decide
 
-/-- The held block states of a reachable store keep their sets within the sizes when the anchor
-does: each follows from the anchor by a run (`Run.attestingSetsSized`). -/
+/-- Take a reachable store whose anchor keeps its sets within the sizes.
+
+Its held block states do too:
+
+each follows from the anchor by a run (`Run.attestingSetsSized`). -/
 theorem Store.Reachable.attestingSetsSized_of_blockState {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
@@ -233,10 +258,13 @@ theorem Store.Reachable.attestingSetsSized_of_blockState {checks : SignatureChec
     AttestingSetsSized config state :=
   (reachable.nonempty_run_of_blockState imported early held).some.attestingSetsSized anchorSized
 
-/-- For a store of the last fork, such as PQ, no upgrade is ever due, so its held block states are
-sized whenever its anchor is. An anchor that a run reaches from before PQ is sized
-(`Run.attestingSetsSized_of_lt`), since that run's upgrade to PQ writes sized sets
-(`upgradeToPq_sized`). -/
+/-- For a store of the last fork, such as PQ, no upgrade is ever due.
+
+So its held block states are sized whenever its anchor is.
+
+An anchor that a run reaches from before PQ is sized (`Run.attestingSetsSized_of_lt`).
+
+It is sized because that run's upgrade to PQ writes sized sets (`upgradeToPq_sized`). -/
 theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)

@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
+public import EthLib.Consensus.Proofs.CoreEntryStep
 public import EthLib.Consensus.Proofs.CoreUpdateEquivalence
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
@@ -68,12 +69,14 @@ public import EthLib.Consensus.Proofs.DirectSafety.Cohorts
 public import EthLib.Consensus.Proofs.DirectSafety.ConsolidationPool
 public import EthLib.Consensus.Proofs.DirectSafety.CountPath
 public import EthLib.Consensus.Proofs.DirectSafety.DepartureQueue
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.EntryCarry
 public import EthLib.Consensus.Proofs.DirectSafety.ExitCarry
 public import EthLib.Consensus.Proofs.DirectSafety.FundingBlock
 public import EthLib.Consensus.Proofs.DirectSafety.FundingEpoch
 public import EthLib.Consensus.Proofs.DirectSafety.FundingSlot
 public import EthLib.Consensus.Proofs.DirectSafety.GloasChurn
 public import EthLib.Consensus.Proofs.DirectSafety.Includable
+public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
 public import EthLib.Consensus.Proofs.DirectSafety.LeakBudget
 public import EthLib.Consensus.Proofs.DirectSafety.LeakFloor
@@ -265,6 +268,7 @@ public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.Transition.ActivationReserve
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 public import EthLib.Consensus.Proofs.Transition.AssignedProposers
 public import EthLib.Consensus.Proofs.Transition.AssignedProposersRun
 public import EthLib.Consensus.Proofs.Transition.AttestationAccepted
@@ -295,9 +299,11 @@ public import EthLib.Consensus.Proofs.Transition.Committees
 public import EthLib.Consensus.Proofs.Transition.ConsolidationMono
 public import EthLib.Consensus.Proofs.Transition.ConsolidationSplit
 public import EthLib.Consensus.Proofs.Transition.ConsolidationWindow
+public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
+public import EthLib.Consensus.Proofs.Transition.EffectiveRiseCredits
 public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
@@ -323,6 +329,7 @@ public import EthLib.Consensus.Proofs.Transition.FfgSlotSteps
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.Transition.FfgTwoEpochs
 public import EthLib.Consensus.Proofs.Transition.FfgVotes
+public import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.ForkVersions
 public import EthLib.Consensus.Proofs.Transition.Genesis
@@ -429,6 +436,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Horizon
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
 public import EthLib.Consensus.Proofs.Transition.Totality.Justification
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
+public import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
 public import EthLib.Consensus.Proofs.Transition.Totality.Pending
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
@@ -468,6 +476,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Supply
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
+public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeContinuity
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade

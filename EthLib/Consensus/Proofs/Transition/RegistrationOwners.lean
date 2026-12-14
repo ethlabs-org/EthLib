@@ -15,8 +15,13 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 From genesis through Heze, each validator holds at most one PQ registration.
 
-Heze starts with none, a registration request adds one only for a validator without one or
-replaces its own, and an exit or a consolidation removes one. No deposit registers before PQ.
+Heze starts with none.
+
+A registration request adds one only for a validator without one, or replaces its own.
+
+An exit or a consolidation removes one.
+
+No deposit registers before PQ.
 
 The PQ upgrade reads it: each validator writes at most one registration for itself.
 
@@ -82,12 +87,8 @@ variable {P : Array ValidatorPQRegistration → Prop}
 /-- Removing the registration of a validator keeps a property that swap-remove keeps. -/
 private theorem RegistrationLaws.removeValidator (laws : RegistrationLaws preset P)
     {index : ValidatorIndex} (held : RegistrationsHold P state heze) :
-    RegistrationsHold P (removeValidatorPqRegistration state index) heze := by
-  by_cases pq : .pq ≤ fork
-  · simpa [RegistrationsHold, removeValidatorPqRegistration, pq] using held
-  unfold RegistrationsHold
-  simp only [ite_eq_right pq]
-  exact laws.remove _ index held
+    RegistrationsHold P (removeValidatorPqRegistration state index) heze :=
+  laws.remove _ index held
 
 /-- No registration is inherited from Gloas. -/
 private theorem upgradeToHeze_holds (laws : RegistrationLaws preset P)
@@ -513,23 +514,23 @@ theorem slashValidator_ownersDistinct {index : ValidatorIndex}
   slashValidator_holds ownersLaws ok held
 
 /-- A Heze block keeps the owners distinct. -/
-theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork} (before : fork < .pq)
+theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork}
     {checks : SignatureChecks} {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze :=
-  processBlock_holds ownersLaws before ok held
+  processBlock_holds ownersLaws heze.2 ok held
 
 /-- Ejection removes the registration; the other registry writes keep them. -/
-theorem processRegistryUpdates_ownersDistinct (_before : fork < .pq)
+theorem processRegistryUpdates_ownersDistinct
     (ok : processRegistryUpdates config state = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze :=
-  processRegistryUpdates_holds ownersLaws _before ok held
+  processRegistryUpdates_holds ownersLaws heze.2 ok held
 
 /-- Before PQ a slot keeps the owners distinct. -/
-theorem advanceSlot_ownersDistinct {checks : SignatureChecks} (before : fork < .pq)
+theorem advanceSlot_ownersDistinct {checks : SignatureChecks}
     (ok : advanceSlot config checks state = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze :=
-  advanceSlot_holds ownersLaws before ok held
+  advanceSlot_holds ownersLaws heze.2 ok held
 
 /-- An upgrade into Heze starts with no registration. -/
 theorem upgradeNext_ownersDistinct {checks : SignatureChecks} {x : ForkedBeaconState preset}

@@ -105,14 +105,25 @@ def validatorAt (state : BeaconState preset fork) (index : ValidatorIndex) :
 
 Before PQ it is read from the registry, and counts when it is active.
 
-From PQ it counts when it is in the attesting set of the epoch, as PQ `is_attesting_validator` at
-spec 0272625d3 says, and the registry is not read (WIP mirror of pq-fast/gloas-min-ring
-0272625d3). A source that does not hold the attesting set of the epoch is an error.
+From PQ it counts when it is in the attesting set of the epoch.
 
-No PQ path of the executable spec reaches the PQ branch since 7f27e3d9f: fast confirmation filters
-by `getForkChoiceIndices` from PQ. The branch stays while five fast-confirmation proof modules
-(Basic, Indicators, MarginDrift, SourceWindowMargin, HistoricalTransport) still state their PQ
-lemmas through it; it goes when lane D ports them to the fork-choice voter set. -/
+The former `is_attesting_validator` did the same.
+
+At spec 0272625d3 this is membership in `get_active_validator_indices`.
+
+From PQ the registry is not read.
+
+A source that does not hold the attesting set of the epoch is an error.
+
+No PQ path of the executable spec reaches the PQ branch since 7f27e3d9f:
+
+fast confirmation filters by `getForkChoiceIndices` from PQ.
+
+The branch stays while five fast-confirmation proof modules still state their PQ lemmas through it.
+
+They are Basic, Indicators, MarginDrift, SourceWindowMargin and HistoricalTransport.
+
+It goes when another lane ports them to the fork-choice voter set. -/
 def attestsIn (balanceSource : BeaconState preset fork) (index : ValidatorIndex) (epoch : Epoch) :
     Except ForkChoiceError Bool :=
   if .pq ≤ fork then (isAttestingValidator balanceSource index epoch).mapError .accessor
@@ -120,10 +131,13 @@ def attestsIn (balanceSource : BeaconState preset fork) (index : ValidatorIndex)
 
 /-- The weight of a set of committee members in a source of balances.
 
-A member counts when it is active in the current epoch of the source. From PQ
-`computeCommitteeWeightAndMembers` filters by `get_fork_choice_indices` instead, so the executable
-spec calls this only before PQ; its PQ case stays for the proofs that read it, as `attestsIn`'s
-does.
+A member counts when it is active in the current epoch of the source.
+
+From PQ `computeCommitteeWeightAndMembers` filters by `get_fork_choice_indices` instead.
+
+So the executable spec calls this only before PQ.
+
+Its PQ case stays for the proofs that read it, as `attestsIn`'s does.
 
 The total is at least `EFFECTIVE_BALANCE_INCREMENT`. -/
 def committeeWeightOf (balanceSource : BeaconState preset fork)
@@ -189,13 +203,21 @@ That is the state of the head's ancestor at the slot, processed to the start of 
 
 The ancestor is processed only if it is from an earlier epoch (pq/fork-choice.md:346-361).
 
-The walk starts at the node `⟨head, .pending⟩`, which is equivalent to the spec's
-`get_ancestor(store, get_head(store), slot)`: the walk's root does not depend on the payload
-status it starts from, and only that root is read.
+The walk starts at the node `⟨head, .pending⟩`.
 
-`process_slots` runs with the real verifiers (`SignatureChecks.bls`, which also holds
-`xmss_verify`), as `getPulledUpHeadState` does. Committees read no signature; the one check that
-epoch processing makes is the deposit signature of a new BLS key in `apply_pending_deposit`.
+That is equivalent to the spec's `get_ancestor(store, get_head(store), slot)`:
+
+the walk's root does not depend on the payload status it starts from, and only that root is read.
+
+`process_slots` runs with the real verifiers, as `getPulledUpHeadState` does.
+
+The verifiers are `SignatureChecks.bls`, which also holds `xmss_verify`.
+
+Committees read no signature.
+
+The one check that epoch processing makes is the deposit signature of a new BLS key.
+
+That check is in `apply_pending_deposit`.
 -/
 def getSlotCommittee (head : Root) (slot : Slot) :
     Except ForkChoiceError (Std.TreeSet ValidatorIndex) := do
@@ -302,8 +324,9 @@ def getNodeSupportBetweenSlots (head : Root) (balanceSource : BeaconState preset
 
 /-- The weight of the equivocators among a set of validators.
 
-An equivocator counts when it is active in the source of balances; from PQ, when fork choice counts
-its votes (`get_fork_choice_indices`). -/
+Before PQ an equivocator counts when it is active in the source of balances.
+
+From PQ it counts when fork choice counts its votes (`get_fork_choice_indices`). -/
 def getEquivocationScoreOf (balanceSource : BeaconState preset fork)
     (participants : Std.TreeSet ValidatorIndex) : Except ForkChoiceError Gwei := do
   -- The equivocators of the set that are active in the current epoch of the source of balances.
@@ -517,27 +540,14 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   -- Let `S` be the estimate of the votes for the target.
   let ffgSupportForCheckpoint ← store.getCurrentTargetScore config head
   -- Let `W` be the weight of the committees of slots `e * SLOTS_PER_EPOCH` to `t - 1`.
+  --
+  -- From PQ it is the weight of their current core members, as spec c9f305954 has it.
+  --
+  -- At slot 0 `t - 1` fails, and a nonempty window without core stake weighs the increment.
   let epochStart ← (computeStartSlotAtEpoch preset currentEpoch).mapError .arith
-  -- Ring PQ counts each earlier committee member once, and only if in the current core.
-  let (ffgWeightTillNow, adversarial) ← (if pq : .pq ≤ fork then do
-    let core ← (getAttestingSet balanceSource pq currentEpoch).mapError .accessor
-    let participants ← if epochStart < currentSlot then
-      store.getCommitteesBetweenSlots config head epochStart (currentSlot - 1)
-      else pure ∅
-    let counted := participants.toList.filter (core.core.data.contains ·)
-    let weight ← sumGwei counted fun i => return (← validatorAt balanceSource i).effectiveBalance
-    pure (weight, do
-      let equivocationScore ← sumGwei (counted.filter (· ∈ store.equivocatingIndices)) fun i =>
-        return (← validatorAt balanceSource i).effectiveBalance
-      let adversarial ← (mulChecked (weight / 100) config.CONFIRMATION_BYZANTINE_THRESHOLD)
-        |>.mapError .arith
-      return saturatingSub adversarial equivocationScore)
-  else do
-    let lastSlot ← (subChecked currentSlot 1).mapError .arith
-    let weight ←
-      store.computeCommitteeWeightBetweenSlots config head balanceSource epochStart lastSlot
-    pure (weight, store.computeAdversarialWeight config head balanceSource epochStart lastSlot)
-    : Except ForkChoiceError (Gwei × Except ForkChoiceError Gwei))
+  let lastSlot ← (subChecked currentSlot 1).mapError .arith
+  let ffgWeightTillNow ←
+    store.computeCommitteeWeightBetweenSlots config head balanceSource epochStart lastSlot
   -- Let `β` be `CONFIRMATION_BYZANTINE_THRESHOLD`.
   --
   -- The honest share of the slots to come is `floor((T - W) / 100) * (100 - β)`.
@@ -545,8 +555,9 @@ def computeHonestFfgSupportForCurrentTarget (head : Root) : Except ForkChoiceErr
   let honestShare ← (subChecked 100 config.CONFIRMATION_BYZANTINE_THRESHOLD).mapError .arith
   let remainingHonestFfgWeight ←
     (mulChecked (remainingFfgWeight / 100) honestShare).mapError .arith
-  -- Read adversarial weight after checking the remaining honest weight.
-  let adversarialWeight ← adversarial
+  -- Let `A` be the adversarial weight of the same slots.
+  let adversarialWeight ←
+    store.computeAdversarialWeight config head balanceSource epochStart lastSlot
   -- The votes so far less the adversary, `S - A` or 0 when `A` is larger.
   let minHonestFfgSupport := saturatingSub ffgSupportForCheckpoint adversarialWeight
   -- The sum of the two.

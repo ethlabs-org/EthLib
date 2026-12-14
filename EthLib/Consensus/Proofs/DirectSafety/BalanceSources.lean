@@ -865,8 +865,9 @@ private theorem settled_of_exit {v : Validator} {epoch : Epoch} (exit : v.exitEp
 
 /-- An update of one registry entry keeps the order, when activations land after its epoch.
 
-It queues a validator, which keeps its epochs, ejects an active one, or activates one at the given
-epoch, after the current one.
+It queues a validator, which keeps its epochs, or ejects an active one.
+
+Or it activates one at the given epoch, after the current one.
 
 An ejected validator exits after the current epoch, and can withdraw a positive delay later. -/
 private theorem settledKept_updateRegistryEntryElectra {fork : Fork}

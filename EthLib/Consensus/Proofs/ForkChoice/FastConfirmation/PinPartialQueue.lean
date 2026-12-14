@@ -1,0 +1,447 @@
+module
+
+public import EthLib.Consensus.Proofs.Transition.EffectiveFall
+-- Reuse the queue frames of operations that cannot append a partial withdrawal.
+import all EthLib.Consensus.Proofs.Transition.EffectiveFall
+import EthLib.Consensus.Proofs.Transition.Block
+import EthLib.Consensus.Proofs.Transition.Requests
+import Batteries.Data.UInt
+
+/-!
+# Partial withdrawals inherited within the withdrawal delay
+
+New requests cannot add an entry due inside the short pin window.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+namespace PinPartialQueue
+
+/-- The queued amount for one validator that is withdrawable by the cutoff. -/
+def dueAmount (cutoff : Nat) (v : ValidatorIndex) (entries : List PendingPartialWithdrawal) :
+    Nat :=
+  ((entries.filter fun w => w.validatorIndex = v ∧ w.withdrawableEpoch.toNat ≤ cutoff).map
+    (·.amount.toNat)).sum
+
+private theorem dueAmount_append (cutoff : Nat) (v : ValidatorIndex)
+    (a b : List PendingPartialWithdrawal) :
+    dueAmount cutoff v (a ++ b) = dueAmount cutoff v a + dueAmount cutoff v b := by
+  simp [dueAmount]
+
+private theorem read_net {fork : Fork} {s : BeaconState preset fork} {electra : .pectra ≤ fork}
+    {partials : Array Withdrawal} {count : Nat}
+    (computed : queueRead s electra = .ok (partials, count))
+    (cutoff : Nat) (within : (getCurrentEpoch s).toNat ≤ cutoff) (v : ValidatorIndex) :
+    withdrawnFrom partials v +
+        dueAmount cutoff v ((s.pendingPartialWithdrawals electra).data.toList.drop count) ≤
+      dueAmount cutoff v (s.pendingPartialWithdrawals electra).data.toList := by
+  obtain ⟨pay, bounded, _, entries, sums⟩ := queueRead_ledger computed
+  have taken : withdrawnFrom partials v ≤
+      dueAmount cutoff v ((s.pendingPartialWithdrawals electra).data.toList.take count) := by
+    rw [sums v, Finset.sum_filter, dueAmount, sum_filter_map_eq_sum_range]
+    rw [List.length_take, Nat.min_eq_left bounded]
+    apply Finset.sum_le_sum
+    intro j member
+    have small := Finset.mem_range.mp member
+    obtain ⟨w, found, cap, due⟩ := entries j small
+    rw [List.getElem?_take, ite_eq_left small, found]
+    simp only [Option.map_some, Option.some.injEq, Option.filter_some]
+    by_cases positive : 0 < pay j
+    · have epoch := UInt64.le_iff_toNat_le.mp (due positive)
+      have before : w.withdrawableEpoch.toNat ≤ cutoff := by omega
+      by_cases named : w.validatorIndex = v
+      · simpa [named, before] using cap
+      · simp [named]
+    · have zero : pay j = 0 := by omega
+      simp [zero]
+  have split := dueAmount_append cutoff v
+    ((s.pendingPartialWithdrawals electra).data.toList.take count)
+    ((s.pendingPartialWithdrawals electra).data.toList.drop count)
+  rw [List.take_append_drop] at split
+  omega
+
+private def Inherited (cutoff : Nat) {fork : Fork} (s t : BeaconState preset fork) : Prop :=
+  ∀ electra : .pectra ≤ fork,
+    ((t.pendingPartialWithdrawals electra).data.toList.filter
+      (fun w => w.withdrawableEpoch.toNat ≤ cutoff)).Sublist
+        ((s.pendingPartialWithdrawals electra).data.toList.filter
+          (fun w => w.withdrawableEpoch.toNat ≤ cutoff))
+
+private theorem Inherited.refl (cutoff : Nat) {fork : Fork} (s : BeaconState preset fork) :
+    Inherited cutoff s s := fun _ => List.Sublist.refl _
+
+private theorem Inherited.trans {cutoff : Nat} {fork : Fork} {s t u : BeaconState preset fork}
+    (one : Inherited cutoff s t) (two : Inherited cutoff t u) : Inherited cutoff s u :=
+  fun e => (two e).trans (one e)
+
+private theorem Inherited.of_same {cutoff : Nat} {fork : Fork} {s t : BeaconState preset fork}
+    (same : PartialsSame s t) : Inherited cutoff s t := by
+  intro e
+  rw [same e]
+
+private theorem Inherited.amount_le {cutoff : Nat} {fork : Fork} {s t : BeaconState preset fork}
+    (kept : Inherited cutoff s t) (e : .pectra ≤ fork) (v : ValidatorIndex) :
+    dueAmount cutoff v (t.pendingPartialWithdrawals e).data.toList ≤
+      dueAmount cutoff v (s.pendingPartialWithdrawals e).data.toList := by
+  have selected := (kept e).filter (fun w => w.validatorIndex = v)
+  have bounded := (selected.map (·.amount.toNat)).sum_le_sum (fun _ _ => Nat.zero_le _)
+  simpa [dueAmount, List.filter_filter, Bool.and_comm] using bounded
+
+private def RequestsKeep {fork : Fork} (s t : BeaconState preset fork) : Prop :=
+  t.slot = s.slot ∧ ∀ cutoff,
+    cutoff < (getCurrentEpoch s).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+      Inherited cutoff s t
+
+private theorem RequestsKeep.of_same {fork : Fork} {s t : BeaconState preset fork}
+    (same : PartialsSame s t) (slot : t.slot = s.slot) : RequestsKeep (config := config) s t :=
+  ⟨slot, fun _ _ => .of_same same⟩
+
+private theorem RequestsKeep.refl {fork : Fork} (s : BeaconState preset fork) :
+    RequestsKeep (config := config) s s := .of_same (.refl _) rfl
+
+private theorem RequestsKeep.trans {fork : Fork} {s t u : BeaconState preset fork}
+    (one : RequestsKeep (config := config) s t) (two : RequestsKeep (config := config) t u) :
+    RequestsKeep (config := config) s u := by
+  refine ⟨two.1.trans one.1, fun cutoff short => (one.2 cutoff short).trans ?_⟩
+  apply two.2 cutoff
+  simpa only [getCurrentEpoch, one.1] using short
+
+private theorem RequestsKeep.fold {fork : Fork} {α ε : Type}
+    {step : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
+    (keeps : ∀ s a t, step s a = .ok t → RequestsKeep (config := config) s t)
+    {items : List α} {s t : BeaconState preset fork}
+    (ok : items.foldlM step s = .ok t) : RequestsKeep (config := config) s t :=
+  foldlM_ok_rel RequestsKeep RequestsKeep.refl RequestsKeep.trans keeps ok
+
+private theorem partial_request {fork : Fork} {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {v : Validator} {amount owed : Gwei}
+    (ok : requestPartialWithdrawal config s electra index v amount owed = .ok t) :
+    ∀ cutoff, cutoff < (getCurrentEpoch s).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → Inherited cutoff s t := by
+  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok] at ok
+  obtain ⟨balance, _, kept, _, ok⟩ := ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨⟨queued, epoch⟩, called, withdrawable, delayed, pending, appended, rfl⟩ := ok
+    have queue : queued.pendingPartialWithdrawals electra =
+        s.pendingPartialWithdrawals electra := by
+      obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps called
+      rfl
+    have placed := (computeExitEpochAndUpdateChurn_first called).1
+    have sum := (addChecked_ok_iff.mp (mapError_ok_iff.mp delayed)).2
+    intro cutoff short e
+    have late : ¬ withdrawable.toNat ≤ cutoff := by dsimp only at sum; omega
+    simp [appendWithinLimit_data appended, Array.toList_push, queue, late]
+  · cases ok
+    exact fun cutoff _ => Inherited.refl cutoff s
+
+private theorem withdrawal_request {fork : Fork} {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (ok : processWithdrawalRequest config s electra request = .ok t) :
+    RequestsKeep (config := config) s t := by
+  refine ⟨(frame_processWithdrawalRequest ok).slot, ?_⟩
+  rcases withdrawalRequest_cases ok with rfl | ⟨index, _, _, exited⟩ |
+    ⟨index, v, owed, _, withdrawn⟩
+  · exact fun cutoff _ => Inherited.refl cutoff _
+  · exact fun _ _ => .of_same (partialsSame_initiateValidatorExit exited)
+  · exact partial_request withdrawn
+
+private theorem execution_requests {fork : Fork} {s t : BeaconState preset fork}
+    {body : BeaconBlockBody preset fork} {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
+    (ok : processExecutionRequests config s body electra = .ok t) :
+    RequestsKeep (config := config) s t := by
+  simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at ok
+  obtain ⟨deposited, deposits, withdrawn, withdrawals, consolidations⟩ := ok
+  have first := RequestsKeep.fold (config := config) (fun _ _ _ called =>
+    .of_same (.of_frame fun e => depositRequest_departureQueues e called)
+      (frame_processDepositRequest called).slot) deposits
+  have second := RequestsKeep.fold (fun _ _ _ called => withdrawal_request called) withdrawals
+  have third := RequestsKeep.fold (config := config) (fun _ _ _ called =>
+    .of_same (consolidationRequest_partialsSame called)
+      (frame_processConsolidationRequest called).slot) consolidations
+  exact first.trans (second.trans third)
+
+private theorem operations {fork : Fork} {s t : BeaconState preset fork}
+    {body : BeaconBlockBody preset fork} {parentSlot : Slot}
+    (ok : processOperations config checks s body parentSlot = .ok t) :
+    RequestsKeep (config := config) s t := by
+  obtain ⟨proposed, slashed, attested, proposers, slashings, attestations, rest⟩ :=
+    processOperations_folds_of (RequestsKeep (config := config)) RequestsKeep.refl
+      RequestsKeep.trans
+      (fun called => .of_same (.of_frame fun e => deposit_departureQueues e called)
+        (frame_processDeposit called).slot)
+      (fun called => .of_same (partialsSame_initiateValidatorExit
+        (processVoluntaryExit_initiates called)) (frame_processVoluntaryExit called).slot)
+      (fun called => .of_same (.of_frame fun e => credentials_departureQueues e called)
+        (frame_processBlsToExecutionChange called).slot)
+      (fun called => execution_requests called) ok
+  have first := RequestsKeep.fold (config := config) (fun _ _ _ called =>
+    .of_same (proposerSlashing_partialsSame called)
+      (frame_processProposerSlashing called).slot) proposers
+  have second := RequestsKeep.fold (config := config) (fun _ _ _ called =>
+    .of_same (attesterSlashing_partialsSame called)
+      (frame_processAttesterSlashing called).slot) slashings
+  have third := RequestsKeep.fold (config := config) (fun _ _ _ called =>
+    .of_same (.of_frame fun e => attestation_departureQueues e called)
+      (frame_processAttestation called).slot) attestations
+  exact first.trans (second.trans (third.trans rest))
+
+private theorem parent_requests {fork : Fork}
+    {s settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {requests : ExecutionRequests preset fork}
+    (settledOk : settleParentPayment s gloas = .ok settled)
+    (depositsOk : requests.deposits.data.toList.foldlM
+      (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    (withdrawalsOk : requests.withdrawals.data.toList.foldlM
+      (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+      .ok withdrawn)
+    (consolidationsOk : requests.consolidations.data.toList.foldlM
+      (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+      .ok consolidated)
+    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+      (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    (exitsOk : (requests.builderExits gloas).data.toList.foldlM
+      (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    ∀ cutoff, cutoff < (getCurrentEpoch s).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → Inherited cutoff s exited := by
+  have settledEq := settleParentPayment_eq settledOk
+  have first : RequestsKeep (config := config) s settled :=
+    .of_same (fun _ => by rw [settledEq]) (by rw [settledEq])
+  have deposits := RequestsKeep.fold (config := config) (fun _ _ _ called =>
+    .of_same (.of_frame fun e => depositRequest_departureQueues e called)
+      (frame_processDepositRequest called).slot) depositsOk
+  have withdrawals := RequestsKeep.fold (fun _ _ _ called => withdrawal_request called)
+    withdrawalsOk
+  have consolidations := PartialsSame.foldlM
+    (fun _ _ _ called => consolidationRequest_partialsSame called) consolidationsOk
+  have builders : PartialsSame consolidated builderDeposited :=
+    PartialsSame.foldlM (fun _ _ _ called => by
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
+      exact PartialsSame.refl _) buildersOk
+  have exits : PartialsSame builderDeposited exited :=
+    PartialsSame.foldlM (fun _ _ _ called => by
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
+      exact PartialsSame.refl _) exitsOk
+  exact fun cutoff short => ((first.trans (deposits.trans withdrawals)).2 cutoff short).trans
+    (.of_same (consolidations.trans (builders.trans exits)))
+
+private theorem parent_payload {fork : Fork} {s t : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
+    RequestsKeep (config := config) s t := by
+  refine ⟨(frame_processParentExecutionPayload ok).slot, ?_⟩
+  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
+    ⟨-, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
+      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ |
+    ⟨-, pq, applied⟩
+  · exact fun cutoff _ => Inherited.refl cutoff _
+  · exact fun cutoff short =>
+      (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
+        buildersOk exitsOk cutoff short).trans (.of_same fun _ => rfl)
+  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
+      _, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
+    exact fun cutoff short =>
+      (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
+        buildersOk exitsOk cutoff short).trans (.of_same
+          ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans
+            fun _ => rfl))
+
+private theorem execution_queue {fork : Fork} {s t : BeaconState preset fork}
+    (electra : .pectra ≤ fork) {engine : ExecutionEngine preset fork}
+    {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
+    (ok : processBlockExecution config checks engine s body bellatrix = .ok t) :
+    ∃ partials count, queueRead s electra = .ok (partials, count) ∧
+      (t.pendingPartialWithdrawals electra).data.toList =
+        (s.pendingPartialWithdrawals electra).data.toList.drop count := by
+  rcases blockExecution_departureQueues electra ok with
+    ⟨full, expected, expectedOk, frame⟩ | ⟨gloas, empty, frame⟩
+  · obtain ⟨prior, partials, start, next, partialsOk, read⟩ :=
+      getExpectedWithdrawals_partials electra expectedOk
+    refine ⟨partials, expected.processedPartialWithdrawalsCount.toNat, ?_, ?_⟩
+    · unfold queueRead
+      rcases read with ⟨early, rfl, rfl⟩ | ⟨gloas, count, builtOk⟩
+      · simp only [show ¬ Fork.glamsterdam ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte,
+          partialsOk, bind, Except.bind, pure, Except.pure]
+      · simp only [gloas, ↓reduceDIte, full gloas, ↓reduceIte, builtOk, partialsOk, bind,
+          Except.bind, pure, Except.pure]
+    · rw [← updatePendingPartialWithdrawals_toList s electra]
+      exact congrArg (·.2.2.2.2.toList) frame
+  · refine ⟨#[], 0, ?_, ?_⟩
+    · simp only [queueRead, gloas, ↓reduceDIte, empty, Bool.false_eq_true, ↓reduceIte, pure,
+        Except.pure]
+    · rw [List.drop_zero]
+      exact congrArg (·.2.2.2.2.toList) frame
+
+private theorem block {fork : Fork} {s t : BeaconState preset fork}
+    (electra : .pectra ≤ fork) {engine : ExecutionEngine preset fork}
+    {body : BeaconBlock preset fork} (ok : processBlock config checks engine s body = .ok t)
+    (cutoff : Nat) (short : cutoff < (getCurrentEpoch s).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    Inherited cutoff s t ∧ ∀ v, (getCurrentEpoch s).toNat ≤ cutoff →
+      blockQueuePaid (config := config) (checks := checks) s body v +
+        dueAmount cutoff v (t.pendingPartialWithdrawals electra).data.toList ≤
+          dueAmount cutoff v (s.pendingPartialWithdrawals electra).data.toList := by
+  obtain ⟨_, operated, started, operatedOk, -, synced⟩ := processBlock_operationsInput ok
+  have slot := (frame_operationsInput started).slot
+  obtain ⟨run, rfl⟩ := started.exists_run
+  have parent : Inherited cutoff s run.parented := by
+    by_cases gloas : .glamsterdam ≤ fork
+    · exact (parent_payload (run.parentedOk gloas)).2 cutoff short
+    · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
+      exact .refl _ _
+  obtain ⟨_, _, headedEq⟩ := processBlockHeader_eq run.headedOk
+  have head : Inherited cutoff run.parented run.headed :=
+    .of_same fun _ => by rw [headedEq]
+  obtain ⟨partials, count, read, consumed⟩ := execution_queue electra
+    (run.executedOk (Nat.le_trans (by decide) electra))
+  have executed : Inherited cutoff run.headed run.executed := by
+    intro e
+    rw [consumed]
+    exact List.Sublist.filter _ (List.drop_sublist _ _)
+  have voted : PartialsSame run.executed run.result := by
+    intro e
+    obtain ⟨_, revealedEq⟩ := processRandao_eq run.revealedOk
+    by_cases early : fork < .hegota
+    · obtain ⟨-, -, votedEq⟩ := processEth1Data_eq (run.votedOk early)
+      exact (congrArg (fun u => u.pendingPartialWithdrawals e) votedEq).trans
+        (by rw [revealedEq])
+    · rw [StateBeforeOperationsRun.result, run.votedSkipped (Nat.le_of_not_lt early), revealedEq]
+  have ops := (operations operatedOk).2 cutoff (by
+    simpa only [getCurrentEpoch, slot] using short)
+  have tail : PartialsSame operated t := by
+    intro e
+    split at synced
+    · obtain ⟨_, eq⟩ := processSyncAggregate_eq synced
+      rw [eq]
+    · cases synced
+      rfl
+  have after := (Inherited.of_same voted).trans (ops.trans (Inherited.of_same tail))
+  refine ⟨parent.trans (head.trans (executed.trans after)), ?_⟩
+  intro v within
+  have parentSlot : run.parented.slot = s.slot := by
+    by_cases gloas : .glamsterdam ≤ fork
+    · exact (frame_processParentExecutionPayload (run.parentedOk gloas)).slot
+    · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
+  have epoch : getCurrentEpoch run.headed = getCurrentEpoch s := by
+    rw [headedEq]
+    simp only [getCurrentEpoch, parentSlot]
+  have paid : (if gloas : .glamsterdam ≤ fork then
+      processParentExecutionPayload config checks s gloas body.body
+    else pure s) = .ok run.parented := by
+    split
+    · exact run.parentedOk _
+    · rename_i gloas
+      rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
+      rfl
+  have source : withdrawalState (config := config) (checks := checks) s body =
+      .ok run.headed := by
+    simp only [withdrawalState, paid, bind, Except.bind, run.headedOk]
+  have payment : blockQueuePaid (config := config) (checks := checks) s body v =
+      withdrawnFrom partials v := by
+    simp only [blockQueuePaid, electra, ↓reduceDIte, source, queuePaidAt, read, Except.map,
+      Except.toOption, Option.getD_some]
+  have step := read_net read cutoff (by simpa only [epoch] using within) v
+  have before := (parent.trans head).amount_le electra v
+  have later := after.amount_le electra v
+  rw [consumed] at later
+  rw [payment]
+  omega
+
+end PinPartialQueue
+
+/-- From PQ, an entry due within the origin's withdrawal delay was queued at the origin. -/
+theorem Run.partialsDue_subset_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (cutoff : Nat)
+    (short : cutoff < (getCurrentEpoch x.state).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    ∀ w ∈ (y.state.pendingPartialWithdrawals
+      (Nat.le_trans (by decide : Fork.pectra ≤ Fork.pq)
+        (Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)))).data.toList,
+      w.withdrawableEpoch.toNat ≤ cutoff →
+        w ∈ (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList := by
+  induction run with
+  | nil => exact fun _ member _ => member
+  | @snoc middle last pre step ih =>
+    have middlePq := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have epoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have middleShort : cutoff < (getCurrentEpoch middle.state).toNat +
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+    intro w member due
+    apply ih w _ due
+    cases step with
+    | block engine signed available ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      have sub := (PinPartialQueue.block (Nat.le_trans (by decide) middlePq)
+        blockRun.processedOk cutoff middleShort).1 (Nat.le_trans (by decide) middlePq)
+      exact (List.mem_filter.mp (sub.subset (List.mem_filter.mpr
+        ⟨member, by simpa using due⟩))).1
+    | slot ok =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+      have same := processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩) middlePq upgraded
+      subst last
+      have queue := partialsSame_advanceSlot (Nat.le_trans (by decide) middlePq) advancedOk
+      rwa [queue] at member
+
+/-- The partial withdrawals paid to a validator by the blocks of a run. -/
+@[no_expose] def Run.pinPartialPaid {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (v : ValidatorIndex) : Nat := runQueuePaid run v
+
+/-- Payments plus the remaining due queue fit the origin queue within the withdrawal delay. -/
+theorem Run.pinPartialPaid_net_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (cutoff : Nat)
+    (short : cutoff < (getCurrentEpoch x.state).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ cutoff) (v : ValidatorIndex) :
+    run.pinPartialPaid v + PinPartialQueue.dueAmount cutoff v
+        (y.state.pendingPartialWithdrawals (Nat.le_trans (by decide : Fork.pectra ≤ Fork.pq)
+          (Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)))).data.toList ≤
+      PinPartialQueue.dueAmount cutoff v
+        (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList := by
+  unfold Run.pinPartialPaid
+  induction run with
+  | nil => simp only [runQueuePaid, Nat.zero_add, Nat.le_refl]
+  | @snoc middle last pre step ih =>
+    have middlePq := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have first := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have forward := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Relation.ReflTransGen.single step.chainStep))
+    have middleEnd : (getCurrentEpoch middle.state).toNat ≤ cutoff := by omega
+    have middleShort : cutoff < (getCurrentEpoch middle.state).toNat +
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+    have prior := ih middleEnd
+    cases step with
+    | block engine signed available ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      have single := (PinPartialQueue.block (Nat.le_trans (by decide) middlePq)
+        blockRun.processedOk cutoff middleShort).2 v middleEnd
+      simp only [runQueuePaid, stepQueuePaid]
+      dsimp only [ApplySignedBlockRun.result] at *
+      omega
+    | slot ok =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+      have same := processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩) middlePq upgraded
+      subst last
+      have queue := partialsSame_advanceSlot (Nat.le_trans (by decide) middlePq) advancedOk
+      dsimp only at *
+      rw [queue (Nat.le_trans (by decide) middlePq)]
+      simpa only [runQueuePaid, stepQueuePaid, Nat.add_zero] using prior
+
+/-- A PQ run pays at most the entries due in its origin queue within the withdrawal delay. -/
+theorem Run.pinPartialPaid_le_due_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (cutoff : Nat)
+    (short : cutoff < (getCurrentEpoch x.state).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ cutoff) (v : ValidatorIndex) :
+    run.pinPartialPaid v ≤ PinPartialQueue.dueAmount cutoff v
+      (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList :=
+  Nat.le_of_add_right_le (run.pinPartialPaid_net_of_pq pq cutoff short endpoint v)
+
+end EthLib.Consensus

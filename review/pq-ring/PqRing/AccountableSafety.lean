@@ -10,11 +10,9 @@ import Mathlib.Data.Finset.Dedup
 
 Row "Byzantine orbit stake is a hypothesis; accountable safety" of `statements.md`.
 
-It was claimed in #13 r568, and its forms were ruled in r611.
+It is accepted as a conditional quorum lemma.
 
-r627 accepts it as a conditional quorum lemma.
-
-At PQ it counts the core only (r1008, r1019, r1019a).
+At PQ it counts the core only (PQ-FORK.md, "Ring: accountable safety counts the core only").
 
 Spec 613c2731b justifies with the core's target votes, weighed against the core's stake.
 
@@ -46,13 +44,21 @@ No orbit member is assumed honest.
 
   Each core is the core of a ring epoch, read through `getAttestingSet`.
 
+  The certificates count the core only.
+
   Let every common signer's two votes be a slashable pair.
+
+  The theorem also assumes `inX`: each common signer is an index of the registry at `X`.
 
   Each such signer then has one key on both branches.
 
-  Their weight bounds the first core's weight, less the stake the two cores do not share.
+  A sum bounds the first core's weight.
+
+  It is three times their weight, plus twice the first-only stake and once the second-only stake.
 
   So a third of the core stake is slashable, less the core turnover.
+
+  The theorem does not derive FFG finality.
 
   `accountable_safety_next` reads that turnover across one `updateCore` through A2′.
 
@@ -85,7 +91,11 @@ No orbit member is assumed honest.
   No signed target is a finalized checkpoint here.
 
   `double_vote` proves that premise for two different checkpoints of one epoch.
-- **The span.** The intended application is one epoch or two consecutive epochs (r611 (b)).
+- **The span.** The intended application is one epoch or two consecutive epochs.
+  Commit 9c6061a83 (on branch work/pari/pq-ring-accountable) records that ruling.
+  It wrote the wording after a cross-family recheck.
+  Commit 6211075a5 copied the file byte-for-byte from ae1021002 onto pq-ring.
+  That copy preserves the span wording.
 
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
@@ -94,7 +104,7 @@ No orbit member is assumed honest.
 
   `X` is a common PQ state, not a finalized checkpoint.
 
-  The caller supplies that each common signer existed at `X` (`inX`, r1019a).
+  The caller supplies that each common signer existed at `X` (`inX`).
 
   Every step keeps the key of each validator of its registry, so such a signer keeps its key of `X`.
 
@@ -102,14 +112,14 @@ No orbit member is assumed honest.
 
   The ring model has no finality step, and its candidates carry no eligibility stamp.
 
-  It is active at `e₁ ≥ F`, so K0 makes it legacy on neither branch (r1113).
+  It is active at `e₁ ≥ F`, so K0 makes it legacy on neither branch.
 
   That is `KChain.legacy_not_active`, from `LegacyExited L₀ F` at `X`.
 - **Across the upgrade.** The first PQ core is the upgrade's core filtered by the candidates.
 
   That is pq-orbit 0067c1d0b; the upgrade has no entry budget, so A2′ does not read it.
 
-## The bridge to FFG finality is open (r627)
+## The bridge to FFG finality is open
 
 The spec tests the previous and the current core's target votes against the current core total.
 
@@ -119,13 +129,13 @@ Phase0 beacon-chain.md :1974–2002 finalizes older checkpoints through the just
 
 So the certificate's supermajority of its own core is not the spec's test.
 
-GPT 8a4e's separation, over cores: a previous target of 60, previous total 120, current total 90.
+A GPT reviewer's separation over cores: previous target 60 of total 120, current total 90.
 
 It passes the spec and fails the certificate.
 
 Deriving certificates from FFG finality is a separate open row.
 
-## The Heze tail (r601)
+## The Heze tail
 
 Take a Heze-era validator whose key was registered after the last pre-fork finalized checkpoint.
 
@@ -133,8 +143,11 @@ It cannot register again under PQ: from 1747ff569 the PQ state holds no registra
 
 And no PQ step writes the key fields of an existing validator.
 
-Its stake is excluded from accountable safety for every conflict whose last shared finalized
-checkpoint is before `PQ_FORK_EPOCH`, and nothing else ends that exclusion.
+Its stake is excluded from accountable safety for a class of conflicts.
+
+They are the conflicts whose last shared finalized checkpoint is before `PQ_FORK_EPOCH`.
+
+Nothing else ends that exclusion.
 
 From pq-orbit 895561cf3 the upgrade drops each registration written after the finalized slot.
 
@@ -144,9 +157,9 @@ Two usable keys remain when one branch's pre-upgrade finalized checkpoint is not
 
 Two finalized checkpoints that both lie in the shared prefix give no second usable key.
 
-Form (ii) applies when the last shared finalized checkpoint is at or after the fork.
+The Heze-tail exclusion concerns conflicts whose last shared finalized checkpoint predates the fork.
 
-A common PQ state alone does not establish that.
+A common PQ state alone does not date that checkpoint.
 
 So the statements here do not cover those conflicts.
 -/
@@ -662,9 +675,9 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
     (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
     (branch₁ : KChain x s₁.beacon L₀ L₁) (branch₂ : KChain x s₂.beacon L₀ L₂)
     (exited : LegacyExited L₀ F x) (late : F.toNat ≤ e₁.toNat)
-    -- The caller supplies that each common signer existed at `X` (r1019a).
+    -- The caller supplies that each common signer existed at `X`.
     (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
-    -- Every overlapping pair is slashable; the model has no FFG composition (r611 (a), r627).
+    -- Every overlapping pair is slashable; the model has no FFG composition.
     (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
     (∀ i ∈ f₁.signers ∩ f₂.signers, keyOf s₁.beacon i = keyOf s₂.beacon i ∧
       keyOf s₁.beacon i = keyOf x i ∧ ((keyOf x i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i) ∧

@@ -809,7 +809,7 @@ private theorem down_applyPendingDeposit {index : Nat} {validator : Validator}
     (found : state.validators.data[index]? = some validator)
     (other : deposit.pubkey ≠ validator.pubkey) : BalanceDown index state after := by
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  cases located : depositTargetPosition state deposit.pubkey with
+  cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_cases located computed with rfl |
       ⟨-, _, addedOk, rfl | ⟨_, _, _, -, -, -, -, written⟩⟩

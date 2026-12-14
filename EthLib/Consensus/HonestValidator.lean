@@ -21,7 +21,13 @@ From Altair, it finds whether it serves on a sync committee, and on which subnet
 
 From Gloas, it finds the slot of its payload timeliness committee, and the slots it will propose.
 
-Each message it sends carries its BLS signature of the message's signing root.
+Before PQ each message it sends carries its BLS signature of the message's signing root.
+
+From PQ four messages carry its leanXMSS signature instead, made with `xmssSign`.
+
+They are the block, the attestation, the payload attestation message and the preferences.
+
+The validator chooses the leaf of each signature.
 
 The root joins the root of the message with a domain of a kind of message, a fork and a chain.
 
@@ -43,6 +49,10 @@ Each duty signs one object at one epoch:
 The later forks, up to Heze, change none of these duties and only add others.
 
 Gloas adds the payload timeliness duties and the preferences of proposers.
+
+PQ signs the same objects under the same domains with leanXMSS.
+
+It appends four zero bytes to the signing root.
 
 The steps that read the network or the execution layer are not specified here.
 
@@ -93,8 +103,10 @@ inductive ValidatorDutyError where
   | pendingPayloadStatus (slot headSlot : Slot)
   /-- The aggregate signature is the point at infinity, so the aggregate is not broadcast. -/
   | aggregateAtInfinity
-  /-- From PQ the message needs a leanXMSS signature, and EthLib has no XMSS signer. -/
+  /-- From PQ the message needs a leanXMSS signature, which a BLS key does not make. -/
   | noXmssSigner
+  /-- From PQ the leanXMSS signer gives no signature. -/
+  | xmss (error : XmssSignError)
 
 /-- The code of an error at the C boundary, one for each constructor. -/
 def ValidatorDutyError.code : ValidatorDutyError → UInt32
@@ -113,6 +125,7 @@ def ValidatorDutyError.code : ValidatorDutyError → UInt32
   | .pendingPayloadStatus .. => 13
   | .aggregateAtInfinity => 14
   | .noXmssSigner => 15
+  | .xmss _ => 16
 
 /-- The message of an error, with the values that its check compared. -/
 instance : ToString ValidatorDutyError where
@@ -140,6 +153,7 @@ instance : ToString ValidatorDutyError where
         "has a pending payload status"
     | .aggregateAtInfinity => "the aggregate signature is the point at infinity"
     | .noXmssSigner => "no XMSS signer: from PQ the message needs a leanXMSS signature"
+    | .xmss error => s!"XMSS: {reprStr error}"
 
 /-! ## Assignments -/
 
@@ -358,6 +372,8 @@ def getEpochSignature (config : Config) (state : BeaconState preset fork)
 
 From PQ the block carries a leanXMSS signature, which a BLS key does not make: `noXmssSigner`.
 
+`getBlockXmssSignature` makes it.
+
 `verifyBlockSignature` checks that signature. -/
 def getBlockSignature (config : Config) (state : BeaconState preset fork)
     (block : BeaconBlock preset fork) (key : Signatures.SecretKey) :
@@ -371,7 +387,9 @@ def getBlockSignature (config : Config) (state : BeaconState preset fork)
 
 From PQ the attestation carries a leanXMSS signature, which a BLS key does not make.
 
-So from PQ it fails with `noXmssSigner`; `isValidIndexedAttestation` checks that signature. -/
+So from PQ it fails with `noXmssSigner`; `getAttestationXmssSignature` signs the data from PQ.
+
+`isValidIndexedAttestation` checks that signature. -/
 def getAttestationSignature (config : Config) (state : BeaconState preset fork)
     (attestationData : AttestationData) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
@@ -442,15 +460,19 @@ def getContributionAndProofSignature (config : Config) (state : BeaconState pres
   signAtEpoch config state DOMAIN_CONTRIBUTION_AND_PROOF
     (computeEpochAtSlot preset contributionAndProof.contribution.slot) contributionAndProof key
 
-/-- From Gloas to PQ: the BLS signature of the data of a payload attestation message, at its
-slot's epoch.
+/-- From Gloas to PQ: the BLS signature of the data of a payload attestation message.
+
+It signs at the epoch of the message's slot.
 
 The message names its validator, but the signature covers only the data.
 
 From PQ the message carries a leanXMSS signature, which a BLS key does not make.
 
-So from PQ it fails with `noXmssSigner`; `isValidIndexedPayloadAttestation` checks that signature.
--/
+So from PQ it fails with `noXmssSigner`.
+
+`getPayloadAttestationMessageXmssSignature` signs the data from PQ.
+
+`isValidIndexedPayloadAttestation` checks that signature. -/
 def getPayloadAttestationMessageSignature (config : Config) (state : BeaconState preset fork)
     (message : PayloadAttestationMessage fork) (key : Signatures.SecretKey) :
     Except ValidatorDutyError BLSSignature :=
@@ -477,8 +499,11 @@ def getProposerPreferencesSignature (config : Config) (state : BeaconState prese
 
 The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain.
 
-The signature is BLS. From PQ the preferences need a leanXMSS signature, which a BLS key does not
-make, so the duty fails with `noXmssSigner`. -/
+The signature is BLS.
+
+From PQ the preferences need a leanXMSS signature, which a BLS key does not make.
+
+So from PQ the duty fails with `noXmssSigner`; `getSignedProposerPreferencesXmss` is the PQ duty. -/
 def getSignedProposerPreferences (config : Config) (store : Store preset fork)
     (state : BeaconState preset fork) (headRoot : Root) (proposalSlot : Slot)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
@@ -493,5 +518,93 @@ def getSignedProposerPreferences (config : Config) (store : Store preset fork)
   -- The preferences with their signature.
   let signature ← getProposerPreferencesSignature config state message key
   return ⟨message, fun _ => signature, fun pq' => absurd pq' pq⟩
+
+/-! ## Signatures from PQ -/
+
+/-- From PQ: the leanXMSS signature of an object, under a domain type at an epoch.
+
+The key of a seed signs at a leaf.
+
+The signing root carries four trailing zero bytes, as PQ `compute_signing_root` gives it. -/
+def xmssSignAtEpoch {α : Type} [SszType α] (config : Config) (state : BeaconState preset fork)
+    (domainType : DomainType) (epoch : Epoch) (object : α)
+    (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
+    Except ValidatorDutyError XMSSSignature := do
+  -- The domain of the type at the epoch, from the state.
+  let domain ← (getDomain config state domainType (some epoch)).mapError .accessor
+  -- The signing root of the object under that domain, and its leanXMSS signature at the leaf.
+  let signingRoot ← (computeSigningRoot object domain).mapError .ssz
+  (xmssSign leaves privkey leafIndex (pqSigningMessage signingRoot)).mapError .xmss
+
+/-- From PQ: `get_block_signature`, the signature of a block by its proposer.
+
+It signs in the epoch of the block's slot (validator.md:630–641 at `196f71028`).
+
+`verifyBlockSignature` checks it under the proposer's XMSS key. -/
+def getBlockXmssSignature (config : Config) (state : BeaconState preset fork) (_pq : .pq ≤ fork)
+    (block : BeaconBlock preset fork) (leaves : Cryptography.Xmss.SingleTree.KeyLeaves)
+    (privkey : Bytes32) (leafIndex : UInt64) : Except ValidatorDutyError XMSSSignature :=
+  -- The signature of the block under the proposer domain at the epoch of its slot.
+  xmssSignAtEpoch config state DOMAIN_BEACON_PROPOSER (computeEpochAtSlot preset block.slot) block
+    leaves privkey leafIndex
+
+/-- From PQ: `get_attestation_signature`, the signature of attestation data, in its target epoch.
+
+Source: validator.md:656–667 at `196f71028`.
+
+The validator broadcasts it in a `SingleAttestation`. -/
+def getAttestationXmssSignature (config : Config) (state : BeaconState preset fork)
+    (_pq : .pq ≤ fork) (attestationData : AttestationData)
+    (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
+    Except ValidatorDutyError XMSSSignature :=
+  -- The signature of the data under the attester domain at its target epoch.
+  xmssSignAtEpoch config state DOMAIN_BEACON_ATTESTER attestationData.target.epoch attestationData
+    leaves privkey leafIndex
+
+/-- From PQ: `get_payload_attestation_message_signature`, the signature of a PTC message's data.
+
+It signs at the epoch of the data's slot (validator.md:714–725 at `196f71028`).
+
+The message names its validator, but the signature covers only the data. -/
+def getPayloadAttestationMessageXmssSignature (config : Config) (state : BeaconState preset fork)
+    (_pq : .pq ≤ fork) (message : PayloadAttestationMessage fork)
+    (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
+    Except ValidatorDutyError XMSSSignature :=
+  -- The signature of the data alone under the PTC attester domain at the epoch of its slot.
+  xmssSignAtEpoch config state DOMAIN_PTC_ATTESTER (computeEpochAtSlot preset message.data.slot)
+    message.data leaves privkey leafIndex
+
+/-- From PQ: the leanXMSS signature of the preferences of a proposer.
+
+The domain is that of preferences, at the fork version of the proposal epoch, as for BLS.
+
+PQ `get_signed_proposer_preferences` computes it (validator.md:269–300 at `196f71028`). -/
+def getProposerPreferencesXmssSignature (config : Config) (state : BeaconState preset fork)
+    (preferences : ProposerPreferences) (leaves : Cryptography.Xmss.SingleTree.KeyLeaves)
+    (privkey : Bytes32) (leafIndex : UInt64) : Except ValidatorDutyError XMSSSignature := do
+  -- The signing root under the preferences domain, at the fork version of the proposal epoch.
+  let root ← (proposerPreferencesSigningRoot config state preferences).mapError .ssz
+  -- The leanXMSS signature of that root, with four trailing zero bytes.
+  (xmssSign leaves privkey leafIndex (pqSigningMessage root)).mapError .xmss
+
+/-- From PQ: `get_signed_proposer_preferences`, the signed preferences of a proposer for a slot.
+
+They are on the chain of a head (validator.md:269–300 at `196f71028`).
+
+The dependent root is the block that fixes the proposers of the epoch of the slot, on that chain.
+-/
+def getSignedProposerPreferencesXmss (config : Config) (store : Store preset fork)
+    (state : BeaconState preset fork) (pq : .pq ≤ fork) (headRoot : Root) (proposalSlot : Slot)
+    (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)
+    (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32) (leafIndex : UInt64) :
+    Except ValidatorDutyError (SignedProposerPreferences fork) := do
+  -- The dependent root of the epoch of the proposal slot, on the chain of the head.
+  let dependentRoot ← (store.getShufflingDependentRoot headRoot
+    (computeEpochAtSlot preset proposalSlot)).mapError .forkChoice
+  -- The preferences of the validator for the slot, with that root.
+  let message := { dependentRoot, proposalSlot, validatorIndex, feeRecipient, targetGasLimit }
+  -- The preferences with their leanXMSS signature.
+  let signature ← getProposerPreferencesXmssSignature config state message leaves privkey leafIndex
+  return ⟨message, fun before => absurd pq (Nat.not_le_of_lt before), fun _ => signature⟩
 
 end EthLib.Consensus

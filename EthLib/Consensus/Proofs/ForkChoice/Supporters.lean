@@ -8,8 +8,9 @@ public import EthLib.Consensus.Proofs.Transition.FfgStake
 
 The supporters of a node are the voters of fork choice in a state whose vote counts for it.
 
-Before PQ they are active and not slashed in that state; from PQ they are the unslashed validators
-of `getForkChoiceIndices`.
+Before PQ they are active and not slashed in that state.
+
+From PQ they are the unslashed validators of `getForkChoiceIndices`.
 
 Their stake, by effective balance, is the store's votes for the node, at every fork.
 
@@ -24,8 +25,9 @@ open Base Models
 
 variable {preset : Preset} {fork : Fork}
 
-/-- An index that names a validator counting in the active stake and not slashed is in the
-unslashed active list.
+/-- Take an index that names a validator counting in the active stake and not slashed.
+
+Then it is in the unslashed active list.
 
 It counts when it is active before PQ, and when it attests from PQ. -/
 theorem mem_unslashedActiveBalances_of_found {state : BeaconState preset fork} {v : ValidatorIndex}
@@ -43,8 +45,9 @@ theorem mem_unslashedActiveBalances_of_found {state : BeaconState preset fork} {
     simp [attesting, slashed]
   · simp
 
-/-- An index is in the unslashed active list when it names a validator that counts in the active
-stake and is not slashed.
+/-- Take an index that names a validator that counts in the active stake and is not slashed.
+
+Then the index is in the unslashed active list.
 
 It counts when it is active before PQ, and when it attests from PQ.
 
@@ -108,8 +111,9 @@ theorem attesting_of_mem_getForkChoiceIndices {state : BeaconState preset fork} 
 
 variable {store}
 
-/-- A read of the voters is the unslashed list of the state, by activity before PQ and by the
-indices of `getForkChoiceIndices` from PQ. -/
+/-- A read of the voters is the unslashed list of the state.
+
+Before PQ that list is by activity, and from PQ by the indices of `getForkChoiceIndices`. -/
 theorem forkChoiceBalances_ok_cases {state : BeaconState preset fork}
     {balances : List (ValidatorIndex × Gwei)}
     (read : forkChoiceBalances state = .ok balances) :
@@ -168,8 +172,11 @@ theorem mem_unslashedBalancesOf {state : BeaconState preset fork}
 
 /-- The stake of the supporters of a node is the sum of the balances whose vote counts for it.
 
-The balances are the voters that `forkChoiceBalances` reads, at every fork. A validator weighs its
-effective balance in the state, and the registry must stay within the limit of the preset. -/
+The balances are the voters that `forkChoiceBalances` reads, at every fork.
+
+A validator weighs its effective balance in the state.
+
+The registry must stay within the limit of the preset. -/
 theorem stake_supportersOf_eq_sum {node : ForkChoiceNode}
     {state : BeaconState preset fork} {balances : List (ValidatorIndex × Gwei)}
     (within : state.RegistryWithinLimit)

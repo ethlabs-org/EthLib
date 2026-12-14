@@ -184,10 +184,13 @@ theorem upgradeToPq_cursor {pre : BeaconState preset .hegota} {post : BeaconStat
     post.nextWithdrawalIndex (by decide) = pre.nextWithdrawalIndex (by decide) ∧
       (post.payloadExpectedWithdrawals (by decide)).data =
         (pre.payloadExpectedWithdrawals (by decide)).data := by
-  obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
-  subst midPost
+  obtain ⟨merged, mid, mergedOk, upgraded, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
-  unfold upgradeToPqMerged at midOk
+  -- The redraw after the lookahead writes only the PTC window.
+  unfold upgradeToPqMerged at upgraded
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+  obtain ⟨look, midOk, _, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at midOk
   simp only [bind_ok_iff] at midOk
   obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
   split at midOk

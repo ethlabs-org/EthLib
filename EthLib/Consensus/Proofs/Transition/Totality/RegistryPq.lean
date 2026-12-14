@@ -52,8 +52,9 @@ private theorem updateRegistryEntryElectra_cursor {config : Config} {activationE
 
 They are that pass, with the first epoch an activation may take, as before PQ.
 
-The exit churn reads the attesting set of the current epoch, which must be held with its members
-in the registry.
+The exit churn reads the attesting set of the current epoch.
+
+That set must be held with its members in the registry.
 
 They keep the slot, the balances, the effective balances and the consolidation cursor. -/
 theorem processRegistryUpdates_total_of_pq {config : Config}
@@ -106,7 +107,8 @@ theorem processRegistryUpdates_total_of_pq {config : Config}
 
 /-! ## The registry pass keeps the attesting sets active -/
 
-/-- A write of one validator keeps activity at an epoch where the old validator was active, when
+/-- A write of one validator keeps activity at an epoch where the old validator was active, when:
+
 the written one has the same activation epoch and exits later than that epoch. -/
 private theorem putValidator_active {s : BeaconState preset fork} {p : Nat}
     (inside : p < s.validators.data.size) {written : Validator} {epoch : Epoch}
@@ -190,9 +192,11 @@ private theorem updateRegistryEntryElectra_keepsActive {config : Config} (pq : .
 
 /-- From PQ, the registry pass keeps every attesting-set member active at its epoch.
 
-Each held non-empty set must be tagged before the first epoch an exit may take, the current epoch
-plus one plus `MAX_SEED_LOOKAHEAD`. The pass starts no exit earlier, and it activates only
-validators active at no epoch. -/
+Each held non-empty set must be tagged before the first epoch an exit may take.
+
+That epoch is the current epoch plus one plus `MAX_SEED_LOOKAHEAD`.
+
+The pass starts no exit earlier, and it activates only validators active at no epoch. -/
 theorem AttestingSetsActive.of_processRegistryUpdates {config : Config}
     {state after : BeaconState preset fork} (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after)
@@ -238,8 +242,9 @@ theorem AttestingSetsActive.of_processRegistryUpdates {config : Config}
 
 /-- The seed lookaheads of a preset are ordered: the least is below the largest.
 
-A set that the epoch update writes `MIN_SEED_LOOKAHEAD + 1` epochs ahead is then tagged before
-the first epoch an exit may take. -/
+Take a set that the epoch update writes `MIN_SEED_LOOKAHEAD + 1` epochs ahead.
+
+It is then tagged before the first epoch an exit may take. -/
 abbrev Preset.SeedLookaheadsOrdered (preset : Preset) : Prop :=
   preset.MIN_SEED_LOOKAHEAD.toNat < preset.MAX_SEED_LOOKAHEAD.toNat
 
@@ -253,8 +258,11 @@ theorem Preset.seedLookaheadsOrdered_minimal : Preset.minimal.SeedLookaheadsOrde
 
 /-- From PQ, the registry pass keeps every attesting-set member active at its epoch.
 
-Each held non-empty set is tagged at most `MIN_SEED_LOOKAHEAD + 1` epochs after the current one,
-the window of the epoch update, and the preset orders its seed lookaheads. -/
+Each held non-empty set is tagged at most `MIN_SEED_LOOKAHEAD + 1` epochs after the current one.
+
+That is the window of the epoch update.
+
+The preset orders its seed lookaheads. -/
 theorem AttestingSetsActive.of_processRegistryUpdates_of_window {config : Config}
     {state after : BeaconState preset fork} (pq : .pq ≤ fork)
     (computed : processRegistryUpdates config state = .ok after)

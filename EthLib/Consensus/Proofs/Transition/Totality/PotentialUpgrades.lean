@@ -435,8 +435,9 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
 
 /-- Every validator that a consolidation entry of a Heze state names is unslashed.
 
-The merge at the upgrade to PQ moves the balance of such a source to its target, with no slashed
-check.
+The merge at the upgrade to PQ moves the balance of such a source to its target.
+
+It does so with no slashed check.
 
 The share of a slashed source is zero, so its balance would enter the share of its target.
 
@@ -739,8 +740,9 @@ private theorem MergeShares.registration_step {pre b b' : BeaconState preset .he
   exact held.put (getValidator_eq_ok_iff.mp read) (by rw [same]) (by rw [same])
     (by rw [same]) effective
 
-/-- The merge at the upgrade to PQ does not raise the shares, when the source of each consolidation
-entry is unslashed. -/
+/-- Let the source of each consolidation entry be unslashed.
+
+Then the merge at the upgrade to PQ does not raise the shares. -/
 private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (unslashed : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
@@ -770,8 +772,9 @@ The source of each consolidation entry must be unslashed.
 
 The merge only moves balances from unslashed sources, and caps each target at its balance.
 
-The upgrade of the merged state carries the balances, the pending deposits and the slashings, and
-no share grows. -/
+The upgrade of the merged state carries the balances, the pending deposits and the slashings.
+
+No share grows. -/
 private theorem upgradeToPq_supplyPotential_le {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post)
@@ -806,16 +809,16 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   refine Nat.le_trans ?_ mergedLe
   have size := (computeValidators_spec (upgradeToPq_validators ok merge)).1
   have balances := upgradeToPq_balances ok merge
-  -- The upgrade of the merged state keeps the amounts of the pending deposits and the slashings.
-  have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList =
+  -- The upgrade of the merged state keeps at most the pending amounts, and the slashings.
+  have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (merged.pendingDeposits (by decide)).data.toList := by
     subst midPost
-    have kept := congrArg (fun a : Array Gwei => (a.toList.map UInt64.toNat).sum)
-      (upgradeToPqMerged_pendingAmounts mok)
-    simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
+    exact pendingAmount_le_of_amounts (upgradeToPqMerged_pendingAmounts mok)
   have slashings : post.slashings = merged.slashings := by
     subst midPost
-    unfold upgradeToPqMerged at mok
+    replace mok := upgradeToPqMerged_redraw mok
+    obtain ⟨_, _, mok, -, rfl⟩ := mok
+    unfold upgradeToPqMergedLookahead at mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
@@ -834,9 +837,8 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     rw [upgradeAttestingSets_frame setsOk]
   unfold supplyPotential
   rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.pq)
-    (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending, balances,
-    size]
-  refine Nat.add_le_add_left (sum_map_le_sum_map fun j _ => ?_) _
+    (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), balances, size]
+  refine Nat.add_le_add (Nat.add_le_add_left pending _) (sum_map_le_sum_map fun j _ => ?_)
   cases found : post.validators.data[j]? with
   | none => exact Nat.zero_le _
   | some w =>
@@ -914,8 +916,9 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
-  -- The merge moves balances from unslashed sources, and the upgrade lowers exits and
-  -- withdrawals, so no share grows.
+  -- The merge moves balances from unslashed sources, and the upgrade lowers exits and withdrawals.
+  --
+  -- So no share grows.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed

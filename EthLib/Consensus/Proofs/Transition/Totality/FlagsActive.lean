@@ -275,7 +275,7 @@ private theorem foldlM_addAttesterFlags_positions {total : Gwei} {earned : List 
 /-- Each signer of an attestation is active at the epoch of its slot, at its own position.
 
 It needs the members of the attesting set of that epoch active there. -/
-private theorem isActiveAt_of_getAttestingIndices_of {attestation : Attestation preset fork}
+theorem isActiveAt_of_getAttestingIndices_of {attestation : Attestation preset fork}
     {attesters : List ValidatorIndex}
     (computed : getAttestingIndices state attestation = .ok attesters)
     {attester : ValidatorIndex} (mem : attester ∈ attesters)
@@ -795,10 +795,12 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  -- The merge writes neither list, nor do the upgrade's set writes or the queue restart.
+  -- The merge writes neither list, nor do the upgrade's set writes.
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
   subst midPost
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded

@@ -268,7 +268,9 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   subst midPost
   have shape := mergeConsolidationRegistrations_shape merge
   obtain ⟨_, _, _, _, _, rfl⟩ := shape
-  unfold upgradeToPqMerged at upgraded
+  replace upgraded := upgradeToPqMerged_redraw upgraded
+  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+  unfold upgradeToPqMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded

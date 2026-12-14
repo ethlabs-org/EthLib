@@ -1129,7 +1129,7 @@ theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState pres
 
 /-- A key's effective balance at the end of a run from genesis is at most its cap there.
 
-The cap is the one at that state. -/
+The cap is the one at that state, before PQ. -/
 theorem effective_le_cap_at {g z : ForkedBeaconState preset}
     (shared : Run config checks g z)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
@@ -1137,8 +1137,9 @@ theorem effective_le_cap_at {g z : ForkedBeaconState preset}
   cases found : z.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some w =>
-    have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared genesis caps
-      early found
+    have capped :=
+      DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq shared genesis caps early
+      found
     simpa [PinTerms.capAt, found] using capped
 
 /-- Before Electra, an effective balance reached from genesis is at most `MAX_EFFECTIVE_BALANCE`.
@@ -2838,8 +2839,9 @@ theorem existing_low_explicit
       effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) v.toNat := rfl
   have capped : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) v.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
-    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared h.genesis h.caps
-      h.beforePq initial
+    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq shared h.genesis h.caps
+      h.beforePq
+      initial
   have toCounted := UInt64.le_iff_toNat_le.mp h.later
   have nearC := h.near
   have arith := low_arith preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand ρn ρd
@@ -3209,8 +3211,9 @@ theorem lowEB_slashed (h : Setting config checks g split fin pulled anc counted 
   obtain ⟨ρn, ρd, positive, leaky, above⟩ := leak_rate config pulled anc fin incPos i.toNat
   have capped : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
-    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared h.genesis h.caps
-      h.beforePq initial
+    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq shared h.genesis h.caps
+      h.beforePq
+      initial
   have finEq : balanceAt fin i.toNat =
       effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat := rfl
   have base0Eq := Internal.base0_of_found config pulled anc fin initial
@@ -3362,8 +3365,9 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
   have inside : i.toNat < fin.validators.data.size := (Array.getElem?_eq_some_iff.mp initial).1
   have cappedFin : effectiveAt (⟨fork, fin⟩ : ForkedBeaconState preset) i.toNat ≤
       (withdrawalMaxEffectiveBalance preset fork val).toNat :=
-    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax toFin h.genesis h.caps
-      h.beforePq initial
+    DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq toFin h.genesis h.caps
+      h.beforePq
+      initial
   rw [hfin]
   refine (Internal.Run.effective_floor_pair rp (forkEnd rest) h.electra i.toNat inside 0 0 0 0 0
     0).2.1 alignedFin ?_ ?_
@@ -3436,8 +3440,8 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     have splitDebit := Internal.floorPenaltyDebit_sum i.toNat segEv
     have cappedW : effectiveAt (⟨fork, wS⟩ : ForkedBeaconState preset) i.toNat ≤
         (withdrawalMaxEffectiveBalance preset fork valW).toNat :=
-      DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax (toFin.append pre) h.genesis
-        h.caps h.beforePq initialW
+      DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq (toFin.append pre)
+        h.genesis h.caps h.beforePq initialW
     have preEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
     have restEpoch := UInt64.le_iff_toNat_le.mp
       (currentEpoch_le_of_chainSteps (after.append rest).chainSteps)

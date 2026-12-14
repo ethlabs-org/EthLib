@@ -177,8 +177,9 @@ theorem computeProposerIndex_of_computeBalanceWeightedSelection
   · simp [empty, fits, bind, Except.bind, throw, throwThe, MonadExcept.throw,
       MonadExceptOf.throw] at computed
 
-/-- A key is in a set built by inserting the keys of a list exactly when it started there or a
-member of the list names it. -/
+/-- Take a set built by inserting the keys of a list.
+
+A key is in it exactly when it started there or a member of the list names it. -/
 private theorem contains_foldl_insert {α : Type} (g : α → Nat) (l : List α)
     (init : Std.TreeSet Nat) (k : Nat) :
     (l.foldl (fun (keys : Std.TreeSet Nat) r => keys.insert (g r)) init).contains k = true ↔
@@ -249,8 +250,9 @@ theorem pqProposerCandidates_ok (pq : .pq ≤ fork) (epoch : Epoch)
     exact Nat.lt_of_lt_of_le bound fits
   · cases named
 
-/-- From PQ, a position of an unslashed validator that is active in the epoch is a candidate to
-propose. -/
+/-- Take a position of an unslashed validator that is active in the epoch.
+
+From PQ it is a candidate to propose. -/
 theorem mem_pqProposerCandidates (pq : .pq ≤ fork) {epoch : Epoch}
     {candidates : Array ValidatorIndex}
     (computed : pqProposerCandidates state pq epoch = .ok candidates)
@@ -267,11 +269,15 @@ theorem mem_pqProposerCandidates (pq : .pq ≤ fork) {epoch : Epoch}
   · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
   · simp [active, unslashed]
 
-/-- From Gloas, each proposer of an epoch is not slashed, and before PQ it is among the active
-indices of the epoch.
+/-- From Gloas, each proposer of an epoch is not slashed.
 
-From PQ the active indices are the attesting set, and an active validator can propose without
-being in it; `pqProposerCandidates_spec` gives its activity there. -/
+From Gloas and before PQ, each proposer is also among the active indices of the epoch.
+
+From PQ the active indices are the attesting set.
+
+From PQ an active validator can propose without being in it.
+
+`pqProposerCandidates_spec` gives its activity there. -/
 theorem getBeaconProposerIndices_spec (gloas : .glamsterdam ≤ fork) {epoch : Epoch}
     {proposers : Vector ValidatorIndex preset.SLOTS_PER_EPOCH.toNat}
     (computed : getBeaconProposerIndices state epoch = .ok proposers) :

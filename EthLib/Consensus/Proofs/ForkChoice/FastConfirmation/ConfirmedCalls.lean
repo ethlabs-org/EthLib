@@ -91,8 +91,11 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     ∃ shift B opening churn departed fall,
       maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
         discount.toNat + 2 * support.toNat ∧
-      -- From PQ the receivers lose at most `B` of those voters, an assumption on the run that
-      -- `voterLoss_le_voterLossBound` discharges with `B := voterLossBound source`.
+      -- From PQ the receivers lose at most `B` of those voters.
+      --
+      -- That is an assumption on the run.
+      --
+      -- `voterLoss_le_voterLossBound` discharges it with `B := voterLossBound source`.
       (.pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n
         source B limit) ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
@@ -1420,11 +1423,10 @@ structure StepCtx {g : ForkedBeaconState preset}
   -- It is asked only for a parent at or after the slot of the anchor block.
   windowsRead : .glamsterdam ≤ fork → ∀ parentRoot parent n, anchorBlock.slot ≤ parent.slot →
     ReceiverCommitteeWindowsRead (e := e) parentRoot parent n limit
-  -- From PQ each caller's window of an epoch reads and covers its active validators: an open
-  -- premise on the run (PQ-FORK), vacuous before PQ.
+  -- From PQ each caller's window of an epoch reads and covers its active validators:
+  --
+  -- an open premise on the run (PQ-FORK), vacuous before PQ.
   callerWindows : CallerEpochWindowsRead (e := e) limit
-  -- From PQ SourceWindowMargin's reads: justified voter totals and the near windows' counts.
-  voterTotals : .pq ≤ fork → CheckpointVoterTotalsRead (e := e) limit
   -- The counts are asked only for a parent at or after the slot of the anchor block.
   counts : .pq ≤ fork → ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
     NearWindowCounts (e := e) parentRoot parent u n callerHead limit
@@ -1448,7 +1450,6 @@ structure StepCtx {g : ForkedBeaconState preset}
   heldEarly : HeldStatesBeforeUpgrade (e := e) limit
   enough : HeldRunStakeFloor (e := e) pre horizon limit
   terminal : HeldTerminalStakeFloor (e := e) horizon limit
-  pinned : JustifiedPinned (e := e) anchorEpoch 0 0 limit
   signedAll : JustifiedHonestlySigned (e := e) anchorEpoch 0 limit
   included : TargetIncluded (e := e) limit
   -- Before PQ only: from PQ the honest target count does not read the stale-head premise.
@@ -2215,7 +2216,6 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   rcases (Execution.honestHeadsCover_of_viableAt
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _ parentAbove).mono hT)
-      (voterTotals := fun pq w hw j st hj => ctx.voterTotals pq w hw j st (hj.trans hT))
       (counts := fun pq => (ctx.counts pq _ _ _ _ parentAbove).mono hT)
       (lossBound := fun pq => (lossBound pq).mono hT)
       ctx.sync ctx.slots
@@ -2275,6 +2275,8 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
+    -- The pin of this call.
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch 0 0 limit u n)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -2334,7 +2336,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
       ctx.incrementPositive ctx.anchored
       ctx.anchorSlot ctx.anchorBoundary ctx.start ctx.anchorEpochOk ctx.bounded ctx.roots
-      ctx.absent ctx.pinned ctx.signedAll good.quorum ctx.unslashed ctx.terminal
+      ctx.absent pinned ctx.signedAll good.quorum ctx.unslashed ctx.terminal
       ctx.anchorGenesis ctx.parameters ctx.genesis ctx.heldEarly ctx.enough ctx.included
       ctx.ceiling ctx.scoreFits ctx.weights ctx.supply ctx.caller upToDate slotOk beginOk timeEq
       headOk inputs walked recent realizedHead startCovers holds T low high covers

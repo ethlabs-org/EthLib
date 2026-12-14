@@ -20,8 +20,13 @@ The near exit reserve of a source state is the active stake whose exit falls wit
 
 Before PQ the exit queue and the consolidation queue place each exit, at most a churn per epoch.
 
-So that stake fits the churn of the window, one overshooting departure per queue, the exits that
-the queue placed before Electra, and the rise of each exiting effective balance since its charge.
+So that stake fits a sum.
+
+The sum includes the churn of the window and one overshooting departure per queue.
+
+It also includes the exits that the queue placed before Electra.
+
+It also includes the rise of each exiting effective balance since its charge.
 -/
 
 @[expose] public section
@@ -133,8 +138,11 @@ theorem trace_window_selected_le {α : Type} {earliest last : Epoch} {available 
 
 /-- The churn constants of a configuration are ordered as the bound on the exit reserve reads.
 
-The exit quotient of Gloas and the consolidation quotient are positive and at most the quotient
-before Gloas, and the least churn of an epoch is at most the cap on activations and exits. -/
+The exit quotient of Gloas and the consolidation quotient are positive.
+
+They are at most the quotient before Gloas.
+
+The least churn of an epoch is at most the cap on activations and exits. -/
 structure ExitChurnOrder (config : Config) : Prop where
   exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat ≤ config.CHURN_LIMIT_QUOTIENT.toNat
   consolidationQuotient :
@@ -363,8 +371,9 @@ theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState pre
 
 /-! ## The validators of the reserve -/
 
-/-- The voters of the source with an assigned exit after the current epoch and within `epochs`
-epochs: the set whose stake is `exitReserveWithin`. -/
+/-- The source's voters with an assigned exit after the current epoch and within `epochs` epochs:
+
+the set whose stake is `exitReserveWithin`. -/
 def exitWindow {fork : Fork} (source : BeaconState preset fork) (epochs : ℕ) :
     Finset ValidatorIndex :=
   {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
@@ -402,9 +411,11 @@ theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs 
 
 /-- A validator of the window was activated by the source's epoch, given active attesting sets.
 
-From PQ a voter is a member of an attesting set (`review/pq-ring-exit-reserve-bound`).
+From PQ a voter is a member of an attesting set.
 
-Such a member is active only by `AttestingSetsActive`, which holds for every state before PQ. -/
+Such a member is active only by `AttestingSetsActive`, which holds for every state before PQ.
+
+The control `review/pq-ring/PqRing/AttesterActivityControl` breaks it from PQ. -/
 theorem mem_exitWindow_activated {fork : Fork} {source : BeaconState preset fork} {epochs : ℕ}
     (indexable : source.RegistryIndexable) (inRange : AttestingSetsInRange source)
     (active : AttestingSetsActive source) {v : ValidatorIndex}
@@ -438,11 +449,15 @@ private theorem input_split {g y u w : ForkedBeaconState preset} {run : Run conf
 private def exitAt {fork : Fork} (s : BeaconState preset fork) (i : ℕ) : ℕ :=
   ((s.validators.data[i]?).map (·.exitEpoch.toNat)).getD 0
 
-/-- A validator assigned an exit at a state of a run from genesis keeps it at the run's last
-state, when it is still active there.
+/-- Take a validator assigned an exit at a state of a run from genesis.
 
-Before PQ the registry keeps every assigned exit. Across PQ the upgrade may lower an exit to the
-PQ fork epoch, which is at most the last state's epoch, so the validator is no longer active. -/
+When it is still active at the run's last state, it keeps the exit there.
+
+Before PQ the registry keeps every assigned exit.
+
+Across PQ the upgrade may lower an exit to the PQ fork epoch.
+
+That epoch is at most the last state's epoch, so the validator is no longer active. -/
 private theorem exit_kept {g x y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (pre : Run config checks g x)
     (tail : Run config checks x y) (i : ℕ) (old current : Validator)
@@ -475,8 +490,9 @@ private theorem nextFork_epochs {f g : Fork} {e : Epoch}
 
 /-- When Electra starts before PQ, the step that reaches Electra ends before PQ.
 
-The upgrade to Electra is due only at its fork epoch, and the upgrade to PQ only at its own, so
-no slot runs both. -/
+The upgrade to Electra is due only at its fork epoch, and the upgrade to PQ only at its own.
+
+So no slot runs both. -/
 private theorem crossing_before_pq {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (before : u.fork < .pectra)
     (separate : config.ELECTRA_FORK_EPOCH < config.PQ_FORK_EPOCH) : w.fork < .pq := by
@@ -612,8 +628,9 @@ private theorem processEpoch_size_beforeElectra {f : Fork} {s t : BeaconState pr
 
 /-- A step from before Electra to before PQ appends no validator with an exit epoch.
 
-A slot keeps the size of the registry. A block appends validators only in its operations, with
-no epoch assigned. -/
+A slot keeps the size of the registry.
+
+A block appends validators only in its operations, with no epoch assigned. -/
 private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState preset}
     (step : Step config checks m n) (early : m.fork < .pectra) :
     ∀ (i : ℕ) (w : Validator), m.state.validators.data.size ≤ i →
@@ -653,11 +670,13 @@ private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState
         exact found
     exact (fresh i v (by simp only at same; rw [same]; exact large) lastFound).2
 
-/-- Along a run from genesis whose steps all start before Electra, each assigned exit has a
-charge of its validator, at most `MAX_EFFECTIVE_BALANCE`.
+/-- Take a run from genesis whose steps all start before Electra.
 
-The validator exists with no exit at the input of the step that assigns it, so the step charges
-the effective balance there, which the pre-Electra cap bounds. -/
+Along it, each assigned exit has a charge of its validator, at most `MAX_EFFECTIVE_BALANCE`.
+
+The validator exists with no exit at the input of the step that assigns it.
+
+So the step charges the effective balance there, which the pre-Electra cap bounds. -/
 private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (run : Run config checks g y)
@@ -756,8 +775,7 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
       exact .inr ⟨by omega, .inl (by simp [getValidatorFromDeposit])⟩
     · exact .inl ⟨w, read, rfl⟩
 
-/-- From PQ, the pending deposits of an epoch keep every exit, and append validators with no
-exit. -/
+/-- From PQ the pending deposits of an epoch keep every exit and append validators with no exit. -/
 private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
     (pq : .pq ≤ f)
     (ok : processPendingDeposits config checks s (Nat.le_trans (by decide) pq) = .ok t)
@@ -780,8 +798,9 @@ private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
       simp only [getCurrentEpoch, slot]
   exact kept.2
 
-/-- From PQ, an epoch appends validators only in its pending deposits, with no exit or with the
-exit at the current epoch, and keeps their exits after.
+/-- From PQ, an epoch appends validators only in its pending deposits.
+
+It appends them with no exit or with the exit at the current epoch, and keeps their exits after.
 
 The attesting set update writes no validator. -/
 private theorem processEpoch_exits_pq {f : Fork} {s t : BeaconState preset f}
@@ -910,8 +929,9 @@ private theorem advanceSlot_exits_pq {f : Fork} {s t : BeaconState preset f}
     have := (Array.getElem?_eq_some_iff.mp found).1
     omega
 
-/-- From Electra, a step appends validators with no exit, or with an exit at most the current
-epoch of its output. -/
+/-- From Electra, a step appends validators with no exit, or with an exit.
+
+Such an exit is at most the current epoch of the step's output. -/
 private theorem Step.appended_exits {m n : ForkedBeaconState preset}
     (step : Step config checks m n) (electra : .pectra ≤ m.fork) :
     AppendedExits m.state.validators.data.size (getCurrentEpoch n.state) n.state := by
@@ -971,11 +991,15 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
         ⟨rfl, electra, fun _ => far, fun reached => absurd reached mPq⟩ upgrades
       exact held.2.2.2 nPq
 
-/-- Along a run from Electra, a validator appended mid-run that is active after its exit is
-assigned has a departure charge at its exit epoch.
+/-- Take a validator appended mid-run along a run from Electra, active after its exit is assigned.
 
-Its exit is not set when it is appended: the step that appends it writes no exit, or one at most
-its own epoch, which an active validator has passed. -/
+It has a departure charge at its exit epoch.
+
+Its exit is not set when it is appended:
+
+the step that appends it writes no exit, or one at most its own epoch.
+
+An active validator has passed that epoch. -/
 private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (pre : Run config checks g x)
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (i : ℕ)
@@ -1014,16 +1038,30 @@ private theorem Run.charge_of_appended {g x y : ForkedBeaconState preset}
     omega
 
 
-/-- From Electra, the near exit reserve of a state reached from genesis fits
-`exitReserveBoundWithin` and two further terms.
+/-- From Electra, take a state reached from genesis.
 
-`exitReserveBoundWithin` already holds the churn of the window and one overshoot per queue, of at
-most `capMaxAt` of the source's fork each: `MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ and
-`MAX_EFFECTIVE_BALANCE_PQ` from PQ. Its churn is that of a total `T` that bounds the total
-of every state of the run from Electra on. The bound is not the source's own total: an exit epoch
-takes its churn from the state that opened it, at least `MAX_SEED_LOOKAHEAD + 1` epochs earlier.
-If mass exits lower the total after that state, the stake that lands in the epoch can exceed the
-source's own churn. That case is reasoned from the specification, not checked.
+Its near exit reserve fits `exitReserveBoundWithin` and two further terms.
+
+`exitReserveBoundWithin` already holds the churn of the window and one overshoot per queue.
+
+Each overshoot is at most `capMaxAt` of the source's fork:
+
+`MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
+
+Its churn is that of a total `T` that bounds the total of every state of the run from Electra on.
+
+The bound is not the source's own total:
+
+an exit epoch takes its churn from the state that opened it.
+
+That state is at least `MAX_SEED_LOOKAHEAD + 1` epochs earlier.
+
+
+Mass exits may lower the total after that state.
+
+Then the stake that lands in the epoch can exceed the source's own churn.
+
+That case is reasoned from the specification, not checked.
 
 From PQ every exit of the window also goes through a queue.
 
@@ -1035,27 +1073,36 @@ That trace costs one overshoot and one churn per epoch of the window.
 
 `exitReserveBoundWithin` already holds that cost, so PQ adds no term.
 
-The attesting set update pays core entry from `coreEntryBalance` and writes no validator, so a
-validator that leaves the core takes no exit.
+The attesting set update pays core entry from `coreEntryBalance` and writes no validator.
 
-The exits that PQ writes without the queue, by the upgrade and to a new validator that may not
-enter, are at most the current epoch, so they are never in the window.
+So a validator that leaves the core takes no exit.
 
-`ForkEpochsSeparated` keeps the crossing into Electra before PQ. A slot that upgrades to both
-Electra and PQ is cut: the order of the fork epochs allows it, but no planned network does it.
+PQ writes exits without the queue by the upgrade and to a new validator that may not enter.
+
+Every such exit is at most the current epoch, so it is never in the window.
+
+`ForkEpochsSeparated` keeps the crossing into Electra before PQ.
+
+A slot that upgrades to both Electra and PQ is cut:
+
+the order of the fork epochs allows it, but no planned network does it.
 
 The further terms:
-- Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch, where `size` is
-  the length of the source's registry. Each is charged at most `MAX_EFFECTIVE_BALANCE` when its
-  exit is assigned. This term is loose only while a pre-Electra queue drains. On mainnet
-  `cohortCap size` is 15 for a registry of 983040 to 1048575 validators, so three epochs add
-  about 3 × 15 × 32 ETH = 1440 ETH. Separately, `exitReserveBoundWithin` over three epochs is
-  8929 ETH at a total `T` of 35.2M ETH.
-- Each validator of the window may have risen by `R` since its charge. `R` is an
-  open input, not a proved law: an exiting validator still earns rewards, and a slashed member of
-  the sync committee still earns sync rewards at Gloas, so the premise covers slashed exits too.
-  The term charges every validator of the window, so it is loose. On mainnet with a short queue
-  about 3 × 67 × 1 ETH, far below 4096 ETH; a long queue or a large `T` makes it dominate. -/
+- Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch.
+  Here `size` is the length of the source's registry.
+  Each is charged at most `MAX_EFFECTIVE_BALANCE` when its exit is assigned.
+  This term is loose only while a pre-Electra queue drains.
+  On mainnet `cohortCap size` is 15 for a registry of 983040 to 1048575 validators.
+  So three epochs add about 3 × 15 × 32 ETH = 1440 ETH.
+  Separately, `exitReserveBoundWithin` over three epochs is 8929 ETH at a total `T` of 35.2M ETH.
+- Each validator of the window may have risen by `R` since its charge.
+  `R` is an open input, not a proved law:
+  an exiting validator still earns rewards.
+  A slashed member of the sync committee still earns sync rewards at Gloas.
+  So the premise covers slashed exits too.
+  The term charges every validator of the window, so it is loose.
+  On mainnet with a short queue it is about 3 × 67 × 1 ETH, far below 4096 ETH.
+  A long queue or a large `T` makes it dominate. -/
 theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fork}
     {source : BeaconState preset fork}
     (genesis : Genesis (config := config) (checks := checks) g)
@@ -1420,8 +1467,9 @@ theorem cohortCap_mono {small large : ℕ} (le : small ≤ large) :
 
 /-- A bound on every total of a run that keeps its bounds up to `epochsMax` epochs.
 
-A total is at least one increment, and otherwise at most the sum of the effective balances. That
-sum keeps its start, or the hysteresis ratio of the bound on the supply at `epochsMax`. -/
+A total is at least one increment, and otherwise at most the sum of the effective balances.
+
+That sum keeps its start, or the hysteresis ratio of the bound on the supply at `epochsMax`. -/
 def runTotalBound (p : Preset) (start : RunStart) (budget epochsMax : ℕ) : ℕ :=
   max p.EFFECTIVE_BALANCE_INCREMENT.toNat (max start.effective
     ((start.supply + epochsMax * p.epochIssuanceBeforeAltair budget) * p.HYSTERESIS_QUOTIENT.toNat /
@@ -1468,10 +1516,17 @@ theorem runBounded_total_le {fork : Fork} {state : BeaconState preset fork}
 
 It is `Run.exitReserveWithin_le_of_runBounded` without its PQ term.
 
-`T` is `runTotalBound` at `epochsMax`: the largest of one increment, the start of the effective
-balances, and the hysteresis ratio of the bound on the supply at `epochsMax`. It bounds every
-total of the run from Electra on. The registry is at most the bound on its load, which also
-bounds the validators of the window. So only the rise `R` stays an input. -/
+`T` is `runTotalBound` at `epochsMax`:
+
+the largest of one increment, the start of the effective balances, and one more term.
+
+That term is the hysteresis ratio of the bound on the supply at `epochsMax`.
+
+It bounds every total of the run from Electra on.
+
+The registry is at most the bound on its load, which also bounds the validators of the window.
+
+So only the rise `R` stays an input. -/
 theorem Run.exitReserveWithin_le_of_runBounded_tight {g : ForkedBeaconState preset} {fork : Fork}
     {source : BeaconState preset fork}
     (genesis : Genesis (config := config) (checks := checks) g)

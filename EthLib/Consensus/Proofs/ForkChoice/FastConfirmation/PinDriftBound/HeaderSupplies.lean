@@ -2551,7 +2551,6 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
       simpa [UInt64.toNat_mod] using congrArg UInt64.toNat h.aligned.2.1
     -- the run from the epoch start to the switch, at the activation balance as cap
     have sPq : s.fork < .pq := Nat.lt_trans sEarly (by decide)
-    have s'Pq : s'.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post1.chainSteps) aPq
     obtain ⟨-, ceil1⟩ := ceiling_run h toCC pre1 sEarly sFork i insideC highC (by omega)
       (by omega) preset.MIN_ACTIVATION_BALANCE.toNat minLe alignedMin (by omega)
       (effectiveAt cc i + preset.upwardBand) (by omega)
@@ -2561,7 +2560,8 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     obtain ⟨-, ceil2⟩ := ceiling_run h (toCC.append (pre1.snoc step1)) post1 aEarly aFork i
       insideS' highC (by omega) near (PinTerms.capAt a i) capEnd alignedCap
       (Nat.le_trans (Internal.effective_le_cap_at (shared.append (fromFin.append
-        (toCC.append (pre1.snoc step1)))) h.genesis h.caps s'Pq i)
+        (toCC.append (pre1.snoc step1)))) h.genesis h.caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post1.chainSteps) aPq) i)
         (Internal.cap_le_cap_of_run h.caps (.inl aPq) post1 i))
       (effectiveAt cc i + Internal.stepCredit (fun _ => true) (fun _ => true) i step1) (by omega)
       (Internal.capCeil_path post1 h.caps (Nat.le_trans aFork

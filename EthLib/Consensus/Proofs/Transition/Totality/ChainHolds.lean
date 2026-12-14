@@ -19,6 +19,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.Slot
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
+import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import Std.Data.TreeSet.Lemmas
@@ -118,8 +119,11 @@ structure BlockStep where
 
   It does not count the attestations of the validators that leave the active set at the epoch. -/
   rewards : Nat
-  /-- From PQ, the rise of the supply in each epoch from the orbit rewards that the epoch itself
-  pays, beyond the issuance of the budget.
+  /-- From PQ, the rise of the supply in each epoch beyond the issuance of the budget.
+
+  Together, the budget's issuance and this allowance cover a sum (`PqIssuanceFits`).
+
+  The sum is the slack issuance plus the smaller orbit bound.
 
   A chain before PQ may set it to 0. -/
   epochOrbit : Nat
@@ -254,7 +258,8 @@ theorem RunBounded.raise {fork : Fork} {state : BeaconState preset fork}
   refine ⟨?_, ?_, holds.load, holds.scores, holds.exits, holds.queue, holds.consolidations,
     holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn, holds.consolidationChurn,
     holds.consolidationQueue,
-    holds.slashed.trans slashedLe, holds.coreEntry⟩
+    holds.slashed.trans slashedLe, holds.coreEntry, holds.builderWithdrawals, holds.builders,
+    holds.partialWithdrawals, holds.validatorPreregistrations, holds.builderPreregistrations⟩
   · have := holds.supply
     dsimp only
     omega
@@ -618,8 +623,11 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   -/
   registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
     RegisteredValidatorsEligible state ⟨heze, before⟩
-  /-- From PQ the attesting sets are well formed: no repeats, members in the registry and active at
-  the epoch of their set, and each set with a member near the current epoch. -/
+  /-- From PQ the attesting sets are well formed:
+
+  - no repeats;
+  - members in the registry and active at the epoch of their set;
+  - each set with a member near the current epoch. -/
   sets : AttestingSetsWellFormed state
   /-- Each pool fits the registry and each orbit draws as many members as fit. -/
   orbitSizes : OrbitSizes config state
@@ -1027,8 +1035,9 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
 
 /-- The merge before the upgrade to PQ keeps each departure before the current epoch.
 
-It keeps each activation epoch, and changes an exit only from the far future to the current
-epoch, since a consolidation source holds a registration and has no exit. -/
+It keeps each activation epoch, and changes an exit only from the far future to the current epoch.
+
+That holds since a consolidation source holds a registration and has no exit. -/
 private theorem departs_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) {y p : Nat}
@@ -1133,7 +1142,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
             first))
     ⟨rfl, rfl, registered⟩ computed).1
 
-/-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once (r1046). -/
+/-- From PQ the extra epoch allowance pays both the ordinary excess and the orbit once. -/
 def PqIssuanceFits (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (budget extra scale count bound : Nat) : Prop :=
   ∃ slack, ParticipatingWithin config state (Nat.le_trans (by decide) pq) slack ∧
@@ -1142,8 +1151,13 @@ def PqIssuanceFits (config : Config) (state : BeaconState preset fork) (pq : .pq
         (orbitIssuanceRootSlack preset scale budget slack curve.toNat) ≤
           preset.epochIssuanceBeforeAltair budget + extra
 
-/-- From PQ, the first three steps of an epoch raise a measure by at most the issuance of the budget
-plus the smaller of the orbit's two issuance bounds: the count form (r659) and the root form (r955).
+/-- From PQ, the first three steps of an epoch raise a measure by at most a sum.
+
+The sum is the issuance of the budget plus `extra`.
+
+With that issuance, `extra` covers the slack issuance and the smaller of the orbit's two bounds.
+
+The two bounds are the count form and the root form.
 
 The scored state supplies the orbit facts, and the cached state bounds the previous signers. -/
 theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
@@ -1163,8 +1177,9 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (ring : RingHolds state (getCurrentEpoch state).toNat)
     {extra : Nat} (fits : PqIssuanceFits config state pq budget extra scale count bound)
-    -- At the state after the scores, the orbit fits its count form and `C ≤ scale · K` holds for
-    -- the previous set.
+    -- At the state after the scores, the orbit fits its count form.
+    --
+    -- At that state `C ≤ scale · K` also holds for the previous set.
     (head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
         state scored →
       OrbitHeadFit config scored pq count bound ∧
@@ -1215,8 +1230,11 @@ theorem measure_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork
   have issued := fits curve based
   omega
 
-/-- From PQ, an epoch raises the supply by at most the issuance of the budget plus the smaller of
-the orbit's two issuance bounds, under the inputs of `measure_le_of_head_pq`. -/
+/-- From PQ, an epoch raises the supply by at most a sum.
+
+The sum is the issuance of the budget plus `extra`.
+
+This holds under the inputs of `measure_le_of_head_pq`. -/
 theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
     {state after : BeaconState preset fork} {budget scale count bound : Nat} (pq : .pq ≤ fork)
     (within : state.RegistryWithinLimit)
@@ -1244,9 +1262,13 @@ theorem processEpoch_supply_le_pq {config : Config} {checks : SignatureChecks} {
   have lowered := supply_le_of_tail (Nat.le_trans (by decide) pq) tail
   omega
 
-/-- From PQ, the rewards of an epoch raise the potential without the slashed balances, read at the
-next epoch, by at most the issuance of the budget plus the smaller of the orbit's two issuance
-bounds, under the inputs of `measure_le_of_head_pq`. -/
+/-- From PQ, the rewards of an epoch raise the potential by at most a sum.
+
+The potential is the one without the slashed balances, read at the next epoch.
+
+The sum is the issuance of the budget plus `extra`.
+
+This holds under the inputs of `measure_le_of_head_pq`. -/
 theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureChecks} {fork : Fork}
     {state rewarded : BeaconState preset fork} {budget scale count bound : Nat} (pq : .pq ≤ fork)
     (within : state.RegistryWithinLimit)
@@ -1271,15 +1293,21 @@ theorem sharedPotential_le_of_head_pq {config : Config} {checks : SignatureCheck
   measure_le_of_head_pq (deltasRaise_shared _) (readsSupply_shared _) pq within increment
     perIncrement summed budgeted sized inRange ring fits head trace
 
-/-- From PQ, the inputs of `processEpoch_supply_le_pq` at the state that ends an epoch that a chain
-does not prove, for an orbit scale, candidate count and base-reward bound.
+/-- From PQ, the inputs of `processEpoch_supply_le_pq` at the state that ends an epoch.
 
-The smaller of the orbit's two issuance bounds must fit `extra`, the epoch orbit term. -/
+The chain does not prove these inputs.
+
+The inputs are for an orbit scale, candidate count and base-reward bound.
+
+The slack issuance plus the smaller of the orbit's two issuance bounds must fit a sum.
+
+The sum is the issuance of the budget plus `extra`, the epoch orbit term. -/
 structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budget extra : Nat)
     {fork : Fork} (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale count bound : Nat) :
     Prop where
-  /-- At the state after the scores, the orbit fits its count form, and the previous set has at
-  most `scale` candidates per orbit seat. -/
+  /-- At the state after the scores, the orbit fits its count form.
+
+  At that state the previous set has at most `scale` candidates per orbit seat. -/
   head : ∀ scored, EpochTrace (EpochStage.action config checks) [.justification, .inactivity]
       state scored →
     OrbitHeadFit config scored pq count bound ∧
@@ -1288,19 +1316,27 @@ structure PqEpochSupplyInputs (config : Config) (checks : SignatureChecks) (budg
   /-- The epoch orbit term covers the orbit's issuance in one epoch. -/
   fits : PqIssuanceFits config state pq budget extra scale count bound
 
-/-- From PQ, the epoch that a state ends meets `PqEpochSupplyInputs` at `extra`, the epoch orbit
-term of the chain, for some orbit scale, candidate count and base-reward bound.
+/-- From PQ, the epoch that a state ends meets `PqEpochSupplyInputs` at `extra`.
 
-From them the epoch raises the supply (`processEpoch_supply_le_pq`) and the potential
-(`sharedPotential_le_of_head_pq`) by at most the issuance of the budget plus `extra`. The fields of
-the inputs are open. -/
+Here `extra` is the epoch orbit term of the chain.
+
+The inputs hold for some orbit scale, candidate count and base-reward bound.
+
+From them the epoch raises the supply (`processEpoch_supply_le_pq`) by at most a sum.
+
+From them it raises the potential (`sharedPotential_le_of_head_pq`) by at most the same sum.
+
+The sum is the issuance of the budget plus `extra`.
+
+The fields of the inputs are open. -/
 def PqEpochSupplyOpenAt (config : Config) (checks : SignatureChecks) (budget extra : Nat)
     {fork : Fork} (state : BeaconState preset fork) : Prop :=
   ∀ pq : .pq ≤ fork, ∃ scale count bound,
     PqEpochSupplyInputs config checks budget extra state pq scale count bound
 
-/-- Two states with one registry, one set ring, the same flags and the same epoch have the same
-weight of the orbit's flags, at any base reward per increment. -/
+/-- Take two states with one registry, one set ring, the same flags and the same epoch.
+
+They have the same weight of the orbit's flags, at any base reward per increment. -/
 private theorem orbitFlagWeight_congr {fork : Fork} {a b : BeaconState preset fork}
     (validators : b.validators = a.validators) (sets : b.attestingSets = a.attestingSets)
     (previous : b.previousEpochParticipation = a.previousEpochParticipation)
@@ -1315,8 +1351,9 @@ private theorem orbitFlagWeight_congr {fork : Fork} {a b : BeaconState preset fo
 
 /-- One slot keeps the facts of a chain, before the upgrades of the slot it reaches.
 
-When the slot it reaches starts an epoch, a stronger bound on the supply holds there, and each
-effective balance is within the hysteresis multiple of its balance.
+When the slot it reaches starts an epoch, a stronger bound on the supply holds there.
+
+In that case each effective balance is also within the hysteresis multiple of its balance.
 
 That bound counts the rewards of the past epochs, and not of the current one.
 
@@ -1375,7 +1412,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have queued := holds.queued.advanceSlot computed
   have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
       RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
-    advanceSlot_registeredEligible before computed (holds.registrations heze before)
+    advanceSlot_registeredEligible computed (holds.registrations heze before)
   have sets : AttestingSetsWellFormed advanced := by
     by_cases pq : .pq ≤ fork
     · exact holds.sets.of_advanceSlot run.ring.seedRoom pq computed
@@ -1578,8 +1615,9 @@ private theorem mergeRatio_of_within {f : Fork} {s : BeaconState preset f}
   cases same
   exact ⟨within, matched⟩
 
-/-- The upgrades due at a slot keep the attesting sets well formed, with their counts within the
-registry.
+/-- The upgrades due at a slot keep the attesting sets well formed.
+
+They also keep the counts of the sets within the registry.
 
 Before PQ no set is read, and the upgrade to PQ writes well formed sets within the registry. -/
 private theorem AttestingSetsWellFormed.of_processUpgrades
@@ -1617,8 +1655,9 @@ private theorem RingHolds.of_processUpgrades (three : preset.ATTESTING_SET_EPOCH
 
 /-- The upgrades due at a slot keep the facts of a chain, while the epoch is within the chain.
 
-At the first slot of an epoch, the stronger bound on the supply must hold, and each effective
-balance must be within the hysteresis multiple of its balance. -/
+At the first slot of an epoch, the stronger bound on the supply must hold.
+
+At that slot each effective balance must also be within the hysteresis multiple of its balance. -/
 private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {forked after : ForkedBeaconState preset}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
@@ -1780,11 +1819,17 @@ theorem PqEpochSupplyOpen.mono {config : Config} {checks : SignatureChecks}
       exact ⟨scale, count, bound, { inputs with fits := ⟨slack, part, fun curve ok =>
         (fits curve ok).trans (Nat.add_le_add_left le _)⟩ }⟩
 
-/-- From PQ, the inputs of the epoch of a chain that no proof covers yet, at the state that ends
-the epoch, for some orbit scale, candidate count and base-reward bound.
+/-- From PQ, the inputs of the epoch of a chain that no proof covers yet.
 
-The chain proves the other inputs of `PqRunInputs` itself (`PqRunInputs.of_chain`). PQ-FORK lists
-each open field with its route. -/
+They are read at the state that ends the epoch.
+
+They are for an orbit scale, candidate count and base-reward bound.
+
+`PqEpochOpenAt` asks for some.
+
+The chain proves the other inputs of `PqRunInputs` itself (`PqRunInputs.of_chain`).
+
+PQ-FORK lists each open field with its route. -/
 structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (step : BlockStep) (budget epochs : Nat) {fork : Fork} (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (scale count bound : Nat) : Prop where
@@ -1808,10 +1853,11 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   /-- The cached flag numerators fit before justification and the score updates. -/
   numerator : PqFlagNumeratorFits config state (capMaxAt preset fork).toNat
   /-- The scaled rewards fit at the PQ cap. -/
-  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 27 < 2 ^ 38 * 64 ∧
+  rewardsFit : preset.baseRewardCeiling (capMaxAt preset fork).toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
-  /-- Before the attesting-set update, the largest PQ effective balance, one consolidation churn
-  and the effective balances fit 64 bits. -/
+  /-- Before the attesting-set update, these fit 64 bits together:
+
+  the largest PQ effective balance, one consolidation churn and the effective balances. -/
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
@@ -1842,8 +1888,9 @@ theorem PqEpochOpenAt.supplyOpen {config : Config} {checks : SignatureChecks} {s
   obtain ⟨scale, count, bound, inputs⟩ := opened
   exact ⟨scale, count, bound, inputs.supplyInputs⟩
 
-/-- From PQ, at the end of each epoch that a run of slots reaches, the open inputs of the epoch
-hold. Before PQ nothing is assumed. -/
+/-- From PQ, at the end of each epoch that a run of slots reaches, the epoch's open inputs hold.
+
+Before PQ nothing is assumed. -/
 def PqEpochsOpen (config : Config) (checks : SignatureChecks) (start : RunStart)
     (step : BlockStep) (budget epochs : Nat) (forked : ForkedBeaconState preset) (n : Nat) :
     Prop :=
@@ -1939,8 +1986,11 @@ theorem PqEpochSupplyOpenAt.counterexample_mainnet :
 
 /-- The PQ inputs of the run at a state of a chain: the chain proves all but the open ones.
 
-The facts of the sets come from the chain. The window, the core entry budget and the draws of the
-payload committees come from the run (`PqRunInputs.epochInputs`). -/
+The facts of the sets come from the chain.
+
+The window, the core entry budget and the draws of the payload committees come from the run.
+
+`PqRunInputs.epochInputs` gives them. -/
 theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks elapsed scale count bound : Nat} {fork : Fork}
     {state : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -1990,8 +2040,9 @@ def EpochsBeforePq (config : Config) (checks : SignatureChecks)
 
 /-- The upgrade to PQ, when due at the slot after a state, succeeds in the context of a run.
 
-This is the success of the upgrade itself, R1's law, read only where a run can reach it: the
-context names the facts that the advance has at the due Heze state (`PqUpgradeContext`). -/
+This is the success of the upgrade itself, R1's law, read only where a run can reach it:
+
+the context names the facts that the advance has at the due Heze state (`PqUpgradeContext`). -/
 def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset) :
     Prop :=
   ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
@@ -2002,15 +2053,21 @@ def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedB
 
 /-- Each upgrade to PQ that a run of slots makes succeeds in the context of the run.
 
-This is the premise of the advances on the upgrade to PQ. Two routes give it:
-`PqUpgradesTotal.toOk`, from the unconditional success, and `PqUpgradesOk.of_draws`, from the
-facts of the preset, the builder debt invariant at the start and `PqUpgradesDrawEnd`. -/
+This is the premise of the advances on the upgrade to PQ.
+
+Two routes give it:
+
+- `PqUpgradesTotal.toOk`, from the unconditional success;
+- `PqUpgradesOk.of_draws`, from:
+  - the facts of the preset;
+  - the builder debt invariant at the start;
+  - `PqUpgradesDrawEnd`. -/
 def PqUpgradesOk (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     PqUpgradeOkAt config checks reached
 
-/-- Each upgrade to PQ that a run of slots makes succeeds, R1's law (r885). -/
+/-- Each upgrade to PQ that a run of slots makes succeeds, R1's law. -/
 def PqUpgradesTotal (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
@@ -2028,8 +2085,9 @@ theorem PqUpgradesTotal.toOk {forked : ForkedBeaconState preset} {count : Nat}
 
 /-- On mainnet no upgrade to PQ is ever due, so each run meets `PqUpgradesOk`.
 
-Mainnet's `PQ_FORK_EPOCH` is `2^64 - 1`, and a slot of 64 bits over 32 slots per epoch is a smaller
-epoch. -/
+Mainnet's `PQ_FORK_EPOCH` is `2^64 - 1`.
+
+A slot of 64 bits over 32 slots per epoch is a smaller epoch. -/
 theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
     (forked : ForkedBeaconState Preset.mainnet) (count : Nat) :
     PqUpgradesOk Config.mainnet checks forked count := by
@@ -2044,18 +2102,25 @@ theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
 
 /-- Each upgrade to PQ that a run of slots makes meets `PqUpgradeDrawsEnd`.
 
-This is the one open premise of the upgrade to PQ on a run: its proposer draws end, and the merged
-state has a registered, unslashed validator active in each epoch it draws for.
+This is the one open premise of the upgrade to PQ on a run.
 
-Without such a validator the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`), and
-registration is voluntary, so no run fact gives one. -/
+Its draws of proposers and of payload timeliness committees end.
+
+The merged state has `SLOTS_PER_EPOCH` registered, unslashed, active validators (196f71028).
+
+It has them in each epoch that the upgrade draws for.
+
+Without any such validator the upgrade fails (`upgradeToPq_ne_ok_of_no_candidate`).
+
+Registration is voluntary, so no run fact gives them. -/
 def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ → PqUpgradeDrawsEnd pre
+        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
+          PqUpgradeDrawsEnd config pre
 
 /-- The upgrades that a slot passes through keep each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.of_upgradesPass (positive : preset.PaymentQuorumPositive)
@@ -2065,8 +2130,11 @@ theorem ForkedBuilderDebtCovered.of_upgradesPass (positive : preset.PaymentQuoru
   | refl => exact holds
   | step _ computed _ ih => exact ih (holds.upgradeNext positive computed)
 
-/-- The success of each due upgrade to PQ, in the context of the run, from the facts of the
-preset, the builder debt invariant at the start of the run, and the end of the upgrade's draws.
+/-- The success of each due upgrade to PQ, in the context of the run, from:
+
+- the facts of the preset;
+- the builder debt invariant at the start of the run;
+- the end of the upgrade's draws.
 
 The slots and the upgrades on the way keep the builder debt invariant. -/
 theorem PqUpgradesOk.of_draws {forked : ForkedBeaconState preset} {count : Nat}
@@ -2227,8 +2295,9 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           rw [← UInt64.toNat_mod, zero]
           rfl)] at due
         exact Bool.false_ne_true due
-      -- The upgrade to PQ succeeds by `pqOk`, in the context of the run; every other upgrade by
-      -- its draws.
+      -- The upgrade to PQ succeeds by `pqOk`, in the context of the run.
+      --
+      -- Every other upgrade succeeds by its draws.
       obtain ⟨next, nextOk⟩ : ∃ next, upgradeNext config checks reached = .ok next := by
         obtain ⟨f, pre⟩ := reached
         by_cases heze : f = .hegota
@@ -2236,7 +2305,9 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           obtain ⟨post, ok⟩ := pqOk advanced advancedOk _ passes due pre rfl
             ⟨_, _, _, _, _, advancedRun, bounded, by omega, by rw [epochEq]; omega, shaped,
               registrations (show Fork.hegota ≤ Fork.hegota by decide)
-                (show Fork.hegota < Fork.pq by decide), ratio first⟩
+                (show Fork.hegota < Fork.pq by decide), ratio first,
+              -- The chain's invariant, kept by the slot's upgrades, bounds the finalized epoch.
+              (passes.invariant advancedHolds.invariant).finalized_le_currentEpoch⟩
           exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
         · have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
             (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze) due

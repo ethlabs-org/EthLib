@@ -176,8 +176,9 @@ def computeWeakSubjectivityPeriodElectra (config : Config) (state : BeaconState 
 
 /-- From Gloas: the churn that the period counts, a weighted sum of the three churns.
 
-[EIP-8061] gives the weights. From PQ the exit churn weighs 1, and the core entry churn adds a
-fourth term, at weight 1.
+[EIP-8061] gives the weights.
+
+From PQ the exit churn weighs 1, and the core entry churn adds a fourth term, at weight 1.
 
 [EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
 -/
@@ -208,7 +209,9 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
 /-- From Gloas: the weak subjectivity period of a state, with the weighted churn. -/
 def computeWeakSubjectivityPeriodGloas (config : Config) (state : BeaconState preset fork) :
     Except WeakSubjectivityError Epoch := do
-  -- At ring PQ `bc90a2e25` the weak subjectivity period weighs the core.
+  -- From PQ the period scales with the core's stake.
+  --
+  -- So does `weak-subjectivity.md`:33–44 at pq-orbit 196f71028, with the same formula.
   let total ← (if pq : .pq ≤ fork then getTotalCoreBalance state pq
     else getTotalActiveBalance state).mapError .accessor
   let churn ← gloasWeightedChurn config state

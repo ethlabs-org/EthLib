@@ -39,7 +39,7 @@ It counts each voter active at the current epoch `c` whose exit is assigned, not
 
 The exit must satisfy `c < exit ≤ c + epochs`, and each voter counts its effective balance.
 
-From PQ a voter is a member of the attesting set of `c` (r832).
+From PQ a voter is a member of the attesting set of `c`.
 
 Take a validator active at the source, and a run from the source that keeps its active indices.
 
@@ -53,7 +53,27 @@ So within `epochs ≤ MAX_SEED_LOOKAHEAD` epochs no other active validator exits
 
 From PQ a voter can also leave a later attesting set with no exit, when the orbit is redrawn.
 
-The control `review/pq-ring-receiver-exits` shows it (form #13/7570172559, r830, r832). -/
+The control `review/pq-ring/PqRing/OrbitRedrawControl.lean` shows it on a constructed state.
+
+That state is not shown to be reached from genesis.
+
+It uses the minimal preset and configuration with `ORBIT_SIZE = 1`, and the candidates `[0, 1, 2]`.
+
+Its RANDAO mixes are all equal.
+
+There `omitted_exceeds_reserve` omits 32 ETH at a window epoch while this reserve is 0.
+
+Not shown: that a run state at that epoch holds the set the update wrote.
+
+Not shown either: the same redraw at the minimal and mainnet orbit size of 2048.
+
+A redraw drops an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`.
+
+`dropped_voter_unreserved` there holds at every core size.
+
+A source voter that a later read omits, and that has no exit, adds nothing to this reserve.
+
+PQ-FORK.md records it under "Orbit redraw". -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
   stake (fun v => balanceAt source v.toNat)
     {v ∈ activeVoters source | (source.validators.data[v.toNat]?).any fun validator =>
@@ -61,18 +81,25 @@ def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
         decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
         decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)}
 
-/-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance,
-from Gloas, for a source at `fork`.
+/-- The base value of a bound on the reserve over `epochs` epochs, at a total active balance.
 
-It holds the churn of the window and one overshoot per queue. An overshoot is one departure, of at
-most the largest effective balance at the fork, `capMaxAt`: `MAX_EFFECTIVE_BALANCE_ELECTRA`
-before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
+It applies from Gloas, for a source at `fork`.
+
+It holds the churn of the window and one overshoot per queue.
+
+An overshoot is one departure, of at most the largest effective balance at the fork, `capMaxAt`:
+
+`MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
 
 From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms.
 
 They are the exits assigned before Electra, and a rise `R` per validator of the window.
 
-From PQ they also hold one restart of the exit queue at the upgrade. -/
+From PQ `Run.exitReserveWithin_le` also adds a term, `capMaxAt` plus `epochs * exitCapAt T`.
+
+That term is slack, since `Run.exitReserveWithin_le_tight` needs no PQ term.
+
+Since spec 1747ff569 that upgrade restarts neither departure queue. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
     (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
@@ -83,8 +110,9 @@ def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total :
     (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
   2 * (capMaxAt p fork).toNat
 
-/-- On mainnet before PQ, with 16384 seats of 2048 ETH, the base value over three epochs is
-8704 ETH.
+/-- Take mainnet before PQ, with 16384 seats of 2048 ETH.
+
+There the base value over three epochs is 8704 ETH.
 
 That is three epochs of 1024 ETH of exit churn and 512 ETH of consolidation churn, then 4096 ETH.
 It is a known answer for the formula, not a proved cap on the reserve. -/
@@ -153,8 +181,9 @@ private theorem exitStake_le_exitReserveNear {source later : BeaconState preset 
 
 /-- A head state with the source's active indices omits at most the near reserve per epoch.
 
-Each full epoch of the window must lie between the source's epoch and three epochs after it, and
-the head state must have the source's active indices there.
+Each full epoch of the window must lie between the source's epoch and three epochs after it.
+
+The head state must have the source's active indices there.
 
 The committees of a full epoch hold every active index of the head state.
 
@@ -408,8 +437,9 @@ private theorem attesting_of_slotCommittee {config : Config} {store : Store pres
   · exact old v previous
   · exact mem_getActiveValidatorIndices_of_getBeaconCommittee (mapError_ok_iff.mp computed) seated
 
-/-- A window member is an active index of the held head state at the epoch of one of the window's
-slots.
+/-- A window member is an active index of the held head state at an epoch.
+
+That epoch is the epoch of one of the window's slots.
 
 From PQ that is the attesting set, which `active_at_slot_of_committeeWindow` does not read. -/
 private theorem attesting_at_slot_of_committeeWindow {config : Config}

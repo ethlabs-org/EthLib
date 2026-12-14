@@ -126,8 +126,6 @@ theorem floor_le_ceiling
       (ceilingAt_mono electra high (Nat.zero_le t))))
 /-- `floor_le_ceiling` at every fork, when the seed lookahead keeps the attesting sets well formed.
 
-PQ form, pending review (#14/7576764870).
-
 No two keys of the run may derive one legacy key at the PQ upgrade. -/
 theorem floor_le_ceiling_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -194,8 +192,6 @@ theorem ceiling_unit_of_guard
     (reference_le_ceiling_initial shared genesis (.of_lt_pq shared before) electra
       (.of_lt before _))
 /-- `ceiling_unit_of_guard` at every fork, when the seed lookahead keeps the attesting sets sound.
-
-PQ form, pending review (#14/7576764870).
 
 No two keys of the run may derive one legacy key at the PQ upgrade. -/
 theorem ceiling_unit_of_guard_of_lookahead
@@ -685,7 +681,9 @@ end RunContracts
 
 Before PQ only: from PQ the clash reads active attesting sets, which need the seed lookahead fit.
 
-`cachedAbsence_of_lookahead` gives the PQ form, and the only reader runs before Gloas. -/
+The PQ form `cachedAbsence_of_lookahead` also needs uncrossed tails and no colliding legacy keys.
+
+The only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Genesis (config := config) (checks := checks) g → Parameters preset →

@@ -30,6 +30,10 @@ def LEGACY_XMSS_PUBKEY_DOMAIN : UInt8 := 0
 /-- PQ `LEGACY_VRF_ROOT_DOMAIN`: the byte after a BLS key whose hash is a derived VRF root. -/
 def LEGACY_VRF_ROOT_DOMAIN : UInt8 := 1
 
+/-- PQ `LEGACY_DEPOSIT_PUBKEY_DOMAIN` (9b46ad6ce): the last byte hashed for a legacy deposit key.
+-/
+def LEGACY_DEPOSIT_PUBKEY_DOMAIN : UInt8 := 2
+
 /-- PQ `shake256`: the first 36 bytes of the SHAKE256 output. -/
 def shake256Bytes36 (data : ByteArray) : Vector UInt8 36 :=
   Cryptography.Hash.Keccak.shake256 data 36
@@ -57,9 +61,28 @@ def computeLegacyVrfRoot (key : Vector UInt8 48) : Vector UInt8 36 :=
   -- SHAKE256 of the 48 key bytes followed by the domain byte 0x01.
   shake256Bytes36 ((packBytes key).push LEGACY_VRF_ROOT_DOMAIN)
 
-/-- PQ `compute_deposit_pubkey`: the XMSS key that a deposit naming the key field is for. -/
+/-- PQ `compute_deposit_pubkey`: the XMSS key that a builder deposit naming the key field is for.
+-/
 def computeDepositPubkey (key : Vector UInt8 48) : Vector UInt8 36 :=
   if isLegacyPubkey key then computeLegacyXmssPubkey key else requestXmssPubkey key
+
+/-- PQ `compute_validator_deposit_pubkey`, at 9b46ad6ce: the XMSS key of a validator deposit.
+
+A legacy key is hashed with the withdrawal credentials of the deposit.
+
+So two legacy deposits with one BLS key and other credentials get other XMSS keys.
+
+The only exception is a collision of SHAKE256.
+
+Which validator holds a given XMSS key is a separate question that the hash does not answer.
+
+An XMSS key named in request form is read back, whatever the credentials. -/
+def computeValidatorDepositPubkey (key : Vector UInt8 48) (withdrawalCredentials : Bytes32) :
+    Vector UInt8 36 :=
+  -- SHAKE256 of the 48 key bytes, the 32 credential bytes and the domain byte 0x02.
+  if isLegacyPubkey key then
+    shake256Bytes36 ((packBytes (key ++ withdrawalCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+  else requestXmssPubkey key
 
 /-- PQ `compute_deposit_vrf_root`: the VRF root of the validator that a deposit creates.
 
@@ -72,7 +95,7 @@ def computeDepositVrfRoot (key : Vector UInt8 48) (signature : Vector UInt8 96) 
     Vector UInt8 36 :=
   if isLegacyPubkey key then computeLegacyVrfRoot key else signature.extract 0 36
 
-/-- The 48-byte key by which a deposit names its validator or builder.
+/-- The 48-byte key by which a builder deposit names its builder.
 
 Before PQ it is the key of the deposit.
 
@@ -80,10 +103,27 @@ From PQ it is the request form of `compute_deposit_pubkey` of that key.
 
 A PQ record holds the request form of its XMSS key in its 48-byte key (`upgradePqKeys`).
 
-So this compares the XMSS keys, as `validator_pubkeys.index(pubkey)` does at 1747ff569. -/
+So this compares the XMSS keys, as `builder_pubkeys.index(pubkey)` does at 1747ff569. -/
 def depositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey) :
     Cryptography.Bls.BLSPubkey :=
   if .pq ≤ fork then requestPubkey (computeDepositPubkey pubkey.bytes) else pubkey
+
+/-- The 48-byte key by which a validator deposit names its validator.
+
+Before PQ it is the key of the deposit.
+
+From PQ it is the request form of `compute_validator_deposit_pubkey` (9b46ad6ce).
+
+That key reads the key of the deposit and its withdrawal credentials.
+
+So a legacy deposit reaches the validator that holds its credential-bound key, if any.
+
+The hash does not say who created that holder: holder provenance is a separate fact. -/
+def validatorDepositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey)
+    (withdrawalCredentials : Bytes32) : Cryptography.Bls.BLSPubkey :=
+  if .pq ≤ fork then requestPubkey (computeValidatorDepositPubkey pubkey.bytes
+    withdrawalCredentials)
+  else pubkey
 
 /-- The 48-byte key by which a builder exit request names its builder.
 

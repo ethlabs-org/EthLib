@@ -164,8 +164,9 @@ private theorem lt_size_of_isActiveAt_target {a : BeaconState preset fork} {targ
   · exact lt_size_of_isActiveAt_recent (.inl isActive)
   · exact lt_size_of_isActiveAt_recent (.inr isActive)
 
-/-- The weights of the attester rewards read at the start bound those read at every state within
-the epoch. -/
+/-- Take the weights of the attester rewards read at the start.
+
+They bound those read at every state within the epoch. -/
 private theorem Within.reads {a s : BeaconState preset fork} (w : Within a s) {base : ℕ → ℕ}
     (reads : Reads a base) : Reads s base := by
   intro index total reward target recent isActive totalOk rewardOk
@@ -180,8 +181,9 @@ private theorem Within.reads {a s : BeaconState preset fork} (w : Within a s) {b
     at rewardOk
   exact reads index total reward target recent isActive ⟨config, totalOk⟩ rewardOk
 
-/-- The weights of the attester rewards read at a state within the epoch bound those read at the
-start. -/
+/-- Take the weights of the attester rewards read at a state within the epoch.
+
+They bound those read at the start. -/
 private theorem Within.reads_back {a s : BeaconState preset fork} (w : Within a s)
     {base : ℕ → ℕ} (reads : Reads s base) : Reads a base := by
   intro index total reward target recent isActive totalOk rewardOk
@@ -390,8 +392,6 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     {pc : ValidatorIndex → ℕ} {credits shares : ℕ} {keys : Finset ValidatorIndex}
     {dep : ValidatorIndex → ℕ}
     (tally : Tally a s n deb conv props sl pc credits shares keys dep)
-    (lookahead : .pq ≤ fork →
-      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (wellFormed : AttestingSetsWellFormed s)
     (computed : processBlock config checks engine s block = .ok t) :
     ∃ (deb' conv' props' sl' : Finset ValidatorIndex) (pc' : ValidatorIndex → ℕ)
@@ -400,7 +400,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
     earlyB, lateB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
-    block_balances lookahead wellFormed tally.matched computed
+    block_balances wellFormed tally.matched computed
   have frame := frame_processBlock computed
   have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed⟩
   have within := tally.within.steady steady (setsKept_processBlock computed)
@@ -757,7 +757,7 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         cases eq
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         -- The run keeps the attesting sets well formed up to the block.
-        refine ⟨_, rfl, tally.block lookahead ?_ blockRun.processedOk⟩
+        refine ⟨_, rfl, tally.block ?_ blockRun.processedOk⟩
         by_cases pq : Fork.pq ≤ F
         · exact Run.attestingSetsWellFormed (lookahead pq) pre wellFormed
         · exact .of_lt (Nat.lt_of_not_le pq) _)
@@ -806,8 +806,11 @@ theorem Run.withdrawableKept_of_same_epoch {x y : ForkedBeaconState preset}
 
 -- `early` keeps its name so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
-/-- Before PQ, inside one epoch, the withdrawable epoch of each validator with an exit set only
-rises, and moves only for a slashed validator. -/
+/-- Take a validator with an exit set.
+
+Before PQ, inside one epoch, its withdrawable epoch only rises.
+
+Before PQ, inside one epoch, it moves only for a slashed validator. -/
 theorem Run.withdrawableKept_of_same_epoch_of_lt {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (matched : BalancesMatch x.state)
@@ -835,13 +838,15 @@ Read at the last state of the run:
 - A converted balance ends within the activation balance above its later credits.
 - Effective balances stay.
 
-The proposer credit of attestations reads, for each recent validator, the larger of its attester
-rewards at the previous and the current epoch.
+The proposer credit of attestations reads a value for each recent validator.
+
+It is the larger of its attester rewards at the previous and the current epoch.
 
 Before PQ both are its base reward; from PQ each scales the base reward of an orbit member.
 
-From PQ the attesting sets of the first state must be well formed, and
-`MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`. -/
+From PQ the attesting sets of the first state must be well formed.
+
+From PQ `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` must hold too. -/
 theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
@@ -989,8 +994,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     · rw [rewardEq ⟨altair, before⟩ positive]
       simp only [syncAt, dite_eq_left altair, sync, seats]
       rfl
-  -- The proposer credits of attestations are at most the attester rewards of the recent
-  -- validators.
+  -- The proposer credits of attestations are at most the attester rewards of the recent validators.
   have creditsLe : credits ≤ ∑ i ∈ positions with recent i, base i := by
     by_cases altair : .altair ≤ F
     swap

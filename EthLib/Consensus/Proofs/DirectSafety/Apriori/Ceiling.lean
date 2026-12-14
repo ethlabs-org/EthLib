@@ -294,24 +294,26 @@ private theorem epoch_issuance_certificate {r : ForkedBeaconState preset}
 /-- An overflowing reward factor leaves every flag reward zero in a successful replay. -/
 private theorem replayRewards_unscaled_credits_zero
     {fork : Fork} {state after : BeaconState preset fork} {events : List (BalanceEvent preset)}
-    (altair : .altair ≤ fork) (before : fork < .pq) (indexable : state.RegistryIndexable)
+    (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events))
     (unscaled : ¬ preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
       preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64) :
     (events.map (·.creditLimit)).sum = 0 := by
-  rcases replayRewards_credit_sum altair before replayed with ⟨_, zero⟩ |
+  -- From PQ the replay scales the flag reward of each orbit key, and it scales a zero to a zero.
+  rcases replayRewards_credit_sum_orbit altair replayed with ⟨_, zero⟩ |
     ⟨source, target, head, sourceOk, targetOk, headOk, creditSum⟩
   · exact zero
   have zero {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {deltas : Array Gwei × Array Gwei}
       (computed : getFlagIndexDeltas config state altair index = .ok deltas) :
-      ((List.range state.validators.data.size).map fun i => (deltas.1.getD i 0).toNat).sum = 0 := by
+      ((List.range state.validators.data.size).map fun i =>
+        orbitScaleAt state i (deltas.1.getD i 0).toNat).sum = 0 := by
     obtain ⟨_, _, _, _, _, _, _, _, each⟩ := getFlagIndexDeltas_getD indexable computed
     apply List.sum_eq_zero
     intro value member
     obtain ⟨j, rangeMember, rfl⟩ := List.mem_map.mp member
     obtain ⟨eligible, _, absent, paid⟩ := each j (List.mem_range.mp rangeMember)
     cases eligible with
-    | false => rw [(absent rfl).1]; rfl
+    | false => rw [(absent rfl).1]; exact orbitScaleAt_zero j
     | true =>
       obtain ⟨base, baseOk, _⟩ := paid rfl
       simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff] at baseOk
@@ -408,7 +410,7 @@ private theorem epoch_issuance_actual {r s w : ForkedBeaconState preset}
       obtain ⟨perIncrement, per⟩ := perIncrement_exists positive scaled
       exact .inl ⟨total, perIncrement, totalOk, per⟩
     exact .inr ⟨quiet.1, quiet.2.1, replayRewards_unscaled_credits_zero altair
-      (Nat.lt_trans sEarly (by decide)) passIndexable rewarded scaled⟩
+      passIndexable rewarded scaled⟩
   rcases cases with ⟨total, perIncrement, totalOk, per⟩ | ⟨quietRewards, quietSync, quietPass⟩
   swap
   · have zero : sourceCredits .rewards rewardEvents = 0 := by
@@ -560,12 +562,12 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       intro vEarly _ _
       refine ⟨v, .nil, .nil, [], [], rfl, rfl, rfl, rfl, ?_, ?_, by simp [sourceCredits]⟩
       · have funded : currentStake v ≤ fundedStake v :=
-          activeEffective_le_funded v (Nat.lt_trans vEarly (by decide)) vIndexable
+          activeEffective_le_funded v (.of_lt (Nat.lt_trans vEarly (by decide)) _) vIndexable
             vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
       · have previous : previousStake v ≤ fundedStake v + previousOnlyStake v :=
-          previousStake_le_start v (Nat.lt_trans vEarly (by decide)) vIndexable
+          previousStake_le_start v (.of_lt (Nat.lt_trans vEarly (by decide)) _) vIndexable
             vUnique
         have zero : ceiling 0 ≤ ceiling (index v) := mono (Nat.zero_le _)
         omega
@@ -636,7 +638,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       simp only [depositCapFor_false] at funded uFunded
       have previousNext := previousStake_le_ceiling (shared.append (toR.append inner)) genesis
         boundary crossing uElectra lEarly delay addedOk
-      have currentNext := activeEffective_le_funded u' (Nat.lt_trans lEarly (by decide))
+      have currentNext := activeEffective_le_funded u' (.of_lt (Nat.lt_trans lEarly (by decide)) _)
         (run_justified_separated (shared.append toNext) genesis).1.registryIndexable
         ((shared.append toNext).pubkeysDistinct genesis (Nat.lt_trans lEarly (by decide)))
       have epochNext : (getCurrentEpoch u'.state).toNat - (getCurrentEpoch v.state).toNat =

@@ -1308,13 +1308,13 @@ private theorem ChainStep.exitsFall {x y : ForkedBeaconState preset}
           RegisteredValidatorsEligible post.state ⟨heze, before⟩)
       (fun {_ _} before stepOk => ⟨before.1.trans (upgradeNext_exitsFall stepOk before.2),
         fun heze early => upgradeNext_registeredEligible stepOk heze early⟩)
-      ⟨.refl _, fun heze early => advanceSlot_registeredEligible early slotOk (eligible heze early)⟩
+      ⟨.refl _, fun heze early => advanceSlot_registeredEligible slotOk (eligible heze early)⟩
       upgrades
     exact ⟨(advanceSlot_exitsFall slotOk).trans rest.1, rest.2⟩
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact ⟨processBlock_exitsFall blockRun.processedOk, fun heze early =>
-      processBlock_registeredEligible early blockRun.processedOk (eligible heze early)⟩
+      processBlock_registeredEligible blockRun.processedOk (eligible heze early)⟩
 
 /-- A run lets no assigned exit rise or become unassigned, at every fork.
 

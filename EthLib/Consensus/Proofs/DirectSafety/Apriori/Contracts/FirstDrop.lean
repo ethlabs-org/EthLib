@@ -349,15 +349,35 @@ private theorem Stop.selected_local_replay
   · intro m rest eligible v found
     exact stop.selected_prefix_exit_gt chosen rest eligible v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
-/-- The effective balance of a key reached from genesis is at most its largest. -/
-theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
+/-- Before PQ the effective balance of a key reached from genesis is at most its largest. -/
+theorem effectiveAt_le_withdrawalMax_of_lt_pq (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (early : x.fork < .pq) {i : Nat} {v : Validator}
     (initial : x.state.validators.data[i]? = some v) :
     effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
-  have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps early v
-    (Array.mem_of_getElem? initial)
-  simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
+  have bound := shared.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? initial)
+  rw [capBoundAt_of_lt_pq early] at bound
+  simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp bound
+
+/-- The effective balance of a key reached from genesis is at most its largest.
+
+Before PQ it holds for every validator.
+
+From PQ it holds for a validator that has not exited, by `EffectiveWithinOwnCap`.
+
+At spec d6491af02 an unregistered validator can keep an effective balance above its stored cap. -/
+theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
+    (own : EffectiveWithinOwnCap preset config checks)
+    {i : Nat} {v : Validator} (initial : x.state.validators.data[i]? = some v)
+    (live : x.fork < .pq ∨ v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) :
+    effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
+  by_cases early : x.fork < .pq
+  · exact effectiveAt_le_withdrawalMax_of_lt_pq shared genesis caps early initial
+  · have cap := own shared genesis caps (Nat.le_of_not_lt early) v (Array.mem_of_getElem? initial)
+      (live.resolve_left early)
+    simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
 
 /-- A step that crosses no epoch keeps the closed form and the bound on the effective balance. -/
 private theorem potential_stay (ρn ρd k d e u g cap EB Pm Pn : ℕ) (gcap : g ≤ cap)
@@ -894,7 +914,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
       have room : i.toNat < m.state.validators.data.size :=
         (Array.getElem?_eq_some_iff.mp middle).1
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
-        effectiveAt_le_withdrawalMax (shared.append pre) genesis caps
+        effectiveAt_le_withdrawalMax_of_lt_pq (shared.append pre) genesis caps
           (Nat.lt_trans middleEarly (by decide)) middle
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
           (withdrawalMaxEffectiveBalance preset m.fork u).toNat := by
@@ -1439,9 +1459,10 @@ theorem FloorTrace.run
           c.balance = actualBalanceAt p i.toNat ∧ c.debt ≤ last.debt ∧
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   FloorTrace.run_of_le_cap shared tail genesis caps delay early high endEpoch i v initial unslashed
-    activated low base quotient (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
-      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
-        (by decide)) initial)) positive
+    activated low base quotient
+    (low_le.trans (effectiveAt_le_withdrawalMax_of_lt_pq shared genesis caps
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans early (by decide)))
+      initial)) positive
     guards replayed
 
 theorem unslashed_floor_run
@@ -1738,13 +1759,17 @@ private theorem effectiveKept_epoch_replay_middle
     {fork : Fork} {s t middle : BeaconState preset fork}
     (ok : processEpoch config checks s = .ok t)
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
-      .ok (middle, events)) (early : fork < .pq) : EffectiveKept s middle := by
+      .ok (middle, events)) : EffectiveKept s middle := by
   obtain ⟨actual, updated, recorded, replay, _update, _validators, _balances, processed⟩ :=
     epochBalanceReplay_result_before s t ok
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
-  exact effectiveKept_epochBeforePayments_of_lt processed early
+  obtain ⟨c, kept, raised⟩ := effectiveKept_epochBeforePayments processed
+  -- The stages before the pending consolidations keep each effective balance.
+  --
+  -- At every fork the pending consolidations keep each effective balance too.
+  exact fun i inside => (raised.2 i).2.trans (kept i inside)
 private theorem capped_epoch_replay_middle
     {fork : Fork} {s t middle : BeaconState preset fork}
     (ok : processEpoch config checks s = .ok t)
@@ -1759,6 +1784,9 @@ private theorem capped_epoch_replay_middle
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
+  -- Before PQ the bound of a validator is its own cap.
+  --
+  -- From PQ it is not: a stored cap below `MAX_EFFECTIVE_BALANCE_ELECTRA` counts (spec d6491af02).
   have bound := capped_epochBeforePayments processed
     (fun v member => (capBoundAt_of_lt_pq early v).symm ▸ capped v member)
   exact fun v member => capBoundAt_of_lt_pq early v ▸ bound v member
@@ -1767,8 +1795,8 @@ private theorem slot_replay_middle_effective
     (cachedOk : processSlot s = .ok cached)
     (epochOk : processEpoch config checks cached = .ok epoched)
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
-      .ok (middle, events)) (early : fork < .pq) : EffectiveKept s middle := by
-  have kept := effectiveKept_epoch_replay_middle epochOk replayed early
+      .ok (middle, events)) : EffectiveKept s middle := by
+  have kept := effectiveKept_epoch_replay_middle epochOk replayed
   have same : cached.validators = s.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
@@ -1796,7 +1824,7 @@ private theorem reachable_replay_middle_bounds
   have middleCaps := capped_epoch_replay_middle epochOk replayed early
     (by simpa only [same] using originalCaps)
   refine ⟨?_, middleCaps v (Array.mem_of_getElem? found)⟩
-  have kept := slot_replay_middle_effective cachedOk epochOk replayed early i inside
+  have kept := slot_replay_middle_effective cachedOk epochOk replayed i inside
   have original := reachable_effective_alignment shared genesis aligned
     outer.state.validators.data[i] (by simp)
   have originalRead := Array.getElem?_eq_getElem inside
@@ -1908,7 +1936,7 @@ theorem reachable_update_decrease_gap
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
       .ok (middle, events))
     (update : processEffectiveBalanceUpdates middle = .ok updated)
-    -- Before PQ the stages before the payments keep the effective balances.
+    -- Before PQ each effective balance reached from genesis is at most its cap.
     (early : outer.fork < .pq)
     (inside : i < outer.state.validators.data.size)
     (decreases : effectiveAt ⟨outer.fork, updated⟩ i < effectiveAt outer i) :
@@ -1920,7 +1948,7 @@ theorem reachable_update_decrease_gap
         amount v.effectiveBalance = .ok effective ∧
       effective < v.effectiveBalance ∧ v.effectiveBalance.toNat = effectiveAt outer i ∧
       preset.downwardBand < v.effectiveBalance.toNat - amount.toNat := by
-  have kept := slot_replay_middle_effective cachedOk epochOk replayed early
+  have kept := slot_replay_middle_effective cachedOk epochOk replayed
   obtain ⟨v, amount, effective, found, balance, after, scalar, lower, before⟩ :=
     effective_update_decrease_witness kept update inside decreases
   obtain ⟨whole, capped⟩ := reachable_replay_middle_bounds shared genesis caps aligned

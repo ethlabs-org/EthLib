@@ -665,7 +665,7 @@ private theorem advanceSlotsAcross_shaped
     -- The slot and the upgrades keep the registrations eligible.
     have advancedHeld : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
         RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
-      advanceSlot_registeredEligible before advancedOk (registered heze before)
+      advanceSlot_registeredEligible advancedOk (registered heze before)
     have nextHeld := processUpgrades_induction (forked := ⟨forked.fork, advanced⟩)
       (property := fun f => ∀ (heze : .hegota ≤ f.fork) (before : f.fork < .pq),
         RegisteredValidatorsEligible f.state ⟨heze, before⟩)

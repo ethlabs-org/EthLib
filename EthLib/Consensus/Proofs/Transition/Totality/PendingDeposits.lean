@@ -113,16 +113,18 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
   · split
     · exact ⟨_, rfl⟩
     split
-    · -- PQ `apply_pending_deposit` at 1747ff569 adds the validator with the keys it names.
+    · -- PQ `apply_pending_deposit` at 9b46ad6ce adds the validator with the keys it names.
       rename_i pq
       have index : liftAccessor (getIndexForNewValidator state) =
           .ok state.validators.data.size.toUInt64 := by
         simp [getIndexForNewValidator, ofNatChecked_of_lt small, liftArith, liftAccessor,
           Except.mapError]
       obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok
-        (xmssPubkey := computeDepositPubkey deposit.pubkey.bytes)
+        (xmssPubkey := computeValidatorDepositPubkey deposit.pubkey.bytes
+          deposit.withdrawalCredentials)
         (vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
-        matched sized scored room (depositRecordPubkey fork deposit.pubkey)
+        matched sized scored room
+        (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
         deposit.withdrawalCredentials deposit.amount
       -- A legacy deposit exits its validator at once, which reads its withdrawable epoch.
       have withdrawableOk := addChecked_of_lt (a := computeEpochAtSlot preset added.slot)
@@ -136,8 +138,10 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
         rw [addValidatorToRegistry_validators_eq_push addedOk, Array.size_push]
         omega
       have foundNew : getValidator added (UInt64.ofNat state.validators.data.size) =
-          .ok (getValidatorFromDeposit preset fork (depositRecordPubkey fork deposit.pubkey)
-            deposit.withdrawalCredentials deposit.amount (computeDepositPubkey deposit.pubkey.bytes)
+          .ok (getValidatorFromDeposit preset fork
+            (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
+            deposit.withdrawalCredentials deposit.amount
+            (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials)
             (computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)) := by
         rw [getValidator_eq_ok_iff, addValidatorToRegistry_validators_eq_push addedOk]
         simp [modSize]
@@ -282,9 +286,11 @@ private theorem passPendingDeposits_exists_ok (config : Config) (checks : Signat
     · exact ⟨_, rfl⟩
     rename_i continues
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at continues
-    have status : liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey) =
+    have status : liftAccessor (depositTargetStatus state nextEpoch deposit.pubkey
+        deposit.withdrawalCredentials) =
         .ok (match state.validators.data.find?
-            (·.pubkey == depositRecordPubkey fork deposit.pubkey) with
+            (·.pubkey == validatorDepositRecordPubkey fork deposit.pubkey
+                deposit.withdrawalCredentials) with
           | some validator => (decide (validator.exitEpoch.toNat < 2 ^ 64 - 1),
               decide (validator.withdrawableEpoch.toNat < nextEpoch.toNat))
           | none => (false, false)) := by
@@ -292,7 +298,8 @@ private theorem passPendingDeposits_exists_ok (config : Config) (checks : Signat
       rfl
     rw [status]
     generalize (match state.validators.data.find?
-          (·.pubkey == depositRecordPubkey fork deposit.pubkey) with
+          (·.pubkey == validatorDepositRecordPubkey fork deposit.pubkey
+              deposit.withdrawalCredentials) with
           | some validator => (decide (validator.exitEpoch.toNat < 2 ^ 64 - 1),
               decide (validator.withdrawableEpoch.toNat < nextEpoch.toNat))
           | none => (false, false)) = tests
@@ -437,8 +444,7 @@ private theorem ConsolidationFields.trans {state middle after : BeaconState pres
     two.2.2.2.2.2.1.trans one.2.2.2.2.2.1, two.2.2.2.2.2.2.1.trans one.2.2.2.2.2.2.1,
     two.2.2.2.2.2.2.2.trans one.2.2.2.2.2.2.2⟩
 
-/-- A pass over the pending consolidations changes only the balances, and from PQ the effective
-balances of its targets. -/
+/-- A pass over the pending consolidations changes only the balances. -/
 private theorem passPendingConsolidations_fields {nextEpoch : Epoch} :
     ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
       {result : BeaconState preset fork × Nat},
@@ -483,8 +489,13 @@ private theorem passPendingConsolidations_fields {nextEpoch : Epoch} :
 
 /-- The pending consolidations change only the balances and their own queue.
 
-Before PQ they keep the registry. From PQ they may raise the effective balance of a target without
-a seat (spec 42111688b), so the registry is kept as `PassRegistry` states. -/
+Before PQ they keep the registry.
+
+From PQ the registry is stated only as `PassRegistry`.
+
+That form lets a target's effective balance change (spec 42111688b).
+
+The pass itself changes none. -/
 theorem processPendingConsolidations_fields {electra : .pectra ≤ fork}
     {state after : BeaconState preset fork}
     (computed : processPendingConsolidations state electra = .ok after) :

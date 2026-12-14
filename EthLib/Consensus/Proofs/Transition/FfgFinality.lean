@@ -116,9 +116,12 @@ theorem processJustificationAndFinalization_slackBits
     (settled : JustifiedSettled state)
     -- Once justification runs, the previous justified epoch must be below the previous epoch.
     (separated : JustifiedSeparated state)
-    -- The sets and weights of the model must match the state for both recent epochs.
-    (sets : ∀ current : Bool, TargetSetsMatch V U W block state
-      (if current then getCurrentEpoch state else getPreviousEpoch state))
+    -- The sets and weights of the model must match the state for each recent epoch.
+    --
+    -- From PQ they need to match only for an epoch whose test passes.
+    (sets : ∀ current : Bool, (.pq ≤ fork → StepJustifies state current) →
+      TargetSetsMatch V U W block state
+        (if current then getCurrentEpoch state else getPreviousEpoch state))
     -- Take a justified checkpoint and an epoch, from its own epoch on and at most two back.
     --
     -- The block of the checkpoint must be below that of the root the state records for that epoch.
@@ -149,7 +152,7 @@ theorem processJustificationAndFinalization_slackBits
       SlackFinalized V U W genesis votes (after.finalizedCheckpoint.toFfg block) := by
   rcases processJustificationAndFinalization_weighed (votes := votes) flagsVoted pendingVoted
     large block contains computed with ⟨early, rfl⟩ | ⟨late, total, previousBalance,
-      currentBalance, -, weighed, link⟩
+      currentBalance, totalOk, weighed, reads, link⟩
   · -- The first two epochs change nothing, and the bits stay clear.
     have small := UInt64.le_iff_toNat_le.mp early
     rw [toNat_genesisEpoch_add_one] at small
@@ -166,6 +169,13 @@ theorem processJustificationAndFinalization_slackBits
   obtain ⟨threshold, previousWeight, currentWeight, thresholdOk, previousOk, currentOk, newCurrent,
     newPrevious, newOlder, -, finalizedCases⟩ := weighJustificationAndFinalization_bits weighed
   obtain ⟨previousJustified, -, -, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  -- A test that passes is a passing test of the reads of the state.
+  have justifies : ∀ (recent : Bool) {weight : Gwei},
+      mulChecked (if recent then currentBalance else previousBalance) 3 = .ok weight →
+      threshold ≤ weight → StepJustifies state recent := by
+    intro recent weight weightOk passed
+    obtain ⟨indices, indicesOk, balanceOk⟩ := reads recent
+    exact .of_passed late indicesOk totalOk balanceOk thresholdOk weightOk passed
   -- The step keeps the slot and the buffer of roots.
   have rootsEq : ∀ epoch, getBlockRoot after epoch = getBlockRoot state epoch := by
     obtain ⟨-, roots, -⟩ := processJustificationAndFinalization_keeps computed
@@ -185,7 +195,8 @@ theorem processJustificationAndFinalization_slackBits
     intro root passed rootOk
     have bound := link true threshold currentWeight root thresholdOk currentOk passed rootOk
     simp only [↓reduceIte] at bound
-    exact bound.slackLink (sets true) rootOk (by simp only [Checkpoint.toFfg]; omega)
+    exact bound.slackLink (sets true fun _ => justifies true currentOk passed) rootOk
+      (by simp only [Checkpoint.toFfg]; omega)
       (chain true (getCurrentEpoch state) root
         (UInt64.le_iff_toNat_le.mpr (by simp only [recentJustified, ↓reduceIte]; omega))
         (by omega) rootOk)
@@ -197,7 +208,8 @@ theorem processJustificationAndFinalization_slackBits
     intro root passed rootOk
     have bound := link false threshold previousWeight root thresholdOk previousOk passed rootOk
     simp only [Bool.false_eq_true, ↓reduceIte] at bound
-    exact bound.slackLink (sets false) rootOk (by simp only [Checkpoint.toFfg]; omega)
+    exact bound.slackLink (sets false fun _ => justifies false previousOk passed) rootOk
+      (by simp only [Checkpoint.toFfg]; omega)
       (chain false (getPreviousEpoch state) root (UInt64.le_iff_toNat_le.mpr
         (by simp only [recentJustified, Bool.false_eq_true, ↓reduceIte]; omega))
         (by omega) rootOk)
@@ -307,7 +319,9 @@ theorem advanceSlot_slackBits
     --
     -- The previous justified epoch must be below the previous epoch once justification runs.
     (settled : JustifiedSettled state) (separated : JustifiedSeparated state)
+    -- From PQ the sets need to match only for an epoch whose test passes.
     (sets : (state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 → ∀ current : Bool,
+      (.pq ≤ fork → StepJustifies state current) →
       TargetSetsMatch V U W block state
         (if current then getCurrentEpoch state else getPreviousEpoch state))
     -- Each justified checkpoint must be below the roots that the state records from its epoch on.
@@ -419,7 +433,7 @@ theorem advanceSlot_slackBits
         exact large last) block contains (by
         unfold JustifiedSettled
         rw [cachedFrame.currentJustified, previousEq]
-        exact settled) (separated.of_frame cachedFrame) (fun current root read => ?_)
+        exact settled) (separated.of_frame cachedFrame) (fun current justifies root read => ?_)
       (fun current epoch root le near read => ?_)
       (fun older newer olderRoot newerRoot le near olderRead newerRead => ?_)
       (fun late previous => ?_) (by
@@ -475,7 +489,9 @@ theorem advanceSlot_slackBits
       rw [currentEq, previousEq] at read ⊢
       rw [cachedRoots _ positive near] at read
       simp only [active, balances]
-      exact sets last current root read
+      -- A passing test of the cached state passes before the caching, from Altair.
+      exact sets last current (fun pq => (justifies pq).of_processSlot
+        (Nat.le_trans (by decide : Fork.altair ≤ .pq) pq) run.cachedOk) root read
     · -- Each justified checkpoint is below the roots that the cached state records.
       rw [currentEq] at near
       rw [cachedRoots _ positive near] at read

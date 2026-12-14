@@ -129,7 +129,8 @@ private theorem slot_events_nil {u w : ForkedBeaconState preset}
     Step.balanceEvents_slot ok early replayed
   have noCrossings : crossings = [] :=
     DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_nil
-      (u := ⟨u.fork, advanced⟩) electra upgrades (Nat.lt_trans early (by decide)) crossingOk
+      (u := ⟨u.fork, advanced⟩) electra upgrades
+      (PqUncrossed.of_lt_pq (Nat.lt_trans early (by decide))) crossingOk
   rcases branch with ⟨_, eventsEq⟩ | ⟨middle, updated, recorded, -, -,
       -, _, -, next, nextNat, nextSlot, nextMod, -⟩
   · rw [eventsEq, noCrossings]
@@ -795,8 +796,10 @@ private theorem charge_effective_bound_of
       (Internal.riseScan v.toNat highC TC).2 := by
     by_cases capEq : PinTerms.capAt b v.toNat = PinTerms.capAt a v.toNat
     · -- no switch at the charge step: the rise is read from `a`
-      have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax
-        (toX.append (before.append r)) h.genesis h.caps (by rw [aFork]; exact h.beforePq) foundA
+      have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq
+        (toX.append (before.append r)) h.genesis h.caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps ((Run.nil.snoc step).append post).chainSteps)
+          (yFork ▸ h.beforePq)) foundA
       have startCap : effectiveAt a v.toNat ≤ PinTerms.capAt a v.toNat := by
         simpa [PinTerms.capAt, foundA] using capped
       have alignedCap := Internal.capAt_aligned h.aligned (aFork ▸ electra) foundA
@@ -835,9 +838,9 @@ private theorem charge_effective_bound_of
       have bound := Internal.step_flip_min step (bFork ▸ h.early) (aFork ▸ h.electra)
         ((toX.append (before.append r)).invariant h.genesis.invariant).balancesMatch
         v.toNat flat large
-      have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax
-        (toX.append ((before.append r).snoc step)) h.genesis h.caps (by rw [bFork]; exact
-            h.beforePq) foundB
+      have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax_of_lt_pq
+        (toX.append ((before.append r).snoc step)) h.genesis h.caps
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) (yFork ▸ h.beforePq)) foundB
       have startCap : effectiveAt b v.toNat ≤ PinTerms.capAt b v.toNat := by
         simpa [PinTerms.capAt, foundB] using capped
       have alignedCap := Internal.capAt_aligned h.aligned (bFork ▸ electra) foundB

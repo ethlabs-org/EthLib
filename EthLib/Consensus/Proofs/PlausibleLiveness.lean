@@ -188,8 +188,9 @@ theorem plausible_liveness_beacon
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     -- A seed lookahead of two epochs fixes the activity of `e + 1` and `e + 2` at `x`.
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- From PQ the run keeps its attesting sets well formed, which needs this fit
-    -- (`Preset.seedLookahead_mainnet`, `_minimal`).
+    -- From PQ the run keeps its attesting sets well formed, which needs this fit.
+    --
+    -- The presets meet it (`Preset.seedLookahead_mainnet`, `_minimal`).
     (seedLookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g x : ForkedBeaconState preset} (shared : Run config .bls g x)
     (genesis : Genesis (config := config) (checks := .bls) g)

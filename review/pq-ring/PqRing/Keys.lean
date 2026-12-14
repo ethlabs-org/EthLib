@@ -8,7 +8,9 @@ import EthLib.Consensus.DepositPubkey
 /-!
 # Every validator active from the upgrade holds a registered key, fixed for its life
 
-Ring lane R2, rows K0–K2 (#13 r640, a5f9's scoping, r667's separator).
+Ring lane R2, rows K0–K2.
+
+PQ-FORK.md describes K0 in "Ring: K0 reads a ghost legacy set".
 
 Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/`.
 
@@ -21,7 +23,7 @@ It writes the keys its deposit names, and exits the validator at once for a lega
 The statements, over `KChain r s L₀ L`, a PQ segment of stamped steps from the upgrade output `r`:
 - **K0** `KChain.legacy_not_active`: no legacy validator is active from the upgrade epoch `F` on.
 
-  That is r1097 and r1105; the legacy set `L` holds the validators with keys derived from BLS keys.
+  The legacy set `L` holds the validators with keys derived from BLS keys.
 
   The record does not tell them apart, so `L` is a ghost set that the steps carry.
 
@@ -93,7 +95,7 @@ def eligibilityOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Ep
 def isRegistered (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
   ((regsOf state).map (·.validatorIndex)).contains index
 
-/-- The K0 invariant over a ghost set `L` of legacy validators (r1097, r1105).
+/-- The K0 invariant over a ghost set `L` of legacy validators.
 
 A legacy validator holds keys derived from its BLS key.
 
@@ -186,7 +188,7 @@ def LegacyCreated (before after : BeaconState preset .pq) : Prop :=
     ∃ v, after.validators.data[before.validators.data.size]? = some v ∧
       v.exitEpoch = getCurrentEpoch before
 
-/-- The exact law of one step for the legacy set (r1108).
+/-- The exact law of one step for the legacy set.
 
 `L'` is `L`, and the validator the step creates at `n` if it is legacy (`LegacyCreated`). -/
 def legacyNext (before after : BeaconState preset .pq) (L : ValidatorIndex → Prop) :
@@ -210,7 +212,7 @@ theorem legacyNext_of_size {before after : BeaconState preset .pq} {L : Validato
 
 Each step fixes the legacy set after it by the exact law `legacyNext`.
 
-Each step also adds at most one validator, so `legacyNext` sees every validator it creates (r1113).
+Each step also adds at most one validator, so `legacyNext` sees every validator it creates.
 
 So the set at the end is determined by the set at the start and the states.
 
@@ -237,8 +239,11 @@ theorem KChain.append {a b c : BeaconState preset .pq} {L₁ L₂ L₃ : Validat
   | .refl _ _, bc => bc
   | .step ab single rest, bc => .step ab single (rest.append bc)
 
-/-- **RegistrationsKept at PQ.** A registration at the start of a segment is unchanged at its
-end, exit initiation included. -/
+/-- **RegistrationsKept at PQ.** Take an index of the registry at the start of a segment.
+
+Its XMSS key and VRF root are unchanged at the end of the segment.
+
+That includes exit initiation. -/
 theorem KChain.registrationsKept {x s : BeaconState preset .pq} {L L' : ValidatorIndex → Prop}
     {i : ValidatorIndex} (segment : KChain x s L L') (registered : (keyOf x i).isSome) :
     keyOf s i = keyOf x i :=
@@ -381,8 +386,9 @@ theorem KStep.of_frame {before after : BeaconState preset .pq} {L : ValidatorInd
 
 /-! ## The ring's `process_registry_updates` -/
 
-/-- What the fold of `processRegistryUpdates` keeps between the state it starts from and each
-state it reaches. -/
+/-- What the fold of `processRegistryUpdates` keeps between two states.
+
+They are the state it starts from and each state it reaches. -/
 def UpdatesFrame (s₀ s : RingState preset) : Prop :=
   regsOf s.beacon = regsOf s₀.beacon ∧ s.beacon.validators.data.size = s₀.beacon.validators.data.size ∧
     s.beacon.slot = s₀.beacon.slot ∧ s.beacon.finalizedCheckpoint = s₀.beacon.finalizedCheckpoint ∧
@@ -412,8 +418,11 @@ theorem UpdatesFrame.put {s₀ s : RingState preset} (frame : UpdatesFrame s₀ 
     exact ⟨v, foundStart, first.trans move⟩
   · exact moved j w read
 
-/-- The ring's `initiateValidatorExit` keeps the frame: it moves only an exit epoch that was
-`FAR_FUTURE_EPOCH`. -/
+/-- The ring's `initiateValidatorExit` keeps the frame.
+
+It changes the exit epoch only if it was `FAR_FUTURE_EPOCH`.
+
+That fresh exit also writes the withdrawable epoch and both exit-churn fields. -/
 theorem UpdatesFrame.initiateValidatorExit {config : Config} {s₀ s t : RingState preset}
     {index : ValidatorIndex} (frame : UpdatesFrame s₀ s)
     (ok : Ring.initiateValidatorExit config s index = .ok t) : UpdatesFrame s₀ t := by
@@ -468,9 +477,13 @@ theorem foldlM_invariant {α β ε : Type} {f : β → α → Except ε β} {P :
       simp only [first, bind, Except.bind] at ok
       exact foldlM_invariant step (step init a b holds first) ok
 
-/-- The ring's `processRegistryUpdates` keeps the frame: it queues, ejects through
-`initiateValidatorExit`, and activates a validator whose activation epoch was
-`FAR_FUTURE_EPOCH` at `compute_activation_exit_epoch` of the current epoch, which is later. -/
+/-- The ring's `processRegistryUpdates` keeps the frame.
+
+It queues, and ejects through `initiateValidatorExit`.
+
+It activates a validator whose activation epoch was `FAR_FUTURE_EPOCH`.
+
+It activates it at `compute_activation_exit_epoch` of the current epoch, which is later. -/
 theorem processRegistryUpdates_frame {config : Config} {s t : RingState preset}
     (ok : processRegistryUpdates config s = .ok t) : UpdatesFrame s t := by
   unfold processRegistryUpdates at ok
@@ -537,13 +550,13 @@ def depositIsLegacy (deposit : PendingDeposit) : Bool :=
 
 /-- The validator that `add_validator_to_registry` appends for a deposit at 1747ff569.
 
-It is the deposit's validator, with the key of `compute_deposit_pubkey`.
+It is the deposit's validator, with the key of `compute_validator_deposit_pubkey` (9b46ad6ce).
 
 Its VRF root is that of `compute_deposit_vrf_root`.
 
 The 48-byte key field takes the request form of the XMSS key. -/
 def depositValidatorPq (preset : Preset) (deposit : PendingDeposit) : Validator :=
-  let key := computeDepositPubkey deposit.pubkey.bytes
+  let key := computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
   { getValidatorFromDeposit preset .pq (requestPubkey key) deposit.withdrawalCredentials
       deposit.amount with
     xmssPubkey := key, vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature }
@@ -559,12 +572,13 @@ def addValidatorPq (config : Config) (state : BeaconState preset .pq) (deposit :
     Except TransitionError (BeaconState preset .pq) := do
   let index ← liftAccessor (getIndexForNewValidator state)
   let state ← addValidatorToRegistry state
-    (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) deposit.withdrawalCredentials
+    (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+        deposit.withdrawalCredentials)) deposit.withdrawalCredentials
     deposit.amount
   let validator ← liftAccessor (getValidator state index)
   -- `add_validator_to_registry(state, pubkey, compute_deposit_vrf_root(deposit), ...)`
   let keyed := { validator with
-    xmssPubkey := computeDepositPubkey deposit.pubkey.bytes
+    xmssPubkey := computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
     vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature }
   if !depositIsLegacy deposit then
     return ← liftAccessor (state.setValidator index keyed)
@@ -598,7 +612,8 @@ theorem addValidatorPq_cases {config : Config} {s t : BeaconState preset .pq}
       index.toNat = s.validators.data.size ∧
       u.validators.data = s.validators.data.push
         (getValidatorFromDeposit preset .pq
-          (requestPubkey (computeDepositPubkey deposit.pubkey.bytes))
+          (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+              deposit.withdrawalCredentials))
           deposit.withdrawalCredentials deposit.amount) ∧
       u.slot = s.slot ∧ regsOf u = regsOf s ∧
       ((depositIsLegacy deposit = false ∧
@@ -623,7 +638,8 @@ theorem addValidatorPq_cases {config : Config} {s t : BeaconState preset .pq}
   have found := getValidator_eq_ok_iff.mp (liftAccessor_ok.mp readOk)
   -- The validator read back is the one appended.
   have read : v = getValidatorFromDeposit preset .pq
-      (requestPubkey (computeDepositPubkey deposit.pubkey.bytes))
+      (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+          deposit.withdrawalCredentials))
       deposit.withdrawalCredentials deposit.amount := by
     rw [pushed, indexAt, Array.getElem?_push_size] at found
     exact (Option.some.inj found).symm
@@ -656,7 +672,8 @@ theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
       getCurrentEpoch t = getCurrentEpoch s ∧ regsOf t = regsOf s ∧
       (∀ j < s.validators.data.size, t.validators.data[j]? = s.validators.data[j]?) ∧
       ∃ w, t.validators.data[index.toNat]? = some w ∧
-        w.xmssPubkey = computeDepositPubkey deposit.pubkey.bytes ∧
+        w.xmssPubkey = computeValidatorDepositPubkey deposit.pubkey.bytes
+            deposit.withdrawalCredentials ∧
         w.vrfRoot = computeDepositVrfRoot deposit.pubkey.bytes deposit.signature ∧
         w.activationEpoch = FAR_FUTURE_EPOCH ∧
         (depositIsLegacy deposit = true → w.exitEpoch = getCurrentEpoch s) ∧
@@ -685,7 +702,8 @@ theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
     simp only [ite_eq_right_iff]
     omega
   have far : (getValidatorFromDeposit preset .pq
-      (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) deposit.withdrawalCredentials
+      (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+          deposit.withdrawalCredentials)) deposit.withdrawalCredentials
       deposit.amount).exitEpoch = FAR_FUTURE_EPOCH := rfl
   rcases branch with ⟨fresh, rfl⟩ | ⟨legacy, w, rfl⟩
   · obtain ⟨size, clock, regs, old, new⟩ := put (depositValidatorPq preset deposit)
@@ -739,7 +757,7 @@ theorem addValidatorPq_size {config : Config} {s t : BeaconState preset .pq}
   let ⟨_, _, size, _⟩ := addValidatorPq_summary ok
   size
 
-/-- **The exact law at a deposit (r1111).** A deposit creates a legacy validator iff its key is.
+/-- **The exact law at a deposit.** A deposit creates a legacy validator iff its key is.
 
 Its key field names a BLS key (`is_legacy_pubkey`); the preset has two slots an epoch. -/
 theorem addValidatorPq_legacyCreated (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -787,7 +805,7 @@ theorem addValidatorPq_notLegacy (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     rw [fresh] at legacy
     cases legacy
   refine ⟨index, w, indexAt, found, ?_, ?_, far fresh, ?_⟩
-  · rw [key, computeDepositPubkey, notLegacy]
+  · rw [key, computeValidatorDepositPubkey, notLegacy]
     rfl
   · rw [root, computeDepositVrfRoot, notLegacy]
     rfl

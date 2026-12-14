@@ -6,8 +6,9 @@ import Batteries.Data.UInt
 /-!
 # Totality of the PQ consolidation churn
 
-From PQ the consolidation churn reads the total active balance, so the attesting set of the
-current epoch.
+From PQ the consolidation churn reads the total active balance.
+
+So it reads the attesting set of the current epoch.
 -/
 
 @[expose] public section

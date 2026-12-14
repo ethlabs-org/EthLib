@@ -512,7 +512,7 @@ private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamster
       have exitKeep (ok : initiateBuilderExit config added gloas index = .ok after) :
           BuilderDebtSettled after gloas := by
         obtain ⟨_, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp ok
-        simp only [removeBuilderPqRegistration, pq, ↓reduceIte] at writer
+        simp only [removeBuilderPqRegistration_of_pq pq] at writer
         subst after
         refine BuilderDebtSettled.of_builders (state := added) rfl rfl rfl
           (by simp [BeaconState.putBuilder]) (fun other => ?_) settled

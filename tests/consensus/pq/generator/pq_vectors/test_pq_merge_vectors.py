@@ -38,13 +38,16 @@ def _registration(state, index):
 def test_registrations_consolidate_and_store_caps(spec, phases, state):
     """The registration pass of a Heze state with one matching consolidation and one that differs.
 
-    Validator 2 consolidates into 1 with 1's PQ data and threshold; validator 3 names 1 with
-    another threshold. Validators 0 and 5 have `0x01` credentials, and 4 an out-of-range threshold.
+    Validator 2 consolidates into 1 with 1's PQ data and threshold.
+    Validator 3 names 1 with another threshold.
+    Validators 0 and 5 have `0x01` credentials, and 4 an out-of-range threshold.
     """
     post_spec = phases[PQ]
     for index, validator in enumerate(state.validators):
-        prefix = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX if index in (0, 5) else (
-            spec.COMPOUNDING_WITHDRAWAL_PREFIX
+        prefix = (
+            spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX
+            if index in (0, 5)
+            else (spec.COMPOUNDING_WITHDRAWAL_PREFIX)
         )
         validator.withdrawal_credentials = prefix + b"\x00" * 11 + ADDRESS
     _set_balance(state, 0, 34 * GWEI)

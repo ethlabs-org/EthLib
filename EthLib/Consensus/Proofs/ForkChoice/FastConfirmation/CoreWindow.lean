@@ -12,7 +12,9 @@ public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 /-!
 # Proofs: the core terms of the near window, read over the runs from a source
 
-From PQ a source voter can leave a later attesting set with no exit (r832).
+From PQ a source voter can leave a later attesting set with no exit.
+
+PQ-FORK.md describes this in "Orbit redraw can charge the source's entire orbit stake".
 
 `CoreDisplacement` bounds what one `update_core` removes, at the effective balances it reads.
 
@@ -49,7 +51,7 @@ theorem balanceDrift_mono {fork' : Fork} (first : BeaconState preset fork)
 
 /-- An assumption on the runs from a source: its voters lose at most `fall` of effective balance.
 
-It reads the states that the runs reach within four epochs (r832), as `RunFallWithin` does.
+It reads the states that the runs reach within four epochs, as `RunFallWithin` does.
 
 Unlike `RunFallWithin`, it counts every voter of the source, slashed in the later state or not. -/
 def RunEffectiveFallWithin (config : Config) (checks : SignatureChecks)
@@ -78,7 +80,7 @@ theorem stake_source_le_add_fall {config : Config} {checks : SignatureChecks}
     exact Finset.sum_congr rfl fun v _ => effectiveBalanceNat_eq_balanceAt source v
   omega
 
-/-- The turnover at `c + 1`: the source voters that its own indices of `c + 1` omit (r832 (b)).
+/-- The turnover at `c + 1`: the source voters that its own indices of `c + 1` omit.
 
 From PQ the attesting set of `c + 1` was fixed at the end of `c - 1`, so the source holds it.
 
@@ -101,7 +103,7 @@ theorem omitted_le_turnoverNext {source later : BeaconState preset fork}
   rw [same]
   exact Nat.le_refl _
 
-/-- From PQ a run keeps each registered source validator, with its assigned epochs (r832 (c)).
+/-- From PQ a run keeps each registered source validator, with its assigned epochs.
 
 Its activation epoch stays, and so does an assigned exit epoch.
 
@@ -120,13 +122,13 @@ theorem Run.sourceValidator_kept {config : Config} {checks : SignatureChecks}
 
 /-- From PQ, source validators activated by the source's epoch stay activated along a run.
 
-This is r832 (c).
-
 The activation at the source is a premise.
 
 From PQ a member of an attesting set need not be active on an arbitrary state.
 
-L7's control `review/pq-ring-exit-reserve-bound/AttesterActivityControl` shows it.
+The control `review/pq-ring/PqRing/AttesterActivityControl` shows it (`activated_premise_fails`).
+
+It re-checks `review/pq-ring-exit-reserve-bound/AttesterActivityControl` at `e7aef964c`, retired.
 
 A caller on a reached run discharges the premise through `Run.attestingSetsWellFormed`.
 
@@ -159,9 +161,11 @@ theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
 
 It is 0 before PQ, and 0 when the source does not hold that set.
 
-Group 1's fall side reads it at `c` and `c + 1` for the redrawn voters (r832, r836).
+`nonExitOmitted` reads it at `c` and `c + 1` for the redrawn voters.
 
-Lane E's stale-source rise side reads it at `c` (#14/7574656044). -/
+`staleCharge` (`MarginDrift.lean`) reads it at the same two epochs.
+
+PQ-FORK.md describes the first in "Orbit redraw can charge the source's entire orbit stake". -/
 def orbitStakeAt (source : BeaconState preset fork) (epoch : Epoch) : ℕ :=
   if pq : .pq ≤ fork then
     match getAttestingSet source pq epoch with
@@ -330,7 +334,7 @@ theorem Run.getAttestingSet_kept {config : Config} {checks : SignatureChecks}
 
 /-- From PQ, every state that a run reaches by `c + 2` holds its first state's set of `c + 1`.
 
-Here `c` is the first state's epoch (r832 (c)).
+Here `c` is the first state's epoch.
 
 The update at the end of `c + 2` writes `c + 4` over that slot, so the bound stops there. -/
 theorem Run.getAttestingSet_next {config : Config} {checks : SignatureChecks}
@@ -372,7 +376,7 @@ The exit reserve counts it. -/
 
 The validator is active at the source's epoch, and the epoch is at most the source's fixed epoch.
 
-Its exit at the source is after the source's epoch and by that epoch (r832 (c)). -/
+Its exit at the source is after the source's epoch and by that epoch. -/
 theorem Run.exit_of_exitedBy {config : Config} {checks : SignatureChecks}
     {source state : BeaconState preset fork} (pq : .pq ≤ fork)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {v : ValidatorIndex}
@@ -419,7 +423,7 @@ theorem Run.exit_of_exitedBy {config : Config} {checks : SignatureChecks}
 
 /-- From PQ, the source voters that a reached state shows exited by a near epoch fit the reserve.
 
-The reserve is the source's exit reserve over `epochs` epochs (r832 (c)).
+The reserve is the source's exit reserve over `epochs` epochs.
 
 It is written out here as `exitReserveWithin` of `ReceiverExits` defines it.
 
@@ -462,8 +466,6 @@ From PQ a source voter that a set of the window `c .. c + 3` omits left in one o
 - the set of `c + 1`, which the source holds, omits it: `turnoverNext`;
 - it was in the orbit of `c` or `c + 1`, and a later draw dropped it: `orbitStakeAt`;
 - the update at the end of `c` or `c + 1` removed it from the core (`updateCore_removed_left`).
-
-This is r832 and r836.
 
 Each update removes at most the core stake that left the candidates, plus its budget.
 
@@ -531,7 +533,7 @@ def RunCoreDepartedWithin (config : Config) (checks : SignatureChecks)
 
 /-- The source's voters together with its set of `c + 1`.
 
-These are the voters of fork choice that a fresh source counts (lane E, #14). -/
+These are the voters of fork choice that a fresh source counts. -/
 abbrev windowVoters (source : BeaconState preset fork) : Finset ValidatorIndex :=
   sourceVoters source ∪
     (getActiveValidatorIndices source (getCurrentEpoch source + 1)).toFinset
@@ -554,7 +556,7 @@ The reserves are `opening` (`RunCoreOpeningWithin`) and `churn` (`RunCoreChurnWi
 
 They are also `departed` (`RunCoreDepartedWithin`) and `fall` (`RunUpdateFallWithin`).
 
-This is the term of `omitted ≤ exitReserveWithin + nonExitOmitted` (r832, r836).
+This is the term of `omitted ≤ exitReserveWithin + nonExitOmitted`.
 
 Despite its name it bounds every omission, exits included (`Run.omitted_le_nonExitOmitted`).
 
@@ -977,7 +979,7 @@ private theorem Run.windowUpdate {config : Config} {checks : SignatureChecks}
   refine ⟨slotRun.result, previous, written, previousOk, by rw [tailSets]; exact writtenOk,
     resultEpoch, fits, ⟨reach.append toResult⟩, ⟨rest⟩, removed⟩
 
-/-- **The near window bound from PQ (r832, r836).**
+/-- **The near window bound from PQ.**
 
 A state that a run from the source reaches at an epoch `e` of the window `c .. c + 3` omits little.
 
@@ -1121,7 +1123,7 @@ theorem Run.omitted_le_nonExitOmitted {config : Config} {checks : SignatureCheck
         (S.filter (· ∉ written.core.data.toList)) (S'.filter (· ∉ written'.core.data.toList))
       omega
 
-/-- **The near window bound from `c + 1`, over the voters of a fresh source** (lane E, #14).
+/-- **The near window bound from `c + 1`, over the voters of a fresh source**.
 
 The voters are those of `c` and `c + 1`, and the state's epoch `e` is from `c + 1` to `c + 3`.
 
@@ -1254,7 +1256,7 @@ theorem Run.windowOmittedAt_le_nonExitOmitted {config : Config} {checks : Signat
         (S.filter (· ∉ written.core.data.toList)) (S'.filter (· ∉ written'.core.data.toList))
       omega
 
-/-- **The near window bound over the voters of a fresh source (lane E, #14).**
+/-- **The near window bound over the voters of a fresh source.**
 
 The voters are those of `c` and `c + 1` (`windowVoters`).
 
@@ -1334,7 +1336,7 @@ It is 0 before PQ, and 0 when the source does not hold both sets.
 
 The update at the end of `c - 1` wrote the core of `c + 1`, before the source.
 
-So no reserve of the window pays for it (lane E's stale-source case, #14). -/
+So no reserve of the window pays for it, in the stale-source case. -/
 def coreTurnoverNext (source : BeaconState preset fork) : ℕ :=
   if pq : .pq ≤ fork then
     match getAttestingSet source pq (getCurrentEpoch source),
@@ -1345,7 +1347,7 @@ def coreTurnoverNext (source : BeaconState preset fork) : ℕ :=
     | _, _ => 0
   else 0
 
-/-- **The near window bound, core to core (lane E's stale reads, #14).**
+/-- **The near window bound, core to core, for stale reads.**
 
 Take the source's core of `c`, and a state that a run reaches at an epoch `e` of the window.
 
@@ -1489,7 +1491,7 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
 
 `justifiedRun_of_sourceOnParentChain` reaches states up to `c + 4`.
 
-So lane E's reserves read the window to there (#14).
+So the stale-source reserves read the window to there.
 
 The update at the end of `c + 2` writes the set of `c + 4`, a third update within the same budgets.
 -/
@@ -1657,7 +1659,7 @@ private theorem Run.sets_at_start {config : Config} {checks : SignatureChecks}
   Run.getAttestingSet_kept lookahead three run pq pq (hi := (getCurrentEpoch state).toNat)
     (fun _ lo hi => by dsimp only at lo; rw [same] at hi; omega) le_rfl
 
-/-- **The near window bound to `c + 4` from PQ** (lane E, #14).
+/-- **The near window bound to `c + 4` from PQ**.
 
 It is `Run.omitted_le_nonExitOmitted` over one more epoch and one more update. -/
 theorem Run.omitted_le_nonExitOmittedFour {config : Config} {checks : SignatureChecks}
@@ -1710,7 +1712,7 @@ theorem Run.omitted_le_nonExitOmittedFour {config : Config} {checks : SignatureC
       Nat.mul_le_mul_right _ (by omega)
     omega
 
-/-- **The near window bound to `c + 4` over the voters of a fresh source** (lane E, #14).
+/-- **The near window bound to `c + 4` over the voters of a fresh source**.
 
 It is `Run.windowOmitted_le_nonExitOmitted` over one more epoch and one more update. -/
 theorem Run.windowOmitted_le_nonExitOmittedFour {config : Config} {checks : SignatureChecks}
@@ -1775,7 +1777,7 @@ theorem Run.windowOmitted_le_nonExitOmittedFour {config : Config} {checks : Sign
       Nat.mul_le_mul_right _ (by omega)
     omega
 
-/-- **The near window bound to `c + 4`, core to core** (lane E, #14).
+/-- **The near window bound to `c + 4`, core to core**.
 
 It is `Run.coreOmitted_le` over one more epoch and one more update. -/
 theorem Run.coreOmitted_le_four {config : Config} {checks : SignatureChecks}

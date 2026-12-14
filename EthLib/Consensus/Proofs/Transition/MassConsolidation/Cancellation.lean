@@ -195,8 +195,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {state after : Beacon
 theorem removeValidatorPqRegistration_registrations :
     ((removeValidatorPqRegistration state index).validatorPqRegistrations heze).data =
       cancel (state.validatorPqRegistrations heze).data index := by
-  have pq : ¬.pq ≤ fork := fun h => absurd heze.2 (Nat.not_lt_of_le h)
-  simp only [pq, ↓reduceIte, cancel]
+  simp only [cancel]
 
 /-- Before PQ, an exit cancels the validator's entry exactly when it has not started to exit.
 

@@ -157,7 +157,7 @@ private theorem initiateBuilderExit_pq_putBuilder {pq : .pq ≤ fork} {index : B
   obtain ⟨inside, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp computed
   -- The PQ exit writes the epoch without removing any registration.
   have kept : removeBuilderPqRegistration state (state.builders gloas).data[index.toNat].pubkey =
-      state := by simp [removeBuilderPqRegistration, pq]
+      state := removeBuilderPqRegistration_of_pq pq _ _
   refine ⟨inside, getCurrentEpoch state + config.MIN_BUILDER_WITHDRAWABILITY_DELAY, ?_⟩
   simpa only [kept] using writer
 

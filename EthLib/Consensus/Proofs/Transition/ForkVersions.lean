@@ -178,7 +178,9 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The merge keeps the versions and the epoch, and restarting the queues keeps the versions.
+    -- The merge keeps the versions and the epoch.
+    --
+    -- Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither.
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
     subst midPost
     show mid.forkVersions = _
@@ -187,7 +189,9 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
       show getCurrentEpoch state = getCurrentEpoch (removeUnfinalizedRegistrations state) from rfl,
       ← mergeConsolidationRegistrations_forkVersions mergedOk,
       ← mergeConsolidationRegistrations_epoch mergedOk]
-    unfold upgradeToPqMerged at midOk
+    replace midOk := upgradeToPqMerged_redraw midOk
+    obtain ⟨_, _, midOk, -, rfl⟩ := midOk
+    unfold upgradeToPqMergedLookahead at midOk
     simp only [bind_ok_iff] at midOk
     obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
     split at midOk

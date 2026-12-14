@@ -278,7 +278,7 @@ theorem structure_of_valid (pq : Fork.pq ≤ fork) {attestation : IndexedAttesta
       attestation.attestingIndices.data.toList =
         sortedSet attestation.attestingIndices.data.toList ∧
       (attestation.signature.xmss pq).data.size =
-        attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat := by
+        attestation.attestingIndices.data.toList.length := by
   unfold isValidIndexedAttestation at valid
   try dsimp only at valid
   by_cases bad : (attestation.attestingIndices.data.toList = [] ∨
@@ -288,7 +288,7 @@ theorem structure_of_valid (pq : Fork.pq ≤ fork) {attestation : IndexedAttesta
   · rw [ite_eq_right bad, dite_eq_left pq] at valid
     refine ⟨fun empty => bad (.inl empty), Classical.byContradiction fun h => bad (.inr h), ?_⟩
     by_cases size : (attestation.signature.xmss pq).data.size =
-        attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat
+        attestation.attestingIndices.data.toList.length
     · exact size
     · rw [dite_eq_right size] at valid
       simp [pure, Except.pure] at valid
@@ -301,7 +301,7 @@ theorem indexedAttestationStructure_eq_accept_iff {pq : Fork.pq ≤ fork} {numbe
         attestation.attestingIndices.data.toList =
           sortedSet attestation.attestingIndices.data.toList ∧
         (attestation.signature.xmss pq).data.size =
-          attestation.attestingIndices.data.toList.length * XMSS_SIGNATURE_SIZE.toNat) := by
+          attestation.attestingIndices.data.toList.length) := by
   simp only [indexedAttestationStructure, ValidationResult.andThen_eq_accept,
     rejectUnless_eq_accept, decide_eq_true_eq]
 

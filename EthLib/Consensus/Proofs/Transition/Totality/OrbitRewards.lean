@@ -10,11 +10,11 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Tactic.Ring
 
 /-!
-# From PQ, the flag deltas under the orbit scaling (r658, r659)
+# From PQ, the flag deltas under the orbit scaling
 
 From PQ, `processRewardsAndPenalties` scales the flag deltas of the previous orbit by `C / K`.
 
-Here `C = orbitCandidateCount` and `K = len(orbit)`.
+Here `C = orbitCandidateCount`, and `K` is the number of validators in the orbit.
 
 PQ `get_flag_index_deltas` (6a1619b43) gives both reward and penalty at most `b * w / 64`.
 
@@ -252,8 +252,11 @@ def OrbitScaleFitAt (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch
 def OrbitScaleFit (state : BeaconState preset fork) (pq : .pq ≤ fork) (scale : Nat) : Prop :=
   OrbitScaleFitAt state pq (getPreviousEpoch state) scale
 
-/-- Under `OrbitScaleFitAt`, the flag reward ceiling `max B (B * C / K)` is at most
-`B * max 1 scale`; `max 1` covers `scale = 0`, which an empty orbit allows. -/
+/-- Take the flag reward ceiling `max B (B * C / K)`, under `OrbitScaleFitAt`.
+
+It is at most `B * max 1 scale`.
+
+`max 1` covers `scale = 0`, which an empty orbit allows. -/
 theorem OrbitScaleFitAt.ceiling_le {state : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {scale : Nat} (fit : OrbitScaleFitAt state pq epoch scale)
     {set : AttestingSet preset} (read : getAttestingSet state pq epoch = .ok set) (B : Nat) :
@@ -342,7 +345,7 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
   · exact Nat.le_trans bounded (Nat.le_max_left _ _)
 
 
-/-! ## The measure from PQ (r659) -/
+/-! ## The measure from PQ -/
 
 /-- Over the registry, the scaled rewards are at most the raw ones plus the orbit's scaled ones. -/
 theorem sum_scaledAt_le (set : AttestingSet preset) {deltas : Array Gwei} {n : Nat}
@@ -512,8 +515,9 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
 
 The raw bounds are those of `getFlagIndexDeltas_rewards_le`, times 64 per active increment.
 
-The orbit's scaled rewards of a flag add at most `scale * o`, for raw orbit rewards summing to at
-most `o` and `C ≤ scale * K`.
+The orbit's scaled rewards of a flag add at most `scale * o`.
+
+This holds for raw orbit rewards summing to at most `o` and `C ≤ scale * K`.
 -/
 theorem processRewardsAndPenalties_measure_le_pq_scaled {config : Config} {fork : Base.Fork}
     {state after : BeaconState preset fork}

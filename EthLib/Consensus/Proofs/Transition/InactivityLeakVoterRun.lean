@@ -45,8 +45,9 @@ theorem cappedFloor_mono {cap low high : Gwei} (le : min low cap ≤ min high ca
     cappedFloor preset cap low ≤ cappedFloor preset cap high :=
   rounded_mono _ (UInt64.le_iff_toNat_le.mp le)
 
-/-- The cap of the sweep lies between the lesser and the larger of the largest effective balance
-and the effective balance.
+/-- Take the largest effective balance and the effective balance.
+
+The cap of the sweep lies between the lesser and the larger of the two.
 
 It is read from a validator with the same effective balance and credentials. -/
 theorem sweepMaxEffectiveBalance_between {entry validator : Validator}
@@ -411,8 +412,8 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     (inRange : AttestingSetsInRange (states epochs))
     (activeSets : AttestingSetsActive (states epochs))
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
-      ∀ deposit ∈ ((states t).pendingDeposits electra).data, depositRecordPubkey fork
-        deposit.pubkey ≠ keys j)
+      ∀ deposit ∈ ((states t).pendingDeposits electra).data, validatorDepositRecordPubkey fork
+        deposit.pubkey deposit.withdrawalCredentials ≠ keys j)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ absents)

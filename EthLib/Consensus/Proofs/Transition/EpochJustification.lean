@@ -419,6 +419,27 @@ def justificationVoters (state : BeaconState preset fork) (epoch : Epoch) : List
     | .error _ => []
   else getActiveValidatorIndices state epoch
 
+/-- The test of a recent epoch passes, as `processJustificationAndFinalization` weighs it.
+
+The step runs past the first two epochs.
+
+Its total is the current core balance at PQ and the total active balance before PQ.
+
+Its target balance is the balance of the target indices that `justificationTargetIndices` keeps.
+
+`getTotalBalance` reads both, and counts at least one increment.
+
+The test passes when twice the total is at most three times the target balance. -/
+def StepJustifies (state : BeaconState preset fork) (current : Bool) : Prop :=
+  GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
+    ∃ (indices : List ValidatorIndex) (total balance : Gwei),
+      justificationTargetIndices state
+          (if current then getCurrentEpoch state else getPreviousEpoch state) = .ok indices ∧
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) =
+          .ok total ∧
+        getTotalBalance state indices = .ok balance ∧
+        2 * total.toNat ≤ 3 * balance.toNat
+
 /-- Both tests use the balance of the current epoch's voters. -/
 theorem justificationBalance_ok {total : Gwei}
     (read : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total) :
@@ -475,17 +496,20 @@ theorem processJustificationAndFinalization_reads
       simp only [pure, Except.pure, Except.ok.injEq] at computed
       exact .inl ⟨early, computed.symm⟩
     · rename_i late
-      simp only [bind_ok_iff, liftAccessor_ok] at computed
-      obtain ⟨previous, previousOk, current, currentOk, computed⟩ := computed
-      by_cases pq : .pq ≤ fork
-      · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨ps, psOk, cs, csOk, total, totalOk, pb, pbOk, cb, cbOk, weighed⟩ := computed
+      split at computed
+      · rename_i pq
+        -- From PQ each target balance is `getCoreTargetBalance` of its epoch.
+        simp only [bind_ok_iff, liftAccessor_ok, getCoreTargetBalance] at computed
+        obtain ⟨total, totalOk, pb, ⟨previous, previousOk, ps, psOk, pbOk⟩, cb,
+          ⟨current, currentOk, cs, csOk, cbOk⟩, weighed⟩ := computed
         refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
           pbOk, cbOk, weighed⟩
         all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
           psOk, csOk, liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
-      · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at computed
-        obtain ⟨total, totalOk, pb, pbOk, cb, cbOk, weighed⟩ := computed
+      · rename_i pq
+        simp only [bind_ok_iff, liftAccessor_ok] at computed
+        obtain ⟨previous, previousOk, current, currentOk, total, totalOk, pb, pbOk, cb, cbOk,
+          weighed⟩ := computed
         refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
           pbOk, cbOk, weighed⟩
         all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
@@ -653,5 +677,49 @@ theorem processJustificationAndFinalization_totalActiveBalance {state after : Be
     ⟨-, _, _, total, _, _, _, _, totalOk, -⟩
   · exact absurd early (UInt64.not_le.mpr counted)
   · exact ⟨total, totalOk⟩
+
+/-- The reads of a state, weighed by the checked products of a passing test, are a passing test.
+
+The products are the checked doubles and triples of `weighJustificationAndFinalization`. -/
+theorem StepJustifies.of_passed {current : Bool} {indices : List ValidatorIndex}
+    {total balance threshold weight : Gwei}
+    (late : GENESIS_EPOCH + 1 < getCurrentEpoch state)
+    (indicesOk : justificationTargetIndices state
+      (if current then getCurrentEpoch state else getPreviousEpoch state) = .ok indices)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+      else getTotalActiveBalance state) = .ok total)
+    (balanceOk : getTotalBalance state indices = .ok balance)
+    (thresholdOk : mulChecked total 2 = .ok threshold)
+    (weightOk : mulChecked balance 3 = .ok weight)
+    (passed : threshold ≤ weight) : StepJustifies state current := by
+  have thresholdEq := (mulChecked_ok_iff.mp thresholdOk).2
+  have weightEq := (mulChecked_ok_iff.mp weightOk).2
+  simp only [UInt64.toNat_ofNat] at thresholdEq weightEq
+  have le := UInt64.le_iff_toNat_le.mp passed
+  refine ⟨late, indices, total, balance, indicesOk, totalOk, balanceOk, ?_⟩
+  omega
+
+/-- Justification that changes the current justified checkpoint passes the test of its epoch.
+
+The new checkpoint is that of the previous or the current epoch, and the test of that epoch passes.
+
+The first two epochs change nothing, so they change no checkpoint. -/
+theorem processJustificationAndFinalization_stepJustifies
+    (computed : processJustificationAndFinalization state = .ok after)
+    (changed : after.currentJustifiedCheckpoint ≠ state.currentJustifiedCheckpoint) :
+    ∃ current : Bool, after.currentJustifiedCheckpoint.epoch =
+        (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
+      StepJustifies state current := by
+  rcases processJustificationAndFinalization_reads computed with ⟨-, rfl⟩ | ⟨late, previous,
+    current, total, previousBalance, currentBalance, previousOk, currentOk, totalOk,
+    previousBalanceOk, currentBalanceOk, weighed⟩
+  · exact absurd rfl changed
+  rcases weighJustificationAndFinalization_currentJustified weighed with ⟨same, -⟩ |
+    ⟨recent, threshold, weight, thresholdOk, weightOk, passed, epoch, -⟩
+  · exact absurd same changed
+  refine ⟨recent, epoch, ?_⟩
+  cases recent
+  · exact .of_passed late previousOk totalOk previousBalanceOk thresholdOk weightOk passed
+  · exact .of_passed late currentOk totalOk currentBalanceOk thresholdOk weightOk passed
 
 end EthLib.Consensus

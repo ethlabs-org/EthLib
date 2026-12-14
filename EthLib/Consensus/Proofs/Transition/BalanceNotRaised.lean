@@ -316,8 +316,9 @@ private theorem kept_processAttestingSetUpdate {config : Config} {pq : .pq ≤ f
   cases computed
   exact ⟨ValidatorsKept.refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- From PQ, the attesting set update keeps each validator's key, effective balance and
-credentials, the balances and the pending consolidations. -/
+/-- From PQ, the attesting set update keeps each validator's key, effective balance and credentials.
+
+From PQ it also keeps the balances and the pending consolidations. -/
 theorem processAttestingSetUpdate_kept {config : Config} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) :
     ValidatorsKept state after ∧ after.balances = state.balances ∧
@@ -325,8 +326,9 @@ theorem processAttestingSetUpdate_kept {config : Config} {pq : .pq ≤ fork}
   ⟨(kept_processAttestingSetUpdate computed).1, (kept_processAttestingSetUpdate computed).2.1,
     (kept_processAttestingSetUpdate computed).2.2.2.1⟩
 
-/-- From PQ, the attesting set update keeps the slashed balances, the flags, the scores, the
-historical roots and summaries, and the churn carried for deposits. -/
+/-- From PQ, the attesting set update keeps the slashed balances, the flags and the scores.
+
+From PQ it also keeps the historical roots and summaries, and the churn carried for deposits. -/
 theorem processAttestingSetUpdate_fields {config : Config} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after) :
     after.slashings = state.slashings ∧
@@ -571,9 +573,10 @@ private theorem credited_applyPendingDeposit {config : Config} {checks : Signatu
     {index : Nat} {validator : Validator} {deposit : PendingDeposit} (altair : .altair ≤ fork)
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (found : state.validators.data[index]? = some validator) :
-    Credited (depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey) index state after := by
+    Credited (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ≠
+        validator.pubkey) index state after := by
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  cases located : depositTargetPosition state deposit.pubkey with
+  cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_cases located computed with
       rfl | ⟨-, added, addedOk, rfl |
@@ -592,7 +595,8 @@ private theorem credited_applyPendingDeposit {config : Config} {checks : Signatu
     obtain ⟨target, positioned, raised⟩ := applyPendingDeposit_known_increase located computed
     unfold depositTargetPosition at located
     obtain ⟨there, keyed⟩ := Array.findIdx?_eq_some_iff_getElem.mp located
-    have apart (other : depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey) : target.toNat
+    have apart (other : validatorDepositRecordPubkey fork deposit.pubkey
+        deposit.withdrawalCredentials ≠ validator.pubkey) : target.toNat
       ≠ index := by
       rw [positioned]
       rintro rfl
@@ -611,12 +615,14 @@ private theorem credited_processPendingDeposits {electra : .pectra ≤ fork}
     (computed : processPendingDeposits config checks state electra = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator) :
     Credited (∀ deposit ∈ (state.pendingDeposits electra).data,
-      depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey) index state after := by
+      validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ≠
+          validator.pubkey) index state after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
   -- Each deposit applied comes from the queue, so its key is not that of the validator.
   refine (foldlM_ok_invariant_of_mem (fun now => Credited
-      (∀ deposit ∈ (state.pendingDeposits electra).data, depositRecordPubkey fork deposit.pubkey ≠
+      (∀ deposit ∈ (state.pendingDeposits electra).data, validatorDepositRecordPubkey fork
+          deposit.pubkey deposit.withdrawalCredentials ≠
         validator.pubkey)
       index state now)
     (fun _ deposit _ member prior credited => ?_) (Credited.refl index _) run.applies :)
@@ -631,15 +637,17 @@ private theorem credited_processPendingDeposits {electra : .pectra ≤ fork}
     exact List.mem_append_left _ (run.appliedSublist.subset member)
   exact unnamed deposit (by simpa using queued)
 
-/-- At every fork from Electra, deposits keep each validator, the consolidations and the score
-at a position.
+/-- At every fork from Electra, deposits keep the consolidations.
+
+At every fork from Electra, they also keep each validator and the score at a position.
 
 Deposits to other keys than that of the validator there raise no balance at that position. -/
 private theorem credited_processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator) :
     Credited (∀ deposit ∈ (state.pendingDeposits electra).data,
-      depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey) index state after := by
+      validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ≠
+          validator.pubkey) index state after := by
   unfold processPendingDepositsAtFork at computed
   exact credited_processPendingDeposits computed found
 
@@ -650,7 +658,8 @@ theorem balanceNotRaised_processPendingDeposits {electra : .pectra ≤ fork}
     (computed : processPendingDeposits config checks state electra = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (unnamed : ∀ deposit ∈ (state.pendingDeposits electra).data,
-      depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey) :
+      validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ≠
+          validator.pubkey) :
     BalanceNotRaised index state after :=
   (credited_processPendingDeposits computed found).2.1 unnamed
 
@@ -735,8 +744,7 @@ private theorem kept_passPendingConsolidations {nextEpoch : Epoch} {index : Nat}
       obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp loweredOk
       exact scores
 
-/-- From Electra, the consolidations keep the credentials, each untargeted validator and the
-scores.
+/-- From Electra, the consolidations keep the credentials, each untargeted validator and the scores.
 
 When they all target other positions, they raise no balance at the given position. -/
 private theorem kept_processPendingConsolidations {electra : .pectra ≤ fork}
@@ -936,7 +944,8 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
           --
           -- Its balance then does not rise from the rewards up to the effective-balance update.
           ((∀ electra : .pectra ≤ fork, ∀ deposit ∈ (state.pendingDeposits electra).data,
-              depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey) →
+              validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ≠
+                  validator.pubkey) →
             (∀ electra : .pectra ≤ fork,
               ∀ consolidation ∈ (state.pendingConsolidations electra).data,
                 consolidation.targetIndex.toNat ≠ index) →
@@ -945,8 +954,9 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
           --
           -- It also keeps its withdrawal credentials up to the same update.
           --
-          -- From PQ a consolidation raises the effective balance of its target, so the effective
-          -- balance is kept when none targets the position.
+          -- From PQ a consolidation raises the effective balance of its target.
+          --
+          -- So from PQ the effective balance is kept when none targets the position.
           settled.validators.data[index]? = some kept ∧
           ((∀ electra : .pectra ≤ fork,
               ∀ consolidation ∈ (state.pendingConsolidations electra).data,
@@ -1017,7 +1027,8 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
         some v → (reset.inactivityScores altair).data[i]? = some v ∨ v = 0) ∧
       ∀ (index : Nat) (atReset : Validator), reset.validators.data[index]? = some atReset →
         Credited (∀ electra : .pectra ≤ fork,
-          ∀ deposit ∈ (reset.pendingDeposits electra).data, depositRecordPubkey fork deposit.pubkey
+          ∀ deposit ∈ (reset.pendingDeposits electra).data, validatorDepositRecordPubkey fork
+              deposit.pubkey deposit.withdrawalCredentials
             ≠ atReset.pubkey)
           index reset deposited := by
     have edge := EpochStage.action_cases.mp depositedOk
@@ -1088,14 +1099,16 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
   obtain ⟨atReset, atResetEq, sameReset⟩ :=
     (toReset index).1 index validator foundRewarded
   have depositedAt : Credited (∀ electra : .pectra ≤ fork,
-      ∀ deposit ∈ (state.pendingDeposits electra).data, depositRecordPubkey fork deposit.pubkey ≠
+      ∀ deposit ∈ (state.pendingDeposits electra).data, validatorDepositRecordPubkey fork
+          deposit.pubkey deposit.withdrawalCredentials ≠
         validator.pubkey)
       index reset deposited :=
     (depositedStep.2 index atReset atResetEq).mono fun unnamed electra => by
       rw [(toReset index).2.2.1, rewardedDeposits, sameReset.1]
       exact unnamed electra
   have raised (unnamed : ∀ electra : .pectra ≤ fork,
-      ∀ deposit ∈ (state.pendingDeposits electra).data, depositRecordPubkey fork deposit.pubkey ≠
+      ∀ deposit ∈ (state.pendingDeposits electra).data, validatorDepositRecordPubkey fork
+          deposit.pubkey deposit.withdrawalCredentials ≠
         validator.pubkey)
       (untargeted : ∀ electra : .pectra ≤ fork,
         ∀ consolidation ∈ (state.pendingConsolidations electra).data,
@@ -1144,7 +1157,8 @@ theorem balanceNotRaised_processEpochAltair {altair : .altair ≤ fork}
     (computed : processEpochAltair config checks state altair = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (unnamed : ∀ electra : .pectra ≤ fork, ∀ deposit ∈ (state.pendingDeposits electra).data,
-      depositRecordPubkey fork deposit.pubkey ≠ validator.pubkey)
+      validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ≠
+          validator.pubkey)
     (untargeted : ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ (state.pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ≠ index) :

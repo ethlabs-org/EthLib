@@ -29,8 +29,11 @@ A slashed validator with an assigned exit keeps its withdrawable epoch.
 
 A newly slashed validator withdraws at least a slashings vector after the slashing.
 
-A slashed validator also keeps an activation epoch, from a start where each slashed validator has
-one and the Heze registrations are eligible.
+Take a start where each slashed validator has an activation epoch.
+
+Let the Heze registrations be eligible there too.
+
+Then a slashed validator also keeps an activation epoch.
 -/
 
 @[expose] public section
@@ -256,8 +259,9 @@ private theorem finiteExit_advanceSlot {f : Fork} {s t : BeaconState preset f}
 
 /-- A step keeps both epochs of each validator with an assigned exit, and eligible registrations.
 
-The PQ upgrade reads the eligibility, since it unactivates a registered validator that does not
-sign. -/
+With eligible registrations, a registered validator has no exit (`upgradeNext_pq_assigned`).
+
+So the upgrade treats a validator with an assigned exit as unregistered. -/
 private theorem Step.assignedKept {a b : ForkedBeaconState preset}
     (step : Step config checks a b)
     (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),
@@ -283,11 +287,11 @@ private theorem Step.assignedKept {a b : ForkedBeaconState preset}
         · exact prior.1.trans (AssignedKept.of_life
             (registryLifecycle_upgradeNext step (Nat.lt_of_not_le pq)).finiteExit))
       ⟨AssignedKept.of_life (finiteExit_advanceSlot slot),
-        fun h early => advanceSlot_registeredEligible early slot (eligible h early)⟩ upgrades
+        fun h early => advanceSlot_registeredEligible slot (eligible h early)⟩ upgrades
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact ⟨AssignedKept.of_activated (activatedLifecycle_processBlock blockRun.processedOk),
-      fun h early => processBlock_registeredEligible early blockRun.processedOk (eligible h early)⟩
+      fun h early => processBlock_registeredEligible blockRun.processedOk (eligible h early)⟩
 
 /-- Each position keeps its slashed flag, where a position past the registry reads unslashed. -/
 private def FlagsKept {f : Fork} (s t : BeaconState preset f) : Prop :=
@@ -601,7 +605,7 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     getCurrentEpoch x.state < v.withdrawableEpoch := by
   apply UInt64.not_le.mp
   intro withdrawn
-  -- The flag alone survives the PQ merge, so no registration premise is needed (r821).
+  -- The flag alone survives the PQ merge, so no registration premise is needed.
   have flag := (CapStep.run_retired_unslashed run caps delay
     i v w before after exited unslashed withdrawn).1
   simp [slashed] at flag

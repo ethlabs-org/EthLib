@@ -86,16 +86,16 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1468 | 14 |
-| altair | 1487 | 14 |
-| bellatrix | 1497 | 14 |
-| shapella | 1507 | 14 |
-| dencun | 1518 | 14 |
-| pectra | 1543 | 14 |
-| fusaka | 1549 | 14 |
-| glamsterdam | 1673 | 16 |
-| hegota | 1680 | 16 |
-| pq | 1664 | 16 |
+| phase0 | 1474 | 14 |
+| altair | 1493 | 14 |
+| bellatrix | 1503 | 14 |
+| shapella | 1513 | 14 |
+| dencun | 1524 | 14 |
+| pectra | 1549 | 14 |
+| fusaka | 1555 | 14 |
+| glamsterdam | 1681 | 16 |
+| hegota | 1690 | 16 |
+| pq | 1676 | 16 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -4872,6 +4872,7 @@ The headlines and `Execution.confirmedRoot_covers` derive it through `Execution.
 `QuorumDriftWithin` assumes that an honest voter set of a call keeps its stake in each counting state, up to the call's quorum reserve.
 Its alternative is a collision of two honest stores.
 `Execution.quorumDriftWithin` proves it for an honest fork choice with BLS checks, from Altair until PQ.
+From PQ `Execution.quorumDriftWithin_of_pq` proves it with the same premises, the ring window and the PQ fits, and two more: the anchor's epoch is after the PQ fork epoch (`config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, which excludes anchors in `PQ_FORK_EPOCH`), and `config.UpgradeDelayFits`.
 From Gloas it takes `room`: the anchor's registry leaves room for the pending deposits of each epoch up to the horizon.
 Its anchor store comes from a successful `getForkchoiceStore`, every honest participant starts at it, and `anchorBlock.slot = anchorState.slot`.
 `SLOT_DURATION_MS` is positive, and an epoch has at least one slot.
@@ -4883,9 +4884,10 @@ The withdrawal delay is at least one epoch, and the preset satisfies `CapOrder` 
 Together these make `MAX_EFFECTIVE_BALANCE` equal to `MIN_ACTIVATION_BALANCE`, as on both presets.
 The theorem bounds the drift by the reserve, but whether the reserve is small enough against the confirmation margin on mainnet is not established.
 `Execution.rootViable_of_checked_call` and `Execution.honestHeadsCover_of_checked_call` take `QuorumDriftWithin` as a premise at every fork.
-From Altair until PQ a caller with BLS checks discharges it with `Execution.quorumDriftWithin`, passing `room` from Gloas.
+From Altair until PQ a caller with BLS checks discharges it with `Execution.quorumDriftWithin`, passing `room` from Gloas, and from PQ with `Execution.quorumDriftWithin_of_pq`, under the strict anchor premise and `config.UpgradeDelayFits`.
 `Execution.heldStatesBeforeUpgrade_of_bounded` likewise discharges `HeldStatesBeforeUpgrade` from the horizon and `HonestStoreEpochsBounded`.
 `Execution.confirmedRoot_covers` derives quorum drift from Altair up to PQ and assumes it before Altair and from PQ; it does not assume `HeldStatesBeforeUpgrade`.
+The PQ headline `Execution.confirmedWalk_end_on_honest_heads_pq` does not take it: it proves drift with `Execution.quorumDriftWithin_of_pq` and passes it to `Execution.confirmedRoot_covers`, so it takes the strict anchor premise and `config.UpgradeDelayFits` instead; `…_pq_mainnet` and `…_pq_minimal` take the anchor premise and supply `UpgradeDelayFits`.
 The model's genesis time must be the anchor state's (`secondsToMilliseconds anchorState.genesisTime = genesisTimeMs`), a fact of the configuration that holds for every real anchor.
 
 `JustifiedPinned` is a further premise, absent from the signed-justification headline.
@@ -4894,8 +4896,11 @@ Three times its stake exceeds the total of the call's pulled-up head state plus 
 So its stake exceeds a third of that sum.
 The pinned-checkpoint step pays for cross-state drift with that per-call reserve, carried by the count.
 The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
-From PQ the reserve adds a core term, and `justifiedPinned_of_pq_setting` derives the pin within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
+From PQ the reserve adds a core term, and `justifiedPinnedAt_of_pq_setting` derives the pin of each call within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitEnvelopeLaw` and `PinBalanceDriftWithin`.
 Its conclusion admits slashed core stake, `PinCoreSlashed`, as an alternative.
+The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitEnvelopeLaw_of_run`, and takes `PinBalanceDriftWithin`.
+That premise also pays the bridge from the ledgers' update-input prices to the pin's.
+Past depth 4, up to `pinDeepLimit` (40 on both presets), it derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
 

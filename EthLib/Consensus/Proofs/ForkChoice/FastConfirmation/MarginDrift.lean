@@ -43,8 +43,9 @@ def attestingAtPosition (state : BeaconState preset fork) (epoch : Epoch) (index
     decide (index < 2 ^ 64) && isAttestingAtFork state index.toUInt64 validator epoch
   else isActiveValidator validator epoch
 
-/-- The effective balance at a position, when it holds a validator of the attesting set in the
-state's epoch.
+/-- The effective balance at a position, when it holds a validator of the attesting set.
+
+That attesting set is the one of the state's epoch.
 
 Before PQ that is an active validator. From PQ the position must also name an index. -/
 def attestingBalanceAt (state : BeaconState preset fork) (index : ℕ) : ℕ :=
@@ -61,8 +62,11 @@ def activeRise (before after : BeaconState preset fork) : ℕ :=
     (attestingBalanceAt after i - attestingBalanceAt before i)
 
 set_option linter.unusedVariables false in
-/-- The balance that the margin weighs at a validator in a store: its effective balance when the
-store reads it as a voter of fork choice in the state, and zero otherwise or when the read fails.
+/-- The balance that the margin weighs at a validator in a store:
+
+its effective balance when the store reads it as a voter of fork choice in the state.
+
+It is zero otherwise or when the read fails.
 
 Before PQ the voters are the unslashed active validators. -/
 def voterBalanceAt {config : Config} (_store : Store preset fork) (state : BeaconState preset fork)
@@ -129,8 +133,11 @@ private theorem sum_attestingBalanceAt_le (before after : BeaconState preset for
 set_option linter.unusedVariables false in
 /-- The balance that a store's window weight counts at a position of a state.
 
-Before PQ it is the balance of a validator active in the state's epoch. From PQ it is the balance
-of a voter of fork choice that the store reads in the state, and zero when that read fails. -/
+Before PQ it is the balance of a validator active in the state's epoch.
+
+From PQ it is the balance of a voter of fork choice that the store reads in the state.
+
+From PQ it is zero when that read fails. -/
 def windowBalanceAt {config : Config} (_store : Store preset fork) (state : BeaconState preset fork) (i : ℕ) : ℕ :=
   if pq : .pq ≤ fork then
     if ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i) then
@@ -155,14 +162,17 @@ theorem windowRise_of_lt (before : fork < .pq) (store : Store preset fork)
 
 /-- The window stake that a later state gains over an earlier one in a store, at some positions.
 
-A window weight sums over its members' positions only (r932). -/
+A window weight sums over its members' positions only. -/
 def windowRiseOn (store : Store preset fork) (before after : BeaconState preset fork)
     (W : Finset ℕ) : ℕ :=
   ∑ i ∈ W, (windowBalanceAt (config := config) store after i -
     windowBalanceAt (config := config) store before i)
 
-/-- The positions a store's window weight sums over: from PQ, those of the members of some
-window's committees, deduplicated. Before PQ any set. -/
+/-- The positions a store's window weight sums over:
+
+from PQ, those of the members of some window's committees, deduplicated.
+
+Before PQ any set. -/
 def WindowSet (store : Store preset fork) (W : Finset ℕ) : Prop :=
   ∀ _ : .pq ≤ fork, ∃ (head : Root) (first finish : Slot) (participants : _),
     store.getCommitteesBetweenSlots config head first finish = .ok participants ∧
@@ -210,8 +220,9 @@ namespace Store
 
 variable {store : Store preset fork}
 
-/-- Before PQ a range with a whole epoch weighs the active stake over the registry, at least one
-increment. -/
+/-- Before PQ a range with a whole epoch weighs the active stake over the registry.
+
+The weight is that stake, but at least one increment. -/
 private theorem weight_of_covered (before : fork < .pq) {head : Root}
     {state : BeaconState preset fork} {first finish : Slot} {weight : Gwei}
     (covered : isFullValidatorSetCovered preset first finish = .ok true)
@@ -311,8 +322,9 @@ private theorem weight_of_partial (before : fork < .pq) {head : Root}
     exact Finset.sum_congr rfl fun v _ => (attestingBalanceAt_index state v).symm
   · exact absurd coveredOk whole
 
-/-- From PQ a range weighs the store's voters among its committees' members, at least one
-increment, over the positions that the members name. -/
+/-- From PQ a range weighs the store's voters among its committees' members, at least one increment.
+
+The sum runs over the positions that the members name. -/
 private theorem weight_of_pq (pq : .pq ≤ fork) {head : Root} {state : BeaconState preset fork}
     {first finish : Slot} {weight : Gwei} (empty : ¬ finish < first)
     (weightOk : store.computeCommitteeWeightBetweenSlots config head state first finish =
@@ -363,8 +375,9 @@ theorem getForkChoiceIndices_ok_of_weight (pq : .pq ≤ fork) {head : Root}
 
 /-- A window weighs at most its weight from another source of balances plus the window rise.
 
-Both weights read the same committees, from the head's chain, and the store's voters of fork
-choice in each state. -/
+Both weights read the same committees, from the head's chain.
+
+They read the store's voters of fork choice in each state. -/
 theorem computeCommitteeWeightBetweenSlots_le_add_windowRise {head : Root}
     {before after : BeaconState preset fork} {first finish : Slot} {weight beforeWeight : Gwei}
     (afterOk : store.computeCommitteeWeightBetweenSlots config head after first finish =
@@ -405,8 +418,11 @@ theorem computeCommitteeWeightBetweenSlots_le_add_windowRise {head : Root}
     (Finset.image (·.toNat) participants'.toList.toFinset)
   omega
 
-/-- A nonempty window weighs at most its weight from another source of balances plus the window
-rise at the positions it sums: from PQ its members' (r932). -/
+/-- A nonempty window weighs at most its weight from another balance source plus the window rise.
+
+That rise is at the positions the window sums:
+
+from PQ its members'. -/
 theorem computeCommitteeWeightBetweenSlots_le_add_windowRiseOn {head : Root}
     {before after : BeaconState preset fork} {first finish : Slot} {weight beforeWeight : Gwei}
     (empty : ¬ finish < first)
@@ -440,8 +456,9 @@ end Store
 
 /-- An assumption on the runs from a source: a reserve covers their drift over four epochs.
 
-It asks of every state that a run reaches from the source, with an epoch at most four later, and of
-every store that reads the voters of fork choice in that state.
+It asks of every state that a run reaches from the source, with an epoch at most four later.
+
+It also asks of every store that reads the voters of fork choice in that state.
 
 It asks only of a state where no honest validator is slashed.
 
@@ -451,9 +468,11 @@ Three times the fall of any honest validators' voter stake counts.
 
 So does the rise of the proposer score, and their sum is at most the reserve.
 
-In a store that also reads the source's voters from PQ, the sum with the rise of the window stake at
-each position is at most the reserve too. An empty window reads no voters and weighs nothing, so it
-needs only the first sum (r917). -/
+Take a store that also reads the source's voters from PQ.
+
+In it, the sum with the rise of the window stake at each position is at most the reserve too.
+
+An empty window reads no voters and weighs nothing, so it needs only the first sum. -/
 def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
   ∀ (store : Store preset fork) (state : BeaconState preset fork) (score sourceScore : Gwei),
     (∃ balances, Store.forkChoiceBalances state = .ok balances) →
@@ -568,7 +587,7 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
       have := reserved.1
       simp only [UInt64.toNat_zero]
       omega
-    -- A nonempty window reads the source's voters through its source weight (r917).
+    -- A nonempty window reads the source's voters through its source weight.
     have sourceRead : ∀ pq : .pq ≤ fork, ∃ indices,
         getForkChoiceIndices source pq = .ok indices :=
       fun pq => Store.getForkChoiceIndices_ok_of_weight pq empty sourceMaximumOk
@@ -610,9 +629,13 @@ def RunFallWithin (source : BeaconState preset fork) (fall : ℕ) : Prop :=
 
 /-- An assumption on the runs from a source: the window stake rises by at most `rise`.
 
-It asks of the same states as the drift reserve, position by position over the positions of a
-window's members, in every store that reads the source's voters of fork choice from PQ. A
-nonempty window gives that read (r917), and its members (r932). -/
+It asks of the same states as the drift reserve, position by position.
+
+The positions are those of a window's members.
+
+It asks in every store that reads the source's voters of fork choice from PQ.
+
+A nonempty window gives that read, and its members. -/
 def RunRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
   ∀ (store : Store preset fork) (state : BeaconState preset fork),
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
@@ -657,8 +680,9 @@ def RunScoreRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
     (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
     scoreStake state ≤ scoreStake source + rise
 
-/-- Before PQ the score's stake is the unslashed active stake, and it rises by at most the active
-rise.
+/-- Before PQ the score's stake is the unslashed active stake.
+
+Before PQ it rises by at most the active rise.
 
 A validator unslashed in the later state was unslashed in the earlier one, if it was active. -/
 private theorem scoreStake_le_add_activeRise (before : fork < .pq)
@@ -798,8 +822,9 @@ private theorem score_sub_le {before after : BeaconState preset fork} {score sou
     exact Nat.mul_le_mul_right _ quotientLe
   omega
 
-/-- Separate bounds on the honest fall, the window rise and the score's stake rise give the drift
-reserve. -/
+/-- Separate bounds give the drift reserve.
+
+They bound the honest fall, the window rise and the score's stake rise. -/
 theorem runDriftReserve_of_within {source : BeaconState preset fork} {fall rise scoreRise : ℕ}
     (falls : RunFallWithin (config := config) (checks := checks) (J := J) source fall)
     (rises : RunRiseWithin (config := config) (checks := checks) (J := J) source rise)
@@ -842,8 +867,11 @@ A run's activations and exits land after the source's epoch plus `MAX_SEED_LOOKA
 
 With a lookahead of at least four, the source fixes who is active in each state the reserve reads.
 
-What remains is the change of the effective balances of the validators active at both ends. From PQ
-the attesting sets are redrawn every epoch, and the fall and rise below read them instead. -/
+What remains is the change of the effective balances of the validators active at both ends.
+
+From PQ the attesting sets are redrawn every epoch.
+
+The fall and rise below read them instead. -/
 
 /-- Stake of the source whose activation is scheduled within `epochs` epochs after it. -/
 def activationReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=
@@ -872,8 +900,9 @@ theorem voterBalanceAt_of_lt (before : fork < .pq) (store : Store preset fork)
   simp only [voterBalanceAt, unslashedActiveBalanceAt, read, Except.toOption, Option.getD_some,
     listed]
 
-/-- An assumption on the runs from a source, before PQ: honest validators active later lose at most
-`fall`.
+/-- An assumption on the runs from a source, before PQ:
+
+honest validators active later lose at most `fall`.
 
 It asks of the same states as the drift reserve, for any set of honest validators.
 
@@ -931,8 +960,9 @@ private theorem any_attestingAtPosition_lt (early : fork < .pq) (state : BeaconS
   cases found : state.validators.data[i]? <;>
     simp [attestingAtPosition, off, isActiveAtFork, isActiveValidatorAtFork, found]
 
-/-- Before PQ, a run from the source keeps who is active at the epoch of its last state, up to four
-epochs on. -/
+/-- Take a run from the source to a state up to four epochs on.
+
+Before PQ the run keeps who is active at the epoch of that state. -/
 private theorem activeKept_four (early : fork < .pq) {source state : BeaconState preset fork}
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (run : Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩))
@@ -950,11 +980,13 @@ private theorem activeKept_four (early : fork < .pq) {source state : BeaconState
   rw [any_attestingAtPosition_lt early, any_attestingAtPosition_lt early]
   exact kept.active early _ fixed i
 
-/-- Before PQ, a seed lookahead of at least four bounds the honest fall by exits plus the effective
-fall.
+/-- Take a seed lookahead of at least four.
 
-The source's registry must stay within the preset's limit, and the window's epochs must stay below
-`FAR_FUTURE_EPOCH`, so that a scheduled exit is a set one. -/
+Before PQ it bounds the honest fall by exits plus the effective fall.
+
+The source's registry must stay within the preset's limit.
+
+The window's epochs must stay below `FAR_FUTURE_EPOCH`, so that a scheduled exit is a set one. -/
 theorem runFallWithin_of_balanceFall (early : fork < .pq) {source : BeaconState preset fork}
     {fall : ℕ} (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (within : source.RegistryWithinLimit)
@@ -1033,8 +1065,9 @@ theorem runFallWithin_of_balanceFall (early : fork < .pq) {source : BeaconState 
       exact ite_eq_left member
   omega
 
-/-- Before PQ, a seed lookahead of at least four bounds the active rise by joins plus the effective
-rise. -/
+/-- Take a seed lookahead of at least four.
+
+Before PQ it bounds the active rise by joins plus the effective rise. -/
 private theorem activeRise_le_of_balanceRise (early : fork < .pq)
     {source : BeaconState preset fork} {rise : ℕ}
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -1100,8 +1133,9 @@ private theorem activeRise_le_of_balanceRise (early : fork < .pq)
   have rose := rises state run gap clean
   omega
 
-/-- Before PQ, a seed lookahead of at least four bounds the window rise by joins plus the effective
-rise. -/
+/-- Take a seed lookahead of at least four.
+
+Before PQ it bounds the window rise by joins plus the effective rise. -/
 theorem runRiseWithin_of_balanceRise (early : fork < .pq) {source : BeaconState preset fork}
     {rise : ℕ} (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise) :
@@ -1112,8 +1146,11 @@ theorem runRiseWithin_of_balanceRise (early : fork < .pq) {source : BeaconState 
   rw [windowRise_of_lt early]
   exact activeRise_le_of_balanceRise early lookahead rises run gap clean
 
-/-- Before PQ, with a seed lookahead of at least four, bounds on the effective balances give the
-reserve. From PQ, `runDriftReserve_of_pq` gives it.
+/-- Take a seed lookahead of at least four.
+
+Before PQ, bounds on the effective balances then give the reserve.
+
+From PQ, `runDriftReserve_of_pq` gives it.
 
 The scheduled exits and activations are read from the source.
 
@@ -1156,9 +1193,11 @@ private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
     exact ⟨v, member, rfl⟩
   · simp [Nat.toUInt64_eq, UInt64.ofNat_toNat]
 
-/-- From PQ, an unslashed voter that a store counts in the source and not in a later state of a
-run is omitted there from the sets of the state's epoch and the next. Or the store is more than
-one epoch past both states, and it is omitted from the state's core. -/
+/-- Take an unslashed voter that a store counts in the source and not in a later state of a run.
+
+From PQ it is omitted there from the sets of the state's epoch and the next.
+
+Or the store is more than one epoch past both states, and it is omitted from the state's core. -/
 private theorem omitted_of_dropped (pq : .pq ≤ fork)
     {source state : BeaconState preset fork} (kept : RunKept source state)
     {balances : List (ValidatorIndex × Gwei)}
@@ -1199,8 +1238,11 @@ private theorem omitted_of_dropped (pq : .pq ≤ fork)
   obtain ⟨final, finalOk, rfl⟩ := getForkChoiceIndices_cases pq stateIndicesOk
   exact .inr ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
 
-/-- An assumption on the runs from a source: honest validators lose at most `fall` of effective
-balance, each on its own, by any state that the runs reach within four epochs. -/
+/-- An assumption on the runs from a source:
+
+take any state that the runs reach within four epochs.
+
+By it, honest validators lose at most `fall` of effective balance, each on its own. -/
 def RunHonestBalanceFallWithin (source : BeaconState preset fork) (fall : ℕ) : Prop :=
   ∀ state : BeaconState preset fork,
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
@@ -1217,12 +1259,19 @@ private def coreOmittedSet (pq : .pq ≤ fork) (source state : BeaconState prese
   | .ok now, .ok final => {v ∈ now.core.data.toList.toFinset | v ∉ final.core.data.toList}
   | _, _ => ∅
 
-/-- **The honest voters' fall from PQ.** An honest voter that a store counts in the source either
-keeps its count, and falls by its effective balance, or is omitted: from the later state's sets
-(group 1's window bound) or, behind the store, from its core (group 1's core bound).
+/-- **The honest voters' fall from PQ.**
 
-The ring holds three epochs written one ahead, the source holds its set of the next epoch, the
-window's epochs fit 64 bits, and the run reserves of the window bound the updates. -/
+Take an honest voter that a store counts in the source.
+
+It either keeps its count, and falls by its effective balance, or is omitted:
+
+from the later state's sets (group 1's window bound).
+
+Or, behind the store, it is omitted from its core (group 1's core bound).
+
+The ring holds three epochs written one ahead, and the source holds its set of the next epoch.
+
+The window's epochs fit 64 bits, and the run reserves of the window bound the updates. -/
 theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
     (sourceWithin : source.RegistryWithinLimit)
@@ -1301,18 +1350,27 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
   have effective := falls state run gap clean p honest
   omega
 
-/-! ## The window rise from PQ (r913, r917)
+/-! ## The window rise from PQ
 
 A store counts a position of a later state that it did not count in the source in one of two ways.
 
 Outside the source union `windowVoters`, the position arrives and pays its full later weight.
 
-Inside the union, a stale store read the source's core of `c` alone. The position's source balance
-then lies in the orbit of `c` or of `c + 1`, or in the core entrants of `c + 1`, so the position
-pays only its rise. A fresh source counts the whole union, and pays nothing there. -/
+Inside the union, a stale store read the source's core of `c` alone.
 
-/-- The stake of the source's core of `c + 1` outside its core of `c`, read at the source: 0 before
-PQ, and 0 when the source does not hold both sets. The entrant twin of `coreTurnoverNext`. -/
+The position's source balance then lies in the orbit of `c` or of `c + 1`.
+
+Or it lies in the core entrants of `c + 1`.
+
+So the position pays only its rise.
+
+A fresh source counts the whole union, and pays nothing there. -/
+
+/-- The stake of the source's core of `c + 1` outside its core of `c`, read at the source:
+
+0 before PQ, and 0 when the source does not hold both sets.
+
+The entrant twin of `coreTurnoverNext`. -/
 def coreEntryNext (source : BeaconState preset fork) : ℕ :=
   if pq : .pq ≤ fork then
     match getAttestingSet source pq (getCurrentEpoch source),
@@ -1323,21 +1381,26 @@ def coreEntryNext (source : BeaconState preset fork) : ℕ :=
     | _, _ => 0
   else 0
 
-/-- What a stale read of the source leaves out of the source union, at the source's balances: the
-orbits of `c` and `c + 1` and the core entrants of `c + 1`. 0 before PQ. -/
+/-- What a stale read of the source leaves out of the source union, at the source's balances:
+
+the orbits of `c` and `c + 1` and the core entrants of `c + 1`. 0 before PQ. -/
 def staleCharge (source : BeaconState preset fork) : ℕ :=
   orbitStakeAt source (getCurrentEpoch source) +
     orbitStakeAt source (getCurrentEpoch source + 1) + coreEntryNext source
 
 set_option linter.unusedVariables false in
-/-- From PQ, whether a store reads a position as a voter of fork choice in a state: raw
-`getForkChoiceIndices`, as the window weight reads it. -/
+/-- From PQ, whether a store reads a position as a voter of fork choice in a state:
+
+raw `getForkChoiceIndices`, as the window weight reads it. -/
 def readsVoterAt {config : Config} (pq : .pq ≤ fork) (_store : Store preset fork) (state : BeaconState preset fork)
     (i : ℕ) : Bool :=
   ((getForkChoiceIndices state pq).toOption.getD []).any (·.toNat == i)
 
-/-- An assumption on the runs from a source: from PQ, a window's member positions that a store reads
-as voters in a reached state outside the source union weigh at most `arrive` there.
+/-- An assumption on the runs from a source:
+
+take a window's member positions that a store reads as voters in a reached state.
+
+From PQ, those outside the source union weigh at most `arrive` there.
 
 It asks of the same states as the drift reserve, in every store. -/
 def RunArrivalsWithin (source : BeaconState preset fork) (arrive : ℕ) : Prop :=
@@ -1349,9 +1412,15 @@ def RunArrivalsWithin (source : BeaconState preset fork) (arrive : ℕ) : Prop :
     ∑ i ∈ W, (if readsVoterAt (config := config) pq store state i = true ∧
         i ∉ (windowVoters source).image (·.toNat) then balanceAt state i else 0) ≤ arrive
 
-/-- An assumption on the runs from a source: from PQ, a window's member positions in the source
-union that a store reads as voters in a reached state rise by at most `rise` over their source
-balance, each on its own. Arrivals pay in `RunArrivalsWithin` instead, so no rise counts twice. -/
+/-- An assumption on the runs from a source:
+
+take a window's member positions in the source union.
+
+Take those that a store reads as voters in a reached state.
+
+From PQ they rise by at most `rise` over their source balance, each on its own.
+
+Arrivals pay in `RunArrivalsWithin` instead, so no rise counts twice. -/
 def RunVoterRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork) W,
     WindowSet (config := config) store W →
@@ -1362,11 +1431,19 @@ def RunVoterRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
         i ∈ (windowVoters source).image (·.toNat)
       then balanceAt state i - balanceAt source i else 0) ≤ rise
 
-/-- An assumption on the runs from a source: from PQ, the source stake of a window's member
-positions that a store reads as voters in a reached state, in the source union, and not in the
-source weighs at most `stale` (r932). A fresh read of the source counts the whole union, so this is
-zero there, and so it is when a stale core is unchanged. `staleCharge` is one sufficient bound
-(`runStaleWithin_of_staleCharge`). -/
+/-- An assumption on the runs from a source:
+
+take a window's member positions that a store reads as voters in a reached state.
+
+Take those in the source union and not in the source.
+
+From PQ their source stake weighs at most `stale`.
+
+A fresh read of the source counts the whole union, so this is zero there.
+
+It is also zero when a stale core is unchanged.
+
+`staleCharge` is one sufficient bound (`runStaleWithin_of_staleCharge`). -/
 def RunStaleWithin (source : BeaconState preset fork) (stale : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork) (store : Store preset fork) (state : BeaconState preset fork) W,
     WindowSet (config := config) store W →
@@ -1387,8 +1464,11 @@ private theorem windowBalanceAt_pq (pq : .pq ≤ fork) (store : Store preset for
   unfold windowBalanceAt readsVoterAt
   rw [dite_eq_left pq]
 
-/-- A sum over positions whose nonzero terms sit at indices of a set, each at most the source
-balance, is at most the set's source stake. -/
+/-- Take a sum over positions whose nonzero terms sit at indices of a set.
+
+Let each such term be at most the source balance.
+
+Then the sum is at most the set's source stake. -/
 private theorem sum_le_stake_of_cover {source : BeaconState preset fork} {f : ℕ → ℕ}
     {S : Finset ℕ} {X : Finset ValidatorIndex}
     (cover : ∀ i ∈ S, f i ≠ 0 → i ∈ X.image (·.toNat)) (le : ∀ i, f i ≤ balanceAt source i) :
@@ -1401,9 +1481,13 @@ private theorem sum_le_stake_of_cover {source : BeaconState preset fork} {f : �
       rw [Finset.sum_image inj]
       rfl
 
-/-- A store that reads the source counts there no position of the source union outside a set of
-the stale charge: each such position lies in the orbit of `c` or `c + 1`, or among the core
-entrants of `c + 1`. So the source balances of those positions weigh at most `staleCharge`. -/
+/-- Take a store that reads the source.
+
+It counts there no position of the source union outside a set of the stale charge:
+
+each such position lies in the orbit of `c` or `c + 1`, or among the core entrants of `c + 1`.
+
+So the source balances of those positions weigh at most `staleCharge`. -/
 private theorem sum_uncounted_le_staleCharge (pq : .pq ≤ fork) {store : Store preset fork}
     {source : BeaconState preset fork} {indices : List ValidatorIndex}
     (sourceOk : getForkChoiceIndices source pq = .ok indices) (S : Finset ℕ) :
@@ -1491,10 +1575,19 @@ theorem runStaleWithin_of_staleCharge {source : BeaconState preset fork} :
     simp [chosen.2.1, chosen.2.2]
   · exact Nat.zero_le _
 
-/-- **The window rise from PQ (r917, r932).** In a store that reads the source, a window's member
-position that the store counts in a reached state either lies outside the source union, and pays
-its later weight as an arrival, or lies in it and pays its rise; if the source's read left it out,
-a stale read of the core, it also pays its source balance from the stale reserve. -/
+/-- **The window rise from PQ.**
+
+Take a store that reads the source.
+
+Take a window's member position that the store counts in a reached state.
+
+Either it lies outside the source union and pays its later weight as an arrival.
+
+Or it lies in the union and pays its rise.
+
+In that second case, the source's read may have left it out, a stale read of the core.
+
+Then it also pays its source balance from the stale reserve. -/
 theorem runRiseWithin_of_pq (pq : .pq ≤ fork) {source : BeaconState preset fork}
     {arrive stale rise : ℕ}
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
@@ -1537,9 +1630,15 @@ theorem runRiseWithin_of_pq (pq : .pq ≤ fork) {source : BeaconState preset for
   have rose := rises pq store state W windowSet run gap clean
   omega
 
-/-- **The drift reserve from PQ.** The honest fall (`runFallWithin_of_pq`), the window rise
-(`runRiseWithin_of_pq`) and the score's stake rise give the reserve. Before PQ,
-`runDriftReserve_of_balances` gives it. -/
+/-- **The drift reserve from PQ.**
+
+The honest fall, the window rise and the score's stake rise give the reserve.
+
+`runFallWithin_of_pq` bounds the honest fall.
+
+`runRiseWithin_of_pq` bounds the window rise.
+
+Before PQ, `runDriftReserve_of_balances` gives it. -/
 theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
     (sourceWithin : source.RegistryWithinLimit)

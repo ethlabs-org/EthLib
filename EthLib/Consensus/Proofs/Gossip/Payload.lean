@@ -219,25 +219,44 @@ variable {message : PayloadAttestationMessage fork} {currentTimeMs : UInt64} {cu
   {block : BeaconBlock preset fork} {blockState state : BeaconState preset fork}
   {validator : Validator} {committee : PayloadTimelinessCommittee preset fork} {valid : Bool}
 
-/-- From Gloas, a vote whose member has a valid vote at its slot already is ignored. -/
+/-- From Gloas, a vote whose member has a valid vote at its slot already is ignored.
+
+From PQ the slot must be at the upgrade epoch or later. -/
 theorem validatePayloadAttestationMessage_of_seen
-    (gloasSlot : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
+    (floorSlot :
+      payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot)
     (known : (message.data.slot, message.validatorIndex) ∈ seen.payloadAttestationValidators) :
     validatePayloadAttestationMessage config checks seen store gloas message currentTimeMs =
       .ok (.ignore "already seen payload attestation from this validator") := by
-  simp [validatePayloadAttestationMessage, gloasSlot, known, pure, Except.pure]
+  simp [validatePayloadAttestationMessage, floorSlot, known, pure, Except.pure]
+
+/-- From Gloas, a vote whose slot is before the fork's epoch floor is rejected first.
+
+From PQ the floor is `PQ_FORK_EPOCH` (spec 476f6dc50).
+
+So the clock disparity at the upgrade's first slot admits no vote for the slot before. -/
+theorem validatePayloadAttestationMessage_of_before_floor
+    (early :
+      computeEpochAtSlot preset message.data.slot < payloadAttestationEpochFloor config fork) :
+    validatePayloadAttestationMessage config checks seen store gloas message currentTimeMs =
+      .ok (.reject (payloadAttestationEpochReason fork)) := by
+  have notFloor : ¬ payloadAttestationEpochFloor config fork ≤
+      computeEpochAtSlot preset message.data.slot := UInt64.not_le.mpr early
+  simp [validatePayloadAttestationMessage, notFloor, rejectUnless, ValidationResult.andThenM, pure,
+    Except.pure]
 
 /-- A valid vote records its key, so a vote of the same member at the same slot is then ignored.
 -/
 theorem validatePayloadAttestationMessage_recordPayloadAttestationMessage
     {other : PayloadAttestationMessage fork}
-    (gloasSlot : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset other.data.slot)
+    (floorSlot :
+      payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset other.data.slot)
     (sameSlot : other.data.slot = message.data.slot)
     (sameValidator : other.validatorIndex = message.validatorIndex) :
     validatePayloadAttestationMessage config checks
         (seen.recordPayloadAttestationMessage message) store gloas other currentTimeMs =
       .ok (.ignore "already seen payload attestation from this validator") :=
-  validatePayloadAttestationMessage_of_seen gloasSlot (by
+  validatePayloadAttestationMessage_of_seen floorSlot (by
     simp [Seen.recordPayloadAttestationMessage, sameSlot, sameValidator])
 
 /-- The outcome of a vote is its chain of checks, in order.
@@ -247,15 +266,16 @@ theorem validatePayloadAttestationMessage_eq
     (clock : store.isCurrentSlot config message.data.slot currentTimeMs = .ok current)
     (known : store.blocks[message.data.beaconBlockRoot]? = some block)
     (held : store.blockStates[message.data.beaconBlockRoot]? = some blockState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[message.validatorIndex.toNat]? = some validator)
     (seated : getPtc config state gloas message.data.slot = .ok committee)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER
       message.data.slot message.data validator.pubkey message.validatorIndex message.signature
       message.xmssSignature = .ok valid) :
     validatePayloadAttestationMessage config checks seen store gloas message currentTimeMs =
-      .ok ((rejectUnless (config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
-          "payload attestation's slot is pre-gloas").andThen fun _ =>
+      .ok ((rejectUnless
+          (payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot)
+          (payloadAttestationEpochReason fork)).andThen fun _ =>
         (ignoreUnless (!seen.payloadAttestationValidators.contains
             (message.data.slot, message.validatorIndex))
           "already seen payload attestation from this validator").andThen fun _ =>
@@ -274,12 +294,12 @@ theorem validatePayloadAttestationMessage_eq
 
 Its member has voted at its slot already, its slot is not current, or its block is at another slot.
 
-Each case needs a slot that is not before Gloas, else the vote is rejected first. -/
+Each case needs a slot at the fork's epoch floor or later, else the vote is rejected first. -/
 theorem validatePayloadAttestationMessage_ignored
     (clock : store.isCurrentSlot config message.data.slot currentTimeMs = .ok current)
     (known : store.blocks[message.data.beaconBlockRoot]? = some block)
     (held : store.blockStates[message.data.beaconBlockRoot]? = some blockState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[message.validatorIndex.toNat]? = some validator)
     (seated : getPtc config state gloas message.data.slot = .ok committee)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER
@@ -287,7 +307,7 @@ theorem validatePayloadAttestationMessage_ignored
       message.xmssSignature = .ok valid) :
     (∃ reason, validatePayloadAttestationMessage config checks seen store gloas message
         currentTimeMs = .ok (.ignore reason)) ↔
-      config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot ∧
+      payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot ∧
         ((message.data.slot, message.validatorIndex) ∈ seen.payloadAttestationValidators ∨
           current = false ∨ block.slot ≠ message.data.slot) := by
   rw [validatePayloadAttestationMessage_eq clock known held head found seated signature]
@@ -303,7 +323,7 @@ theorem validatePayloadAttestationMessage_eq_accept
     (clock : store.isCurrentSlot config message.data.slot currentTimeMs = .ok current)
     (known : store.blocks[message.data.beaconBlockRoot]? = some block)
     (held : store.blockStates[message.data.beaconBlockRoot]? = some blockState)
-    (head : store.headState config = .ok state)
+    (head : store.getHeadState config = .ok state)
     (found : state.validators.data[message.validatorIndex.toNat]? = some validator)
     (seated : getPtc config state gloas message.data.slot = .ok committee)
     (signature : isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER
@@ -311,7 +331,7 @@ theorem validatePayloadAttestationMessage_eq_accept
       message.xmssSignature = .ok valid) :
     validatePayloadAttestationMessage config checks seen store gloas message currentTimeMs =
         .ok accept ↔
-      config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot ∧
+      payloadAttestationEpochFloor config fork ≤ computeEpochAtSlot preset message.data.slot ∧
         (message.data.slot, message.validatorIndex) ∉ seen.payloadAttestationValidators ∧
         current = true ∧ block.slot = message.data.slot ∧
         message.validatorIndex ∈ committee.toList ∧ valid = true := by
