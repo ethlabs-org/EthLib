@@ -2021,6 +2021,8 @@ new: max (quorumReserve …) (pinDeepWeightedEnds …) + … + (3 + 6) * pinDepo
 
 **Price.** These figures are conditional on the booking and chained-inflow invariant, which is in progress. The headline is unconditional in the wait W. The price bound `9 · (k·C + 8,192 + excess)` also needs the reward rise of each source between its request and its exit, bounded by `min(cap − booked, 1 increment + ρ·W·booked)`. The stated figures assume W ≤ 1,845 epochs, today's longest wait from the beacon API at slot 15,866,634. The cap-only bound, with no W, is beside them. `review/pq-ring-fcr-l8-depth2/deep_pin2.py` prints the table.
 
+- **The upgrade clamp is a no-op under W, and a burst without it.** At the upgrade epoch F, every unslashed queued source holds no PQ registration (task 349's invariant R). Its withdrawable epoch becomes min(w, F + 2^14). Since w = exit + 256 ≤ request + W + 256, the price lemma's hypothesis W + 256 ≤ 2^14 makes the clamp the identity, and the churn window holds. Without W, every source with w > F + 2^14 falls due at F + 2^14 at once, outside the churn. The window that contains that epoch can then carry any queued stake. The price treats this as an assumption: it needs a backlog below about 16,128 epochs at F (2,101 on the queue at slot 15,866,634). It is not closed. The headline term reads `fin` exactly and needs no W.
+
 | Bound on the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | With the rise, W ≤ 1,845 | Cap-only rise | Deepest depth that fits |
 |---|---:|---:|---:|---:|---:|
 | Steady rows (no queued consolidation) | 0 | 98.13% | 98.13% | 98.13% | 40 |
