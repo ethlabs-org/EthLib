@@ -34,7 +34,7 @@ def keyB : Cryptography.Bls.BLSPubkey := ⟨Vector.replicate 48 2⟩
 def validator (key : Cryptography.Bls.BLSPubkey) (activation : Epoch) : Validator where
   pubkey := key
   withdrawalCredentials := Vector.replicate 32 0
-  effectiveBalance := 32000000000
+  effectiveBalance := 32 * 10 ^ 9
   slashed := false
   activationEligibilityEpoch := 0
   activationEpoch := activation
@@ -51,7 +51,7 @@ def s0 : BeaconState Preset.minimal .phase0 :=
       (Vector.replicate 32 0) with
     validators := .ofData #[validator keyA 0, validator keyB FAR_FUTURE_EPOCH,
       validator keyB FAR_FUTURE_EPOCH] fun _ => by decide
-    balances := ⟨#[32000000000, 32000000000, 32000000000], fun _ => by decide⟩ }
+    balances := ⟨#[32 * 10 ^ 9, 32 * 10 ^ 9, 32 * 10 ^ 9], fun _ => by decide⟩ }
 
 /-- Only validator 0 is active at `s0`. -/
 theorem active_eq : getActiveValidatorIndices s0 (getCurrentEpoch s0) = [0] := by
