@@ -68,18 +68,26 @@ It leaves the validators and the registrations of `i` as they are. -/
 theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ fork ∧ fork < .pq}
     {state next : BeaconState preset fork} {request : ValidatorPQRegistrationRequest}
     {i : ValidatorIndex} (ok : processValidatorPqRegistrationRequest state heze request = .ok next)
-    (other : ¬ NamesValidator state request.validatorPubkey i) :
+    (other : ¬ NamesValidator state request.sourcePubkey i) :
     next.validators = state.validators ∧ regsNaming next heze i = regsNaming state heze i := by
   unfold processValidatorPqRegistrationRequest at ok
   simp only [bind, Except.bind, pure, Except.pure] at ok
-  cases found : findValidatorByPubkey state request.validatorPubkey with
+  cases found : findValidatorByPubkey state request.sourcePubkey with
   | none => simp only [found, Except.ok.injEq] at ok; subst ok; exact ⟨rfl, rfl⟩
   | some position =>
   simp only [found] at ok
+  cases foundTarget : findValidatorByPubkey state request.targetPubkey with
+  | none => simp only [foundTarget, Except.ok.injEq] at ok; subst ok; exact ⟨rfl, rfl⟩
+  | some targetPosition =>
+  simp only [foundTarget] at ok
   cases indexOk : liftAccessor (liftArith (ofNatChecked position.val)) with
   | error e => simp only [indexOk, reduceCtorEq] at ok
   | ok index =>
   simp only [indexOk] at ok
+  cases targetOk : liftAccessor (liftArith (ofNatChecked targetPosition.val)) with
+  | error e => simp only [targetOk, reduceCtorEq] at ok
+  | ok targetIndex =>
+  simp only [targetOk] at ok
   have named : index.toNat = position.val :=
     (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (mapError_ok_iff.mp indexOk))).2
   have notI : index ≠ i := by
@@ -152,7 +160,7 @@ theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork ∧ for
     {state after : BeaconState preset fork} {requests : ExecutionRequests preset fork}
     {i : ValidatorIndex} (ok : processParentPqRegistrations state requests = .ok after)
     (none : ∀ r ∈ (requests.validatorPqRegistrations heze.1).data,
-      ¬ NamesValidator state r.validatorPubkey i) :
+      ¬ NamesValidator state r.sourcePubkey i) :
     after.validators = state.validators ∧ regsNaming after heze i = regsNaming state heze i := by
   unfold processParentPqRegistrations at ok
   rw [dite_eq_left_of_eq_true (eq_true heze)] at ok
@@ -166,7 +174,7 @@ theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork ∧ for
     refine foldlM_invariant_mem (P := fun s => s.validators = state.validators ∧
       regsNaming s heze i = regsNaming state heze i) ?_ ⟨rfl, rfl⟩ midOk
     intro s r s' member ⟨vals, regs⟩ step
-    have other : ¬ NamesValidator s r.validatorPubkey i := fun names =>
+    have other : ¬ NamesValidator s r.sourcePubkey i := fun names =>
       none r (Array.mem_toList_iff.mp member) ((NamesValidator.congr vals).mp names)
     obtain ⟨v, g⟩ := processValidatorPqRegistrationRequest_regsNaming step other
     exact ⟨v.trans vals, g.trans regs⟩
@@ -189,13 +197,14 @@ theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : Validat
     hezePqData pre i =
       (((regsNaming pre (by decide) i).filter fun r =>
         !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
-          (pqKey r.pqData) && !isPqConsolidation r.pqData).getLast?).map (·.pqData) := by
+          (pqKey r.pqData) && !isConsolidationEntry r).getLast?).map (·.pqData) := by
   unfold hezePqData regsNaming
   rw [upgradeValidatorRegistrations_eq_filter]
-  rw [Array.toList_filter, List.filter_filter, List.filter_filter, List.filter_filter]
-  congr 3
-  funext r
-  simp only [Bool.and_comm, Bool.and_assoc]
+  rw [Array.toList_filter, List.filter_filter, List.filter_filter]
+  congr 2
+  apply List.filter_congr
+  intro r _
+  simp only [Bool.and_comm]
 
 /-- **#5852 for U4.5.** A Heze payload none of whose registration requests names `i` is neutral.
 
@@ -204,7 +213,7 @@ theorem hezeKeyOf_processParentPqRegistrations {state after : BeaconState preset
     {requests : ExecutionRequests preset .hegota} {i : ValidatorIndex}
     (ok : processParentPqRegistrations state requests = .ok after)
     (none : ∀ r ∈ (requests.validatorPqRegistrations (by decide)).data,
-      ¬ NamesValidator state r.validatorPubkey i) :
+      ¬ NamesValidator state r.sourcePubkey i) :
     hezeKeyOf after i = hezeKeyOf state i := by
   obtain ⟨validators, regs⟩ := processParentPqRegistrations_regsNaming ok none
   have data : hezePqData after i = hezePqData state i := by

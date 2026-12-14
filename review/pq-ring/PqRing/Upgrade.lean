@@ -14,7 +14,9 @@ Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/fork.md`, `up
 
 `upgradeToPqRing` is the ring model's form.
 
-`upgrade_to_pq` runs `merge_consolidation_registrations(pre)`, which drops each consolidation entry.
+`upgrade_to_pq` runs `process_validator_pq_registrations(pre)` (at d6491af02).
+
+That pass keeps the registrations.
 
 `compute_validators` then gives each validator its XMSS key and VRF root.
 
@@ -29,8 +31,7 @@ Nothing writes an eligibility epoch.
 So there is no stamp, and every validator the upgrade does not register exits by the upgrade epoch.
 
 The statements, on `upgradeToPqRing config rc pre = .ok r`:
-- `mergeConsolidationRegistrations_spec`: the merge keeps some registrations, in order.
-  They are those that are not consolidation entries.
+- `mergeConsolidationRegistrations_spec`: the registration pass keeps every registration.
   It keeps the finalized checkpoint, the slot, the size of the registry and every eligibility epoch.
 - U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from the Heze state.
 - U4.3 `upgradeToPqRing_eligibilityOf` (no stamp), and U4.4 `upgradeToPqRing_finalized`.
@@ -55,91 +56,33 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-! ## The merge (fork.md:188–212 at 3d396fa7a, EthLib's `mergeConsolidationRegistrations`) -/
+/-! ## The registration pass (fork.md:206–233 at d6491af02, `mergeConsolidationRegistrations`) -/
 
-/-- What the merge's balance and validator writes keep of a Heze state. -/
-def MergeKept (pre a : BeaconState preset .hegota) : Prop :=
-  (a.validatorPqRegistrations (by decide)).data = (pre.validatorPqRegistrations (by decide)).data ∧
-    a.finalizedCheckpoint = pre.finalizedCheckpoint ∧ a.slot = pre.slot ∧
-    a.validators.data.size = pre.validators.data.size ∧
-    ∀ i : Nat, a.validators.data[i]?.map (·.activationEligibilityEpoch) =
-      pre.validators.data[i]?.map (·.activationEligibilityEpoch)
+/-- **The registration pass keeps every registration, and writes no eligibility epoch.**
 
-theorem MergeKept.refl (pre : BeaconState preset .hegota) : MergeKept pre pre :=
-  ⟨rfl, rfl, rfl, rfl, fun _ => rfl⟩
-
-/-- A balance write keeps what `MergeKept` reads. -/
-theorem MergeKept.setBalance {pre a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {balance : Gwei} (kept : MergeKept pre a) (ok : a.setBalance index balance = .ok b) :
-    MergeKept pre b := by
-  obtain ⟨_, rfl⟩ := setBalance_ok ok
-  exact kept
-
-/-- An increase of a balance keeps what `MergeKept` reads. -/
-theorem MergeKept.increaseBalance {pre a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {delta : Gwei} (kept : MergeKept pre a) (ok : increaseBalance a index delta = .ok b) :
-    MergeKept pre b := by
-  obtain ⟨_, set⟩ := increaseBalance_ok ok
-  exact kept.setBalance set
-
-/-- A validator write that keeps the eligibility epoch at its index keeps what `MergeKept` reads. -/
-theorem MergeKept.setValidator {pre a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {old new : Validator} (kept : MergeKept pre a) (found : a.validators.data[index.toNat]? = some old)
-    (same : new.activationEligibilityEpoch = old.activationEligibilityEpoch)
-    (ok : a.setValidator index new = .ok b) : MergeKept pre b := by
-  obtain ⟨inside, rfl⟩ := setValidator_ok ok
-  obtain ⟨regs, finalized, slot, size, eligible⟩ := kept
-  refine ⟨regs, finalized, slot, by simpa [BeaconState.putValidator] using size, fun i => ?_⟩
-  rw [← eligible i]
-  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.set, Array.getElem?_set]
-  split
-  · next hit =>
-    subst hit
-    rw [found]
-    simp [same]
-  · rfl
-
-/-- The validators a balance write reads stay. -/
-theorem setBalance_validators {a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {balance : Gwei} (ok : a.setBalance index balance = .ok b) : b.validators = a.validators := by
-  obtain ⟨_, rfl⟩ := setBalance_ok ok
-  rfl
-
-/-- The validators an increase of a balance reads stay. -/
-theorem increaseBalance_validators {a b : BeaconState preset .hegota} {index : ValidatorIndex}
-    {delta : Gwei} (ok : increaseBalance a index delta = .ok b) : b.validators = a.validators := by
-  obtain ⟨_, set⟩ := increaseBalance_ok ok
-  exact setBalance_validators set
-
-set_option linter.unusedTactic false in
-/-- **The merge keeps only key entries, and writes no eligibility epoch.** -/
+At d6491af02 `process_validator_pq_registrations` leaves `validator_pq_registrations` as it is. -/
 theorem mergeConsolidationRegistrations_spec {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (merged.validatorPqRegistrations (by decide)).data =
-        (pre.validatorPqRegistrations (by decide)).data.filter (!isPqConsolidation ·.pqData) ∧
+        (pre.validatorPqRegistrations (by decide)).data ∧
       merged.finalizedCheckpoint = pre.finalizedCheckpoint ∧ merged.slot = pre.slot ∧
       merged.validators.data.size = pre.validators.data.size ∧
       ∀ i : Nat, merged.validators.data[i]?.map (·.activationEligibilityEpoch) =
         pre.validators.data[i]?.map (·.activationEligibilityEpoch) := by
-  obtain ⟨targetOf, one, two, -, firstOk, secondOk, rfl⟩ := mergeConsolidationRegistrations_ok ok
-  have keptOne : MergeKept pre one :=
-    (applyUpgradeConsolidations_invariant (MergeKept pre)
-      (fun _ _ _ _ _ _ _ _ _ _ kept _ increased zeroed found written =>
-        ((kept.increaseBalance increased).setBalance zeroed).setValidator
-          (getValidator_eq_ok_iff.mp found) (by rfl) written)
-      (MergeKept.refl pre) firstOk).1
-  have keptTwo : MergeKept pre two := by
-    refine foldlM_invariant (P := MergeKept pre) ?_ keptOne secondOk
-    intro a target b kept step
-    unfold settleConsolidationTarget at step
-    simp only [bind, Except.bind] at step
-    repeat' split at step
-    all_goals (first | (cases step; done) | skip)
-    all_goals
-      exact kept.setValidator (getValidator_eq_ok_iff.mp ‹getValidator a target = Except.ok _›)
-        (by simp [setMaxEffectiveBalance]) step
-  obtain ⟨regs, finalized, slot, size, eligible⟩ := keptTwo
-  exact ⟨by rw [← regs], finalized, slot, size, eligible⟩
+  obtain ⟨size, -, each⟩ := mergeConsolidationRegistrations_positions ok
+  have kept := mergeConsolidationRegistrations_registrations_eq ok
+  obtain ⟨vs, bs, regs, cons, ws, rfl⟩ := mergeConsolidationRegistrations_shape ok
+  refine ⟨kept, rfl, rfl, size, fun i => ?_⟩
+  cases found : pre.validators.data[i]? with
+  | none =>
+    have outside : vs.data.size ≤ i := by
+      rw [show vs.data.size = pre.validators.data.size from size]
+      exact Array.getElem?_eq_none_iff.mp found
+    simp [Array.getElem?_eq_none_iff.mpr outside]
+  | some v =>
+    obtain ⟨w, read, keep⟩ := each i v found
+    simp only at read
+    simp [read, keep.2.2.2.1]
 
 /-! ## The ring's upgrade -/
 
@@ -267,11 +210,11 @@ theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
 
 It is the last registration of `get_validator_pq_registrations` that names it.
 
-That registration is not a consolidation entry. -/
+That list holds no consolidation entry. -/
 def hezePqData (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
     Option (Vector UInt8 72) :=
-  ((((upgradeValidatorRegistrations pre).toList.filter (!isPqConsolidation ·.pqData)).filter
-    (·.validatorIndex == i)).getLast?).map (·.pqData)
+  (((upgradeValidatorRegistrations pre).toList.filter (·.validatorIndex == i)).getLast?).map
+    (·.pqData)
 
 /-- The PQ key that the upgrade gives a validator of a Heze state, its XMSS key then its VRF root.
 
@@ -286,8 +229,7 @@ theorem upgradePqData_merge {pre merged : BeaconState preset .hegota}
     upgradePqData merged i.toNat = hezePqData pre i := by
   unfold upgradePqData hezePqData
   rw [upgradeValidatorRegistrations_merge ok, Array.findRev?_eq_find?_reverse,
-    ← Array.find?_toList, Array.toList_reverse, Array.toList_filter, ← List.getLast?_filter,
-    List.filter_filter, List.filter_filter]
+    ← Array.find?_toList, Array.toList_reverse, ← List.getLast?_filter]
   congr 2
 
 /-- The keys that `upgradePqKeys` places read only the data and the 48-byte key. -/

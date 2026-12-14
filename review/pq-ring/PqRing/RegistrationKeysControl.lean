@@ -17,19 +17,24 @@ The state `heze` is a constructed minimal Heze state at slot 80, not a run from 
 
 It holds three active validators with no exit, whose credentials name one address:
 
-- validator 0, `target`, has compounding credentials and a key registration;
+- validator 0, `target`, has compounding credentials and a self-registration;
 - validators 1 and 2, `sourceA` and `sourceB`, have `0x01` credentials and no registration.
 
-Each source sends a registration request.
+Each source sends a registration request that names `target` as its target.
 
-Its PQ data is `PQ_CONSOLIDATION_PREFIX`, 24 zero bytes, followed by the public key of `target`.
+Its PQ data and sweep threshold are those of the target's self-registration, as the rule asks.
 
-The rule is `processValidatorPqRegistrationRequest`.
+The rule is `processValidatorPqRegistrationRequest`, at pq-orbit-consolidations d6491af02.
 
-Consolidation data skips the key check there, and needs a target whose registration holds a key.
+A consolidation entry skips the key check there.
 
+It needs a matching self-registration of its target.
+
+So each consolidation entry repeats the target's key.
+
+- `entries_consolidate`: after both requests, the entries of 1 and 2 consolidate into 0.
 - `requests_register`: both requests succeed, and the registrations are of 0, 1 and 2.
-- `keys_repeat`: the two new entries have the same key.
+- `keys_repeat`: the entries repeat a key.
   So the old form, with the key of every entry distinct, fails after them.
 - `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds.
   It holds before the requests and after them.
@@ -63,7 +68,7 @@ def sourceA : Validator := validatorWith 8 1 32000000000
 /-- Another validator with `0x01` credentials and the address of `target`. -/
 def sourceB : Validator := validatorWith 7 1 32000000000
 
-/-- The key registration of `target`, which is not consolidation data. -/
+/-- The PQ data of `target`'s self-registration. -/
 def keyData : Vector UInt8 72 := Vector.replicate 72 3
 
 /-- A bid with no value, to fill the bid field of the state. -/
@@ -133,20 +138,18 @@ def heze : BeaconState Preset.minimal .hegota where
   latestExecutionPayloadBid := fun _ => anyBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[⟨0, keyData, 70⟩]⟩
+  validatorPqRegistrations := fun _ => ⟨#[⟨0, 0, keyData, 0, 70⟩]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
   builderPreregistrations := fun h => absurd h (by decide)
   attestingSets := fun h => absurd h (by decide)
   coreEntryBalance := fun h => absurd h (by decide)
 
-/-- Consolidation PQ data that names `target`: `PQ_CONSOLIDATION_PREFIX`, then its key. -/
-def consolidationData : Vector UInt8 72 :=
-  Vector.ofFn fun i : Fin 72 => if i.val < 24 then 0 else 9
+/-- The consolidation request of a source into `target`, from the shared address.
 
-/-- The consolidation request of a source, from the shared address. -/
+It repeats the data and the sweep threshold of the target's self-registration. -/
 def requestOf (source : Validator) : ValidatorPQRegistrationRequest :=
-  ⟨address, source.pubkey, consolidationData⟩
+  ⟨address, source.pubkey, target.pubkey, keyData, 0⟩
 
 /-- Both requests, in turn. -/
 def both : Except TransitionError (BeaconState Preset.minimal .hegota) := do
@@ -163,15 +166,16 @@ def allKeys (state : BeaconState Preset.minimal .hegota) : List (Vector UInt8 36
 def owners (state : BeaconState Preset.minimal .hegota) : List ValidatorIndex :=
   (state.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)
 
-/-- The consolidation data of the requests opens with `PQ_CONSOLIDATION_PREFIX`.
-
-`keyData` does not. -/
-theorem consolidation_data :
-    isPqConsolidation consolidationData = true ∧ isPqConsolidation keyData = false ∧
-      pqConsolidationTarget consolidationData = target.pubkey := by
+/-- After both requests, the entries of 1 and 2 consolidate into 0, and the entry of 0 does not. -/
+theorem entries_consolidate :
+    (match both with
+      | .ok after => ((after.validatorPqRegistrations (by decide)).data.toList.map
+          fun r => (r.validatorIndex, r.targetIndex, isConsolidationEntry r)) ==
+          [(0, 0, false), (1, 0, true), (2, 0, true)]
+      | .error _ => false) = true := by
   decide +kernel
 
-#print axioms consolidation_data
+#print axioms entries_consolidate
 
 /-- The current form is a conjunction of four `Nodup` facts, so the kernel can decide it. -/
 instance (state : BeaconState Preset.minimal .hegota) :

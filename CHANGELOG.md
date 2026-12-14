@@ -28,6 +28,43 @@ The consolidation line follows `work/pq-orbit-upstream-ready` at 60f972c2b, whos
 - **Documentation only:** `Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements, which hold for every selected source, applied or skipped; their docstrings say so.
 - **New known answers:** `consolidations_order_two_then_one` and `consolidations_order_one_then_two` (family `pq-merge`), from pyspec at 60f972c2b: only the first of two sources into a target at 8,191 ETH applies.
 
+### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
+
+`lake build PqRing` builds again; its modules build the registrations and requests of d6491af02.
+These review controls change statements:
+- `RegistrationKeysControl.consolidation_data` is replaced by `entries_consolidate`, since the pin has no consolidation prefix.
+
+  ```text
+  old: consolidation_data : isPqConsolidation consolidationData = true ∧ isPqConsolidation keyData = false ∧ pqConsolidationTarget consolidationData = target.pubkey
+  new: entries_consolidate : after both requests, the entries of 0, 1, 2 read (index, target, isConsolidationEntry) = (0, 0, false), (1, 0, true), (2, 0, true)
+  ```
+
+- `BoundaryControl.MergedFacts` drops its registration conjunct; new `registered_merged` proves it from the merge, and new `kept_heze` gives the registrations the upgrade keeps.
+
+  ```text
+  old: MergedFacts m : validators kept ∧ (∀ i < 8, (pqRegisteredIndices m).contains i) ∧ no payment ∧ quorum
+  new: MergedFacts m : validators kept ∧ no payment ∧ quorum
+       registered_merged : merge = .ok m → validators kept → ∀ i < 8, (pqRegisteredIndices m).contains i
+  ```
+
+- The ring modules `Upgrade` and `HezeKeys` follow the registrations of the pin.
+
+  ```text
+  Upgrade.mergeConsolidationRegistrations_spec, registrations:
+    old: (merged.validatorPqRegistrations _).data = (pre.validatorPqRegistrations _).data.filter (!isPqConsolidation ·.pqData)
+    new: (merged.validatorPqRegistrations _).data = (pre.validatorPqRegistrations _).data
+  Upgrade.hezePqData (definition):
+    old: last of ((upgradeValidatorRegistrations pre).filter (!isPqConsolidation ·.pqData)).filter (·.validatorIndex == i)
+    new: last of (upgradeValidatorRegistrations pre).filter (·.validatorIndex == i)
+  HezeKeys.hezePqData_eq_regsNaming, filter:
+    old: … && !isPqConsolidation r.pqData
+    new: … && !isConsolidationEntry r
+  HezeKeys.processValidatorPqRegistrationRequest_regsNaming, processParentPqRegistrations_regsNaming,
+  HezeKeys.hezeKeyOf_processParentPqRegistrations, premise:
+    old: ¬ NamesValidator state request.validatorPubkey i
+    new: ¬ NamesValidator state request.sourcePubkey i
+  ```
+
 ### The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382, first part)
 
 The first loop of `process_validator_pq_registrations` follows ad64fb622 (fork.md:188–194), ahead of the consolidation pin d6491af02.
