@@ -192,16 +192,15 @@ private theorem balanceOf_upgradeRegistrationSteps {targets : List ValidatorInde
     obtain ⟨_, _, _, _, _, set, -⟩ := upgradeRegistrationStep_ok step
     rw [balanceOf_upgradeRegistrationSteps rest, balanceOf_setValidator set]
 
-/-- After `process_validator_pq_registrations`, the balances are those of its transfers.
+/-- After `process_validator_pq_registrations`, the balances are those of its applied transfers.
 
-The pass succeeds only if its transfers succeed, and its threshold pass keeps every balance. -/
+The pass succeeds only if its transfers succeed, and its threshold pass keeps every balance.
+
+From ad64fb622 a transfer that would leave its target above the cap is skipped. -/
 theorem balanceOf_mergeConsolidationRegistrations {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    balanceOf merged = (getConsolidationTargets pre).foldl move (balanceOf pre) := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨moved, transfers, steps⟩ := ok
-  rw [← Array.foldlM_toList] at steps
+    balanceOf merged = (appliedConsolidations pre).foldl move (balanceOf pre) := by
+  obtain ⟨_, -, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
   rw [balanceOf_upgradeRegistrationSteps steps,
     balanceOf_foldlM_applyUpgradeConsolidation transfers]
 

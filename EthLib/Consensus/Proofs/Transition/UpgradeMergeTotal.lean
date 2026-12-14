@@ -248,7 +248,11 @@ private theorem upgradeRegistrationStep_exists_ok (ordered : MergeCapsOrdered pr
 
 From spec 50179bbb9 it also needs the caps ordered and room for `2^17` increments.
 
-The threshold pass reads both. -/
+The threshold pass reads both.
+
+From ad64fb622 the first loop adds a source's balance to its target's, and the cap to an increment.
+
+`supply` keeps the first sum below `2^64`, and `stored` with `room` keeps the second there. -/
 theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
@@ -325,9 +329,45 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       rw [balanceSum_putValidator]
       simp only [UInt64.toNat_zero, Nat.add_zero] at sum2
       omega
-  obtain ⟨first, moved, vs, bs, -⟩ :=
-    foldlM_exists_ok_and (MergeKept pre) (fun b p member => step1 b p member) pre
-      ⟨rfl, matched, Nat.le_refl _⟩
+  -- `MAX_EFFECTIVE_BALANCE_PQ` is below `2^16` increments, so the limit of the check fits.
+  have limitLt : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := by
+    have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+      have : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≠ 0 := fun h =>
+        increment (UInt64.toNat_inj.mp (by simpa using h))
+      omega
+    have st := UInt64.lt_iff_toNat_lt.mp stored
+    have h65 : ((2 : UInt64) ^ 16).toNat = 65536 := by decide
+    rw [UInt64.toNat_div, h65] at st
+    have := (Nat.div_lt_iff_lt_mul incPos).mp st
+    have pow17 : (2 : Nat) ^ 17 = 131072 := rfl
+    omega
+  -- Each pass of the first loop succeeds: it checks two sums that fit, then skips or moves.
+  have capped : ∀ st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex),
+      ∀ p ∈ targetOf, MergeKept pre st.1 →
+        ∃ out, applyCappedConsolidation st p = .ok out ∧ MergeKept pre out.1 := by
+    rintro ⟨b, acc⟩ ⟨source, target⟩ member kept
+    obtain ⟨src, pos⟩ := inside _ member
+    obtain ⟨vs, bs, sum⟩ := kept
+    dsimp only at src pos vs bs sum ⊢
+    have sB : source.toNat < b.balances.data.size := by rw [bs]; exact src
+    have tB : target.toNat < b.balances.data.size := by rw [bs]; exact pos
+    have le1 := balance_le_balanceSum tB
+    have le2 := balance_le_balanceSum sB
+    have lt : (b.balances.data[source.toNat]'sB).toNat +
+        (b.balances.data[target.toNat]'tB).toNat < 2 ^ 64 := by omega
+    unfold applyCappedConsolidation
+    simp only [getBalance_inside sB, getBalance_inside tB, liftArith, Uint64.addChecked_of_lt lt,
+      Uint64.addChecked_of_lt limitLt, Except.mapError, bind, Except.bind]
+    split
+    · exact ⟨_, rfl, vs, bs, sum⟩
+    · obtain ⟨out, moved, kept⟩ := step1 b (source, target) member ⟨vs, bs, sum⟩
+      simp only [moved, pure, Except.pure]
+      exact ⟨_, rfl, kept⟩
+  obtain ⟨⟨first, applied⟩, cappedFold, vs, bs, -⟩ :=
+    foldlM_exists_ok_and (fun st => MergeKept pre st.1) (fun st p member => capped st p member)
+      (pre, []) (show MergeKept pre pre from ⟨rfl, matched, Nat.le_refl _⟩)
+  obtain ⟨applied', -, -, moved⟩ := foldlM_applyCappedConsolidation_ok cappedFold
   -- The moves keep the registrations.
   have regs : first.validatorPqRegistrations = pre.validatorPqRegistrations :=
     (applyUpgradeConsolidations_invariant (fun b => b.validatorPqRegistrations =
@@ -340,7 +380,7 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
   have step2 : ∀ b : BeaconState preset .hegota, ∀ r ∈ (upgradeValidatorRegistrations first).toList,
       (b.validators.data.size = pre.validators.data.size ∧
         b.balances.data.size = pre.validators.data.size) →
-      ∃ out, upgradeRegistrationStep (targetOf.map (·.2)) b r = .ok out ∧
+      ∃ out, upgradeRegistrationStep (applied.map (·.2)) b r = .ok out ∧
         (out.validators.data.size = pre.validators.data.size ∧
           out.balances.data.size = pre.validators.data.size) := by
     intro b r member ⟨bvs, bbs⟩
@@ -351,11 +391,11 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       rwa [regs] at this
     have within := registered r rIn
     obtain ⟨out, ok, ovs, obs, -⟩ := upgradeRegistrationStep_exists_ok ordered stored increment
-      room (targetOf.map (·.2)) (b := b) (r := r) (by omega) (by omega)
+      room (applied.map (·.2)) (b := b) (r := r) (by omega) (by omega)
     exact ⟨out, ok, by omega, by rw [obs]; exact bbs⟩
   obtain ⟨second, settled, -⟩ := foldlM_exists_ok_and _ step2 first ⟨vs, bs⟩
   unfold mergeConsolidationRegistrations
-  simp only [hT, moved, bind, Except.bind]
+  simp only [hT, cappedFold, bind, Except.bind]
   rw [← Array.foldlM_toList]
   exact ⟨_, settled⟩
 
@@ -420,7 +460,7 @@ theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset
         (pre.validatorPqRegistrations (by decide)).data ∧
       ((∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) →
         ∀ v ∈ merged.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ first pre :=
     (applyUpgradeConsolidations_invariant
       (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b pre)
