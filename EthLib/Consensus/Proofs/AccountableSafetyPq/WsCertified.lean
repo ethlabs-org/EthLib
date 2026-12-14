@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 
 /-!
 # The weak subjectivity window that a PQ state certifies (pq-orbit-swarm task 482)
@@ -193,6 +193,102 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
   · exact .inr collision
 
 
+/-- The terms that `x` determines on the net reading at a ceiling `A`, other than its queued exits.
+
+They are the opening rotation, the carry at `A`, the opening deficit and the slashed core. -/
+noncomputable def xTermsPqNetAt (x : ForkedBeaconState preset) (A : Gwei) : Nat :=
+  2 * openingRotation x +
+    4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
+      x.state +
+    4 * openingDeficit x + slashedRefStake x.state
+
+/-- **Accountable safety at PQ over a window that `x` certifies, on the net budget at a ceiling.**
+
+The departure churns count from each queue's opening, at the churns at `A`.
+
+The core exits queued at `x` are bounded from the run (`queueBoundAt`), not observed.
+
+`A` bounds the totals from PQ to `x` and each tail's window; `XE`, `XC` and `R` are premises. -/
+theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total)
+    {W B : Nat} (within : windowEpochs x b.state.finalizedCheckpoint.epoch.toNat ≤ W)
+    (chargesLeft : derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left ≤ B)
+    (chargesRight : derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right ≤ B)
+    (A : Gwei) (ceilingLeft : WindowCeiling left b.state.finalizedCheckpoint.epoch.toNat A)
+    (ceilingRight : WindowCeiling right b.state.finalizedCheckpoint.epoch.toNat A)
+    -- `A` also bounds the totals of the run's states from PQ to `x`.
+    (totals : ∀ {s t : ForkedBeaconState preset} (step : Step config checks s t),
+      shared.Contains step → .pq ≤ s.fork →
+        ∀ total, getTotalActiveBalance s.state = .ok total → total.toNat ≤ A.toNat)
+    (XE XC : ℕ)
+    (inherited : UpgradeQueuesCarry shared (exitCapAt config preset A)
+      (consolidationCapAt config preset A) XE XC)
+    (r : ValidatorIndex → ℕ) (R : ℕ)
+    (rise : ∀ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
+        heldCore upgraded x.state (getCurrentEpoch x.state + 1),
+      ∀ charge ∈ shared.departureCharges, charge.index = v.toNat →
+        positionWeight x.state v.toNat ≤ charge.amount + r v)
+    (riseSum : ∑ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
+        heldCore upgraded x.state (getCurrentEpoch x.state + 1), r v ≤ R)
+    (certified : 100 * (directChargesPqNetAt config x ((getCurrentEpoch x.state).toNat + W - 1) A +
+      xTermsPqNetAt (config := config) x A + 4 * queueBoundAt (config := config) x A (XE + XC) R +
+      2 * B) ≤ 3 * SAFETY_DECAY.toNat * total.toNat) :
+    ((100 - 3 * SAFETY_DECAY.toNat) * total.toNat ≤
+        300 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys := by
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr keys
+  rcases accountable_share_direct_netAt shared left right parameters genesis caps window order
+    fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
+    core A ceilingLeft ceilingRight with bound | collision
+  · rcases bound with direct | hashes
+    · set high := b.state.finalizedCheckpoint.epoch.toNat
+      have queued := Run.windowQueuedCoreExitStake_le_queueBoundAt genesis caps window twoSlots
+        order upgraded shared keys A totals XE XC inherited r R rise riseSum high
+      refine .inl (.inl (certified_of_charges
+        (charges := directChargesPqNetAt config x high A +
+          directObservedPqAt (config := config) x high A left right)
+        (by omega) (le_trans ?_ certified)))
+      -- The window of the conflict ends at or before the certified window's last epoch.
+      have last : high ≤ (getCurrentEpoch x.state).toNat + W - 1 := by
+        unfold windowEpochs at within
+        omega
+      -- The net charges grow with the window's last epoch.
+      have rates : directChargesPqNetAt config x high A ≤
+          directChargesPqNetAt config x ((getCurrentEpoch x.state).toNat + W - 1) A := by
+        unfold directChargesPqNetAt windowEpochs
+        have e1 := Nat.mul_le_mul_right (2 * exitCapAt config preset A)
+          (show high + 1 - (getCurrentEpoch x.state).toNat ≤
+            (getCurrentEpoch x.state).toNat + W - 1 + 1 - (getCurrentEpoch x.state).toNat by omega)
+        have e2 := Nat.mul_le_mul_right (4 * exitCapAt config preset A)
+          (show high + 2 - openExitEpoch x ≤
+            (getCurrentEpoch x.state).toNat + W - 1 + 2 - openExitEpoch x by omega)
+        have e3 := Nat.mul_le_mul_right (4 * consolidationCapAt config preset A)
+          (show high + 2 - openConsolidationEpoch x ≤
+            (getCurrentEpoch x.state).toNat + W - 1 + 2 - openConsolidationEpoch x by omega)
+        omega
+      have tails := max_le chargesLeft chargesRight
+      unfold directObservedPqAt xTermsPqNetAt
+      omega
+    · exact .inl (.inr hashes)
+  · exact .inr collision
+
 /-! ## Mainnet rows
 
 A core of `CORE_SIZE` members at one balance, with `xTermsPq = 0` and `B = 0`.
@@ -281,6 +377,105 @@ theorem certified_32_mainnet (W : Nat) (A : Gwei) :
   refine ⟨lt_of_lt_of_le fixed ?_, by decide⟩
   unfold directChargesPqAt
   omega
+
+/-! ## Mainnet rows of the net reading at a ceiling (pq-orbit-swarm task 489)
+
+Both queues open at `epoch(x) + 1 + MAX_SEED_LOOKAHEAD`, with `XE = XC = R = B = 0`.
+
+The other terms that `x` determines are zero. -/
+
+/-- The certified charges of the net reading at `A` over `W` epochs, with `X = R = 0`.
+
+Both queues open at the first landing epoch, so each departure churn counts `W − lookahead` epochs.
+-/
+def certifiedNetRowCharges (config : Config) (preset : Preset) (W : Nat) (A : Gwei) : Nat :=
+  W * (2 * exitCapAt config preset A) +
+    (W - preset.MAX_SEED_LOOKAHEAD.toNat) * (4 * exitCapAt config preset A) +
+    (W - preset.MAX_SEED_LOOKAHEAD.toNat) * (4 * consolidationCapAt config preset A) +
+    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
+    4 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      (1 + preset.MAX_SEED_LOOKAHEAD.toNat) *
+        (exitCapAt config preset A + consolidationCapAt config preset A) + 0 + 0)
+
+/-- **With both queues open at the first landing epoch, the certified charges are the row's.** -/
+theorem certifiedNetRowCharges_eq (x : ForkedBeaconState preset) {W : Nat} (pos : 1 ≤ W)
+    (A : Gwei)
+    (exitOpen : openExitEpoch x =
+      (getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+    (consolidationOpen : openConsolidationEpoch x =
+      (getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) :
+    directChargesPqNetAt config x ((getCurrentEpoch x.state).toNat + W - 1) A +
+        4 * queueBoundAt (config := config) x A (0 + 0) 0 =
+      certifiedNetRowCharges config preset W A := by
+  have window : windowEpochs x ((getCurrentEpoch x.state).toNat + W - 1) = W := by
+    unfold windowEpochs
+    omega
+  have count : (getCurrentEpoch x.state).toNat + W - 1 + 2 -
+      ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) =
+      W - preset.MAX_SEED_LOOKAHEAD.toNat := by omega
+  have held : max ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+      ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) -
+      (getCurrentEpoch x.state).toNat = 1 + preset.MAX_SEED_LOOKAHEAD.toNat := by omega
+  unfold directChargesPqNetAt queueBoundAt certifiedNetRowCharges
+  rw [window, exitOpen, consolidationOpen, count, held]
+
+/-- Whether a mainnet core at `m` ETH a member certifies `W` epochs on the net reading at `A`. -/
+def certifiedNetAtMainnet (m W : Nat) : Prop :=
+  100 * certifiedNetRowCharges Config.mainnet Preset.mainnet W (ceilingMainnet m) ≤
+    3 * SAFETY_DECAY.toNat * coreMainnetAt m
+
+instance (m W : Nat) : Decidable (certifiedNetAtMainnet m W) := by
+  unfold certifiedNetAtMainnet; infer_instance
+
+/-- **The net rows at the ceiling, with the queued exits bounded from the run.**
+
+For members at 1,024, 512 and 128 ETH, 862, 651 and 188 epochs are the largest windows.
+
+They are shorter than the gross rows (870, 663 and 206), whose queued exits are observed at zero.
+
+The queue bound charges 5 epochs of both churns and two maximal balances, four times.
+
+Counting from the openings saves 4 epochs of both, four times. -/
+theorem certifiedNetAtMainnet_rows :
+    certifiedNetAtMainnet 1024 862 ∧ ¬ certifiedNetAtMainnet 1024 863 ∧
+      certifiedNetAtMainnet 512 651 ∧ ¬ certifiedNetAtMainnet 512 652 ∧
+      certifiedNetAtMainnet 128 188 ∧ ¬ certifiedNetAtMainnet 128 189 := by
+  decide
+
+/-- **The windows at the ceiling against the spec's period, at nine reference states.**
+
+Each reference state is a ring of 7,168 core members at 1,024, 512 or 128 ETH.
+
+Its orbit of 1,024 members is capped at 2,048 ETH, at the core's balance, or at 32 ETH.
+
+Its period `P` is pinned by a `pq-ws-period` known answer from the executable specification.
+
+A cell is covered when the window reaches `P − 256`; no cell reaches `P`. -/
+theorem certifiedWindowAt_vs_period_mainnet :
+    -- 1,024 ETH: `P − 256` is 709, 781 and 890, and `P` is 965, 1,037 and 1,146.
+    (certifiedAtMainnet 1024 709 ∧ certifiedAtMainnet 1024 781 ∧
+      ¬ certifiedAtMainnet 1024 890 ∧ ¬ certifiedAtMainnet 1024 965 ∧
+      ¬ certifiedAtMainnet 1024 1037 ∧ ¬ certifiedAtMainnet 1024 1146) ∧
+    (certifiedNetAtMainnet 1024 709 ∧ certifiedNetAtMainnet 1024 781 ∧
+      ¬ certifiedNetAtMainnet 1024 890 ∧ ¬ certifiedNetAtMainnet 1024 965 ∧
+      ¬ certifiedNetAtMainnet 1024 1037 ∧ ¬ certifiedNetAtMainnet 1024 1146) ∧
+    -- 512 ETH: `P − 256` is 568, 781 and 809, and `P` is 824, 1,037 and 1,065.
+    (certifiedAtMainnet 512 568 ∧ ¬ certifiedAtMainnet 512 781 ∧
+      ¬ certifiedAtMainnet 512 809 ∧ ¬ certifiedAtMainnet 512 824 ∧
+      ¬ certifiedAtMainnet 512 1037 ∧ ¬ certifiedAtMainnet 512 1065) ∧
+    (certifiedNetAtMainnet 512 568 ∧ ¬ certifiedNetAtMainnet 512 781 ∧
+      ¬ certifiedNetAtMainnet 512 809 ∧ ¬ certifiedNetAtMainnet 512 824 ∧
+      ¬ certifiedNetAtMainnet 512 1037 ∧ ¬ certifiedNetAtMainnet 512 1065) ∧
+    -- 128 ETH: `P − 256` is 211, 245 and 248, and `P` is 467, 501 and 504.
+    (¬ certifiedAtMainnet 128 211 ∧ ¬ certifiedAtMainnet 128 245 ∧
+      ¬ certifiedAtMainnet 128 248 ∧ ¬ certifiedAtMainnet 128 467 ∧
+      ¬ certifiedAtMainnet 128 501 ∧ ¬ certifiedAtMainnet 128 504) ∧
+    (¬ certifiedNetAtMainnet 128 211 ∧ ¬ certifiedNetAtMainnet 128 245 ∧
+      ¬ certifiedNetAtMainnet 128 248 ∧ ¬ certifiedNetAtMainnet 128 467 ∧
+      ¬ certifiedNetAtMainnet 128 501 ∧ ¬ certifiedNetAtMainnet 128 504) := by
+  decide
 
 /-! ## Against the spec's period
 

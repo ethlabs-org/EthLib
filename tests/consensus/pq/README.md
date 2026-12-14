@@ -78,6 +78,12 @@ The family `pq-ws-period` decodes each state and compares EthLib's period and th
 `generator/pq_vectors/test_pq_ws_period_vectors.py` writes them: run the generator command above at `eda0e51e7`, with `--preset=mainnet` and that file as the test path.
 Two runs give the same bytes.
 
+The nine `core_*` cases hold the core at 1,024, 512 or 128 ETH a member, and the orbit capped at 2,048 ETH, at the core's balance, or at 32 ETH (pq-orbit-swarm task 489).
+Their periods are 965, 1,037 and 1,146; 824, 1,037 and 1,065; and 467, 501 and 504 epochs.
+`test_ws_period_core_rows` writes them and asserts each period, and the exit, activation and consolidation churn limits of the capped and uniform rings.
+They come from the same file at pq-orbit `ca2ef0242a08c50e0cca85571d652130858fdae7`, the ring pin, where `make build` needs uv 0.13.4 or later.
+There the two earlier cases come out byte-identical, and two runs give the same bytes.
+
 `general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
 The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
 

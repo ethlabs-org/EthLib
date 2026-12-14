@@ -510,6 +510,88 @@ theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
     · exact .inl (.inr hashes)
   · exact .inr collision
 
+/-- The fixed charges of the direct reading at the net budget, with the churns at a ceiling `A`. -/
+def directChargesPqNetAt (config : Config) (x : ForkedBeaconState preset) (high : Nat)
+    (A : Gwei) : Nat :=
+  windowEpochs x high * (2 * exitCapAt config preset A) +
+    (high + 2 - openExitEpoch x) * (4 * exitCapAt config preset A) +
+    (high + 2 - openConsolidationEpoch x) * (4 * consolidationCapAt config preset A) +
+    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+
+/-- At the ceiling `pinCoreTotal` the charges are `directChargesPqNet`. -/
+theorem directChargesPqNetAt_pinCoreTotal (x : ForkedBeaconState preset) (high : Nat) :
+    directChargesPqNetAt config x high (pinCoreTotal config preset) =
+      directChargesPqNet config x high := rfl
+
+/-- **At a ceiling `A`, the core total fits three times the accountable stake and the net charges.**
+
+It is `accountable_share_direct_net` with the churns and the carry read at `A`.
+
+`A` bounds each tail's window, and stays a premise until pq-orbit-swarm task 459. -/
+theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total)
+    (A : Gwei) (ceilingLeft : WindowCeiling left b.state.finalizedCheckpoint.epoch.toNat A)
+    (ceilingRight : WindowCeiling right b.state.finalizedCheckpoint.epoch.toNat A) :
+    (total.toNat ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          directChargesPqNetAt config x b.state.finalizedCheckpoint.epoch.toNat A +
+          directObservedPqAt (config := config) x b.state.finalizedCheckpoint.epoch.toNat A left
+            right ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys := by
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr keys
+  rcases accountableDriftBoundPqNetAt (config := config) (checks := checks) shared left right
+    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    start enoughA enoughB ordered conflict A ceilingLeft ceilingRight with bound | collision
+  · rcases bound with drift | hashes
+    · refine .inl (.inl ?_)
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have totalLe := totalCore_le_refKeys upgraded unique core
+      have early : g.fork < .pq := by rw [genesis.phase0]; decide
+      -- The entry bank is at most three maximal balances from genesis.
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        have pq : .pq ≤ x.fork := upgraded
+        unfold coreEntryBankAt
+        simp only [pq, ↓reduceDIte]
+        exact (shared.coreEntryWithin caps genesis).le upgraded
+      -- The core holds at most `CORE_SIZE` reference keys.
+      have card := card_refKeys_le (config := config) upgraded
+        (shared.attestingSetsSized_of_lt early)
+      have cards := Nat.mul_le_mul_left (StakeFall.windowTerm preset) card
+      unfold coreMembershipBudgetPqNetAt coreBalanceBudget at drift
+      unfold directChargesPqNetAt directObservedPqAt
+      set W := windowEpochs x b.state.finalizedCheckpoint.epoch.toNat
+      set nE := b.state.finalizedCheckpoint.epoch.toNat + 2 - openExitEpoch x
+      set nC := b.state.finalizedCheckpoint.epoch.toNat + 2 - openConsolidationEpoch x
+      have entries : W * (2 * exitCapAt config preset A) =
+          2 * (W * exitCapAt config preset A) := by ring
+      have exits : nE * (4 * exitCapAt config preset A) =
+          4 * (nE * exitCapAt config preset A) := by ring
+      have consolidations : nC * (4 * consolidationCapAt config preset A) =
+          4 * (nC * consolidationCapAt config preset A) := by ring
+      omega
+    · exact .inl (.inr hashes)
+  · exact .inr collision
+
+
 /-! ## Mainnet figures of the two readings
 
 Each is built from `Config.mainnet` and `Preset.mainnet`, with `W` the period less the delay. -/
