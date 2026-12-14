@@ -46,6 +46,7 @@ pq-orbit-swarm task 497. No existing statement changes.
 
 pq-orbit-swarm task 494.
 
+- New: `Run.balanceChargesCap_le_mainnet` bounds the tail's balance charges by the mainnet row under the explicit reference-state hypotheses ([pq-orbit-swarm task 501](https://github.com/ethlabs-org/pq-orbit-swarm/issues/501)).
 - Changed: `rise_pendingDeposits_processed` (`Proofs/Transition/EffectiveRiseCredits.lean`) is strengthened, adds a conjunct.
   Given `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, the credits to `U` plus `balancesFrom s.validators.data.size t`, the balances at the positions the pass adds, are at most `processed`.
   The earlier conjuncts are unchanged; a caller that destructures the result adds one `-` at the end.

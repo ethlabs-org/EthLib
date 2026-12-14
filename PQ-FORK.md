@@ -90,7 +90,13 @@ The credit form is proved too, but the headline does not use it. From PQ a tail'
 
 ### Mainnet rows
 
-The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end, every key and the orbit at the cap. Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0. `tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`. No Lean statement yet instantiates the headline at the reference state; pq-orbit-swarm task 501 proves that corollary.
+The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end.
+The corollary prices the keys and the orbit at the cap but takes `headroomOf … = 0` as a hypothesis, to be proved at the capped reference state by [pq-orbit-swarm task 500](https://github.com/ethlabs-org/pq-orbit-swarm/issues/500), rather than assuming the keys are at the cap.
+Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0.
+`tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`.
+`Run.balanceChargesCap_le_mainnet` proves `balanceChargesCap tail high ≤ tailChargesRowMainnet 10 n L` under these hypotheses, with T = 34,000,000 ETH, U = 10, at most `n` crossed epochs and at most `L` leak epochs ([pq-orbit-swarm task 501](https://github.com/ethlabs-org/pq-orbit-swarm/issues/501)).
+It also requires the headline's run from genesis, PQ start, successful balance replay and tail shorter than half a slashings vector.
+The floor and uplift hold at every state that splits the tail; this is a conditional reference-state corollary, not a bound for every run.
 
 | row (twice the headline's price at the reference state, ETH) | price | room |
 |---|---|---|
@@ -109,7 +115,6 @@ Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that
 
 - The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
 - The newly slashed count: observed, as for task 459's whistleblower credits.
-- A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself: pq-orbit-swarm task 501. Its last `le_trans` step currently hits a kernel deep recursion.
 - The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here (pq-orbit-swarm task 500); the rows set the headroom to 0 for the capped reference state.
 
 ### Changed statement
