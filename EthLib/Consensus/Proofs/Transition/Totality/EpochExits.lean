@@ -1365,11 +1365,13 @@ theorem processEpoch_consolidation_chargedAt {config : Config} {checks : Signatu
 
 Each seat and each deposit bid books at most `bidCap`, at a churn above the activation balance.
 
-On mainnet it is `(2^14 + 16) * (2048 / 32 + 1)`, which is 1,049,600 epochs.
+On mainnet it is `(7168 + 16) * 64`, which is 459,776 epochs.
 
-With 32 blocks of at most `blockChargeCapped` each, an epoch charges the queue 1,053,696 epochs.
+The 64 is one more than 2,048 ETH over 32 ETH and 1 Gwei, rounded down.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.75e13` epochs away, about `2e8` years. -/
+With 32 blocks of at most `blockChargeCapped`, 128 each, an epoch charges the queue 463,872 epochs.
+
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `4e13` epochs away, about `5e8` years. -/
 def epochConsolidationChargeCapped (preset : Preset) (config : Config) : Nat :=
   (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
     (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
