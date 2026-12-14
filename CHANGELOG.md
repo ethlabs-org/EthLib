@@ -41,6 +41,9 @@ Not yet released.
 - New: `Run.pinInflowBefore_le_share` and `Run.pinInflowBefore_le_share_of_split` (same file): on any run from `fin`, or from the split after a run from `fin`, the reads before the call's epoch into a key outside the charged sources are at most that key's `pinInflowShare`. Unlike `Run.pinInflow_le_share`, the run may end after the call's epoch.
 - New: `pinDepositCredit`, `pinDueStake` and `dueFreeRise` (same file): an end's kept rise with the due stake taken out of its transfers, keeping the due sources among the band recipients.
 - New: `dueFreeRise_le_keptRise`, `dueFreeRise_le_of_keptRise_le` and `dueFreeRise_bounds` (same file): `rewardRise ≤ dueFreeRise ≤ keptRise ≤ dueFreeRise + pinDueStake`.
+- New: `effectiveRise_le_pq_risers_split` (`Proofs/Transition/EffectiveRise.lean`): `effectiveRise_le_pq_risers_inside` with the slot that ends the epoch given, and a second bound: less what that slot's input reads from the consolidations into each key, the rises fit without the due stake. `effectiveRise_le_pq_risers_inside` keeps its statement and now finds that slot and reads the first bound.
+- New: `PinBranchDrift.pinEndRise_sub_inflow_le` (`Proofs/ForkChoice/FastConfirmation/PinBranchDrift.lean`): from PQ, at an epoch end, the pin's risers' rises less their consolidation reads at the end's input are at most the end's reward rise plus its deposit credit.
+- New: `slot_last_of_crossing` and `pinEndRise_sub_inflow_le_dueFreeRise` (`PinEndTransport.lean`): a slot step that crosses an epoch starts at its last slot, so `pinInflowReadAt` reads the pass there, and the risers' rises less those reads are at most `dueFreeRise`.
 
 ### The generic PQ headlines take a withdrawal delay of at least 3
 

@@ -351,6 +351,69 @@ theorem dueFreeRise_bounds (config : Config) (state ancestor : BeaconState prese
   dsimp only
   omega
 
+/-- A slot step that crosses an epoch starts at the epoch's last slot. -/
+theorem slot_last_of_crossing {u w : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks u = .ok w)
+    (cross : getCurrentEpoch u.state < getCurrentEpoch w.state) :
+    (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 := by
+  have moved := (advanceSlotAcross_cases ok).1
+  have crossNat := UInt64.lt_iff_toNat_lt.mp cross
+  rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, moved, Nat.succ_div] at crossNat
+  have divides : preset.SLOTS_PER_EPOCH.toNat ∣ u.state.slot.toNat + 1 := by
+    by_contra absent
+    simp only [absent, ↓reduceIte, Nat.add_zero, Nat.lt_irrefl] at crossNat
+  have small := w.state.slot.toNat_lt
+  apply UInt64.toNat_inj.mp
+  have fits : u.state.slot.toNat + 1 < 2 ^ 64 := by omega
+  rw [UInt64.toNat_mod, UInt64.toNat_add, UInt64.toNat_one, UInt64.toNat_zero,
+    Nat.mod_eq_of_lt fits]
+  exact Nat.mod_eq_zero_of_dvd divides
+
+/-- **From PQ, at an epoch end, the risers' rises less their inflow reads fit `dueFreeRise`.**
+
+`z` is the epoch's last state, and the slot that ends the epoch leads to `y`.
+
+Each riser's rise is read less what `z` reads into it from the consolidations. -/
+theorem pinEndRise_sub_inflow_le_dueFreeRise {g y : ForkedBeaconState preset}
+    {start z anc : BeaconState preset fork} {windowEnd : Epoch} (pq : .pq ≤ fork)
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, start⟩)
+    (toZ : Run config checks ⟨fork, start⟩ ⟨fork, z⟩)
+    (ok : advanceSlotAcross config checks ⟨fork, z⟩ = .ok y)
+    (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (hysteresis : Hysteresis start)
+    (zEpoch : getCurrentEpoch z = getCurrentEpoch start)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch start).toNat + 1)
+    (counted : toZ.blockCount ≤
+      z.slot.toNat - (getCurrentEpoch z).toNat * preset.SLOTS_PER_EPOCH.toNat + 1)
+    (fixed : windowEnd ≤ activityFixedEpoch start) (keys : Finset ℕ) :
+    ∑ i ∈ Finset.range z.validators.data.size with
+        pinUpcomingAt z windowEnd i = true ∧ i ∈ keys,
+        (effectiveAt y i - balanceAt z i - pinInflowReadAt ⟨fork, z⟩ i) ≤
+      dueFreeRise config z anc windowEnd := by
+  have kept := PinBranchDrift.pinEndRise_le_keptRise (anc := anc) pq genesis history toZ
+    (toZ.snoc (Step.slot ok)) within bands withdrawDelay caps window delays hysteresis zEpoch next
+    counted fixed keys
+  have free := PinBranchDrift.pinEndRise_sub_inflow_le (anc := anc) pq genesis history toZ ok
+    within bands withdrawDelay caps window delays hysteresis zEpoch next counted fixed keys
+  have trigger := slot_last_of_crossing ok (UInt64.lt_iff_toNat_lt.mpr (by
+    have := congrArg UInt64.toNat zEpoch
+    dsimp only at this ⊢
+    omega))
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  have readEq : ∀ i, pinInflowReadAt ⟨fork, z⟩ i = (if electra : .pectra ≤ fork then
+      ((z.pendingConsolidations electra).data.toList.map fun c =>
+        if c.targetIndex.toNat = i then consolidationGain z (getCurrentEpoch z + 1) c
+        else 0).sum
+    else 0) := fun i => by
+    simp only [pinInflowReadAt, pq, electra, trigger, ↓reduceDIte, ↓reduceIte]
+  unfold dueFreeRise
+  refine le_min ((Finset.sum_le_sum fun i _ => Nat.sub_le _ _).trans kept) ?_
+  simp only [readEq]
+  unfold pinDepositCredit
+  exact free
+
 /-- The old kept-rise conjunct of the transport gives the new one: the premise gets weaker. -/
 theorem dueFreeRise_le_of_keptRise_le {config : Config} {state ancestor : BeaconState preset fork}
     {windowEnd : Epoch} {bound : ℕ}
