@@ -368,14 +368,15 @@ From PQ it holds for a validator that has not exited, by `EffectiveWithinOwnCap`
 At spec d6491af02 an unregistered validator can keep an effective balance above its stored cap. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     {i : Nat} {v : Validator} (initial : x.state.validators.data[i]? = some v)
     (live : x.fork < .pq ∨ v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) :
     effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
   by_cases early : x.fork < .pq
   · exact effectiveAt_le_withdrawalMax_of_lt_pq shared genesis caps early initial
-  · have cap := own shared genesis caps (Nat.le_of_not_lt early) v (Array.mem_of_getElem? initial)
+  · have cap := effectiveWithinOwnCap capsAligned shared genesis caps (Nat.le_of_not_lt early) v
+      (Array.mem_of_getElem? initial)
       (live.resolve_left early)
     simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
 
