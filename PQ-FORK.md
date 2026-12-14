@@ -3598,7 +3598,7 @@ Two different finalized checkpoints that both lie in the shared prefix give no s
 Narrowing the premise to that case is the `PqInSharedPrefix` follow-up task.
 The ring's design notes accept this case: ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`.
 
-**The ruling above, accepted for all six theorems** (pq-orbit-swarm task 120 lists them). The theorem changes were accepted by a cross-family review (record not public; re-check pending, pq-orbit-swarm task 358).
+**The ruling above, accepted for all six theorems** (pq-orbit-swarm task 120 lists them). Cross-family (GPT) review of the theorem changes: CLEAN (record not public; re-check pending, pq-orbit-swarm task 358).
 `accountable_safety_justified` and `accountable_justified_unique` take `upgraded` in place of `uncrossedA`, `uncrossedB` and `keys`, and add the alternative `LegacyKeyCollision shared.legacyKeys` after a case split on it.
 The old alternatives remain, and the collision alternative is added after them; the grouping of the disjunction follows each statement.
 `accountable_safety_justified` concludes `AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`, and `accountable_justified_unique` concludes `j = k ∨ AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys`, which Lean reads as `j = k ∨ (AccountableOrHashEvidence … ∨ LegacyKeyCollision shared.legacyKeys)`.
@@ -3739,14 +3739,14 @@ Every state of a store is in the fork of the store, so no run from the anchor to
 Only a collision of legacy keys in the run to the anchor can then break distinct keys.
 
 - The headlines take no new premise and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Store.Reachable.finalized_ancestor_or_accountable` (checkpoint ancestry), and `Execution.rootViable_of_checked_call`, `Execution.observedRestart_covers_or_evidence`, `Execution.finalized_ancestor_of_heads_or_evidence`, `Execution.rootInFilteredTree_of_checked_or_evidence`, `Execution.honestTargetVotes_signed_of_checked_or_evidence` and `Execution.mem_supportersOf_of_duty_epoch_or_accountable` (fast confirmation).
-- **The changes below were accepted by a cross-family review (record not public; re-check pending, pq-orbit-swarm task 358).**
+- **Cross-family (GPT) review: CLEAN (record not public; re-check pending, pq-orbit-swarm task 358).**
   `Store.Reachable.finalized_prefix_or_accountable`, `Store.Reachable.justified_eq_or_accountable`, `Execution.finalized_prefix_or_accountable`, `Execution.justified_eq_or_accountable`, `Execution.finalized_read_or_accountable` and `Execution.held_finalized_read_or_accountable` drop `keys` and add the alternative `LegacyKeyCollision pre.legacyKeys`.
   The old alternatives remain, and the collision alternative is added after them; the grouping of the disjunction follows each statement, so a caller does not remove the collision with one top-level `.resolve_right`.
   They keep `early`, the premise of each headline above, that no upgrade is due at a held slot: it says the store stays in its fork, and the headlines keep it too.
   The private lemmas under them keep `keys`.
   Their callers below, which had kept `keys`, are converted in the same way (next bullet).
   The headline `Execution.mem_supportersOf_of_duty_epoch_or_accountable` passes the alternative on.
-- **The changes below were accepted by a cross-family review (record not public; re-check pending, pq-orbit-swarm task 358).**
+- **Cross-family (GPT) review: CLEAN (record not public; re-check pending, pq-orbit-swarm task 358).**
   These 23 lemmas, which took `keys : NoLegacyKeyCollision pre`, drop it and add the alternative `LegacyKeyCollision pre.legacyKeys`, after a case split on it: `Execution.finalizedFamily_or_historical_evidence`, `Execution.selectedCheckpointsAgree_or_evidence`, `Execution.heldFinality_or_evidence`, `Execution.crossStoreFinality_or_evidence`, `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_checked_call`, `Execution.honestHeadsCover_of_viableAt`, `Execution.rootViableAt_of_checked`, `Execution.rootViableAt_of_checked_or_evidence`, `Execution.justified_comparable_of_checked`, `Execution.justified_eq_currentTarget_of_noConflictingCheckpoint`, `Execution.justifiedHonestlySigned`, `Execution.justifiedSigned_at`, `Execution.callRolloverRead_or_evidence`, `Execution.honestHeadsExist_or_evidence_of_gated`, `Execution.honestHeadsExist_or_evidence_of_gloas`, `Execution.rootHeld_of_honest_vote`, `Execution.rootInFilteredTree_of_checked`, `Execution.source_surplus_or_historical_evidence_with`, `segmentMembers_cover`, `walkMembers_cover` and `walk_holds`.
   The old alternatives remain and the collision alternative is added, as above, and no other premise changes.
   A caller that still holds `keys`, or a bound before Gloas or PQ (`NoLegacyKeyCollision.of_lt_pq …`), discards the collision alternative where it sits, so the theorems with a bound before Gloas or PQ keep their statements.
@@ -3954,7 +3954,7 @@ The exact known-key and new-key balance laws before PQ retain their conclusions 
 
 Upstream consensus-specs #5771, read at `1747ff569` (integrator rulings recorded only in a non-public record; re-check pending, pq-orbit-swarm task 358), adds the backfill of execution payload envelopes.
 The spec pin of this file does not move.
-A cross-family (GPT) review at `c64d57ac7` found the matcher, `verifyBackfilledExecutionPayloadEnvelope` and the backfill signature check CLEAN (pq-orbit-swarm task 130).
+A cross-family review at `c64d57ac7` found the matcher, `verifyBackfilledExecutionPayloadEnvelope` and the backfill signature check CLEAN (pq-orbit-swarm task 130).
 It did not cover the two paragraphs below on error priority and on the keys of the PQ branch; their cross-family review is still pending.
 
 `executionPayloadEnvelopeMatchesBlock` is the shared check of an envelope against its block and bid.
@@ -4379,7 +4379,7 @@ The near exit bound of `ReceiverExits` charges the source stake that a window ep
 - **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 2,048. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 2,048 nothing drops; on mainnet the candidates outside the core of 6,144 far exceed 2,048.
 
 The source-read proofs, `ExitReserveBound`, `ConfirmedCalls` and `ReceiverExits` elaborate in the library build.
-`ConfirmedCallStep` was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting:781`; it is now imported and built (`EthLib/Consensus/ForkChoice/FastConfirmation.lean:10`).
+`ConfirmedCallStep` was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting:781`; it is now imported and built (`EthLib/Consensus/Proofs/ForkChoice/FastConfirmation.lean:10`).
 The `EthLib.Consensus.Proofs` import root was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`; it is now imported and built (`EthLib/Proofs.lean:8`).
 `Run.omitted_le_nonExitOmitted` (CoreWindow) proves `omitted ≤ nonExitOmitted` for a state that a run from the source reaches at an epoch of `c .. c + 3`, so `omitted ≤ exitReserveWithin + nonExitOmitted` holds too.
 `nonExitOmitted` counts every omission, exits included: an exiting core voter leaves the candidates, and the departed stake pays for it.
