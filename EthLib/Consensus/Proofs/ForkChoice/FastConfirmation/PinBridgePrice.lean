@@ -83,7 +83,7 @@ private theorem reach_fork_le {x y : ForkedBeaconState preset}
   | refl => exact Nat.le_refl _
   | @step start last next _ _ _ ih => exact Nat.le_trans (Nat.le_of_lt next.property) ih
 
-/-- A run starting at PQ cannot cross the earlier reserve-merge upgrade. -/
+/-- A run starting at PQ cannot cross the earlier upgrade to PQ. -/
 private theorem not_reserve_on {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork) (i : Nat) : ¬ run.ReserveOn i := by
   rintro ⟨m, n, head, _, _, _, advanced, _, heze, reached, _, _⟩
@@ -134,7 +134,7 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
       dsimp [rounded, amount]
       omega)
     (by rw [value]; dsimp [rounded, amount]; omega)
-  -- Cap monotonicity discharges the cap case; a run from PQ meets no merge.
+  -- Cap monotonicity discharges the cap case; a run from PQ crosses no upgrade.
   have lower : reference.toNat ≤ effectiveAt ⟨fork, last⟩ i := by
     rcases bound with low | ⟨p, member, low⟩ | ⟨reserve, -⟩
     · exact low

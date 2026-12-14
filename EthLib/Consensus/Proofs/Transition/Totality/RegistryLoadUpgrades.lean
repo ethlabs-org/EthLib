@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.UpgradePq
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: the upgrades raise the validators plus the pending deposits only at Electra
@@ -356,20 +356,20 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
 
 /-- The upgrade to PQ keeps the size of the registry, and does not lengthen the queue of deposits.
 
-The consolidation merge writes the validators, balances, registrations and two other queues.
+The registration filter writes only the registrations.
 
-The merged upgrade keeps at most the count of pending deposits. -/
+The upgrade of the filtered state keeps at most the count of pending deposits. -/
 private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
-  -- The registry is the computed one, of the same size as before the merge.
+  -- The registry is the computed one, of the same size as before the filter.
   have size := upgradeToPq_validators_size computed
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
   have pending : (after.pendingDeposits (by decide)).data.size ≤
       (pre.pendingDeposits (by decide)).data.size := by
-    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
     subst midPost
-    -- The merged upgrade carries the queue; the sets and the lookahead do not touch it.
+    -- The upgrade carries the queue; the sets and the lookahead do not touch it.
     replace upgraded := upgradeToPqMerged_redraw upgraded
     obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
     unfold upgradeToPqMergedLookahead at upgraded

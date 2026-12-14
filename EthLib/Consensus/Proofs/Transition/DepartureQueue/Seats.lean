@@ -6,7 +6,7 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatBlock
--- The upgrade proofs use the private merge lemmas `mergeCap_merge` and `MergeCap`.
+-- The upgrade proofs use the private filter lemmas `mergeCap_merge` and `MergeCap`.
 import all EthLib.Consensus.Proofs.Transition.ValidatorStep
 
 /-!
@@ -89,7 +89,7 @@ private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
 
 /-- The upgrade to PQ, due at the PQ fork epoch, keeps each exit or lowers it to that epoch.
 
-The consolidation merge keeps an exit or sets the current epoch.
+The registration filter keeps every exit.
 
 `upgradePqValidator` keeps it or lowers it to the current epoch. -/
 private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
@@ -97,20 +97,17 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) :
     ExitsLowered (config := config) (getCurrentEpoch pre).toNat pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := Internal.mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
+  have keeps := Internal.mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
-  -- The filter of the upgrade keeps the slot, so the epoch.
-  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
-  rw [epochEq] at keep
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
   refine ⟨post.validators.data[i], Array.getElem?_eq_getElem inPost, ?_⟩
   obtain ⟨u, role, keys⟩ := roles i inMerged inPost
   have written := upgradePqValidator_eq role
-  rw [readEq, mergedEpoch, epochEq] at written
+  rw [readEq, mergedEpoch] at written
   have merge : m.exitEpoch = v.exitEpoch ∨ m.exitEpoch = getCurrentEpoch pre := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
     · exact .inl same

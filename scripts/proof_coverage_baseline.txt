@@ -9545,7 +9545,6 @@ touched fusaka EthLib.Consensus.applySyncReward
 touched glamsterdam EthLib.Consensus.applySyncReward
 touched hegota EthLib.Consensus.applySyncReward
 touched pq EthLib.Consensus.applySyncReward
-touched hegota EthLib.Consensus.applyUpgradeConsolidation
 touched phase0 EthLib.Consensus.applyWithdrawal
 touched altair EthLib.Consensus.applyWithdrawal
 touched bellatrix EthLib.Consensus.applyWithdrawal
@@ -11614,7 +11613,6 @@ touched fusaka EthLib.Consensus.getConsolidationChurnLimit
 touched glamsterdam EthLib.Consensus.getConsolidationChurnLimit
 touched hegota EthLib.Consensus.getConsolidationChurnLimit
 touched pq EthLib.Consensus.getConsolidationChurnLimit
-touched hegota EthLib.Consensus.getConsolidationTargets
 touched phase0 EthLib.Consensus.getContributionAndProof
 touched altair EthLib.Consensus.getContributionAndProof
 touched bellatrix EthLib.Consensus.getContributionAndProof
@@ -12718,8 +12716,6 @@ touched fusaka EthLib.Consensus.isPartiallyWithdrawableValidator
 touched glamsterdam EthLib.Consensus.isPartiallyWithdrawableValidator
 touched hegota EthLib.Consensus.isPartiallyWithdrawableValidator
 touched pq EthLib.Consensus.isPartiallyWithdrawableValidator
-touched glamsterdam EthLib.Consensus.isPqConsolidation
-touched hegota EthLib.Consensus.isPqConsolidation
 touched phase0 EthLib.Consensus.isProposer
 touched altair EthLib.Consensus.isProposer
 touched bellatrix EthLib.Consensus.isProposer
@@ -13219,8 +13215,6 @@ touched fusaka EthLib.Consensus.lookaheadState
 touched glamsterdam EthLib.Consensus.lookaheadState
 touched hegota EthLib.Consensus.lookaheadState
 touched pq EthLib.Consensus.lookaheadState
-touched glamsterdam EthLib.Consensus.lookupConsolidationTarget
-touched hegota EthLib.Consensus.lookupConsolidationTarget
 touched phase0 EthLib.Consensus.markIndices
 touched altair EthLib.Consensus.markIndices
 touched bellatrix EthLib.Consensus.markIndices
@@ -13279,9 +13273,6 @@ touched fusaka EthLib.Consensus.mayDisconnect
 touched glamsterdam EthLib.Consensus.mayDisconnect
 touched hegota EthLib.Consensus.mayDisconnect
 touched pq EthLib.Consensus.mayDisconnect
-touched hegota EthLib.Consensus.mergeConsolidationEntries
-touched hegota EthLib.Consensus.mergeConsolidationRegistrations
-touched hegota EthLib.Consensus.mergeKeyHolders
 touched phase0 EthLib.Consensus.metadataFork
 touched altair EthLib.Consensus.metadataFork
 touched bellatrix EthLib.Consensus.metadataFork
@@ -14495,16 +14486,6 @@ touched fusaka EthLib.Consensus.serveBlocksByRange
 touched glamsterdam EthLib.Consensus.serveBlocksByRange
 touched hegota EthLib.Consensus.serveBlocksByRange
 touched pq EthLib.Consensus.serveBlocksByRange
-touched phase0 EthLib.Consensus.setConsolidationTarget
-touched altair EthLib.Consensus.setConsolidationTarget
-touched bellatrix EthLib.Consensus.setConsolidationTarget
-touched shapella EthLib.Consensus.setConsolidationTarget
-touched dencun EthLib.Consensus.setConsolidationTarget
-touched pectra EthLib.Consensus.setConsolidationTarget
-touched fusaka EthLib.Consensus.setConsolidationTarget
-touched glamsterdam EthLib.Consensus.setConsolidationTarget
-touched hegota EthLib.Consensus.setConsolidationTarget
-touched pq EthLib.Consensus.setConsolidationTarget
 touched phase0 EthLib.Consensus.setEpochParticipation
 touched altair EthLib.Consensus.setEpochParticipation
 touched bellatrix EthLib.Consensus.setEpochParticipation
@@ -14569,7 +14550,6 @@ touched pq EthLib.Consensus.setRequestList
 touched glamsterdam EthLib.Consensus.settleBuilderPayment
 touched hegota EthLib.Consensus.settleBuilderPayment
 touched pq EthLib.Consensus.settleBuilderPayment
-touched hegota EthLib.Consensus.settleConsolidationTarget
 touched glamsterdam EthLib.Consensus.settleParentPayment
 touched hegota EthLib.Consensus.settleParentPayment
 touched pq EthLib.Consensus.settleParentPayment

@@ -532,7 +532,7 @@ theorem processBlock_registryKeysAt (pq : .pq ≤ fork) {engine : ExecutionEngin
 
 /-! ## The upgrade to PQ -/
 
-/-- The upgrade of a merged Heze state to PQ gives each record the request form of its key. -/
+/-- The upgrade of a filtered Heze state to PQ gives each record the request form of its key. -/
 theorem upgradeToPqMerged_registryKeysAt {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     RegistryKeysAt post := by
@@ -550,7 +550,7 @@ theorem upgradeToPqMerged_registryKeysAt {pre : BeaconState preset .hegota}
 
 /-- The upgrade to PQ gives each validator and each builder the request form of its XMSS key.
 
-The merge of the consolidation entries before it changes neither key. -/
+The registration filter before it changes neither key. -/
 theorem upgradeToPq_registryKeysAt {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     RegistryKeysAt post := by

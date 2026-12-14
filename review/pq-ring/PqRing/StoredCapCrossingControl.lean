@@ -2,218 +2,73 @@ import PqRing.BoundaryControl
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Assembly
 
 /-!
-# Upgrades into PQ break the reserved replay of a slot's upgrades
+# Upgrades into PQ break the reserved replay of a slot's upgrades, through a stored cap
 
-Control for the crossing cut of `reservedReplay_upgrades`, for pq-orbit-swarm task 376.
+Control for the crossing cut of `reservedReplay_upgrades` (pq-orbit-swarm tasks 376 and 391).
 
-`reservedReplay_upgrades` takes `within : PqUncrossed u.fork v.fork`.
+It shows that the premise `within : PqUncrossed u.fork v.fork` is needed.
 
-This control shows that the premise is needed: on upgrades that cross into PQ the conclusion fails.
+So does `upgradeBalanceReplay_crossing_nonempty`, for `upgradeBalanceReplay_electra_nil`.
 
 The reserve cut bounds a key's capped balance, `min (balance) (cap)`, by the tokens it holds.
 
-Across the upgrade only a crossing credit adds tokens, and each needs a balance rise of its key.
-
 From PQ the cap of a compounding key reads bytes 1 and 2 of its credentials, up to 8,192 ETH.
 
-At Heze the cap is 2,048 ETH.
+At Heze the cap is 2,048 ETH, so a capped balance can rise across the upgrade with no token.
 
-So a capped balance above 2,048 ETH can rise across the upgrade by more than its balance.
+`hezeStored` is BoundaryControl's Heze state with validator 8 added.
 
-That rise is the key's own balance, which Heze would otherwise have swept, and nothing is minted.
+- Validators 0 to 7 are registered and active at the PQ draw cap, 8,192 ETH, already at Heze.
+  So every draw of the upgrade accepts the candidate it reads, and the proof evaluates no hash.
+- Validator 8 is registered, still to activate at epoch 20, and stores 8,192 increments.
+  Its balance is 2,100 ETH and its effective balance 2,048 ETH.
 
-The behaviour is intended, and the reserve cut's ledger does not account for it.
+Each key owns its potential in units: 8,192 ETH for validators 0 to 7, 2,048 ETH for 8.
 
-Two constructed Heze states sit at slot 80, the first slot of epoch 10, on the minimal preset.
+After the upgrade validator 8's capped balance is 2,100 ETH, and it holds 2,048 ETH of units.
 
-With BoundaryControl's `config`, `PQ_FORK_EPOCH = 10`, so the upgrade to PQ is due there.
+The state carries no run premise and is not shown reachable from genesis.
 
-`heze` has sixteen compounding validators with one withdrawal address, none slashed.
-
-- Validators 0 to 7 are targets, registered with a key, active from epoch 0 and not exiting.
-  Each has an effective balance of 2,048 ETH, and target 0 a balance of 2,100 ETH.
-- The other targets have a balance of 2,048 ETH.
-- Validators 8 to 15 are sources, active from epoch 0 at an effective balance of 2,048 ETH.
-  Source `8 + k` has a consolidation entry into target `k`.
-- Source 8 has a balance of 6,092 ETH, and the other sources 6,144 ETH.
-
-The merge moves each source's balance into its target and settles the target at 8,192 ETH.
-
-After the upgrade the targets are the only active validators, all at the PQ draw cap of 8,192 ETH.
-
-So every draw of the upgrade accepts the candidate it reads, and the proof evaluates no hash.
-
-Target 0 needs a cut of 8,192 ETH after the upgrade.
-
-It held 2,048 ETH before, and the merge credit gives it at most its balance rise of 6,092 ETH.
-
-That is 8,140 ETH, 52 ETH short.
-
-The credentials of `heze` store no cap; the cap of 8,192 ETH comes from the merge.
-
-`hezePending` adds validator 16, registered with a key and still to activate at epoch 20.
-
-Its credentials store 8,192 increments in bytes 1 and 2.
-
-Its balance is 2,100 ETH and its effective balance 2,048 ETH.
-
-At pq-ring's pin, pq-orbit abe21137e, the upgrade rewrites bytes 1 and 2 only for merge targets.
-
-That is `settle_consolidation_target`, at `_features/pq/fork.md` around lines 150 to 165.
-
-Merge targets are registered too, and a registered non-target keeps the bytes its owner set.
-
-On the consolidations draft 11f73efdd the owner supplies a sweep threshold instead.
-
-That threshold is not always the final cap there (fork.md:145-165 and :226-236).
-
-An out-of-range threshold falls back to the Heze cap.
-
-If the resulting cap is more than one increment below the post-merge balance, it is replaced.
-
-The new cap is that balance rounded down to whole increments, up to MAX_EFFECTIVE_BALANCE_PQ.
-
-So at that draft a threshold of 2,048 ETH with a balance of 2,100 ETH gives a cap of 2,100 ETH.
-
-At pq-ring's pin the capped balance of validator 16 rises from 2,048 to 2,100 ETH, with no token.
-
-What the states are not:
-
-- They carry no run premise, like BoundaryControl's state, and are not shown reachable.
-- Every effective balance of both Heze input states is at most the Heze cap of 2,048 ETH.
-  Some balances are above it, as Heze allows until the sweep.
-- That ceiling is for the input states: after the merge each target is at 8,192 ETH.
-
-The theorems:
-
-- `upgrade_ok`: the upgrade from a state with the decided facts succeeds; both states have them.
-- `reservedReplay_upgrades_merge_fails`: on `heze` the premises hold but `within`, and it fails.
-- `reservedReplay_upgrades_storedCap_fails`: the same on `hezePending`, through validator 16.
-- `upgradeBalanceReplay_crossing_nonempty`: on `heze` the replay of the upgrades is not empty.
-  So `upgradeBalanceReplay_electra_nil` needs `within` too.
+Its effective balances of 8,192 ETH are above the Heze cap, so no Heze run reaches it.
 -/
 
-namespace EthLib.Consensus.ReservedCrossingControl
+namespace EthLib.Consensus.StoredCapCrossingControl
 
 open Base Uint64 Serialization.Ssz DirectSafety DirectSafety.Apriori.Internal
-open BoundaryControl (config hezeBid committee registration)
+open BoundaryControl (config member registration prefixRegistration)
 
-/-! ## The states -/
+/-! ## The state -/
 
-/-- Compounding credentials with bytes 1 to 11 zero and one withdrawal address. -/
-def credentials : Bytes32 :=
-  Vector.ofFn fun i => if i.val = 0 then 2 else if i.val < 12 then 0 else 7
-
-/-- The same credentials, with 8,192 increments stored in bytes 1 and 2. -/
+/-- Compounding credentials with 8,192 increments stored in bytes 1 and 2. -/
 def storedCapCredentials : Bytes32 :=
   Vector.ofFn fun i => if i.val = 0 then 2 else if i.val = 2 then 0x20 else if i.val < 12 then 0
     else 7
 
-/-- A compounding validator at 2,048 ETH, active from epoch 0 and not exiting. -/
-def member (key : UInt8) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, credentials, 2048000000000, false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
-
-/-- Validator 16 of `hezePending`: a stored cap of 8,192 ETH, to activate at epoch 20. -/
+/-- Validator 8: a stored cap of 8,192 ETH, to activate at epoch 20. -/
 def pending : Validator :=
   ⟨⟨Vector.replicate 48 40⟩, storedCapCredentials, 2048000000000, false, 0, 20,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
-/-- The consolidation entry of `source` into the validator whose key bytes are all `key`. -/
-def consolidation (source : Nat) (key : UInt8) : ValidatorPQRegistration :=
-  ⟨source.toUInt64, Vector.ofFn fun i => if i.val < 24 then 0 else key, 0⟩
+/-- BoundaryControl's Heze state with validator 8, registered, at a balance of 2,100 ETH. -/
+def hezeStored : BeaconState Preset.minimal .hegota :=
+  { BoundaryControl.heze with
+    validators := .ofData #[member 1, member 2, member 3, member 4, member 5, member 6, member 7,
+      member 8, pending] (fun h => absurd h (by decide))
+    balances := ⟨(Array.replicate 8 8192000000000).push 2100000000000,
+      fun h => absurd h (by decide)⟩
+    previousEpochParticipation := fun _ => ⟨Array.replicate 9 0, fun h => absurd h (by decide)⟩
+    currentEpochParticipation := fun _ => ⟨Array.replicate 9 0, fun h => absurd h (by decide)⟩
+    inactivityScores := fun _ => ⟨Array.replicate 9 0, fun h => absurd h (by decide)⟩
+    validatorPqRegistrations := fun _ => ⟨#[registration 0, prefixRegistration, registration 2,
+      registration 3, registration 4, registration 5, registration 6, registration 7,
+      registration 8]⟩ }
 
-/-- A Heze state at slot 80 with the given validators, balances and registrations. -/
-def hezeWith (validators : Array Validator) (balances : Array Gwei)
-    (registrations : Array ValidatorPQRegistration) : BeaconState Preset.minimal .hegota where
-  genesisTime := 0
-  genesisValidatorsRoot := Vector.replicate 32 0
-  slot := 80
-  forkVersions := ⟨Vector.replicate 4 0, Vector.replicate 4 0, 0⟩
-  latestBlockHeader := ⟨70, 1, Vector.replicate 32 6, Vector.replicate 32 0,
-    Vector.replicate 32 8⟩
-  blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 4))
-  stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
-  historicalRoots := ⟨#[], Nat.zero_le _⟩
-  eth1Data := fun h => absurd h (by decide)
-  eth1DataVotes := fun h => absurd h (by decide)
-  eth1DepositIndex := fun h => absurd h (by decide)
-  validators := .ofData validators (fun h => absurd h (by decide))
-  balances := ⟨balances, fun h => absurd h (by decide)⟩
-  randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
-  slashings := .ofVector (Vector.replicate _ 0)
-  previousEpochAttestations := fun h => absurd h (by decide)
-  currentEpochAttestations := fun h => absurd h (by decide)
-  previousEpochParticipation := fun _ =>
-    ⟨Array.replicate validators.size 0, fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ =>
-    ⟨Array.replicate validators.size 0, fun h => absurd h (by decide)⟩
-  justificationBits := ⟨Vector.replicate _ false⟩
-  previousJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
-  currentJustifiedCheckpoint := ⟨0, Vector.replicate 32 0⟩
-  finalizedCheckpoint := ⟨0, Vector.replicate 32 0⟩
-  inactivityScores := fun _ => ⟨Array.replicate validators.size 0, fun h => absurd h (by decide)⟩
-  currentSyncCommittee := fun _ => .of committee
-  nextSyncCommittee := fun _ => .of committee
-  latestExecutionPayloadHeader := fun h => absurd h.2 (by decide)
-  latestBlockHash := fun _ => Vector.replicate 32 9
-  nextWithdrawalIndex := fun _ => 0
-  nextWithdrawalValidatorIndex := fun _ => 0
-  historicalSummaries := fun _ => ⟨#[], Nat.zero_le _⟩
-  depositRequestsStartIndex := fun h => absurd h.2 (by decide)
-  depositBalanceToConsume := fun _ => 0
-  exitBalanceToConsume := fun _ => 0
-  earliestExitEpoch := fun _ => 0
-  consolidationBalanceToConsume := fun _ => 0
-  earliestConsolidationEpoch := fun _ => 0
-  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  proposerLookahead := fun _ => Vector.replicate _ 0
-  builders := fun _ => ⟨#[]⟩
-  nextWithdrawalBuilderIndex := fun _ => 0
-  executionPayloadAvailability := fun _ => ⟨Vector.replicate _ false⟩
-  builderPendingPayments := fun _ => .ofVector (Vector.replicate _ BuilderPendingPayment.empty)
-  builderPendingWithdrawals := fun _ => ⟨#[]⟩
-  latestExecutionPayloadBid := fun _ => hezeBid
-  payloadExpectedWithdrawals := fun _ => ⟨#[], by decide⟩
-  ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨registrations⟩
-  builderPqRegistrations := fun _ => ⟨#[]⟩
-  validatorPreregistrations := fun h => absurd h (by decide)
-  builderPreregistrations := fun h => absurd h (by decide)
-  attestingSets := fun h => absurd h (by decide)
-  coreEntryBalance := fun h => absurd h (by decide)
-
-/-- The sixteen validators of `heze`: targets 0 to 7, then their sources. -/
-def validators : Array Validator :=
-  #[member 1, member 2, member 3, member 4, member 5, member 6, member 7, member 8,
-    member 21, member 22, member 23, member 24, member 25, member 26, member 27, member 28]
-
-/-- The balances of `heze`: target 0 at 2,100 ETH and its source at 6,092 ETH. -/
-def balances : Array Gwei :=
-  #[2100000000000, 2048000000000, 2048000000000, 2048000000000, 2048000000000, 2048000000000,
-    2048000000000, 2048000000000, 6092000000000, 6144000000000, 6144000000000, 6144000000000,
-    6144000000000, 6144000000000, 6144000000000, 6144000000000]
-
-/-- The key registrations of the targets, then the consolidation entries of the sources. -/
-def registrations : Array ValidatorPQRegistration :=
-  #[registration 0, registration 1, registration 2, registration 3, registration 4,
-    registration 5, registration 6, registration 7, consolidation 8 1, consolidation 9 2,
-    consolidation 10 3, consolidation 11 4, consolidation 12 5, consolidation 13 6,
-    consolidation 14 7, consolidation 15 8]
-
-/-- The Heze state of the merge-target control. -/
-def heze : BeaconState Preset.minimal .hegota := hezeWith validators balances registrations
-
-/-- `heze` with validator 16, which stores a cap of 8,192 ETH and is still to activate. -/
-def hezePending : BeaconState Preset.minimal .hegota :=
-  hezeWith (validators.push pending) (balances.push 2100000000000)
-    (registrations.push (registration 16))
+/-- `hezeStored` with its fork. -/
+def hezeStoredF : ForkedBeaconState Preset.minimal := ⟨.hegota, hezeStored⟩
 
 /-! ## The upgrade succeeds -/
 
-/-- What the upgrade reads of the state after the merge of consolidation entries.
+/-- What the upgrade reads of the state after the registration filter.
 
 Validators 0 to 7 are registered, unslashed and active at epochs 10 and 11.
 
@@ -268,27 +123,22 @@ theorem active_of_upgraded {delay : Epoch} {m : BeaconState Preset.minimal .hego
 
 /-- The upgrade from a state at epoch 10 with the decided facts succeeds.
 
-After the merge, the eight registered validators are active at the draw cap.
+After the filter, the eight registered validators are active at the draw cap.
 
 So the proposer and committee draws end whatever the hashes. -/
 theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurrentEpoch pre = 10)
     (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ)
-    (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64)
-    (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      r.validatorIndex.toNat < pre.validators.data.size)
-    (supply : 2 * balanceSum pre < 2 ^ 64) (finalized : PqFinalizedNotAhead pre)
-    (facts : (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) with
-      | .ok m => decide (MergedFacts m) | .error _ => false) = true) :
+    (finalized : PqFinalizedNotAhead pre)
+    (facts : MergedFacts (removeUnfinalizedRegistrations pre)) :
     ∃ post, upgradeToPq config pre = .ok post := by
   refine upgradeToPq_exists_ok_of_lookahead cap minSeedLookahead_pos_minimal
-    (by decide) (by decide) (by decide) matched room inRegistry supply
-    (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide) (by decide)
+    (by decide) (by rw [epoch]; decide) (by decide) (by rw [epoch]; decide) (by decide)
     (by rw [epoch]; decide) (by decide) (by decide) ?_ finalized
   intro m mergeOk
   rw [mergeOk] at facts
-  obtain ⟨small, registered, live, capped, atCap, zero, quorum⟩ := of_decide_eq_true facts
+  obtain ⟨small, registered, live, capped, atCap, zero, quorum⟩ := facts
   have epochM : getCurrentEpoch m = getCurrentEpoch pre :=
-    mergeConsolidationRegistrations_epoch (pre := removeUnfinalizedRegistrations pre) mergeOk
+    removeUnfinalizedRegistrations_epoch mergeOk
   -- Each of the eight validators is active at the epochs that the upgrade draws for.
   have liveAt : ∀ i < 8, ∀ {offset : Nat}, offset ≤ 1 →
       ∃ v, m.validators.data[i]? = some v ∧ v.slashed = false ∧
@@ -393,29 +243,25 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurren
 theorem epoch_upgraded {pre : BeaconState Preset.minimal .hegota}
     {post : BeaconState Preset.minimal .pq} (ok : upgradeToPq config pre = .ok post) :
     getCurrentEpoch post = getCurrentEpoch pre := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, mergedOk, upgraded⟩ := ok
-  rw [liftAccessor, mapError_ok_iff] at mergedOk
-  have epoch := mergeConsolidationRegistrations_epoch mergedOk
+  obtain ⟨merged, mid', mergedOk, upgraded, rfl⟩ := upgradeToPq_merged ok
+  have epoch := removeUnfinalizedRegistrations_epoch mergedOk
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
   obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk
   have same : getCurrentEpoch { mid with ptcWindow := fun _ => window } =
       getCurrentEpoch merged := by
     simp only [getCurrentEpoch, slot]
   rw [same, epoch]
-  rfl
 
 /-- The upgrades due at a Heze state at the PQ fork epoch are its upgrade to PQ.
 
-Their replay lists one crossing, from the Heze state to the PQ state. -/
+Their replay lists one crossing, from the Heze state to the PQ state, with limits 0. -/
 theorem upgrades_crossing (checks : SignatureChecks) {u : ForkedBeaconState Preset.minimal}
     {pre : BeaconState Preset.minimal .hegota} {post : BeaconState Preset.minimal .pq}
     (state : u = ⟨.hegota, pre⟩) (due : upgradeDue config u = true)
     (ok : upgradeToPq config pre = .ok post) :
     processUpgrades config checks u = .ok ⟨.pq, post⟩ ∧
       upgradeBalanceReplay (config := config) (checks := checks) u =
-        .ok [⟨.crossing, u, ⟨.pq, post⟩, mergeLimit u, mergeLimit u⟩] := by
+        .ok [⟨.crossing, u, ⟨.pq, post⟩, 0, 0⟩] := by
   subst state
   -- From PQ no upgrade is due.
   have notDue : upgradeDue config (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) = false := by
@@ -433,20 +279,20 @@ theorem upgrades_crossing (checks : SignatureChecks) {u : ForkedBeaconState Pres
     rw [upgradeBalanceReplay]
     simp [notDue, pure, Except.pure]
 
-/-! ## The premises of `reservedReplay_upgrades` hold at the Heze states -/
+/-! ## The premises of `reservedReplay_upgrades` hold at `hezeStored` -/
 
-/-- The units that each key holds, 2,048 ETH in Gwei. -/
-def units : Nat := 2048000000000
+/-- The units of key `i` in Gwei: 8,192 ETH for validators 0 to 7, and 2,048 ETH after. -/
+def unitsOf (i : Nat) : Nat := if i < 8 then 8192000000000 else 2048000000000
 
 /-- The units of key `i`. -/
 def tokensOf (i : Nat) : Finset TokenOrigin :=
-  (Finset.range units).image (TokenOrigin.initial 0 i)
+  (Finset.range (unitsOf i)).image (TokenOrigin.initial 0 i)
 
 /-- The units of the first `n` keys. -/
 def issuedOf (n : Nat) : Finset TokenOrigin :=
   (Finset.range n).biUnion tokensOf
 
-/-- Each of the first `n` keys owns its 2,048 ETH of units, all at the endpoint.
+/-- Each of the first `n` keys owns its units, all at the endpoint.
 
 No key is retired and no original is held. -/
 def owned (n : Nat) : Ownership where
@@ -461,7 +307,7 @@ def owned (n : Nat) : Ownership where
   retired := ∅
 
 theorem mem_issuedOf {n : Nat} {token : TokenOrigin} :
-    token ∈ issuedOf n ↔ ∃ i < n, ∃ unit < units, token = .initial 0 i unit := by
+    token ∈ issuedOf n ↔ ∃ i < n, ∃ unit < unitsOf i, token = .initial 0 i unit := by
   simp only [issuedOf, tokensOf, Finset.mem_biUnion, Finset.mem_range, Finset.mem_image]
   constructor
   · rintro ⟨i, lt, unit, below, rfl⟩
@@ -478,9 +324,10 @@ theorem owned_valid (n : Nat) : OwnershipValid (owned n) := by
     obtain ⟨i, -, unit, -, rfl⟩ := mem_issuedOf.mp member
     simp [owned, member]
 
-/-- Each of the first `n` keys holds exactly its 2,048 ETH of units, all at the endpoint. -/
+/-- Each of the first `n` keys holds exactly its units, all at the endpoint. -/
 theorem held_owned {n i : Nat} (lt : i < n) :
-    (held (owned n) i).card = units ∧ (held (owned n) i ∩ (owned n).endpoint).card = units := by
+    (held (owned n) i).card = unitsOf i ∧
+      (held (owned n) i ∩ (owned n).endpoint).card = unitsOf i := by
   have same : held (owned n) i = tokensOf i := by
     ext token
     simp only [held, Finset.mem_filter]
@@ -496,7 +343,7 @@ theorem held_owned {n i : Nat} (lt : i < n) :
       have inside : TokenOrigin.initial 0 i unit ∈ issuedOf n :=
         mem_issuedOf.mpr ⟨i, lt, unit, Finset.mem_range.mp below, rfl⟩
       exact ⟨inside, by simp [owned, inside]⟩
-  have card : (tokensOf i).card = units := by
+  have card : (tokensOf i).card = unitsOf i := by
     rw [tokensOf, Finset.card_image_of_injective _ (fun a b eq => by injection eq),
       Finset.card_range]
   have inter : held (owned n) i ∩ (owned n).endpoint = held (owned n) i :=
@@ -504,7 +351,7 @@ theorem held_owned {n i : Nat} (lt : i < n) :
   rw [inter, same]
   exact ⟨card, card⟩
 
-/-- At a Heze state whose keys each have a potential of at most 2,048 ETH, `owned` meets them.
+/-- At a Heze state whose keys each have a potential of at most their units, `owned` meets them.
 
 These are the premises of `reservedReplay_upgrades` that read the ownership.
 
@@ -512,7 +359,8 @@ The window starts at the state itself, with no pending consolidation and an empt
 theorem premises (checks : SignatureChecks) {pre : BeaconState Preset.minimal .hegota} {n : Nat}
     (size : pre.validators.data.size = n)
     (empty : pendingQueue (⟨.hegota, pre⟩ : ForkedBeaconState Preset.minimal) = [])
-    (bounded : ∀ i < n, potential (⟨.hegota, pre⟩ : ForkedBeaconState Preset.minimal) i ≤ units) :
+    (bounded : ∀ i < n,
+      potential (⟨.hegota, pre⟩ : ForkedBeaconState Preset.minimal) i ≤ unitsOf i) :
     ReservedFrame (config := config) (checks := checks) ⟨.hegota, pre⟩ 0 (fun _ => 0)
         ⟨.hegota, pre⟩ ⟨.hegota, pre⟩ (getCurrentEpoch pre) (getCurrentEpoch pre) [] (owned n)
         (owned n) ∧
@@ -523,9 +371,9 @@ theorem premises (checks : SignatureChecks) {pre : BeaconState Preset.minimal .h
   have cover : ∀ i v, pre.validators.data[i]? = some v →
       max (effectiveAt (⟨.hegota, pre⟩ : ForkedBeaconState Preset.minimal) i)
           (min (actualBalanceAt (⟨.hegota, pre⟩ : ForkedBeaconState Preset.minimal) i)
-            (withdrawalMaxEffectiveBalance Preset.minimal .hegota v).toNat) ≤ units ∧
-        (held (owned n) i).card = units ∧
-        (held (owned n) i ∩ (owned n).endpoint).card = units := by
+            (withdrawalMaxEffectiveBalance Preset.minimal .hegota v).toNat) ≤ unitsOf i ∧
+        (held (owned n) i).card = unitsOf i ∧
+        (held (owned n) i ∩ (owned n).endpoint).card = unitsOf i := by
     intro i v found
     have lt : i < n := size ▸ (Array.getElem?_eq_some_iff.mp found).1
     have bound := bounded i lt
@@ -664,208 +512,37 @@ theorem held_le_of_replay {x u v : ForkedBeaconState Preset.minimal} {high : Nat
           (Nat.le_trans (middleOriginal i) (firstOriginal i)), ?_⟩
         rw [secondRetired, middleRetired, firstRetired]
 
-/-! ## The merge-target control -/
-
-/-- The Heze state of the merge-target control, with its fork. -/
-def hezeF : ForkedBeaconState Preset.minimal := ⟨.hegota, heze⟩
-
-/-- What the control reads of the state after the merge.
-
-Target 0 is registered, unslashed and active at epoch 10.
-
-Its effective balance and its balance are 8,192 ETH. -/
-def TargetFacts (m : BeaconState Preset.minimal .hegota) : Prop :=
-  (pqRegisteredIndices m).contains 0 = true ∧ 0 < m.validators.data.size ∧
-    (m.validators.data[0]?.all fun v => !v.slashed && isActiveValidator v 10 &&
-      v.effectiveBalance == 8192000000000) = true ∧
-    m.balances.data[0]? = some 8192000000000
-
-instance (m : BeaconState Preset.minimal .hegota) : Decidable (TargetFacts m) := by
-  unfold TargetFacts
-  infer_instance
-
-theorem mergedFacts_heze :
-    (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
-      | .ok m => decide (MergedFacts m) && decide (TargetFacts m) | .error _ => false) = true := by
-  decide +kernel
-
-theorem upgradeDue_heze : upgradeDue config hezeF = true := by decide +kernel
-
-theorem epoch_heze : getCurrentEpoch heze = 10 := by decide +kernel
-
-theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
-  refine upgrade_ok epoch_heze (by decide +kernel) (by unfold BalancesMatch; decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by unfold PqFinalizedNotAhead; decide +kernel) ?_
-  have facts := mergedFacts_heze
-  revert facts
-  cases mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
-  | ok m => simp only [Bool.and_eq_true]; exact fun facts => facts.1
-  | error => simp
-
-#print axioms upgradeToPq_heze_ok
-
-/-- The keys of `heze` each have a potential of at most 2,048 ETH. -/
-theorem potential_heze : ∀ i < 16, potential hezeF i ≤ units := by decide +kernel
-
-/-- After the upgrade, target 0 is active at an effective balance and balance of 8,192 ETH.
-
-Before it the balance was 2,100 ETH. -/
-theorem target_upgraded {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq config heze = .ok post) :
-    ∃ w, post.validators.data[0]? = some w ∧ w.slashed = false ∧ isActiveValidator w 10 = true ∧
-      w.effectiveBalance.toNat = 8192000000000 ∧
-      actualBalanceAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 0 = 8192000000000 ∧
-      actualBalanceAt hezeF 0 = 2100000000000 := by
-  obtain ⟨m, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
-  have facts := mergedFacts_heze
-  rw [mergeOk] at facts
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at facts
-  obtain ⟨registered, inside, target, balance⟩ := facts.2
-  rw [Array.getElem?_eq_getElem inside] at target
-  simp only [Option.all_some, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
-    beq_iff_eq] at target
-  obtain ⟨⟨clean, active⟩, effective⟩ := target
-  -- The upgrade rounds the merged balance of target 0 to its effective balance.
-  have changed : ¬ MergeKeepsAt heze 0 := by
-    intro keeps
-    have same := keeps m mergeOk
-    simp only [Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some,
-      effective] at same
-    revert same
-    decide +kernel
-  obtain ⟨w, b, found, postBalance, rounded⟩ := upgradeToPq_effectiveBalance_rounded ok changed
-  have balances := upgradeToPq_balances ok mergeOk
-  rw [balances, balance, Option.some.injEq] at postBalance
-  subst postBalance
-  have upgraded := computeValidators_registered (upgradeToPq_validators ok mergeOk)
-    (Array.getElem?_eq_getElem inside) registered
-  rw [found, Option.some.injEq] at upgraded
-  subst upgraded
-  refine ⟨_, found, clean, active, by rw [rounded]; decide, ?_, by decide +kernel⟩
-  simp only [actualBalanceAt, balances, balance, Option.map_some, Option.getD_some]
-  rfl
-
-/-- On `heze` every premise of `reservedReplay_upgrades` but `within` holds, and it fails.
-
-The window starts at `heze` itself, with `owned 16` and an empty queue.
-
-The upgrades cross into PQ, so `within` fails.
-
-After them target 0 needs a cut of 8,192 ETH, and it can hold at most 2,048 + 6,092 = 8,140 ETH. -/
-theorem reservedReplay_upgrades_merge_fails (checks : SignatureChecks) :
-    ∃ (v : ForkedBeaconState Preset.minimal) (crossings : List (BalanceEvent Preset.minimal)),
-      processUpgrades config checks hezeF = .ok v ∧ .pectra ≤ hezeF.fork ∧
-      ¬ PqUncrossed hezeF.fork v.fork ∧
-      upgradeBalanceReplay (config := config) (checks := checks) hezeF = .ok crossings ∧
-      ReservedFrame (config := config) (checks := checks) hezeF 0 (fun _ => 0) hezeF hezeF
-        (getCurrentEpoch hezeF.state) (getCurrentEpoch hezeF.state) [] (owned 16) (owned 16) ∧
-      RetiredActivated hezeF.state (owned 16).retired ∧
-      EndpointCoverAll hezeF hezeF (owned 16) ∧ FutureEffectiveCover hezeF hezeF (owned 16) ∧
-      ¬ ∃ (queue' : List TaggedEntry) (calls' : List (IndexedDepartureCall Preset.minimal config))
-        (owned' : Ownership),
-        ReservedReplay (config := config) (checks := checks) hezeF 0 (fun _ => 0)
-          hezeF (getCurrentEpoch hezeF.state) v (getCurrentEpoch v.state)
-          0 0 0 crossings [] queue' [] [] calls' (owned 16) owned' ∧
-        ReservedFrame (config := config) (checks := checks) hezeF 0 (fun _ => 0)
-          v v (getCurrentEpoch v.state) (getCurrentEpoch v.state) queue' owned' owned' ∧
-        RetiredActivated v.state owned'.retired ∧
-        EndpointCoverAll hezeF v owned' ∧ FutureEffectiveCover hezeF v owned' := by
-  obtain ⟨post, ok⟩ := upgradeToPq_heze_ok
-  obtain ⟨upgrades, replayed⟩ := upgrades_crossing checks (u := hezeF) rfl upgradeDue_heze ok
-  obtain ⟨frame, retired, cover, future⟩ := premises (n := 16) checks (pre := heze)
-    (by decide +kernel) (by decide +kernel) potential_heze
-  refine ⟨_, _, upgrades, by decide, (by decide : ¬ PqUncrossed Fork.hegota Fork.pq), replayed,
-    frame, retired, cover, future, ?_⟩
-  rintro ⟨queue', calls', owned', replay, frameV, -⟩
-  obtain ⟨w, found, clean, active, effective, after, before⟩ := target_upgraded ok
-  obtain ⟨heldLe, originalLe, retiredEq⟩ := held_le_of_replay replay rfl 0
-  obtain ⟨-, -, -, -, -, -, -, -, reserveV⟩ := frameV
-  obtain ⟨-, -, -, potentialCut, -⟩ := reserveV
-  have epoch : getCurrentEpoch post = 10 := (epoch_upgraded ok).trans epoch_heze
-  have cut := potentialCut 0 (by unfold NewReference; decide +kernel)
-    (by rw [retiredEq]; simp [owned])
-    ⟨w, found, .inl ⟨clean, .inl (by rw [epoch]; exact active)⟩⟩
-  have potentialAt :
-      8192000000000 ≤ potential (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 0 := by
-    simp only [potential, found, Option.map_some, Option.getD_some]
-    omega
-  have held := (held_owned (n := 16) (i := 0) (by decide)).1
-  dsimp only at heldLe
-  rw [after, before, held] at heldLe
-  have original : owned'.original 0 = 0 := Nat.le_zero.mp originalLe
-  rw [original] at cut
-  unfold units at heldLe
-  omega
-
-#print axioms reservedReplay_upgrades_merge_fails
-
-/-- On `heze` the replay of the upgrades lists the merge crossing, so it is not empty.
-
-`upgradeBalanceReplay_electra_crossing` gives the list.
-
-The upgrades cross into PQ, so `within` fails, and `upgradeBalanceReplay_electra_nil` needs it. -/
-theorem upgradeBalanceReplay_crossing_nonempty (checks : SignatureChecks) :
-    ∃ (v : ForkedBeaconState Preset.minimal) (crossings : List (BalanceEvent Preset.minimal)),
-      processUpgrades config checks hezeF = .ok v ∧ .pectra ≤ hezeF.fork ∧
-      ¬ PqUncrossed hezeF.fork v.fork ∧
-      upgradeBalanceReplay (config := config) (checks := checks) hezeF = .ok crossings ∧
-      crossings ≠ [] := by
-  obtain ⟨post, ok⟩ := upgradeToPq_heze_ok
-  obtain ⟨upgrades, -⟩ := upgrades_crossing checks (u := hezeF) rfl upgradeDue_heze ok
-  obtain ⟨crossings, replayed, -⟩ := upgradeBalanceReplay_bounded upgrades
-  -- The library states the replay of a crossing exactly: one merge crossing.
-  obtain ⟨heze', upgraded, -, -, -, list⟩ := upgradeBalanceReplay_electra_crossing (by decide)
-    upgrades (by decide : ¬ PqUncrossed Fork.hegota Fork.pq) replayed
-  refine ⟨_, crossings, upgrades, by decide, (by decide : ¬ PqUncrossed Fork.hegota Fork.pq),
-    replayed, ?_⟩
-  rw [list]
-  exact List.cons_ne_nil _ _
-
-#print axioms upgradeBalanceReplay_crossing_nonempty
-
-#print axioms upgradeBalanceReplay_electra_crossing
-
 /-! ## The stored-cap control -/
 
-/-- The Heze state of the stored-cap control, with its fork. -/
-def hezePendingF : ForkedBeaconState Preset.minimal := ⟨.hegota, hezePending⟩
+/-- What the control reads of the state after the filter.
 
-/-- What the control reads of the state after the merge.
-
-Validator 16 is registered, is `pending` as it was, and keeps its balance of 2,100 ETH. -/
+Validator 8 is registered, is `pending` as it was, and keeps its balance of 2,100 ETH. -/
 def PendingFacts (m : BeaconState Preset.minimal .hegota) : Prop :=
-  (pqRegisteredIndices m).contains 16 = true ∧ m.validators.data[16]? = some pending ∧
-    m.balances.data[16]? = some 2100000000000
+  (pqRegisteredIndices m).contains 8 = true ∧ m.validators.data[8]? = some pending ∧
+    m.balances.data[8]? = some 2100000000000
 
 instance (m : BeaconState Preset.minimal .hegota) : Decidable (PendingFacts m) := by
   unfold PendingFacts
   infer_instance
 
-theorem mergedFacts_hezePending :
-    (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations hezePending) with
-      | .ok m => decide (MergedFacts m) && decide (PendingFacts m) | .error _ => false) =
-      true := by
+theorem facts_hezeStored :
+    decide (MergedFacts (removeUnfinalizedRegistrations hezeStored)) = true ∧
+      decide (PendingFacts (removeUnfinalizedRegistrations hezeStored)) = true := by
   decide +kernel
 
-theorem upgradeDue_hezePending : upgradeDue config hezePendingF = true := by decide +kernel
+theorem upgradeDue_hezeStored : upgradeDue config hezeStoredF = true := by decide +kernel
 
-theorem epoch_hezePending : getCurrentEpoch hezePending = 10 := by decide +kernel
+theorem epoch_hezeStored : getCurrentEpoch hezeStored = 10 := by decide +kernel
 
-theorem upgradeToPq_hezePending_ok : ∃ post, upgradeToPq config hezePending = .ok post := by
-  refine upgrade_ok epoch_hezePending (by decide +kernel)
-    (by unfold BalancesMatch; decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel) ?_
-  have facts := mergedFacts_hezePending
-  revert facts
-  cases mergeConsolidationRegistrations (removeUnfinalizedRegistrations hezePending) with
-  | ok m => simp only [Bool.and_eq_true]; exact fun facts => facts.1
-  | error => simp
+theorem upgradeToPq_hezeStored_ok : ∃ post, upgradeToPq config hezeStored = .ok post :=
+  upgrade_ok epoch_hezeStored (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)
+    (of_decide_eq_true facts_hezeStored.1)
 
-#print axioms upgradeToPq_hezePending_ok
+#print axioms upgradeToPq_hezeStored_ok
 
-/-- The keys of `hezePending` each have a potential of at most 2,048 ETH. -/
-theorem potential_hezePending : ∀ i < 17, potential hezePendingF i ≤ units := by decide +kernel
+/-- The keys of `hezeStored` each have a potential of at most their units. -/
+theorem potential_hezeStored : ∀ i < 9, potential hezeStoredF i ≤ unitsOf i := by
+  decide +kernel
 
 /-- From PQ the stored bytes of `pending` give it a cap of 8,192 ETH; at Heze it is 2,048 ETH. -/
 theorem pending_caps :
@@ -873,19 +550,17 @@ theorem pending_caps :
       withdrawalMaxEffectiveBalance Preset.minimal .hegota pending = 2048000000000 := by
   decide +kernel
 
-/-- After the upgrade validator 16 is `pending` with its PQ key, and keeps its balance. -/
+/-- After the upgrade validator 8 is `pending` with its PQ key, and keeps its balance. -/
 theorem pending_upgraded {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq config hezePending = .ok post) :
-    ∃ w, post.validators.data[16]? = some w ∧ w.activationEpoch = 20 ∧
+    (ok : upgradeToPq config hezeStored = .ok post) :
+    ∃ w, post.validators.data[8]? = some w ∧ w.activationEpoch = 20 ∧
       w.exitEpoch = FAR_FUTURE_EPOCH ∧
       withdrawalMaxEffectiveBalance Preset.minimal .pq w = 8192000000000 ∧
-      actualBalanceAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 16 = 2100000000000 ∧
-      actualBalanceAt hezePendingF 16 = 2100000000000 := by
+      actualBalanceAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 8 = 2100000000000 ∧
+      actualBalanceAt hezeStoredF 8 = 2100000000000 := by
   obtain ⟨m, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
-  have facts := mergedFacts_hezePending
-  rw [mergeOk] at facts
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at facts
-  obtain ⟨registered, found, balance⟩ := facts.2
+  have facts : PendingFacts m := mergeOk ▸ of_decide_eq_true facts_hezeStored.2
+  obtain ⟨registered, found, balance⟩ := facts
   have upgraded := computeValidators_registered (upgradeToPq_validators ok mergeOk) found
     registered
   refine ⟨_, upgraded, rfl, rfl, pending_caps.1, ?_, by decide +kernel⟩
@@ -893,60 +568,77 @@ theorem pending_upgraded {post : BeaconState Preset.minimal .pq}
     Option.getD_some]
   rfl
 
-/-- On `hezePending` every premise of `reservedReplay_upgrades` but `within` holds, and it fails.
+/-- On `hezeStored` every premise of `reservedReplay_upgrades` but `within` holds, and it fails.
 
-Validator 16 is still to activate, so the cut bounds its capped balance by the units it holds.
+Validator 8 is still to activate, so the cut bounds its capped balance by the units it holds.
 
 After the upgrade that capped balance is 2,100 ETH, and it holds at most 2,048 ETH. -/
 theorem reservedReplay_upgrades_storedCap_fails (checks : SignatureChecks) :
     ∃ (v : ForkedBeaconState Preset.minimal) (crossings : List (BalanceEvent Preset.minimal)),
-      processUpgrades config checks hezePendingF = .ok v ∧ .pectra ≤ hezePendingF.fork ∧
-      ¬ PqUncrossed hezePendingF.fork v.fork ∧
-      upgradeBalanceReplay (config := config) (checks := checks) hezePendingF = .ok crossings ∧
-      ReservedFrame (config := config) (checks := checks) hezePendingF 0 (fun _ => 0)
-        hezePendingF hezePendingF (getCurrentEpoch hezePendingF.state)
-        (getCurrentEpoch hezePendingF.state) [] (owned 17) (owned 17) ∧
-      RetiredActivated hezePendingF.state (owned 17).retired ∧
-      EndpointCoverAll hezePendingF hezePendingF (owned 17) ∧
-      FutureEffectiveCover hezePendingF hezePendingF (owned 17) ∧
+      processUpgrades config checks hezeStoredF = .ok v ∧ .pectra ≤ hezeStoredF.fork ∧
+      ¬ PqUncrossed hezeStoredF.fork v.fork ∧
+      upgradeBalanceReplay (config := config) (checks := checks) hezeStoredF = .ok crossings ∧
+      ReservedFrame (config := config) (checks := checks) hezeStoredF 0 (fun _ => 0)
+        hezeStoredF hezeStoredF (getCurrentEpoch hezeStoredF.state)
+        (getCurrentEpoch hezeStoredF.state) [] (owned 9) (owned 9) ∧
+      RetiredActivated hezeStoredF.state (owned 9).retired ∧
+      EndpointCoverAll hezeStoredF hezeStoredF (owned 9) ∧
+      FutureEffectiveCover hezeStoredF hezeStoredF (owned 9) ∧
       ¬ ∃ (queue' : List TaggedEntry) (calls' : List (IndexedDepartureCall Preset.minimal config))
         (owned' : Ownership),
-        ReservedReplay (config := config) (checks := checks) hezePendingF 0 (fun _ => 0)
-          hezePendingF (getCurrentEpoch hezePendingF.state) v (getCurrentEpoch v.state)
-          0 0 0 crossings [] queue' [] [] calls' (owned 17) owned' ∧
-        ReservedFrame (config := config) (checks := checks) hezePendingF 0 (fun _ => 0)
+        ReservedReplay (config := config) (checks := checks) hezeStoredF 0 (fun _ => 0)
+          hezeStoredF (getCurrentEpoch hezeStoredF.state) v (getCurrentEpoch v.state)
+          0 0 0 crossings [] queue' [] [] calls' (owned 9) owned' ∧
+        ReservedFrame (config := config) (checks := checks) hezeStoredF 0 (fun _ => 0)
           v v (getCurrentEpoch v.state) (getCurrentEpoch v.state) queue' owned' owned' ∧
         RetiredActivated v.state owned'.retired ∧
-        EndpointCoverAll hezePendingF v owned' ∧ FutureEffectiveCover hezePendingF v owned' := by
-  obtain ⟨post, ok⟩ := upgradeToPq_hezePending_ok
+        EndpointCoverAll hezeStoredF v owned' ∧ FutureEffectiveCover hezeStoredF v owned' := by
+  obtain ⟨post, ok⟩ := upgradeToPq_hezeStored_ok
   obtain ⟨upgrades, replayed⟩ :=
-    upgrades_crossing checks (u := hezePendingF) rfl upgradeDue_hezePending ok
-  obtain ⟨frame, retired, cover, future⟩ := premises (n := 17) checks (pre := hezePending)
-    (by decide +kernel) (by decide +kernel) potential_hezePending
+    upgrades_crossing checks (u := hezeStoredF) rfl upgradeDue_hezeStored ok
+  obtain ⟨frame, retired, cover, future⟩ := premises (n := 9) checks (pre := hezeStored)
+    (by decide +kernel) (by decide +kernel) potential_hezeStored
   refine ⟨_, _, upgrades, by decide, (by decide : ¬ PqUncrossed Fork.hegota Fork.pq), replayed,
     frame, retired, cover, future, ?_⟩
   rintro ⟨queue', calls', owned', replay, frameV, -⟩
   obtain ⟨w, found, activation, exit, cap, after, before⟩ := pending_upgraded ok
-  obtain ⟨heldLe, -, -⟩ := held_le_of_replay replay rfl 16
+  obtain ⟨heldLe, -, -⟩ := held_le_of_replay replay rfl 8
   obtain ⟨-, -, -, -, -, -, -, -, reserveV⟩ := frameV
   obtain ⟨-, -, -, -, -, -, -, inactiveCut, -⟩ := reserveV
-  have epoch : getCurrentEpoch post = 10 := (epoch_upgraded ok).trans epoch_hezePending
-  have cut := inactiveCut 16 w found (by unfold NewReference; decide +kernel) (by decide +kernel)
+  have epoch : getCurrentEpoch post = 10 := (epoch_upgraded ok).trans epoch_hezeStored
+  have cut := inactiveCut 8 w found (by unfold NewReference; decide +kernel) (by decide +kernel)
     (by decide +kernel)
     (.inr (.inl ⟨by rw [epoch, activation]; decide, by rw [epoch, exit]; decide⟩))
   have capped : 2100000000000 ≤
-      max (effectiveAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 16)
-        (min (actualBalanceAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 16)
+      max (effectiveAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 8)
+        (min (actualBalanceAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 8)
           (withdrawalMaxEffectiveBalance Preset.minimal .pq w).toNat) := by
     rw [after, cap]
     exact Nat.le_trans (by decide) (Nat.le_max_right _ _)
-  have held := (held_owned (n := 17) (i := 16) (by decide)).1
+  have held := (held_owned (n := 9) (i := 8) (by decide)).1
   dsimp only at heldLe
   rw [after, before, held] at heldLe
   dsimp only at cut
-  unfold units at heldLe
+  rw [show unitsOf 8 = 2048000000000 from rfl] at heldLe
   omega
 
 #print axioms reservedReplay_upgrades_storedCap_fails
 
-end EthLib.Consensus.ReservedCrossingControl
+/-- On `hezeStored` the replay of the upgrades lists the crossing, so it is not empty.
+
+The upgrades cross into PQ, so `within` fails, and `upgradeBalanceReplay_electra_nil` needs it. -/
+theorem upgradeBalanceReplay_crossing_nonempty (checks : SignatureChecks) :
+    ∃ (v : ForkedBeaconState Preset.minimal) (crossings : List (BalanceEvent Preset.minimal)),
+      processUpgrades config checks hezeStoredF = .ok v ∧ .pectra ≤ hezeStoredF.fork ∧
+      ¬ PqUncrossed hezeStoredF.fork v.fork ∧
+      upgradeBalanceReplay (config := config) (checks := checks) hezeStoredF = .ok crossings ∧
+      crossings ≠ [] := by
+  obtain ⟨post, ok⟩ := upgradeToPq_hezeStored_ok
+  obtain ⟨upgrades, replayed⟩ :=
+    upgrades_crossing checks (u := hezeStoredF) rfl upgradeDue_hezeStored ok
+  exact ⟨_, _, upgrades, by decide, (by decide : ¬ PqUncrossed Fork.hegota Fork.pq), replayed,
+    List.cons_ne_nil _ _⟩
+
+#print axioms upgradeBalanceReplay_crossing_nonempty
+
+end EthLib.Consensus.StoredCapCrossingControl

@@ -7,7 +7,9 @@ Control for the strict anchor premise of the PQ drift producer (pq-orbit-swarm t
 
 Run it with `lake env lean` on this file.
 
-The PQ upgrade's merge can raise a validator's cap from 2,048 ETH to 8,192 ETH at the upgrade slot.
+From PQ a compounding validator's cap is read from its credentials.
+
+So its cap can rise from 2,048 ETH to 8,192 ETH at the upgrade slot.
 
 The validator has 2,048 ETH effective and 2,049.25 ETH and one Gwei of balance.
 

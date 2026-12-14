@@ -1491,7 +1491,7 @@ Before PQ they keep the registry.
 
 The upgrade to PQ keeps the first byte of the credentials at every old index.
 
-That is all the merge keeps of them. -/
+That is all `MergeKeep` records of them; the filter keeps them whole. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
@@ -1507,7 +1507,7 @@ private theorem processUpgrades_credentials {forked after : ForkedBeaconState pr
   · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
     have size := upgradeNext_validators_size_eq stepOk
     obtain ⟨state, merged, rfl, mergeOk, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
-    have positions := mergeConsolidationRegistrations_positions mergeOk
+    have positions := removeUnfinalizedRegistrations_positions mergeOk
     have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
     have old : state.validators.data[i] = w :=
       Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
