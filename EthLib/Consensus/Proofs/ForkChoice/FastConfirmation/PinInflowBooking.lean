@@ -1,6 +1,11 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Requests
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
+import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
+import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
+import EthLib.Consensus.Proofs.Transition.FfgStake
 
 /-!
 # Proofs: a queued consolidation books its source's effective balance in the churn
@@ -42,3 +47,141 @@ theorem queueConsolidation_booking {state after : BeaconState preset fork}
   · simp only [written, BeaconState.putValidator]
 
 end EthLib.Consensus
+
+namespace EthLib.Consensus.Models.Network
+
+open Base Uint64 Models DirectSafety
+
+variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
+
+/-- The bookings of keys whose exits land in a window after `c` and by `H` fit its churns.
+
+Each key has no exit at `split` and one at `last`, in `(c, H]`, with `c` past `split`'s opening.
+
+It is `Run.pinPostBookings_le` with the window's bounds free; one overshoot per queue adds. -/
+theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+    (carries : PinInheritedCarries (fork := fork) config checks g) (pq : .pq ≤ fork)
+    {split last : BeaconState preset fork}
+    (toSplit : Run config checks g ⟨fork, split⟩)
+    (toLast : Run config checks ⟨fork, split⟩ ⟨fork, last⟩) (post : Finset ValidatorIndex)
+    (c H : ℕ) (opened : (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c)
+    (fresh : ∀ v ∈ post, ∃ old w, split.validators.data[v.toNat]? = some old ∧
+      old.exitEpoch = FAR_FUTURE_EPOCH ∧ last.validators.data[v.toNat]? = some w ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ c < w.exitEpoch.toNat ∧ w.exitEpoch.toNat ≤ H) :
+    ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks toLast post booked ∧
+      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+        (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) := by
+  classical
+  set M := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  -- An exit outside the queues is at the PQ fork epoch, at or before the split's.
+  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
+    UInt64.le_iff_toNat_le.mp (toSplit.pqForkEpoch_le genesis pq)
+  -- Each step of the run reads a total of at most `pinCoreTotal`.
+  have stepTotals {a b : ForkedBeaconState preset} {step : Step config checks a b}
+      (member : toLast.Contains step) :
+      ∀ total, getTotalActiveBalance a.state = .ok total →
+        total.toNat ≤ (pinCoreTotal config preset).toNat := by
+    obtain ⟨pre, -, -⟩ := toLast.contains_split step member
+    exact fun _ ok => pinCoreTotal_bounds genesis caps fits
+      (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (toSplit.append pre) ok
+  obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace,
+      exitRates, consolidationRates⟩ :=
+    DirectSafety.Run.departureCallTraces_seatsLowered toLast electra
+      (consolidationCapAt config preset (pinCoreTotal config preset))
+      (exitCapAt config preset (pinCoreTotal config preset))
+      (fun step member => by
+        obtain ⟨pre, -, -⟩ := toLast.contains_split step member
+        exact (Run.invariant genesis.invariant (toSplit.append pre)).registryIndexable)
+      (fun _ member _ computed => exitChurnLimit_le_exitCapAt order (stepTotals member) computed)
+      (fun _ member _ _ computed =>
+        consolidationChurnLimit_le_capAt order (stepTotals member) computed)
+  -- The run stays at PQ, so one exit trace runs from the split.
+  obtain ⟨-, empty, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
+    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+  subst empty
+  rw [List.append_nil] at exitRates matched
+  -- Each key has a call of its own, which its charge matches.
+  have pick : ∀ v ∈ post, ∃ x ∈ exitsBefore ++ consolidations,
+      x.index = some v.toNat ∧ c < x.call.epoch.toNat ∧ x.call.epoch.toNat ≤ H ∧
+      x.call.amount.toNat ≤ M ∧
+      ∃ charge ∈ toLast.departureCharges, charge.index = v.toNat ∧
+        charge.amount = x.call.amount.toNat := by
+    intro v member
+    obtain ⟨old, w, found, unset, after, finite, landed, due⟩ := fresh v member
+    obtain ⟨charge, charged, index, epoch⟩ :=
+      departure_charge_of_assigned_lowered toLast v.toNat old w found after unset finite
+    have epochEq : charge.epoch = w.exitEpoch.toNat := epoch.resolve_right fun ⟨_, atFork⟩ => by
+      rw [atFork] at landed
+      omega
+    have amount : charge.amount ≤ M := by
+      have bound := charge_amount_le genesis caps (toSplit.append toLast) charge
+        (by rw [Run.departureCharges_append]; exact List.mem_append_right _ charged)
+      simpa [capMaxAt, pq] using bound
+    rcases matched charge charged with ⟨x, xIn, xIndex, xEpoch, xAmount⟩ | ⟨-, atFork⟩
+    · refine ⟨x, xIn, by rw [xIndex, index], by omega, by omega, by omega,
+        charge, charged, index, xAmount.symm⟩
+    · omega
+  by_cases emptyPost : post = ∅
+  · exact ⟨fun _ => 0, by simp [emptyPost, PinPostBooked], by simp [emptyPost, stake]⟩
+  obtain ⟨v0, inPost0⟩ := Finset.nonempty_iff_ne_empty.mpr emptyPost
+  obtain ⟨x0, -⟩ := pick v0 inPost0
+  have : Nonempty (IndexedDepartureCall preset config) := ⟨x0⟩
+  choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick
+  refine ⟨fun v => (call v).call.amount.toNat, fun v member => ?_, ?_⟩
+  · obtain ⟨charge, charged, index, amount⟩ := callCharge v member
+    exact ⟨charge, charged, index, amount⟩
+  have injective : ∀ a ∈ post, ∀ b ∈ post, call a = call b → a = b := by
+    intro a inA b inB same
+    have indices :=
+      (callIndex a inA).symm.trans ((congrArg (·.index) same).trans (callIndex b inB))
+    exact UInt64.toNat_inj.mp (Option.some.inj indices)
+  -- The calls of one queue fit its churn over the window and one overshoot.
+  have queueSum (xs : List (IndexedDepartureCall preset config)) {e0 e1 : Epoch} {a0 l1 : Gwei}
+      (trace : DepartureQueueTrace e0 a0 (xs.map (·.call)) e1 l1) (cap : ℕ)
+      (rates : ∀ x ∈ xs, x.call.rate.toNat ≤ cap) (carry : c < e0.toNat → a0.toNat ≤ cap)
+      (S : Finset ValidatorIndex) (sub : S ⊆ post) (inXs : ∀ v ∈ S, call v ∈ xs) :
+      ∑ v ∈ S, (call v).call.amount.toNat ≤ M + (H - c) * cap := by
+    rw [← Finset.sum_image (f := fun x : IndexedDepartureCall preset config =>
+      x.call.amount.toNat) (fun a inA b inB same => injective a (sub inA) b (sub inB) same)]
+    have bound := trace_window_selected_le (·.call) xs trace (fun x => decide (x ∈ S.image call))
+      c H cap M rates
+      (fun x _ chosen => by
+        obtain ⟨v, inS, rfl⟩ := Finset.mem_image.mp (of_decide_eq_true chosen)
+        exact callAmount v (sub inS))
+      carry
+    refine Nat.le_trans (sum_le_list_sum _ (xs.filter fun x => decide (x ∈ S.image call) &&
+      decide (c < x.call.epoch.toNat) && decide (x.call.epoch.toNat ≤ H))
+        (fun x => x.call.amount.toNat) fun x member => ?_) bound
+    obtain ⟨v, inS, rfl⟩ := Finset.mem_image.mp member
+    refine List.mem_filter.mpr ⟨inXs v inS, ?_⟩
+    simp only [member, decide_true, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨callAfter v (sub inS), callWithin v (sub inS)⟩
+  -- The split's carries, where they count, fit one churn.
+  obtain ⟨exitCarry, consolidationCarry⟩ := carries pq split ⟨toSplit⟩
+  let inExit := fun v => call v ∈ exitsBefore
+  have two : ∑ v ∈ post, (call v).call.amount.toNat =
+      ∑ v ∈ post.filter inExit, (call v).call.amount.toNat +
+        ∑ v ∈ post.filter (fun v => ¬ inExit v), (call v).call.amount.toNat :=
+    (Finset.sum_filter_add_sum_filter_not post inExit _).symm
+  have exitPart := queueSum exitsBefore exitTrace _ exitRates
+    (fun late => exitCarry (by dsimp only at late ⊢; omega)) (post.filter inExit)
+    (Finset.filter_subset _ _) (fun v member => (Finset.mem_filter.mp member).2)
+  have consolidationPart := queueSum consolidations consolidationTrace _ consolidationRates
+    (fun late => consolidationCarry (by dsimp only at late ⊢; omega))
+    (post.filter fun v => ¬ inExit v) (Finset.filter_subset _ _)
+    (fun v member => by
+      obtain ⟨inPost, notExit⟩ := Finset.mem_filter.mp member
+      rcases List.mem_append.mp (callIn v inPost) with inExits | inConsolidations
+      · exact absurd inExits notExit
+      · exact inConsolidations)
+  unfold stake
+  simp only [exitCapAt, consolidationCapAt] at exitPart consolidationPart
+  simp only [pinExitChurn, pinConsolidationChurn]
+  rw [Nat.mul_add]
+  omega
+
+end EthLib.Consensus.Models.Network
