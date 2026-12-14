@@ -253,7 +253,7 @@ private theorem pendingAmount_select_filter_le {t u : Bool × Bool → Bool}
 /-- From Electra, the pending deposits credit at most the limit of validators per epoch.
 
 They credit the validators that do not withdraw at most the churn available. -/
-private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
+theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
     (matched : BalancesMatch s) :
     ∃ (credit : ℕ → ℕ) (keys : Finset ℕ),
@@ -353,7 +353,7 @@ private theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
     omega
 
 /-- A consolidation moves at most the effective balance of a due source that is not slashed. -/
-private def consolidationGain {f : Fork} (s : BeaconState preset f) (next : Epoch)
+def consolidationGain {f : Fork} (s : BeaconState preset f) (next : Epoch)
     (c : PendingConsolidation) : ℕ :=
   match s.validators.data[c.sourceIndex.toNat]? with
   | some w => if w.slashed = false ∧ w.withdrawableEpoch ≤ next then w.effectiveBalance.toNat
@@ -361,7 +361,7 @@ private def consolidationGain {f : Fork} (s : BeaconState preset f) (next : Epoc
   | none => 0
 
 /-- A pass of the consolidations keeps the registry and credits each target at most its gains. -/
-private theorem passConsolidations_gain {f : Fork} {next : Epoch} :
+theorem passConsolidations_gain {f : Fork} {next : Epoch} :
     ∀ {list : List PendingConsolidation} {s : BeaconState preset f} {result},
       passPendingConsolidations next s list = .ok result →
       result.1.validators = s.validators ∧
@@ -564,7 +564,7 @@ They also keep effective balances, credentials and slashes.
 They keep assigned exits.
 
 The total active balance reads without error after them, since the slashings read it. -/
-private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤ f)
+theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤ f)
     (ok : processEpoch config checks c = .ok t) :
     ∃ justified scored rewarded reset before after : BeaconState preset f,
       processJustificationAndFinalization c = .ok justified ∧
@@ -835,7 +835,7 @@ theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
   · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
 
 /-- From Altair, the slot that ends an epoch, read from its last state. -/
-private theorem rise_edge {z z' : ForkedBeaconState preset}
+theorem rise_edge {z z' : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok z')
     (altair : .altair ≤ z.fork)
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1) :
