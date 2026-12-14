@@ -24,9 +24,13 @@ Processing to an epoch start keeps both.
 
 So every window of a known head reads, once each behind source advances.
 
-That is `ShufflingSourcesAdvance`, the one premise left.
+That is `ShufflingSourcesAdvance`, an input of the readers of a window.
 
-Its route is the run-level epoch totality.
+From PQ `HeldHeadAdvanceInputs.shufflingSourcesAdvance` supplies it.
+
+That theorem takes `forkWindow`, PQ, an honest member and a time up to the limit.
+
+It also needs the epoch of the window's last slot within the horizon.
 -/
 
 @[expose] public section

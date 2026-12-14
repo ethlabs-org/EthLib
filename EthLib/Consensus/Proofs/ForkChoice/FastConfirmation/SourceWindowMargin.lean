@@ -3278,8 +3278,15 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
-    -- From PQ each behind shuffling source of the caller's windows advances to its epoch's start:
-    -- an open premise, whose route is the run-level epoch totality (r943, r955).
+    -- From PQ each behind shuffling source of the caller's windows advances to its epoch's start.
+    --
+    -- It is an input here, open at r943 and r955.
+    --
+    -- `HeldHeadAdvanceInputs.shufflingSourcesAdvance` now supplies it.
+    --
+    -- That theorem takes `forkWindow`, PQ, an honest caller and a time up to the limit.
+    --
+    -- It also needs the epoch of the window's last slot within the horizon.
     (callerAdvances : .pq ≤ fork →
       ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast) :
     (((e.world k).state w).isAncestor
