@@ -80,13 +80,12 @@ theorem blockCredits_le_flagGain {preset : Preset} {config : Config} {checks : S
     {engine : ExecutionEngine preset .pq} {block : BeaconBlock preset .pq}
     {s t : BeaconState preset .pq} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ok : processBlock config checks engine s block = .ok t) {base : Nat → Nat}
     (reads : BlockCredits.Reads s base) (outside : ∀ i, s.validators.data.size ≤ i → base i = 0) :
     balanceCredits s t ≤ (recentFlagSum t (by decide) base (2^64) -
       recentFlagSum s (by decide) base (2^64)) / 448 + newlySlashedShare s t := by
   obtain ⟨credit, flags, balances⟩ := processBlock_balance_rise_le (by decide : Base.Fork.pq ≤ .pq)
-    apart lookahead sets matched ok
+    apart sets matched ok
   have flagBound := flags (by decide) base (2^64) (by rfl) reads outside
   have den : BlockCredits.proposerDenominator = 448 := by decide
   rw [den] at flagBound

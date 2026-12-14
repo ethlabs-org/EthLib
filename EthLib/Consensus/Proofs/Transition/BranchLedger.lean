@@ -392,8 +392,6 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     {pc : ValidatorIndex → ℕ} {credits shares : ℕ} {keys : Finset ValidatorIndex}
     {dep : ValidatorIndex → ℕ}
     (tally : Tally a s n deb conv props sl pc credits shares keys dep)
-    (lookahead : .pq ≤ fork →
-      preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (wellFormed : AttestingSetsWellFormed s)
     (computed : processBlock config checks engine s block = .ok t) :
     ∃ (deb' conv' props' sl' : Finset ValidatorIndex) (pc' : ValidatorIndex → ℕ)
@@ -402,7 +400,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
     earlyB, lateB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
-    block_balances lookahead wellFormed tally.matched computed
+    block_balances wellFormed tally.matched computed
   have frame := frame_processBlock computed
   have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed⟩
   have within := tally.within.steady steady (setsKept_processBlock computed)
@@ -759,7 +757,7 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         cases eq
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         -- The run keeps the attesting sets well formed up to the block.
-        refine ⟨_, rfl, tally.block lookahead ?_ blockRun.processedOk⟩
+        refine ⟨_, rfl, tally.block ?_ blockRun.processedOk⟩
         by_cases pq : Fork.pq ≤ F
         · exact Run.attestingSetsWellFormed (lookahead pq) pre wellFormed
         · exact .of_lt (Nat.lt_of_not_le pq) _)
