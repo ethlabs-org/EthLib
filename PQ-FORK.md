@@ -3641,7 +3641,9 @@ PQ still carries the two request lists in `ExecutionRequests` (`:639–640`) and
   Among them are `processParentPqRegistrations_eligible` (`PqRegistrations.lean`) and the ring's `processValidatorPqRegistrationRequest_regsNaming` and `processBuilderPqRegistrationRequest_keeps` (`PqRing/HezeKeys.lean`).
   Run statements of the form `∀ heze : .hegota ≤ x.fork, x.fork < .pq → P x.state heze` become `∀ heze before, P x.state ⟨heze, before⟩`, with the same content.
   They are `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct`, `ChainStep.registeredEligible`, `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.reachedExitsKept`, `Run.reachedExitsKept`, `upgradeNext_reachedExitsKept`, `Run.retired_validator`, `Run.slashedActivated_of`, the `Run.newly_slashed_withdrawableEpoch*`, `Run.slashed_withdrawableEpoch_mono_epoch*` and `Run.slashed_withdrawable_eq*` theorems, `RegisteredUnslashed.of_eligible`, `UpgradeReady.of_run`, `CapStep.processUpgrades`, `CapStep.run`, `CapStep.upgrade`, the field `ChainHolds.registrations`, and their private helpers.
-  `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct` and `upgradeNext_pqKeysDistinct` conclude for `⟨late, before⟩`; `Hysteresis.upgrade` and `upgradeNext_pubkeysDistinct_of_pq` take their premise for the pair.
+  `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct` and `upgradeNext_pqKeysDistinct` conclude for `⟨late, before⟩`.
+  `upgradeNext_pubkeysDistinct_of_pq` takes its premise for the pair.
+  `Hysteresis.upgrade` did too until pq-orbit-swarm task 369 removed its `owners` premise.
 - The premise "the upgraded state keeps the registrations" goes from `upgradeToPqMerged_exists_ok`, `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `UpgradeReady`, `UpgradeDraws`, `UpgradeDrawsEnd`, `PqUpgradeDrawsEnd`, `PqUpgradeObligations` and `mergedDraws`: a PQ state has no list to keep.
 - Removed, because they state facts about the lists from PQ:
   - `RegistrationsAppend` and its module, which said that from PQ the registrations only grow, with `registrationsAppend_advanceSlot`, `registrationsAppend_processBlock`, `registrationsAppend_processEpoch` and the `validatorPqRegistrations_*` frame lemmas there;
@@ -5655,15 +5657,17 @@ Integrator ruling and cross-family review pending.
   - `Apriori/Ceiling` `FloorTrace.slot_transport` discharges `unmerged` from `endEarly` (done on L8's branch).
 - `OutsideReserve.or_reserve` retires in favour of `OutsideReserve.of_invariant`, and `balanceDrift_slot_upper` loses its reserve disjunct (a strengthening), as the ruling on amendment 2 accepts.
 
-## The upgrade band through the consolidation merge needs three conditions
+## The upgrade band through the consolidation merge needs two conditions
 
 - **Declaration:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade`). Its conclusion `HysteresisUnraised after.state` is unchanged.
 - **New:** `OwnersDistinct` and `Run.validatorPqOwnersDistinct` (`Proofs/Transition/RegistrationOwners`): from Heze until PQ, each validator of a run from genesis holds at most one registration, with no premise.
 - **Before:** it took `holds`, `electraFloor`, `electraCap` and `capped`.
-- **After:** it also takes three conditions, and its reader (`hysteresisUnraised_of_run_slot`, EffectiveKept) has each:
+- **After:** it also takes two conditions, and its reader (`hysteresisUnraised_of_run_slot`, EffectiveKept) has each:
   - `pqCap : MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_PQ`, which is `CapOrder.pq` of the reader's `caps`;
-  - `bands : preset.IncrementWithinUpwardBand`, which the reader already carries;
-  - `owners`: at a Heze start state, the owners of the validator registrations are distinct. `Run.validatorPqOwnersDistinct` gives it on runs. No proof needs it any more: `Hysteresis.upgrade` keeps an `owners` parameter that its proof does not read, since every merged position ends with its rounded post-merge balance (`mergeConsolidationRegistrations_rounded`). Dropping it is part 3 of pq-orbit-swarm task 369.
+  - `bands : preset.IncrementWithinUpwardBand`, which the reader already carries.
+- **Owners, dropped (part 3 of pq-orbit-swarm task 369):** it also took a third condition, `owners`: at a Heze start state, the owners of the validator registrations are distinct. `Run.validatorPqOwnersDistinct` gave it on runs.
+  - No proof read it: since the merge port to spec 3d396fa7a (`ab30a3b2a`), every merged position ends with its rounded post-merge balance, with no owners premise (`mergeConsolidationRegistrations_rounded`, `upgradeToPq_effectiveBalance_rounded`).
+  - `Hysteresis.upgrade` drops `owners`, a strengthening; `hysteresisUnraised_of_run_slot` keeps its statement. `OwnersDistinct` and `Run.validatorPqOwnersDistinct` stay as results in their own right.
 - **Reason:** spec [fa80959a1](https://github.com/ethlabs-org/consensus-specs/blob/fa80959a1/specs/_features/pq/fork.md#new-merge_consolidation_registrations) (fork.md :145–206) runs `merge_consolidation_registrations` before `compute_validators`.
   The merge gives each target the sources' balances and recounts the target's effective balance once, as `min(b − b % inc, MAX_EFFECTIVE_BALANCE_PQ)`, and stores the PQ cap only when that is above the Electra cap.
   Every other position keeps its validator and balance, or ends with neither (a source).
