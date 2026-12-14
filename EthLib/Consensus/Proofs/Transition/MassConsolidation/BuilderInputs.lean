@@ -15,7 +15,7 @@ A successful fold leaves the validator balances and the pending deposits unchang
 
 It raises `builderBalanceSum` by exactly the sum of the accepted amounts.
 
-Heze runs them with `for_ops` (heze/beacon-chain.md:528 at consensus-specs d6491af02).
+Heze runs them in request order, one after another.
 
 Heze keeps Gloas's `process_builder_deposit_request` (gloas/beacon-chain.md:2360–2386).
 

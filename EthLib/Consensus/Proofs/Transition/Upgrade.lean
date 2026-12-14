@@ -1789,7 +1789,7 @@ Then its balance can sit above the upward band.
 
 A `0x01` validator with 32 ETH effective balance, 34 ETH balance and threshold 0 is an example.
 
-It leaves with cap 34 ETH and effective balance 32 ETH (pyspec, minimal).
+It leaves with cap 34 ETH and effective balance 32 ETH.
 
 The gap is read at the Heze state that the upgrades pass through, and only at a crossing into PQ.
 

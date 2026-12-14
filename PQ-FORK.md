@@ -25,7 +25,23 @@ The binding does not interact with the consolidation pass.
 That pass reads no deposit by key, and `computePendingDeposits` takes each validator's key from the Heze registrations, which a consolidation leaves unchanged.
 A deposit pending for a consolidated source is renamed to that source's key and reaches the source, as d6491af02 says.
 
-pq-ring's three-way split of the floor family (pq-orbit-swarm task 369) is not taken: it needs every merged position to end at its rounded balance up to `MAX_EFFECTIVE_BALANCE_PQ`, and the registration pass caps it at the sweep threshold ([the floor family](#the-consolidation-merge-can-move-an-effective-balance-at-the-pq-upgrade)).
+### Where this branch differs from pq-ring
+
+**The floor family keeps `unmerged`.** pq-ring's three-way split of the floor family (pq-orbit-swarm task 369, EthLib PR 154) rests on `mergeConsolidationRegistrations_rounded`: every merged position ends with its balance, in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`, as its effective balance.
+That is false under the registration pass of d6491af02, which caps each registered effective balance at its sweep threshold.
+In pyspec at d6491af02, a validator with balance 41 ETH and threshold 40 ETH ends with effective balance 40 ETH, below its rounded balance and below `MAX_EFFECTIVE_BALANCE_PQ` ([the floor family](#the-consolidation-merge-can-move-an-effective-balance-at-the-pq-upgrade)).
+
+**PRs 154 and 158, theorem by theorem:**
+
+| Theorem | Here | Why |
+| --- | --- | --- |
+| `Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor` | differ: keep `unmerged : ¬ tail.ReserveOn i` and two cases | the split does not hold for the registration pass |
+| `Run.effectiveAt_ge_of_balanceFloor_of_lt_pq`, `effective_loss_from_floor_of_lt_pq` | same as pq-ring | PR 154 did not change them |
+| `mergeConsolidationRegistrations_rounded`, `upgradeToPq_effectiveBalance_rounded`, `mergedEffective_toNat` | absent | false for the registration pass, or read only by the two above |
+| `PinBridgePrice.effective_loss_le_of_payment_floor` | differs: refutes the merge with the guard, and takes the [open own-cap premise](#open-validators-that-have-not-exited-are-within-their-own-cap-pq-orbit-swarm-task-370-part-2) | follows the floor family here |
+| `Hysteresis.upgrade` | differs: takes neither `pqCap`, `bands` nor `owners`, and concludes `HysteresisUnraisedExcept` with the threshold pass's gap (`UpgradesCapGap`) | the consolidation design's statement; it never took `owners` |
+| `hysteresisUnraised_of_run_slot` | differs: concludes `HysteresisUnraisedExcept last.state (SlotCapGap config checks middle last)` | reads `Hysteresis.upgrade` above |
+| `OwnersDistinct`, `Run.validatorPqOwnersDistinct` | same as pq-ring | PR 158 did not change them |
 
 ### Known answers wait for 11f73efdd
 
@@ -6206,7 +6222,7 @@ A source B queued after the fork gets withdrawable epoch about e + 261.
 So B is fully withdrawable while still queued, and its entry later moves a zero balance.
 Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch`, and only the exit queue restarts; since 1747ff569 neither queue restarts.
   So `PendingConsolidationsOrdered` keeps its earlier statement at every fork: `bound < v.withdrawableEpoch` and `PendingWithdrawOrdered` hold with no fork guard. At the upgrade, every unslashed carried source's withdrawable epoch moves to `min(old, e + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, and a slashed source keeps its withdrawable epoch. That keeps the queue order and the cap against the carried earliest epoch, and an unslashed source stays past `bound` since that delay is positive.
-  The merge moves a consolidation into a merged source to that source's target (`mergeConsolidationRegistrations_retarget`, new in UpgradeMergeFacts: sources stay, a new target is in the registry and holds a registration). A run keeps the pair apart because a registered validator has no exit (`RegisteredValidatorsEligible`) and a pending source has one; an arbitrary state can merge `(0, 1)` into `(0, 0)`. The arbitrary-state control is `review/pq-ring/PqRing/MergeSelfControl.lean`, re-checked against the current library for pq-orbit-swarm task 352: `apart_before` (the pair is apart and its source has an exit), `merge_self` (the merged queue is `[(0, 0)]`, so `PendingApart` fails) and `not_eligible` (the state breaks `RegisteredValidatorsEligible`). It was first written as `review/pq-ring-pending-consolidations/MergeSelfControl.lean` at 71abc2ea0, against an older library; that file was last on pq-ring at `5398cc140` and is retired.
+  The merge moves a consolidation into a merged source to that source's target (`mergeConsolidationRegistrations_retarget`, new in UpgradeMergeFacts: sources stay, a new target is in the registry and holds a registration). A run keeps the pair apart because a registered validator has no exit (`RegisteredValidatorsEligible`) and a pending source has one; an arbitrary state can merge `(0, 1)` into `(0, 0)`. The arbitrary-state control was `review/pq-ring/PqRing/MergeSelfControl.lean`, re-checked for pq-orbit-swarm task 352 and retired with the merge onto the registration consolidations (pq-orbit-swarm task 370), whose pass retargets no pending consolidation: `apart_before` (the pair is apart and its source has an exit), `merge_self` (the merged queue is `[(0, 0)]`, so `PendingApart` fails) and `not_eligible` (the state breaks `RegisteredValidatorsEligible`). It was first written as `review/pq-ring-pending-consolidations/MergeSelfControl.lean` at 71abc2ea0, against an older library; that file was last on pq-ring at `5398cc140` and is retired.
   Retired with the ring upgrade: the private `upgradeToPq_pendingConsolidations` and `upgradeToPq_copied`, which the merge and the restart falsify, and `pqSignerIndices_registered`. `Transition.PqRanking` retires `pqSignerIndices_eligible`, `Run.pqSigner_afterSlot`, `pqSignerIndices_size` and `pqSignerIndices_priority` (R1): they describe `pqSignerIndices`, which the ring removed, and nothing reads them. Their ring analogues are another lane's U1–U5 on `computeUpgradeAttestingSet`. `computeValidators_candidate_iff` and `computeValidators_rankedPrefix` stay.
 - **The fork-choice voter set** (7f27e3d9f).
   `ForkChoice.Head` and `ForkChoice.AttestationScores` state the score over `forkChoiceBalances`: the unslashed active validators before PQ, and from PQ the unslashed validators of `getForkChoiceIndices`. `forkChoiceBalances_of_lt` and `forkChoiceBalances_ok_of_getAttestationScore` are new, and `unslashedActiveBalances_ok_of_getAttestationScore` keeps its statement.
