@@ -253,8 +253,14 @@ def ring_section(margin):
         "|---:|---:|---:|---:|---:|---:|---:|",
     ]
     observed = INFLOW_COEFFICIENT * INFLOW_OBSERVED_MASS
-    terms = [lambda d, c=c: consolidation_inflow(d, c, RING_CAP) for c in reach]
-    terms.append(lambda d: observed)
+
+    def churn_term(churn):
+        return lambda depth: consolidation_inflow(depth, churn, RING_CAP)
+
+    def observed_term(_depth):
+        return observed
+
+    terms = [churn_term(reach[0]), churn_term(reach[1]), observed_term]
     for depth in (5, 8, 16, 24, 32, 36, 39, 40):
         out.append(
             f"| {depth} |"
