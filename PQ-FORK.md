@@ -1309,7 +1309,8 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
-| `bridge : BridgeFits (e := e) g limit` | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | open; [new](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4a (tasks 319, 322) |
+| ~~`bridge : BridgeFits (e := e) g limit`~~ | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | no longer a premise: [replaced by the transport](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow), with `PinJointRun.pinBalanceDriftWithin_of_transport` | P-balance 4a (tasks 319, 322) |
+| `transport : PinEndsTransport (e := e) g limit` | each branch end's kept rise, without the due stake before the call's epoch, and its falls are at most the call's | open; [new](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow) | P-balance 4a (task 349) |
 | `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (40), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge`, the deep allowance `pinDeepAllowance` and five times the repricing of the counted branch's bookings after the split | open; owned by the task 324 family, which must also cover the repricing term ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise), [repricing](#the-deep-pin-reaches-depth-40-under-the-queue-law)) | L8(v) (tasks 198, 338) |
 | `order : ExitChurnOrder config` | the churn quotients and floors are ordered as the exit reserve bound reads them | generic headlines only; `ExitChurnOrder.mainnet` and `.minimal` discharge it | L8(v) (task 338) |
 | `carries : PinUpgradeCarries config .bls g` | at the first PQ state each departure queue that a booking there would read carries at most one churn at `pinCoreTotal` | open; narrowed from `PinInheritedCarries` at every split, which the queues' drain law derives from it ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)) | L8(v) (tasks 338, 339) |
@@ -3246,9 +3247,66 @@ The design lead's headline summary agrees: threshold rows confirm at mainnet sca
 The accepted measure, `min(max(effective, balance), cap)` at `fin`, bounds the excess above a cap from PQ on; it equals the uncapped one below the cap, so the figures stand.
 
 **Still open.**
-- **`PinEndsTransport` is assumed, not proved.** The end bookkeeping (`runEndPart_le_mul`, `runEndParts_le_call`, PinEndTransport.lean) reads it as a premise until the producer lands.
-- **The bridge is an open premise.** The headlines still take `bridge : BridgeFits`; pq-orbit-swarm task 390 composes the bridge per key and per end and discharges it.
+- **`PinEndsTransport` is assumed, not proved.** The headlines take it in place of `BridgeFits` ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).
 - **Port follow-ups to pq-ring-consolidations.** There, a queued exited source needs effective balance at most its own cap: `EffectiveWithinOwnCap` covers only validators that have not exited, and `capBoundAt` equals the cap only on pq-ring.
+
+### From PQ within depth 4 the headlines take the transport in place of `BridgeFits`, and the allowance charges the consolidation inflow
+
+**Status: pq-orbit-swarm task 349, part d, cleared by the lead on task 349; cross-family review pending.
+Confirmation needs more reserve: the call's allowance gains the inflow charge `pinConsolidationInflow (pinInflowCoeff d)`.**
+
+**The headlines no longer take `BridgeFits`.**
+`PinJointRun.pinBalanceDriftWithin_of_transport` (`PinJointInflow.lean`) proves `PinBalanceDriftWithin` from `PinEndsTransport` and headline premises.
+It composes the joint bound of pq-orbit-swarm task 390 (`PinJointRun.jointDrift_le_ends`) with the inflow split of task 349 (`PinJointRun.jointDrift_le_inflowEnds`).
+So the whole `bridge : BridgeFits` premise leaves the PQ headlines and their mainnet and minimal forms; `BridgeFits` stays a definition, an alternative certificate.
+
+```text
+Execution.confirmedWalk_end_on_honest_heads_pq (and _of_windowsRead, _mainnet, _minimal and their
+  _of_windowsRead forms)
+old: (bridge : BridgeFits (e := e) g limit)
+new: (transport : PinEndsTransport (e := e) g limit)
+
+PinEndsTransport, at each epoch end z of either branch run
+old: keptRise(z) ≤ keptRise(call) ∧ falls(z) ≤ falls(call)
+new: (epoch z < epoch pulled → dueFreeRise(z) ≤ keptRise(call)) ∧
+     (epoch pulled ≤ epoch z → keptRise(z) ≤ keptRise(call)) ∧ falls(z) ≤ falls(call)
+
+pinCallAllowance config state ancestor fin
+old: max (quorumReserve …) (pinWeightedEnds (pinCallParts …) d) + pinBridgeBound + pinCohortCoeff d · pinCohort
+       + pinSeparatorTerm
+new: the same + pinConsolidationInflow (pinInflowCoeff d) state fin,
+     pinInflowCoeff d = if d ≤ 2 then 0 else 6
+```
+
+- **The inflow pays exactly for the due stake that the exact transport could not carry.** An end's kept rise pays the due stake of the consolidation sources it processes, while the call's parts count only the sources still queued at the call (the integrator's ruling on `pinConsolidationInflow`).
+  At each end before the call's epoch, the transport now reads `dueFreeRise`, the kept rise with `dueStake` taken out of its transfers; the due sources stay among the band recipients.
+  `dueFreeRise_bounds` proves `rewardRise ≤ dueFreeRise ≤ keptRise ≤ dueFreeRise + pinDueStake`, so the new transport is implied by the old one (`dueFreeRise_le_of_keptRise_le`) and drops nothing else.
+- **What replaces the due stake.** At those ends each riser's rise less its consolidation read at the end's input fits `dueFreeRise` (`pinEndRise_sub_inflow_le_dueFreeRise`, through `effectiveRise_le_pq_risers_split`).
+  The reads go to the allowance's inflow charge.
+- **Each key's reads on both branches are bounded by the same terminal share.** `PinJointRun.endAmount_pinInflowRead_le_share` bounds each branch run's reads for a key `v` by `pinInflowShare pulled fin v`, the same share for both branches, on any run from the split.
+  `PinJointRun.inflowTerm_le` takes the larger of the two branches' reads, bounds it by that share, and only then sums the shares with `pinInflowShare_sum_le`.
+  So the same positive amount cannot be charged on two keys: the stage 2 parameter `a` carries no source, and this per-terminal bound is what ties it to the queue.
+- **The weighted ends fit `pinWeightedEnds`.** `PinJointRun.jointEnds_le_weightedEnds` bounds each end's rest and falls by the call's parts under the transport, and `PinJointRun.jointWeights_le` checks the joint weights against the allowance's per-depth weights for every count of ends.
+- **The cohort's uplift fits its caps**, `pinUplift_le_pinCohort`.
+
+**The coefficients count the ends that can read a due source.**
+At depth `d` the call is in epoch `epoch(fin) + d − 2`, and the split is at or after `fin`.
+The inflow read is split off only at ends whose input epoch is before the call's, so each branch has at most `d − 2` such ends: 2 at depth 4, 1 at depth 3 and none at depth 2.
+A due source's stake moves once, into the terminal key of its chain, and that key's reads on one branch are at most its share whatever end reads them.
+So each key carries at most its largest joint weight on A's ends before the call's epoch plus its largest on B's.
+- **c(4) = 6.** On the two ends before the call's epoch, A's largest plus B's largest is at most 6 over every admissible core membership: `inflow_depth4` (counted after the call) and `inflow_depth4_same` (counted in the call's epoch), decided by enumeration.
+- **c(3) = 6.** On the one end before the call's epoch, the same sum is at most 6: `inflow_depth3`.
+- **c(2) = 0.** No end of a run from the split is before the call's epoch, since `epoch(pulled) = epoch(fin) ≤ epoch(split)`, so every read is 0 (the first case of `PinJointRun.inflowTerm_le`).
+
+**Confirmation needs more reserve, by the inflow charge.**
+The charge is 6 times the measure of the consolidation sources in `fin`'s queue that are due by the call, at depths 3 and 4.
+At mainnet slot 15,862,059 (epoch 495,689) the design lead measured it at 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest (integrator's comment on task 349); no source sat at a cap.
+So the charge takes about 5,000 ETH of margin, and confirmation still succeeds on the modelled steady 34.8M ETH row at zero whistleblower reward.
+That row's margin is +8,215 ETH before the charge and +3,222 ETH after it, over the median window; it is a modelled row, not a measurement at the slot.
+The threshold rows confirm at mainnet scale, the free seat at depth 4 and 80% does not today, and every row confirms at 90%.
+The allowance and margin at the slot itself are not yet measured; task 349 owes that measurement, priced under the current core churn rule.
+
+**Still open.** `PinEndsTransport` is assumed, not proved.
 
 ### From PQ within depth 4, the drift and the ledger bridge are bounded jointly at the branches' ends
 
