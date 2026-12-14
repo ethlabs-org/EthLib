@@ -208,7 +208,8 @@ theorem shareSum_applyPendingDeposit {s t : BeaconState preset fork} {deposit : 
     have far : validator.exitEpoch = FAR_FUTURE_EPOCH := by
       have pushed := addValidatorToRegistry_validators_eq_push addedOk
       have last : added.validators.data[index.toNat]? =
-          some (getValidatorFromDeposit preset fork (depositRecordPubkey fork deposit.pubkey)
+          some (getValidatorFromDeposit preset fork (validatorDepositRecordPubkey fork
+              deposit.pubkey deposit.withdrawalCredentials)
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2) := by
         rw [pushed, position, Array.getElem?_push_size]

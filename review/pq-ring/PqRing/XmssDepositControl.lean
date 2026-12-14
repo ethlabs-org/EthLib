@@ -152,7 +152,8 @@ theorem xmssDeposit_shape :
     isLegacyPubkey xmssDeposit.pubkey.bytes = false ∧
       xmssDeposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0] ∧
       blsDeposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] ∧
-      depositRecordPubkey .pq xmssDeposit.pubkey = xmssKey := by
+      validatorDepositRecordPubkey .pq xmssDeposit.pubkey xmssDeposit.withdrawalCredentials =
+          xmssKey := by
   decide +kernel
 
 #print axioms xmssDeposit_shape
@@ -194,7 +195,7 @@ theorem xmssDeposit_inserted :
 
 /-- The deposit reaches no validator of `q0`. -/
 private theorem fresh (deposit : PendingDeposit) :
-    depositTargetPosition q0 deposit.pubkey = none := by
+    depositTargetPosition q0 deposit.pubkey deposit.withdrawalCredentials = none := by
   have empty : q0.validators.data = #[] := rfl
   simp [depositTargetPosition, empty]
 
