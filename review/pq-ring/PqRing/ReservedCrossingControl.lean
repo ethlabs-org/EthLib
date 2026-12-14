@@ -69,7 +69,9 @@ That threshold is not always the final cap there (fork.md:145-165 and :226-236).
 
 An out-of-range threshold falls back to the Heze cap.
 
-A threshold more than one increment below the balance after the merge is raised to it.
+If the resulting cap is more than one increment below the post-merge balance, it is replaced.
+
+The new cap is that balance rounded down to whole increments, up to MAX_EFFECTIVE_BALANCE_PQ.
 
 So at that draft a threshold of 2,048 ETH with a balance of 2,100 ETH gives a cap of 2,100 ETH.
 
