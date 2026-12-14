@@ -25,7 +25,9 @@ No existing statement changes.
 
 ### The transfer lemmas read the applied pairs (pq-orbit-swarm task 372, first part)
 
-The consolidation line follows `work/pq-orbit-upstream-ready` at 60f972c2b, whose merge loop skips a pair it cannot apply.
+The accounting holds for the pairs that this branch's pass applies, and it reads no selection rule or skip condition, so it carries over to the merge loop of 60f972c2b (`work/pq-orbit-upstream-ready`), where the consolidation line is moving.
+Agreement of the applied list with 60f972c2b is pending until pq-orbit-swarm task 382's second part ports that loop: this branch's pass still asks a source to match its target's PQ data and threshold, and tests only the cap, so it can apply a pair that 60f972c2b skips, such as one into a self-registered `0x01` target at the minimum threshold.
+The pin line at the top of PQ-FORK still names d6491af02.
 
 - **BREAKING CHANGE, statement change:** `MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` take a successful registration pass and read `appliedConsolidations`.
 
@@ -41,7 +43,7 @@ The consolidation line follows `work/pq-orbit-upstream-ready` at 60f972c2b, whos
        perm:      fs a permutation of appliedConsolidations …, its fold succeeds → balanceOf merged j = balanceOf second j
   ```
 
-- **Documentation only:** `Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements, which hold for every selected source, applied or skipped; their docstrings say so.
+- **Documentation only:** `Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements, which hold for every source that this branch selects, applied or skipped; their docstrings say so. Agreement of that selected domain with 60f972c2b is pending until task 382's second part.
 - **New known answers:** `consolidations_order_two_then_one` and `consolidations_order_one_then_two` (family `pq-merge`), from pyspec at 60f972c2b: only the first of two sources into a target at 8,191 ETH applies.
 
 ### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)
@@ -80,6 +82,17 @@ These review controls change statements:
     old: ¬ NamesValidator state request.validatorPubkey i
     new: ¬ NamesValidator state request.sourcePubkey i
   ```
+
+### pq-ring's bound-key provenance on the registration consolidations (pq-orbit-swarm task 370)
+
+- **Statement change on this branch only:** `RegisteredKeysSeparated pre d` (`Proofs/Transition/BoundKeyProvenance.lean`, from pq-orbit-swarm task 375) skips the consolidation entries by index.
+
+  ```text
+  pq-ring: ∀ r ∈ …, isPqConsolidation r.pqData = false → pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+  here:    ∀ r ∈ …, isConsolidationEntry r = false → pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+  ```
+
+  `BoundKeyHolder.credentialsFrom` keeps its statement; its proof reads the kept registrations without a filter. PQ-FORK gives the reason.
 
 ### The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382, first part)
 
@@ -192,6 +205,177 @@ pq-ring's floor split and its drop of `owners` from `Hysteresis.upgrade` (pq-orb
   At d6491af02 a registered merge target whose balance after the transfer is 41 ETH, with threshold 40 ETH, ends with effective balance 40 ETH: the strict raise test leaves its cap at 40 ETH (fork.md:152–163), and the pass clips the recounted 41 ETH to 40 ETH (:228–232).
   So `mergeConsolidationRegistrations_rounded`, `upgradeToPq_effectiveBalance_rounded` and `mergedEffective_toNat` are not added here, and the private `mergedAt_merge` stays in `Proofs/Transition/Upgrade.lean`.
 
+### Heze registration consolidations (#5987)
+
+- From Heze, `ValidatorPQRegistrationRequest` holds `source_pubkey`, `target_pubkey` and a `Uint16` `sweep_threshold` in place of `validator_pubkey`: 190 bytes, up from 140.
+  `ValidatorPQRegistration` gains `target_index` and `sweep_threshold`, so the Heze state root changes.
+  Callers that build or decode these containers, or the Heze state, use the new layout.
+- `process_validator_pq_registration_request` follows consensus-specs `pq-orbit-consolidations` 50179bbb9: a consolidation names its target and needs that target's matching self-registration, in place of `PQ_CONSOLIDATION_PREFIX` data.
+  From Heze until PQ, `process_consolidation_request` ignores a request into a target that registered a consolidation into another validator.
+- In Lean, `validatorPqKeys` keeps the keys of self-registrations, `ConsolidationAccepted` gains the field `free`, and `Run.storedConsolidations_noLoop` is new.
+  `RegistrationOwners` proves its theorems through `RegistrationLaws` and `Run.registrationsHold`, with unchanged statements.
+  `PQ-FORK.md` "Heze registrations name a target and a sweep threshold (#5987)" records each change.
+- In Lean, `MassConsolidation.Ranked` gains the Admission leaf: after the checks that read the validators, a registration request writes only its source's entry with the current slot or is the identity, acceptance reads no slot, a consolidation whose target has no matching self-entry yet is stored only when the target's self-registration comes first in the payload, and a write keeps the stored consolidations ranked.
+  All its statements are new; `PQ-FORK.md` "A registration request changes only its source" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the Cancellation leaf: an overwrite or a queued consolidation replaces or removes exactly its owner's entry, and an exit or a slashing removes it unless the validator was already exiting; every incoming entry stays. A target whose request with the same data and threshold is admitted restores a stale stored match.
+  All its statements are new; `PQ-FORK.md` "An overwrite, exit or slash cancels only its owner's entry" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the Queue leaf: from empty registrations and a queue whose sources are exiting, EL consolidation and withdrawal requests, PQ registration requests and parent payloads, in any order, keep a pending source unregistered and each registration of a pending target a self-registration; it proves both orders of an EL and a PQ consolidation and the switch exception.
+  All its statements are new; `PQ-FORK.md` "A pending source holds no registration, and a pending target only a self-registration" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the QueueRun leaf, under `MassConsolidationRuns/`: with a positive withdrawal delay, a run from a Heze state with Queue's `QueueHolds` to a Heze state keeps it (`Run.queueHolds`), through every block and slot, and so does a run after a successful upgrade to Heze whose Gloas pending sources are exiting.
+  All its statements are new; `PQ-FORK.md` "A run from Heze keeps the queue facts" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the Deposits leaf: a successful upgrade keeps the order and every field of each pending deposit but its key, gives a deposit whose key a validator holds the first such validator's upgraded key with `XMSS_DEPOSIT_PREFIX`, and keeps any other deposit; a moved source's deposit takes the source's derived key, and with distinct owners and no SHAKE256 collision, applying the rewritten deposit on the upgraded state is a checked `increaseBalance` at the source, not the target; the partial-withdrawal and consolidation queues are copied. No statement covers later processing, the sweep or timing.
+  All its statements are new; `PQ-FORK.md` "Pending deposits name the upgraded key, and applying one on the upgraded state credits the source" lists them.
+- In Lean, `MassConsolidation` gains the BuilderInputs leaf: a successful fold of builder deposit requests, at Heze or PQ, keeps the validator balances and pending deposits, and raises `builderBalanceSum` by exactly the amounts of the requests that `builderDepositAccepted` accepts on their own intermediate states.
+  All its statements are new; `PQ-FORK.md` "A fold of builder deposits credits exactly the accepted amounts" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the CursorSlots leaf: from a Gloas-or-later state, a successful `advanceSlotAcross` keeps `nextWithdrawalIndex` and the data of `payloadExpectedWithdrawals`.
+  This holds within an epoch, across the epoch transition and across the upgrades to Heze and PQ; the state after the slot is from Gloas too, and runs of slots keep both fields as well.
+  All its statements are new; `PQ-FORK.md` "Slots keep the withdrawal cursor" lists them.
+- In Lean, `MassConsolidation` gains the WithdrawalCursor leaf: from Capella, a successful `process_withdrawals` moves `next_withdrawal_index` by the number of withdrawals in its batch (`withdrawalBatch`), and by zero after a parent without a payload; the indices of a batch rise strictly, and come before those that a later state expects once its index is at or past the one the step leaves.
+  All its statements are new; `PQ-FORK.md` "The next withdrawal index advances by the batch" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the QueueOrigin leaf, in the new directory `MassConsolidationRuns/` for run-level facts: on a run before PQ from a state whose queue is empty from Electra, every pending source is exiting. This discharges the exiting premise for a run that crosses into Heze (`sourcesExiting_of_run`), and `queueHolds_upgradeToHeze_of_run` covers an upgrade applied to the Gloas state a run ends at.
+  All its statements are new; `PQ-FORK.md` "Every pending source of a run before PQ is exiting" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the BuilderQueue leaf: a successful upgrade keeps a registered builder's pending payment, clears an unregistered builder's one, and appends its withdrawal exactly when its weight is at least the quorum, after the unchanged old queue, once per position and in position order.
+  All its statements are new; `PQ-FORK.md` "Each pending builder payment is kept, cleared, or cleared and appended once" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the Withdrawals leaf: a moved source exits below `FAR_FUTURE_EPOCH`, so no queued partial withdrawal pays it; the upgrade keeps each validator's credential address; and each visit of the validator sweep pays exactly `sweepPayment` at the visited validator's own address: the whole balance left when fully withdrawable, and otherwise the part above the cap only once the effective balance equals it, with a full payload the only early stop.
+  All its statements are new; `PQ-FORK.md` "A moved source takes no queued partial, and a sweep visit pays its own address" lists them.
+- In Lean, `MassConsolidation.Ranked` gains the CursorBlock leaf: from Gloas, a successful block keeps `nextWithdrawalIndex` and `payloadExpectedWithdrawals` from the state before it to its headed state, and from its withdrawn state to the state after it; no statement describes the withdrawal step itself.
+  All its statements are new; `PQ-FORK.md` "A block moves the withdrawal cursor only in its withdrawal step" lists them.
+- In Lean, `MassConsolidation.Ranked.Run.withdrawalIndices` proves that newly applied withdrawals have consecutive indices throughout a run from Gloas, including across Heze and PQ.
+  An empty parent contributes no withdrawals even if the state still records an earlier batch.
+  `Run.withdrawalIndices_nodup` rules out repeated indices. `PQ-FORK.md` "Withdrawal indices never repeat along a run from Gloas" lists all the new statements.
+- In Lean, `MassConsolidation.Ranked` gains the RegistrationOrder leaf (pq-orbit-swarm task 383): positions in the validator PQ registration list at consensus-specs `draft/pq-orbit-consolidations-5996` ad64fb622, where heze/beacon-chain.md is the same as at d6491af02.
+  An accepted request of a source with no entry appends its entry at the end; one of a source with an entry overwrites it in place with the current slot; a request that a guard rejects returns the state itself.
+  Removing a validator's entry copies the last entry into its position and drops the last position, and keeps the list when the validator has none.
+  So removing the entry of a third party can swap two sources of one target (`cancel_reorders`, a witness from empty registrations).
+  All its statements are new; `PQ-FORK.md` "Positions in the registration list (mass consolidation: RegistrationOrder)" lists them.
+- The fork side (#5989) lands in the same merge; see the next section.
+
+### PQ upgrade registrations (#5989)
+
+- `upgrade_to_pq` follows consensus-specs `pq-orbit-consolidations` d6491af02 (the spec of 50179bbb9): after the finality filter it runs `process_validator_pq_registrations`.
+  A consolidation entry that matches its target's self-registration moves its balance into the target and exits the source; every self-registration then gets compounding credentials that store its maximum effective balance from its sweep threshold, and its effective balance is capped there.
+  The registrations and the pending queues stay, so the PQ post-state of an upgrade with registrations changes.
+- Stored PQ caps count from `MIN_ACTIVATION_BALANCE`, not from `MAX_EFFECTIVE_BALANCE_ELECTRA`, so a stored cap can lower the Electra maximum.
+- In Lean, the totality theorems of the upgrade take `MergeCapsOrdered` and `2^17` increments below `2^64` in place of a registry-size bound; `Hysteresis.upgrade` and the two `EffectiveKept` slot theorems except the validators whose cap the threshold pass raised; the cap and shape theorems across the upgrade and `Run.compounding_of_exit_assigned` take Heze registration eligibility.
+  `PQ-FORK.md` "The PQ upgrade applies the registrations of #5989" records each change.
+- Callers of `RunBounded.of_upgradeNext` and `RunBounded.of_processUpgrades` no longer pass a proof that `SLOTS_PER_EPOCH` is nonzero.
+- In Lean, `MassConsolidation/Selection.lean` characterizes the pairs that `get_consolidation_targets` selects after the finality filter, and proves unique sources, no target that is a source, a ranking, and Accounting's `valid` premise from registration owners in the registry; it changes no existing statement.
+  `PQ-FORK.md` "The upgrade selects stars (mass consolidation: Selection)" lists the new theorems.
+- In Lean, `MassConsolidation/Bridge.lean` proves that each successful checked transfer of the upgrade is Accounting's `move` on natural-number balances, and gives exact credits, conservation and order independence for successful folds; it changes no existing statement.
+  `PQ-FORK.md` "The checked transfers refine `move` (mass consolidation: Bridge)" lists the new theorems.
+- In Lean, `MassConsolidation/Exit.lean` (namespace `MassConsolidation.Ranked`) proves the epochs that a successful upgrade gives each validator: a moved source exits and is withdrawable at the upgrade epoch even when slashed, since moving takes precedence; an unregistered one that is not moved takes `min(old, F)` and, unless slashed, `min(old, F + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`; and, unless moved, a self-registered one keeps both. It refines Survivors' `exitAfter` and changes no existing statement.
+  `upgradeToPq_epochs_of_registered` takes no range premise, and its conclusion reads the validators before and after the upgrade by lookup.
+  `PQ-FORK.md` "Moved, stale and self epochs at the upgrade (mass consolidation: Exit)" lists the new theorems.
+- In Lean, `MassConsolidation/Caps.lean` proves that `get_upgrade_max_effective_balance` is `Threshold.cap` (strict increment boundary, fallback to the Heze maximum), that one write of the threshold pass gives `Threshold.weight`, keeps bytes 3 to 31 of the credentials and stores a cap that reads back at PQ, that the next update catches up with a raised cap once the balance leaves the upward band, and that every processed self-registration with `0x01` credentials leaves `0x02` while every validator keeps bytes 3 to 31; it changes no existing statement.
+  `PQ-FORK.md` "The threshold pass refines `Threshold.cap` (mass consolidation: Caps)" lists the new theorems.
+- In Lean, `MassConsolidation/Carry.lean` (namespace `MassConsolidation.Ranked`) proves that a successful upgrade to PQ keeps the pending consolidation queue, and that a validator without a registration keeps its balance, effective balance and slashed flag, with no cap; with `QueueHolds` of the Heze state as a premise, this holds for every pending source. At PQ, the head step of the pending consolidation pass moves `min(balance, effective balance)` from an unslashed source that can withdraw to its target, skips a slashed source and stops at an immature one; it changes no existing statement.
+  `PQ-FORK.md` "A pending consolidation crosses the upgrade unchanged (mass consolidation: Carry)" lists the new theorems.
+- `isPqConsolidation` and `pqConsolidationTarget` (`Transition/PqRegistrations.lean`) and `PQ_CONSOLIDATION_PREFIX` (`Constants.lean`) are removed, since the pin classifies a consolidation by its `target_index`.
+  Migration: use `isConsolidationEntry`, and the entry's `targetIndex` for its target.
+- The PQ known answers that the fork side changes are regenerated at d6491af02: 24 `pq-reftests` fork cases, `stored_cap_below_effective_balance`, and the `pq-merge` case `registrations_consolidate_and_store_caps`.
+  `heze-registrations` gains the four cases of `test_heze_consolidation_kills.py` at the same pin.
+
+### Direct accountable safety at PQ with an a priori core drift, from two open laws
+
+- New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).
+  The unslashed core stake at `x` is at most three times the accountable stake, plus twice the a priori `coreDrift`, twice the observed opening rotation at `x`, and six times the refills and the departing members' rises observed on the tails.
+  The theorem takes two open laws, `CoreMembershipLaw` and `CoreBalanceLaw`, as premises; PQ-FORK names the tasks that owe them.
+- New: `stateDrift_le_coreMembershipDrift_add` splits a prefix's drift into membership, at each key's least held price, and balance.
+- New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 16,896 ETH per epoch on mainnet, and `RingStakeFits` with its mainnet and minimal proofs.
+- New: `windowQueuedCoreExitStake`, the stake at `x` of the current or next core whose exit is already set and lands in the window, which the membership budget charges five times.
+- New: `derivedDepartureRise` observes, at each epoch boundary of a tail, the rise of each departing member above its least held price, and the rise of each member slashed at `x` that the boundary drops above its balance at `x` (`slashedDroppedKeys`); `derivedDepartureRise_boundary` states that a boundary adds both.
+
+### A PQ block's attestations carry at most a cap of orbit signatures
+
+pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (upstream consensus-specs PR 5997).
+
+- New: the preset field `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` (256 on mainnet, 32 on minimal), with its Beacon API entry.
+  **BREAKING CHANGE:** code that builds a `Preset` with `where` or `⟨…⟩` must give the field.
+- New: `getOrbitAttestationSignatureCount` (`Transition/Operations.lean`).
+  From PQ, `processOperationsGloas` fails with `tooManyOperations count MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` when the count, read on the state after the attestations, exceeds the cap.
+- `computeBlockAttestations` skips an orbit single once it holds the orbit cap of them (`validator.md` at `f48ccf95a`).
+- **BREAKING CHANGE, definition change:** `OperationsGloasRun` gains the field `orbitSignaturesBounded`, the count on `attested` within the cap from PQ.
+  Code that builds a run must give it.
+  `processOperationsGloas_steps` and `processOperationsGloas_eq_result` keep their statements.
+- **BREAKING CHANGE, definition change:** `CollectedGroups` gains a last conjunct, the orbit singles among the members within the cap.
+  `collected.2.2` becomes `collected.2.2.1` for the groups.
+- **BREAKING CHANGE, definition change:** `collectBody` takes and returns the loop state `groups × count × orbitCount`.
+  So do the loops that `computeBlockAttestations_eq` and `collected_group_members` read: their initial state is `(#[], 0, 0)`, and `collected_group_members` takes a loop result `Array CollectorGroup × Nat × Nat`.
+  New: `collectOrbit`, `isOrbitSingle`, `collectAdmitOrbit`, `groupMembers`, `OrbitInv`, `CollectInv.members_nodup`, `CollectedGroups.orbitSignatureCount_le`.
+- New: `coreDemand` and `orbitDemand`, the eligible pairs of a list's core and orbit singles, with `coreDemand_add_orbitDemand_le`, `isOrbitSingle_congr`, `collect_loop_demand` and `computeBlockAttestations_covers_demand`.
+  The last covers a sublist of a prefix whose demand is at least `min(budget, |core demand| + min(orbit cap, |orbit demand|))`, with no premise on the orbit singles.
+- **Statement change:** `collectBody_ok` has a fourth case, the orbit skip, and its admission case reads the orbit.
+- `collectBody_exists_ok`, `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` require no additional read premise; their loop state gains the orbit counter. The new `collectOrbit_ok_of_collectCheck` derives the orbit read from the checks, whose committee count reads the same attesting set.
+- **Statement change:** `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
+  It counts raw singles, not distinct eligible pairs.
+  Their reader `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
+
+  ```text
+  old: collect_loop (looped) (signatures) (groupLimit)
+       : (∃ read, … CollectInv … out.1 out.2) ∧ ∀ v ∈ pre, …
+  new: collect_loop (looped) (signatures) (groupLimit) (orbitLimit)
+       : (∃ read, … CollectInv … out.1 out.2.1) ∧ OrbitInv state out.1 out.2.2 ∧ ∀ v ∈ pre, …
+  old: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (sameData)
+  new: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (orbitLimit) (sameData)
+  ```
+
+- **Statement change:** the three timely lemmas keep their premises and count the timely demand as core and capped orbit demand, as `GathersVotesPq` does.
+  They cover a sublist of the timely singles, not a prefix, since the orbit cap skips orbit singles in the middle.
+  The lemmas are `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision` and `processBlock_honestBlock_gathersTimely`.
+
+  ```text
+  old: ∃ … pre, … pre <+: timely ∧
+         min budget |demand timely| ≤ |demand pre| ∧ …
+  new: ∃ … pre, … pre.Sublist timely ∧
+         min budget (|coreDemand timely| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbitDemand timely|)
+           ≤ |demand pre| ∧ …
+  ```
+
+  For `processBlock_honestBlock_gathersTimely` the budget is `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and the timely singles are `singles.filter (timelyAt state)`.
+
+- **Statement change, definition change:** `GathersVotesPq` counts the core and orbit voters of the gap apart, with the new `InCurrentOrbit`.
+  `exists_honestBlock_gathersVotesPq` keeps its premises and proves the new bound.
+
+  ```text
+  old: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK |gap voters| ≤ |flagged gap voters|
+  new: min MAX_ATTESTATION_SIGNATURES_PER_BLOCK
+         (|core gap voters| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbit gap voters|)
+         ≤ |flagged gap voters|
+  ```
+
+- The honest PQ block theorem (`processBlock_honestBlock_collected` and its callers) keeps its statement: the collector's orbit skip proves the cap.
+
+### The replay of upgrades that cross into PQ is stated exactly
+
+- **New:** `DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_crossing` (`Proofs/DirectSafety/Apriori/Assembly.lean`) states the replay of upgrades from Electra that cross into PQ (pq-orbit-swarm task 376).
+  The upgrades reach a Heze state by silent frame steps, its upgrade to PQ ends them, and the replay lists exactly one crossing, from that Heze state to the PQ state, with limit `mergeLimit`.
+  `upgradeBalanceReplay_electra_nil` and `reservedReplay_upgrades` keep their statements and their `within : PqUncrossed u.fork v.fork`.
+  The control `review/pq-ring/PqRing/ReservedCrossingControl.lean` shows that both need it: on two constructed Heze states every other premise of `reservedReplay_upgrades` holds and its conclusion fails.
+  On the consolidations line (pq-orbit-swarm task 394) the consolidation entries repeat their target's PQ data and sweep threshold.
+  There the stored-cap state fails through the cap that the upgrade raises to the balance of 2,100 ETH, not through the 8,192 ETH stored before the fork.
+
+  ```text
+  new: upgradeBalanceReplay_electra_crossing electra ok (crosses : ¬ PqUncrossed u.fork v.fork) replayed :
+         ∃ heze upgraded, FramePath config checks u ⟨.hegota, heze⟩ ∧
+           upgradeToPq config heze = .ok upgraded ∧ v = ⟨.pq, upgraded⟩ ∧
+           crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, mergeLimit ⟨.hegota, heze⟩,
+             mergeLimit ⟨.hegota, heze⟩⟩]
+  ```
+
+### A Heze builder PQ registration records the slot of its last write
+
+- **BREAKING CHANGE, definition change:** `BuilderPQRegistration` (`Consensus/Containers/Requests.lean`) gains `slot : Slot` as its third SSZ field, as `pq-orbit` 621f48f1c specifies (pq-orbit-swarm task 377).
+  The Heze `BeaconState` root changes wherever a builder registration is held.
+
+  ```text
+  old: BuilderPQRegistration { builderPubkey, pqData }
+  new: BuilderPQRegistration { builderPubkey, pqData, slot }
+  ```
+
+- **Definition change:** `processBuilderPqRegistrationRequest` writes `state.slot` into the entry it overwrites or appends.
+- New: `processBuilderPqRegistrationRequest_written` and `processBuilderPqRegistrationRequest_slot` (`Proofs/Transition/PqRegistrations.lean`).
+- On the registration consolidations (pq-orbit-swarm task 394), the Heze known answers whose state holds a builder registration predate the field; `known-answers` sets them aside (`hezePending`) until pq-orbit-swarm task 388 regenerates them.
+
 ### The reserved replay of a slot's upgrades holds from PQ
 
 - **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
@@ -206,6 +390,18 @@ pq-ring's floor split and its drop of `owners` from `Hysteresis.upgrade` (pq-orb
 
   A caller that ends before PQ passes `PqUncrossed.of_lt_pq beforePq`.
   The private `upgrades_reserved_facts` takes the same `within`.
+
+### From PQ the refund of a carried legacy deposit holds along a run
+
+- New, no breaking change (pq-orbit-swarm task 375): two theorems in `Proofs/Transition/BoundKeyProvenance.lean` drop the premise of `applyPendingDeposit_legacy_refund`.
+  Both take a BLS-named deposit pending at the first PQ state (`CarriedLegacyDeposit`), a run that contains its step to PQ, and the state on which a later pass applies the deposit.
+  `Run.carriedLegacyDeposit_cases_of_contains`, on any such run, classifies the lookup of its bound key: absent, a first holder whose credentials follow from the deposit's (`CredentialsFrom`), or a SHAKE256 collision.
+  `Run.carriedLegacyDeposit_refund_of_genesis`, on a run from genesis, concludes what a successful application does: it creates the refund record, or tops up that holder, or SHAKE256 collides.
+  Both assume `RegisteredKeysSeparated`: no registration of a PQ key that the upgrade reads registers the bound key.
+  Their engines `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund` take the upgrade and a run from the first PQ state (`PendingDepositsInput`).
+- `applyPendingDeposit_legacy_refund` keeps its statement; its docstring names the two engines.
+- New in `BoundKeyProvenance.lean`: `CarriedLegacyDeposit`, `BoundKeyHolder`, `BoundKeyView`, `BoundKeyProvenance`, `RegisteredKeysSeparated`, `PendingDepositsInput`, `isLegacyPubkey_validatorDepositRecordPubkey_pq`, `depositTargetPosition_eq_of_keys`, `depositTargetPosition_eq_of_record`, `depositTargetPosition_ne_none_of_status`, `depositTargetPosition_push_ne_none`, `upgradeToPq_pendingDeposit_reaches`, `upgradeToPq_boundKeyProvenance`, `processUpgrades_pq`, `Run.boundKeyProvenance`, `PendingDepositsInput.boundKeyProvenance`, `BoundKeyHolder.credentialsFrom`, `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq`, with the `BoundKeyView` and `BoundKeyProvenance` step lemmas.
+- New in `Proofs/Transition/BoundKeySteps.lean`: `CredentialsFrom`, `CredentialsReach`, `credentialsFrom_switch`, `RecordKept`, `DepositsKept`, `RecordsKept`, the `recordKept_*` and `depositsKept_*` lemmas of the block steps, `depositsKept_processBlock`, `recordsKept_processBlock`, `recordKept_epochStage`, `loadKept_epochStage`, `recordsKept_epochStage`, `recordsKept_processSlot`, `applyPendingDeposit_registry_pq`, `passPendingDeposits_walk`, `PassPendingDepositsFacts.walk` and `processPendingDeposits_walk`.
 
 ### From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials
 
@@ -287,76 +483,6 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   A successful step weighs the same balances as before.
   The reads run in the spec's new order, so when several of them fail, the error returned can be a different one.
   A proof that unfolds the PQ branch meets `getCoreTargetBalance` in place of the inline reads.
-
-### Heze registration consolidations (#5987)
-
-- From Heze, `ValidatorPQRegistrationRequest` holds `source_pubkey`, `target_pubkey` and a `Uint16` `sweep_threshold` in place of `validator_pubkey`: 190 bytes, up from 140.
-  `ValidatorPQRegistration` gains `target_index` and `sweep_threshold`, so the Heze state root changes.
-  Callers that build or decode these containers, or the Heze state, use the new layout.
-- `process_validator_pq_registration_request` follows consensus-specs `pq-orbit-consolidations` 50179bbb9: a consolidation names its target and needs that target's matching self-registration, in place of `PQ_CONSOLIDATION_PREFIX` data.
-  From Heze until PQ, `process_consolidation_request` ignores a request into a target that registered a consolidation into another validator.
-- In Lean, `validatorPqKeys` keeps the keys of self-registrations, `ConsolidationAccepted` gains the field `free`, and `Run.storedConsolidations_noLoop` is new.
-  `RegistrationOwners` proves its theorems through `RegistrationLaws` and `Run.registrationsHold`, with unchanged statements.
-  `PQ-FORK.md` "Heze registrations name a target and a sweep threshold (#5987)" records each change.
-- In Lean, `MassConsolidation.Ranked` gains the Admission leaf: after the checks that read the validators, a registration request writes only its source's entry with the current slot or is the identity, acceptance reads no slot, a consolidation whose target has no matching self-entry yet is stored only when the target's self-registration comes first in the payload, and a write keeps the stored consolidations ranked.
-  All its statements are new; `PQ-FORK.md` "A registration request changes only its source" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the Cancellation leaf: an overwrite or a queued consolidation replaces or removes exactly its owner's entry, and an exit or a slashing removes it unless the validator was already exiting; every incoming entry stays. A target whose request with the same data and threshold is admitted restores a stale stored match.
-  All its statements are new; `PQ-FORK.md` "An overwrite, exit or slash cancels only its owner's entry" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the Queue leaf: from empty registrations and a queue whose sources are exiting, EL consolidation and withdrawal requests, PQ registration requests and parent payloads, in any order, keep a pending source unregistered and each registration of a pending target a self-registration; it proves both orders of an EL and a PQ consolidation and the switch exception.
-  All its statements are new; `PQ-FORK.md` "A pending source holds no registration, and a pending target only a self-registration" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the QueueRun leaf, under `MassConsolidationRuns/`: with a positive withdrawal delay, a run from a Heze state with Queue's `QueueHolds` to a Heze state keeps it (`Run.queueHolds`), through every block and slot, and so does a run after a successful upgrade to Heze whose Gloas pending sources are exiting.
-  All its statements are new; `PQ-FORK.md` "A run from Heze keeps the queue facts" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the Deposits leaf: a successful upgrade keeps the order and every field of each pending deposit but its key, gives a deposit whose key a validator holds the first such validator's upgraded key with `XMSS_DEPOSIT_PREFIX`, and keeps any other deposit; a moved source's deposit takes the source's derived key, and with distinct owners and no SHAKE256 collision, applying the rewritten deposit on the upgraded state is a checked `increaseBalance` at the source, not the target; the partial-withdrawal and consolidation queues are copied. No statement covers later processing, the sweep or timing.
-  All its statements are new; `PQ-FORK.md` "Pending deposits name the upgraded key, and applying one on the upgraded state credits the source" lists them.
-- In Lean, `MassConsolidation` gains the BuilderInputs leaf: a successful fold of builder deposit requests, at Heze or PQ, keeps the validator balances and pending deposits, and raises `builderBalanceSum` by exactly the amounts of the requests that `builderDepositAccepted` accepts on their own intermediate states.
-  All its statements are new; `PQ-FORK.md` "A fold of builder deposits credits exactly the accepted amounts" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the CursorSlots leaf: from a Gloas-or-later state, a successful `advanceSlotAcross` keeps `nextWithdrawalIndex` and the data of `payloadExpectedWithdrawals`.
-  This holds within an epoch, across the epoch transition and across the upgrades to Heze and PQ; the state after the slot is from Gloas too, and runs of slots keep both fields as well.
-  All its statements are new; `PQ-FORK.md` "Slots keep the withdrawal cursor" lists them.
-- In Lean, `MassConsolidation` gains the WithdrawalCursor leaf: from Capella, a successful `process_withdrawals` moves `next_withdrawal_index` by the number of withdrawals in its batch (`withdrawalBatch`), and by zero after a parent without a payload; the indices of a batch rise strictly, and come before those that a later state expects once its index is at or past the one the step leaves.
-  All its statements are new; `PQ-FORK.md` "The next withdrawal index advances by the batch" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the QueueOrigin leaf, in the new directory `MassConsolidationRuns/` for run-level facts: on a run before PQ from a state whose queue is empty from Electra, every pending source is exiting. This discharges the exiting premise for a run that crosses into Heze (`sourcesExiting_of_run`), and `queueHolds_upgradeToHeze_of_run` covers an upgrade applied to the Gloas state a run ends at.
-  All its statements are new; `PQ-FORK.md` "Every pending source of a run before PQ is exiting" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the BuilderQueue leaf: a successful upgrade keeps a registered builder's pending payment, clears an unregistered builder's one, and appends its withdrawal exactly when its weight is at least the quorum, after the unchanged old queue, once per position and in position order.
-  All its statements are new; `PQ-FORK.md` "Each pending builder payment is kept, cleared, or cleared and appended once" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the Withdrawals leaf: a moved source exits below `FAR_FUTURE_EPOCH`, so no queued partial withdrawal pays it; the upgrade keeps each validator's credential address; and each visit of the validator sweep pays exactly `sweepPayment` at the visited validator's own address: the whole balance left when fully withdrawable, and otherwise the part above the cap only once the effective balance equals it, with a full payload the only early stop.
-  All its statements are new; `PQ-FORK.md` "A moved source takes no queued partial, and a sweep visit pays its own address" lists them.
-- In Lean, `MassConsolidation.Ranked` gains the CursorBlock leaf: from Gloas, a successful block keeps `nextWithdrawalIndex` and `payloadExpectedWithdrawals` from the state before it to its headed state, and from its withdrawn state to the state after it; no statement describes the withdrawal step itself.
-  All its statements are new; `PQ-FORK.md` "A block moves the withdrawal cursor only in its withdrawal step" lists them.
-- In Lean, `MassConsolidation.Ranked.Run.withdrawalIndices` proves that newly applied withdrawals have consecutive indices throughout a run from Gloas, including across Heze and PQ.
-  An empty parent contributes no withdrawals even if the state still records an earlier batch.
-  `Run.withdrawalIndices_nodup` rules out repeated indices. `PQ-FORK.md` "Withdrawal indices never repeat along a run from Gloas" lists all the new statements.
-- In Lean, `MassConsolidation.Ranked` gains the RegistrationOrder leaf (pq-orbit-swarm task 383): positions in the validator PQ registration list at consensus-specs `draft/pq-orbit-consolidations-5996` ad64fb622, where heze/beacon-chain.md is the same as at d6491af02.
-  An accepted request of a source with no entry appends its entry at the end; one of a source with an entry overwrites it in place with the current slot; a request that a guard rejects returns the state itself.
-  Removing a validator's entry copies the last entry into its position and drops the last position, and keeps the list when the validator has none.
-  So removing the entry of a third party can swap two sources of one target (`cancel_reorders`, a witness from empty registrations).
-  All its statements are new; `PQ-FORK.md` "Positions in the registration list (mass consolidation: RegistrationOrder)" lists them.
-- The fork side (#5989) lands in the same merge; see the next section.
-
-### PQ upgrade registrations (#5989)
-
-- `upgrade_to_pq` follows consensus-specs `pq-orbit-consolidations` d6491af02 (the spec of 50179bbb9): after the finality filter it runs `process_validator_pq_registrations`.
-  A consolidation entry that matches its target's self-registration moves its balance into the target and exits the source; every self-registration then gets compounding credentials that store its maximum effective balance from its sweep threshold, and its effective balance is capped there.
-  The registrations and the pending queues stay, so the PQ post-state of an upgrade with registrations changes.
-- Stored PQ caps count from `MIN_ACTIVATION_BALANCE`, not from `MAX_EFFECTIVE_BALANCE_ELECTRA`, so a stored cap can lower the Electra maximum.
-- In Lean, the totality theorems of the upgrade take `MergeCapsOrdered` and `2^17` increments below `2^64` in place of a registry-size bound; `Hysteresis.upgrade` and the two `EffectiveKept` slot theorems except the validators whose cap the threshold pass raised; the cap and shape theorems across the upgrade and `Run.compounding_of_exit_assigned` take Heze registration eligibility.
-  `PQ-FORK.md` "The PQ upgrade applies the registrations of #5989" records each change.
-- Callers of `RunBounded.of_upgradeNext` and `RunBounded.of_processUpgrades` no longer pass a proof that `SLOTS_PER_EPOCH` is nonzero.
-- In Lean, `MassConsolidation/Selection.lean` characterizes the pairs that `get_consolidation_targets` selects after the finality filter, and proves unique sources, no target that is a source, a ranking, and Accounting's `valid` premise from registration owners in the registry; it changes no existing statement.
-  `PQ-FORK.md` "The upgrade selects stars (mass consolidation: Selection)" lists the new theorems.
-- In Lean, `MassConsolidation/Bridge.lean` proves that each successful checked transfer of the upgrade is Accounting's `move` on natural-number balances, and gives exact credits, conservation and order independence for successful folds; it changes no existing statement.
-  `PQ-FORK.md` "The checked transfers refine `move` (mass consolidation: Bridge)" lists the new theorems.
-- In Lean, `MassConsolidation/Exit.lean` (namespace `MassConsolidation.Ranked`) proves the epochs that a successful upgrade gives each validator: a moved source exits and is withdrawable at the upgrade epoch even when slashed, since moving takes precedence; an unregistered one that is not moved takes `min(old, F)` and, unless slashed, `min(old, F + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`; and, unless moved, a self-registered one keeps both. It refines Survivors' `exitAfter` and changes no existing statement.
-  `upgradeToPq_epochs_of_registered` takes no range premise, and its conclusion reads the validators before and after the upgrade by lookup.
-  `PQ-FORK.md` "Moved, stale and self epochs at the upgrade (mass consolidation: Exit)" lists the new theorems.
-- In Lean, `MassConsolidation/Caps.lean` proves that `get_upgrade_max_effective_balance` is `Threshold.cap` (strict increment boundary, fallback to the Heze maximum), that one write of the threshold pass gives `Threshold.weight`, keeps bytes 3 to 31 of the credentials and stores a cap that reads back at PQ, that the next update catches up with a raised cap once the balance leaves the upward band, and that every processed self-registration with `0x01` credentials leaves `0x02` while every validator keeps bytes 3 to 31; it changes no existing statement.
-  `PQ-FORK.md` "The threshold pass refines `Threshold.cap` (mass consolidation: Caps)" lists the new theorems.
-- In Lean, `MassConsolidation/Carry.lean` (namespace `MassConsolidation.Ranked`) proves that a successful upgrade to PQ keeps the pending consolidation queue, and that a validator without a registration keeps its balance, effective balance and slashed flag, with no cap; with `QueueHolds` of the Heze state as a premise, this holds for every pending source. At PQ, the head step of the pending consolidation pass moves `min(balance, effective balance)` from an unslashed source that can withdraw to its target, skips a slashed source and stops at an immature one; it changes no existing statement.
-  `PQ-FORK.md` "A pending consolidation crosses the upgrade unchanged (mass consolidation: Carry)" lists the new theorems.
-- `isPqConsolidation` and `pqConsolidationTarget` (`Transition/PqRegistrations.lean`) and `PQ_CONSOLIDATION_PREFIX` (`Constants.lean`) are removed, since the pin classifies a consolidation by its `target_index`.
-  Migration: use `isConsolidationEntry`, and the entry's `targetIndex` for its target.
-- The PQ known answers that the fork side changes are regenerated at d6491af02: 24 `pq-reftests` fork cases, `stored_cap_below_effective_balance`, and the `pq-merge` case `registrations_consolidate_and_store_caps`.
-  `heze-registrations` gains the four cases of `test_heze_consolidation_kills.py` at the same pin.
 
 ### PinDriftBound drops two premises
 
@@ -3066,7 +3192,6 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 ### Documentation
 
 - The docstrings that quote PQ spec tags and section names match `pq-orbit` `21ca930a0`, which tags the attesting set's changes `[New in PQ:EIP8558]` and `[Modified in PQ:EIP8558]` and renames the PQ domain table "Domains". No statement changes.
-
 
 ### Changes that break callers
 - In Lean, `Step.pinEndReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinBalanceDrift.lean`) weighs each epoch end at the drift's weights only, `2 * G + 4 * L` on branch A and `3 * G + 2 * L` on branch B, and `pinUpliftCharge` is `5 * pinUplift`.

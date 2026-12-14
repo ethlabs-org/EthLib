@@ -172,7 +172,7 @@ private theorem appliedConsolidations_valid {pre : BeaconState preset .hegota}
 
 `xs` holds every owner of a registration of the Heze state, so the applied pairs are valid.
 
-A pair that the cap skips moves nothing, so its source keeps its balance. -/
+A skipped pair itself transfers nothing. -/
 theorem upgradeTransfers_credit {pre merged : BeaconState preset .hegota}
     {xs : List ValidatorIndex} (unique : xs.Nodup)
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)

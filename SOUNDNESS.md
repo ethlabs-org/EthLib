@@ -95,7 +95,7 @@ The report itself also prints the number of rules at each fork.
 | fusaka | 1555 | 14 |
 | glamsterdam | 1681 | 16 |
 | hegota | 1691 | 16 |
-| pq | 1676 | 16 |
+| pq | 1677 | 16 |
 <!-- end generated -->
 
 ### Merkle trees

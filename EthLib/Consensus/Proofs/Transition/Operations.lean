@@ -2337,6 +2337,12 @@ structure OperationsGloasRun (config : Config) (checks : SignatureChecks)
   /-- The payload attestations run in order. -/
   payloadAttestedOk : body.payloadVotes.toList.foldlM
     (processPayloadAttestation config checks · gloas ·) changed = .ok payloadAttested
+  /-- From PQ the attestations carry at most the orbit cap of orbit signatures.
+
+  The cap is `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK`, counted on the state after them. -/
+  orbitSignaturesBounded : ∀ pq : .pq ≤ fork, ∃ count,
+    getOrbitAttestationSignatureCount attested pq body = .ok count ∧
+      count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
 
 /-- The state after the operations of a block from Gloas. -/
 abbrev OperationsGloasRun.result {body : BeaconBlockBody preset fork}
@@ -2393,16 +2399,17 @@ theorem processOperationsGloas_steps {body : BeaconBlockBody preset fork}
     obtain ⟨p, hp, s, hs, a, ha, e, he, c, hc, hv⟩ := computed
     refine ⟨⟨p, s, a, e, c, after, noDeposit, body.proposerSlashings.bound,
       attesters, attestations, fun pq => absurd pq notPq, exits,
-      changes, payloads, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+      changes, payloads, hp, hs, ha, ?_, ?_, ?_, fun pq => absurd pq notPq⟩, rfl⟩ <;>
       simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges,
         BeaconBlockBody.payloadVotes, before, capella, gloas, and_self, ↓reduceDIte] <;> assumption
   · have pq : .pq ≤ fork := Nat.le_of_not_gt before
     simp only [pq, ↓reduceIte, before, ↓reduceDIte, ensure_ok_iff,
-      bind_ok_iff, ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, budget, p, hp, s, hs, a, ha, rfl⟩ := computed
+      bind_ok_iff, ← Array.foldlM_toList, pure, Except.pure, Except.ok.injEq, liftAccessor,
+      mapError_ok_iff] at computed
+    obtain ⟨_, budget, p, hp, s, hs, a, ha, count, counted, _, capped, rfl⟩ := computed
     refine ⟨⟨p, s, a, a, a, a, noDeposit, body.proposerSlashings.bound,
       attesters, attestations, fun _ => budget, exits, changes,
-      payloads, hp, hs, ha, ?_, ?_, ?_⟩, rfl⟩ <;>
+      payloads, hp, hs, ha, ?_, ?_, ?_, fun _ => ⟨count, counted, capped⟩⟩, rfl⟩ <;>
       simp [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges, BeaconBlockBody.payloadVotes,
         before, pure, Except.pure]
 
@@ -2429,10 +2436,12 @@ theorem processOperationsGloas_eq_result {body : BeaconBlockBody preset fork}
       run.attestedOk, OperationsGloasRun.result, bind, Except.bind]
   · have pq : .pq ≤ fork := Nat.le_of_not_gt before
     have budget := run.signaturesBounded pq
+    obtain ⟨count, counted, capped⟩ := run.orbitSignaturesBounded pq
+    rw [he, hc, hv] at counted
     unfold processOperationsGloas
     simp [↓reduceIte, *, ensure, ← Array.foldlM_toList, run.proposerSlashedOk,
       run.attesterSlashedOk, run.attestedOk, OperationsGloasRun.result, bind, Except.bind, pure,
-      Except.pure]
+      Except.pure, liftAccessor, Except.mapError]
 
 /-- From Gloas, a successful step of the operations of a block is a run of the operations of Gloas.
 
