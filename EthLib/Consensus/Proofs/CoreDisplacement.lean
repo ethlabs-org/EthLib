@@ -19,7 +19,7 @@ So the loop removes from the starting core at most what it admits (`AdmitSteps.d
 
 It therefore removes at most the budget.
 
-This is the core half of part (2) of the ruled near-window bound.
+This is the core half of the ruled near-window bound.
 
 A core voter that a later set omits was displaced within the budget, or left the candidates.
 -/

@@ -768,7 +768,7 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
 
 /-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ.
 
-It is the read after the upgrades, less the read after the slot's own transition (merge case (ii)).
+It is the read after the upgrades, less the read after the slot's own transition (the merge's gain).
 
 The PQ upgrade merges consolidation registrations, so a target can rise by a source's balance.
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
@@ -867,7 +867,7 @@ private theorem rise_edge {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- A PQ merge at the slot adds its actual gain on top (merge case (ii)).
+      -- A PQ merge at the slot adds its actual gain on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -1514,7 +1514,7 @@ theorem effectiveRise_le_pq_risers_inside
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (merge case (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -2694,7 +2694,7 @@ theorem effectiveRise_le_pq_risers
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (merge case (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -2864,7 +2864,7 @@ theorem effectiveRise_le_pq
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (merge case (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -3012,7 +3012,7 @@ theorem effectiveRise_le
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top (merge case (ii)).
+    -- A PQ merge on the branch of `y` adds its actual gains on top.
     ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
