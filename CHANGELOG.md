@@ -77,6 +77,17 @@ These review controls change statements:
     new: ¬ NamesValidator state request.sourcePubkey i
   ```
 
+### pq-ring's bound-key provenance on the registration consolidations (pq-orbit-swarm task 370)
+
+- **Statement change on this branch only:** `RegisteredKeysSeparated pre d` (`Proofs/Transition/BoundKeyProvenance.lean`, from pq-orbit-swarm task 375) skips the consolidation entries by index.
+
+  ```text
+  pq-ring: ∀ r ∈ …, isPqConsolidation r.pqData = false → pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+  here:    ∀ r ∈ …, isConsolidationEntry r = false → pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+  ```
+
+  `BoundKeyHolder.credentialsFrom` keeps its statement; its proof reads the kept registrations without a filter. PQ-FORK gives the reason.
+
 ### The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382, first part)
 
 The first loop of `process_validator_pq_registrations` follows ad64fb622 (fork.md:188–194), ahead of the consolidation pin d6491af02.
@@ -202,6 +213,18 @@ pq-ring's floor split and its drop of `owners` from `Hysteresis.upgrade` (pq-orb
 
   A caller that ends before PQ passes `PqUncrossed.of_lt_pq beforePq`.
   The private `upgrades_reserved_facts` takes the same `within`.
+
+### From PQ the refund of a carried legacy deposit holds along a run
+
+- New, no breaking change (pq-orbit-swarm task 375): two theorems in `Proofs/Transition/BoundKeyProvenance.lean` drop the premise of `applyPendingDeposit_legacy_refund`.
+  Both take a BLS-named deposit pending at the first PQ state (`CarriedLegacyDeposit`), a run that contains its step to PQ, and the state on which a later pass applies the deposit.
+  `Run.carriedLegacyDeposit_cases_of_contains`, on any such run, classifies the lookup of its bound key: absent, a first holder whose credentials follow from the deposit's (`CredentialsFrom`), or a SHAKE256 collision.
+  `Run.carriedLegacyDeposit_refund_of_genesis`, on a run from genesis, concludes what a successful application does: it creates the refund record, or tops up that holder, or SHAKE256 collides.
+  Both assume `RegisteredKeysSeparated`: no registration of a PQ key that the upgrade reads registers the bound key.
+  Their engines `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund` take the upgrade and a run from the first PQ state (`PendingDepositsInput`).
+- `applyPendingDeposit_legacy_refund` keeps its statement; its docstring names the two engines.
+- New in `BoundKeyProvenance.lean`: `CarriedLegacyDeposit`, `BoundKeyHolder`, `BoundKeyView`, `BoundKeyProvenance`, `RegisteredKeysSeparated`, `PendingDepositsInput`, `isLegacyPubkey_validatorDepositRecordPubkey_pq`, `depositTargetPosition_eq_of_keys`, `depositTargetPosition_eq_of_record`, `depositTargetPosition_ne_none_of_status`, `depositTargetPosition_push_ne_none`, `upgradeToPq_pendingDeposit_reaches`, `upgradeToPq_boundKeyProvenance`, `processUpgrades_pq`, `Run.boundKeyProvenance`, `PendingDepositsInput.boundKeyProvenance`, `BoundKeyHolder.credentialsFrom`, `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq`, with the `BoundKeyView` and `BoundKeyProvenance` step lemmas.
+- New in `Proofs/Transition/BoundKeySteps.lean`: `CredentialsFrom`, `CredentialsReach`, `credentialsFrom_switch`, `RecordKept`, `DepositsKept`, `RecordsKept`, the `recordKept_*` and `depositsKept_*` lemmas of the block steps, `depositsKept_processBlock`, `recordsKept_processBlock`, `recordKept_epochStage`, `loadKept_epochStage`, `recordsKept_epochStage`, `recordsKept_processSlot`, `applyPendingDeposit_registry_pq`, `passPendingDeposits_walk`, `PassPendingDepositsFacts.walk` and `processPendingDeposits_walk`.
 
 ### From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials
 
