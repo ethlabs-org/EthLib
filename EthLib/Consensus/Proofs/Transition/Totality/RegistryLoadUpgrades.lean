@@ -354,18 +354,18 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
   rw [dite_eq_left (by decide), dite_eq_left (by decide)]
   rfl
 
-/-- The upgrade to PQ keeps the size of the registry and of the queue of pending deposits.
+/-- The upgrade to PQ keeps the size of the registry, and does not lengthen the queue of deposits.
 
 The consolidation merge writes the validators, balances, registrations and two other queues.
 
-The merged upgrade keeps the count of pending deposits. -/
+The merged upgrade keeps at most the count of pending deposits. -/
 private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
   -- The registry is the computed one, of the same size as before the merge.
   have size := upgradeToPq_validators_size computed
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
-  have pending : (after.pendingDeposits (by decide)).data.size =
+  have pending : (after.pendingDeposits (by decide)).data.size ≤
       (pre.pendingDeposits (by decide)).data.size := by
     obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
     subst midPost
@@ -389,9 +389,10 @@ private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
     subst upgraded
     rw [liftAccessor, mapError_ok_iff] at setsOk
     rw [upgradeAttestingSets_frame setsOk]
-    exact computePendingDeposits_size _
+    exact computePendingDeposits_size_le _
   unfold registryLoad
-  rw [dite_eq_left (by decide), dite_eq_left (by decide), pending, size]
+  rw [dite_eq_left (by decide), dite_eq_left (by decide), size]
+  exact Nat.add_le_add_left pending _
 
 /-- The upgrade to Heze never raises the validators plus the pending deposits. -/
 theorem upgradeToHeze_registryLoad_le {pre : BeaconState preset .glamsterdam}

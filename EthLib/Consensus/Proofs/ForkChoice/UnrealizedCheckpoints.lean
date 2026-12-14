@@ -174,7 +174,7 @@ private theorem justification_eq {moved : BeaconState preset fork} (same : Moved
     rename_i late
     simp only [late, ↓reduceIte, previous, participating_eq same epoch,
       totalActive_eq same epoch] at two
-    -- Ring spec `613c2731b`: both states read each target's own core and the current core total.
+    -- From PQ both states read the current core total and each epoch's core target balance.
     by_cases pq : .pq ≤ fork
     · have sets : ∀ e, getAttestingSet moved pq e = getAttestingSet state pq e := by
         obtain ⟨_, _, rfl⟩ := same
@@ -185,15 +185,15 @@ private theorem justification_eq {moved : BeaconState preset fork} (same : Moved
       have core : getTotalCoreBalance moved pq = getTotalCoreBalance state pq := by
         unfold getTotalCoreBalance
         simp only [epoch, sets, balances]
-      simp only [pq, ↓reduceDIte, core, sets, balances] at two
+      have target : ∀ e, getCoreTargetBalance moved pq e = getCoreTargetBalance state pq e := by
+        intro e
+        unfold getCoreTargetBalance
+        simp only [participating_eq same epoch, sets, balances]
+      simp only [pq, ↓reduceDIte, core, target] at two
       simp only [pq, ↓reduceDIte] at one
       simp only [bind_ok_iff, liftAccessor_ok] at one two
-      obtain ⟨p, hp, c, hc, ps, hps, cs, hcs, t, ht, pb, hpb, cb, hcb, one⟩ := one
-      obtain ⟨_, hp', _, hc', _, hps', _, hcs', _, ht', _, hpb', _, hcb', two⟩ := two
-      cases hp.symm.trans hp'
-      cases hc.symm.trans hc'
-      cases hps.symm.trans hps'
-      cases hcs.symm.trans hcs'
+      obtain ⟨t, ht, pb, hpb, cb, hcb, one⟩ := one
+      obtain ⟨_, ht', _, hpb', _, hcb', two⟩ := two
       cases ht.symm.trans ht'
       cases hpb.symm.trans hpb'
       cases hcb.symm.trans hcb'

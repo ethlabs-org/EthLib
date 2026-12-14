@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
 public import EthLib.Consensus.Transition.ForkBoundary
 public import EthLib.Consensus.Transition.Upgrade
+import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
@@ -1368,158 +1369,6 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
 
 /-! ## The consolidation merge at the PQ upgrade -/
 
-/-- A merge target's effective balance: a balance in whole increments, up to the PQ cap. -/
-private abbrev targetEffective (preset : Preset) (b : Gwei) : Gwei :=
-  min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
-
-/-- A merge target's effective balance, as a number. -/
-private theorem targetEffective_toNat (b : Gwei) :
-    (targetEffective preset b).toNat =
-      min (b.toNat - b.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
-  have rounded : (b - b % preset.EFFECTIVE_BALANCE_INCREMENT).toNat =
-      b.toNat - b.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
-      rw [UInt64.toNat_mod]; exact Nat.mod_le _ _)), UInt64.toNat_mod]
-  unfold targetEffective
-  rw [UInt64.min_def]
-  split
-  · rename_i h
-    rw [rounded, Nat.min_eq_left (rounded ▸ UInt64.le_iff_toNat_le.mp h)]
-  · rename_i h
-    rw [Nat.min_eq_right (Nat.le_of_lt (rounded ▸ UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h)))]
-
-/-- A position the merge leaves as it was, or one of a second kind.
-
-In the second kind the effective balance is the balance in whole increments, up to the PQ cap.
-
-A source that ends with nothing is of the second kind. -/
-private def MergedAt (pre s : BeaconState preset .hegota) (i : Nat) : Prop :=
-  (s.validators.data[i]? = pre.validators.data[i]? ∧
-      s.balances.data[i]? = pre.balances.data[i]?) ∨
-    ∃ w b, s.validators.data[i]? = some w ∧ s.balances.data[i]? = some b ∧
-      w.effectiveBalance = targetEffective preset b
-
-/-- Every position is merged, or is a target still to take its effective balance. -/
-private def MergedOrTarget (pre s : BeaconState preset .hegota)
-    (targets : List ValidatorIndex) : Prop :=
-  ∀ i, MergedAt pre s i ∨ ∃ t ∈ targets, t.toNat = i
-
-/-- One move of the merge: the source ends merged with nothing.
-
-Its target is one of the targets still to take its effective balance. -/
-private theorem MergedOrTarget.move {pre b b1 b2 b' : BeaconState preset .hegota}
-    {targets : List ValidatorIndex} {source target : ValidatorIndex} {d : Gwei} {sv : Validator}
-    {e : Epoch} (held : MergedOrTarget pre b targets) (isTarget : target ∈ targets)
-    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b') :
-    MergedOrTarget pre b' targets := by
-  obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨_, rfl⟩ := setBalance_ok zero
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  intro i
-  by_cases isSource : source.toNat = i
-  · subst isSource
-    refine .inl (.inr ⟨{ sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e }, 0,
-      by simp [BeaconState.putValidator, BeaconState.putBalance], by
-      simp [BeaconState.putValidator, BeaconState.putBalance], ?_⟩)
-    apply UInt64.toNat_inj.mp
-    rw [targetEffective_toNat]
-    simp
-  by_cases here : target.toNat = i
-  · exact .inr ⟨target, isTarget, here⟩
-  rcases held i with (⟨v, bal⟩ | ⟨w, bb, v, bal, eff⟩) | ⟨t, member, same⟩
-  · refine .inl (.inl ⟨?_, ?_⟩)
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
-        using v
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
-        here] using bal
-  · refine .inl (.inr ⟨w, bb, ?_, ?_, eff⟩)
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
-        using v
-    · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
-        here] using bal
-  · exact .inr ⟨t, member, same⟩
-
-/-- One step of the merge's second pass.
-
-A target takes its balance in whole increments, up to the PQ cap, as its effective balance. -/
-private def TargetStep (b : BeaconState preset .hegota) (target : ValidatorIndex)
-    (b' : BeaconState preset .hegota) : Prop :=
-  ∃ (B : Gwei) (w : Validator), b.balances.data[target.toNat]? = some B ∧
-    b.setValidator target w = .ok b' ∧ w.effectiveBalance = targetEffective preset B
-
-/-- The second pass of the merge: each target it visits ends merged. -/
-private theorem MergedOrTarget.second {g : BeaconState preset .hegota → ValidatorIndex →
-      Except AccessorError (BeaconState preset .hegota)}
-    (spec : ∀ b t b', g b t = .ok b' → TargetStep b t b') {pre : BeaconState preset .hegota} :
-    ∀ (ds : List ValidatorIndex) (b b' : BeaconState preset .hegota),
-      MergedOrTarget pre b ds → ds.foldlM g b = .ok b' → MergedOrTarget pre b' []
-  | [], b, b', held, ok => by
-    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    exact held
-  | t :: rest, b, b', held, ok => by
-    simp only [List.foldlM_cons, bind_ok_iff] at ok
-    obtain ⟨m, first, ok⟩ := ok
-    refine MergedOrTarget.second spec rest m b' (fun i => ?_) ok
-    obtain ⟨B, w, read, set, eff⟩ := spec b t m first
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    by_cases here : t.toNat = i
-    · subst here
-      exact .inl (.inr ⟨w, B, by simp [BeaconState.putValidator], by
-        simpa [BeaconState.putValidator] using read, eff⟩)
-    rcases held i with (⟨v, bal⟩ | ⟨w', bb, v, bal, eff'⟩) | ⟨t', member, same⟩
-    · exact .inl (.inl ⟨by simpa [BeaconState.putValidator, Array.getElem?_set, here] using v,
-        by simpa [BeaconState.putValidator] using bal⟩)
-    · exact .inl (.inr ⟨w', bb, by
-        simpa [BeaconState.putValidator, Array.getElem?_set, here] using v,
-        by simpa [BeaconState.putValidator] using bal, eff'⟩)
-    · rcases List.mem_cons.mp member with rfl | inRest
-      · exact absurd same here
-      · exact .inr ⟨t', inRest, same⟩
-
-/-- The filter of the upgrade keeps the owners of the registrations distinct. -/
-private theorem owners_removeUnfinalized {pre : BeaconState preset .hegota}
-    (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup) :
-    (((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup := by
-  simp only [Array.toList_filter]
-  exact owners.sublist (List.filter_sublist.map _)
-
-/-- The merge leaves each position as it was, or gives it a new effective balance.
-
-That is its balance in whole increments, up to the PQ cap.
-
-From spec 3d396fa7a the targets are found before any move, so distinct owners are not needed. -/
-private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
-    (_owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
-      (·.validatorIndex)).Nodup)
-    (ok : mergeConsolidationRegistrations pre = .ok merged) (i : Nat) : MergedAt pre merged i := by
-  obtain ⟨targetOf, first, second, -, firstFold, secondFold, rfl⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  have one : MergedOrTarget pre first (targetOf.map (·.2)) :=
-    (applyUpgradeConsolidations_invariant (fun b => MergedOrTarget pre b (targetOf.map Prod.snd))
-      (fun _ source target _ _ _ _ _ member _ held _ inc zero _ set =>
-        held.move (List.mem_map.mpr ⟨(source, target), member, rfl⟩) inc zero set)
-      (fun i => .inl (.inl ⟨rfl, rfl⟩)) firstFold).1
-  have two : MergedOrTarget pre second [] := by
-    refine MergedOrTarget.second (fun b t b' step => ?_) _ first second
-      (fun i => (one i).imp_right fun ⟨t, member, same⟩ =>
-        ⟨t, List.mem_eraseDups.mpr member, same⟩) secondFold
-    unfold settleConsolidationTarget at step
-    repeat' first
-      | (simp only [bind_ok_iff] at step)
-      | (split at step)
-      | (obtain ⟨_, _, step⟩ := step)
-    all_goals exact ⟨_, _, getBalance_eq_ok_iff.mp (by assumption), step, rfl⟩
-  rcases two i with (⟨v, bal⟩ | ⟨w, b, v, bal, eff⟩) | ⟨_, nothing, _⟩
-  · exact .inl ⟨v, bal⟩
-  · exact .inr ⟨w, b, v, bal, eff⟩
-  · simp at nothing
-
 /-- From PQ, a cap that has not risen is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 private theorem cap_le_electra
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
@@ -1559,7 +1408,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (bands : preset.IncrementWithinUpwardBand)
-    (owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
+    (_owners : ((pre.validatorPqRegistrations (by decide)).data.toList.map
       (·.validatorIndex)).Nodup)
     (holds : Banded ⟨.hegota, pre⟩) (ok : upgradeToPq config pre = .ok post) :
     Banded ⟨.pq, post⟩ := by
@@ -1585,7 +1434,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     rw [balances] at read
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
-    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
+    rcases mergeConsolidationRegistrations_rounded mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · -- The merge left the position: its bands at Heze give the band at PQ.
       rw [vSame] at seen
@@ -1608,7 +1457,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
       have pqNat := UInt64.le_iff_toNat_le.mp pqCap
       have positive := bands.1
       have within := bands.2
-      rw [targetEffective_toNat] at low ⊢
+      rw [mergedEffective_toNat] at low ⊢
       have := Nat.mod_lt balance.toNat positive
       omega
   · obtain ⟨inMerged, effective, -⟩ := old found
@@ -1616,7 +1465,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
     rw [effective]
-    rcases mergedAt_merge (owners_removeUnfinalized owners) mergedOk position with ⟨vSame, bSame⟩ |
+    rcases mergeConsolidationRegistrations_rounded mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · rw [vSame] at seen
       rw [bSame] at read
@@ -1624,7 +1473,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     · rw [seen] at vRead
       obtain rfl := Option.some.inj vRead
       obtain rfl := Option.some.inj (read.symm.trans bRead)
-      rw [merge, targetEffective_toNat]
+      rw [merge, mergedEffective_toNat]
       omega
 
 /-- A state before PQ whose registration owners, from Heze, are distinct. -/

@@ -11,6 +11,143 @@ Not yet released.
 
 - **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
 
+### The floor family splits three ways at the PQ merge
+
+- **Statement change, premise removed:** the floor family of `Proofs/Transition/EffectiveKept.lean` drops `unmerged : ¬ tail.ReserveOn i` (pq-orbit-swarm task 369).
+  It gains a third case instead: the run merges the validator at PQ, and its effective balance ends at least `MAX_EFFECTIVE_BALANCE_PQ`.
+  A run with no merge refutes that case, so each new statement implies the old one.
+  A merge keeps the effective balance, clears a source with zero balance, or rounds a target's balance to the cap.
+  No premise on the registration owners is needed.
+
+  ```text
+  old: Run.effectiveAt_ge_of_balanceFloor tail i v found activated reference aligned floor previous
+         (unmerged : ¬ tail.ReserveOn i) :
+         reference.toNat ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_of_balanceFloor tail i v found activated reference aligned floor previous :
+         reference.toNat ≤ effectiveAt y i ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+
+  old: Run.effectiveAt_ge_min_capAt tail i v found activated reference aligned floor previous
+         (unmerged : ¬ tail.ReserveOn i) :
+         (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_min_capAt tail i v found activated reference aligned floor previous :
+         (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+
+  old: effective_loss_from_floor tail increment i v found activated drop floor
+         (unmerged : ¬ tail.ReserveOn i) :
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  new: effective_loss_from_floor tail increment i v found activated drop floor :
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+  ```
+
+  A caller drops the argument and refutes the new case with the proof of `¬ tail.ReserveOn i` it passed before.
+  `Run.effectiveAt_ge_of_balanceFloor_of_lt_pq` and `effective_loss_from_floor_of_lt_pq` keep their statements.
+
+- **New:** in `Proofs/Transition/UpgradeMergeFacts.lean`, `mergeConsolidationRegistrations_rounded` says that the merge leaves each position as it was, or gives it its balance after the merge in whole increments, up to the PQ cap, as its effective balance.
+  `upgradeToPq_effectiveBalance_rounded` reads the same at a position whose effective balance the merge changes (`¬ MergeKeepsAt pre i`), after the upgrade to PQ.
+  `mergedEffective_toNat` computes `mergedEffective` in `Nat`.
+  The proof was the private `mergedAt_merge` of `Proofs/Transition/Upgrade.lean`, whose owners argument was already unused; `Hysteresis.upgrade` keeps its statement.
+
+### The reserved replay of a slot's upgrades holds from PQ
+
+- **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
+  Upgrades that start at PQ are the identity, so both now also hold there; only upgrades that cross into PQ stay excluded.
+
+  ```text
+  old: reservedReplay_upgrades ok electra (beforePq : v.fork < .pq) replayed frame retired cover future
+  new: reservedReplay_upgrades ok electra (within : PqUncrossed u.fork v.fork) replayed frame retired cover future
+  old: upgradeBalanceReplay_electra_nil electra ok (beforePq : v.fork < .pq) replayed
+  new: upgradeBalanceReplay_electra_nil electra ok (within : PqUncrossed u.fork v.fork) replayed
+  ```
+
+  A caller that ends before PQ passes `PqUncrossed.of_lt_pq beforePq`.
+  The private `upgrades_reserved_facts` takes the same `within`.
+
+### From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials
+
+This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-org/consensus-specs/commit/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8): upstream consensus-specs PR 5996 (https://github.com/ethereum/consensus-specs/pull/5996) commits 4ad2235af and be326ce4a, and one guard on deposit requests (pq-orbit-swarm task 366).
+
+- **BREAKING CHANGE, behaviour change:** from PQ `processDepositRequest` ignores a request that names a legacy (BLS) key: the state is unchanged and its amount is not credited.
+  `processDepositRequest_of_legacy` (new, `PqRegistrations.lean`) states it.
+
+- **BREAKING CHANGE, behaviour change:** from PQ a validator deposit reaches `computeValidatorDepositPubkey key withdrawalCredentials` (new, `DepositPubkey.lean`).
+  A BLS-named key gives SHAKE256 of the key, the credentials and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02` (new); an XMSS-named key gives `key[12:]`.
+  `applyPendingDeposit`, the pass of `processPendingDeposits` (through `depositTargetStatus`), `processDepositRequest` and `processValidatorPreregistrationRequest` read it.
+  `validatorDepositRecordPubkey` (new) is its 48-byte request form.
+  Builder deposits keep `computeDepositPubkey` and `depositRecordPubkey`.
+- **BREAKING CHANGE, behaviour change:** `computePendingDeposits` (and `computePendingDepositsWith`) removes a pending deposit that names an XMSS key of no validator; it is a `filterMap`, no longer a `map`.
+- **BREAKING CHANGE, definition change:** the two lookups take the credentials of the deposit.
+
+  ```text
+  old: depositTargetPosition state pubkey                 depositTargetStatus state nextEpoch pubkey
+  new: depositTargetPosition state pubkey credentials     depositTargetStatus state nextEpoch pubkey credentials
+  ```
+
+  `depositRecordKeys` reads `computeValidatorDepositPubkey`, and the fields of `PassPendingDepositsFacts` and the definition `DepositDroppable` read the lookups with each deposit's credentials.
+- **Statement change, mechanical:** these theorems read `depositTargetPosition s d.pubkey d.withdrawalCredentials`, `depositTargetStatus s e d.pubkey d.withdrawalCredentials` and `validatorDepositRecordPubkey fork d.pubkey d.withdrawalCredentials` where they read `depositTargetPosition s d.pubkey`, `depositTargetStatus s e d.pubkey` and `depositRecordPubkey fork d.pubkey`; nothing else changes:
+  `applyPendingDeposit_cases`, `applyPendingDeposit_known`, `applyPendingDeposit_known_balances`, `applyPendingDeposit_known_increase`, `applyPendingDeposit_new_arms`, `applyPendingDeposit_new_cases`, `applyPendingDeposit_new_pq`, `applyPendingDeposit_new_valid`, `applyPendingDeposit_of_blsCredentials` (`Proofs/Transition/Operations.lean`);
+  `PassPendingDepositsFacts.filters_of_lt_pq`, `processPendingDeposits_postponed`, `processPendingDeposits_postponed_epochs`, `processPendingDeposits_postponed_of_lt_pq` (`EpochPending.lean`);
+  `balanceNotRaised_processEpochAltair`, `balanceNotRaised_processPendingDeposits` (`BalanceNotRaised.lean`);
+  `effectiveBalance_le_of_leakRun`, `twoThirds_of_leakRun`, `leakEpoch_advanceSlot`, `leakEpoch_processEpoch`, `twoThirds_of_leakRun_start` (`InactivityLeak*.lean`);
+  `applyPendingDeposit_absent_balances` (`Apriori/Reserved/Operations.lean`);
+  `applyPendingDeposit_newKey`, `applyPendingDeposit_knownKey`, `applyPendingDeposit_newKey_not_candidate` (`review/pq-ring/PqRing/Deposits.lean`).
+- **Definition and statement change, review controls:** the PQ deposit model of `review/pq-ring` follows the new key.
+  `depositValidatorPq` and `addValidatorPq` (`PqRing/Keys.lean`) build the validator from `computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials`, where they read `computeDepositPubkey deposit.pubkey.bytes`.
+  The same replacement changes these statements, and nothing else in them:
+
+  ```text
+  addValidatorPq_cases (Keys.lean):    old: … (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) …
+                                       new: … (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials)) …
+  addValidatorPq_summary (Keys.lean):  old: w.xmssPubkey = computeDepositPubkey deposit.pubkey.bytes
+                                       new: w.xmssPubkey = computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
+  processDepositRequest_drops_unbound (Deposits.lean):
+    old: (bound : … .find? (·.pubkey == computeDepositPubkey request.pubkey.bytes) = some entry)
+    new: (bound : … .find? (·.pubkey == computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials) = some entry)
+  ```
+
+  `xmssDeposit_shape` (`XmssDepositControl.lean`) reads `validatorDepositRecordPubkey .pq xmssDeposit.pubkey xmssDeposit.withdrawalCredentials`, where it read `depositRecordPubkey .pq xmssDeposit.pubkey`.
+- **Statement change:** the lemmas over any key take the credentials too.
+  `depositTargetStatus_applyPendingDeposit (computed) (nextEpoch) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`, and its PQ alternative compares `validatorDepositRecordPubkey` of the two.
+  `depositTargetStatus_ne_indexOutOfRange (state) (nextEpoch) (pubkey) (index)` becomes `… (pubkey) (withdrawalCredentials) (index)`, and `depositTargetPosition_of_lt_pq (before) (state) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`.
+  `depositTargetStatus_eq`, `depositTargetStatus_of_ok`, `depositTargetStatus_of_not_mem` and `depositTargetPosition_applyPendingDeposit` take an implicit `{withdrawalCredentials}`.
+- **Statement change:** `processDepositRequest_success_iff` looks up the preregistration of `computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials`, where it read `computeDepositPubkey request.pubkey.bytes`, and from PQ its right side first reads `if isLegacyPubkey request.pubkey.bytes then state = after else …`.
+- **Statement change, the upgrade removes deposits:**
+
+  ```text
+  computePendingDepositsWith_eq_scan:  old: pending.map (match … | some i => {d with pubkey := …} | none => d)
+                                       new: pending.filterMap (match … | some i => some {d with pubkey := …}
+                                                                 | none => if isLegacyPubkey d.pubkey.bytes then some d else none)
+  computePendingDeposits_size (=)  ->  computePendingDeposits_size_le (≤)
+  upgradeToPqMerged_pendingAmounts:    old: post.data.map (·.amount) = pre.data.map (·.amount)
+                                       new: post.data.toList.map (·.amount) = (pre.data.toList.filter (keptAtPqUpgrade pre)).map (·.amount)
+  upgradeToPqMerged_pendingDeposit_topUp, upgradeToPq_pendingDeposit_topUp:
+    old: (queued : pre.data[index]? = some d) … ∃ after, post.data[index]? = some after ∧ after.amount = d.amount ∧ …
+    new: (queued : d ∈ pre.data) … ∃ after ∈ post.data, {after with pubkey := d.pubkey} = d ∧ …
+         upgradeToPq_pendingDeposit_topUp also gives ∀ credentials, depositTargetPosition post after.pubkey credentials = some position
+  ```
+
+  The index form no longer holds: a removed deposit shifts the later ones.
+  `computePendingDepositsWith_kept` (new) gives the order: the kept deposits, with only their keys changed.
+- **BREAKING CHANGE, renamed:** `depositRecordPubkey_not_mem` becomes `validatorDepositRecordPubkey_not_mem`, about `validatorDepositRecordPubkey`.
+  `isLegacyPubkey_requestPubkey` moves from `LegacyRequests.lean` to `ValidatorKeysPq.lean`, with the same statement.
+- **Private statement change:** `upgradeToPq_carried` (`Totality/RunUpgrades.lean`) bounds the pending amounts after the upgrade by those before (`≤`, was `=`); its public readers keep their statements.
+- Kept statements: `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers.
+- New: `LEGACY_DEPOSIT_PUBKEY_DOMAIN`, `computeValidatorDepositPubkey`, `validatorDepositRecordPubkey`, `keptAtPqUpgrade`, `computePendingDepositsWith_kept`, `computeValidatorDepositPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `validatorDepositRecordPubkey_of_lt_pq`, `depositRecordPubkey_of_pq`, `pendingAmount_filter_le_self`, `pendingAmount_le_of_amounts`.
+  `Proofs/Transition/DepositBinding.lean` (new) holds `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `validatorDepositRecordPubkey_legacy_eq`, `keptAtPqUpgrade_eq_false_iff`, `upgradeToPq_legacyPendingDeposit_kept`, `upgradeToPq_pendingAmount`, `applyPendingDeposit_legacy_refund`, `applyPendingDeposit_zeroFilled_lost`, `applyPendingDeposit_pq_accounting` and `depositTargetPosition_refund_credentials`.
+
+### Justification reads the core target balance through `getCoreTargetBalance`
+
+- New: `getCoreTargetBalance` (`Consensus/Transition/EpochJustification.lean`), PQ `get_core_target_balance` at pq-orbit c57245f6f (pq-orbit-swarm task 364).
+  It returns the total effective balance of the unslashed validators with the timely target flag that are in the core of an epoch.
+- **Definition change, no statement change:** from PQ, `processJustificationAndFinalizationAltair` reads the current core total, then `getCoreTargetBalance` of the previous and the current epoch, as the spec's `process_justification_and_finalization` does at c57245f6f.
+  A successful step weighs the same balances as before.
+  The reads run in the spec's new order, so when several of them fail, the error returned can be a different one.
+  A proof that unfolds the PQ branch meets `getCoreTargetBalance` in place of the inline reads.
+
 ### PinDriftBound drops two premises
 
 - **Statement change:** `PinDrift.Internal.fresh_unslashed` drops `within` (pq-orbit-swarm task 362).
