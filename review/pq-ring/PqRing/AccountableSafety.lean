@@ -157,7 +157,7 @@ Two usable keys remain when one branch's pre-upgrade finalized checkpoint is not
 
 Two finalized checkpoints that both lie in the shared prefix give no second usable key.
 
-The Heze-tail exclusion described above concerns conflicts whose last shared finalized checkpoint predates the fork.
+The Heze-tail exclusion concerns conflicts whose last shared finalized checkpoint predates the fork.
 
 A common PQ state alone does not date that checkpoint.
 
