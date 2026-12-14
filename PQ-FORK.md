@@ -9,6 +9,52 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The penalties of validators unslashed at the tail's end are priced a priori (pq-orbit-swarm task 459)
+
+**Status: the penalty sum for unslashed positions, the proposer credits and the whistleblower credits are proved.** pq-orbit-swarm task 494 owns the rest: the slashed positions' penalties, the remaining credit sum, the run-tied partial withdrawals, and the combined `maxTailBalanceCharges` headline.
+`Run.penalties_sum_le` (`AccountableSafetyPq/CoreBalancePricing.lean`) bounds `∑ v ∈ S, StakeFall.penalties v events` over a tail from `x` on a run from genesis, for any set `S` of validators unslashed at the tail's end, by `n · epochPenaltyPrice E O T U bound n`, where `n` counts the epochs crossed.
+`Run.penalties_sum_le_of_room` reads the registry bound from the anchor's room, and `Run.penalties_sum_le_card` sets `E` and `O` to `K · MAX_EFFECTIVE_BALANCE_ELECTRA` for `K = S.card`.
+
+**Each term of the price follows the spec** (`specs/_features/pq/beacon-chain.md` at pq-orbit eda0e51e7):
+
+- `flagPenaltyPrice E T`: the source and target flag penalties of `get_flag_index_deltas` (line 1921) on eligible weight `E`, with the base reward per increment read at a floor `T` of `get_total_active_stake` (lines 1539–1544). Every position pays it once.
+- `(U − 1) · flagPenaltyPrice O T`: the orbit scaling of the same function (lines 1922–1928) multiplies the flag deltas of the previous epoch's orbit members by `orbit_candidate_count / len(orbit)`. `O` bounds the eligible weight of the members of `S` in that orbit, and `U` its candidates per seat. A core member, or any position outside the orbit, pays the unscaled price only.
+- The inactivity term `E · (bound + INACTIVITY_SCORE_BIAS · n) / (INACTIVITY_SCORE_BIAS · INACTIVITY_PENALTY_QUOTIENT)`: the inactivity penalties, which the orbit scaling does not touch (lines 1884–1886), at the start's score bound plus one bias per epoch (`Run.scoresAtMost`).
+- Slashings charge nothing to `S`: no slashing event lowers a position that is unslashed at the tail's end (`Run.slashings_kept`).
+
+**An earlier draft charged `U` times the flag price to every position.** That overcharged every position outside the orbit by a factor of up to `U`, about 1,000 at mainnet scale. The price now has the unscaled term and the orbit term separately, and the premises `O` and `U` hold at each state that splits the tail.
+
+The `_card` row is loose by construction: it prices any `K` positions at the largest cap and takes all of them as orbit members.
+`Run.penalties_sum_le_card_orbit` keeps `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA` and sets `O = ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, since the previous epoch's orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`, from `computeAttestingSet`). It adds no premise on the tail's states: `orbitWeight_le_orbitSize` bounds the orbit members of any set.
+
+**A tighter rise charge stands next to task 381's.** `riseChargesTight` (`CoreBalancePricing.lean`) charges each key held at `u`, at its first position `i` there:
+
+- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and `min (capAt u i − capAt x i) (effectiveAt u i)`;
+- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and `min (capAt u i − capAt x i) (effectiveAt u i)` plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
+
+`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. A key at its cap at `x` ends at most at its cap at `u` (`effectiveAt_le_capAt`). It falls from `x` to its least price by at most its charged fall (`key_fall_of_run`). So its credits drop out, as do the deposit and consolidation credits a key at its cap cannot hold.
+
+Below the cap, credits stay in full, and the deposit and consolidation credits add: they come from separate queues with separate churns (`processPendingDeposits` and `processPendingConsolidations`). The gap between balance and effective balance is charged once, through `windowTerm`.
+
+**The charge bounds the net rise from a key's least held price to the end only.** A key that drops below its cap during the window and rises again pays its fall through the alternative's penalty and partial terms, not hop by hop. A caller that charges each hop of a run, such as the per-hop `moves` of pq-orbit-swarm task 471, cannot read it.
+
+**The proposer credits are priced at a split window weight.** `Run.stepSum_le_window` bounds any step quantity `q` that is zero on slots and paid by a block's flags at every weight (`StepFlagPaid`), such as `Step.blockRewardCredits` (`Step.blockRewardCredits_flagPaid`). Over a tail crossing `n` epochs, `q · 448` is at most `(2 + n)` lists, each weighing `(N · w0 + K · (max U 1 − 1) · w0) · flagWeightTotal`:
+
+- `w0` is the base reward of `MAX_EFFECTIVE_BALANCE_ELECTRA` at the floor `T` of the base-reward total (`get_base_reward`, `get_base_reward_per_increment`), read at every position below `N`.
+- The uplift `(max U 1 − 1) · w0` applies only at the `K` positions marked as orbit members: `get_attester_base_reward` scales a base reward by `orbit_candidate_count / len(orbit)` only for a member of the orbit of the target epoch's attesting set, at most `U`.
+- One list is charged per epoch boundary crossed, since the boundary drops the previous list, and two lists at the end.
+
+`Run.stepSum_le_window_orbit` marks a set `Orb`. `Run.proposerCredits_le` is the instance of `Run.stepSum_le_window` with every position raised.
+
+**Which form each reader uses.**
+
+- A short window, such as the two-epoch window of pq-orbit-swarm task 457, uses `Run.stepSum_le_window_orbit` with `Orb` the union of the orbits of the epochs it reads, four over two epochs. At mainnet (`proposerWindow_mainnet`: floor 34,000,000 ETH, 1,036 candidates a seat, 1,060,864 positions), that is 1,883.32 ETH.
+- A long window uses `Run.stepSum_le_segments`, which cuts the tail every second epoch and gives each segment the orbits of its own four epochs, so the price is linear in the epochs crossed. One union `Orb` grows at most linearly in the epochs crossed, but the window price charges its size on each of the `2 + n` lists, so with one union over a long window the price grows quadratically. At the same parameters it gives about 810,000 ETH at W = 860 and 911,000 ETH at W = 967; `proposerWindow_mainnet` decides 811,710 ETH and 911,526 ETH, charging 431 and 484 segments of 1,883.32 ETH. **These rows take `R = ORBIT_SIZE`, one orbit per target epoch, for `orbitOf`; this PR does not discharge that premise.** It remains to be discharged where the segment form is applied, in the headline of pq-orbit-swarm task 494, unless the per-epoch orbits of pq-orbit-swarm task 492 supersede it. **At W = 860 the segment form alone uses about all of the capped ring's room for observed terms, about 809,778 ETH, so it covers no period row.** These figures are priced at `N` = 1,060,864 positions and `U` = 1,036 candidates a seat, which describe the 32 ETH registry; pq-orbit-swarm task 492 reprices them at the ring's own `N` and `U` (about 16,600 candidates, `U` about 9.2).
+
+**The route is the tight form, pq-orbit-swarm task 492:** a restatement of `BlockCredits.attestation_credit` with a weight per target epoch, so that each list is weighed with its own epoch's two orbits. It prices about 282.53 ETH an epoch at the same parameters, about 244,000 ETH at W = 860, about a third of the segment form.
+
+**The whistleblower credits are priced per newly slashed position.** `Run.whistleblowerCredits_le` bounds the credits of a tail's slashing events by `(newlySlashed x y).card · (MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA)`. Each slashing operation credits at most `effective_balance / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA` per validator it slashes, read at the block's start (`slash_validator`), and a slashed flag persists, so each position is newly slashed at most once. The step form is `Step.balanceEvents_whistleblower_any_fork`.
+
 ## The accountable stake still unwithdrawable when a conflict appears (pq-orbit-swarm task 488)
 
 **At c = 3, the proved lower bound on the accountable stake still slashed or not yet withdrawable on the left branch at the later finalization falls below 23.33% at both reference states: 22.01% of core stake at a capped ring (W = 860) and 20.45% with a 32 ETH orbit (W = 967).**

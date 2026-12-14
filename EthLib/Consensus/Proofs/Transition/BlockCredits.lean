@@ -61,31 +61,31 @@ def FlagKeeps {fork : Fork} (state after : BeaconState preset fork) : Prop :=
         hasFlag (((recentParticipation after altair current).data[position]?).getD 0)
           flag.val.toUInt64 = true
 
-private theorem FlagKeeps.refl {fork : Fork} (state : BeaconState preset fork) :
+theorem FlagKeeps.refl {fork : Fork} (state : BeaconState preset fork) :
     FlagKeeps state state :=
   ⟨Nat.le_refl _, fun _ _ _ _ _ set => set⟩
 
-private theorem FlagKeeps.trans {fork : Fork} {first second third : BeaconState preset fork}
+theorem FlagKeeps.trans {fork : Fork} {first second third : BeaconState preset fork}
     (one : FlagKeeps first second) (two : FlagKeeps second third) : FlagKeeps first third :=
   ⟨Nat.le_trans one.1 two.1, fun altair current position flag inside set =>
     two.2 altair current position flag (Nat.lt_of_lt_of_le inside one.1)
       (one.2 altair current position flag inside set)⟩
 
-private theorem FlagKeeps.foldlM {fork : Fork} {α ε : Type}
+theorem FlagKeeps.foldlM {fork : Fork} {α ε : Type}
     {step : BeaconState preset fork → α → Except ε _}
     (each : ∀ a x b, step a x = .ok b → FlagKeeps a b) {items : List α}
     {a b : BeaconState preset fork} (computed : items.foldlM step a = .ok b) : FlagKeeps a b :=
   foldlM_ok_rel FlagKeeps FlagKeeps.refl FlagKeeps.trans each computed
 
 /-- A step that grows the registry and keeps both lists of flags keeps each flag. -/
-private theorem FlagKeeps.of_flags {fork : Fork} {state after : BeaconState preset fork}
+theorem FlagKeeps.of_flags {fork : Fork} {state after : BeaconState preset fork}
     (grows : state.validators.data.size ≤ after.validators.data.size)
     (flags : ParticipationKept state after) : FlagKeeps state after :=
   ⟨grows, fun altair current _ _ _ set => by
     cases current <;> simpa [recentParticipation, flags.1, flags.2] using set⟩
 
 /-- A step that grows the registry and keeps the flags below its old size keeps each flag. -/
-private theorem FlagKeeps.of_below {fork : Fork} {state after : BeaconState preset fork}
+theorem FlagKeeps.of_below {fork : Fork} {state after : BeaconState preset fork}
     (grows : state.validators.data.size ≤ after.validators.data.size)
     (below : ParticipationKeptBelow state after) : FlagKeeps state after :=
   ⟨grows, fun altair current position _ inside set => by
@@ -93,7 +93,7 @@ private theorem FlagKeeps.of_below {fork : Fork} {state after : BeaconState pres
     cases current <;> simpa [recentParticipation, kept.1, kept.2] using set⟩
 
 /-- An attestation keeps each flag of both epochs, and grows no smaller registry. -/
-private theorem flagKeeps_processAttestation {fork : Fork} {state after : BeaconState preset fork}
+theorem flagKeeps_processAttestation {fork : Fork} {state after : BeaconState preset fork}
     {attestation : Attestation preset fork} {parentSlot : Slot}
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
     FlagKeeps state after :=
@@ -102,7 +102,7 @@ private theorem flagKeeps_processAttestation {fork : Fork} {state after : Beacon
       processAttestation_keepsFlag computed altair current position kept flagged⟩
 
 /-- A missing entry weighs as the empty flags, which weigh nothing. -/
-private theorem flagTerm {fork : Fork} (flags : Option ParticipationFlags) (base : ℕ) :
+theorem flagTerm {fork : Fork} (flags : Option ParticipationFlags) (base : ℕ) :
     (flags.map (flagValue fork · base)).getD 0 = flagValue fork (flags.getD 0) base := by
   cases flags with
   | none =>
@@ -112,7 +112,7 @@ private theorem flagTerm {fork : Fork} (flags : Option ParticipationFlags) (base
   | some flags => rfl
 
 /-- More flags weigh at least as much. -/
-private theorem flagValue_mono {fork : Fork} {a b : ParticipationFlags} (base : ℕ)
+theorem flagValue_mono {fork : Fork} {a b : ParticipationFlags} (base : ℕ)
     (more : ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length,
       hasFlag a flag.val.toUInt64 = true → hasFlag b flag.val.toUInt64 = true) :
     flagValue fork a base ≤ flagValue fork b base := by
@@ -126,7 +126,7 @@ private theorem flagValue_mono {fork : Fork} {a b : ParticipationFlags} (base : 
 
 /-- Flags of existing validators that are kept raise a potential weighed on existing validators.
 -/
-private theorem recentFlagSum_mono_below {fork : Fork} {s t : BeaconState preset fork}
+theorem recentFlagSum_mono_below {fork : Fork} {s t : BeaconState preset fork}
     (grow : FlagKeeps s t) (altair : .altair ≤ fork) (base : ℕ → ℕ) (count : ℕ)
     (support : ∀ i, s.validators.data.size ≤ i → base i = 0) :
     recentFlagSum s altair base count ≤ recentFlagSum t altair base count := by
@@ -148,7 +148,7 @@ section Grow
 variable {fork : Fork} {s t : BeaconState preset fork}
 
 /-- The steps of an epoch that the epoch frame laws name keep each flag of an existing validator. -/
-private theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
+theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
   refl s := FlagKeeps.refl s
   trans one two := one.trans two
   setValidatorAt set _ _ _ _ _ := by
@@ -210,7 +210,7 @@ From PQ that reward scales the base reward of an orbit member.
 From PQ the signers come from the attesting sets.
 
 From PQ the bound needs the members of those sets active up to the current epoch. -/
-private theorem attestation_credit {attestation : Attestation preset fork}
+theorem attestation_credit {attestation : Attestation preset fork}
     {parent : Slot} (altair : .altair ≤ fork)
     (computed : processAttestation config checks s parent attestation = .ok t) :
     ∃ (proposer : ValidatorIndex) (credit : ℕ), getBeaconProposerIndex s = .ok proposer ∧
@@ -313,11 +313,11 @@ structure Kept (s t : BeaconState preset fork) : Prop where
   -- No step of a block writes the attesting sets or the fork epoch that reads them.
   sets : SetsKept s t
 
-private theorem Kept.refl (s : BeaconState preset fork) : Kept s s :=
+theorem Kept.refl (s : BeaconState preset fork) : Kept s s :=
   ⟨Frame.refl s, PayloadInputs.refl s, StepKeeps.refl s, EffectiveKept.refl s, .refl s,
     Lives.refl s, SetsKept.refl s⟩
 
-private theorem Kept.trans (one : Kept s u) (two : Kept u t) : Kept s t :=
+theorem Kept.trans (one : Kept s u) (two : Kept u t) : Kept s t :=
   ⟨one.frame.trans two.frame, one.inputs.trans two.inputs, one.keeps.trans two.keeps,
     EffectiveKept.trans one.effective two.effective one.keeps.1,
     one.lifecycle.trans two.lifecycle,
@@ -328,13 +328,13 @@ structure Steady (s t : BeaconState preset fork) : Prop where
   keeps : StepKeeps s t
   effective : EffectiveKept s t
 
-private theorem Steady.trans (one : Steady s u) (two : Steady u t) : Steady s t :=
+theorem Steady.trans (one : Steady s u) (two : Steady u t) : Steady s t :=
   ⟨one.keeps.trans two.keeps, EffectiveKept.trans one.effective two.effective one.keeps.1⟩
 
-private theorem Kept.steady (kept : Kept s t) : Steady s t := ⟨kept.keeps, kept.effective⟩
+theorem Kept.steady (kept : Kept s t) : Steady s t := ⟨kept.keeps, kept.effective⟩
 
 /-- The effective balances below the old registry size, read as options. -/
-private theorem Steady.effective_map (kept : Steady s t) (j : ℕ)
+theorem Steady.effective_map (kept : Steady s t) (j : ℕ)
     (inside : j < s.validators.data.size) :
     (s.validators.data[j]?).map (·.effectiveBalance) =
       (t.validators.data[j]?).map (·.effectiveBalance) := by
@@ -411,7 +411,7 @@ private theorem forkActiveKept_of_activeKept {bound : Epoch} (kept : ActiveKept 
   simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
 
 /-- A steady step keeps the base reward total, with its errors. -/
-private theorem Steady.baseRewardTotal {config : Config} (kept : Steady s t) :
+theorem Steady.baseRewardTotal {config : Config} (kept : Steady s t) :
     getBaseRewardTotal config t = getBaseRewardTotal config s :=
   getBaseRewardTotal_congr_of_kept kept.epoch
     (kept.keeps.2.2.mono (getCurrentEpoch_le_activityFixedEpoch s)) kept.effective kept.keeps.1
@@ -419,7 +419,7 @@ private theorem Steady.baseRewardTotal {config : Config} (kept : Steady s t) :
 /-- Take a steady step that keeps the attesting sets.
 
 It keeps the weights of the attester rewards read at the active validators. -/
-private theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
+theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
     {base : ℕ → ℕ} (reads : Reads s base) : Reads t base := by
   intro index total reward target recent isActive totalOk rewardOk
   have previous : getPreviousEpoch t = getPreviousEpoch s := by
@@ -442,13 +442,13 @@ private theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
   exact reads index total reward target recent isActive ⟨config, totalOk⟩ rewardOk
 
 /-- A kept step keeps the weights of the attester rewards read at the active validators. -/
-private theorem Kept.reads (kept : Kept s t) {base : ℕ → ℕ}
+theorem Kept.reads (kept : Kept s t) {base : ℕ → ℕ}
     (reads : Reads s base) : Reads t base := kept.steady.reads kept.sets reads
 
 /-- A steady step that keeps the attesting sets keeps their members active.
 
 It keeps the current epoch and activity through it, so no lookahead is needed. -/
-private theorem Steady.membersActive (kept : Steady s t) (sets : SetsKept s t)
+theorem Steady.membersActive (kept : Steady s t) (sets : SetsKept s t)
     (held : MembersActive s) : MembersActive t := by
   intro pq epoch set le read member listed
   rw [kept.epoch] at le
@@ -457,7 +457,7 @@ private theorem Steady.membersActive (kept : Steady s t) (sets : SetsKept s t)
   exact held pq epoch set le read member listed
 
 /-- A kept step keeps the members of the attesting sets active. -/
-private theorem Kept.membersActive (kept : Kept s t) (held : MembersActive s) :
+theorem Kept.membersActive (kept : Kept s t) (held : MembersActive s) :
     MembersActive t :=
   kept.steady.membersActive kept.sets held
 
@@ -472,26 +472,26 @@ section KeptSteps
 
 variable {fork : Fork} {s t : BeaconState preset fork}
 
-private theorem Kept.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
+theorem Kept.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
     (each : ∀ a x b, step a x = .ok b → Kept a b) {items : List α}
     (computed : items.foldlM step s = .ok t) : Kept s t :=
   foldlM_ok_rel Kept Kept.refl Kept.trans each computed
 
-private theorem kept_processProposerSlashing {slashing : ProposerSlashing fork}
+theorem kept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) : Kept s t :=
   ⟨(frame_processProposerSlashing computed).toFrame, payloadInputs_processProposerSlashing computed,
     stepKeeps_processProposerSlashing computed, effectiveKept_proposerSlashing computed,
     registryLifecycle_processProposerSlashing computed, lives_processProposerSlashing computed,
     setsKept_processProposerSlashing computed⟩
 
-private theorem kept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+theorem kept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks s slashing = .ok t) : Kept s t :=
   ⟨(frame_processAttesterSlashing computed).toFrame,
     payloadInputs_processAttesterSlashing computed, stepKeeps_processAttesterSlashing computed,
     effectiveKept_attesterSlashing computed, registryLifecycle_processAttesterSlashing computed,
     lives_processAttesterSlashing computed, setsKept_processAttesterSlashing computed⟩
 
-private theorem kept_processAttestation {attestation : Attestation preset fork} {parent : Slot}
+theorem kept_processAttestation {attestation : Attestation preset fork} {parent : Slot}
     (computed : processAttestation config checks s parent attestation = .ok t) : Kept s t :=
   ⟨frame_processAttestation computed, payloadInputs_processAttestation computed,
     stepKeeps_processAttestation computed,
@@ -794,7 +794,7 @@ private theorem effectiveAt_eq_of_found {validator : Validator}
     effectiveAt ⟨fork, s⟩ i = validator.effectiveBalance.toNat := by
   simp [effectiveAt, found]
 
-private theorem credited_processProposerSlashing {slashing : ProposerSlashing fork}
+theorem credited_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) :
     ∃ p c sl o sh, Credited s t p c sl ∅ o sh ∅ 0 := by
   obtain ⟨proposer, slashed, validator, read, found, unslashed, ⟨later, laterFound, marked⟩,
@@ -818,7 +818,7 @@ private theorem credited_processProposerSlashing {slashing : ProposerSlashing fo
   · rw [Finset.mem_singleton.mp member]
     exact ⟨validator, found, eligible⟩
 
-private theorem credited_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+theorem credited_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks s slashing = .ok t) :
     ∃ p c sl o sh, Credited s t p c sl ∅ o sh ∅ 0 := by
   obtain ⟨proposer, slashed, read, newly, eligibles, ledger⟩ :=
@@ -1555,6 +1555,54 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     exact livesVoted.back lifeVoted (.of_frame frameVoted) found eligible
 
 end Block
+
+/-- The steps of a block before its operations keep effective balances and activity.
+
+They are the parent payload from Gloas, the header, the execution, the reveal and the vote. -/
+theorem steady_operationsInput {fork : Fork} {engine : ExecutionEngine preset fork}
+    {s input : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (started : OperationsInput config checks engine s block input) : Steady s input := by
+  obtain ⟨run, rfl⟩ := started.exists_run
+  have steadyParent : Steady s run.parented := by
+    by_cases gloas : .glamsterdam ≤ fork
+    · have paidOk := run.parentedOk gloas
+      have effective := effectiveKept_parentPayload paidOk
+      exact ⟨⟨Nat.le_of_eq effective.2.symm,
+        processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
+          (fun frame validators =>
+            ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
+          activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
+          activeStep_processVoluntaryExitRequest paidOk⟩, effective.1⟩
+    · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
+      exact steady_of_validators rfl rfl
+  have steadyExecuted : Steady run.headed run.executed := by
+    by_cases bellatrix : .bellatrix ≤ fork
+    · exact steady_processBlockExecution (run.executedOk bellatrix)
+    · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
+      exact steady_of_validators rfl rfl
+  have steadyVoted : Steady run.revealed run.result := by
+    by_cases early : fork < .hegota
+    · exact steady_processEth1Data (run.votedOk early)
+    · rw [StateBeforeOperationsRun.result, run.votedSkipped (Nat.le_of_not_lt early)]
+      exact steady_of_validators rfl rfl
+  exact steadyParent.trans <| (steady_processBlockHeader run.headedOk).trans <|
+    steadyExecuted.trans <| (steady_processRandao run.revealedOk).trans steadyVoted
+
+/-- From Altair, the steps of a block before its operations keep what an attestation's credit reads.
+
+A weight of the attester rewards at the block's start bounds them at its operations input.
+
+The members of the attesting sets stay active, and each flag of an existing validator is kept. -/
+theorem operationsInput_kept {fork : Fork} {engine : ExecutionEngine preset fork}
+    {s input : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (started : OperationsInput config checks engine s block input) {base : ℕ → ℕ}
+    (reads : Reads s base) (members : MembersActive s) :
+    Reads input base ∧ MembersActive input ∧ FlagKeeps s input := by
+  have steady := steady_operationsInput started
+  have sets := setsKept_operationsInput started
+  exact ⟨steady.reads sets reads, steady.membersActive sets members,
+    FlagKeeps.of_flags (frame_operationsInput started).toFrame.registryGrows
+      (flags_operationsInput started)⟩
 
 end BlockCredits
 
