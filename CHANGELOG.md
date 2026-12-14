@@ -151,6 +151,9 @@ From PQ every validator holds a nonzero threshold (`Run.sweepThresholdsWithin`),
   PqRing review module Upgrade, upgradePqKeys_keyFields_of_pubkey → upgradePqKeys_keys_of_pubkey:
     old: v.pubkey = w.pubkey → (upgradePqKeys data v).keyFields = (upgradePqKeys data w).keyFields
     new: v.pubkey = w.pubkey → (upgradePqKeys data v).xmssPubkey = (upgradePqKeys data w).xmssPubkey ∧ (upgradePqKeys data v).vrfRoot = (upgradePqKeys data w).vrfRoot
+  PqRing review module ReservedCrossingControl, active_of_upgraded:
+    old: (ok : computeValidators delay m = .ok out)
+    new: (ok : computeValidators delay m sweepThresholds = .ok out), for any map
   ```
 
 - **New:** `Run.sweepThresholdsWithin (run : Run config checks g x) (genesis : Genesis config checks g) (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset) (pq : .pq ≤ x.fork) : SweepThresholdsWithin x.state` (`Proofs/Transition/SweepThresholds.lean`): from PQ, every validator's sweep threshold is a whole number of increments from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ`.
