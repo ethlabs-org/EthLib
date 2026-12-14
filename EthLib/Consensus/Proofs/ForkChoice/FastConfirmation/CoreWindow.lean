@@ -126,9 +126,9 @@ The activation at the source is a premise.
 
 From PQ a member of an attesting set need not be active on an arbitrary state.
 
-L7's control `review/pq-ring-exit-reserve-bound/AttesterActivityControl` at `e7aef964c` showed it.
+The control `review/pq-ring/PqRing/AttesterActivityControl` shows it (`activated_premise_fails`).
 
-It was kernel-checked against an older library; re-check pending (pq-orbit-swarm task 352).
+It re-checks `review/pq-ring-exit-reserve-bound/AttesterActivityControl` at `e7aef964c`, retired.
 
 A caller on a reached run discharges the premise through `Run.attestingSetsWellFormed`.
 
