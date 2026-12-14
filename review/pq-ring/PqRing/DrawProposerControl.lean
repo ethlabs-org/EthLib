@@ -8,7 +8,7 @@ This is the control for the proposer draw of the PQ-FORK section "Fork-aware dra
 
 It is written for pq-orbit-swarm task 358.
 
-It reuses the states of `DrawSyncControl`, on the mainnet preset, with draws queried for epoch 5.
+It reuses the mainnet-preset states of `DrawSyncControl` and queries the draw for epoch 5.
 
 Its state has one validator, active, unslashed and at the PQ cap.
 

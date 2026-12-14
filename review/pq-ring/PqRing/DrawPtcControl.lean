@@ -8,7 +8,7 @@ This is the control for the PTC draw of the PQ-FORK section "Fork-aware draw con
 
 It is written for pq-orbit-swarm task 358.
 
-It reuses the states of `DrawSyncControl`, on the mainnet preset, with draws queried for epoch 5.
+It reuses the mainnet-preset states of `DrawSyncControl` and queries the draw for epoch 5.
 
 Its registry is 32 copies of `electraV`, active, unslashed and at the Electra cap.
 
