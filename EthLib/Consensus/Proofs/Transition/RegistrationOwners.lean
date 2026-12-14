@@ -15,8 +15,13 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 From genesis through Heze, each validator holds at most one PQ registration.
 
-Heze starts with none, a registration request adds one only for a validator without one or
-replaces its own, and an exit or a consolidation removes one. No deposit registers before PQ.
+Heze starts with none.
+
+A registration request adds one only for a validator without one, or replaces its own.
+
+An exit or a consolidation removes one.
+
+No deposit registers before PQ.
 
 The PQ upgrade reads it: each validator writes at most one registration for itself.
 

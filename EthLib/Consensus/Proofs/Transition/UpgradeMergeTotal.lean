@@ -361,8 +361,9 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
 
 /-! ## What the merge keeps -/
 
-/-- Two Heze states with registries of one size and the same registrations, whose effective
-balances, in the second, keep a bound when the first does. -/
+/-- Two Heze states with registries of one size and the same registrations.
+
+The effective balances of the second keep a bound when those of the first do. -/
 def MergeKeeps (cap : Gwei) (a b : BeaconState preset .hegota) : Prop :=
   a.validators.data.size = b.validators.data.size ∧
     a.validatorPqRegistrations = b.validatorPqRegistrations ∧

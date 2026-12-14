@@ -55,7 +55,7 @@ pq-ring's floor split and its drop of `owners` from `Hysteresis.upgrade` (pq-orb
 - **No statement change on this branch:** pq-ring's three-way split of the floor family (pq-orbit-swarm task 369, EthLib PR 154) is merged but not taken.
   `Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt` and `effective_loss_from_floor` keep `unmerged : ¬ tail.ReserveOn i`.
   The split rests on `mergeConsolidationRegistrations_rounded`: every merged position ends with its balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`, as its effective balance.
-  That holds for pq-ring's merge but not for the registration pass at d6491af02, which caps each registered effective balance at its sweep threshold.
+  That holds for pq-ring's merge but not for the registration pass at d6491af02, which caps each registered effective balance at its computed maximum.
   At d6491af02 a registered merge target whose balance after the transfer is 41 ETH, with threshold 40 ETH, ends with effective balance 40 ETH: the strict raise test leaves its cap at 40 ETH (fork.md:152–163), and the pass clips the recounted 41 ETH to 40 ETH (:228–232).
   So `mergeConsolidationRegistrations_rounded`, `upgradeToPq_effectiveBalance_rounded` and `mergedEffective_toNat` are not added here, and the private `mergedAt_merge` stays in `Proofs/Transition/Upgrade.lean`.
 
