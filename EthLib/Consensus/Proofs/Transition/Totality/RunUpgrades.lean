@@ -146,8 +146,14 @@ private theorem mergeConsolidationRegistrations_partials {pre merged : BeaconSta
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (merged.pendingPartialWithdrawals (by decide)).data.size =
       (pre.pendingPartialWithdrawals (by decide)).data.size := by
-  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
-  -- The consolidations write balances and validators, and the threshold pass writes validators.
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  -- The consolidations write balances and validators, and the other loops write validators.
+  have zero := upgradeCredentials_invariant (targets := [])
+    (fun b => b.pendingPartialWithdrawals = pre.pendingPartialWithdrawals)
+    (fun _ _ _ _ _ _ held _ set _ => by
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      exact held) rfl credsOk
   have one : first.pendingPartialWithdrawals = pre.pendingPartialWithdrawals :=
     (applyUpgradeConsolidations_invariant (fun b => b.pendingPartialWithdrawals =
         pre.pendingPartialWithdrawals)
@@ -155,11 +161,11 @@ private theorem mergeConsolidationRegistrations_partials {pre merged : BeaconSta
         obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
         obtain ⟨_, rfl⟩ := setBalance_ok zero
         obtain ⟨_, rfl⟩ := setValidator_ok set
-        exact held) rfl firstFold).1
+        exact held) zero.1 firstFold).1
   have two : merged.pendingPartialWithdrawals = first.pendingPartialWithdrawals :=
-    (upgradeRegistrationSteps_invariant (fun b => b.pendingPartialWithdrawals =
+    (registrationPass_invariant zero.2.2 (fun b => b.pendingPartialWithdrawals =
         first.pendingPartialWithdrawals)
-      (fun _ _ _ _ _ _ _ _ held _ _ set _ _ => by
+      (fun _ _ _ _ _ _ held _ set _ => by
         obtain ⟨_, rfl⟩ := setValidator_ok set
         exact held) rfl secondFold).1
   simp [two, one]
@@ -437,22 +443,25 @@ A target's effective balance comes from its balance.
 
 Any other validator's effective balance only falls to its cap, so their sum does not rise. -/
 private theorem registrationStep_within {targets : List ValidatorIndex}
-    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
-    (step : upgradeRegistrationStep targets b r = .ok b') :
+    {registered : Array ValidatorPQRegistration}
+    {b b' : BeaconState preset .hegota} {i : ValidatorIndex} {v w : Validator}
+    (vOk : getValidator b i = .ok v) (set : b.setValidator i w = .ok b')
+    (written : ThresholdWrite targets registered b i v w) :
     (EffectiveWithinBalances b → EffectiveWithinBalances b') ∧ b'.balances = b.balances ∧
-      (r.validatorIndex ∉ targets → effectiveBalanceSum b' ≤ effectiveBalanceSum b) := by
-  obtain ⟨v, m, w, vOk, -, set, -, eb⟩ := upgradeRegistrationStep_ok step
+      (i ∉ targets → effectiveBalanceSum b' ≤ effectiveBalanceSum b) := by
+  obtain ⟨-, eb, -⟩ := written
   have read := getValidator_eq_ok_iff.mp vOk
   obtain ⟨inside, rfl⟩ := setValidator_ok set
-  have old : b.validators.data[r.validatorIndex.toNat] = v :=
+  have old : b.validators.data[i.toNat] = v :=
     Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans read)
   refine ⟨fun held j => ?_, rfl, fun notTarget => ?_⟩
-  · by_cases same : r.validatorIndex.toNat = j
+  · by_cases same : i.toNat = j
     · subst same
-      have before := held r.validatorIndex.toNat
+      have before := held i.toNat
       simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
         Array.getElem?_set_self, read, Option.map_some, Option.getD_some] at before ⊢
-      rcases eb with ⟨-, eq⟩ | ⟨-, bal, balOk, eq⟩
+      rcases eb with same | ⟨m, -, -, (⟨-, eq⟩ | ⟨-, bal, balOk, eq⟩)⟩
+      · rw [same]; exact before
       · have lower : w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat := by
           rw [eq]; exact UInt64.le_iff_toNat_le.mp Std.min_le_left
         exact (Nat.mul_le_mul_right _ lower).trans before
@@ -461,7 +470,10 @@ private theorem registrationStep_within {targets : List ValidatorIndex}
           (Nat.mul_le_mul_left _ (Nat.sub_le _ _))
     · simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
         Array.getElem?_set_ne _ same] using held j
-  · rcases eb with ⟨-, eq⟩ | ⟨member, -⟩
+  · rcases eb with same | ⟨m, -, -, (⟨-, eq⟩ | ⟨member, -⟩)⟩
+    · have sum := effectiveBalanceSum_putValidator inside w
+      rw [old, same] at sum
+      omega
     · have sum := effectiveBalanceSum_putValidator inside w
       have lower : w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat := by
         rw [eq]; exact UInt64.le_iff_toNat_le.mp Std.min_le_left
@@ -476,47 +488,37 @@ theorem mergeConsolidationRegistrations_effective_le {pre merged : BeaconState p
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     (keys : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isConsolidationEntry r = false) :
     effectiveBalanceSum merged ≤ effectiveBalanceSum pre := by
-  obtain ⟨first, sub, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   -- Each pair names a consolidation entry, so there is none.
   have empty : appliedConsolidations pre = [] :=
     List.eq_nil_iff_forall_not_mem.mpr fun p member => by
-      obtain ⟨r, rIn, entry, -⟩ := getConsolidationTargets_mem rfl p (sub.subset member)
+      obtain ⟨r, rIn, entry, -⟩ :=
+        getConsolidationTargets_mem rfl p ((appliedConsolidations_sublist pre).subset member)
       rw [keys r rIn] at entry
       cases entry
-  rw [empty] at firstFold secondFold
-  simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at firstFold
-  subst firstFold
-  exact foldlM_ok_invariant (fun b => effectiveBalanceSum b ≤ effectiveBalanceSum pre)
-    (fun _ _ _ held step => ((registrationStep_within step).2.2 List.not_mem_nil).trans held)
-    (Nat.le_refl _) secondFold
+  refine (mergeConsolidationRegistrations_invariant
+    (fun b => effectiveBalanceSum b ≤ effectiveBalanceSum pre)
+    (fun _ _ _ _ _ _ held vOk set written =>
+      ((registrationStep_within vOk set written).2.2 (by rw [empty]; exact List.not_mem_nil)).trans
+        held) ?_ (Nat.le_refl _) ok).1
+  intro _ _ _ _ _ _ _ _ member
+  rw [empty] at member
+  cases member
 
 /-- The merge keeps each effective balance within its balance, and does not raise their sum. -/
 theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (EffectiveWithinBalances pre → EffectiveWithinBalances merged) ∧
       balanceSum merged ≤ balanceSum pre := by
-  obtain ⟨first, -, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  have one : (EffectiveWithinBalances pre → EffectiveWithinBalances first) ∧
-      balanceSum first ≤ balanceSum pre :=
-    (applyUpgradeConsolidations_invariant
-      (fun b => (EffectiveWithinBalances pre → EffectiveWithinBalances b) ∧
-        balanceSum b ≤ balanceSum pre)
-      (fun _ _ _ _ _ _ _ _ _ _ held balance inc zero _ set =>
-        have moved := mergeSource_within balance inc zero set
-        ⟨moved.1 ∘ held.1, moved.2.trans held.2⟩)
-      ⟨id, Nat.le_refl _⟩ firstFold).1
-  have two := foldlM_ok_invariant
+  exact (mergeConsolidationRegistrations_invariant
     (fun b => (EffectiveWithinBalances pre → EffectiveWithinBalances b) ∧
-      balanceSum b = balanceSum first)
-    (fun _ _ _ ⟨within, summed⟩ step =>
-      let kept := registrationStep_within step
+      balanceSum b ≤ balanceSum pre)
+    (fun _ _ _ _ _ _ ⟨within, summed⟩ vOk set written =>
+      let kept := registrationStep_within vOk set written
       ⟨kept.1 ∘ within, by unfold balanceSum at summed ⊢; rw [kept.2.1]; exact summed⟩)
-    ⟨one.1, rfl⟩ secondFold
-  exact ⟨two.1, by
-    have := two.2
-    have := one.2
-    omega⟩
+    (fun _ _ _ _ _ _ _ _ _ _ held balance inc zero _ set =>
+      have moved := mergeSource_within balance inc zero set
+      ⟨moved.1 ∘ held.1, moved.2.trans held.2⟩)
+    ⟨id, Nat.le_refl _⟩ ok).1
 
 /-- What each step of the queueing at Electra keeps, and the supply it never raises. -/
 private structure ElectraStep {fork : Fork} (state after : BeaconState preset fork) : Prop where
