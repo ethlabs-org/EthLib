@@ -7,17 +7,19 @@ public import EthLib.Consensus.Proofs.Transition.RunKeysAt
 /-!
 # Proofs: from PQ, a request that resolves to an exiting validator changes nothing
 
-At spec ad64fb622 each request rule looks its validator up by key, then checks its exit epoch.
+At pin d6491af02 each request rule looks its validator up by key, then checks its exit epoch.
 
-`process_withdrawal_request` returns when it is not `FAR_FUTURE_EPOCH` (beacon-chain.md:2849).
+`process_withdrawal_request` returns when it is not `FAR_FUTURE_EPOCH` (beacon-chain.md:2769).
 
-`process_consolidation_request` does so for the source and for the target (:2981, :2983).
+`process_consolidation_request` does so for the source and for the target (:2901, :2903).
 
 A request with one key for both may only switch that validator to compounding.
 
-`is_valid_switch_to_compounding_request` then requires the same of it (:2917).
+`is_valid_switch_to_compounding_request` then requires the same of it (:2837).
 
-`process_voluntary_exit_request` returns in the same way (:3078).
+`process_voluntary_exit_request` returns in the same way (:2998).
+
+All four function bodies are identical at ad64fb622.
 
 So a request that resolves to a validator with an exit epoch leaves the state as it was.
 
