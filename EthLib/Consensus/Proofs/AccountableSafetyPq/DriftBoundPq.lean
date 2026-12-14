@@ -302,9 +302,20 @@ noncomputable def departingKeys {fork : Fork} (s : BeaconState preset fork) :
     ∃ v ∈ s.validators.data.toList, v.pubkey = k ∧
       v.exitEpoch.toNat ≤ (getCurrentEpoch s).toNat + 1
 
+/-- The keys slashed at `x` that a state's current core holds and its next core drops.
+
+The update that drops them credits their effective balance then, which a landing can raise. -/
+noncomputable def slashedDroppedKeys {fork : Fork} (x : ForkedBeaconState preset)
+    (s : BeaconState preset fork) : Finset BLSPubkey := by
+  classical
+  exact (justificationKeys s \ keysAt s (justificationVoters s (getCurrentEpoch s + 1))).filter
+    (SlashedAt x.state ·)
+
 /-- The rises that a tail observes in departing members, up to epoch `high + 1`.
 
-At each epoch boundary it adds each departing key's balance above its least held price before. -/
+At each epoch boundary it adds each departing key's balance above its least held price before.
+
+It also adds each dropped key slashed at `x`: its balance above its balance at `x`. -/
 noncomputable def derivedDepartureRise {x : ForkedBeaconState preset} (high : Nat) :
     {y : ForkedBeaconState preset} → Run config checks x y → Nat
   | _, .nil => 0
@@ -313,8 +324,23 @@ noncomputable def derivedDepartureRise {x : ForkedBeaconState preset} (high : Na
     exact derivedDepartureRise high pre +
       if getCurrentEpoch m.state < getCurrentEpoch y.state ∧
           (getCurrentEpoch y.state).toNat ≤ high + 1 then
-        ∑ k ∈ departingKeys y.state, (effectiveWeight y.state k - (minWeight pre k).getD 0)
+        (∑ k ∈ departingKeys y.state, (effectiveWeight y.state k - (minWeight pre k).getD 0)) +
+          ∑ k ∈ slashedDroppedKeys x y.state,
+            (effectiveWeight y.state k - effectiveWeight x.state k)
       else 0
+
+/-- An in-horizon epoch boundary adds both of its rises to the observed departure rises. -/
+theorem derivedDepartureRise_boundary {x m y : ForkedBeaconState preset} (high : Nat)
+    (pre : Run config checks x m) (step : Step config checks m y)
+    (boundary : getCurrentEpoch m.state < getCurrentEpoch y.state)
+    (within : (getCurrentEpoch y.state).toNat ≤ high + 1) :
+    derivedDepartureRise high pre +
+        (∑ k ∈ departingKeys y.state, (effectiveWeight y.state k - (minWeight pre k).getD 0)) +
+        ∑ k ∈ slashedDroppedKeys x y.state,
+          (effectiveWeight y.state k - effectiveWeight x.state k) ≤
+      derivedDepartureRise high (pre.snoc step) := by
+  simp only [derivedDepartureRise, boundary, within, and_self, ite_true]
+  omega
 
 /-- A step keeps or raises the observed departure rises. -/
 theorem derivedDepartureRise_le_snoc {x m n : ForkedBeaconState preset} (high : Nat)
