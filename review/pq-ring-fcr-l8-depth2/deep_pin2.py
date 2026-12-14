@@ -128,11 +128,12 @@ INFLOW_COEFFICIENT = 3 + 6
 INFLOW_SPILL = 8192
 
 
-# The measure is min(max(effective, balance), cap) at `fin`. The effective-balance update caps
-# the effective balance and not the balance, so no band bounds the excess below the cap. It is
-# measured instead: at mainnet slot 15,862,059 (epoch 495,689) the queue's 23,957
-# unslashed sources hold 803,146 ETH effective and 170.5 ETH above it in total, at most 1.224 ETH
-# each (pq-orbit-swarm task 349). The total bounds any window's excess, in Gwei.
+# The measure is min(max(effective, balance), cap) at `fin`.
+# The effective-balance update caps the effective balance and not the balance.
+# So no band bounds the excess below the cap, and it is measured instead.
+# At mainnet slot 15,862,059 (epoch 495,689) the queue holds 23,957 unslashed sources.
+# They hold 803,146 ETH effective and 170.5 ETH above it, at most 1.224 ETH each (task 349).
+# The total bounds any window's excess, in Gwei.
 INFLOW_EXCESS = 170_500_000_000
 # The largest measure of any 41-epoch window of the queue at slot 15,866,634 (task 350), in Gwei.
 INFLOW_OBSERVED_MASS = 18_986_462_064_552
