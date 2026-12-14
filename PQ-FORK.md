@@ -7312,7 +7312,8 @@ Before cut 3c (`01160da69`), `removeValidatorPqRegistration` left the list uncha
 Since cut 3c the PQ state has no registration list, and the function has no PQ arm ([pq-orbit-swarm task 357](#the-pq-registration-removals-have-no-pq-arm-pq-orbit-swarm-task-357)).
 So `RegisteredValidatorsEligible` (registered implies unexited, with execution credentials) is carried only before PQ: `Run.registeredEligible` and its step lemmas take `fork < .pq`.
 These include `advanceSlot_registeredEligible`, whose epoch runs the registry stage of the `processRegistryUpdates_registeredEligible` counterexample, and `upgradeNext_registeredEligible`, which has no premise on the state before the upgrade.
-From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat, and keeps their registrations.
+The PQ state has no registration list, so no PQ step keeps or removes a registration.
+`exitUnseatedEntrants`, which exited registered entrants that won no seat, left the library with the seat pass; pq-orbit-swarm task 348 retired its last review control.
 `ChainHolds` and `RunHolds` gain the field `registrations : ∀ heze, fork < .pq → RegisteredValidatorsEligible state heze`, which the Heze to PQ upgrade reads.
 `registryLifecycle_processParentExecutionPayload_atFork` keeps the registry lifecycle at every fork: a PQ voluntary exit request only runs `initiateValidatorExit`, which leaves an assigned exit unchanged; the old name keeps `fork < .pq`.
 At PQ, a fresh deposit with non-BLS withdrawal credentials creates a validator without a signature check (`2f7a0fe35`).
