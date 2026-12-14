@@ -7,6 +7,22 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Which consolidations the upgrade applies, and in which order (pq-orbit-swarm task 372, second part)
+
+These facts are about the registration pass that pq-orbit-swarm task 382's second part ports, with its credential switch, its target rule (a self-registration) and its merge loop with the compounding skip.
+They read neither the third loop nor any cap stored by it, and they claim nothing beyond that pass.
+No existing statement changes.
+
+- **New:** `MassConsolidation/AppliedPairs.lean`.
+  - `cappedSelect`, the merge loop on natural balances with the limit as a parameter, and `mergeLimit`, which is `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`; `inflow`, the balances of the sources applied into a target so far.
+  - `foldlM_applyCappedConsolidation_eq_cappedSelect` and `appliedConsolidations_eq_cappedSelect`: with distinct owners the pass applies exactly the pairs of `cappedSelect`.
+  - `getConsolidationTargets_eq_filter`: with distinct owners the eligible pairs are the consolidation entries whose target keeps a self-registration, in registration order.
+  - `upgradeCredentials_contains_iff`: a target recorded a threshold exactly when it keeps a self-registration and is compounding after the credential switch.
+  - `mem_cappedSelect_iff` and `mem_appliedConsolidations_iff`: an eligible pair (S, T) applies exactly when T is compounding after the switch and `b(S) + b(T) + Σ b(S')` over the earlier applied pairs into T is at most the limit.
+  - `cappedSelect_filter`, `cappedSelect_perm_of_filter` and `foldlM_applyCappedConsolidation_interleave`: two orders that keep each target's own sources in sequence apply the same pairs, up to order, and leave the same balances.
+  - `cappedSelect_order_witness` and `mergeLimit_presets`: with a target at 8,191 ETH and sources at 2 and 1 ETH, only the first source applies, so the applied pairs depend on the order.
+  - `foldl_move_apply`, `foldl_move_perm`, `cappedSelect_eq_append`, `cappedSelect_append` and `witnessBalance` support them.
+
 ### The transfer lemmas read the applied pairs (pq-orbit-swarm task 372, first part)
 
 The consolidation line follows `work/pq-orbit-upstream-ready` at 60f972c2b, whose merge loop skips a pair it cannot apply.

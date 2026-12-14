@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Accounting
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Admission
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.AppliedPairs
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Bridge
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.BuilderInputs
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.BuilderQueue
