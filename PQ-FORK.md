@@ -7,6 +7,31 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The active count needs distinct keys only among the active validators (pq-orbit-swarm task 360)
+
+**Status: OPEN for review.**
+`activeCount_le_refCount` and its `_of_lookahead`, `_mainnet` and `_minimal` forms take `keys : NoLegacyKeyCollision shared`.
+A cross-family review (pq-orbit-swarm task 358) accepts that premise as sufficient, not necessary.
+The count reads only the keys of the validators active at `x`.
+A key shared by two validators that are not active leaves it unchanged.
+
+The counting lemma is now exposed with that narrower premise.
+`ActiveKeysDistinct state` (new, `CountPath.lean`) says that two indices active at the current epoch with one key are one index.
+`activeCount_le_activeKeys_card` (new) bounds the active count of any state by its active keys.
+It needs active indices that do not repeat, lie in the registry and have distinct keys.
+`activeCount_le_refCount_of_activeKeysDistinct` (new) is the same bound on a run from genesis, with `ActiveKeysDistinct x.state` in place of `keys`.
+`ActiveKeysDistinct.of_pubkeysDistinct` (new) derives the narrower premise from distinct registry keys.
+The four `activeCount_le_refCount` forms keep their statements, and now follow from these through `Run.pubkeysDistinct_of_keys`.
+
+No run-level proof of `ActiveKeysDistinct` from weaker premises is added.
+The library gives a collision of legacy keys only as a disjunct of `Run.pubkeysDistinct_or_legacyKeyCollision`, and does not say which indices hold the colliding keys.
+The review model's `KChain.legacy_not_active` (`review/pq-ring/PqRing/Keys.lean:272`) rests on the model's own `LegacyExited` premise, which the library does not state.
+
+Control: `review/pq-ring/PqRing/CountPathKeysControl.lean`, built by `lake build PqRing`.
+It builds a Phase 0 minimal state with three validators.
+Validator 0 is active with key `A`, and validators 1 and 2 are not activated and both hold key `B`.
+`registry_collides` shows that the registry's keys are not distinct, and `activeCount_le` applies `activeCount_le_activeKeys_card` to the state.
+
 ## The PQ registration removals have no PQ arm (pq-orbit-swarm task 357)
 
 **Status: OPEN for review.**
@@ -576,7 +601,7 @@ The honest-block readers keep their statements: their attester-slashing lists ar
 The slashing-gossip proofs keep their statements through `attesterSlashingSignaturesFit`, whose bound changes as above.
 The new known answers compare a block with 32 one-validator slashings to the pyspec post-state and reject blocks with 65 and 66 slashing signatures below the total limit of 128.
 Block gossip checks the budget rejection reason at 64 and 65 signatures; slashing-topic checks cover sums of 32 + 32, 33 + 32 and 1 + 64.
-The cap, the 896-signature floor and the two-slot fit proofs belong to #132 and are not added here.
+The cap, the 896-signature floor and the two-slot fit proofs belong to pq-orbit-swarm task 132 and are not added here.
 
 ## The upgrade applies only finalized registrations
 
@@ -1002,7 +1027,7 @@ Otherwise one of the alternatives holds.
 It is a skeleton.
 The proof below it is the fork-generic chain of the theorem before Gloas.
 Every premise that no theorem derives from PQ is a named premise, so that each can be discharged on its own.
-The plan and the leaves `L1` to `L11` are in ethlabs-org/pq-orbit-swarm, `notes/analysis/2026-12-11-fcr-core-proof-plan.md` (task #134 there).
+The plan and the leaves `L1` to `L11` are in ethlabs-org/pq-orbit-swarm, `notes/analysis/2026-12-11-fcr-core-proof-plan.md` (pq-orbit-swarm task 134 there).
 `Execution.confirmedWalk_end_on_honest_heads`, the theorem before Gloas, keeps its statement word for word.
 No headline covers Gloas and Heze, which lie between the two.
 
@@ -1152,7 +1177,7 @@ The premise is narrowed first, because its form with the anchor guard can fail o
     Every reader already supplies `origin`.
     `duty_of_active` is the only reader that applies the premise: its window is the epoch of a known origin block, and the head descends from that block.
     Every other reader passes the premise on, and `CallerEpochWindowsRead.mono` and `callerEpochWindowsRead_of_lt` keep their proofs.
-  - The general case, an epoch transition from a held head state that no block ran, belongs to a separate totality leaf (pq-orbit-swarm #160).
+  - The general case, an epoch transition from a held head state that no block ran, belongs to a separate totality leaf (pq-orbit-swarm task 160).
 - **The old form fails on a constructed state, with the anchor guard.** This is a conditional separator: it shows that the old statement can fail, not that a run from genesis reaches the state. It follows the code at this pin, and it is not kernel-checked.
   - Take the minimal preset, where `MIN_SEED_LOOKAHEAD` is 1, and an anchor state at the start slot of an epoch `A ≥ 1`.
     Every validator of the anchor state is unslashed, has an activation epoch at most `A`, and has `exit_epoch = A + 2`.
@@ -2028,7 +2053,7 @@ The PQ headline no longer takes `ledger`, and the balance premise that it takes 
 `PinCoreLedgerLaw` priced admissions and displacements at `pinPrice`, which is at least `EB_S`, the effective balance at the split state `S`.
 `Run.CoreLedger` charges each of them at the effective balance of its own update's input.
 A partial withdrawal can lower that effective balance far below `EB_S` within the window, and the old law had no term for the fall.
-So the law now keeps the ledger's prices, and the balance premise pays the move to `pinPrice` (route 1 of the integrator's ruling on #270).
+So the law now keeps the ledger's prices, and the balance premise pays the move to `pinPrice` (route 1 of the integrator's ruling on pq-orbit-swarm task 270).
 
 #### Statement changes
 
@@ -2167,7 +2192,7 @@ That needs a later ruling; `pinLedgerBridge` is the one place to subtract it.
 
 #### The conditional separator of the old law
 
-Given a continuation from `S` at epoch `c`, the trace on #270 refutes the old law at the local origin `fin = split = S` and `pulled = last = L` at epoch `c + 2`, on mainnet.
+Given a continuation from `S` at epoch `c`, the trace on pq-orbit-swarm task 270 refutes the old law at the local origin `fin = split = S` and `pulled = last = L` at epoch `c + 2`, on mainnet.
 - At `S`, eight validators `X1…X8` with compounding credentials have `EB = 2,048 ETH`, are active, unslashed and not exiting, and are outside the cores of `c - 1`, `c` and `c + 1`.
   Each has a pending partial withdrawal of 1,984 ETH, withdrawable in epoch `c`, and the bank is below 2,048 ETH, so the update that ended epoch `c - 1` kept it for `X1`.
 - A block of epoch `c` after `S` pays the eight withdrawals, the effective-balance update at the end of `c` sets each `EB` to 64 ETH, and the update at that boundary funds all eight for 512 ETH.
@@ -4255,7 +4280,7 @@ Spec `pq-orbit` `476f6dc50` adds two guards to the attestation gossip topics at 
 `validatePayloadAttestationMessage` (`Gossip/Payload.lean`) serves Gloas, Heze and PQ, so its slot bound depends on the fork.
 The new `payloadAttestationEpochFloor` is `GLOAS_FORK_EPOCH` before PQ and `PQ_FORK_EPOCH` from PQ, and `payloadAttestationEpochReason` gives the matching reject reason, "pre-gloas" or "pre-pq".
 Without the PQ bound, the clock disparity at the upgrade's first slot admits a vote for the last slot before the upgrade.
-From PQ the vote's checks also read `Store.getHeadState` (`Gossip/Seen.lean`, from #156) in place of `Store.headState`, as `get_head_state` does at `a5e2fd145`.
+From PQ the vote's checks also read `Store.getHeadState` (`Gossip/Seen.lean`, from pq-orbit-swarm task 156) in place of `Store.headState`, as `get_head_state` does at `a5e2fd145`.
 Before PQ `getHeadState` is the plain head state, so nothing changes before PQ.
 
 `validatePayloadAttestationMessage_of_seen` and `_recordPayloadAttestationMessage` (`Proofs/Gossip/Payload.lean`) take no head premise, and change only their floor premise:
@@ -4719,7 +4744,7 @@ A registry index alone guarantees neither read succeeds.
       Before PQ the statements are the old ones by `attesterRewardAt_of_lt_pq`.
       From PQ an orbit share can exceed the raw base, so the old statements fail there: with C = 2 and K = 1 the share is 2b.
   - 7f27e3d9f (fork choice): `getForkChoiceIndices` is the attesting sets of the state's epoch and the next when the state is at most one epoch behind the store, else the core of its epoch. `get_attestation_score` (the vote tally, `forkChoiceBalances`), `is_head_weak`, and fast confirmation's `get_node_support_between_slots`, `compute_committee_weight_between_slots` (whose whole-epoch shortcut is gone from PQ) and `get_equivocation_score` read it. `calculate_committee_fraction` reads the attesting set of the epoch after the state's. `tallyVotes`, `getAttestationScore`, `justifiedTally` and `getEquivocationScoreOf` now take the config, to read the store epoch.
-  - afb73c398 (gossip): from PQ a subnet vote is the XMSS `SingleAttestationPq`, decoded at PQ as `GossipMessage.singleAttestationPq` and checked by `validateSingleAttestationPq`. The checks run in the order of `validate_beacon_attestation_gossip` (p2p-interface.md:548–604): the epoch checks first, then the committees, read from the head state processed to the target epoch (`gossipHeadStateAtEpoch`), then the leanXMSS signature against `get_validator_xmss_pubkey` with `checks.xmssVerify`. Before PQ, `validateSingleAttestation` keeps EthLib's #5294 selector (the voted block's state) and its BLS signature. The PQ vote has no Beacon API event (`objectEventOf` returns none), and the API submit path still takes the BLS `SingleAttestation`; neither is part of the pinned spec. **Scope:** PQ is reachable only through the typed decoder (`decodeGossipInput`) and `GossipMessage.validate`. The exported `gossipValidationOf` reads its fork with `forkOf`, which stops at Heze (Exports/GossipValidation:346, Exports/Parameters:171–177), so no export validates a PQ message. When the export reaches PQ, it should enable only the ported `beacon_attestation` topic, not every topic. From PQ, `GossipMessage.validate` rejects the legacy BLS `.singleAttestation` without checking it ("single attestation must carry an XMSS signature from PQ"), so no typed producer can send a PQ vote through BLS.
+  - afb73c398 (gossip): from PQ a subnet vote is the XMSS `SingleAttestationPq`, decoded at PQ as `GossipMessage.singleAttestationPq` and checked by `validateSingleAttestationPq`. The checks run in the order of `validate_beacon_attestation_gossip` (p2p-interface.md:548–604): the epoch checks first, then the committees, read from the head state processed to the target epoch (`gossipHeadStateAtEpoch`), then the leanXMSS signature against `get_validator_xmss_pubkey` with `checks.xmssVerify`. Before PQ, `validateSingleAttestation` keeps the selector of EthLib PR 5294 (the voted block's state) and its BLS signature. The PQ vote has no Beacon API event (`objectEventOf` returns none), and the API submit path still takes the BLS `SingleAttestation`; neither is part of the pinned spec. **Scope:** PQ is reachable only through the typed decoder (`decodeGossipInput`) and `GossipMessage.validate`. The exported `gossipValidationOf` reads its fork with `forkOf`, which stops at Heze (Exports/GossipValidation:346, Exports/Parameters:171–177), so no export validates a PQ message. When the export reaches PQ, it should enable only the ported `beacon_attestation` topic, not every topic. From PQ, `GossipMessage.validate` rejects the legacy BLS `.singleAttestation` without checking it ("single attestation must carry an XMSS signature from PQ"), so no typed producer can send a PQ vote through BLS.
 - PTC window proofs read the attesting sets: `PtcDrawable` holds `nodup`, `inRange` and the `held` set of its epoch in place of `AttesterRecordsUnique` (a stale tag makes the draw fail, so `held` stays a premise). Only `computePtc_ok` takes `held`; `size_slotCommitteeMembers_le` and `PtcDrawsEnd.of_atCap` take `nodup` and `inRange`; `PtcDrawable.full_of_active_atCap` takes `AttestingSetsInRange` and `AttestingSetsActive`. The transports `slotCommitteeMembers_eq_of_eq`, `PtcDrawsEnd.of_eq` and `PtcDrawable.of_eq` ask that the fork epoch and the attesting sets agree, in place of the attester records.
 - Duty answers: `dutiesResponse_attester_error` and `dutiesResponse_attester_error_code` take `AttestingSetsNodup`, `AttestingSetsInRange` and `AttestingSetHeld state epoch` in place of `AttesterRecordsUnique`; `getCommitteeAssignment_unique` takes `AttestingSetsNodup` and `getCommitteeAssignment_exists` takes the three.
 - Upgrade proofs (`Proofs.Transition.UpgradePq`, on R1's merge/split/frame/restart structure at `27bf35a12`):
@@ -4760,9 +4785,9 @@ A registry index alone guarantees neither read succeeds.
 - The walk to the ancestor starts at `⟨head, .pending⟩`, which gives the same root as `get_ancestor(store, get_head(store), slot)`.
 - `processSlots` in `getSlotCommittee` uses `SignatureChecks.bls`, the real verifiers, as `getPulledUpHeadState` does.
 - `min` of an empty core (`CORE_SIZE = 0`) is `AccessorError.emptyCore`.
-- **Gossip committee state.** From PQ, as the pin says, the committees come from the head state processed to the target epoch. A cross-family review rejected keeping #5294 there (record not public; re-check pending, pq-orbit-swarm task 358): sibling branches with different target committees, or a vote for a long-skipped ancestor, give different committees in the two states. Forks before PQ keep #5294.
+- **Gossip committee state.** From PQ, as the pin says, the committees come from the head state processed to the target epoch. A cross-family review rejected keeping the EthLib PR 5294 rule there (record not public; re-check pending, pq-orbit-swarm task 358): sibling branches with different target committees, or a vote for a long-skipped ancestor, give different committees in the two states. Forks before PQ keep the EthLib PR 5294 rule.
   fradamt kept the pin (ruling recorded only in a non-public record; re-check pending, pq-orbit-swarm task 358), so the PQ rule stays the head state.
-  - **The remaining difference from EthLib master.** EthLib master's #5294 rule reads the voted block's state, advanced to the target epoch. The committees of a target epoch `e` come from its seed and its attesting set, which are fixed at the end of epoch `e − 2`. So the two rules agree whenever the head and the voted block share their history through the end of `e − 2`. They can disagree only on a vote for a branch that split from the head's chain by the end of epoch `e − 2`.
+  - **The remaining difference from EthLib master.** EthLib master's rule from EthLib PR 5294 reads the voted block's state, advanced to the target epoch. The committees of a target epoch `e` come from its seed and its attesting set, which are fixed at the end of epoch `e − 2`. So the two rules agree whenever the head and the voted block share their history through the end of `e − 2`. They can disagree only on a vote for a branch that split from the head's chain by the end of epoch `e − 2`.
   - **consensus-specs master** reads the unadvanced head state. consensus-specs#5884 shows that this is broken.
   - **Pending proposals.** nflaig/consensus-specs#27 and #28 propose the voted-block rule. If it lands upstream, the pin and this mirror follow it.
 - **Leak test in `update_core`.** `isInInactivityLeak` lives in `Transition.EpochRewards`, which imports `AttestingSets`, so `updateCore` cannot call it. `inInactivityLeak` in `AttestingSets` repeats the same test with an accessor error, at the same point of `update_core`. `inInactivityLeak_eq_ok_iff` (`Proofs.Transition.EpochRewards`) proves that `inInactivityLeak state = .ok leak ↔ isInInactivityLeak state = .ok leak`: the two agree whenever either succeeds, so they also fail together.
@@ -5021,7 +5046,7 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
   - **Statement change:** the margin weights are `voterBalanceAt store state v`, the receiver store's `forkChoiceBalances` voters, as in `WindowMarginDriftNear`. Before PQ these are the unslashed active validators.
   - The window weight's rise is `windowRise store before after`. Before PQ it is the active balance at each position; from PQ it is that of the store's `getForkChoiceIndices` voters. `Store.computeCommitteeWeightBetweenSlots_le_add_windowRise` holds at every fork, and `windowRise_of_lt` gives the old `activeRise`.
   - **Statement change:** `RunDriftReserve`, `RunFallWithin` and `RunRiseWithin` quantify over the reading store. `RunDriftReserve` and `RunFallWithin` ask that the store read the later state's voters.
-  - **Premise dropped (pq-orbit-swarm #147, from the #125 recheck):** `Execution.windowMarginDriftNear_of_runDriftReserve` no longer takes `voterReads`, which said that from PQ each honest store reads the voters of its justified state.
+  - **Premise dropped (pq-orbit-swarm task 147, from the task 125 recheck):** `Execution.windowMarginDriftNear_of_runDriftReserve` no longer takes `voterReads`, which said that from PQ each honest store reads the voters of its justified state.
     - Old: `… (reserve : RunDriftReserve source shift) (voterReads : .pq ≤ fork → ∀ w ∈ J, ∀ k state, (e.world k).time ≤ last → ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint = .ok state → ∃ balances, Store.forkChoiceBalances state = .ok balances) : WindowMarginDriftNear … ∨ HonestCollision e last`.
     - New: the same statement without `voterReads`.
     - Why the premise is derivable: the proof already holds `scoreOk : computeProposerScore config state = .ok score` for the receiver's justified state. From PQ, `calculateCommitteeFraction` binds `getForkChoiceIndices state pq`, which is the read that `forkChoiceBalances` binds, so a successful score gives the read. Before PQ the read always succeeds (`forkChoiceBalances_exists_of_lt`). The private `forkChoiceBalances_exists_of_computeProposerScore` proves both cases. `ConfirmedCalls` no longer derives the read from the ring.
@@ -5425,7 +5450,7 @@ Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and 
   - **The restart, once:** the exit trace splits at the run's Heze→PQ upgrade (`Run.PqUpgrade`). The calls after the cut start from the restarted queue, whose carry is the exit churn of the PQ state, a state of the run. So from PQ the right-hand side adds `capMaxAt preset fork + epochs * exitCapAt T`: one more window of exit churn and one overshoot. Before PQ it is unchanged. **Since spec 1747ff569** the upgrade carries the exit queue, and the calls after the cut start from the churn the earlier calls leave; the statement and its PQ term stay ([key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits)), but the tight forms `Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` state the bound without it, and the PQ term survives only in the corollaries `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` ([The near exit reserve bound drops its PQ term](#the-near-exit-reserve-bound-drops-its-pq-term)).
   - `risesHandover` is dropped, a strengthening; no reader is outside the file. `booked` is dropped too, since no ring epoch books a consolidation and the proof never read it.
   - **A cross-family review rejected 50d0f279c (record not public; re-check pending, pq-orbit-swarm task 358):** `active_of_attestingAtFork` is dropped. It was false from PQ, where attesting means membership of an attesting set (`review/pq-ring-exit-reserve-bound` at e7aef964c, against an older library; re-checked against the current library by `attesting_not_active` in `review/pq-ring/PqRing/AttesterActivityControl.lean`, pq-orbit-swarm task 352), and it cited a lemma the ring no longer has. `mem_exitWindow` drops `indexable` and its activation conjunct: it reads the lookup, `exit ≠ FAR` and `c < exit ≤ c + epochs` from the window filter at every fork. The new `mem_exitWindow_activated` gives `activation ≤ c` only from `AttestingSetsInRange` and `AttestingSetsActive`; the same control breaks `AttestingSetsActive` (`not_attestingSetsActive`) and the activation conclusion for a member of the window (`window_not_activated`), and shows why `Run.activated_of_source` takes its premise `activated` (`activated_premise_fails`). The bound never read activity, and the restart term is unchanged. Unbuilt on pq-ring 313853719: blocked upstream by RegistryKept (L8, 5db21bf62), IntervalBounds (L6) and the Apriori cone that `PinDriftBound.Keys` imports.
-- `DirectSafety.CountPath`: `activeCount_le_refCount` takes `sets : AttestingSetsNodup x.state` in place of the retired `Invariant.records` (accepted provisionally; cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task 128, for the statements at that head; the later premise `keys : NoLegacyKeyCollision shared` of `144c3cbbe` on all four forms is accepted by a cross-family review (pq-orbit-swarm task 358) as a sufficient restriction, pq-orbit-swarm task 360 ([entry](#distinct-keys-from-pq-assume-no-collision-of-legacy-keys))). From PQ `activeCount` is the length of the attesting set, so the bound needs the set to repeat no member. New: `activeCount_le_refCount_of_lookahead` discharges `sets` on a run from genesis through `Run.attestingSetsWellFormed`. It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal; `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` discharge it, so a caller on a shipped preset carries nothing but `keys`. Both readers, `Ceiling.windowAssignments_le_budget` and `Penalties.pre_cohort_cap`, are before PQ and pass `(AttestingSetsWellFormed.of_lt _ _).nodup` (R2).
+- `DirectSafety.CountPath`: `activeCount_le_refCount` takes `sets : AttestingSetsNodup x.state` in place of the retired `Invariant.records` (accepted provisionally; cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task 128, for the statements at that head; the later premise `keys : NoLegacyKeyCollision shared` of `144c3cbbe` on all four forms is accepted by a cross-family review (pq-orbit-swarm task 358) as a sufficient restriction ([entry](#distinct-keys-from-pq-assume-no-collision-of-legacy-keys)); pq-orbit-swarm task 360 adds `activeCount_le_refCount_of_activeKeysDistinct`, the same bound under distinct keys among the active validators only, from which the four forms follow ([entry](#the-active-count-needs-distinct-keys-only-among-the-active-validators-pq-orbit-swarm-task-360))). From PQ `activeCount` is the length of the attesting set, so the bound needs the set to repeat no member. New: `activeCount_le_refCount_of_lookahead` discharges `sets` on a run from genesis through `Run.attestingSetsWellFormed`. It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal; `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` discharge it, so a caller on a shipped preset carries nothing but `keys`. Both readers, `Ceiling.windowAssignments_le_budget` and `Penalties.pre_cohort_cap`, are before PQ and pass `(AttestingSetsWellFormed.of_lt _ _).nodup` (R2).
 - **Open PQ bound, owned by L7:** `ExitReserveBound`'s public bounds `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read `Run.departureCallTraces_seats`, whose handover clause is retired. Until L7 restates them on the ring, charging the exit restart once at the `Run.PqUpgrade` cut, they are not established from PQ. **Unbuilt on pq-ring 4d876cf00**: restored because its closure by 50d0f279c is not verified.
 - `DirectSafety.IntervalBounds`: `funding_step_of_run` keeps `delays : .pq ≤ a.fork → config.UpgradeDelayFits` from the posted form and drops its `roots` and `signers` premises. The proof reads only the delay inequality, for the pending consolidations of a slot (`pendingConsolidation_invariant`). R2's `funding_slot` (ffa021c8f) no longer reads the signers or the activity of a slot.
   So neither dropped premise was read, and dropping them strengthens the theorem.
@@ -8801,7 +8826,7 @@ Ring spec `2536cc1d6` adds `SUBNETS_PER_NODE_PQ` (1) to the config.
 From PQ `computeSubscribedSubnets` takes it in place of `SUBNETS_PER_NODE`, so mainnet PQ returns `[0]`, not `[0, 0]` (`computeSubscribedSubnets_mainnet_pq`).
 `Attnets` keeps its `ATTESTATION_SUBNET_COUNT` bits, so the ENR and `MetaData` readers do not change.
 
-Statement changes (**cross-family (GPT) review pending**):
+Statement changes (cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task 130, for the statements at that head; **cross-family (GPT) review pending** for `parameters_of_fusaka`'s `early`, the collector theorems such as `computeBlockAttestations_caps`, and the 16-slot gap of `exists_honestBlock_gathersVotesPq`):
 
 - `OperationsGloasRun.attestationsBounded` reads `≤ (parameters preset fork).MAX_ATTESTATIONS` in place of `≤ MAX_ATTESTATIONS_ELECTRA`.
   The old bound is false at PQ: by `maxAttestations_presets` the type of `body.attestations` admits 16 attestations, and a block with 9 passes the type and breaks the bound.
@@ -8843,9 +8868,9 @@ Ring spec `f7f5bf997` drops `XMSS_RESERVED_LEAVES`, so `xmss_verify` accepts a s
 The `XMSSLeafCounter` example in validator.md is guidance for a signer, so it is not an apply-time rule and Lean does not model it.
 The guide's leaf 0 for the proof of possession of EIP-8483 stays a signer convention, not a check.
 
-Statement changes (**cross-family (GPT) review pending**):
+Statement changes (cross-family review CLEAN at `c64d57ac7`, pq-orbit-swarm task 130, for the statements at that head; **cross-family (GPT) review pending** for the later statement changes to `exists_signed_of_processBlock` and `exists_honestBlock_gathersVotesPq` in `e67e270d2` and `144c3cbbe`, for `b8b05ed6c`'s proof change to the second, and for the known-answer bullets):
 
-- `honestXmssBlockSignature_of_honestSigner` drops its premise `XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
+- `honestXmssBlockSignature_of_honestSigner` (now `honestXmssBlockSignature_of_getBlockXmssSignature`, renamed in `e67e270d2`) drops its premise `XMSS_RESERVED_LEAVES.toNat ≤ leaf.toNat`.
   The premise was needed while the verifier rejected leaves below `2^15`: a block signed at leaf 0 did not verify.
   The theorem now holds at every leaf, as `verify_sign` gives, and the proof reads no leaf.
 - The `xmssSigns` premises of `exists_signed_of_processBlock`'s PQ arm and of `exists_honestBlock_gathersVotesPq` drop the same conjunct.
