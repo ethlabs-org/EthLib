@@ -477,7 +477,7 @@ theorem runEndPart_le_pinEndReserve (config : Config) (fin : BeaconState preset 
             have parts := keptRise_le_gain config
               (cast (congrArg (BeaconState preset) same) middle.state) fin windowEnd
             simp only [Bool.false_eq_true, ↓reduceIte]
-            exact ⟨by omega, by split <;> omega⟩
+            exact ⟨by omega, by omega⟩
           · simp
         · simp
     omega
@@ -1157,14 +1157,12 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     cases found : pulled.validators.data[v.toNat]? with
     | none => simp [found] at cohort
     | some _ => exact (Array.getElem?_eq_some_iff.mp found).1
-  have coeff := five_le_pinCohortCoeff (pinDepth pulled fin)
   -- The turnovers are the three core changes of the call.
   have turnP : coreTurnoverAt p pulled pq' =
       3 * stake p (Pp \ Pc) + 2 * stake p (Pc \ Pn) + stake p (Pn \ Pc) := rfl
   have turnB : pinTurnover pulled pq' =
       3 * stake bP (Pp \ Pc) + 2 * stake bP (Pc \ Pn) + stake bP (Pn \ Pc) := rfl
-  have uplift : pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin ≤
-      pinUpliftCharge split pulled fin := le_rfl
+  have uplift : 5 * pinUplift split pulled fin ≤ pinUpliftCharge split pulled fin := le_rfl
   have ends : runEndPart config fin (getCurrentEpoch pulled + 1) (·.keptRise) toPulled * 2 +
       runEndPart config fin (getCurrentEpoch pulled + 1) (·.falls) toPulled * 4 +
       (runEndPart config fin (getCurrentEpoch pulled + 1) (·.keptRise) toCounted * 3 +
@@ -1180,8 +1178,8 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
       runEndPart config fin (getCurrentEpoch pulled + 1) (·.keptRise) toCounted := riseB
   have hT : ∑ v ∈ Cc, (s v - bQ v) ≤
       runEndPart config fin (getCurrentEpoch pulled + 1) (·.falls) toCounted := fallB
-  have h5 : 5 * ∑ v ∈ U, up v ≤ pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin :=
-    Nat.mul_le_mul coeff upliftLe
+  have h5 : 5 * ∑ v ∈ U, up v ≤ 5 * pinUplift split pulled fin :=
+    Nat.mul_le_mul_left 5 upliftLe
   have main := drift_le_of_ends hV hO hC hP hc hN voterCur s p bP bQ
     (balanceAt_le_pinPrice split pulled fin)
     (fun v member below => upliftNext v member (by simp only [up]; omega)) hX hY hZ hT
