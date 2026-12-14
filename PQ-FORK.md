@@ -9,6 +9,101 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## A quorum's own voters are credited in the drift (pq-orbit-swarm task 479)
+
+**Status: items 1, 2 and 4 and the observed form of item 3 are proved. The a priori form B is a follow-up after pq-orbit-swarm task 459 lands.** No existing statement changes.
+
+The drift of accountable safety counts twice the fall of every reference key.
+A branch finalizes with two thirds of its own stake, and a voter whose balance fell counts for less in that quorum.
+So the falls of a branch's own voters do not help two quorums avoid each other, and the drift can credit them.
+
+### The credit (`Models.stake_le_accountable_add_change_credited`)
+
+The new lemma adds, on the left of `stake_le_accountable_add_change`, three times the fall of each quorum's voters outside the accountable set and once the fall of its accountable voters.
+The existing lemma stays.
+
+- 3 is the largest credit on a non-accountable voter: `QuorumCreditControl.credit_four_fails` meets every premise of the lemma and fails with credit 4.
+- An accountable voter takes credit 1 in each quorum. Credit 2 fails for a key in both quorums (`credit_two_both_fails`).
+- In the abstract stake control, a uniform fall leaves no credited drift, and the credited bound holds with equality.
+  In `uniform_fall` every key falls by a third on both branches, and the control's drift and the credit are each 40 on each branch.
+  The control charges no loss to accountable keys.
+
+**A property that breaks: the credit removes part of a uniform fall, not all of it.**
+`DirectSafety.referenceLoss` charges every key that is not slashed at the endpoint, and an accountable key need not have its slashing processed yet.
+Take the same three current, unslashed keys falling from 30 to 20, with key 1 accountable.
+Then `stateDrift` is 2 · 30 = 60, the smallest quorum credit is 40, and the credited drift is 20.
+Neither this reading nor `uniform_fall` is a run from genesis.
+
+### How the PQ statement carries a drift that depends on the call's voters
+
+The credit depends on each call's voters, and on the accountable set, which depends on both runs.
+So no drift read from one state can carry it.
+`creditedStateDrift excluded x y` is the drift at `y` less the credit of the quorum at `y` that credits least, over every set of recent keys holding two thirds of `y`'s FFG voter stake (`quorumsAt`).
+The call's own voters are one of those sets.
+`derivedCreditedDrift` is its largest value over a tail, as `derivedDrift` is for the drift.
+
+```text
+CreditedAccountableOrHashEvidence shared left right epoch:
+  stake (refKeys x) ≤ 3·acc + 2·max (derivedCreditedDrift acc epoch left) (derivedCreditedDrift acc epoch right)
+  ∨ HashEvidence
+accountable_safety_credited : (accountable_safety's premises) → CreditedAccountableOrHashEvidence … ∨ LegacyKeyCollision
+CreditedAccountableOrHashEvidence.accountableOrHashEvidence : CreditedAccountableOrHashEvidence … → AccountableOrHashEvidence …
+```
+
+The credited drift is at most the drift (`creditedStateDrift_le`, `derivedCreditedDrift_le`), so the credited form implies the old one.
+`AccountableOrHashEvidence`, `accountable_safety` and every statement before PQ keep their statements.
+
+### The PQ headline with the credit, charges observed (`accountableDriftBoundPq_credited_observed`)
+
+`coreBalance_credited` bounds a tail's balance drift, for any set `Q` of recent voters at its end, by `Q`'s credit and the charges the credit leaves (`creditedChargesAt`):
+
+- the falls of `x`'s keys outside `Q`, twice;
+- the falls of `Q`'s accountable voters, once;
+- the rises of the recent voters at the end, once, and of its boundary keys, twice more;
+- the rises of `x`'s keys in `Q`, twice more. A voter whose fall is credited pays its recovery from its least price three times, not once.
+
+Each fall pays its penalties, partials, the window term and its opening deficit (`fallChargesOn`, from `refKey_fall_le`), and each rise its charges as in task 381.
+`accountableDriftBoundPq_credited_observed` is the PQ headline with the credit, under `AccountableDriftBoundPq`'s premises:
+
+```text
+stake (refKeys x) ≤ 3·acc + 2·coreMembershipBudgetPq x fin(b) + 2·openingRotation x + 4·pinCarryExcess x
+                  + 2·max (derivedCreditedCharges acc fin(b) left) (derivedCreditedCharges acc fin(b) right)
+  ∨ HashEvidence ∨ LegacyKeyCollision
+```
+
+### The quorum bounds the non-voters (`Models.three_mul_nonvoters_le`)
+
+When `Q` holds two thirds of the current set, the reference keys that stay in it without voting, `N″`, meet:
+
+```text
+3·N″ ≤ C + 2·(falls of N″) + (gains of Q's current voters) + 3·(Q's stake outside the current set)
+```
+
+With each non-voter's fall at most a share ℓ of its weight, `N″·(3 − 2ℓ) ≤ C` up to the gains, the boundary voters and ℓ times the rises. `quorum_tight` shows equality at ℓ = 1/2 with an exact two-thirds quorum.
+
+### Form B, the a priori headline: not yet proved
+
+The integrator ruled form B: `AccountableDriftBoundPqCredited`, with `(3 + 2ℓ)·acc` stated without division.
+It prices the falls of the non-voters and of the accountable voters by task 459's penalty price, which is linear in the priced stake, so ℓ(n) is its rate over an `n`-epoch window.
+That price reads a key at its eligible weight at every state that splits the tail.
+Relating that to its weight at `x` needs its rise over the window, which task 459's credit pricing bounds a priori.
+Task 459 has not landed, so form B is a follow-up.
+
+### Figures (form B), conditional on pq-orbit-swarm task 459's pricing; not an a priori bound
+
+These are points of core stake that the leak term takes from the one third, from score 0, with ℓ(n) = n(n+1)/2^25.
+They are arithmetic, not checked by a theorem, and do not depend on C.
+**They are not a priori results yet:** form B is not proved, and it needs task 459's pricing.
+
+| Window | ℓ | As charged now, (4/3)·ℓ | Form B, 1/3 − (1 − 4ℓ/(3 − 2ℓ))/(3 + 2ℓ) |
+|---|---|---|---|
+| 256 epochs | 0.196% | 0.261 | 0.131 |
+| Weak subjectivity churn epochs, W = 860 (capped ring; task 415 leaves at least 25.17%) | 2.207% | 2.942 | 1.464 |
+| Weak subjectivity churn epochs, W = 967 (32 ETH orbit; task 415 leaves at least 24.17%) | 2.790% | 3.720 | 1.849 |
+| 1,575 epochs | 7.398% | 9.863 | 4.862 |
+
+The figures use form B, which charges each accountable voter's fall once on a branch, 2ℓ·acc in the bound. The issue's 4ℓ / (3·(3 − 2ℓ)), 0.09 and 3.46, assumed no charge on accountable voters.
+
 ## The weak subjectivity period at PQ is covered over its churn epochs (pq-orbit-swarm task 415)
 
 **Over the churn epochs of the returned period (P − 256), the drift bound read directly leaves at least 25.17% of core stake accountable for conflicting finality at a capped ring on mainnet presets, and at least 24.17% with a 32 ETH orbit.**
@@ -1069,6 +1164,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
+| [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
