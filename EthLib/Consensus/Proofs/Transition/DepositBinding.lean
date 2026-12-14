@@ -173,7 +173,15 @@ A later deposit with the same BLS key and the same credentials reaches that vali
 
 It adds its amount to that validator's balance.
 
-This is the refund record; an actual withdrawal needs credentials that the sweep accepts. -/
+This is the refund record; an actual withdrawal needs credentials that the sweep accepts.
+
+Along a run from the first PQ state, two theorems drop the premise `new`.
+
+They are `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`.
+
+They assume instead that no registration kept by the upgrade registers the bound key.
+
+They hold up to a collision of SHAKE256. -/
 theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq ≤ fork)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (credentials : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
